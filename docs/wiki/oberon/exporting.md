@@ -295,11 +295,11 @@ app's storage, which takes a moment. After that it starts straight away,
 until an update brings different files. Saves and settings stay through
 updates.
 
-**Size.** Python, the engine and the player add about 16.5 MB per
+**Size.** Python, the engine and the player add about 17.5 MB per
 processor type to your game's files. The template holds two:
 `arm64-v8a` for phones and tablets, and `x86_64` for emulators. So a build
-with both comes to about 34 MB plus the game, and one with just
-**Android processors** set to `arm64-v8a` comes to about 17 MB plus the game.
+with both comes to about 35.5 MB plus the game, and one with just
+**Android processors** set to `arm64-v8a` comes to about 17.5 MB plus the game.
 To save space, the Android build of Python leaves out parts of the standard
 library that a game on a phone can't use: the interactive tools (REPL, `pdb`,
 `pydoc`, `doctest`, `unittest`, profilers), `wsgiref`, `xmlrpc`, `dbm`, the

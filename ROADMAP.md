@@ -1316,6 +1316,9 @@ translation. See [Custom shaders](docs/wiki/oberon/shaders.md).
 - ✅ Example: the Shader Lab (`examples/oberon/shader_lab`), with
   hologram, dissolve and lava materials and CRT, ink and underwater post
   effects.
+- Android size: the engine grew by about 0.14 MB compressed per processor
+  type, so x86_64 is now 18.1 MB. The CI budget went from 18 to 19 MB,
+  which is still well under the +20 MB goal.
 
 Consoles aren't planned: they need platform-holder dev kits and NDAs.
 
