@@ -1281,9 +1281,46 @@ logged. See [Steam](docs/wiki/oberon/steam.md).
   player, and lobbies over UDP.
 - This is a major design of its own and gets a planning round first.
 
-### F2. Video playback ⬜ M
-- Cutscenes and intro videos (a VP9/AV1 decoder) shown full screen or on
-  a mesh.
+### F2. Video playback ✅ M
+Intro videos and cutscenes over the whole screen, and videos on a mesh (a
+TV, a cinema screen), with their sound. A **Video Player** component plays
+one file. See [Video](docs/wiki/oberon/video.md).
+- ✅ Decoding: the new `automata-video` crate. It reads WebM/MKV (EBML,
+  SimpleBlock and BlockGroup, with its own keyframe index for seeking) and
+  IVF, decodes AV1 with rav1d (the
+  Rust port of dav1d, 8-bit only, no assembly) on a worker thread (in step
+  on the web), converts YUV 4:2:0 to RGBA, and decodes Vorbis sound tracks
+  with symphonia. AV1 only: VP9, VP8 and Opus are recognised and
+  rejected with the ffmpeg setting to use, because one modern decoder
+  keeps the build small and AV1 compresses best. An unplayable sound track
+  plays the picture silently, with a warning.
+- ✅ Runtime (`automata_core::video`): `VideoPlayer` (clip, Full Screen or
+  On Mesh, Play On Start, Loop, Volume, Skippable, Fit: Contain, Cover or
+  Stretch) and `VideoPlayback`. The picture follows the sound's clock, so
+  they stay together. A full-screen video draws under the HUD; on a mesh
+  it becomes the material's base colour map, with the rest of the
+  material kept. Any key, click, tap or gamepad button skips a skippable
+  one. Headless runs keep clocks, events and sound.
+- ✅ Scripts: `entity.video` (`play`, `pause`, `resume`, `stop`, `skip`,
+  `seek`, `playing`, `paused`, `finished`, `skipped`, `time`, `duration`).
+  Python has `at.VideoPlayer`, `ctx.video` (including `state` and
+  `covering`) and `at.check_video`. The scene file has `video_player`.
+- ✅ Oberon: the Video Player in the Inspector (size, length, frame rate,
+  sound, and why it won't play), **GameObject → Import Video…**, dragging
+  a video into the scene (full screen) or onto an entity (its mesh), Files
+  panel icons and menus, imports copied into `videos/`, and Play mode with
+  skipping and pausing.
+- ✅ Export: `automata check` and builds fail on a missing or non-AV1
+  video and warn about its sound; the web server knows `.webm`/`.mkv`.
+  Android's template grows by about 0.7 MB per processor type for the
+  decoder, and its CI budget went from 19 to 19.5 MB.
+- ✅ Example: `examples/oberon/picture_house`, an intro with sound that
+  hands over to a looping TV in a room, with keys to pause, rewind and
+  replay the intro.
+- Tests: container parsing and decoding of tiny committed clips (colours,
+  timing, seeking, sound), playback (events, looping, skipping, pausing,
+  the clock), scene round trips, the Python API, Oberon's Play mode and
+  import, the CLI check, and the example played headless.
 
 ### F3. Custom shaders ✅ M
 User WGSL for materials and post effects, with hot reload, behind a
@@ -1376,7 +1413,7 @@ per effort. Reorder any time by telling me.
 | 41 | E3 Web export | L | ✅ |
 | 42 | E4 Steam integration | M | ✅ |
 | 43 | F3 Custom shaders | M | ✅ |
-| 44 | F2 Video playback | M | ⬜ |
+| 44 | F2 Video playback | M | ✅ |
 | 45 | F1 Multiplayer | L | ⬜ |
 
 Large phases may span several "proceed"s. Each one ends with a pushed,

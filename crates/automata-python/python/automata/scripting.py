@@ -270,6 +270,13 @@ class _ViewRecord:
             return v.ragdoll_state
         if key == "spr":
             return v.sprite_state
+        if key == "vid":
+            vp = v.video_player
+            if vp is None:
+                return None
+            ctx = self._backend.ctx
+            state = ctx.video.state(v) if ctx is not None else None
+            return {"clip": vp.clip, "target": vp.target, "state": state}
         if key == "view":
             return v
         return None
@@ -340,6 +347,11 @@ class _EngineBackend(api.Backend):
                 changes = {k: val for k, val in rag.items() if k != "push"}
                 if changes:
                     view.ragdoll_edit(**changes)
+            for op in w.get("vid") or ():
+                if op[0] == "seek":
+                    ctx.video.seek(view, float(op[1]))
+                elif op[0] in ("play", "pause", "resume", "stop", "skip"):
+                    getattr(ctx.video, op[0])(view)
             spr = w.get("spr")
             if spr:
                 if "play" in spr:

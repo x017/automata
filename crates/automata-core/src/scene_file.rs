@@ -159,6 +159,10 @@ pub struct EntityData {
     /// A sound the entity plays (see [`crate::audio_source`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audio_source: Option<crate::AudioSource>,
+    /// A video the entity plays, full screen or on its mesh (see
+    /// [`crate::video`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video_player: Option<crate::VideoPlayer>,
     /// The prefab this entity is an instance of (see [`crate::prefab`]):
     /// loading re-syncs it with the prefab file except for the fields it
     /// overrides.
@@ -482,6 +486,9 @@ impl SceneFile {
             if let Some(source) = eref.get::<&crate::AudioSource>() {
                 data.audio_source = Some((*source).clone());
             }
+            if let Some(video) = eref.get::<&crate::VideoPlayer>() {
+                data.video_player = Some((*video).clone());
+            }
             entities.push(data);
         }
         Self {
@@ -589,12 +596,7 @@ impl SceneFile {
             if !data.attributes.is_empty() {
                 let _ = world.insert_one(entity, Attributes(data.attributes.clone()));
             }
-            if let Some(script) = &data.script {
-                let _ = world.insert_one(entity, script.clone());
-            }
-            if let Some(source) = &data.audio_source {
-                let _ = world.insert_one(entity, source.clone());
-            }
+            insert_media(world, entity, data);
         }
         spawned
     }
@@ -630,6 +632,19 @@ impl SceneFile {
 
 /// Joints, navigation and ragdolls: the components that make an entity
 /// act in play rather than show.
+/// The script, sound and video components of `data`.
+fn insert_media(world: &mut SceneWorld, entity: Entity, data: &EntityData) {
+    if let Some(script) = &data.script {
+        let _ = world.insert_one(entity, script.clone());
+    }
+    if let Some(source) = &data.audio_source {
+        let _ = world.insert_one(entity, source.clone());
+    }
+    if let Some(video) = &data.video_player {
+        let _ = world.insert_one(entity, video.clone());
+    }
+}
+
 fn insert_gameplay(world: &mut SceneWorld, entity: Entity, data: &EntityData) {
     if let Some(joint) = &data.joint {
         let _ = world.insert_one(entity, joint.clone());
@@ -737,6 +752,44 @@ mod tests {
             .find(|e| e.name.as_deref() == Some("Radio"))
             .unwrap();
         assert_eq!(radio.audio_source, file.entities[0].audio_source);
+    }
+
+    #[test]
+    fn video_players_round_trip_and_stay_terse() {
+        let tv = EntityData {
+            name: Some("TV".into()),
+            video_player: Some(crate::VideoPlayer {
+                target: crate::VideoTarget::Mesh,
+                looping: true,
+                fit: crate::VideoFit::Cover,
+                ..crate::VideoPlayer::new("videos/news.webm")
+            }),
+            ..EntityData::default()
+        };
+        let file = SceneFile {
+            version: SCENE_FILE_VERSION,
+            entities: vec![tv, EntityData::default()],
+        };
+        let text = file.to_ron().unwrap();
+        assert_eq!(text.matches("video_player").count(), 1, "{text}");
+        assert!(text.contains("Mesh") && text.contains("Cover"), "{text}");
+        assert_eq!(SceneFile::from_ron(&text).unwrap(), file);
+        let short = SceneFile::from_ron(
+            r#"(version: 1, entities: [(name: Some("Intro"), video_player: Some((clip: "intro.webm", play_on_start: true)))])"#,
+        )
+        .unwrap();
+        let intro = short.entities[0].video_player.clone().unwrap();
+        assert_eq!(intro.target, crate::VideoTarget::Screen);
+        assert!(intro.play_on_start && intro.skippable && !intro.looping);
+        let mut world = SceneWorld::new();
+        file.apply_to_world(&mut world);
+        let again = SceneFile::from_world(&world);
+        let tv = again
+            .entities
+            .iter()
+            .find(|e| e.name.as_deref() == Some("TV"))
+            .unwrap();
+        assert_eq!(tv.video_player, file.entities[0].video_player);
     }
 
     #[test]

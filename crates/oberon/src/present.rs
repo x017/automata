@@ -353,6 +353,9 @@ impl EditorApp {
             return true;
         }
         if playing && self.pointer_in_view() && self.ui.scene_visible() {
+            if let Some(play) = self.play.as_mut().filter(|p| p.video_covers_screen()) {
+                play.skip_video();
+            }
             self.input.game_buttons.insert(name);
             if self.lock_wanted && button == MouseButton::Left {
                 // Click the view to capture the mouse again after Esc.
@@ -970,6 +973,14 @@ impl EditorApp {
                 }
             }
             Intent::AddSound { path, at } => self.add_sound(&path, at),
+            Intent::AddVideo(path) => self.add_video(&path),
+            Intent::SetVideoClip { id, path } => {
+                if let Some(rel) = self.import_video(&path) {
+                    if self.doc.set_video_clip(id, &rel) {
+                        self.ui.log(LogLevel::Info, format!("Video set to {rel}"));
+                    }
+                }
+            }
             Intent::SetAudioClip { id, path } => {
                 if let Some(rel) = self.import_sound(&path) {
                     if self.doc.set_audio_clip(id, &rel) {
@@ -1329,6 +1340,54 @@ impl EditorApp {
                 ),
             );
         }
+    }
+
+    /// Brings a video into the project (copying it into `videos/` when it
+    /// lives outside) and checks it can play. Returns its scene-relative
+    /// path, or `None` after logging why not.
+    fn import_video(&mut self, path: &std::path::Path) -> Option<String> {
+        let root = self.doc.base_dir();
+        let dest = match crate::videos::import_video(path, &root) {
+            Ok(dest) => dest,
+            Err(e) => {
+                self.ui.log(LogLevel::Error, format!("Import failed: {e}"));
+                self.ui.show_console();
+                return None;
+            }
+        };
+        match self.ui.videos.get(&dest).clone() {
+            Err(e) => self
+                .ui
+                .log(LogLevel::Warn, format!("{}: {e}", dest.display())),
+            Ok((_, Some(problem))) => self
+                .ui
+                .log(LogLevel::Warn, format!("{}: {problem}", dest.display())),
+            Ok(_) => {}
+        }
+        let rel = self.doc.relative(&dest);
+        if dest != path {
+            self.ui.files_changed(Some(&dest));
+            self.ui.log(LogLevel::Info, format!("Imported {rel}"));
+        }
+        Some(rel)
+    }
+
+    /// Adds an entity playing a video full screen when the game starts.
+    fn add_video(&mut self, path: &std::path::Path) {
+        let Some(rel) = self.import_video(path) else {
+            return;
+        };
+        let name = crate::videos::entity_name(path);
+        let id = self.doc.create_video(&rel, &name);
+        let name = self
+            .doc
+            .index_of(id)
+            .map(|i| self.doc.entities[i].name().to_string())
+            .unwrap_or_default();
+        self.ui.log(
+            LogLevel::Info,
+            format!("Added {name}: plays {rel} full screen when the game starts"),
+        );
     }
 
     /// Adds an entity whose Audio Source plays the sound at `path`, at the
@@ -2414,6 +2473,11 @@ impl EditorApp {
             // workspace, launch): ignore it entirely.
             return;
         } else {
+            if !event.repeat && !self.ui.is_editing_text() && !self.ui.code_has_focus() {
+                if let Some(play) = self.play.as_mut().filter(|p| p.video_covers_screen()) {
+                    play.skip_video();
+                }
+            }
             self.input.held.insert(code);
         }
         // While simulating, movement keys drive the player, not the editor;

@@ -29,6 +29,8 @@ pub struct PyGame {
     resources: ResourceStore,
     /// Plays the scene's `AudioSource` components.
     sources: automata_core::AudioSourcePlayer,
+    /// Plays the scene's `VideoPlayer` components.
+    videos: automata_core::VideoPlayback,
     /// Images drawn by `ctx.screen`.
     hud: crate::screen::HudTextures,
     /// A stepped run's per-run state (see `run` on the web).
@@ -106,6 +108,7 @@ impl PyGame {
             app: Application::new(config),
             resources: Rc::new(RefCell::new(HashMap::new())),
             sources: automata_core::AudioSourcePlayer::new(),
+            videos: automata_core::VideoPlayback::new(),
             hud: crate::screen::HudTextures::default(),
             stepped: None,
         })
@@ -166,11 +169,15 @@ impl PyGame {
             return Ok(0);
         }
         let Self {
-            app, sources, hud, ..
+            app,
+            sources,
+            videos,
+            hud,
+            ..
         } = &mut *this;
         let mut update_error = None;
         let run_result = app.run(|ctx| {
-            run.frame(py, ctx, sources, hud, &mut update_error);
+            run.frame(py, ctx, (sources, videos), hud, &mut update_error);
         });
         run_result.map_err(|err| core_error(&err))?;
         if let Some(err) = update_error {
@@ -210,6 +217,7 @@ impl PyGame {
         let Self {
             app,
             sources,
+            videos,
             hud,
             stepped,
             ..
@@ -220,7 +228,7 @@ impl PyGame {
         let mut update_error = None;
         let step = app
             .step(
-                |ctx| run.frame(py, ctx, sources, hud, &mut update_error),
+                |ctx| run.frame(py, ctx, (sources, videos), hud, &mut update_error),
                 drive,
             )
             .map_err(|err| core_error(&err))?;
@@ -284,6 +292,7 @@ struct RunQueues {
     resources: ResourceStore,
     screen: crate::screen::ScreenQueue,
     audio_commands: crate::audio::AudioCommands,
+    video_commands: crate::video::VideoCommands,
     /// `Game.on_finish` callbacks, for a stepped run.
     finish_hooks: Vec<Py<PyAny>>,
 }
@@ -300,6 +309,7 @@ impl RunQueues {
             resources: Rc::clone(resources),
             screen: Rc::default(),
             audio_commands: Rc::default(),
+            video_commands: Rc::default(),
             finish_hooks: Vec::new(),
         }
     }
@@ -310,15 +320,20 @@ impl RunQueues {
         &self,
         py: Python<'_>,
         ctx: &mut AppContext<'_>,
-        sources: &mut automata_core::AudioSourcePlayer,
+        (sources, videos): (
+            &mut automata_core::AudioSourcePlayer,
+            &mut automata_core::VideoPlayback,
+        ),
         hud: &mut crate::screen::HudTextures,
         update_error: &mut Option<PyErr>,
     ) {
         let mut extras = FrameExtras {
             sources,
+            videos,
             hud,
             screen: &self.screen,
             audio_commands: &self.audio_commands,
+            video_commands: &self.video_commands,
         };
         run_python_frame(
             ctx,
@@ -340,12 +355,15 @@ impl RunQueues {
     }
 }
 
-/// Per-run state beyond the basic queues: audio sources and the screen.
+/// Per-run state beyond the basic queues: audio sources, videos and the
+/// screen.
 struct FrameExtras<'a> {
     sources: &'a mut automata_core::AudioSourcePlayer,
+    videos: &'a mut automata_core::VideoPlayback,
     hud: &'a mut crate::screen::HudTextures,
     screen: &'a crate::screen::ScreenQueue,
     audio_commands: &'a crate::audio::AudioCommands,
+    video_commands: &'a crate::video::VideoCommands,
 }
 
 /// Runs one frame's Python update and applies the buffered writes.
@@ -419,7 +437,11 @@ fn run_python_frame(
         physics2d,
         audio,
         screen,
-    );
+    )
+    .with_video(crate::video::PyVideo::for_frame(
+        extras.videos,
+        Rc::clone(extras.video_commands),
+    ));
 
     let call_result = update.call1((frame,));
 
@@ -432,20 +454,8 @@ fn run_python_frame(
     }
     PyEvents::flush(ctx.events(), outbox);
 
-    // Audio sources: play-on-start, script requests, distance fading.
-    let commands = std::mem::take(&mut *extras.audio_commands.borrow_mut());
-    {
-        let audio = ctx.audio();
-        let mut audio = audio.borrow_mut();
-        for message in
-            extras
-                .sources
-                .update(ctx.scene().world(), &mut audio, root.as_deref(), commands)
-        {
-            tracing::warn!("{message}");
-            eprintln!("automata: {message}");
-        }
-    }
+    run_audio_sources(ctx, extras, root.as_deref());
+    run_videos(ctx, extras, root.as_deref());
     // The screen: cursor lock and this frame's HUD.
     let frame = std::mem::take(&mut *extras.screen.borrow_mut());
     if let Some(locked) = frame.lock {
@@ -468,6 +478,63 @@ fn run_python_frame(
         tracing::error!(error = %err, "python update callback raised");
         *update_error = Some(err);
     }
+}
+
+/// Audio sources: play-on-start, script requests, distance fading.
+fn run_audio_sources(
+    ctx: &mut AppContext<'_>,
+    extras: &mut FrameExtras<'_>,
+    root: Option<&std::path::Path>,
+) {
+    let commands = std::mem::take(&mut *extras.audio_commands.borrow_mut());
+    {
+        let audio = ctx.audio();
+        let mut audio = audio.borrow_mut();
+        for message in extras
+            .sources
+            .update(ctx.scene().world(), &mut audio, root, commands)
+        {
+            tracing::warn!("{message}");
+            eprintln!("automata: {message}");
+        }
+    }
+}
+
+/// Video players: play-on-start, script requests, skipping, the clocks;
+/// then the frames onto textures and meshes, and full-screen videos
+/// drawn (under the HUD, which is drawn after).
+fn run_videos(
+    ctx: &mut AppContext<'_>,
+    extras: &mut FrameExtras<'_>,
+    root: Option<&std::path::Path>,
+) {
+    let commands = std::mem::take(&mut *extras.video_commands.borrow_mut());
+    let dt = ctx.time().delta().as_secs_f64();
+    let skip = automata_core::video::skip_pressed(
+        ctx.input(),
+        ctx.world_state()
+            .events()
+            .read::<automata_input::GamepadEvent>(),
+    );
+    let update = {
+        let audio = ctx.audio();
+        let mut audio = audio.borrow_mut();
+        extras
+            .videos
+            .update(ctx.scene().world(), &mut audio, root, dt, skip, commands)
+    };
+    for message in update.messages {
+        tracing::warn!("{message}");
+        eprintln!("automata: {message}");
+    }
+    let Some(renderer) = ctx.renderer() else {
+        return;
+    };
+    let size = renderer.size();
+    extras
+        .videos
+        .present(ctx.world_state().scene().world(), renderer);
+    extras.videos.draw(ctx.draw(), size);
 }
 
 /// Parses a graphics quality name (`"low"` … `"beautiful"`).

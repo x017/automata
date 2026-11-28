@@ -813,6 +813,10 @@ fn check_entity(
         let who = entity.name.as_deref().unwrap_or("an entity");
         check_sound(project, base, who, &source.clip, out);
     }
+    if let Some(video) = &entity.video_player {
+        let who = entity.name.as_deref().unwrap_or("an entity");
+        check_video(project, base, who, video, entity.mesh_visual.is_some(), out);
+    }
     if let Some(graph) = entity
         .animation
         .as_ref()
@@ -1362,6 +1366,52 @@ fn check_sound(project: &Path, base: &Path, who: &str, rel: &str, out: &mut Vec<
         out.push(Message::error(format!(
             "{who}: sound {rel} is outside the project folder and won't ship \
              (drop it into the editor to import it into sounds/)"
+        )));
+    }
+}
+
+/// Checks a Video Player: a clip that's set, present, inside the project
+/// so it ships, and AV1 (with a sound track the engine plays); and a mesh
+/// to show it on when it plays on one.
+fn check_video(
+    project: &Path,
+    base: &Path,
+    who: &str,
+    video: &automata_core::VideoPlayer,
+    has_mesh: bool,
+    out: &mut Vec<Message>,
+) {
+    if video.target == automata_core::VideoTarget::Mesh && !has_mesh {
+        out.push(Message::warn(format!(
+            "{who}: the Video Player shows on the mesh, but there's no Mesh Renderer"
+        )));
+    }
+    let rel = video.clip.trim();
+    if rel.is_empty() {
+        out.push(Message::warn(format!(
+            "{who}: the Video Player has no clip and shows nothing"
+        )));
+        return;
+    }
+    let file = if Path::new(rel).is_absolute() {
+        PathBuf::from(rel)
+    } else {
+        automata_assets::join_relative(base, rel)
+    };
+    if !file.is_file() {
+        out.push(Message::error(format!("{who}: video {rel} not found")));
+        return;
+    }
+    match automata_core::video::check_video(&file) {
+        Ok(None) => {}
+        Ok(Some(warning)) => out.push(Message::warn(format!("{who}: video {rel}: {warning}"))),
+        Err(error) => out.push(Message::error(format!("{who}: video {rel}: {error}"))),
+    }
+    let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    if !canon(&file).starts_with(canon(project)) {
+        out.push(Message::error(format!(
+            "{who}: video {rel} is outside the project folder and won't ship \
+             (drop it into the editor to import it into videos/)"
         )));
     }
 }
@@ -3128,6 +3178,17 @@ mod tests {
     }
 
     #[test]
+    fn the_picture_house_example_validates_cleanly() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/oberon/picture_house");
+        let cfg = BuildConfig::load(&dir).unwrap();
+        let problems: Vec<_> = validate(&dir, &cfg)
+            .into_iter()
+            .filter(|m| m.level != Level::Info)
+            .collect();
+        assert!(problems.is_empty(), "{problems:?}");
+    }
+
+    #[test]
     fn validation_checks_audio_clips() {
         use automata_core::scene_file::{EntityData, SceneFile};
         use automata_core::AudioSource;
@@ -3168,6 +3229,67 @@ mod tests {
         );
         assert!(
             has(Level::Warning, "Mute: the Audio Source has no clip"),
+            "{problems:?}"
+        );
+    }
+
+    #[test]
+    fn validation_checks_videos() {
+        use automata_core::scene_file::{EntityData, SceneFile};
+        use automata_core::{VideoPlayer, VideoTarget};
+        let dir = project("videos");
+        let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../automata-video/tests/data");
+        std::fs::create_dir_all(dir.join("videos")).unwrap();
+        std::fs::copy(data.join("tiny.webm"), dir.join("videos/intro.webm")).unwrap();
+        std::fs::write(dir.join("videos/old.webm"), b"not a video").unwrap();
+        let player = |name: &str, clip: &str| EntityData {
+            name: Some(name.into()),
+            video_player: Some(VideoPlayer::new(clip)),
+            ..Default::default()
+        };
+        let mut tv = player("TV", "videos/intro.webm");
+        if let Some(v) = &mut tv.video_player {
+            v.target = VideoTarget::Mesh;
+        }
+        let scene = SceneFile {
+            version: 1,
+            entities: vec![
+                player("Intro", "videos/intro.webm"),
+                player("Gone", "videos/gone.webm"),
+                player("Broken", "videos/old.webm"),
+                player("Blank", ""),
+                tv,
+            ],
+        };
+        std::fs::write(dir.join("s.ron"), scene.to_ron().unwrap()).unwrap();
+        let cfg = BuildConfig {
+            start_scene: Some("s.ron".into()),
+            ..BuildConfig::default()
+        };
+        let problems = validate(&dir, &cfg);
+        let has = |level: Level, text: &str| {
+            problems
+                .iter()
+                .any(|m| m.level == level && m.text.contains(text))
+        };
+        assert!(
+            !problems.iter().any(|m| m.text.starts_with("Intro")),
+            "{problems:?}"
+        );
+        assert!(
+            has(Level::Error, "Gone: video videos/gone.webm not found"),
+            "{problems:?}"
+        );
+        assert!(
+            has(Level::Error, "Broken: video videos/old.webm:"),
+            "{problems:?}"
+        );
+        assert!(
+            has(Level::Warning, "Blank: the Video Player has no clip"),
+            "{problems:?}"
+        );
+        assert!(
+            has(Level::Warning, "TV: the Video Player shows on the mesh"),
             "{problems:?}"
         );
     }

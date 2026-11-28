@@ -317,6 +317,8 @@ pub enum ComponentKind {
     Joint,
     /// A sound the entity plays.
     AudioSource,
+    /// A video the entity plays, full screen or on its mesh.
+    VideoPlayer,
     /// Follows a bone of another entity's model (a sword in a hand).
     Attach,
     /// Lets an animated model go limp and fall under physics.
@@ -341,7 +343,7 @@ pub enum ComponentKind {
 
 impl ComponentKind {
     /// Every addable component, in menu order.
-    pub const ALL: [Self; 28] = [
+    pub const ALL: [Self; 29] = [
         Self::Mesh,
         Self::Animation,
         Self::Light,
@@ -360,6 +362,7 @@ impl ComponentKind {
         Self::Character,
         Self::Joint,
         Self::AudioSource,
+        Self::VideoPlayer,
         Self::Attach,
         Self::Ragdoll,
         Self::NavAgent,
@@ -394,6 +397,7 @@ impl ComponentKind {
             Self::Character => "Character Controller",
             Self::Joint => "Joint",
             Self::AudioSource => "Audio Source",
+            Self::VideoPlayer => "Video Player",
             Self::Attach => "Attach To Bone",
             Self::Ragdoll => "Ragdoll",
             Self::NavAgent => "Nav Agent",
@@ -429,6 +433,7 @@ impl ComponentKind {
             Self::Character => data.character_controller.is_some(),
             Self::Joint => data.joint.is_some(),
             Self::AudioSource => data.audio_source.is_some(),
+            Self::VideoPlayer => data.video_player.is_some(),
             Self::Attach => data.attach.is_some(),
             Self::Ragdoll => data.ragdoll.is_some(),
             Self::NavAgent => data.nav_agent.is_some(),
@@ -550,6 +555,10 @@ impl ComponentKind {
                 data.audio_source
                     .get_or_insert_with(automata_core::AudioSource::default);
             }
+            Self::VideoPlayer => {
+                data.video_player
+                    .get_or_insert_with(automata_core::VideoPlayer::default);
+            }
             Self::Attach => {
                 data.attach
                     .get_or_insert_with(automata_core::scene_file::AttachData::default);
@@ -627,6 +636,7 @@ impl ComponentKind {
             }
             Self::Joint => dst.joint.clone_from(&src.joint),
             Self::AudioSource => dst.audio_source.clone_from(&src.audio_source),
+            Self::VideoPlayer => dst.video_player.clone_from(&src.video_player),
             Self::Attach => dst.attach.clone_from(&src.attach),
             Self::Ragdoll => dst.ragdoll.clone_from(&src.ragdoll),
             Self::NavAgent => dst.nav_agent.clone_from(&src.nav_agent),
@@ -664,6 +674,7 @@ impl ComponentKind {
             }
             Self::Joint => data.joint = None,
             Self::AudioSource => data.audio_source = None,
+            Self::VideoPlayer => data.video_player = None,
             Self::Attach => data.attach = None,
             Self::Ragdoll => data.ragdoll = None,
             Self::NavAgent => data.nav_agent = None,
@@ -1796,6 +1807,49 @@ impl Document {
         })
     }
 
+    /// Creates an entity playing the video `rel` full screen on start
+    /// (an intro or a cutscene), named `name`, and selects it. One undo
+    /// step.
+    pub fn create_video(&mut self, rel: &str, name: &str) -> u64 {
+        let data = EntityData {
+            name: Some(self.unique_name(name)),
+            transform: Some(TransformData::default()),
+            video_player: Some(automata_core::VideoPlayer {
+                play_on_start: true,
+                ..automata_core::VideoPlayer::new(rel.replace('\\', "/"))
+            }),
+            ..Default::default()
+        };
+        self.push_undo();
+        let id = self.alloc_id();
+        self.entities.push(EntityEntry { id, data });
+        self.select(Some(id));
+        self.touch();
+        id
+    }
+
+    /// Gives entity `id` a Video Player playing `rel` (keeping its other
+    /// settings when it already has one). An entity with a mesh shows it
+    /// on the mesh.
+    pub fn set_video_clip(&mut self, id: u64, rel: &str) -> bool {
+        let rel = rel.replace('\\', "/");
+        self.modify(id, false, |d| {
+            let mesh = d.mesh_visual.is_some();
+            let video = d
+                .video_player
+                .get_or_insert_with(|| automata_core::VideoPlayer {
+                    target: if mesh {
+                        automata_core::VideoTarget::Mesh
+                    } else {
+                        automata_core::VideoTarget::Screen
+                    },
+                    play_on_start: true,
+                    ..automata_core::VideoPlayer::default()
+                });
+            video.clip.clone_from(&rel);
+        })
+    }
+
     /// Refits entity `id`'s collider to its mesh, keeping the collider's
     /// material settings and its kind: a box is refitted to the bounds, a
     /// Mesh or Convex Hull takes the entity's current model, and a sphere
@@ -2299,6 +2353,12 @@ impl Document {
             if let Some(audio) = &mut data.audio_source {
                 if let Some(p) = moved(&audio.clip) {
                     audio.clip = p;
+                    changed = true;
+                }
+            }
+            if let Some(video) = &mut data.video_player {
+                if let Some(p) = moved(&video.clip) {
+                    video.clip = p;
                     changed = true;
                 }
             }

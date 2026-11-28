@@ -39,6 +39,7 @@ mod serialize;
 mod sprite2d;
 mod stepped;
 mod terrain;
+mod video;
 
 pub use stepped::{install_step_driver, step_running_game, StepDriver};
 
@@ -91,6 +92,8 @@ pub fn init_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<context::PyResources>()?;
     m.add_class::<events::PyEvents>()?;
     m.add_class::<audio::PyAudio>()?;
+    m.add_class::<video::PyVideo>()?;
+    m.add_class::<video::PyVideoPlayer>()?;
     m.add_class::<screen::PyScreen>()?;
     m.add_class::<gamepads::PyGamepads>()?;
     m.add_class::<gamepads::PyGamepad>()?;
@@ -137,6 +140,7 @@ pub fn init_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(components::set_asset_root, m)?)?;
     m.add_function(wrap_pyfunction!(components::asset_root, m)?)?;
     m.add_function(wrap_pyfunction!(components::check_shader, m)?)?;
+    m.add_function(wrap_pyfunction!(video::check_video, m)?)?;
     m.add_function(wrap_pyfunction!(stepped::step_running_game, m)?)?;
     m.add_function(wrap_pyfunction!(stepped::use_stepped_runs, m)?)?;
     Ok(())

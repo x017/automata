@@ -126,11 +126,14 @@ from ._core import (
     Touch,
     Transform,
     TransformRef,
+    Video,
+    VideoPlayer,
     Water,
     PostShader,
     __version__,
     asset_root,
     check_shader,
+    check_video,
     set_asset_root,
 )
 
@@ -151,6 +154,7 @@ Component = Union[
     CharacterController,
     CharacterVelocity,
     AudioSource,
+    VideoPlayer,
     ParticleEmitter,
     Water,
     PostShader,
@@ -311,11 +315,14 @@ __all__ = [
     "Touch",
     "Transform",
     "TransformRef",
+    "Video",
+    "VideoPlayer",
     "Water",
     "PostShader",
     "__version__",
     "asset_root",
     "check_shader",
+    "check_video",
     "set_asset_root",
 ]
 

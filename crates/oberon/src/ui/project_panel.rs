@@ -138,6 +138,9 @@ pub enum AssetKind {
     /// A WGSL shader (`.wgsl`): edited in the code editor, used by
     /// materials, or dragged onto an object as its post effect.
     Shader,
+    /// A video (`.webm`, `.mkv`, `.ivf`): an intro or cutscene, or a
+    /// picture on a mesh.
+    Video,
     /// Anything else.
     Other,
 }
@@ -171,6 +174,9 @@ pub fn asset_kind(path: &Path, dir: bool) -> AssetKind {
     if automata_assets::shader::is_shader_path(path) {
         return AssetKind::Shader;
     }
+    if automata_core::video::is_video_path(path) {
+        return AssetKind::Video;
+    }
     match path
         .extension()
         .and_then(|e| e.to_str())
@@ -203,6 +209,7 @@ pub fn open_intent(path: &Path, dir: bool) -> Option<Intent> {
             at: None,
         }),
         AssetKind::Audio => Some(Intent::PreviewSound(path.to_path_buf())),
+        AssetKind::Video => Some(Intent::AddVideo(path.to_path_buf())),
         AssetKind::Font => Some(Intent::ImportFont(path.to_path_buf())),
         AssetKind::Folder | AssetKind::Image | AssetKind::Other => None,
     }
@@ -735,6 +742,25 @@ impl Ui {
                     });
                 }
             }
+            AssetKind::Video => {
+                menu.push(MenuItem {
+                    label: "Add to Scene (full screen)".into(),
+                    shortcut: "",
+                    action: Some(Action::Intent(Intent::AddVideo(item.path.clone()))),
+                    enabled: editing,
+                });
+                if let Some(i) = doc.selected_index() {
+                    menu.push(MenuItem {
+                        label: format!("Play on {}", doc.entities[i].name()),
+                        shortcut: "",
+                        action: Some(Action::Intent(Intent::SetVideoClip {
+                            id: doc.entities[i].id,
+                            path: item.path.clone(),
+                        })),
+                        enabled: editing,
+                    });
+                }
+            }
             AssetKind::Font => {
                 menu.push(item_menu(
                     "Copy Path for Scripts",
@@ -1123,6 +1149,7 @@ pub fn draw_tree_icon(canvas: &mut Canvas, kind: AssetKind, cx: f32, cy: f32) {
         }
         AssetKind::Model => draw_model_icon(canvas, cx, cy, color::accent_soft()),
         AssetKind::Audio => draw_sound_icon(canvas, cx, cy, color::accent_soft()),
+        AssetKind::Video => draw_video_icon(canvas, cx, cy, color::accent_soft()),
         AssetKind::Font => draw_font_icon(canvas, cx, cy, color::accent_soft()),
         AssetKind::Material => draw_material_icon(canvas, cx, cy),
         AssetKind::Shader => draw_shader_icon(canvas, cx, cy, color::accent_soft()),
@@ -1213,6 +1240,15 @@ pub fn draw_sound_icon(canvas: &mut Canvas, cx: f32, cy: f32, c: tiny_skia::Colo
         ],
         c,
         1.3,
+    );
+}
+
+/// A film frame with a play triangle: the video file icon.
+pub fn draw_video_icon(canvas: &mut Canvas, cx: f32, cy: f32, c: tiny_skia::Color) {
+    canvas.stroke_rounded(cx - 6.5, cy - 5.0, 13.0, 10.0, 1.5, c, 1.2);
+    canvas.fill_polygon(
+        &[(cx - 2.0, cy - 3.0), (cx + 3.5, cy), (cx - 2.0, cy + 3.0)],
+        c,
     );
 }
 

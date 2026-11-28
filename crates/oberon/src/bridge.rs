@@ -100,6 +100,36 @@ pub struct EntityState {
     pub rag: Option<automata_scene::RagdollStatus>,
     /// The entity's sprite (clip playing, frame, flips), if it has one.
     pub spr: Option<automata_scene::Sprite2D>,
+    /// The entity's Video Player and where its video is, if it has one.
+    pub vid: Option<VideoView>,
+}
+
+/// An entity's Video Player as scripts see it (`entity.video`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct VideoView {
+    /// The video file.
+    pub clip: String,
+    /// Full screen or on the mesh.
+    pub target: automata_core::VideoTarget,
+    /// Where it is, once it has been played.
+    pub state: Option<automata_core::VideoState>,
+}
+
+/// What a script asked of an entity's Video Player.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum VideoWrite {
+    /// Start (or restart) it.
+    Play,
+    /// Hold it.
+    Pause,
+    /// Carry on after a pause.
+    Resume,
+    /// Stop it and take it away.
+    Stop,
+    /// End it as skipped.
+    Skip,
+    /// Jump to a time (seconds).
+    Seek(f64),
 }
 
 /// A collider as the runner sees it (for `ctx.physics.raycast`).
@@ -379,6 +409,8 @@ pub struct EntityWrite {
     pub rag: Option<automata_scene::RagdollEdit>,
     /// Changes to the entity's sprite (`entity.sprite.play("run")`, flips).
     pub spr: Option<automata_scene::SpriteEdit>,
+    /// Requests to the entity's Video Player, in call order.
+    pub vid: Vec<VideoWrite>,
     /// Remove the entity from the running scene.
     pub despawn: bool,
 }
@@ -952,7 +984,58 @@ fn state_json(e: &EntityState) -> Json {
     if let Some(spr) = &e.spr {
         obj.set("spr", spr_state_json(spr));
     }
+    if let Some(vid) = &e.vid {
+        obj.set("vid", vid_state_json(vid));
+    }
     obj
+}
+
+/// A Video Player's state: `{"clip", "target", "state"}`, `state` being
+/// null before it's played or `{"playing", "paused", "finished",
+/// "skipped", "time", "duration"}` (see the script API's `EntityVideo`).
+fn vid_state_json(v: &VideoView) -> Json {
+    let state = v.state.map_or(Json::Null, |s| {
+        Json::obj([
+            ("playing", Json::Bool(s.playing())),
+            ("paused", Json::Bool(s.paused())),
+            ("finished", Json::Bool(s.finished())),
+            ("skipped", Json::Bool(s.skipped())),
+            ("time", Json::Float(s.time)),
+            ("duration", Json::Float(s.duration)),
+        ])
+    });
+    Json::obj([
+        ("clip", Json::from(v.clip.as_str())),
+        ("target", Json::from(v.target.name())),
+        ("state", state),
+    ])
+}
+
+/// A script's video requests: `[["play"], ["seek", 1.5], …]`; unknown or
+/// malformed ones are dropped.
+fn parse_vid(v: &Json) -> Vec<VideoWrite> {
+    let Some(ops) = v.as_arr() else {
+        return Vec::new();
+    };
+    ops.iter()
+        .filter_map(|op| {
+            let op = op.as_arr()?;
+            Some(match op.first()?.as_str()? {
+                "play" => VideoWrite::Play,
+                "pause" => VideoWrite::Pause,
+                "resume" => VideoWrite::Resume,
+                "stop" => VideoWrite::Stop,
+                "skip" => VideoWrite::Skip,
+                "seek" => VideoWrite::Seek(
+                    op.get(1)?
+                        .as_f64()
+                        .filter(|t| t.is_finite())
+                        .map(|t| t.max(0.0))?,
+                ),
+                _ => return None,
+            })
+        })
+        .collect()
 }
 
 /// A sprite's state: `{"clip", "frame", "done", "clips", "fx", "fy",
@@ -1402,6 +1485,7 @@ fn parse_write(w: &Json) -> Option<EntityWrite> {
         nav: w.get("nav").and_then(parse_nav),
         rag: w.get("rag").and_then(parse_rag),
         spr: w.get("spr").and_then(parse_spr),
+        vid: w.get("vid").map(parse_vid).unwrap_or_default(),
         despawn: matches!(w.get("despawn"), Some(Json::Bool(true))),
     })
 }
@@ -2428,6 +2512,33 @@ mod tests {
         assert_eq!(edit.layer, Some(2));
         assert_eq!(edit.flip_y, None, "not a bool");
         assert!(super::parse_spr(&Json::Int(1)).is_none());
+    }
+
+    #[test]
+    fn video_state_goes_out_and_requests_come_back() {
+        let view = super::VideoView {
+            clip: "intro.webm".into(),
+            target: automata_core::VideoTarget::Screen,
+            state: None,
+        };
+        let text = super::vid_state_json(&view).dump();
+        assert!(text.contains("\"clip\":\"intro.webm\""), "{text}");
+        assert!(text.contains("\"target\":\"screen\""), "{text}");
+        assert!(text.contains("\"state\":null"), "{text}");
+        let w = Json::parse(
+            r#"[["pause"], ["seek", 2.5], ["seek", -1], ["seek"], ["fly"], 3, ["skip"]]"#,
+        )
+        .unwrap();
+        assert_eq!(
+            super::parse_vid(&w),
+            vec![
+                super::VideoWrite::Pause,
+                super::VideoWrite::Seek(2.5),
+                super::VideoWrite::Seek(0.0),
+                super::VideoWrite::Skip,
+            ]
+        );
+        assert_eq!(super::parse_vid(&Json::Int(1)), Vec::new());
     }
 
     #[test]

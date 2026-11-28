@@ -1968,6 +1968,8 @@ pub enum StagedComponent {
     PostShader(automata_scene::PostShader),
     /// A sound the entity plays.
     AudioSource(automata_core::AudioSource),
+    /// A video the entity plays, full screen or on its mesh.
+    VideoPlayer(automata_core::VideoPlayer),
     /// Makes particles.
     ParticleEmitter(automata_scene::ParticleEmitter),
     /// Which clip an animated model plays.
@@ -1996,6 +1998,17 @@ pub enum StagedComponent {
     Tilemap(automata_scene::Tilemap),
     /// Moves the entity's 2D camera after another entity.
     CameraFollow2D(automata_scene::CameraFollow2D),
+}
+
+/// An `AudioSource` or `VideoPlayer`.
+fn extract_media(obj: &Bound<'_, PyAny>) -> Option<StagedComponent> {
+    if let Ok(a) = obj.cast::<PyAudioSource>() {
+        return Some(StagedComponent::AudioSource(a.get().inner.clone()));
+    }
+    if let Ok(v) = obj.cast::<crate::video::PyVideoPlayer>() {
+        return Some(StagedComponent::VideoPlayer(v.get().inner()));
+    }
+    None
 }
 
 /// Extracts a staged component from an arbitrary Python object, raising a
@@ -2046,8 +2059,8 @@ pub fn extract_component(obj: &Bound<'_, PyAny>) -> PyResult<StagedComponent> {
     if let Ok(p) = obj.cast::<PyPostShader>() {
         return Ok(StagedComponent::PostShader(p.get().inner()));
     }
-    if let Ok(a) = obj.cast::<PyAudioSource>() {
-        return Ok(StagedComponent::AudioSource(a.get().inner.clone()));
+    if let Some(media) = extract_media(obj) {
+        return Ok(media);
     }
     if let Ok(e) = obj.cast::<crate::particles::PyParticleEmitter>() {
         return Ok(StagedComponent::ParticleEmitter(e.get().inner()));
@@ -2096,7 +2109,7 @@ pub fn extract_component(obj: &Bound<'_, PyAny>) -> PyResult<StagedComponent> {
         "unsupported component type {typename}; expected Transform, Camera3D, Camera2D, \
          RigidBody, Collider3D, Collider2D, CharacterController, CharacterVelocity, \
          MeshRenderer, DirectionalLight, PointLight, SpotLight, Environment, PostShader, Water, \
-         AudioSource, ParticleEmitter, Animation, Grass, Scatter, Terrain, Joint, \
+         AudioSource, VideoPlayer, ParticleEmitter, Animation, Grass, Scatter, Terrain, Joint, \
          Attach, NavAgent, Navigation, NavLink, Ragdoll, Sprite, Tilemap, or CameraFollow2D"
     )))
 }

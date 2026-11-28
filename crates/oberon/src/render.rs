@@ -633,14 +633,17 @@ impl ViewportRenderer {
                 // Uploads only visuals not yet materialized (first frame).
                 automata_scene::materialize_visuals(world, renderer);
                 automata_scene::load_particle_textures(world, renderer);
+                // Videos (on meshes and full screen) go under the HUD.
+                let mut overlay = session.present_videos(renderer, (width, height));
+                overlay.extend(hud);
                 self.meshes = Self::draw_world(
                     renderer,
                     &mut self.target,
                     &mut self.frame,
-                    world,
+                    session.scene_mut().world(),
                     editor_cam,
                     (width, height),
-                    hud,
+                    overlay,
                     water,
                 );
             }
@@ -692,13 +695,16 @@ impl ViewportRenderer {
         let world = session.scene_mut().world_mut();
         automata_scene::materialize_visuals(world, renderer);
         automata_scene::load_particle_textures(world, renderer);
+        let size = (width.max(1), height.max(1));
+        let mut overlay = session.present_videos(renderer, size);
+        overlay.extend(hud);
         self.meshes = Self::draw_scene(
             renderer,
             &mut self.target,
-            world,
+            session.scene_mut().world(),
             editor_cam,
-            (width.max(1), height.max(1)),
-            hud,
+            size,
+            overlay,
             water,
         );
         self.meshes

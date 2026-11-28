@@ -151,6 +151,8 @@ impl FileDialog {
             DialogKind::ImportModel(Some(_)) => "Choose Model",
             DialogKind::ImportSound(None) => "Import Sound",
             DialogKind::ImportSound(Some(_)) => "Choose Sound",
+            DialogKind::ImportVideo(None) => "Import Video",
+            DialogKind::ImportVideo(Some(_)) => "Choose Video",
             DialogKind::ImportFont => "Import Font",
             DialogKind::ImportHeightmap(_) => "Import Heightmap",
             DialogKind::BuildScene => "Choose Start Scene",
@@ -169,6 +171,7 @@ impl FileDialog {
             DialogKind::OpenScript | DialogKind::NewScript | DialogKind::AttachScript(_) => "py",
             DialogKind::ImportModel(_) => "glb",
             DialogKind::ImportSound(_) => "ogg",
+            DialogKind::ImportVideo(_) => "webm",
             DialogKind::ImportFont => "ttf",
             DialogKind::NewUiScreen => "ui.ron",
             DialogKind::NewMaterial | DialogKind::ChooseMaterial(_) => "mat.ron",
@@ -188,6 +191,7 @@ impl FileDialog {
         match self.kind {
             DialogKind::ImportModel(_) => ".glb .gltf .obj",
             DialogKind::ImportSound(_) => ".ogg .wav .mp3 .flac",
+            DialogKind::ImportVideo(_) => ".webm .mkv .ivf (AV1)",
             DialogKind::ImportFont => ".ttf .otf",
             DialogKind::NewUiScreen => ".ui.ron",
             DialogKind::NewMaterial | DialogKind::ChooseMaterial(_) => ".mat.ron",
@@ -210,6 +214,7 @@ impl FileDialog {
             DialogKind::ImportSound(_) => {
                 automata_core::audio_source::is_audio_path(Path::new(name))
             }
+            DialogKind::ImportVideo(_) => automata_core::video::is_video_path(Path::new(name)),
             DialogKind::ImportFont => crate::fonts::is_font_path(Path::new(name)),
             DialogKind::BuildOutput | DialogKind::BuildSteamSdk => false,
             DialogKind::PythonInterpreter => true,
@@ -270,6 +275,7 @@ impl FileDialog {
                 | DialogKind::OpenScript
                 | DialogKind::ImportModel(_)
                 | DialogKind::ImportSound(_)
+                | DialogKind::ImportVideo(_)
                 | DialogKind::ImportFont
                 | DialogKind::BuildScene
                 | DialogKind::BuildKey
@@ -301,10 +307,12 @@ impl FileDialog {
             DialogKind::AttachScript(_) => "Attach",
             DialogKind::ImportModel(None)
             | DialogKind::ImportSound(None)
+            | DialogKind::ImportVideo(None)
             | DialogKind::ImportHeightmap(_)
             | DialogKind::ImportFont => "Import",
             DialogKind::ImportModel(Some(_))
             | DialogKind::ImportSound(Some(_))
+            | DialogKind::ImportVideo(Some(_))
             | DialogKind::BuildScene
             | DialogKind::BuildKey
             | DialogKind::PythonInterpreter => "Choose",
@@ -322,6 +330,7 @@ impl FileDialog {
             DialogKind::BuildSteamSdk => "steamworks",
             DialogKind::ImportModel(_) => "model",
             DialogKind::ImportSound(_) => "sound",
+            DialogKind::ImportVideo(_) => "video",
             DialogKind::ImportFont => "font",
             DialogKind::ChooseMaterialMap(_) => "image",
             _ => self.extension(),
@@ -668,6 +677,7 @@ impl Ui {
             }
             DialogKind::ImportModel(_) => Some(crate::models::MODELS_DIR),
             DialogKind::ImportSound(_) => Some(crate::sounds::SOUNDS_DIR),
+            DialogKind::ImportVideo(_) => Some(crate::videos::VIDEOS_DIR),
             DialogKind::ImportFont => Some(crate::fonts::FONTS_DIR),
             DialogKind::NewMaterial | DialogKind::ChooseMaterial(_) => {
                 let dir = root.join(MATERIALS_DIR);
@@ -885,6 +895,13 @@ impl Ui {
                     .and_then(|e| e.data.audio_source.as_ref())
                     .filter(|a| !a.clip.is_empty())
                     .map(|a| base.join(&a.clip));
+                (String::new(), current)
+            }
+            DialogKind::ImportVideo(Some(id)) => {
+                let current = entity(id)
+                    .and_then(|e| e.data.video_player.as_ref())
+                    .filter(|v| !v.clip.is_empty())
+                    .map(|v| base.join(&v.clip));
                 (String::new(), current)
             }
             DialogKind::BuildScene => {
@@ -1438,6 +1455,8 @@ impl Ui {
             DialogKind::ImportModel(Some(id)) => Intent::SetModel { id, path },
             DialogKind::ImportSound(None) => Intent::AddSound { path, at: None },
             DialogKind::ImportSound(Some(id)) => Intent::SetAudioClip { id, path },
+            DialogKind::ImportVideo(None) => Intent::AddVideo(path),
+            DialogKind::ImportVideo(Some(id)) => Intent::SetVideoClip { id, path },
             DialogKind::ImportFont => Intent::ImportFont(path),
             DialogKind::ImportHeightmap(id) => Intent::ImportHeightmap { id, path },
             DialogKind::BuildScene | DialogKind::BuildOutput => {

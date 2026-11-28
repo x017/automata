@@ -15,6 +15,9 @@ pub struct Texture {
 /// GPU-resident texture data.
 #[derive(Debug)]
 pub(crate) struct TextureInner {
+    /// The image itself, kept so its pixels can be rewritten
+    /// ([`crate::Renderer::update_texture_rgba`]: video frames).
+    pub texture: wgpu::Texture,
     pub view: wgpu::TextureView,
     pub sampler: wgpu::Sampler,
     pub size: (u32, u32),
@@ -91,6 +94,7 @@ impl Texture {
         Self {
             inner: Arc::new(TextureInner {
                 view: texture.create_view(&wgpu::TextureViewDescriptor::default()),
+                texture,
                 sampler,
                 size: (width, height),
             }),
@@ -206,6 +210,7 @@ impl Texture {
         Self {
             inner: Arc::new(TextureInner {
                 view: texture.create_view(&wgpu::TextureViewDescriptor::default()),
+                texture,
                 sampler,
                 size: (width, height),
             }),

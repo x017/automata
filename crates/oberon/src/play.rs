@@ -59,6 +59,20 @@ pub struct PlayInput {
     pub camera_yaw: f32,
 }
 
+/// A script's video request as a [`automata_core::VideoCommand`].
+fn video_command(entity: Entity, op: crate::bridge::VideoWrite) -> automata_core::VideoCommand {
+    use crate::bridge::VideoWrite;
+    use automata_core::VideoCommand;
+    match op {
+        VideoWrite::Play => VideoCommand::Play(entity),
+        VideoWrite::Pause => VideoCommand::Pause(entity),
+        VideoWrite::Resume => VideoCommand::Resume(entity),
+        VideoWrite::Stop => VideoCommand::Stop(entity),
+        VideoWrite::Skip => VideoCommand::Skip(entity),
+        VideoWrite::Seek(t) => VideoCommand::Seek(entity, t),
+    }
+}
+
 /// A character-controlled entity and its vertical speed.
 #[derive(Debug, Clone, Copy)]
 struct Character {
@@ -96,6 +110,14 @@ pub struct PlaySession {
     sources: AudioSourcePlayer,
     /// Sound commands from scripts, applied by [`Self::update_audio`].
     audio_commands: Vec<AudioCommand>,
+    /// Plays the scene's Video Players.
+    videos: automata_core::VideoPlayback,
+    /// Video requests from scripts, applied by [`Self::update_audio`].
+    video_commands: Vec<automata_core::VideoCommand>,
+    /// A key or click asked to skip the full-screen video this frame.
+    skip_video: bool,
+    /// [`Self::elapsed`] when videos last advanced (their clock).
+    video_clock: f32,
     /// What scripts drew on the HUD in their latest frame.
     pub hud: Vec<HudItem>,
     /// A cursor lock request from a script, taken by the app.
@@ -218,6 +240,10 @@ impl PlaySession {
             scripted,
             sources: AudioSourcePlayer::new(),
             audio_commands: Vec::new(),
+            videos: automata_core::VideoPlayback::new(),
+            video_commands: Vec::new(),
+            skip_video: false,
+            video_clock: 0.0,
             hud: Vec::new(),
             lock_request: None,
             mesh_tris: std::cell::RefCell::default(),
@@ -480,8 +506,48 @@ impl PlaySession {
             self.applied_volume = self.volume;
         }
         let commands = std::mem::take(&mut self.audio_commands);
-        self.sources
-            .update(self.scene.world(), engine, Some(root), commands)
+        let mut messages = self
+            .sources
+            .update(self.scene.world(), engine, Some(root), commands);
+        let commands = std::mem::take(&mut self.video_commands);
+        let skip = std::mem::take(&mut self.skip_video);
+        let dt = f64::from((self.elapsed - self.video_clock).max(0.0));
+        self.video_clock = self.elapsed;
+        let videos = self
+            .videos
+            .update(self.scene.world(), engine, Some(root), dt, skip, commands);
+        messages.extend(videos.messages);
+        messages
+    }
+
+    /// Asks to skip the full-screen video (a key or click in the view);
+    /// [`Self::update_audio`] skips it if it's skippable.
+    pub fn skip_video(&mut self) {
+        self.skip_video = true;
+    }
+
+    /// Whether a full-screen video is showing.
+    #[must_use]
+    pub fn video_covers_screen(&self) -> bool {
+        self.videos.covers_screen()
+    }
+
+    /// Number of videos started this session.
+    #[must_use]
+    pub fn video_count(&self) -> usize {
+        self.videos.video_count()
+    }
+
+    /// Puts this frame's video frames onto textures and meshes, and returns
+    /// the full-screen videos' sprites for a `size` frame (drawn under the
+    /// HUD).
+    pub fn present_videos(
+        &mut self,
+        renderer: &automata_renderer::Renderer,
+        size: (u32, u32),
+    ) -> Vec<automata_renderer::Sprite> {
+        self.videos.present(self.scene.world(), renderer);
+        self.videos.sprites(size)
     }
 
     /// Whether the scene camera is below the water surface over it.
@@ -498,6 +564,8 @@ impl PlaySession {
     pub fn stop_audio(&mut self, engine: &mut AudioEngine) {
         self.audio_commands.clear();
         self.sources.stop_all(engine);
+        self.video_commands.clear();
+        self.videos.stop_all(engine);
         engine.set_underwater(false);
         if self.applied_volume.take().is_some() {
             engine.set_master_volume(1.0, 0.0);
@@ -508,8 +576,10 @@ impl PlaySession {
     pub fn pause_audio(&self, engine: &mut AudioEngine, paused: bool) {
         if paused {
             self.sources.pause_all(engine);
+            self.videos.pause_all(engine);
         } else {
             self.sources.resume_all(engine);
+            self.videos.resume_all(engine);
         }
     }
 
@@ -597,6 +667,14 @@ impl PlaySession {
                         .get::<&automata_scene::Sprite2D>(entity)
                         .ok()
                         .map(|s| (*s).clone()),
+                    vid: world
+                        .get::<&automata_core::VideoPlayer>(entity)
+                        .ok()
+                        .map(|v| crate::bridge::VideoView {
+                            clip: v.clip.clone(),
+                            target: v.target,
+                            state: self.videos.state(entity),
+                        }),
                 })
             })
             .collect()
@@ -643,6 +721,8 @@ impl PlaySession {
                 Some(AudioWrite::Stop) => self.audio_commands.push(AudioCommand::Stop(entity)),
                 None => {}
             }
+            self.video_commands
+                .extend(w.vid.iter().map(|&op| video_command(entity, op)));
             if w.despawn {
                 despawned.push(entity);
                 continue;
@@ -2158,6 +2238,82 @@ pub(crate) mod tests {
             play.stop_audio(&mut engine);
             assert!(!engine.is_underwater());
         }
+    }
+
+    /// Video Players start on Play, report to scripts, take their
+    /// requests, freeze while paused, and stop with Play.
+    #[test]
+    fn video_players_play_report_and_take_script_requests() {
+        use crate::bridge::{EntityWrite, FrameReply, VideoWrite};
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../automata-video/tests/data");
+        let mut doc = Document::starter();
+        let i = doc.add_entity_named("Intro");
+        let intro = doc.entities[i].id;
+        doc.modify(intro, false, |d| {
+            d.transform = Some(TransformData::default());
+            d.video_player = Some(automata_core::VideoPlayer {
+                play_on_start: true,
+                ..automata_core::VideoPlayer::new("tiny.webm")
+            });
+        });
+        let mut play = PlaySession::start(&doc);
+        let mut engine = AudioEngine::new();
+        let state = |play: &PlaySession| {
+            play.script_states(|rel| PathBuf::from(rel))
+                .into_iter()
+                .find(|s| s.id == intro)
+                .and_then(|s| s.vid)
+                .unwrap()
+        };
+        assert_eq!(state(&play).clip, "tiny.webm");
+        assert_eq!(
+            state(&play).state,
+            None,
+            "not started before the first frame"
+        );
+        let mut step = |play: &mut PlaySession| {
+            play.update(TIMESTEP);
+            let problems = play.update_audio(&mut engine, &root);
+            assert!(problems.is_empty(), "{problems:?}");
+            engine.pump_frame(f64::from(TIMESTEP));
+        };
+        for _ in 0..10 {
+            step(&mut play);
+        }
+        let s = state(&play).state.unwrap();
+        assert!(s.playing() && s.time > 0.0, "{s:?}");
+        assert_eq!(play.video_count(), 1);
+
+        // Paused Play holds the clock.
+        play.paused = true;
+        let held = state(&play).state.unwrap().time;
+        for _ in 0..5 {
+            step(&mut play);
+        }
+        assert!((state(&play).state.unwrap().time - held).abs() < 1e-9);
+        play.paused = false;
+
+        let ask = |play: &mut PlaySession, op| {
+            play.apply_frame(&FrameReply {
+                writes: vec![EntityWrite {
+                    id: intro,
+                    vid: vec![op],
+                    ..EntityWrite::default()
+                }],
+                ..FrameReply::default()
+            });
+        };
+        ask(&mut play, VideoWrite::Pause);
+        step(&mut play);
+        assert!(state(&play).state.unwrap().paused());
+        ask(&mut play, VideoWrite::Skip);
+        step(&mut play);
+        let s = state(&play).state.unwrap();
+        assert!(s.finished() && s.skipped(), "{s:?}");
+
+        play.stop_audio(&mut engine);
+        assert_eq!(play.video_count(), 0);
     }
 
     /// `ctx.settings` volume and graphics reach the session, the master

@@ -24,6 +24,7 @@ automata-nav = { path = "crates/automata-nav" }
 automata-physics = { path = "crates/automata-physics" }
 automata-renderer = { path = "crates/automata-renderer" }
 automata-scene = { path = "crates/automata-scene" }
+automata-video = { path = "crates/automata-video" }
 
 # Third-party
 tracing = "0.1"
@@ -52,6 +53,12 @@ ron = "0.8"
 bytemuck = { version = "1", features = ["derive"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 naga = { version = "30", default-features = false }
+# AV1 video (F2): the Rust port of dav1d. 8-bit only and without its
+# assembly, so every target builds it with just a Rust toolchain.
+rav1d = { version = "1.1", default-features = false, features = ["bitdepth_8"] }
+# Vorbis sound tracks in WebM videos (kira already builds these).
+symphonia-core = "0.6"
+symphonia-codec-vorbis = "0.6"
 hecs = "0.11"
 pyo3 = "0.30"
 kira = { version = "0.12", default-features = false, features = ["wav", "ogg", "vorbis", "mp3", "flac", "pcm"] }

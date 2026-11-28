@@ -178,7 +178,8 @@ Other Android work:
    out of `stdlib.zip`, and the CJK codecs, test modules and
    SDL3_image/mixer/ttf out of the bundle. The engine is built with fat LTO.
    Each processor type adds **16.5 MB** (arm64-v8a) instead of 20.5 MB, and
-   CI holds it under 18 MB. Startup is measured from logcat on the CI
+   CI held it under 18 MB (the budget is 19.5 MB since F2 video; see
+   `.github/workflows/android.yml`). Startup is measured from logcat on the CI
    emulator: the first start (unpacking) takes 3.8 s instead of 5.3 s until
    the scene runs. Release signing with the developer's own key is
    `automata-cli keygen` plus `android.key`, and also takes existing PEM
@@ -187,7 +188,8 @@ Other Android work:
 ### Open questions
 
 - ~~APK size budget, and which standard library modules to drop.~~
-  Answered: 18 MB per processor type in CI (16.5 MB today); the list is in
+  Answered: a budget per processor type in CI (18 MB at first, 19.5 MB
+  since F2 video added the AV1 decoder); the list is in
   `android/recipes/python3`.
 - ~~Signing: bundle a tool or implement APK signing (v2) in Rust.~~
   Answered: v2 signing in Rust (`automata-cli`'s `android::sign`), with
@@ -676,7 +678,13 @@ came next: your own WGSL for surfaces (`fn material`, named by a
 sit behind a fixed, validated interface, reload while you type, and a
 broken one falls back to the standard look with a `file:line:col` error.
 The Shader Lab shows hologram, dissolve and lava materials and CRT, ink and
-underwater effects (`examples/oberon/shader_lab`).
+underwater effects (`examples/oberon/shader_lab`). F2 video playback ✅
+followed: a Video Player plays AV1 WebM/MKV/IVF files (rav1d, with Vorbis
+sound through symphonia) full screen as an intro or cutscene, or on a mesh
+like a TV, with skipping, `entity.video` and `ctx.video`, and checks in
+`automata check` and exports. The Picture House shows both
+(`examples/oberon/picture_house`). That leaves F1 multiplayer, which gets
+a planning round of its own first.
 
 ## Process note
 

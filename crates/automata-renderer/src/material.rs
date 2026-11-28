@@ -212,7 +212,10 @@ pub(crate) struct MaterialInner {
     pub texture: Texture,
     /// The normal, metallic-roughness and emissive maps. Held so their
     /// addresses (part of [`Self::key`]) can't be reused while it lives.
-    pub _maps: [Texture; 3],
+    pub maps: [Texture; 3],
+    /// The uniform it was made with (kept to remake it with another base
+    /// texture: [`crate::Renderer::with_base_texture`]).
+    pub uniform: MaterialUniform,
     /// A hash of the uniform and the textures: materials with equal keys
     /// shade identically, so their draws batch (see `batch.rs`).
     pub key: u64,

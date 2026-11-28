@@ -47,7 +47,7 @@ build/
 The build runs in the background, so you can keep working while it runs.
 Its progress appears in the status bar and the Console. If anything
 fails, the Console opens and lists every problem: a missing script, a
-scene that won't load, or a missing template. **Open build folder** shows
+scene that won't load, a video that won't play, or a missing template. **Open build folder** shows
 the result in your file manager.
 
 | Setting | What it does |

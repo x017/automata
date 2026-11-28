@@ -50,6 +50,7 @@ this and `oberon run`, `test`, `export` and `doctor`.
 | [Terrain](terrain.md) | Sculpt hills, cliffs and beaches with brushes, paint four ground layers, Auto Paint, heightmaps |
 | [AI](ai.md) | State machines, behaviour trees, sight cones with line of sight, and hearing (`ctx.ai`) |
 | [Audio](audio.md) | Sound files, Audio Sources, previews, playing sounds from scripts |
+| [Video](video.md) | Intro videos and cutscenes full screen, videos on a mesh (a TV), skipping, `entity.video` |
 | [Prefabs & attributes](prefabs-and-attributes.md) | Reusable objects that stay linked: overrides, Apply / Revert, variants; custom per-entity data |
 | [Editor workflow](editor-workflow.md) | Editing many objects at once, snapping, Duplicate Along a Line, the Profiler |
 | [Exporting your game](exporting.md) | Building standalone Windows, Linux, macOS, Android and web games (Ctrl+Shift+B) |

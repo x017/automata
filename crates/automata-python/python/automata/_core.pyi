@@ -1074,6 +1074,8 @@ class EntityView:
     @property
     def audio_source(self) -> Optional[AudioSource]: ...
     @property
+    def video_player(self) -> Optional[VideoPlayer]: ...
+    @property
     def animation(self) -> Optional[AnimationRef]: ...
     @property
     def joint(self) -> Optional[JointRef]:
@@ -1145,6 +1147,7 @@ class FrameContext:
     physics2d: Physics2D
     audio: Audio
     screen: Screen
+    video: Video
     def quit(self) -> None: ...
 
 class AudioSource:
@@ -1174,6 +1177,53 @@ class AudioSource:
     def spatial(self) -> bool: ...
     @property
     def range(self) -> float: ...
+
+class VideoPlayer:
+    """A video attached to an entity (Oberon's Video Player component): an
+    AV1 ``.webm``/``.mkv``/``.ivf`` full screen (``target="screen"``) or on
+    the entity's mesh (``target="mesh"``)."""
+
+    def __init__(
+        self,
+        clip: str,
+        target: str = "screen",
+        play_on_start: bool = False,
+        looping: bool = False,
+        volume: float = 1.0,
+        skippable: bool = True,
+        fit: str = "contain",
+    ) -> None: ...
+    @property
+    def clip(self) -> str: ...
+    @property
+    def target(self) -> str: ...
+    @property
+    def play_on_start(self) -> bool: ...
+    @property
+    def looping(self) -> bool: ...
+    @property
+    def volume(self) -> float: ...
+    @property
+    def skippable(self) -> bool: ...
+    @property
+    def fit(self) -> str: ...
+
+class Video:
+    """Plays entities' Video Players (``ctx.video``)."""
+
+    def play(self, entity: Union[int, EntityView]) -> None: ...
+    def pause(self, entity: Union[int, EntityView]) -> None: ...
+    def resume(self, entity: Union[int, EntityView]) -> None: ...
+    def stop(self, entity: Union[int, EntityView]) -> None: ...
+    def skip(self, entity: Union[int, EntityView]) -> None: ...
+    def seek(self, entity: Union[int, EntityView], time: float) -> None: ...
+    def state(self, entity: Union[int, EntityView]) -> Optional[Dict[str, Any]]:
+        """``playing``, ``paused``, ``finished``, ``skipped``, ``time`` and
+        ``duration``, or None if it hasn't been played."""
+    def playing(self, entity: Union[int, EntityView]) -> bool: ...
+    @property
+    def covering(self) -> bool:
+        """Whether a full-screen video is showing."""
 
 class Animation:
     """Which clip an animated model plays (Oberon's Animation component)."""
@@ -1974,6 +2024,11 @@ def set_asset_root(path: str | None) -> None:
 def check_shader(path: str) -> str | None:
     """Checks a ``.wgsl`` shader by the engine's rules (no GPU needed):
     ``None`` when fine, else ``"file:line:col: message"``."""
+    ...
+
+def check_video(path: str) -> str | None:
+    """Checks a video file by the engine's rules: ``None`` when it plays
+    (AV1 in WebM, MKV or IVF), else what's wrong."""
     ...
 
 def asset_root() -> str | None:

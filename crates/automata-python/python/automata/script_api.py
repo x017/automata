@@ -387,6 +387,102 @@ class EntityAudio:
         return f"Audio({self._e.name!r})"
 
 
+class EntityVideo:
+    """``entity.video``: plays the entity's Video Player (an AV1 ``.webm``
+    full screen or on its mesh). States are from the start of the frame;
+    requests apply after it::
+
+        intro = ctx.scene.find("Intro")
+        if intro.video.finished:          # played to the end, or skipped
+            ctx.scene.load("menu.scene.ron")
+    """
+
+    __slots__ = ("_e",)
+
+    def __init__(self, entity):
+        self._e = entity
+
+    def _ask(self, *op) -> None:
+        e = self._e
+        if e._video_w is None:
+            e._video_w = []
+        e._video_w.append(list(op))
+        e._dirty.add("vid")
+
+    def play(self) -> None:
+        """Starts the video (restarts it if it's already playing)."""
+        self._ask("play")
+
+    def pause(self) -> None:
+        """Holds it at the current frame."""
+        self._ask("pause")
+
+    def resume(self) -> None:
+        """Carries on after ``pause()``."""
+        self._ask("resume")
+
+    def stop(self) -> None:
+        """Stops it and takes it off the screen (or mesh)."""
+        self._ask("stop")
+
+    def skip(self) -> None:
+        """Ends it now, as if it had played to the end (``skipped`` is set)."""
+        self._ask("skip")
+
+    def seek(self, time: float) -> None:
+        """Jumps to ``time`` seconds."""
+        time = float(time)
+        if time != time or time in (float("inf"), float("-inf")):
+            raise ValueError("time must be a number of seconds")
+        self._ask("seek", max(0.0, time))
+
+    def _state(self) -> dict:
+        rec = self._e._record.get("vid") or {}
+        return rec.get("state") or {}
+
+    @property
+    def clip(self) -> str:
+        """The video file."""
+        return (self._e._record.get("vid") or {}).get("clip", "")
+
+    @property
+    def target(self) -> str:
+        """Where it shows: ``"screen"`` or ``"mesh"``."""
+        return (self._e._record.get("vid") or {}).get("target", "screen")
+
+    @property
+    def playing(self) -> bool:
+        """Playing (not paused or done)."""
+        return bool(self._state().get("playing", False))
+
+    @property
+    def paused(self) -> bool:
+        return bool(self._state().get("paused", False))
+
+    @property
+    def finished(self) -> bool:
+        """It played to the end or was skipped (until played again)."""
+        return bool(self._state().get("finished", False))
+
+    @property
+    def skipped(self) -> bool:
+        """It finished by being skipped (a key press, or ``skip()``)."""
+        return bool(self._state().get("skipped", False))
+
+    @property
+    def time(self) -> float:
+        """Its position in seconds (0 before it's played)."""
+        return float(self._state().get("time", 0.0))
+
+    @property
+    def duration(self) -> float:
+        """Its length in seconds (0 before it's played)."""
+        return float(self._state().get("duration", 0.0))
+
+    def __repr__(self):
+        return f"Video({self._e.name!r})"
+
+
 class EntityAnimation:
     """``entity.animation``: plays the clips of the entity's animated model.
 
@@ -927,6 +1023,7 @@ class Entity:
         self._nav_w: dict[str, Any] | None = None
         self._rag_w: dict[str, Any] | None = None
         self._spr_w: dict[str, Any] | None = None
+        self._video_w: list[list[Any]] | None = None
 
     def _begin(self, record):
         """Starts a frame from a fresh record."""
@@ -943,6 +1040,7 @@ class Entity:
         self._nav_w = None
         self._rag_w = None
         self._spr_w = None
+        self._video_w = None
         self.name = record.get("name") or ""
         self.script = record.get("script")
 
@@ -1017,6 +1115,12 @@ class Entity:
     def audio(self) -> EntityAudio | None:
         """This entity's Audio Source: ``play()``, ``stop()``, ``playing``."""
         return EntityAudio(self)
+
+    @property
+    def video(self) -> "EntityVideo | None":
+        """This entity's Video Player: ``play()``, ``pause()``, ``skip()``,
+        ``seek(t)``, ``playing``, ``finished``, ``time``. None without one."""
+        return EntityVideo(self) if self._record.get("vid") is not None else None
 
     @property
     def animation(self) -> EntityAnimation | None:
@@ -1155,6 +1259,8 @@ class Entity:
             w["rag"] = dict(self._rag_w)
         if self._spr_w:
             w["spr"] = dict(self._spr_w)
+        if self._video_w:
+            w["vid"] = [list(op) for op in self._video_w]
         for key in ("p", "r", "s", "v", "cam"):
             if key in d and self._vals.get(key) is not None:
                 w[key] = self._vals[key]

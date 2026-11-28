@@ -142,6 +142,7 @@ m.bounds                    # ((min x, y, z), (max x, y, z)) or None
 at.set_asset_root(path)     # where relative model paths resolve (None resets)
 at.asset_root()             # the current root, or None
 at.check_shader(path)       # a .wgsl by the engine's rules: None, or "file:line:col: message"
+at.check_video(path)        # a video by the engine's rules: None (plays), or what's wrong
 ```
 
 Plain data; materialized on the GPU by the windowed driver, inert headless.
@@ -588,6 +589,7 @@ after the callback.
 | `ctx.physics` | 3D physics queries (below) |
 | `ctx.physics2d` | 2D physics queries |
 | `ctx.audio` | `Audio`: play and control sounds (below) |
+| `ctx.video` | `Video`: control entities' Video Players (below) |
 | `ctx.quit()` | ends the loop |
 
 ### SceneView / EntityView
@@ -717,6 +719,25 @@ ctx.audio.sound_count() -> int
 ctx.audio.low_pass -> float | None               # the cutoff, or None if clear
 ctx.audio.underwater -> bool                     # the camera's under water
 ```
+
+### Video (ctx.video)
+
+Entities' `VideoPlayer` components (see [Video](oberon/video.md)):
+
+```python
+at.VideoPlayer("videos/intro.webm", target="screen", play_on_start=False,
+               looping=False, volume=1.0, skippable=True, fit="contain")
+# target: "screen" | "mesh"; fit: "contain" | "cover" | "stretch"
+
+ctx.video.play(e) / pause(e) / resume(e) / stop(e) / skip(e)
+ctx.video.seek(e, 2.5)                           # seconds
+ctx.video.playing(e) -> bool
+ctx.video.state(e) -> dict | None                # playing, paused, finished, skipped, time, duration
+ctx.video.covering -> bool                       # a full-screen video is on
+```
+
+`e` is an entity id or `EntityView`. Requests apply after the frame's
+update. AV1 in WebM, MKV or IVF; a WebM's Vorbis sound track plays with it.
 
 Supported formats: WAV, OGG/Vorbis, MP3, FLAC, PCM. A missing or undecodable
 file raises `ValueError`; an unknown sound id raises `KeyError`.

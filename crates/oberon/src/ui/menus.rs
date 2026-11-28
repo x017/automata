@@ -86,6 +86,9 @@ pub enum DialogKind {
     /// Import a sound file (from anywhere) into the scene, or onto an
     /// entity's Audio Source.
     ImportSound(Option<u64>),
+    /// Import a video file (from anywhere) into the scene (full screen), or
+    /// onto an entity's Video Player.
+    ImportVideo(Option<u64>),
     /// Import a font file (from anywhere) into the project's `fonts/`.
     ImportFont,
     /// Pick a greyscale image for an entity's Terrain heights.
@@ -546,6 +549,12 @@ impl Ui {
                     "Import Sound…",
                     "",
                     UiAction::Dialog(DialogKind::ImportSound(None)),
+                    editing,
+                ));
+                items.push(MenuItem::ui(
+                    "Import Video…",
+                    "",
+                    UiAction::Dialog(DialogKind::ImportVideo(None)),
                     editing,
                 ));
                 items.push(MenuItem::ui(

@@ -30,4 +30,6 @@ crates/automata-python/python/automata/_core*.pyd
 # Web (web/README.md): the web crate's lockfile (CI resolves it from
 # crates.io), and the page CI and the exporter put together.
 /web/engine/Cargo.lock
+/web/engine/target
+/android/engine/target
 /web/dist

@@ -598,6 +598,16 @@ pub enum Intent {
         /// The sound file.
         path: PathBuf,
     },
+    /// Create an entity playing a video file full screen when the game
+    /// starts.
+    AddVideo(PathBuf),
+    /// Give an entity a Video Player with this clip (or swap its clip).
+    SetVideoClip {
+        /// Entity id.
+        id: u64,
+        /// The video file.
+        path: PathBuf,
+    },
     /// Play a sound file once in the editor (again stops it).
     PreviewSound(PathBuf),
     /// Open a script in the code editor.
@@ -700,6 +710,7 @@ impl Intent {
             | Self::SetMaterial { id, .. }
             | Self::SetPostShader { id, .. }
             | Self::SetAudioClip { id, .. }
+            | Self::SetVideoClip { id, .. }
             | Self::AttachScript { id, .. }
             | Self::RevertPrefab { id, paths: None } => Some(*id),
             _ => None,
@@ -738,6 +749,7 @@ impl Intent {
             | Self::SetMaterial { id, .. }
             | Self::SetPostShader { id, .. }
             | Self::SetAudioClip { id, .. }
+            | Self::SetVideoClip { id, .. }
             | Self::AttachScript { id, .. }
             | Self::RevertPrefab { id, paths: None } => *id = to,
             _ => return None,
@@ -994,6 +1006,8 @@ pub struct Ui {
     pub recent: Vec<PathBuf>,
     /// Decoded sound summaries for the Inspector.
     pub clips: crate::sounds::ClipCache,
+    /// Video summaries for the Inspector.
+    pub videos: crate::videos::VideoCache,
     /// The project directory (file dialogs and the Files panel), set by
     /// the app.
     pub project_root: PathBuf,
@@ -1146,6 +1160,7 @@ impl Ui {
             dialog: None,
             recent: Vec::new(),
             clips: crate::sounds::ClipCache::default(),
+            videos: crate::videos::VideoCache::default(),
             project_root: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
             file_drag: None,
             os_file_hover: false,
@@ -1804,7 +1819,7 @@ impl Ui {
                 .map_or(FileDrop::Nothing, |id| FileDrop::Entity(id, r)),
             (
                 t @ (FileDrop::Scene(_) | FileDrop::Entity(..)),
-                AssetKind::Model | AssetKind::Audio,
+                AssetKind::Model | AssetKind::Audio | AssetKind::Video,
             )
             | (
                 t @ FileDrop::Entity(..),
@@ -1834,6 +1849,10 @@ impl Ui {
                     at: Some((x, y)),
                 }),
                 (FileDrop::Scene(_), AssetKind::Prefab) => Some(Intent::InstantiatePrefab(path)),
+                (FileDrop::Scene(_), AssetKind::Video) => Some(Intent::AddVideo(path)),
+                (FileDrop::Entity(id, _), AssetKind::Video) => {
+                    Some(Intent::SetVideoClip { id, path })
+                }
                 (FileDrop::Scene(_), _) => Some(Intent::AddModel {
                     path,
                     at: Some((x, y)),
@@ -1877,6 +1896,7 @@ impl Ui {
             FileDrop::Scene(r) => {
                 let what = match kind {
                     AssetKind::Audio => "Add a sound here",
+                    AssetKind::Video => "Play it full screen",
                     AssetKind::Prefab => "Instantiate the prefab",
                     _ => "Add to scene",
                 };
@@ -1886,6 +1906,7 @@ impl Ui {
                 let who = doc.index_of(*id).map_or("", |i| doc.entities[i].name());
                 let what = match kind {
                     AssetKind::Audio => format!("Play from {who}"),
+                    AssetKind::Video => format!("Play on {who}"),
                     AssetKind::Script => format!("Attach to {who}"),
                     AssetKind::AnimGraph => format!("Animate {who}"),
                     _ => format!("Use on {who}"),
@@ -3163,6 +3184,28 @@ impl Ui {
                 if e.data.audio_source.as_ref().is_some_and(|a| a.spatial) {
                     y = self.float_row(canvas, x, y, w, e, "Range", Field::AudioRange);
                 }
+                y += 6.0;
+            }
+        }
+
+        if d.video_player.is_some() {
+            let kind = ComponentKind::VideoPlayer;
+            let (ny, open) = self.section(canvas, x, y, w, kind.label(), id, Some(kind), false);
+            y = ny;
+            if open {
+                y = self.video_rows(canvas, doc, x, y, w, e);
+                y = self.choice_row(canvas, x, y, w, e, "Show", Choice::VideoTarget);
+                if e.data
+                    .video_player
+                    .as_ref()
+                    .is_some_and(|v| v.target == automata_core::VideoTarget::Screen)
+                {
+                    y = self.choice_row(canvas, x, y, w, e, "Fit", Choice::VideoFit);
+                    y = self.flag_row(canvas, x, y, w, e, "Skippable", Flag::VideoSkippable);
+                }
+                y = self.flag_row(canvas, x, y, w, e, "Play On Start", Flag::VideoPlayOnStart);
+                y = self.flag_row(canvas, x, y, w, e, "Loop", Flag::VideoLoop);
+                y = self.float_row(canvas, x, y, w, e, "Volume", Field::VideoVolume);
                 y += 6.0;
             }
         }
@@ -5138,6 +5181,99 @@ impl Ui {
             };
             if self.button(canvas, change, "Change…", style) && editing {
                 self.open_sound_picker(Some(e.id));
+            }
+        }
+        y + 28.0
+    }
+
+    /// The Video Player's clip: file, size, length and codecs (or why it
+    /// can't play), and a button to change it.
+    fn video_rows(
+        &mut self,
+        canvas: &mut Canvas,
+        doc: &Document,
+        x: f32,
+        mut y: f32,
+        w: f32,
+        e: &EntityEntry,
+    ) -> f32 {
+        let Some(video) = e.data.video_player.as_ref() else {
+            return y;
+        };
+        let editing = self.play == PlayState::Editing;
+        let rel = video.clip.clone();
+        let file = doc.resolve(&rel);
+        let info = if rel.is_empty() {
+            Err("No video: drop an AV1 .webm here or choose one".to_string())
+        } else {
+            self.videos.get(&file).clone()
+        };
+        if self.row_visible(Rect::new(x, y, w, layout::FIELD_H)) {
+            self.row_label(canvas, x, y, "Clip");
+            let r = Rect::new(x + layout::LABEL_W, y, w - layout::LABEL_W, layout::FIELD_H);
+            canvas.fill_rounded(r.x, r.y, r.w, r.h, 3.0, color::field());
+            canvas.stroke_rounded(r.x, r.y, r.w, r.h, 3.0, color::border(), 1.0);
+            let shown = if rel.is_empty() { "None" } else { rel.as_str() };
+            canvas.text_clipped(
+                r.x + 6.0,
+                r.y + 3.0,
+                layout::FONT_SIZE,
+                shown,
+                if info.is_ok() {
+                    color::accent_soft()
+                } else {
+                    color::danger()
+                },
+                r.w - 12.0,
+            );
+            self.tip(
+                r,
+                "Double-click to show it in Files · drop a video here to swap",
+            );
+            if self.hot(r) {
+                self.cursor = CursorHint::Pointer;
+                if self.p.double_click && file.exists() {
+                    self.reveal_in_files(&file);
+                }
+            }
+        }
+        y += layout::ROW_STEP;
+        let label_w = w - layout::LABEL_W;
+        let (lines, c) = match &info {
+            Ok((line, None)) => (vec![line.clone()], color::text_dim()),
+            Ok((line, Some(problem))) => {
+                let mut lines = vec![line.clone()];
+                lines.extend(wrap_words(canvas, problem, label_w).into_iter().take(3));
+                (lines, color::warn())
+            }
+            Err(err) => (
+                wrap_words(canvas, err, label_w)
+                    .into_iter()
+                    .take(4)
+                    .collect(),
+                color::danger(),
+            ),
+        };
+        for line in lines {
+            if self.row_visible(Rect::new(x, y, w, 16.0)) {
+                canvas.text(x + layout::LABEL_W, y, layout::SMALL_SIZE, &line, c);
+            }
+            y += 16.0;
+        }
+        y += 4.0;
+        let change = Rect::new(x + layout::LABEL_W, y, label_w, 22.0);
+        if self.row_visible(change) {
+            let style = if editing {
+                ButtonStyle::Normal
+            } else {
+                ButtonStyle::Disabled
+            };
+            self.tip(
+                change,
+                "Pick a video (one from outside is copied into videos/)",
+            );
+            if self.button(canvas, change, "Change…", style) && editing {
+                self.open_file_dialog(menus::DialogKind::ImportVideo(Some(e.id)), None);
             }
         }
         y + 28.0

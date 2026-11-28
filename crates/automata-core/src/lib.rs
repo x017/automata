@@ -22,6 +22,7 @@ mod runtime;
 pub mod scene_file;
 pub mod strings;
 pub mod time;
+pub mod video;
 pub mod window;
 #[cfg(not(any(target_os = "android", target_os = "emscripten")))]
 pub mod winit_input;
@@ -37,6 +38,10 @@ pub use scene_file::{
 };
 pub use strings::StringTable;
 pub use time::Time;
+pub use video::{
+    VideoCommand, VideoEvent, VideoFit, VideoPlayback, VideoPlayer, VideoState, VideoStatus,
+    VideoTarget,
+};
 pub use window::{WindowConfig, WindowMode};
 
 pub use automata_input::InputState;

@@ -26,6 +26,7 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use kira::effect::filter::{FilterBuilder, FilterHandle};
@@ -172,6 +173,47 @@ fn pump_silent(
     for _ in 0..steps {
         backend.on_start_processing();
         backend.process();
+    }
+}
+
+/// Decoded sound held in memory, ready to play any number of times with
+/// [`AudioEngine::play_samples`] (cheap to clone: the frames are shared).
+#[derive(Clone)]
+pub struct Samples {
+    data: StaticSoundData,
+}
+
+impl fmt::Debug for Samples {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Samples")
+            .field("sample_rate", &self.data.sample_rate)
+            .field("frames", &self.data.frames.len())
+            .finish()
+    }
+}
+
+impl Samples {
+    /// Sound from stereo `[left, right]` frames at `sample_rate` Hz.
+    #[must_use]
+    pub fn new(sample_rate: u32, frames: &[[f32; 2]]) -> Self {
+        let frames: Arc<[kira::Frame]> = frames
+            .iter()
+            .map(|&[left, right]| kira::Frame { left, right })
+            .collect();
+        Self {
+            data: StaticSoundData {
+                sample_rate: sample_rate.max(1),
+                frames,
+                settings: kira::sound::static_sound::StaticSoundSettings::default(),
+                slice: None,
+            },
+        }
+    }
+
+    /// Its length in seconds.
+    #[must_use]
+    pub fn duration(&self) -> f64 {
+        self.data.duration().as_secs_f64()
     }
 }
 
@@ -424,6 +466,34 @@ impl AudioEngine {
         if looped {
             data = data.loop_region(..);
         }
+        self.start(data)
+    }
+
+    /// Plays decoded sound from memory (a video's sound track), from
+    /// `start_seconds` in, at linear `volume`. Returns its id, as
+    /// [`AudioEngine::play`] does; its [`AudioEngine::position`] is the
+    /// clock a video follows.
+    ///
+    /// # Errors
+    ///
+    /// [`AudioError::Play`] if the sound capacity was reached.
+    pub fn play_samples(
+        &mut self,
+        samples: &Samples,
+        volume: f64,
+        start_seconds: f64,
+    ) -> Result<u64, AudioError> {
+        self.sounds
+            .retain(|_, h| h.state() != PlaybackState::Stopped);
+        let data = samples
+            .data
+            .volume(linear_to_decibels(volume))
+            .start_position(start_seconds.max(0.0));
+        self.start(data)
+    }
+
+    /// Starts a sound and gives it an id.
+    fn start(&mut self, data: StaticSoundData) -> Result<u64, AudioError> {
         let handle = match &mut self.manager {
             #[cfg(feature = "cpal")]
             Manager::Device(manager) => manager.play(data),
@@ -685,6 +755,40 @@ mod tests {
         }
         let pos = engine.position(id).unwrap();
         assert!(pos > 0.05, "expected position to advance, got {pos}");
+    }
+
+    #[test]
+    fn samples_from_memory_play_from_where_they_are_asked_to() {
+        // One second of a 220 Hz tone at 8 kHz: a video's sound track.
+        let frames: Vec<[f32; 2]> = (0..8000_u16)
+            .map(|i| {
+                let v = (f32::from(i) / 8000.0 * 220.0 * std::f32::consts::TAU).sin();
+                [v * 0.5, v * 0.5]
+            })
+            .collect();
+        let samples = Samples::new(8000, &frames);
+        assert!((samples.duration() - 1.0).abs() < 1e-6);
+        let mut engine = AudioEngine::streaming();
+        let mut out = Vec::new();
+        stream::take_output(&mut out);
+        out.clear();
+        let id = engine.play_samples(&samples, 1.0, 0.5).unwrap();
+        assert_eq!(engine.status(id), Some(SoundStatus::Playing));
+        let start = engine.position(id).unwrap();
+        assert!((start - 0.5).abs() < 0.01, "{start}");
+        engine.pump_frame(0.1);
+        stream::take_output(&mut out);
+        let peak = out.iter().fold(0.0_f32, |m, s| m.max(s.abs()));
+        assert!(peak > 0.2, "expected the tone in the mix, peak {peak}");
+        // Positions are published as the next mix starts.
+        engine.pump_frame(0.05);
+        let now = engine.position(id).unwrap();
+        assert!(now > 0.55, "{now}");
+        // Shared frames: playing again costs no copy.
+        let again = samples.clone();
+        assert!(engine.play_samples(&again, 0.0, 0.0).is_ok());
+        assert_eq!(engine.sound_count(), 2);
+        assert!(format!("{samples:?}").contains("8000"));
     }
 
     #[test]

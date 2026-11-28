@@ -266,6 +266,8 @@ pub fn content_type(path: &Path) -> &'static str {
         "ogg" => "audio/ogg",
         "wav" => "audio/wav",
         "mp3" => "audio/mpeg",
+        "webm" => "video/webm",
+        "mkv" => "video/x-matroska",
         "txt" | "py" | "ron" => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
     }

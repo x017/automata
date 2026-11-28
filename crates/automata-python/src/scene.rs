@@ -220,6 +220,9 @@ impl PyEntity {
                         Py::new(py, crate::components::PyAudioSource::from_inner(v.clone()))?
                             .into_any()
                     }
+                    StagedComponent::VideoPlayer(v) => {
+                        Py::new(py, crate::video::PyVideoPlayer::from_inner(v.clone()))?.into_any()
+                    }
                     StagedComponent::ParticleEmitter(v) => Py::new(
                         py,
                         crate::particles::PyParticleEmitter::from_inner(v.clone()),
@@ -512,6 +515,9 @@ fn spawn_staged(scene: &mut Scene, staged: &StagedEntity) -> EntityId {
             StagedComponent::AudioSource(c) => {
                 let _ = scene.world_mut().insert_one(id, c.clone());
             }
+            StagedComponent::VideoPlayer(c) => {
+                let _ = scene.world_mut().insert_one(id, c.clone());
+            }
             StagedComponent::Animation(c) => {
                 let _ = scene.world_mut().insert_one(id, c.clone());
             }
@@ -734,6 +740,7 @@ struct EntitySnapshot {
     attributes: AttributeMap,
     script: Option<String>,
     audio_source: Option<automata_core::AudioSource>,
+    video_player: Option<automata_core::VideoPlayer>,
     animation: Option<automata_scene::AnimationState>,
     joint: Option<(automata_physics::Joint, automata_physics::JointState)>,
     attached: Option<(String, String)>,
@@ -782,6 +789,10 @@ impl SceneView {
                         attributes: attributes.map(|a| a.0.clone()).unwrap_or_default(),
                         script: script.map(|s| s.path.clone()),
                         audio_source: audio.cloned(),
+                        video_player: world
+                            .get::<&automata_core::VideoPlayer>(id)
+                            .ok()
+                            .map(|v| (*v).clone()),
                         animation: automata_scene::animation_state(world, id),
                         joint: world.get::<&automata_physics::Joint>(id).ok().map(|j| {
                             let state = world
@@ -926,6 +937,7 @@ pub struct EntityView {
     attributes: AttributeMap,
     script: Option<String>,
     audio_source: Option<automata_core::AudioSource>,
+    video_player: Option<automata_core::VideoPlayer>,
     animation: Option<automata_scene::AnimationState>,
     joint: Option<(automata_physics::Joint, automata_physics::JointState)>,
     attached: Option<(String, String)>,
@@ -946,6 +958,7 @@ impl EntityView {
             attributes: snapshot.attributes.clone(),
             script: snapshot.script.clone(),
             audio_source: snapshot.audio_source.clone(),
+            video_player: snapshot.video_player.clone(),
             animation: snapshot.animation.clone(),
             joint: snapshot.joint.clone(),
             attached: snapshot.attached.clone(),
@@ -1083,6 +1096,15 @@ impl EntityView {
         self.audio_source
             .clone()
             .map(crate::components::PyAudioSource::from_inner)
+    }
+
+    /// The entity's `VideoPlayer`, or `None`. Play it with
+    /// `ctx.video.play(view)`.
+    #[getter]
+    fn video_player(&self) -> Option<crate::video::PyVideoPlayer> {
+        self.video_player
+            .clone()
+            .map(crate::video::PyVideoPlayer::from_inner)
     }
 
     /// The entity's joint (`angle`, `broken`, `force`, `enabled`,

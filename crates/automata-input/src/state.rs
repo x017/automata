@@ -287,6 +287,13 @@ impl InputState {
         self.just_pressed_keys.contains(&key)
     }
 
+    /// Whether any key or mouse button (or a finger, which acts as the left
+    /// button) went down since the previous frame: "press any key".
+    #[must_use]
+    pub fn any_just_pressed(&self) -> bool {
+        !self.just_pressed_keys.is_empty() || !self.just_pressed_buttons.is_empty()
+    }
+
     /// Whether `key` was released since the previous frame.
     #[must_use]
     pub fn just_released(&self, key: KeyCode) -> bool {
@@ -355,6 +362,23 @@ mod tests {
             .iter()
             .map(|t| (t.finger, t.just_started, t.ended, t.primary))
             .collect()
+    }
+
+    #[test]
+    fn any_just_pressed_sees_keys_buttons_and_fingers_for_one_frame() {
+        let mut input = InputState::new();
+        assert!(!input.any_just_pressed());
+        input.handle_key(KeyCode::Space, ElementState::Pressed);
+        assert!(input.any_just_pressed());
+        input.end_frame();
+        assert!(!input.any_just_pressed(), "held, not new");
+        input.handle_key(KeyCode::Space, ElementState::Released);
+        input.end_frame();
+        input.handle_touch(3, TouchPhase::Started, 5.0, 5.0);
+        assert!(input.any_just_pressed());
+        input.end_frame();
+        input.handle_mouse_button(MouseButton::Right, ElementState::Pressed);
+        assert!(input.any_just_pressed());
     }
 
     #[test]

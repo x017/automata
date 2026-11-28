@@ -393,6 +393,9 @@ pub struct FrameContext {
     /// Window size, HUD drawing and cursor lock.
     #[pyo3(get)]
     pub screen: crate::screen::PyScreen,
+    /// Video Players: play, pause, skip, and where each video is.
+    #[pyo3(get)]
+    pub video: crate::video::PyVideo,
     /// Named Python-object storage.
     #[pyo3(get)]
     pub resources: PyResources,
@@ -423,9 +426,17 @@ impl FrameContext {
             physics2d,
             audio,
             screen,
+            video: crate::video::PyVideo::empty(),
             resources,
             quit,
         }
+    }
+
+    /// Gives the frame its `ctx.video`.
+    #[must_use]
+    pub fn with_video(mut self, video: crate::video::PyVideo) -> Self {
+        self.video = video;
+        self
     }
 }
 

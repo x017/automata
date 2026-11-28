@@ -283,6 +283,8 @@ pub enum Field {
     AudioPitch,
     /// Distance at which a 3D audio source falls silent (metres).
     AudioRange,
+    /// Video sound volume (1 = as recorded).
+    VideoVolume,
     /// Animation playback rate (1 = normal; negative plays backwards).
     AnimSpeed,
     /// Particles made per second.
@@ -472,6 +474,12 @@ pub enum Flag {
     AudioPlayOnStart,
     /// Audio source fades with distance from the camera.
     AudioSpatial,
+    /// The video starts when the game starts.
+    VideoPlayOnStart,
+    /// The video starts over when it ends.
+    VideoLoop,
+    /// A key press or click skips the full-screen video.
+    VideoSkippable,
     /// The animation's clip starts over when it ends.
     AnimLoop,
     /// The animation's clip plays when the game starts.
@@ -533,6 +541,27 @@ pub enum Choice {
     TerrainResolution,
     /// Box → Circle → Capsule 2D collider shape.
     Collider2DShape,
+    /// Where a video shows: Full Screen or On Mesh.
+    VideoTarget,
+    /// How a full-screen video fills the screen: Contain, Cover, Stretch.
+    VideoFit,
+}
+
+/// A video target's menu label.
+fn video_target_label(t: automata_core::VideoTarget) -> &'static str {
+    match t {
+        automata_core::VideoTarget::Screen => "Full Screen",
+        automata_core::VideoTarget::Mesh => "On Mesh",
+    }
+}
+
+/// A video fit's menu label.
+fn video_fit_label(f: automata_core::VideoFit) -> &'static str {
+    match f {
+        automata_core::VideoFit::Contain => "Contain (bars)",
+        automata_core::VideoFit::Cover => "Cover (crop)",
+        automata_core::VideoFit::Stretch => "Stretch",
+    }
 }
 
 /// The terrain resolutions offered, as labels and values.
@@ -726,6 +755,7 @@ pub fn get(data: &EntityData, field: Field) -> Option<f32> {
         F::AudioVolume => data.audio_source.as_ref()?.volume,
         F::AudioPitch => data.audio_source.as_ref()?.pitch,
         F::AudioRange => data.audio_source.as_ref()?.range,
+        F::VideoVolume => data.video_player.as_ref()?.volume,
         F::AnimSpeed => data.animation.as_ref()?.speed,
         F::Nav(_) | F::NavBake(_) => return nav_get(data, field),
         F::TwoD(f) => return crate::fields2d::get(data, f),
@@ -994,6 +1024,7 @@ pub fn range(field: Field) -> (f32, f32) {
         }
         F::CameraFov => (1.0, 179.0),
         F::AudioVolume
+        | F::VideoVolume
         | F::EnvToonBands
         | F::EnvOutline
         | F::EnvSunGlow
@@ -1111,6 +1142,7 @@ pub fn scrub_step(field: Field) -> f32 {
         | F::WaterCaustics
         | F::WaterWaveHeight
         | F::AudioVolume
+        | F::VideoVolume
         | F::AudioPitch
         | F::AnimSpeed
         | F::EnvExposure => 0.005,
@@ -1515,6 +1547,10 @@ pub fn set(data: &mut EntityData, field: Field, value: f32) -> bool {
             Some(j) => return joint_set(j, field, v),
             None => return false,
         },
+        F::VideoVolume => match &mut data.video_player {
+            Some(video) => video.volume = v,
+            None => return false,
+        },
         F::AudioVolume | F::AudioPitch | F::AudioRange => match &mut data.audio_source {
             Some(a) => match field {
                 F::AudioVolume => a.volume = v,
@@ -1556,6 +1592,9 @@ pub fn get_flag(data: &EntityData, flag: Flag) -> Option<bool> {
         Flag::ParticleFollowCamera => data.particle_emitter.as_ref()?.follow_camera,
         Flag::AudioPlayOnStart => data.audio_source.as_ref()?.play_on_start,
         Flag::AudioSpatial => data.audio_source.as_ref()?.spatial,
+        Flag::VideoPlayOnStart => data.video_player.as_ref()?.play_on_start,
+        Flag::VideoLoop => data.video_player.as_ref()?.looping,
+        Flag::VideoSkippable => data.video_player.as_ref()?.skippable,
         Flag::AnimLoop => data.animation.as_ref()?.looping,
         Flag::AnimPlayOnStart => data.animation.as_ref()?.play_on_start,
         Flag::AnimRootMotion => data.animation.as_ref()?.root_motion,
@@ -1638,6 +1677,19 @@ pub fn toggle(data: &mut EntityData, flag: Flag) -> bool {
             }
             None => return false,
         },
+        Flag::VideoPlayOnStart | Flag::VideoLoop | Flag::VideoSkippable => {
+            match &mut data.video_player {
+                Some(video) => {
+                    let slot = match flag {
+                        Flag::VideoPlayOnStart => &mut video.play_on_start,
+                        Flag::VideoLoop => &mut video.looping,
+                        _ => &mut video.skippable,
+                    };
+                    *slot = !*slot;
+                }
+                None => return false,
+            }
+        }
         Flag::AudioLoop | Flag::AudioPlayOnStart | Flag::AudioSpatial => {
             match &mut data.audio_source {
                 Some(a) => {
@@ -1774,6 +1826,8 @@ pub fn choice_label(data: &EntityData, choice: Choice) -> Option<&'static str> {
                 .map_or("Custom", |(label, _)| label)
         }
         Choice::Collider2DShape => crate::fields2d::shape_label(data)?,
+        Choice::VideoTarget => video_target_label(data.video_player.as_ref()?.target),
+        Choice::VideoFit => video_fit_label(data.video_player.as_ref()?.fit),
     })
 }
 
@@ -1958,6 +2012,14 @@ pub fn cycle(data: &mut EntityData, choice: Choice) -> bool {
             t.set_resolution(next);
         }
         Choice::Collider2DShape => return crate::fields2d::cycle_shape(data),
+        Choice::VideoTarget => match &mut data.video_player {
+            Some(v) => v.target = next_of(&automata_core::VideoTarget::ALL, v.target),
+            None => return false,
+        },
+        Choice::VideoFit => match &mut data.video_player {
+            Some(v) => v.fit = next_of(&automata_core::VideoFit::ALL, v.fit),
+            None => return false,
+        },
         Choice::JointKind => {
             use automata_physics::JointKind as K;
             let Some(j) = &mut data.joint else {
@@ -2162,6 +2224,12 @@ pub fn choice_options(data: &EntityData, choice: Choice) -> Vec<&'static str> {
         }
     }
     out
+}
+
+/// The option after `current` in `all`, wrapping round.
+fn next_of<T: Copy + PartialEq>(all: &[T], current: T) -> T {
+    let i = all.iter().position(|x| *x == current).unwrap_or(0);
+    all[(i + 1) % all.len()]
 }
 
 /// Label of a mesh surface that matches no preset.

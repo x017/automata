@@ -630,6 +630,43 @@ impl Renderer {
         )
     }
 
+    /// Replaces a texture's pixels with new RGBA8 data of the same size
+    /// (video frames, render-to-texture from the CPU). Everything using the
+    /// texture (sprites, materials) shows the new pixels from the next
+    /// frame on. Only the full-size level is rewritten, so use a texture
+    /// from [`Renderer::create_texture_rgba`], not a mipmapped one.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `rgba.len()` isn't the texture's `width * height * 4`.
+    pub fn update_texture_rgba(&self, texture: &Texture, rgba: &[u8]) {
+        let (width, height) = texture.size();
+        assert_eq!(
+            rgba.len(),
+            (width as usize) * (height as usize) * 4,
+            "RGBA data length must be the texture's width * height * 4"
+        );
+        self.ctx.queue().write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture.inner.texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            rgba,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(4 * width),
+                rows_per_image: Some(height),
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+    }
+
     /// Creates a texture from raw RGBA8 data with nearest-neighbor sampling
     /// (for pixel art).
     ///
@@ -710,6 +747,24 @@ impl Renderer {
             [values[4], values[5], values[6], values[7]],
         ];
         self.build_material(params, &uniform, textures, Some((shader.clone(), values)))
+    }
+
+    /// A copy of `material` with `texture` as its base colour map (a video
+    /// playing on a screen in the world): the same colour, surface, other
+    /// maps and shader. Rewriting `texture`'s pixels later
+    /// ([`Renderer::update_texture_rgba`]) shows on it without remaking it.
+    #[must_use]
+    pub fn with_base_texture(&self, material: &Material, texture: &Texture) -> Material {
+        let inner = &material.inner;
+        let [normal, metallic_roughness, emissive] = inner.maps.clone();
+        let textures = crate::MaterialTextures {
+            base: Some(texture.clone()),
+            normal: Some(normal),
+            metallic_roughness: Some(metallic_roughness),
+            emissive: Some(emissive),
+        };
+        let shader = inner.shader.clone().map(|s| (s, inner.shader_params));
+        self.build_material(&inner.params, &inner.uniform, textures, shader)
     }
 
     /// Compiles a custom shader from WGSL `source` (see [`crate::check_shader`]
@@ -839,7 +894,8 @@ impl Renderer {
                 bind_group,
                 params: *params,
                 texture: base,
-                _maps: [normal, metallic_roughness, emissive],
+                maps: [normal, metallic_roughness, emissive],
+                uniform: *uniform,
                 key,
                 shader,
                 shader_params,
@@ -4329,6 +4385,49 @@ mod tests {
     }
 
     #[test]
+    fn offscreen_video_screens_show_the_texture_and_its_updates() {
+        let Some(mut renderer) = pollster::block_on(offscreen()) else {
+            eprintln!("no GPU adapter; skipping video screen test");
+            return;
+        };
+        let size = renderer.size();
+        let target = target(renderer.context().device(), size);
+        let quad = renderer.create_mesh(&MeshData::quad(2.0));
+        // A glowing white screen, so lighting doesn't matter.
+        let screen = renderer.create_pbr_material(
+            &crate::MaterialParams {
+                emissive: [1.0; 3],
+                glow_light: 0.0,
+                ..crate::MaterialParams::default()
+            },
+            crate::MaterialTextures::default(),
+        );
+        let frame = renderer.create_texture_rgba(2, 2, &[255u8, 0, 0, 255].repeat(4));
+        let playing = renderer.with_base_texture(&screen, &frame);
+        assert_eq!(playing.params(), screen.params());
+        assert!(!playing.shares_with(&screen));
+        let mut draw = DrawList::new();
+        draw.set_camera_3d(Camera3D::new(
+            glam::Vec3::new(0.0, 0.0, 3.0),
+            glam::Vec3::ZERO,
+        ));
+        draw.mesh(&quad, glam::Mat4::IDENTITY, &playing);
+        renderer.render_offscreen(&draw, &target);
+        let red = center_pixel(&read_pixels(&renderer, &target, size), size);
+        assert!(
+            red[0] > 150 && red[0] > 2 * u8::max(red[1], red[2]),
+            "{red:?}"
+        );
+        renderer.update_texture_rgba(&frame, &[0u8, 0, 255, 255].repeat(4));
+        renderer.render_offscreen(&draw, &target);
+        let blue = center_pixel(&read_pixels(&renderer, &target, size), size);
+        assert!(
+            blue[2] > 150 && blue[2] > 2 * u8::max(blue[0], blue[1]),
+            "{blue:?}"
+        );
+    }
+
+    #[test]
     fn offscreen_sprite_draws_textured_quad() {
         let Some(mut renderer) = pollster::block_on(offscreen()) else {
             eprintln!("no GPU adapter; skipping sprite render test");
@@ -4349,6 +4448,31 @@ mod tests {
             center[0] > 200 && center[1] < 60,
             "expected red sprite at center, got {center:?}"
         );
+    }
+
+    #[test]
+    fn offscreen_updated_textures_show_their_new_pixels() {
+        let Some(mut renderer) = pollster::block_on(offscreen()) else {
+            eprintln!("no GPU adapter; skipping texture update test");
+            return;
+        };
+        let size = renderer.size();
+        let target = target(renderer.context().device(), size);
+        // A video frame: drawn red, then rewritten blue in place.
+        let texture = renderer.create_texture_rgba(4, 4, &[255u8, 0, 0, 255].repeat(16));
+        let mut draw = DrawList::new();
+        draw.screen_sprite(
+            Sprite::new(texture.clone())
+                .position(glam::Vec2::new(32.0, 32.0))
+                .size(glam::Vec2::new(64.0, 64.0)),
+        );
+        renderer.render_offscreen(&draw, &target);
+        let red = center_pixel(&read_pixels(&renderer, &target, size), size);
+        assert!(red[0] > 200 && red[2] < 60, "{red:?}");
+        renderer.update_texture_rgba(&texture, &[0u8, 0, 255, 255].repeat(16));
+        renderer.render_offscreen(&draw, &target);
+        let blue = center_pixel(&read_pixels(&renderer, &target, size), size);
+        assert!(blue[2] > 200 && blue[0] < 60, "{blue:?}");
     }
 
     #[test]
