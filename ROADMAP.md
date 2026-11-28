@@ -1312,8 +1312,10 @@ one file. See [Video](docs/wiki/oberon/video.md).
   skipping and pausing.
 - ✅ Export: `automata check` and builds fail on a missing or non-AV1
   video and warn about its sound; the web server knows `.webm`/`.mkv`.
-  Android's template grows by about 0.7 MB per processor type for the
-  decoder, and its CI budget went from 19 to 19.5 MB.
+  The decoder adds about 0.6 MB per processor type to Android's
+  template (17.9 MB arm64, 18.8 MB x86_64), so its CI budget went from 19
+  to 19.5 MB. The web download is 17.97 MB (10.85 MB gzipped), inside
+  its budget.
 - ✅ Example: `examples/oberon/picture_house`, an intro with sound that
   hands over to a looping TV in a room, with keys to pause, rewind and
   replay the intro.

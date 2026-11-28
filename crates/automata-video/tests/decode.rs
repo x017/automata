@@ -55,6 +55,24 @@ fn frame_at(stream: &mut VideoStream, time: f64) -> Frame {
     }
 }
 
+/// Waits until asking for `time` shows the frame stamped `want`. Frames
+/// that aren't decoded yet don't hold the caller up, so a worker that's
+/// behind hands out an earlier one first.
+fn frame_stamped(stream: &mut VideoStream, time: f64, want: f64) -> Frame {
+    let start = Instant::now();
+    loop {
+        let f = frame_at(stream, time);
+        if (f.time - want).abs() < 1e-3 {
+            return f;
+        }
+        assert!(
+            f.time < want && start.elapsed() < Duration::from_secs(20),
+            "got the frame at {} waiting for {want}",
+            f.time
+        );
+    }
+}
+
 #[test]
 fn probe_reads_webm_and_ivf() {
     let webm = probe(&clip("tiny.webm")).unwrap();
@@ -147,8 +165,8 @@ fn seeking_and_looping() {
         assert!((f.time - 0.7).abs() < 1e-3, "{}", f.time);
         assert!(is_blue(&f));
         // Play to the end, then loop back to the start.
-        let f = frame_at(&mut s, 0.9);
-        assert!((f.time - 0.9).abs() < 1e-3);
+        let f = frame_stamped(&mut s, 0.9, 0.9);
+        assert!(is_blue(&f));
         s.seek(0.0);
         let f = frame_at(&mut s, 0.0);
         assert!(f.time.abs() < 1e-3, "{}", f.time);
