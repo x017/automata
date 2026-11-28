@@ -60,7 +60,8 @@ the file.
 | When writes apply | After all scripts have run | The same |
 | `ctx.events`, `ctx.resources`, `ctx.quit()` | — | ✓ |
 | The rest of the engine's physics (impulses, queued casts) | — | ✓ |
-| Spawning: `ctx.raw.scene.spawn(prefab)` | — | ✓ |
+| Spawning prefab files: `ctx.scene.spawn("prefabs/coin.prefab")` | ✓ | ✓ |
+| Spawning an `at.Prefab` or `at.Entity` built in code | — | ✓ |
 
 Both columns run the same code for `entity` and `ctx`, and a shared test
 suite holds them to the same results. Stick to the common rows and a

@@ -318,3 +318,115 @@ def test_a_despawned_twin_frees_the_name(tmp_path):
     host.frame([{"id": 1, "name": "Coin", "script": str(script)},
                 {"id": 2, "name": "Coin", "attrs": {"v": 1}}])
     assert host.ctx.get("Coin:attr:v") == 1
+
+
+class SpawningBackend(Backend):
+    """Makes spawned entities the way a driver would: ids from 100 up."""
+
+    def __init__(self, base):
+        super().__init__()
+        self.base = base
+        self.made = {}  # driver id -> record
+        self.answers = []
+        self.next_id = 100
+        self.hit = None
+
+    def base_dir(self):
+        return self.base
+
+    def run(self, out):
+        self.answers = []
+        for req in out.spawns:
+            if req["prefab"] == "prefabs/broken.prefab":
+                self.answers.append((req["id"], None, "broken.prefab: bad RON"))
+                continue
+            self.next_id += 1
+            rec = {"id": self.next_id, "name": req.get("name", "Coin"), "p": req.get("p", (0, 0, 0)),
+                   "attrs": {"value": 1, **req.get("attrs", {})}}
+            self.made[self.next_id] = rec
+            self.answers.append((req["id"], self.next_id, None))
+        for w in out.writes:
+            rec = self.made.get(w["id"])
+            if rec is not None and w.get("despawn"):
+                del self.made[w["id"]]
+            elif rec is not None and "p" in w:
+                rec["p"] = w["p"]
+
+    def take_spawned(self):
+        done, self.answers = self.answers, []
+        return done
+
+    def raycast(self, origin, direction, max_distance, ignore_id):
+        return self.hit
+
+
+def test_spawned_entities_keep_their_id_and_writes(tmp_path):
+    (tmp_path / "prefabs").mkdir()
+    for name in ("coin", "broken"):
+        write(tmp_path / "prefabs" / f"{name}.prefab", "(version: 1, entities: [])")
+    script = tmp_path / "s.py"
+    write(script, """
+def update(entity, ctx):
+    n = entity.state["n"] = entity.state.get("n", 0) + 1
+    if n == 1:
+        c = entity.state["c"] = ctx.scene.spawn("prefabs/coin.prefab", position=(1, 2, 3),
+                                                 name="Gold", attributes={"extra": 2})
+        c.transform.position = (4, 2, 3)
+        c.attributes["more"] = 3
+        c.audio.play()
+        ctx.scene.spawn("prefabs/broken.prefab", name="Bad")
+    if n == 2:
+        hit = ctx.physics.raycast((0, 0, 0), (1, 0, 0), ignore=entity.state["c"])
+        entity.attributes["hit_gold"] = hit is not None and hit.entity is entity.state["c"]
+    if n == 3:
+        entity.state["c"].despawn()
+""")
+    backend = SpawningBackend(str(tmp_path))
+    host = api.ScriptHost(backend, on_error="raise")
+    me = {"id": 1, "name": "S", "script": str(script)}
+
+    out = host.frame([me], frame=1)
+    gold, bad = out.spawns
+    assert gold["id"] < 0 and gold["prefab"] == "prefabs/coin.prefab"
+    # Same-frame writes fold into the request; the rest wait.
+    assert gold["p"] == (4.0, 2.0, 3.0) and gold["attrs"] == {"extra": 2, "more": 3}
+    assert out.writes == []
+    handle = host.entities[gold["id"]]
+    assert handle.name == "Gold" and host.ctx.scene.find("Gold") is handle
+    backend.run(out)
+
+    backend.hit = (101, (1, 0, 0), (-1, 0, 0), 1.0)
+    out = host.frame([me] + list(backend.made.values()), frame=2)
+    assert host.entities[gold["id"]] is handle and handle.attributes["value"] == 1
+    assert out.writes[0] == {"id": 101, "audio": "play"}
+    assert host.entities[1].attributes["hit_gold"] is True
+    assert ("warn", "couldn't spawn Bad: broken.prefab: bad RON") in backend.logs
+    assert "Bad" not in host.ctx.scene
+    backend.run(out)
+
+    out = host.frame([me] + list(backend.made.values()), frame=3)
+    assert {"id": 101, "despawn": True} in out.writes
+    backend.run(out)
+    host.frame([me] + list(backend.made.values()), frame=4)
+    assert host._real_of == {} and host._public_of == {}
+    assert not backend.errors
+
+
+def test_spawn_checks_its_prefab(tmp_path):
+    host = api.ScriptHost(Backend())
+    host.backend.base_dir = lambda: str(tmp_path)
+    with pytest.raises(FileNotFoundError, match="nope.prefab"):
+        host.ctx.scene.spawn("nope.prefab")
+    with pytest.raises(TypeError, match="prefab file's path"):
+        host.ctx.scene.spawn(42)
+    write(tmp_path / "a.prefab", "")
+    with pytest.raises(ValueError, match="can't contain"):
+        host.ctx.scene.spawn("a.prefab", name="a:b")
+    # A spawn the driver never answers is dropped, with a warning.
+    e = host.ctx.scene.spawn("a.prefab")
+    assert e.name == "a" and e.id < 0
+    out = host._collect()
+    assert [s["prefab"] for s in out.spawns] == ["a.prefab"]
+    host.frame([], frame=2)
+    assert e.id not in host.entities
+    assert host.backend.logs == [("warn", "couldn't spawn a: the game didn't make it")]

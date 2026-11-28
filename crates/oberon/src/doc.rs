@@ -1370,6 +1370,14 @@ impl Document {
         self.redo.clear();
     }
 
+    /// Appends an entity a running game spawned, to Play's copy of the
+    /// document: no undo step, no selection change. Returns its new id.
+    pub fn push_spawned(&mut self, data: EntityData) -> u64 {
+        let id = self.alloc_id();
+        self.entities.push(EntityEntry { id, data });
+        id
+    }
+
     fn alloc_id(&mut self) -> u64 {
         let id = self.next_id;
         self.next_id += 1;

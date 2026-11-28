@@ -145,7 +145,45 @@ instances: load a prefab, change its instances, and save them with
 `at.Prefab([...]).save(...)`. `examples/oberon/lamplight_lane/build_level.py`
 does exactly that for its warm lamps.
 
-> Spawning from **Oberon behaviour scripts** isn't supported in the
-> editor's Play mode yet. Place prefabs in the scene and enable or move
-> them from scripts instead, or run the scene with `at.run_scene`, where
-> the full engine API is available through `ctx.raw`.
+### Spawning while the game runs
+
+Behaviour scripts add prefabs to the running game with `ctx.scene.spawn`, in
+Oberon's Play mode and in `at.run_scene` alike:
+
+```python
+def update(entity, ctx):
+    if ctx.input.just_pressed("space"):
+        coin = ctx.scene.spawn(
+            "prefabs/coin.prefab",        # relative to the scene's folder
+            position=(0, 5, 0),           # where the prefab's root goes
+            rotation=(0, 1.57, 0),        # the root's, in radians
+            scale=(2, 2, 2),
+            name="Big Coin",
+            attributes={"value": 10},     # set over the prefab's own
+        )
+        entity.state["coins"].append(coin)
+```
+
+- `spawn` returns the new root entity straight away. Keep it to move it,
+  read it or `despawn()` it later. Its `id` stays the same for its whole
+  life.
+- All of the prefab's entities come along. The others keep their offsets
+  from the root. Variants follow their base prefab, as they do in scenes.
+- The entity joins the game at the end of the frame, like every other
+  change a script makes. From the next frame its own script starts, and
+  `ctx.scene` finds it with all of the prefab's values. Until then the
+  handle reads back what you passed to `spawn`. Anything you change on it
+  this frame is kept.
+- A missing prefab file raises `FileNotFoundError` where you call `spawn`.
+  If a file can't be read, the Console says why and the handle goes away
+  the next frame.
+- In `at.run_scene`, `spawn` also takes an `at.Prefab` or an `at.Entity` you
+  built in code.
+
+[Crate Drop](../../../examples/oberon/crate_drop/README.md)
+is a small project that drops physics crates from two prefabs. One of them
+is a variant.
+
+From an engine update callback (no behaviour scripts), `ctx.scene.spawn`
+takes an `at.Entity` or `at.Prefab` and the same keywords. It returns a
+ticket: on the next frame, `ctx.scene.spawned[ticket]` is the new root's id.

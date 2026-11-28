@@ -227,6 +227,9 @@ pub struct FrameInput {
     /// The connected gamepads' names, for `ctx.input.controller` and
     /// `ctx.input.prompt`.
     pub pads: Vec<String>,
+    /// What became of the last reply's spawns: the script side's stand-in
+    /// id and the new entity's document id, or why it failed.
+    pub spawned: Vec<(i64, Result<u64, String>)>,
 }
 
 /// What a script asked of an entity's Audio Source.
@@ -300,6 +303,9 @@ pub struct HudItem {
 /// The runner's reply to one frame.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct FrameReply {
+    /// Prefabs to spawn (before the writes, which may already change
+    /// them).
+    pub spawns: Vec<SpawnRequest>,
     /// Entity changes.
     pub writes: Vec<EntityWrite>,
     /// One-shot sounds to start.
@@ -376,6 +382,26 @@ pub struct BurstRequest {
     pub direction: Option<[f32; 3]>,
     /// How many particles, if not the effect's own burst.
     pub count: Option<u32>,
+}
+
+/// A prefab a script spawned (`ctx.scene.spawn`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SpawnRequest {
+    /// The script side's stand-in id for the new entity (negative); the
+    /// reply to it ([`FrameInput::spawned`]) pairs it with the real one.
+    pub id: i64,
+    /// The `.prefab` file, relative to the scene's folder.
+    pub prefab: String,
+    /// Where the prefab's root goes (its other entities move with it).
+    pub position: Option<[f32; 3]>,
+    /// The root's rotation (Euler radians, XYZ).
+    pub rotation: Option<[f32; 3]>,
+    /// The root's scale.
+    pub scale: Option<[f32; 3]>,
+    /// A new name for the root.
+    pub name: Option<String>,
+    /// Attributes set on the root, over the prefab's own.
+    pub attributes: BTreeMap<String, AttributeValue>,
 }
 
 /// What a script changed on one entity.
@@ -916,6 +942,25 @@ fn frame_input_json(msg: &mut Json, input: &FrameInput) {
         msg.set(
             "water",
             Json::Arr(input.water.iter().map(|w| Json::floats(w)).collect()),
+        );
+    }
+    if !input.spawned.is_empty() {
+        msg.set(
+            "spawned",
+            Json::Arr(
+                input
+                    .spawned
+                    .iter()
+                    .map(|(stand_in, result)| match result {
+                        Ok(id) => Json::Arr(vec![Json::Int(*stand_in), Json::Int(*id as i64)]),
+                        Err(e) => Json::Arr(vec![
+                            Json::Int(*stand_in),
+                            Json::Null,
+                            Json::from(e.as_str()),
+                        ]),
+                    })
+                    .collect(),
+            ),
         );
     }
     if !input.playing.is_empty() {
@@ -1550,6 +1595,25 @@ fn parse_burst(v: &Json) -> Option<BurstRequest> {
 }
 
 /// `[entity id, count]`.
+fn parse_spawn(v: &Json) -> Option<SpawnRequest> {
+    let text = |k: &str| v.get(k).and_then(Json::as_str).map(str::to_string);
+    Some(SpawnRequest {
+        id: v.get("id")?.as_i64()?,
+        prefab: text("prefab")?,
+        position: v.get("p").and_then(Json::as_floats::<3>),
+        rotation: v.get("r").and_then(Json::as_floats::<3>),
+        scale: v.get("s").and_then(Json::as_floats::<3>),
+        name: text("name"),
+        attributes: v
+            .get("attrs")
+            .and_then(Json::as_obj)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|(k, v)| Some((k.clone(), attr_from_json(v)?)))
+            .collect(),
+    })
+}
+
 fn parse_emit(v: &Json) -> Option<(u64, u32)> {
     let a = v.as_arr()?;
     let id = u64::try_from(a.first()?.as_i64()?).ok()?;
@@ -1622,6 +1686,7 @@ pub fn parse_msg(line: &str) -> Option<BridgeMsg> {
         "frame" => {
             let list = |key: &str| v.get(key).and_then(Json::as_arr).unwrap_or_default();
             BridgeMsg::Frame(FrameReply {
+                spawns: list("spawns").iter().filter_map(parse_spawn).collect(),
                 writes: list("writes").iter().filter_map(parse_write).collect(),
                 sounds: list("sounds").iter().filter_map(parse_sound).collect(),
                 hud: list("hud").iter().filter_map(parse_hud).collect(),
@@ -1714,6 +1779,34 @@ pub fn key_name(code: winit::keyboard::KeyCode) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spawns_parse_and_their_answers_go_back() {
+        let Some(BridgeMsg::Frame(reply)) = parse_msg(
+            r#"{"op":"frame","frame":1,"writes":[],"spawns":[{"id":-1,"prefab":"prefabs/coin.prefab","p":[1,2,3],"r":[0,1.5,0],"name":"Gold","attrs":{"value":5}},{"id":-2,"prefab":"a.prefab"},{"prefab":"no id"}]}"#,
+        ) else {
+            panic!("not a frame");
+        };
+        assert_eq!(reply.spawns.len(), 2);
+        let gold = &reply.spawns[0];
+        assert_eq!((gold.id, gold.prefab.as_str()), (-1, "prefabs/coin.prefab"));
+        assert_eq!(gold.position, Some([1.0, 2.0, 3.0]));
+        assert_eq!(gold.rotation, Some([0.0, 1.5, 0.0]));
+        assert_eq!((gold.scale, gold.name.as_deref()), (None, Some("Gold")));
+        assert_eq!(gold.attributes["value"], AttributeValue::Int(5));
+        assert!(reply.spawns[1].attributes.is_empty());
+
+        let mut msg = Json::Obj(Vec::new());
+        let input = FrameInput {
+            spawned: vec![(-1, Ok(12)), (-2, Err("a.prefab: missing".into()))],
+            ..FrameInput::default()
+        };
+        frame_input_json(&mut msg, &input);
+        assert_eq!(
+            msg.get("spawned").unwrap().dump(),
+            r#"[[-1,12],[-2,null,"a.prefab: missing"]]"#
+        );
+    }
 
     #[test]
     fn parses_runner_messages() {

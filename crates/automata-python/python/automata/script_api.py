@@ -2110,11 +2110,13 @@ class Physics:
             return None
         d = (d[0] / length, d[1] / length, d[2] / length)
         ignore_id = getattr(ignore, "id", ignore)
+        if ignore_id is not None:
+            ignore_id = self._host._driver_id(ignore_id)
         hit = self._host.backend.raycast(o, d, float(max_distance), ignore_id)
         if hit is None:
             return None
         sid, point, normal, distance = hit
-        return Hit(self._host.entities.get(sid), point, normal, distance)
+        return Hit(self._host.entities.get(self._host._script_id(sid)), point, normal, distance)
 
     def water_height(self, x: float, z: float) -> float | None:
         """The height of the water surface at world ``(x, z)``, waves
@@ -3672,7 +3674,7 @@ class Particles:
         Particle Emitter component), on top of its rate."""
         n = max(0, int(count))
         if n:
-            self._host.backend.burst_emitter(getattr(entity, "id", entity), n)
+            self._host.backend.burst_emitter(self._host._driver_id(getattr(entity, "id", entity)), n)
 
     @staticmethod
     def _effect(effect):
@@ -5675,6 +5677,20 @@ def _inside(pos, rect):
     return x <= pos[0] < x + w and y <= pos[1] < y + h
 
 
+def _prefab_path(prefab):
+    """``ctx.scene.spawn``'s prefab argument as a ``/``-separated path."""
+    path = getattr(prefab, "path", prefab) if not isinstance(prefab, str) else prefab
+    try:
+        path = os.fspath(path)
+    except TypeError:
+        raise TypeError(
+            f"spawn takes a prefab file's path like 'prefabs/coin.prefab', not {prefab!r}"
+        ) from None
+    if not isinstance(path, str) or not path:
+        raise TypeError(f"spawn takes a prefab file's path like 'prefabs/coin.prefab', not {prefab!r}")
+    return path.replace("\\", "/")
+
+
 class SceneView:
     """``ctx.scene``: entities by name, by id, or all of them."""
 
@@ -5706,6 +5722,33 @@ class SceneView:
     def by_id(self, entity_id: int) -> Entity | None:
         """The entity with this id (as in ``Hit.entity.id``), or None."""
         return self._host.entities.get(entity_id)
+
+    def spawn(
+        self,
+        prefab: Any,
+        position: Iterable[float] | None = None,
+        rotation: Iterable[float] | None = None,
+        scale: Iterable[float] | None = None,
+        name: str | None = None,
+        attributes: dict[str, Any] | None = None,
+    ) -> Entity:
+        """Adds a prefab's entities to the running scene and returns the
+        root's handle right away.
+
+        ``prefab`` is a ``.prefab`` file's path, relative to the scene's
+        folder (``"prefabs/coin.prefab"``); ``run_scene`` also takes an
+        ``at.Prefab`` or ``at.Entity``. ``position`` places the root (the
+        other entities keep their offsets from it); ``rotation`` (Euler
+        radians), ``scale`` and ``name`` set the root's, and
+        ``attributes`` are set on it over the prefab's own.
+
+        The new entity exists from the next frame: then its script starts,
+        it shows in ``ctx.scene`` with all of the prefab's values, and
+        writes made to the handle this frame are applied. Until then the
+        handle reads back what you gave here. Its ``id`` stays the same for
+        its whole life. A missing prefab file raises ``FileNotFoundError``.
+        """
+        return self._host.spawn(prefab, position, rotation, scale, name, attributes)
 
     @property
     def entity_count(self) -> int:
@@ -7898,16 +7941,23 @@ class FrameOutput:
     ``hud``: draw items. ``lock``: True/False to capture/free the cursor,
     or None. ``settings``: player settings to apply now, ``{"volume": 0.5,
     "graphics": "low"}`` (either may be missing), or None.
+
+    ``spawns``: prefabs to add, before applying ``writes``: dicts with
+    ``id`` (a negative stand-in), ``prefab`` (what
+    :meth:`Backend.prepare_spawn` returned) and optionally ``p``, ``r``,
+    ``s``, ``name`` and ``attrs`` (set over the prefab's own). The driver
+    answers in the next frame's :meth:`Backend.take_spawned`.
     """
 
-    __slots__ = ("writes", "sounds", "hud", "lock", "settings")
+    __slots__ = ("writes", "sounds", "hud", "lock", "settings", "spawns")
 
-    def __init__(self, writes, sounds, hud, lock, settings=None):
+    def __init__(self, writes, sounds, hud, lock, settings=None, spawns=None):
         self.writes = writes
         self.sounds = sounds
         self.hud = hud
         self.lock = lock
         self.settings = settings
+        self.spawns = spawns if spawns is not None else []
 
 
 class Backend:
@@ -7963,6 +8013,24 @@ class Backend:
 
     def burst_emitter(self, entity_id, count):
         """``count`` extra particles from an entity's own emitter."""
+
+    def prepare_spawn(self, prefab):
+        """Checks what ``ctx.scene.spawn`` was given, raising if it can't
+        be spawned, and returns what the frame's spawn request carries
+        (``FrameOutput.spawns[i]["prefab"]``). The default takes a prefab
+        file's path relative to :meth:`base_dir` and returns it with ``/``
+        separators."""
+        path = _prefab_path(prefab)
+        full = path if os.path.isabs(path) else os.path.join(self.base_dir(), *path.split("/"))
+        if not os.path.isfile(full):
+            raise FileNotFoundError(f"no prefab file {path!r} (looked for {full})")
+        return path
+
+    def take_spawned(self):
+        """What became of the previous frame's spawn requests:
+        ``[(stand-in id, the new entity's id or None, error or None)]``.
+        A request left out counts as failed."""
+        return []
 
     def source_playing(self, entity):
         return False
@@ -8058,6 +8126,16 @@ class ScriptHost:
         self._subs = []
         self._timers = []  # Timers and Tweens, oldest first
         self._running = None  # (script, entity) whose code runs now
+        # Spawning: entities spawned this frame (stand-in id -> [entity,
+        # request]), those waiting for the driver's answer, writes kept
+        # until they exist, and the ids spawned entities keep (stand-in ->
+        # driver id and back).
+        self._spawn_seq = 0
+        self._spawning = {}
+        self._awaiting = {}
+        self._held_writes = []
+        self._real_of = {}
+        self._public_of = {}
 
     # --- frames -----------------------------------------------------------
 
@@ -8092,13 +8170,111 @@ class ScriptHost:
             self.call(s, "update", e)
         return self._collect()
 
+    # --- spawning ---------------------------------------------------------
+
+    def spawn(self, prefab, position, rotation, scale, name, attributes):
+        """See :meth:`SceneView.spawn`."""
+        if name is not None:
+            name = str(name)
+            if ":" in name:
+                raise ValueError(f"entity names can't contain ':' ({name!r})")
+        handle = self.backend.prepare_spawn(prefab)
+        self._spawn_seq += 1
+        sid = -self._spawn_seq
+        request = {"id": sid, "prefab": handle}
+        if isinstance(prefab, (str, os.PathLike)):
+            stem = os.path.splitext(os.path.basename(_prefab_path(prefab)))[0]
+        else:
+            stem = getattr(prefab, "name", None) or ""
+        record = {"id": sid, "name": name if name is not None else stem}
+        for key, value in (("p", position), ("r", rotation), ("s", scale)):
+            if value is not None:
+                request[key] = record[key] = _vec(value, 3)
+        if name is not None:
+            request["name"] = name
+        attrs = {str(k): _tuple(v) for k, v in dict(attributes or {}).items()}
+        if attrs:
+            request["attrs"] = dict(attrs)
+        record["attrs"] = attrs
+        e = Entity(self, sid)
+        e._begin(record)
+        self.entities[sid] = e
+        self._name_count[e.name] = self._name_count.get(e.name, 0) + 1
+        if e.name and e.name not in self._by_name:
+            self._by_name[e.name] = e
+        self._spawning[sid] = [e, request]
+        return e
+
+    def _confirm_spawns(self):
+        """Pairs last frame's spawns with the entities the driver made."""
+        answers = {}
+        for sid, real, error in self.backend.take_spawned() or ():
+            answers[sid] = (real, error)
+        for sid, e in self._awaiting.items():
+            real, error = answers.get(sid, (None, None))
+            if real is not None:
+                self._real_of[sid] = real
+                self._public_of[real] = sid
+                continue
+            why = error or "the game didn't make it"
+            self.backend.log("warn", f"couldn't spawn {e.name or 'an entity'}: {why}")
+        self._awaiting = {}
+
+    def _driver_id(self, entity_id):
+        """An entity's id as the driver knows it."""
+        return self._real_of.get(entity_id, entity_id)
+
+    def _script_id(self, driver_id):
+        """A driver's entity id as scripts know it."""
+        return self._public_of.get(driver_id, driver_id)
+
+    def _spawn_output(self, writes):
+        """This frame's spawn requests: writes to entities spawned this
+        frame fold into them (place, attributes) or wait until they exist
+        (the rest); earlier held writes go out now."""
+        spawns = []
+        held, self._held_writes = self._held_writes, []
+        out = [w for w in held if w["id"] in self._real_of]
+        for w in out:
+            w["id"] = self._real_of[w["id"]]
+        keep = []
+        for w in writes:
+            pending = self._spawning.get(w["id"])
+            if pending is None:
+                keep.append(w)
+                continue
+            e, request = pending
+            if w.get("despawn"):
+                pending[1] = None  # gone before it existed
+                continue
+            for key in ("p", "r", "s"):
+                if key in w:
+                    request[key] = e._record[key] = _vec(w.pop(key), 3)
+            if "attrs" in w:
+                attrs = w.pop("attrs")
+                request["attrs"] = dict(attrs)
+                e._record["attrs"] = dict(attrs)
+            if len(w) > 1:
+                self._held_writes.append(w)
+        for sid, (e, request) in self._spawning.items():
+            if request is None:
+                continue  # _collect drops the handle with the despawned
+            spawns.append(request)
+            self._awaiting[sid] = e
+        self._spawning = {}
+        for w in keep:
+            w["id"] = self._driver_id(w["id"])
+        return out + keep, spawns
+
     def _sync(self, records):
+        self._confirm_spawns()
         old = self.entities
         self.entities = {}
         self._by_name = {}
         counts = self._name_count = {}
         for record in records:
             eid = record.get("id")
+            eid = self._public_of.get(eid, eid)
             e = old.get(eid)
             if e is None:
                 e = Entity(self, eid)
@@ -8107,6 +8283,9 @@ class ScriptHost:
             counts[e.name] = counts.get(e.name, 0) + 1
             if e.name and e.name not in self._by_name:
                 self._by_name[e.name] = e
+        if self._real_of:
+            for sid in [sid for sid in self._real_of if sid not in self.entities]:
+                self._public_of.pop(self._real_of.pop(sid), None)
         if self._subs or self._timers:
             self._drop_orphans()
 
@@ -8355,6 +8534,7 @@ class ScriptHost:
 
     def _collect(self):
         writes = [w for w in (e._writes() for e in self.entities.values()) if w]
+        writes, spawns = self._spawn_output(writes)
         gone = [e for e in self.entities.values() if e._despawn]
         for e in gone:
             del self.entities[e.id]
@@ -8372,7 +8552,8 @@ class ScriptHost:
         self.ctx.ui._layer_items(self.ctx.hud._items)
         self.ctx.input.touch_controls._draw(self.ctx.hud)
         out = FrameOutput(writes, self.ctx.audio._queue, self.ctx.hud._items,
-                          self.ctx.input._lock_request, self.ctx.settings._take_apply())
+                          self.ctx.input._lock_request, self.ctx.settings._take_apply(),
+                          spawns)
         self.ctx.audio._queue = []
         self.ctx.hud._items = []
         self.ctx.input._lock_request = None

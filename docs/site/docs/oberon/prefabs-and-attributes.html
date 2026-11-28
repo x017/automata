@@ -130,15 +130,42 @@ overrides, and <code>at.Scene.load</code> follows the prefab files. Set
 instances: load a prefab, change its instances, and save them with
 <code>at.Prefab([...]).save(...)</code>. <code>examples/oberon/lamplight_lane/build_level.py</code>
 does exactly that for its warm lamps.</p>
-<aside class="note"><p>Spawning from <strong>Oberon behaviour scripts</strong> isn't supported in the
-editor's Play mode yet. Place prefabs in the scene and enable or move
-them from scripts instead, or run the scene with <code>at.run_scene</code>, where
-the full engine API is available through <code>ctx.raw</code>.</p></aside>
+<h3 id="spawning-while-the-game-runs">Spawning while the game runs<a class="anchor" href="#spawning-while-the-game-runs" aria-label="Link to this section">#</a></h3>
+<p>Behaviour scripts add prefabs to the running game with <code>ctx.scene.spawn</code>, in
+Oberon's Play mode and in <code>at.run_scene</code> alike:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">def</span> <span class="tok-f">update</span>(entity, ctx):
+    <span class="tok-k">if</span> ctx.input.just_pressed(<span class="tok-s">&quot;space&quot;</span>):
+        coin = ctx.scene.spawn(
+            <span class="tok-s">&quot;prefabs/coin.prefab&quot;</span>,        <span class="tok-c"># relative to the scene&#x27;s folder</span>
+            position=(<span class="tok-n">0</span>, <span class="tok-n">5</span>, <span class="tok-n">0</span>),           <span class="tok-c"># where the prefab&#x27;s root goes</span>
+            rotation=(<span class="tok-n">0</span>, <span class="tok-n">1.57</span>, <span class="tok-n">0</span>),        <span class="tok-c"># the root&#x27;s, in radians</span>
+            scale=(<span class="tok-n">2</span>, <span class="tok-n">2</span>, <span class="tok-n">2</span>),
+            name=<span class="tok-s">&quot;Big Coin&quot;</span>,
+            attributes={<span class="tok-s">&quot;value&quot;</span>: <span class="tok-n">10</span>},     <span class="tok-c"># set over the prefab&#x27;s own</span>
+        )
+        entity.state[<span class="tok-s">&quot;coins&quot;</span>].append(coin)</code></pre></div>
+<ul><li><code>spawn</code> returns the new root entity straight away. Keep it to move it,
+read it or <code>despawn()</code> it later. Its <code>id</code> stays the same for its whole
+life.</li><li>All of the prefab's entities come along. The others keep their offsets
+from the root. Variants follow their base prefab, as they do in scenes.</li><li>The entity joins the game at the end of the frame, like every other
+change a script makes. From the next frame its own script starts, and
+<code>ctx.scene</code> finds it with all of the prefab's values. Until then the
+handle reads back what you passed to <code>spawn</code>. Anything you change on it
+this frame is kept.</li><li>A missing prefab file raises <code>FileNotFoundError</code> where you call <code>spawn</code>.
+If a file can't be read, the Console says why and the handle goes away
+the next frame.</li><li>In <code>at.run_scene</code>, <code>spawn</code> also takes an <code>at.Prefab</code> or an <code>at.Entity</code> you
+built in code.</li></ul>
+<p><a href="https://github.com/x017/automata/blob/main/examples/oberon/crate_drop/README.md" rel="noopener">Crate Drop</a>
+is a small project that drops physics crates from two prefabs. One of them
+is a variant.</p>
+<p>From an engine update callback (no behaviour scripts), <code>ctx.scene.spawn</code>
+takes an <code>at.Entity</code> or <code>at.Prefab</code> and the same keywords. It returns a
+ticket: on the next frame, <code>ctx.scene.spawned[ticket]</code> is the new root's id.</p>
     </article>
     <footer class="pager"><a class="prev" href="video.html"><small>Previous</small>Video</a><a class="next" href="editor-workflow.html"><small>Next</small>Editor workflow</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/oberon/prefabs-and-attributes.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#attributes">Attributes</a></li><li class="l2"><a href="#prefabs">Prefabs</a></li><li class="l3"><a href="#overrides">Overrides</a></li><li class="l3"><a href="#variants">Variants</a></li><li class="l3"><a href="#in-the-file">In the file</a></li><li class="l3"><a href="#from-python">From Python</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#attributes">Attributes</a></li><li class="l2"><a href="#prefabs">Prefabs</a></li><li class="l3"><a href="#overrides">Overrides</a></li><li class="l3"><a href="#variants">Variants</a></li><li class="l3"><a href="#in-the-file">In the file</a></li><li class="l3"><a href="#from-python">From Python</a></li><li class="l3"><a href="#spawning-while-the-game-runs">Spawning while the game runs</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

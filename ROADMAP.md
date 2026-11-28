@@ -1285,11 +1285,35 @@ simulated by its owner and the server runs the rest. Stage 2 (F1i) is
 competitive play. Connections use renet (sans-IO) in a new `automata-net`
 crate; replication lives in `automata_core::net`.
 
-#### F1a. Spawning from scripts ⬜ M
+#### F1a. Spawning from scripts ✅ M
 `ctx.scene.spawn(prefab, position=, rotation=, name=)` in behaviour
 scripts, the same in Oberon Play and `run_scene`, returning the new
 entity, whose id scripts can keep. Needed for players' avatars, and useful
-alone.
+alone. See [Spawning while the game runs](docs/wiki/oberon/prefabs-and-attributes.md#spawning-while-the-game-runs).
+- ✅ Scripts (`script_api`): `ctx.scene.spawn(prefab, position, rotation,
+  scale, name, attributes)` takes a `.prefab` path and returns the root's
+  handle at once, with a stand-in id that it keeps for life. The driver
+  answers next frame with the real id, and the host translates ids both
+  ways (records, writes, raycast hits, emitter bursts). Place and attribute
+  writes made in the spawn frame fold into the request. Other writes wait
+  until the entity exists. A spawn that fails drops the handle with a
+  Console warning. A missing file raises `FileNotFoundError` at the call.
+- ✅ Engine: `ctx.scene.spawn` takes `rotation`, `scale`, `name` and
+  `attributes` too, and returns a ticket. `ctx.scene.spawned[ticket]` is
+  the new id on the next frame. `run_scene` scripts may also pass an
+  `at.Prefab` or `at.Entity`.
+- ✅ Oberon Play: the bridge reply carries `spawns`, and the next frame
+  carries `spawned`. `PlaySession::spawn_prefab` adds every entity of the
+  file (variants resolved) to the simulation, the display document and
+  the scripts' view. Characters get the built-in controller.
+  `automata_core::scene_file::spawn_entity` is the per-entity half of
+  `apply_to_world`.
+- ✅ Tests: a `spawn` scenario in the script conformance suite (both
+  runners), host unit tests, engine and `run_scene` tests, Oberon spawn
+  and bridge tests.
+- ✅ Example: `examples/oberon/crate_drop`, physics crates and a gold
+  variant dropped by a script, with tests under `run_scene` and Oberon's
+  bridge.
 
 #### F1b. Connections ⬜ M
 `automata-net`: renet over UDP and an in-memory transport, plus a link
@@ -1467,7 +1491,7 @@ per effort. Reorder any time by telling me.
 | 42 | E4 Steam integration | M | ✅ |
 | 43 | F3 Custom shaders | M | ✅ |
 | 44 | F2 Video playback | M | ✅ |
-| 45 | F1a Spawning from scripts | M | ⬜ |
+| 45 | F1a Spawning from scripts | M | ✅ |
 | 46 | F1b Connections | M | ⬜ |
 | 47 | F1c Replication | L | ⬜ |
 | 48 | F1d Oberon and a co-op example | M | ⬜ |

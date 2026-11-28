@@ -25,7 +25,7 @@ use glam::Vec3;
 
 use crate::bridge::{
     AttachWrite, AudioWrite, ColliderShape, EntityState, EntityWrite, FrameInput, FrameReply,
-    HudItem, MeshTris,
+    HudItem, MeshTris, SpawnRequest,
 };
 use crate::doc::Document;
 
@@ -138,6 +138,9 @@ pub struct PlaySession {
     /// What getting the navigation mesh ready had to say (for the
     /// Console), taken by the app.
     pub nav_warning: Option<String>,
+    /// What became of the last reply's spawns, for the next frame's
+    /// [`FrameInput::spawned`].
+    spawned: Vec<(i64, Result<u64, String>)>,
 }
 
 /// The document as simulated (a play copy) and its ECS scene, with
@@ -146,25 +149,27 @@ fn simulated_scene(doc: &Document) -> (Document, Scene) {
     let display = doc.play_copy();
     let mut scene = Scene::new();
     let mut file = display.to_scene_file();
-    // Mesh / hull colliders load their model by path: pin it to the
-    // document's folder so it doesn't hang on the global asset root.
     for entity in &mut file.entities {
-        if let Some(
-            automata_physics::Shape3D::Mesh { model }
-            | automata_physics::Shape3D::ConvexHull { model },
-        ) = entity.collider_3d.as_mut().map(|c| &mut c.shape)
-        {
-            *model = doc.resolve(model).to_string_lossy().into_owned();
-        }
-        // Models too, so play needn't rely on the global asset root.
-        if let Some(automata_core::PrimitiveData::Model { path }) =
-            entity.mesh_visual.as_mut().map(|m| &mut m.primitive)
-        {
-            *path = doc.resolve(path).to_string_lossy().into_owned();
-        }
+        pin_paths(doc, entity);
     }
     file.apply_to_world(scene.world_mut());
     (display, scene)
+}
+
+/// Pins `entity`'s model paths (mesh / hull colliders, models) to the
+/// document's folder, so play needn't rely on the global asset root.
+fn pin_paths(doc: &Document, entity: &mut automata_core::EntityData) {
+    if let Some(
+        automata_physics::Shape3D::Mesh { model } | automata_physics::Shape3D::ConvexHull { model },
+    ) = entity.collider_3d.as_mut().map(|c| &mut c.shape)
+    {
+        *model = doc.resolve(model).to_string_lossy().into_owned();
+    }
+    if let Some(automata_core::PrimitiveData::Model { path }) =
+        entity.mesh_visual.as_mut().map(|m| &mut m.primitive)
+    {
+        *path = doc.resolve(path).to_string_lossy().into_owned();
+    }
 }
 
 impl PlaySession {
@@ -252,6 +257,7 @@ impl PlaySession {
             applied_volume: None,
             nav,
             nav_warning,
+            spawned: Vec::new(),
         }
     }
 
@@ -436,13 +442,19 @@ impl PlaySession {
             playing,
             water,
             nav: self.nav.clone(),
+            spawned: self.spawned.clone(),
             ..FrameInput::default()
         }
     }
 
-    /// Applies a whole runner reply: entity writes, sounds, splashes, HUD,
-    /// cursor.
+    /// Applies a whole runner reply: spawns, entity writes, sounds,
+    /// splashes, HUD, cursor.
     pub fn apply_frame(&mut self, reply: &FrameReply) {
+        self.spawned = reply
+            .spawns
+            .iter()
+            .map(|request| (request.id, self.spawn_prefab(request)))
+            .collect();
         self.apply_script_writes(&reply.writes);
         for s in &reply.sounds {
             self.audio_commands.push(AudioCommand::OneShot {
@@ -587,6 +599,98 @@ impl PlaySession {
     #[must_use]
     pub fn voice_count(&self) -> usize {
         self.sources.voice_count()
+    }
+
+    /// Spawns a prefab a script asked for (`ctx.scene.spawn`): every entity
+    /// of the file, moved together so the root lands at the requested
+    /// position, the root turned, scaled, renamed and given the requested
+    /// attributes. Returns the root's document id.
+    ///
+    /// # Errors
+    ///
+    /// A prefab file that can't be read or is empty.
+    pub fn spawn_prefab(&mut self, request: &SpawnRequest) -> Result<u64, String> {
+        let root = self.doc.base_dir();
+        let path = automata_core::prefab::resolve_path(&root, &request.prefab);
+        let text =
+            std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", request.prefab))?;
+        let mut prefab = automata_core::SceneFile::from_ron(&text)
+            .map_err(|e| format!("{}: {e}", request.prefab))?;
+        // Variants follow their base prefabs (a problem keeps the copy).
+        let _ = prefab.resolve_prefabs(&root);
+        let origin = prefab
+            .entities
+            .first()
+            .ok_or_else(|| format!("{} has no entities", request.prefab))?
+            .transform
+            .map_or([0.0; 3], |t| t.position);
+        let delta = request.position.map_or([0.0; 3], |p| {
+            [p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]]
+        });
+        let mut root_id = 0;
+        for (i, mut data) in prefab.entities.into_iter().enumerate() {
+            data.prefab = Some(automata_core::PrefabLink {
+                path: request.prefab.clone(),
+                index: u32::try_from(i).unwrap_or(0),
+                overrides: Vec::new(),
+            });
+            if i == 0 && data.transform.is_none() {
+                data.transform = Some(TransformData::default());
+            }
+            if let Some(t) = &mut data.transform {
+                for (p, d) in t.position.iter_mut().zip(delta) {
+                    *p += d;
+                }
+                if i == 0 {
+                    if let Some(r) = request.rotation {
+                        t.rotation_euler = r;
+                    }
+                    if let Some(s) = request.scale {
+                        t.scale = s;
+                    }
+                }
+            }
+            if i == 0 {
+                if let Some(name) = &request.name {
+                    data.name = Some(name.clone());
+                }
+                data.attributes.extend(request.attributes.clone());
+            }
+            let id = self.add_entity(data);
+            if i == 0 {
+                root_id = id;
+            }
+        }
+        Ok(root_id)
+    }
+
+    /// Adds an entity to the running game: the simulation, the display
+    /// document and, with a transform, the scripts' view. Returns its
+    /// document id.
+    fn add_entity(&mut self, data: automata_core::EntityData) -> u64 {
+        let mut simulated = data.clone();
+        pin_paths(&self.doc, &mut simulated);
+        let world = self.scene.world_mut();
+        let entity = automata_core::scene_file::spawn_entity(world, &simulated);
+        if world.get::<&CharacterController>(entity).is_ok()
+            && world.get::<&automata_nav::NavAgent>(entity).is_err()
+        {
+            let two_d = world.get::<&automata_physics::Collider2D>(entity).is_ok();
+            self.characters.push(Character {
+                entity,
+                vertical: 0.0,
+                two_d,
+            });
+        }
+        let (mapped, scripted) = (data.transform.is_some(), data.script.is_some());
+        let id = self.doc.push_spawned(data);
+        if mapped {
+            self.map.push((self.doc.entities.len() - 1, entity));
+            if scripted {
+                self.scripted.insert(entity);
+            }
+        }
+        id
     }
 
     /// Removes a simulated entity (a script despawned it).
@@ -1157,6 +1261,91 @@ pub(crate) mod tests {
             }
         }
         problems
+    }
+
+    /// Scripts' spawns (`ctx.scene.spawn`, through the bridge's reply):
+    /// the prefab's entities join the simulation, the scripts' view and
+    /// the display document; a physics cube falls, a player gets the
+    /// built-in controller, and a missing file is an error.
+    #[test]
+    fn spawned_prefabs_join_the_running_game() {
+        use crate::bridge::SpawnRequest;
+        let dir = std::env::temp_dir().join(format!("oberon_spawn_{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("prefabs")).unwrap();
+        let mut source = Document::starter();
+        let cube = source.create(CreateKind::PhysicsCube);
+        let file = source.prefab_of(cube).unwrap();
+        std::fs::write(dir.join("prefabs/cube.prefab"), file.to_ron().unwrap()).unwrap();
+        let player = source.create(CreateKind::Player);
+        let file = source.prefab_of(player).unwrap();
+        std::fs::write(dir.join("prefabs/player.prefab"), file.to_ron().unwrap()).unwrap();
+        let mut doc = Document::starter();
+        doc.save(Some(&dir.join("level.ron"))).unwrap();
+        let doc = Document::load(&dir.join("level.ron")).unwrap();
+
+        let mut play = PlaySession::start(&doc);
+        let (bodies, characters) = (play.body_count(), play.character_count());
+        let entities = play.doc.entities.len();
+        let mut attributes = std::collections::BTreeMap::new();
+        attributes.insert("hp".to_string(), automata_core::AttributeValue::Int(4));
+        play.apply_frame(&FrameReply {
+            spawns: vec![
+                SpawnRequest {
+                    id: -1,
+                    prefab: "prefabs/cube.prefab".into(),
+                    position: Some([0.0, 6.0, 0.0]),
+                    scale: Some([0.5, 0.5, 0.5]),
+                    name: Some("Dropped".into()),
+                    attributes,
+                    ..SpawnRequest::default()
+                },
+                SpawnRequest {
+                    id: -2,
+                    prefab: "prefabs/player.prefab".into(),
+                    position: Some([4.0, 1.0, 0.0]),
+                    ..SpawnRequest::default()
+                },
+                SpawnRequest {
+                    id: -3,
+                    prefab: "prefabs/missing.prefab".into(),
+                    ..SpawnRequest::default()
+                },
+            ],
+            ..FrameReply::default()
+        });
+        let input = play.frame_input();
+        let [(-1, Ok(dropped)), (-2, Ok(_)), (-3, Err(missing))] = input.spawned.as_slice() else {
+            panic!("{:?}", input.spawned);
+        };
+        assert!(missing.contains("missing.prefab"), "{missing}");
+        assert_eq!(play.doc.entities.len(), entities + 2);
+        assert_eq!(play.character_count(), characters + 1);
+        let states = play.script_states(|rel| dir.join(rel));
+        let state = states.iter().find(|s| s.id == *dropped).unwrap();
+        assert_eq!(state.name, "Dropped");
+        assert_eq!(state.position, [0.0, 6.0, 0.0]);
+        assert_eq!(state.scale, [0.5, 0.5, 0.5]);
+        assert_eq!(
+            state.attributes["hp"],
+            automata_core::AttributeValue::Int(4)
+        );
+        let entry = play.doc.entities.iter().find(|e| e.id == *dropped).unwrap();
+        assert_eq!(
+            entry.data.prefab.as_ref().unwrap().path,
+            "prefabs/cube.prefab"
+        );
+
+        for _ in 0..60 {
+            play.update(TIMESTEP);
+        }
+        assert!(play.body_count() > bodies, "the cube is simulated");
+        let states = play.script_states(|rel| dir.join(rel));
+        let y = states.iter().find(|s| s.id == *dropped).unwrap().position[1];
+        assert!(y < 5.0, "the spawned cube falls: y = {y}");
+        // The next reply's spawns replace the answers.
+        play.apply_frame(&FrameReply::default());
+        assert_eq!(play.frame_input().spawned.len(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1752,6 +1941,82 @@ pub(crate) mod tests {
             .flat_map(|d| run_conformance(python, d))
             .collect();
         assert!(problems.is_empty(), "{}", problems.join("\n"));
+    }
+
+    /// Crate Drop plays in Oberon: the Dropper's script spawns crates from
+    /// prefabs through the bridge, each spawned crate runs its own script
+    /// and falls onto the floor, and the score counts the landed ones
+    /// (skipped without python3).
+    #[test]
+    fn crate_drop_spawns_crates_from_a_script() {
+        use crate::bridge::{BridgeMsg, ScriptBridge};
+        let python = crate::bridge::default_python();
+        if std::process::Command::new(python)
+            .arg("--version")
+            .output()
+            .is_err()
+        {
+            return;
+        }
+        let game = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/oberon/crate_drop");
+        let doc = Document::load(&game.join("level.ron")).unwrap();
+        let mut play = PlaySession::start(&doc);
+        let entities = play.doc.entities.len();
+        let runtime = std::env::temp_dir().join(format!("oberon_crates_{}", std::process::id()));
+        let mut bridge = ScriptBridge::start(python, &runtime, &game).unwrap();
+        let (mut errors, mut warnings) = (Vec::new(), Vec::new());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while play.elapsed < 4.0 && std::time::Instant::now() < deadline {
+            for msg in bridge.poll() {
+                match msg {
+                    BridgeMsg::Frame(w) => play.apply_frame(&w),
+                    BridgeMsg::Error { msg, .. } => errors.push(msg),
+                    BridgeMsg::Log { level, msg } if level == "warn" => warnings.push(msg),
+                    _ => {}
+                }
+            }
+            let states = play.script_states(|rel| doc.resolve(rel));
+            let input = play.frame_input();
+            if bridge.send_frame_with(TIMESTEP, play.elapsed, &[], &states, &input) {
+                play.update(TIMESTEP);
+            } else {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        }
+        drop(bridge.stop());
+        let _ = std::fs::remove_dir_all(&runtime);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let states = play.script_states(|rel| doc.resolve(rel));
+        let dropper = states.iter().find(|s| s.name == "Dropper").unwrap();
+        let automata_core::AttributeValue::Int(dropped) = dropper.attributes["dropped"] else {
+            panic!("{:?}", dropper.attributes);
+        };
+        assert_eq!(
+            play.doc.entities.len(),
+            entities + usize::try_from(dropped).unwrap()
+        );
+        assert!(dropped >= 9, "dropped {dropped}");
+        let first = states.iter().find(|s| s.name == "Crate 1").unwrap();
+        assert!(
+            (0.4..0.6).contains(&first.position[1]),
+            "Crate 1 rests on the floor: {:?}",
+            first.position
+        );
+        assert_eq!(
+            first.attributes.get("landed"),
+            Some(&automata_core::AttributeValue::Bool(true))
+        );
+        let gold = states.iter().find(|s| s.name == "Gold Crate 5").unwrap();
+        assert_eq!(
+            gold.attributes["value"],
+            automata_core::AttributeValue::Int(5)
+        );
+        let automata_core::AttributeValue::Int(score) = dropper.attributes["score"] else {
+            panic!("{:?}", dropper.attributes);
+        };
+        assert!(score >= 9, "score {score}");
     }
 
     /// The finished tutorial project plays in Oberon: every script loads and

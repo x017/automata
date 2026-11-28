@@ -65,8 +65,22 @@ def scenes():
     s.add(scripted("Coin", "coin.py", (2.0, 0.0, 0.0)))
     yield "tweens", s
 
+    s = at.Scene()
+    s.add(scripted("Spawner", "spawner.py"))
+    yield "spawn", s
+
+
+def prefabs():
+    """The prefab files scenarios spawn: (scenario, path, entities)."""
+    coin = scripted("Coin", "coin.py", (0.0, 0.5, 0.0), value=1, kind="coin")
+    yield "spawn", "prefabs/coin.prefab", [coin]
+    yield "spawn", "prefabs/pair.prefab", [plain("Left"), plain("Right", (1.0, 0.0, 0.0))]
+
 
 if __name__ == "__main__":
     for name, scene in scenes():
         scene.save(os.path.join(HERE, name, "scene.ron"))
         print("wrote", name)
+    for name, path, entities in prefabs():
+        at.Prefab(entities).save(os.path.join(HERE, name, path))
+        print("wrote", name, path)

@@ -475,6 +475,11 @@ class BridgeBackend(api.Backend):
         self.bursts = []
         self.emits = []
         self.gfx = None  # Play's graphics preset ("high"), from each frame
+        self.spawned = []  # what became of the last reply's spawns
+
+    def take_spawned(self):
+        done, self.spawned = self.spawned, []
+        return [(r[0], r[1], r[2] if len(r) > 2 else None) for r in done]
 
     def set_shapes(self, shapes):
         self.shapes = shapes
@@ -575,6 +580,8 @@ class Runner:
             nav = msg["navmesh"]
             self.backend.nav_graph = None if nav is None else api.NavGraph(nav)
         self.backend.playing = set(msg.get("playing", []))
+        # What became of the last reply's spawns: [stand-in id, id or null, error].
+        self.backend.spawned = msg.get("spawned", [])
         self.backend.water = msg.get("water", [])
         self.backend.gfx = msg.get("gfx")
         started = time.perf_counter()
@@ -593,6 +600,8 @@ class Runner:
             # Time spent in scripts (ms), for profiling the frame.
             "ms": round((time.perf_counter() - started) * 1000.0, 3),
         }
+        if out.spawns:
+            reply["spawns"] = out.spawns
         if out.sounds:
             reply["sounds"] = out.sounds
         if out.hud:

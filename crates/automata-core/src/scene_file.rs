@@ -505,100 +505,11 @@ impl SceneFile {
     /// the renderer's draw-list recording sees them immediately. Returns
     /// the spawned entities, in file order.
     pub fn apply_to_world(&self, world: &mut SceneWorld) -> Vec<Entity> {
-        use automata_scene::GlobalTransform;
         world.clear();
-        let mut spawned = Vec::with_capacity(self.entities.len());
-        for data in &self.entities {
-            let entity = world.spawn(());
-            spawned.push(entity);
-            if let Some(name) = &data.name {
-                let _ = world.insert_one(entity, Name::new(name.clone()));
-            }
-            if let Some(transform) = &data.transform {
-                let t = Transform::from(*transform);
-                let _ = world.insert_one(entity, t);
-                let _ = world.insert_one(entity, GlobalTransform(t.to_matrix()));
-            }
-            if let Some(camera) = &data.camera_3d {
-                let _ = world.insert_one(entity, *camera);
-            }
-            if let Some(camera) = &data.camera_2d {
-                let _ = world.insert_one(entity, *camera);
-            }
-            if let Some(light) = &data.directional_light {
-                let _ = world.insert_one(entity, *light);
-            }
-            if let Some(light) = &data.point_light {
-                let _ = world.insert_one(entity, *light);
-            }
-            if let Some(light) = &data.spot_light {
-                let _ = world.insert_one(entity, *light);
-            }
-            if let Some(emitter) = &data.particle_emitter {
-                let _ = world.insert_one(entity, emitter.clone());
-            }
-            if let Some(env) = &data.environment {
-                let _ = world.insert_one(entity, *env);
-            }
-            if let Some(post) = &data.post_shader {
-                let _ = world.insert_one(entity, post.clone());
-            }
-            if let Some(water) = &data.water {
-                let _ = world.insert_one(entity, *water);
-            }
-            if let Some(grass) = &data.grass {
-                let _ = world.insert_one(entity, grass.clone());
-            }
-            if let Some(terrain) = &data.terrain {
-                let _ = world.insert_one(entity, terrain.clone());
-            }
-            if let Some(sprite) = &data.sprite {
-                let _ = world.insert_one(entity, sprite.clone());
-            }
-            if let Some(map) = &data.tilemap {
-                let _ = world.insert_one(entity, map.clone());
-            }
-            if let Some(follow) = &data.camera_follow_2d {
-                let _ = world.insert_one(entity, follow.clone());
-            }
-            if let Some(scatter) = &data.scatter {
-                let _ = world.insert_one(entity, scatter.clone());
-            }
-            if let Some(visual) = &data.mesh_visual {
-                let _ = world.insert_one(entity, MeshVisual::from(visual));
-            }
-            if let Some(animation) = &data.animation {
-                let _ = world.insert_one(entity, animation.clone());
-            }
-            if let Some(body) = &data.rigid_body {
-                let _ = world.insert_one(entity, body.clone());
-            }
-            if let Some(collider) = &data.collider_3d {
-                let _ = world.insert_one(entity, collider.clone());
-            }
-            if let Some(collider) = &data.collider_2d {
-                let _ = world.insert_one(entity, collider.clone());
-            }
-            if let Some(controller) = &data.character_controller {
-                let _ = world.insert_one(entity, controller.clone());
-            }
-            if let Some(velocity) = &data.character_velocity {
-                let _ = world.insert_one(entity, *velocity);
-            }
-            insert_gameplay(world, entity, data);
-            if let Some(attach) = &data.attach {
-                let offset = data.transform.map(Transform::from).unwrap_or_default();
-                let _ = world.insert_one(
-                    entity,
-                    automata_scene::Attachment::new(&attach.to, &attach.bone, offset),
-                );
-            }
-            if !data.attributes.is_empty() {
-                let _ = world.insert_one(entity, Attributes(data.attributes.clone()));
-            }
-            insert_media(world, entity, data);
-        }
-        spawned
+        self.entities
+            .iter()
+            .map(|data| spawn_entity(world, data))
+            .collect()
     }
 
     /// Pretty-printed RON with two-space indentation.
@@ -628,6 +539,102 @@ impl SceneFile {
         }
         Ok(file)
     }
+}
+
+/// Spawns one recorded entity into `world` (with a `GlobalTransform`, so
+/// it draws right away) and returns it: what [`SceneFile::apply_to_world`]
+/// does for each entity, for adding entities to a running world (Oberon's
+/// Play spawning prefabs).
+pub fn spawn_entity(world: &mut SceneWorld, data: &EntityData) -> Entity {
+    use automata_scene::GlobalTransform;
+    let entity = world.spawn(());
+    if let Some(name) = &data.name {
+        let _ = world.insert_one(entity, Name::new(name.clone()));
+    }
+    if let Some(transform) = &data.transform {
+        let t = Transform::from(*transform);
+        let _ = world.insert_one(entity, t);
+        let _ = world.insert_one(entity, GlobalTransform(t.to_matrix()));
+    }
+    if let Some(camera) = &data.camera_3d {
+        let _ = world.insert_one(entity, *camera);
+    }
+    if let Some(camera) = &data.camera_2d {
+        let _ = world.insert_one(entity, *camera);
+    }
+    if let Some(light) = &data.directional_light {
+        let _ = world.insert_one(entity, *light);
+    }
+    if let Some(light) = &data.point_light {
+        let _ = world.insert_one(entity, *light);
+    }
+    if let Some(light) = &data.spot_light {
+        let _ = world.insert_one(entity, *light);
+    }
+    if let Some(emitter) = &data.particle_emitter {
+        let _ = world.insert_one(entity, emitter.clone());
+    }
+    if let Some(env) = &data.environment {
+        let _ = world.insert_one(entity, *env);
+    }
+    if let Some(post) = &data.post_shader {
+        let _ = world.insert_one(entity, post.clone());
+    }
+    if let Some(water) = &data.water {
+        let _ = world.insert_one(entity, *water);
+    }
+    if let Some(grass) = &data.grass {
+        let _ = world.insert_one(entity, grass.clone());
+    }
+    if let Some(terrain) = &data.terrain {
+        let _ = world.insert_one(entity, terrain.clone());
+    }
+    if let Some(sprite) = &data.sprite {
+        let _ = world.insert_one(entity, sprite.clone());
+    }
+    if let Some(map) = &data.tilemap {
+        let _ = world.insert_one(entity, map.clone());
+    }
+    if let Some(follow) = &data.camera_follow_2d {
+        let _ = world.insert_one(entity, follow.clone());
+    }
+    if let Some(scatter) = &data.scatter {
+        let _ = world.insert_one(entity, scatter.clone());
+    }
+    if let Some(visual) = &data.mesh_visual {
+        let _ = world.insert_one(entity, MeshVisual::from(visual));
+    }
+    if let Some(animation) = &data.animation {
+        let _ = world.insert_one(entity, animation.clone());
+    }
+    if let Some(body) = &data.rigid_body {
+        let _ = world.insert_one(entity, body.clone());
+    }
+    if let Some(collider) = &data.collider_3d {
+        let _ = world.insert_one(entity, collider.clone());
+    }
+    if let Some(collider) = &data.collider_2d {
+        let _ = world.insert_one(entity, collider.clone());
+    }
+    if let Some(controller) = &data.character_controller {
+        let _ = world.insert_one(entity, controller.clone());
+    }
+    if let Some(velocity) = &data.character_velocity {
+        let _ = world.insert_one(entity, *velocity);
+    }
+    insert_gameplay(world, entity, data);
+    if let Some(attach) = &data.attach {
+        let offset = data.transform.map(Transform::from).unwrap_or_default();
+        let _ = world.insert_one(
+            entity,
+            automata_scene::Attachment::new(&attach.to, &attach.bone, offset),
+        );
+    }
+    if !data.attributes.is_empty() {
+        let _ = world.insert_one(entity, Attributes(data.attributes.clone()));
+    }
+    insert_media(world, entity, data);
+    entity
 }
 
 /// Joints, navigation and ragdolls: the components that make an entity

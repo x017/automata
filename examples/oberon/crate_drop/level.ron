@@ -1,0 +1,243 @@
+(
+    version: 1,
+    entities: [
+        (
+            name: Some("Environment"),
+            environment: Some((
+                sky_color: (0.75, 0.85, 1.0),
+                ground_color: (0.45, 0.4, 0.35),
+                background: (0.55, 0.68, 0.85),
+                exposure: 1.1,
+                tonemapping: Aces,
+                fog: true,
+                fog_color: (0.55, 0.68, 0.85),
+                fog_density: 0.012,
+                fog_start: 10.0,
+                sky: true,
+                zenith_color: (0.16, 0.34, 0.78),
+                sun_size: 2.0,
+                sun_glow: 1.0,
+                clouds: 0.35,
+                lens_flare: 1.0,
+                ambient_occlusion: 1.0,
+                fog_height: 2.0,
+                fog_falloff: 0.15,
+                fog_sun: 0.5,
+                god_rays: 0.5,
+                depth_of_field: 0.0,
+                focus_distance: 0.0,
+                focus_range: 1.0,
+                toon_bands: 0,
+                toon_softness: 0.15,
+                shadow_tint: (1.0, 1.0, 1.0),
+                rim_light: 0.0,
+                painted_sky: false,
+                outline: 0.0,
+                outline_color: (0.05, 0.04, 0.06),
+                pixelate: 0.0,
+                palette: 0,
+                post: (
+                    bloom: 1.0,
+                    contrast: 1.0,
+                    saturation: 1.0,
+                    temperature: 0.0,
+                    tint: 0.0,
+                    lift: (0.0, 0.0, 0.0),
+                    gamma: (1.0, 1.0, 1.0),
+                    gain: (1.0, 1.0, 1.0),
+                    vignette: 0.0,
+                    grain: 0.0,
+                    chromatic_aberration: 0.0,
+                ),
+                wind: 0.0,
+                wind_direction: 0.0,
+            )),
+        ),
+        (
+            name: Some("Sun"),
+            directional_light: Some((
+                direction: (-0.4, -1.0, -0.3),
+                color: (1.0, 0.96, 0.9),
+                ambient: 0.3,
+                shadows: true,
+            )),
+        ),
+        (
+            name: Some("Camera"),
+            transform: Some((
+                position: (0.0, 9.0, 15.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            camera_3d: Some((
+                position: (0.0, 9.0, 15.0),
+                target: (0.0, 2.0, 0.0),
+                up: (0.0, 1.0, 0.0),
+                fov_y_degrees: 55.0,
+                near: 0.1,
+                far: 1000.0,
+            )),
+        ),
+        (
+            name: Some("Floor"),
+            transform: Some((
+                position: (0.0, -0.1, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (10.0, 0.2, 10.0),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.16, 0.18, 0.2, 1.0),
+                surface: (
+                    roughness: Some(0.9),
+                ),
+            )),
+            rigid_body: Some((
+                body_type: Static,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (10.0, 0.2, 10.0),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Back Rim"),
+            transform: Some((
+                position: (0.0, 0.4, -5.1),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (10.4, 1.0, 0.2),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.16, 0.18, 0.2, 1.0),
+                surface: (
+                    roughness: Some(0.9),
+                ),
+            )),
+            rigid_body: Some((
+                body_type: Static,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (10.4, 1.0, 0.2),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Left Rim"),
+            transform: Some((
+                position: (-5.1, 0.4, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (0.2, 1.0, 10.0),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.16, 0.18, 0.2, 1.0),
+                surface: (
+                    roughness: Some(0.9),
+                ),
+            )),
+            rigid_body: Some((
+                body_type: Static,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (0.2, 1.0, 10.0),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Right Rim"),
+            transform: Some((
+                position: (5.1, 0.4, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (0.2, 1.0, 10.0),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.16, 0.18, 0.2, 1.0),
+                surface: (
+                    roughness: Some(0.9),
+                ),
+            )),
+            rigid_body: Some((
+                body_type: Static,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (0.2, 1.0, 10.0),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Dropper"),
+            transform: Some((
+                position: (0.0, 8.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Sphere(
+                    size: 0.5,
+                ),
+                color: (0.3, 0.8, 1.0, 1.0),
+                surface: (
+                    emissive: (0.3, 0.8, 1.0),
+                ),
+            )),
+            attributes: {
+                "gold_every": Int(5),
+                "interval": Float(0.4),
+                "max_crates": Int(30),
+            },
+            script: Some((
+                path: "scripts/dropper.py",
+            )),
+        ),
+    ],
+)

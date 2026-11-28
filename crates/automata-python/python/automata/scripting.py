@@ -290,6 +290,8 @@ class _EngineBackend(api.Backend):
         self.ctx: Any = None
         self.keys = _EngineKeys()
         self._paths: Dict[str, str] = {}
+        self._prefabs: Dict[str, Any] = {}  # loaded prefab files, by path
+        self._tickets: List[Any] = []  # (stand-in id, engine spawn ticket)
 
     def base_dir(self) -> str:
         return self.base
@@ -301,8 +303,32 @@ class _EngineBackend(api.Backend):
         self.keys.begin(ctx)
         return [_ViewRecord(view, self) for view in ctx.scene]
 
+    def prepare_spawn(self, prefab: Any) -> Any:
+        if isinstance(prefab, (_core.Prefab, _core.Entity)):
+            return prefab
+        path = api._prefab_path(prefab)
+        full = self.resolve(path) or path
+        loaded = self._prefabs.get(full)
+        if loaded is None:
+            if not os.path.isfile(full):
+                raise FileNotFoundError(f"no prefab file {path!r} (looked for {full})")
+            loaded = self._prefabs[full] = _core.Prefab.load(full)
+        return loaded
+
+    def take_spawned(self) -> List[Any]:
+        made = list(self.ctx.scene.spawned) if self.ctx is not None and self._tickets else []
+        done = [(sid, made[t] if t < len(made) else None, None) for sid, t in self._tickets]
+        self._tickets = []
+        return done
+
     def apply(self, out: api.FrameOutput, records: List[_ViewRecord]) -> None:
         ctx = self.ctx
+        for req in out.spawns:
+            ticket = ctx.scene.spawn(
+                req["prefab"], position=req.get("p"), rotation=req.get("r"),
+                scale=req.get("s"), name=req.get("name"), attributes=req.get("attrs"),
+            )
+            self._tickets.append((req["id"], ticket))
         views = {int(r.view.id): r.view for r in records}
         for w in out.writes:
             view = views.get(w["id"])

@@ -588,6 +588,9 @@ pub struct FrameWrites {
     pub attributes: HashMap<u64, AttributeMap>,
     /// Entities to spawn.
     pub spawns: Vec<StagedEntity>,
+    /// The entities the last [`apply_writes`] spawned, one per entry of
+    /// `spawns` (entity bits), for the next frame's `ctx.scene.spawned`.
+    pub spawned: Vec<u64>,
     /// Entities to despawn (recursively).
     pub despawns: Vec<EntityId>,
     /// A whole scene to switch to. Replaces the world before this frame's
@@ -630,9 +633,12 @@ pub fn apply_writes(scene: &mut Scene, writes: &WriteQueue) {
     };
     if let Some(staged) = drained.load {
         load_staged(scene, &staged);
-        for staged in drained.spawns {
-            spawn_staged(scene, &staged);
-        }
+        let spawned = drained
+            .spawns
+            .iter()
+            .map(|s| spawn_staged(scene, s).to_bits().get())
+            .collect();
+        writes.borrow_mut().spawned = spawned;
         return;
     }
     for (bits, transform) in drained.transforms {
@@ -659,9 +665,12 @@ pub fn apply_writes(scene: &mut Scene, writes: &WriteQueue) {
             }
         }
     }
-    for staged in drained.spawns {
-        spawn_staged(scene, &staged);
-    }
+    let spawned = drained
+        .spawns
+        .iter()
+        .map(|s| spawn_staged(scene, s).to_bits().get())
+        .collect();
+    writes.borrow_mut().spawned = spawned;
     for (emitter, position, direction, count) in drained.bursts {
         automata_scene::spawn_burst(scene.world_mut(), emitter, position, direction, count);
     }
@@ -760,6 +769,8 @@ struct EntitySnapshot {
 pub struct SceneView {
     snapshot: Vec<EntitySnapshot>,
     writes: WriteQueue,
+    /// What the previous frame's spawns made (see [`FrameWrites::spawned`]).
+    spawned: Vec<u64>,
 }
 
 impl SceneView {
@@ -818,7 +829,12 @@ impl SceneView {
                 },
             )
             .collect();
-        Self { snapshot, writes }
+        let spawned = std::mem::take(&mut writes.borrow_mut().spawned);
+        Self {
+            snapshot,
+            writes,
+            spawned,
+        }
     }
 }
 
@@ -865,12 +881,64 @@ impl SceneView {
 
     /// Spawns a staged entity, or every entity of a `Prefab` (applied
     /// after the callback returns; look it up by name from the next frame
-    /// onward). `position` places the entity / the prefab's root.
-    #[pyo3(signature = (entity, position=None))]
-    fn spawn(&self, entity: &Bound<'_, PyAny>, position: Option<(f32, f32, f32)>) -> PyResult<()> {
-        let staged = staged_from_py(entity, position)?;
-        self.writes.borrow_mut().spawns.extend(staged);
-        Ok(())
+    /// onward). `position` places the entity / the prefab's root;
+    /// `rotation` (Euler radians, XYZ) and `scale` set the root's, `name`
+    /// renames it and `attributes` (a dict) are set on it over its own.
+    ///
+    /// Returns a ticket: next frame, `ctx.scene.spawned[ticket]` is the
+    /// id of the root entity it made.
+    #[pyo3(signature = (entity, position=None, rotation=None, scale=None, name=None, attributes=None))]
+    fn spawn(
+        &self,
+        entity: &Bound<'_, PyAny>,
+        position: Option<(f32, f32, f32)>,
+        rotation: Option<(f32, f32, f32)>,
+        scale: Option<(f32, f32, f32)>,
+        name: Option<String>,
+        attributes: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<usize> {
+        check_name(name.as_deref())?;
+        let mut staged = staged_from_py(entity, position)?;
+        let root = staged
+            .first_mut()
+            .ok_or_else(|| pyo3::exceptions::PyValueError::new_err("the prefab is empty"))?;
+        if rotation.is_some() || scale.is_some() {
+            let has_transform = root
+                .components
+                .iter()
+                .any(|c| matches!(c, StagedComponent::Transform(_)));
+            if !has_transform {
+                root.components
+                    .push(StagedComponent::Transform(Transform::default()));
+            }
+            for component in &mut root.components {
+                if let StagedComponent::Transform(t) = component {
+                    if let Some((x, y, z)) = rotation {
+                        t.rotation = glam::Quat::from_euler(glam::EulerRot::XYZ, x, y, z);
+                    }
+                    if let Some((x, y, z)) = scale {
+                        t.scale = glam::Vec3::new(x, y, z);
+                    }
+                }
+            }
+        }
+        if name.is_some() {
+            root.name = name;
+        }
+        if let Some(values) = attributes {
+            root.attributes.extend(map_from_py(values)?);
+        }
+        let mut writes = self.writes.borrow_mut();
+        let ticket = writes.spawns.len();
+        writes.spawns.extend(staged);
+        Ok(ticket)
+    }
+
+    /// The ids of the root entities the previous frame's `spawn` calls
+    /// made, indexed by the tickets those calls returned.
+    #[getter]
+    fn spawned(&self) -> Vec<u64> {
+        self.spawned.clone()
     }
 
     /// A one-off particle effect at `position` (applied after the

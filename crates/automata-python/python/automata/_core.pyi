@@ -1102,7 +1102,19 @@ class SceneView:
     def entity_count(self) -> int: ...
     def find(self, name: str) -> Optional[EntityView]: ...
     def names(self) -> list[str]: ...
-    def spawn(self, entity: Union[Entity, Prefab], position: Optional[Vec3] = None) -> None: ...
+    def spawn(
+        self,
+        entity: Union[Entity, Prefab],
+        position: Optional[Vec3] = None,
+        rotation: Optional[Vec3] = None,
+        scale: Optional[Vec3] = None,
+        name: Optional[str] = None,
+        attributes: Optional[dict[str, Any]] = None,
+    ) -> int:
+        """Spawns after the callback; returns a ticket into next frame's `spawned`."""
+    @property
+    def spawned(self) -> list[int]:
+        """Root entity ids the previous frame's spawns made, by ticket."""
     def despawn(self, id: int) -> None: ...
     def burst(
         self,

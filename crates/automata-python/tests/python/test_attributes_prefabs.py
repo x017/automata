@@ -180,6 +180,84 @@ def test_prefabs_spawn_at_runtime():
     assert seen == [((0.0, 5.0, 0.0), 4)]
 
 
+def test_spawn_returns_a_ticket_to_the_new_entitys_id():
+    game = make_game()
+    crate = at.Entity("crate").add(at.Transform(position=(0.0, 1.0, 0.0)))
+    crate.attributes["hp"] = 3
+    lid = at.Entity("lid").add(at.Transform(position=(0.0, 2.0, 0.0)))
+    prefab = at.Prefab([crate, lid])
+    seen = {}
+
+    def update(ctx):
+        if ctx.time.frame == 1:
+            assert ctx.scene.spawned == []
+            seen["tickets"] = (
+                ctx.scene.spawn(prefab, position=(5.0, 0.0, 0.0), rotation=(0.0, 1.0, 0.0),
+                                scale=(2.0, 2.0, 2.0), name="Big", attributes={"tag": "x"}),
+                ctx.scene.spawn(at.Entity("solo")),
+            )
+            with pytest.raises(ValueError, match="empty"):
+                ctx.scene.spawn(at.Prefab([]))
+        elif ctx.time.frame == 2:
+            first, second = seen["tickets"]
+            assert (first, second) == (0, 2)  # the crate's prefab made two
+            ids = ctx.scene.spawned
+            big = ctx.scene["Big"]
+            assert ids[first] == big.id and ids[second] == ctx.scene["solo"].id
+            assert ctx.scene["lid"].id == ids[1]
+            t = big.transform
+            seen["big"] = (t.position, t.scale, round(t.rotation_euler[1], 4),
+                           big.attributes["hp"], big.attributes["tag"],
+                           ctx.scene["lid"].transform.position)
+        else:
+            seen["later"] = ctx.scene.spawned
+
+    game.run(update, max_frames=3)
+    assert seen["big"] == ((5.0, 0.0, 0.0), (2.0, 2.0, 2.0), 1.0, 3, "x", (5.0, 1.0, 0.0))
+    assert seen["later"] == []
+
+
+SPAWNER = """
+import automata as at
+
+def update(entity, ctx):
+    n = entity.state["n"] = entity.state.get("n", 0) + 1
+    if n == 1:
+        crate = at.Entity("Made").add(at.Transform())
+        crate.script = "made.py"
+        entity.state["made"] = ctx.scene.spawn(at.Prefab(crate), position=(3, 0, 0))
+        entity.state["coin"] = ctx.scene.spawn("prefabs/coin.prefab", name="Coin 2")
+    elif n == 3:
+        made = entity.state["made"]
+        entity.attributes["made_id_kept"] = ctx.scene.find("Made") is made
+        entity.attributes["made_ran"] = made.attributes.get("ran", 0)
+        entity.attributes["coin_hp"] = entity.state["coin"].attributes.get("hp", 0)
+"""
+
+
+def test_run_scene_scripts_spawn_prefab_objects_and_files(tmp_path):
+    (tmp_path / "spawner.py").write_text(SPAWNER)
+    (tmp_path / "made.py").write_text(
+        "def update(entity, ctx):\n    entity.attributes['ran'] = entity.attributes.get('ran', 0) + 1\n"
+    )
+    (tmp_path / "prefabs").mkdir()
+    coin = at.Entity("Coin").add(at.Transform())
+    coin.attributes["hp"] = 9
+    at.Prefab(coin).save(str(tmp_path / "prefabs" / "coin.prefab"))
+    spawner = at.Entity("Spawner").add(at.Transform())
+    spawner.script = "spawner.py"
+    at.Scene().add(spawner).save(str(tmp_path / "level.ron"))
+    seen = {}
+
+    def after(ctx):
+        if ctx.time.frame == 3:
+            seen.update(ctx.scene["Spawner"].attributes.items())
+            seen["coin_at"] = ctx.scene["Coin 2"].transform.position
+
+    at.run_scene(str(tmp_path / "level.ron"), headless=True, max_frames=3, update=after)
+    assert seen == {"made_id_kept": True, "made_ran": 1, "coin_hp": 9, "coin_at": (0.0, 0.0, 0.0)}
+
+
 SCRIPT = '''
 def start(entity, ctx):
     entity.state["ticks"] = 0

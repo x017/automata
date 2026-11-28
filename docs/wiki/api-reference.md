@@ -600,7 +600,10 @@ ctx.scene.names() -> list[str]
 ctx.scene.find(name) -> EntityView | None
 ctx.scene["name"]                    # KeyError when missing
 for view in ctx.scene: ...
-ctx.scene.spawn(entity)              # appears next frame
+ctx.scene.spawn(entity_or_prefab, position=None, rotation=None, scale=None,
+                name=None, attributes=None) -> int
+                                     # appears next frame; returns a ticket
+ctx.scene.spawned[ticket]            # next frame: the id of the root it made
 ctx.scene.despawn(id)
 ctx.scene.load(scene)                # switch levels; the next frame sees only `scene`
 ctx.scene.burst(effect, position, direction=None, count=None)

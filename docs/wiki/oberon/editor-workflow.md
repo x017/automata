@@ -108,3 +108,5 @@ scene points at too many objects or shadows: try a lower graphics preset
 - [Keyboard shortcuts](shortcuts.md).
 - `examples/oberon/lamplight_lane/`: a street built from prefabs, with
   its fence laid out along a line.
+- `examples/oberon/crate_drop/`: a script that spawns physics crates from
+  prefabs while the game runs.

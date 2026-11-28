@@ -169,6 +169,8 @@ for `entity` and `ctx`.
 | `ctx.scene.by_id(id)` | An entity by id (as in `hit.entity.id`), or `None` |
 | `"Name" in ctx.scene` | Whether an entity has that name |
 | `for e in ctx.scene:` | Every entity |
+| `ctx.scene.spawn("prefabs/coin.prefab", position=None, rotation=None, scale=None, name=None, attributes=None)` | Add a prefab's entities to the running game; returns the new entity right away ([Spawning](prefabs-and-attributes.md#spawning-while-the-game-runs)) |
+| `entity.despawn()` | Remove the entity at the end of the frame |
 | `ctx.camera` | The camera Play renders through, or `None` |
 | `ctx.get(key)`, `ctx.set(key, value)`, `ctx.scan(pattern)`, `ctx.keys(pattern)`, `ctx.ref(key)` | Other entities' state by key, like `"Player:attr:health"` ([Keys](#keys)) |
 | `ctx.subscribe(pattern, fn)`, `ctx.unsubscribe(...)`, `ctx.publish(channel, data)` | Channels: animation events and your own messages ([Channels](#channels)) |
