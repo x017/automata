@@ -4393,11 +4393,12 @@ mod tests {
         let size = renderer.size();
         let target = target(renderer.context().device(), size);
         let quad = renderer.create_mesh(&MeshData::quad(2.0));
-        // A glowing white screen, so lighting doesn't matter.
+        // A plain white, rough screen. Emission wouldn't do: it ignores the
+        // base colour map, which is what the video replaces.
         let screen = renderer.create_pbr_material(
             &crate::MaterialParams {
-                emissive: [1.0; 3],
-                glow_light: 0.0,
+                roughness: 1.0,
+                metallic: 0.0,
                 ..crate::MaterialParams::default()
             },
             crate::MaterialTextures::default(),
@@ -4411,20 +4412,26 @@ mod tests {
             glam::Vec3::new(0.0, 0.0, 3.0),
             glam::Vec3::ZERO,
         ));
+        // Only white ambient light: the base colour shows as it is.
+        draw.set_sun(crate::Sun {
+            color: [0.0, 0.0, 0.0],
+            ambient: 1.0,
+            shadows: false,
+            ..crate::Sun::default()
+        });
         draw.mesh(&quad, glam::Mat4::IDENTITY, &playing);
+        // Whether channel `main` clearly beats the other two.
+        let dominant = |px: [u8; 4], main: usize| {
+            let others = (0..3).filter(|&c| c != main).map(|c| u16::from(px[c]));
+            px[main] > 60 && others.max().unwrap_or(0) * 2 < u16::from(px[main])
+        };
         renderer.render_offscreen(&draw, &target);
         let red = center_pixel(&read_pixels(&renderer, &target, size), size);
-        assert!(
-            red[0] > 150 && red[0] > 2 * u8::max(red[1], red[2]),
-            "{red:?}"
-        );
+        assert!(dominant(red, 0), "{red:?}");
         renderer.update_texture_rgba(&frame, &[0u8, 0, 255, 255].repeat(4));
         renderer.render_offscreen(&draw, &target);
         let blue = center_pixel(&read_pixels(&renderer, &target, size), size);
-        assert!(
-            blue[2] > 150 && blue[2] > 2 * u8::max(blue[0], blue[1]),
-            "{blue:?}"
-        );
+        assert!(dominant(blue, 2), "{blue:?}");
     }
 
     #[test]
