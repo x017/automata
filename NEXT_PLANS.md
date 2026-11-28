@@ -624,6 +624,164 @@ top, for itch.io. `automata-cli serve` plays a build locally; Oberon has
 
 ---
 
+## 8. Multiplayer 🟢 decided
+
+ROADMAP F1. Two to a handful of players in one game, over the internet or a
+LAN, with the same scripts and scenes as single player. Planned in its own
+round: what was decided, why, what it costs, and what's still open.
+
+**Agreed scope:** two stages. **Stage 1** (F1a–F1h) is co-op and party
+games: each player's avatar is simulated by its owner, the server runs
+everything else. It covers every way of finding a game (LAN, direct
+address, a self-hostable join-code relay, Steam), browser players and
+dedicated servers. **Stage 2** (F1i) adds server-checked movement with
+prediction and correction, plus lag compensation, for competitive games.
+Stage 2 builds on stage 1's replication; nothing is replaced.
+
+### What the engine has today, and what that means
+
+| Fact | Consequence |
+|---|---|
+| Python hosts the engine on every platform (CPython on desktop and Android, Pyodide in the browser). | Networking can live in Rust (one implementation, tested once) and be driven from both runtimes. |
+| Two runtimes run scenes: exported games and `run_scene` (scripts in process, `automata-python/src/game.rs`), and Oberon's Play mode (physics in the editor, scripts in a separate Python process over a pipelined JSON bridge). | Replication reads and writes the **Rust ECS world** (transforms, velocities, animation, attributes), not the Python records, so both runtimes share it. Scripts reach it through one more record key, like `vid` for video. |
+| Physics is rapier 0.36 at a fixed step; scripts are ordinary Python with `random`, dicts and floats. | Nothing is bit-for-bit deterministic across x86, ARM and wasm, so **lockstep is out**. Each object has one machine in charge of it, which sends its state to the others. |
+| **Behaviour scripts can't spawn entities in Oberon's Play mode** (only `run_scene`'s game-loop `ctx.scene.spawn` can). | Spawning a player's avatar when they join needs it. It comes first, as its own phase, and is useful without networking too. |
+| Scene entities have no stable id; the file's order is the same on every machine. | Scene-placed objects are matched by their position in the loaded scene, and joining checks that both sides loaded the same scene (a content hash). Spawned objects get ids from the server. |
+| A browser page can't open UDP sockets (Pyodide has none at all). | Browser players connect over **WebSockets** (later maybe WebRTC). A page served over HTTPS (itch.io) may only use `wss://`, so a server that browsers join needs a TLS certificate. |
+| Steam is bound through ctypes (E4). | Steam lobbies, invites and Steam's relay (no port forwarding, encrypted) can be added the same way, as another transport. |
+| `--headless` runs already exist (player, `run_scene`, CI). | A dedicated server is the headless player with networking on, and needs no new runtime. |
+
+### Decisions
+
+| Question | Proposal |
+|---|---|
+| Topology | **Client–server.** One machine is the server: a player who hosts and plays (a *listen server*) or a headless *dedicated server*. Clients talk only to it. Not peer-to-peer meshes. |
+| Who decides what | **Per object, chosen in the Inspector.** *Server* objects (enemies, doors, crates, scores) are simulated on the server and shown on clients. *Owner* objects (each player's avatar) are simulated by the player who owns them, so their own movement has **no delay**, and the server passes it on with sanity limits (speed, teleports). Stage 2 adds a third choice, *Server (predicted)*, for competitive games. |
+| How clients show others | **Snapshot interpolation:** the server sends changed state about 30 times a second (the simulation stays at 60). Clients show other objects about 100 ms in the past, blended smoothly between snapshots, and extrapolate briefly over a lost packet. On clients, server objects' bodies become kinematic, driven by the snapshots. |
+| Scripts | **The same scripts run on every machine.** `entity.net.mine` / `ctx.net.server` say where code is in charge, and replicated state from the object's authority overwrites the local copy each tick. Attributes marked *synced* in the Inspector (health, score) are replicated variables. |
+| Messages | `ctx.net.send(name, data, to=...)` (reliable or not), received with the existing `ctx.subscribe("net:<name>", fn)`. A message carries its sender. Data is plain values (numbers, text, lists, dicts), with a size limit. |
+| Library | **[renet](https://github.com/lucaspoffo/renet)** (MIT/Apache) for connections and channels (reliable-ordered, reliable-unordered, unreliable), fragmentation, acks and RTT. Its core is **sans-IO**: bytes in, bytes out, so it doesn't care whether they came by UDP, a WebSocket or Steam. Its only dependencies are `bytes`, `log` and `octets`, and it has an in-process local client for the host. Replication, interpolation and spawning are ours, because they're tied to our ECS, scenes and scripts. |
+| Transports | **UDP** on desktop and Android (renet's netcode handshake, which refuses other games and versions and resists spoofing). **WebSocket** for browser players: the page's JavaScript carries the bytes, like it already does for input and sound. The server listens for both. **Relay**: host and players connect out to a relay, which forwards their packets (no port forwarding). **Steam** networking messages through the ctypes binding. **In memory** for tests and Oberon. |
+| Finding a game | **All of them**, in this order: LAN discovery and a direct address (F1e); a **join-code relay** (F1g) that anyone can host with `automata-cli relay`, and that a game names in `build.ron` (we don't run a public one); **Steam** lobbies, invites and relay (F1h). The game's scripts see one API: `ctx.net.host(...)`, `ctx.net.join(address or code)`, `ctx.net.lan_games`. |
+| Testing | A **link conditioner** (added latency, jitter, loss, duplication) in the core, used by the tests and offered in Oberon. Most tests run a server and clients **in one process**, headless and repeatable. CI also runs real UDP between processes, a browser client in headless Chromium, and (later) the Android emulator. |
+| New code | A crate `automata-net` (renet plus transports and the link conditioner) and a module `automata_core::net` (replication, interpolation, spawning, the `NetworkObject` component), driven by both runtimes like video and audio already are. Python gets `ctx.net`, `entity.net` and `at.NetworkObject`; Oberon gets a **Network** section in the Inspector and multiplayer Play. |
+
+### How a game would use it (sketch)
+
+```python
+# scripts/lobby.py, on an empty "Game" entity
+def start(entity, ctx):
+    ctx.subscribe("net:player_joined", lambda m: ctx.scene.spawn(
+        "prefabs/player.prefab", position=(0, 1, 0), owner=m.data["player"]))
+
+def update(entity, ctx):
+    if ctx.net.offline and ctx.input.just_pressed("h"):
+        ctx.net.host(port=7777, max_players=4)       # play and let others join
+    if ctx.net.offline and ctx.input.just_pressed("j"):
+        ctx.net.join("192.168.1.20:7777")            # or a LAN game from ctx.net.lan_games
+
+# scripts/player.py, on the player prefab (Network: Authority = Owner)
+def update(entity, ctx):
+    if not entity.net.mine:
+        return                                       # someone else's avatar: just shown
+    x = ctx.input.axis("a", "d")
+    z = ctx.input.axis("w", "s")
+    entity.character_velocity = (x * 5.0, 0.0, z * 5.0)
+    if ctx.input.just_pressed("fire"):
+        ctx.net.send("shoot", {"from": entity.position}, to="server")
+```
+
+In Oberon, the player prefab gets a **Network** section: *Authority:
+Owner*, *Sync: Transform, Velocity, Animation*, *Synced attributes:
+health*. **Play** gets a *Players: 2* option, which runs Oberon as the host
+and opens one more game window as a client, plus *Simulate: 100 ms, 2 %
+loss*. The Profiler shows round-trip time, bytes per second and snapshot
+sizes.
+
+### Why not the alternatives
+
+- **Lockstep or rollback (GGPO-style):** these need every machine to
+  compute exactly the same thing. Python scripts and rapier across
+  x86/ARM/wasm don't, so one stray float would desync the game. Rollback
+  also re-runs physics and scripts several times a frame.
+- **Peer-to-peer meshes:** every peer sends to every other, and cheating and
+  NAT problems multiply. Steam's relay gives the "no server to run" benefit
+  inside client–server anyway.
+- **Server checks everything from the start (prediction and correction for
+  every object):** this is right for competitive shooters. But it needs
+  each player's movement replayable from inputs, which means rerunning
+  their Python script for past frames, and it delays the first playable
+  release a lot. As a later, opt-in mode for Character Controllers, it fits
+  on top of the same replication.
+- **Writing the connection layer ourselves:** reliable channels,
+  fragmentation, acks and congestion are solved, testable problems. renet
+  is small enough to vendor and read.
+- **QUIC / WebTransport (quinn, wtransport):** good, but heavier
+  (TLS and certificates on every connection, including LANs). WebTransport
+  isn't in every browser yet, and needs `wasm32-unknown-unknown` crates
+  where our web build is emscripten.
+- **Networking in Python (`socket`, `asyncio`):** it can't run in the
+  browser, it would be implemented twice for Oberon's out-of-process
+  scripts, and Python code on the hot path costs frame time.
+
+### Phases (each ships and is tested on its own)
+
+| Phase | What | Size |
+|---|---|---|
+| **F1a** | **Spawning from scripts** everywhere: `ctx.scene.spawn(prefab, position=, rotation=, name=)` in behaviour scripts, in Oberon Play and `run_scene` alike, returning the new entity. Spawned entities get ids that scripts can keep. | M |
+| **F1b** | **Connections:** `automata-net` (renet, UDP, in-memory transport, link conditioner), plus `ctx.net.host/join/leave`, players, `net:player_joined` / `player_left` / `disconnected` events and `ctx.net.send`. Two headless processes talk in CI. | M |
+| **F1c** | **Replication:** the `NetworkObject` component (scene file, Python, Inspector), with Server or Owner authority, snapshots with delta compression, interpolation, network spawn and despawn, ownership, synced attributes, and late joiners getting the full state. | L |
+| **F1d** | **Oberon and an example:** Play with 2–4 players (extra client windows), network simulation, the Profiler's network view, and a small co-op example (e.g. 2–4 players pushing crates onto pads), with headless tests that play it with latency and loss. | M |
+| **F1e** | **LAN and dedicated servers:** LAN discovery, joining by address, and a **dedicated server** build target (headless Linux, `automata-cli build --target server`). | M |
+| **F1f** | **Browser players:** the WebSocket transport (the page's JavaScript and the server), a guide to `wss://` for itch.io, and CI with a headless Chromium client joining a native server. | M |
+| **F1g** | **Join-code relay:** `automata-cli relay` (UDP and WebSocket), short join codes, `relay:` in `build.ron`, `ctx.net.host(relay=True)` / `ctx.net.join("ABCD-12")`, and CI with host and players behind the relay. | M |
+| **F1h** | **Steam:** lobbies (create, list, join, invite through the overlay) and the Steam networking transport (peer-to-peer through Steam's relay, encrypted). Tested against a fake `steam_api` library, as E4 is, until a Steamworks account is available. | M |
+| **F1i** | **Stage 2, competitive:** *Server (predicted)* authority, where inputs go to the server and clients predict and correct Character Controllers. **Lag compensation**: the server checks hits (`ctx.physics.raycast(..., at=player)`) against where things were on the shooter's screen. Interest management (only nearby objects are sent) and smaller, quantized snapshots. | L |
+
+F1a–F1d make a playable co-op game over a LAN or a direct address. F1e–F1h
+are independent of each other, and F1i needs only F1a–F1d.
+
+### Risks and costs
+
+- **Size:** renet and the transports are small (tens of KB). The Android
+  budget has 0.7 MB of room left and the web budget 0.5 MB, which is enough.
+- **Oberon's pipelined scripts** can run a frame or two behind physics.
+  That's fine for owner-authority avatars (the owner's own script drives
+  them), but tests must cover it.
+- **NAT:** direct IP over the internet needs the host to forward a port.
+  LAN, the join-code relay, Steam and dedicated servers don't. We ship the
+  relay as a program (`automata-cli relay`) that a game's makers host
+  themselves; we don't run a public one for every game made with the
+  engine.
+- **Security:** plain UDP is unencrypted (fine for LAN and casual games),
+  while Steam and `wss://` are encrypted. Owner authority trusts each player
+  about their own avatar, so the server only applies sanity limits (speed,
+  teleports). Encrypted UDP with connect tokens (renet's secure mode) needs
+  a backend to issue tokens, which is a later option.
+- **Android:** receiving LAN broadcasts needs a multicast lock on some
+  phones (one Java call in the launcher). Testing a phone against a desktop
+  host has to be manual; CI covers the emulator against a server on the
+  runner.
+
+### Answered in planning
+
+1. *What kind of games?* Co-op and party games first (stage 1), then
+   competitive (stage 2, F1i), with lag compensation.
+2. *How do players find each other?* All the ways: LAN and direct address,
+   a self-hostable join-code relay, and Steam (tested against a fake Steam
+   library until a Steamworks account exists).
+3. *Browser players?* Yes, in stage 1 (F1f).
+4. *Dedicated servers?* Yes (F1e).
+
+### Still open
+
+- The co-op example's game (crates onto pads is the working idea). It's
+  decided in F1d.
+- Encrypted UDP with connect tokens (renet's secure mode) needs a backend
+  to issue tokens; the relay could become that backend later.
+
+---
+
 ## Order
 
 Agreed: **quick wins first.**
@@ -683,8 +841,12 @@ followed: a Video Player plays AV1 WebM/MKV/IVF files (rav1d, with Vorbis
 sound through symphonia) full screen as an intro or cutscene, or on a mesh
 like a TV, with skipping, `entity.video` and `ctx.video`, and checks in
 `automata check` and exports. The Picture House shows both
-(`examples/oberon/picture_house`). That leaves F1 multiplayer, which gets
-a planning round of its own first.
+(`examples/oberon/picture_house`). That leaves F1 multiplayer, planned in
+its own round (#8 above): co-op and party games first (F1a–F1h: spawning
+from scripts, connections, replication, Oberon and an example, LAN and
+dedicated servers, browser players, a join-code relay, Steam), then
+competitive play (F1i: server-checked movement, prediction, lag
+compensation).
 
 ## Process note
 

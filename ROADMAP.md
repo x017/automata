@@ -1277,9 +1277,60 @@ logged. See [Steam](docs/wiki/oberon/steam.md).
 ## Track F: Later, big and optional
 
 ### F1. Multiplayer ⬜ L
-- Client–server with entity replication, prediction for the local
-  player, and lobbies over UDP.
-- This is a major design of its own and gets a planning round first.
+Client–server multiplayer with the same scenes and scripts as single
+player. Planned in its own round: the decisions, reasons, risks and
+sketches are in [`NEXT_PLANS.md` #8](NEXT_PLANS.md#8-multiplayer--decided).
+Stage 1 (F1a–F1h) is co-op and party games: each player's avatar is
+simulated by its owner and the server runs the rest. Stage 2 (F1i) is
+competitive play. Connections use renet (sans-IO) in a new `automata-net`
+crate; replication lives in `automata_core::net`.
+
+#### F1a. Spawning from scripts ⬜ M
+`ctx.scene.spawn(prefab, position=, rotation=, name=)` in behaviour
+scripts, the same in Oberon Play and `run_scene`, returning the new
+entity, whose id scripts can keep. Needed for players' avatars, and useful
+alone.
+
+#### F1b. Connections ⬜ M
+`automata-net`: renet over UDP and an in-memory transport, plus a link
+conditioner (latency, jitter, loss). `ctx.net.host/join/leave`, the player
+list, `net:player_joined` / `net:player_left` / `net:disconnected`, and
+`ctx.net.send` messages received with `ctx.subscribe`. Two headless
+processes talk in CI.
+
+#### F1c. Replication ⬜ L
+The `NetworkObject` component (scene file, Python, Inspector) with Server
+or Owner authority. Delta-compressed snapshots about 30 times a second,
+interpolation on clients, network spawn and despawn, ownership, synced
+attributes, and the full state for late joiners.
+
+#### F1d. Oberon and a co-op example ⬜ M
+Play with 2–4 players (extra client windows), simulated latency and loss,
+and the Profiler's network view. A small co-op example with headless tests
+that play it over a bad connection.
+
+#### F1e. LAN and dedicated servers ⬜ M
+LAN discovery (`ctx.net.lan_games`), joining by address, and
+`automata-cli build --target server` (headless Linux).
+
+#### F1f. Browser players ⬜ M
+The WebSocket transport (in the web page and the server), a `wss://` guide
+for itch.io, and a headless Chromium client joining a native server in CI.
+
+#### F1g. Join-code relay ⬜ M
+`automata-cli relay` (UDP and WebSocket) that a game's makers host, short
+join codes, `relay:` in `build.ron`, `ctx.net.host(relay=True)` and
+`ctx.net.join("ABCD-12")`. No port forwarding.
+
+#### F1h. Steam ⬜ M
+Steam lobbies (create, list, join, overlay invites) and Steam networking
+(peer-to-peer through Steam's relay), through the ctypes binding. Tested
+against a fake `steam_api`, like E4, until a Steamworks account exists.
+
+#### F1i. Competitive: server-checked movement ⬜ L
+*Server (predicted)* authority: inputs go to the server, and clients
+predict and correct Character Controllers. Lag compensation for hit checks,
+interest management, and quantized snapshots.
 
 ### F2. Video playback ✅ M
 Intro videos and cutscenes over the whole screen, and videos on a mesh (a
@@ -1416,7 +1467,15 @@ per effort. Reorder any time by telling me.
 | 42 | E4 Steam integration | M | ✅ |
 | 43 | F3 Custom shaders | M | ✅ |
 | 44 | F2 Video playback | M | ✅ |
-| 45 | F1 Multiplayer | L | ⬜ |
+| 45 | F1a Spawning from scripts | M | ⬜ |
+| 46 | F1b Connections | M | ⬜ |
+| 47 | F1c Replication | L | ⬜ |
+| 48 | F1d Oberon and a co-op example | M | ⬜ |
+| 49 | F1e LAN and dedicated servers | M | ⬜ |
+| 50 | F1f Browser players | M | ⬜ |
+| 51 | F1g Join-code relay | M | ⬜ |
+| 52 | F1h Steam | M | ⬜ |
+| 53 | F1i Competitive: server-checked movement | L | ⬜ |
 
 Large phases may span several "proceed"s. Each one ends with a pushed,
 working step and a report on what's left in that phase.
