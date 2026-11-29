@@ -1,0 +1,132 @@
+"""Tests for Net Lobby: hosting, joining, players and messages (ctx.net).
+
+    pytest examples/oberon/net_lobby/tests
+
+The project rebuilds from ``build_level.py``. The tests check the committed
+scene matches it, then play the lobby headless: alone, against a raw
+``NetSession`` in the same process, and as two separate processes talking
+over UDP on this machine (host and guest, as on a LAN).
+"""
+
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+
+import automata as at
+from automata.scripting import load_script
+
+GAME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+LEVEL = os.path.join(GAME, "level.ron")
+build_level = load_script(os.path.join(GAME, "build_level.py"))
+
+
+def test_the_committed_scene_matches_the_builder(tmp_path):
+    build_level.write(str(tmp_path))
+    with open(LEVEL, encoding="utf-8") as f:
+        assert (tmp_path / "level.ron").read_text(encoding="utf-8") == f.read(), "run build_level.py"
+
+
+def seats(ctx):
+    return [round(ctx.scene[f"Seat {i}"].transform.position[1], 2) for i in range(1, 5)]
+
+
+def test_hosting_alone_raises_one_seat(monkeypatch, tmp_path):
+    monkeypatch.setenv("LOBBY_HOST", "0")  # any free port
+    report = tmp_path / "host.json"
+    monkeypatch.setenv("LOBBY_REPORT", str(report))
+    seen = {}
+
+    def after(ctx):
+        if ctx.time.frame == 60:
+            seen["seats"] = seats(ctx)
+            seen["lobby"] = dict(ctx.scene["Lobby"].attributes.items())
+
+    at.run_scene(LEVEL, headless=True, max_frames=60, update=after, fixed_delta=1 / 60)
+    assert seen["lobby"]["mode"] == "hosting" and seen["lobby"]["players"] == 1
+    assert seen["seats"] == [0.0, -1.2, -1.2, -1.2]
+    got = json.loads(report.read_text())
+    assert got["seen"] == ["Host"] and got["me"] == 1
+
+
+def test_a_raw_session_joins_the_lobby_and_waves(monkeypatch):
+    port = 39_501
+    monkeypatch.setenv("LOBBY_HOST", str(port))
+    level_text = open(LEVEL, encoding="utf-8").read()
+    assert '"memory": Bool(false)' in level_text
+    guest = at.NetSession()
+    seen = {"events": []}
+
+    def after(ctx):
+        frame = ctx.time.frame
+        if frame == 5:
+            guest.join(f"memory:{port}", name="Raw", game="Net Lobby", version="0.1.0")
+        if frame == 40:
+            guest.send("emote", b'{"kind":"cheer"}')
+            guest.send("emote", b'{"kind":"moonwalk"}')  # unknown: ignored
+        if frame >= 5:
+            seen["events"] += guest.update(1 / 60)
+            guest.flush()
+        if frame == 90:
+            seen["seats"] = seats(ctx)
+            seen["lobby"] = dict(ctx.scene["Lobby"].attributes.items())
+
+    # The lobby hosts in memory (its `memory` attribute, set by a copy).
+    import shutil
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = os.path.join(tmp, "game")
+        shutil.copytree(GAME, folder, ignore=shutil.ignore_patterns("tests", "__pycache__"))
+        level = os.path.join(folder, "level.ron")
+        with open(level, "w", encoding="utf-8") as f:
+            f.write(level_text.replace('"memory": Bool(false)', '"memory": Bool(true)')
+                    .replace('"auto_wave": Bool(false)', '"auto_wave": Bool(true)'))
+        at.run_scene(level, headless=True, max_frames=90, update=after, fixed_delta=1 / 60)
+    events = seen["events"]
+    assert ("connected", 2) in events
+    assert ("player_joined", 1, "Host") in events and ("player_joined", 2, "Raw") in events
+    # The host waved once someone was there (auto_wave), to everyone.
+    assert ("message", 1, "emote", b'{"kind":"wave"}') in events
+    assert seen["lobby"]["players"] == 2
+    assert seen["lobby"]["emotes"] == 2, "its own wave and the guest's cheer"
+    assert seen["seats"][2:] == [-1.2, -1.2] and seen["seats"][0] > -0.1
+
+
+def free_udp_port():
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def play(frames, env, report):
+    code = ("import sys, automata as at; "
+            "at.run_scene(sys.argv[1], headless=True, max_frames=int(sys.argv[2]), target_fps=60)")
+    full = {**os.environ, **env, "LOBBY_REPORT": str(report), "LOBBY_WAVE": "1"}
+    return subprocess.Popen([sys.executable, "-c", code, LEVEL, str(frames)], env=full,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+
+def test_two_processes_play_over_udp(tmp_path):
+    port = free_udp_port()
+    host = play(540, {"LOBBY_HOST": str(port), "LOBBY_NAME": "Ann"}, tmp_path / "host.json")
+    time.sleep(1.0)
+    guest = play(240, {"LOBBY_JOIN": f"127.0.0.1:{port}", "LOBBY_NAME": "Bo"},
+                 tmp_path / "guest.json")
+    out_guest = guest.communicate(timeout=120)[0]
+    out_host = host.communicate(timeout=120)[0]
+    assert guest.returncode == 0, out_guest
+    assert host.returncode == 0, out_host
+    h = json.loads((tmp_path / "host.json").read_text())
+    g = json.loads((tmp_path / "guest.json").read_text())
+    assert g["me"] == 2 and g["mode"] == "client"
+    assert g["players"] == [[1, "Ann"], [2, "Bo"]]
+    assert g["seen"] == ["Ann", "Bo"] and h["seen"] == ["Ann", "Bo"]
+    # Both waved once the other was there; everyone saw both waves.
+    assert sorted(map(tuple, g["emotes"])) == [(1, "wave"), (2, "wave")]
+    assert sorted(map(tuple, h["emotes"])) == [(1, "wave"), (2, "wave")]
+    # The guest's game ended first, and it said goodbye.
+    assert "Bo left (left)" in h["chat"]
+    assert h["players"] == [[1, "Ann"]]

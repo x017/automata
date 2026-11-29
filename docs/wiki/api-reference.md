@@ -839,11 +839,22 @@ the number of frames run.
 | `save` | A dict kept between runs as JSON (`save["coins"] = 12`): numbers, strings, booleans, `None`, lists and dicts. Written at the end of the frame if changed. Slots: `use(slot)`, `slot`, `slots()` (`SaveSlot`: `name`, `saved_at`, `keys`), `exists(slot)`, `delete(slot)`, `clear()`, `flush()`, `saved_at`, `path`. Lives in `.oberon/save` while developing and in the user-data folder once exported (`automata.script_api.user_data_dir(game)`; `$AUTOMATA_SAVE_DIR` overrides it). `run_scene(save_dir=...)` picks the folder |
 | `settings` | The player's settings, saved and applied at start: `volume` (0–1, master volume), `graphics` (preset name), `[name]` for your own, `reset()`. Key bindings: `bind(action, *keys)` (defaults), `rebind(action, *keys)` (saved), `keys(action)`, `bindings()`, `reset_keys(action=None)` |
 | `steam` | Steam, safe offline: `available`, `status`, `app_id`, `user_name`, `language`, `steam_deck`, `big_picture`, `cloud`; achievements `unlock(name)`, `unlocked`, `progress(name, current, maximum)`, `clear`, `achievements`; stats `stat(name, default=0)`, `set_stat`, `add_stat(name, amount=1)`, `store()`, `reset(achievements=True)`; the overlay `open_overlay(dialog="achievements")`, `open_store(app_id=None, add_to_cart=False)`, `open_url(url, modal=False)`, `overlay_open`, `overlay_enabled`, `on_overlay(fn)`. The same object as `automata.steam.client()`; code-first games call `automata.steam.init(app_id)` before the window opens ([Steam](oberon/steam.md)) |
+| `net` | Multiplayer: `host(port=7777, max_players=4, name=None, *, memory=False)`, `join(address, name=None)`, `leave()`, `kick(player)` (host), `send(name, data=None, to="all", reliable=True)` (`to`: `"all"`, `"others"`, `"server"` or a player; arrives on `net:<name>` with `msg.sender`), `simulate(latency=0, jitter=0, loss=0, duplicate=0)`; `mode` (`"offline"`, `"hosting"`, `"connecting"`, `"client"`), `offline`, `hosting`, `connecting`, `connected`, `server`, `client`, `me`, `players` (`NetPlayer`: `id`, `name`, `rtt`, `me`, `host`), `player(id)`, `rtt`, `port`, `bandwidth`, `game`. Events `net:connected`, `net:player_joined`, `net:player_left`, `net:disconnected` ([Multiplayer](oberon/multiplayer.md)) |
 | `ease(name, t)` | `t` through a curve: `"linear"`, or `in_`/`out_`/`in_out_` + `sine`, `quad`, `cubic`, `quart`, `quint`, `expo`, `circ`, `back`, `elastic`, `bounce` (`automata.script_api.EASINGS`) |
 | `get(key)`, `set(key, value)` | One exact key, `entity:component:field`. Components: `animation` (`clip` (setting it plays), `time`, `speed`, `root_motion`; read-only `playing`, `looping`, `duration`, `clips`, `springs`), `transform` (`position`, `rotation`, `scale`), `attr` (attributes by name). `"Name:animation"` gives the component, `"Name"` the entity. A shared name, a wildcard or a wrong key raises `KeyError` with a suggestion; read-only fields raise `AttributeError` |
 | `scan(pattern)`, `keys(pattern="*")` | Every value / key matching a `*` / `?` pattern, in scene order, skipping entities without that component or field |
 | `ref(key)` | A `ComponentRef` (used like the handle) or a `FieldRef` (`.value`, `get()`, `set(v)`) that looks the key up on each use; keep it from `start` |
 | `log(...)`, `warn(...)` | |
+
+**`at.NetSession()`**: the connection under `ctx.net`, for tools and
+tests: `host(port=7777, max_players=4, name="", game="", version="",
+memory=False)`, `join(address, name="", game="", version="")`, `leave()`,
+`kick(id)`, `send(name, data: bytes, to=None, reliable=True)` (`None` is
+everyone), `update(delta)` (returns event tuples: `("connected", me)`,
+`("player_joined", id, name)`, `("player_left", id, name, reason)`,
+`("disconnected", reason)`, `("message", sender, name, data)`), `flush()`,
+`simulate(...)`, `set_timeout(seconds)`; `mode`, `me`, `players`, `port`,
+`bandwidth`, `rtt(player=None)`.
 
 Reads see every write made earlier in the frame; writes apply after all
 scripts have run. That's the same model as Oberon's Play mode, from the same

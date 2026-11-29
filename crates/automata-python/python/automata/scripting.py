@@ -292,6 +292,7 @@ class _EngineBackend(api.Backend):
         self._paths: Dict[str, str] = {}
         self._prefabs: Dict[str, Any] = {}  # loaded prefab files, by path
         self._tickets: List[Any] = []  # (stand-in id, engine spawn ticket)
+        self._net: Optional[api.NetDriver] = None  # made on first use
 
     def base_dir(self) -> str:
         return self.base
@@ -315,6 +316,22 @@ class _EngineBackend(api.Backend):
             loaded = self._prefabs[full] = _core.Prefab.load(full)
         return loaded
 
+    # --- multiplayer (ctx.net) ----------------------------------------------
+
+    def networking(self) -> bool:
+        return True
+
+    def take_net(self) -> Any:
+        if self._net is None:
+            return None
+        delta = self.ctx.time.delta if self.ctx is not None else 0.0
+        return self._net.take(delta)
+
+    def close_net(self) -> None:
+        if self._net is not None:
+            self._net.close()
+            self._net = None
+
     def take_spawned(self) -> List[Any]:
         made = list(self.ctx.scene.spawned) if self.ctx is not None and self._tickets else []
         done = [(sid, made[t] if t < len(made) else None, None) for sid, t in self._tickets]
@@ -323,6 +340,10 @@ class _EngineBackend(api.Backend):
 
     def apply(self, out: api.FrameOutput, records: List[_ViewRecord]) -> None:
         ctx = self.ctx
+        if out.net and self._net is None:
+            self._net = api.NetDriver(_core.NetSession())
+        if self._net is not None:
+            self._net.apply(out.net, self.log)
         for req in out.spawns:
             ticket = ctx.scene.spawn(
                 req["prefab"], position=req.get("p"), rotation=req.get("r"),
@@ -573,7 +594,10 @@ class SceneScripts:
         """Calls every started script's `stop`. Their writes have nowhere to
         go, and one failing script doesn't skip the others."""
         self.host.on_error = "report"
-        self.host.stop()
+        try:
+            self.host.stop()
+        finally:
+            self.backend.close_net()  # a goodbye, so others don't wait to time out
 
 
 class _FrameStats:

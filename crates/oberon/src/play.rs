@@ -141,6 +141,8 @@ pub struct PlaySession {
     /// What became of the last reply's spawns, for the next frame's
     /// [`FrameInput::spawned`].
     spawned: Vec<(i64, Result<u64, String>)>,
+    /// The game's network session (`ctx.net`).
+    pub net: crate::net::PlayNet,
 }
 
 /// The document as simulated (a play copy) and its ECS scene, with
@@ -258,6 +260,7 @@ impl PlaySession {
             nav,
             nav_warning,
             spawned: Vec::new(),
+            net: crate::net::PlayNet::default(),
         }
     }
 
@@ -456,6 +459,7 @@ impl PlaySession {
             .map(|request| (request.id, self.spawn_prefab(request)))
             .collect();
         self.apply_script_writes(&reply.writes);
+        self.net.apply(&reply.net);
         for s in &reply.sounds {
             self.audio_commands.push(AudioCommand::OneShot {
                 path: s.path.clone(),
@@ -1196,6 +1200,7 @@ pub(crate) mod tests {
             }
             let mut input = play.frame_input();
             input.screen = [1280, 720];
+            input.net = play.net.news(play.elapsed);
             let states = play.script_states(|rel| doc.resolve(rel));
             if bridge.send_frame_with(TIMESTEP, play.elapsed, &[], &states, &input) {
                 play.update(TIMESTEP);
@@ -1935,12 +1940,130 @@ pub(crate) mod tests {
             .filter(|p| p.join("expect.json").is_file())
             .collect();
         dirs.sort();
-        assert!(dirs.len() >= 7, "{dirs:?}");
+        assert!(dirs.len() >= 10, "{dirs:?}");
         let problems: Vec<String> = dirs
             .iter()
             .flat_map(|d| run_conformance(python, d))
             .collect();
         assert!(problems.is_empty(), "{}", problems.join("\n"));
+    }
+
+    /// Net Lobby plays in Oberon: the Lobby's script hosts a game through
+    /// the bridge (`ctx.net.host`, on the in-process network), a session
+    /// standing in for another player joins it, and messages go both ways:
+    /// the Lobby waves once someone's there, and counts the guest's cheer
+    /// (skipped without python3).
+    #[test]
+    fn net_lobby_hosts_a_game_from_play() {
+        use crate::bridge::{BridgeMsg, ScriptBridge};
+        use automata_core::AttributeValue;
+        use automata_net::{Identity, NetEvent, Session, Target};
+        let python = crate::bridge::default_python();
+        if std::process::Command::new(python)
+            .arg("--version")
+            .output()
+            .is_err()
+        {
+            return;
+        }
+        let game = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/oberon/net_lobby");
+        let mut doc = Document::load(&game.join("level.ron")).unwrap();
+        let lobby = doc
+            .entities
+            .iter_mut()
+            .find(|e| e.data.name.as_deref() == Some("Lobby"))
+            .unwrap();
+        let attrs = &mut lobby.data.attributes;
+        attrs.insert("auto_host".into(), AttributeValue::Bool(true));
+        attrs.insert("auto_wave".into(), AttributeValue::Bool(true));
+        attrs.insert("memory".into(), AttributeValue::Bool(true));
+        attrs.insert("port".into(), AttributeValue::Int(39_601));
+        attrs.insert("player_name".into(), AttributeValue::Text("Oberon".into()));
+        let mut play = PlaySession::start(&doc);
+        let runtime = std::env::temp_dir().join(format!("oberon_lobby_{}", std::process::id()));
+        let mut bridge = ScriptBridge::start(python, &runtime, &game).unwrap();
+        let mut guest = Session::new();
+        let mut joined = false;
+        let mut events = Vec::new();
+        let mut errors = Vec::new();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while play.elapsed < 2.0 && std::time::Instant::now() < deadline {
+            for msg in bridge.poll() {
+                match msg {
+                    BridgeMsg::Frame(w) => play.apply_frame(&w),
+                    BridgeMsg::Error { msg, traceback, .. } => {
+                        errors.push(format!("{msg}\n{traceback}"));
+                    }
+                    _ => {}
+                }
+            }
+            if !joined && play.net.session().mode() == automata_net::Mode::Hosting {
+                joined = true;
+                guest.join_address(
+                    "memory:39601",
+                    Identity {
+                        game: "Net Lobby".into(),
+                        version: "0.1.0".into(),
+                        name: "Guest".into(),
+                    },
+                );
+            }
+            guest.update(std::time::Duration::from_secs_f32(TIMESTEP));
+            for e in guest.drain_events() {
+                if matches!(&e, NetEvent::PlayerJoined { id: 1, .. }) {
+                    guest
+                        .send("emote", br#"{"kind":"cheer"}"#, Target::All, true)
+                        .unwrap();
+                }
+                events.push(e);
+            }
+            guest.flush();
+            let states = play.script_states(|rel| doc.resolve(rel));
+            let mut input = play.frame_input();
+            input.net = play.net.news(play.elapsed);
+            if bridge.send_frame_with(TIMESTEP, play.elapsed, &[], &states, &input) {
+                play.update(TIMESTEP);
+            } else {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        }
+        drop(bridge.stop());
+        play.net.stop();
+        let _ = std::fs::remove_dir_all(&runtime);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert!(
+            events.contains(&NetEvent::PlayerJoined {
+                id: 1,
+                name: "Oberon".into()
+            }),
+            "{events:?}"
+        );
+        assert!(
+            events.contains(&NetEvent::Message {
+                from: 1,
+                name: "emote".into(),
+                data: br#"{"kind":"wave"}"#.to_vec()
+            }),
+            "the Lobby waved: {events:?}"
+        );
+        let states = play.script_states(|rel| doc.resolve(rel));
+        let lobby = states.iter().find(|s| s.name == "Lobby").unwrap();
+        assert_eq!(
+            lobby.attributes.get("players"),
+            Some(&AttributeValue::Int(2))
+        );
+        assert_eq!(
+            lobby.attributes.get("emotes"),
+            Some(&AttributeValue::Int(2)),
+            "its own wave and the guest's cheer"
+        );
+        let seat2 = states.iter().find(|s| s.name == "Seat 2").unwrap();
+        assert!(
+            seat2.position[1] > -1.0,
+            "a seat rose for the guest: {:?}",
+            seat2.position
+        );
     }
 
     /// Crate Drop plays in Oberon: the Dropper's script spawns crates from

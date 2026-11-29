@@ -110,3 +110,5 @@ scene points at too many objects or shadows: try a lower graphics preset
   its fence laid out along a line.
 - `examples/oberon/crate_drop/`: a script that spawns physics crates from
   prefabs while the game runs.
+- `examples/oberon/net_lobby/`: host or join a network game, see who's
+  playing and send messages between machines (`ctx.net`).

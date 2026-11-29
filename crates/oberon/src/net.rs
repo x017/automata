@@ -1,0 +1,421 @@
+//! `ctx.net` in Play mode: Oberon runs the game's network session, so a
+//! scene playing in the editor can host a game or join one (another
+//! Oberon, `run_scene`, or an exported build). Scripts run in the bridge's
+//! Python process, so their requests come in the frame reply
+//! ([`NetOp`]s, as `script_api.FrameOutput.net` describes them) and the
+//! session's news goes out with the next frame (`"net"`: state and
+//! events, as `script_api.Backend.take_net` describes them).
+
+use std::time::Duration;
+
+use automata_net::{Identity, LinkConditions, NetEvent, Session, Target};
+
+use crate::json::Json;
+
+/// One `ctx.net` request.
+#[derive(Debug, Clone, PartialEq)]
+pub enum NetOp {
+    /// `ctx.net.host(...)`.
+    Host {
+        /// UDP port (or memory port).
+        port: u16,
+        /// Players allowed, the host included.
+        max_players: u16,
+        /// The game, its version and the player's name.
+        identity: Identity,
+        /// Host on the in-process network.
+        memory: bool,
+    },
+    /// `ctx.net.join(...)`.
+    Join {
+        /// What the player typed.
+        address: String,
+        /// The game, its version and the player's name.
+        identity: Identity,
+    },
+    /// `ctx.net.leave()`.
+    Leave,
+    /// `ctx.net.kick(player)`.
+    Kick(u64),
+    /// `ctx.net.send(...)`: the data is JSON text.
+    Send {
+        /// The message's name.
+        name: String,
+        /// Its data, as JSON text.
+        data: String,
+        /// Who it's for.
+        to: Target,
+        /// Resent until it arrives.
+        reliable: bool,
+    },
+    /// `ctx.net.simulate(...)`.
+    Simulate(LinkConditions),
+}
+
+fn identity(a: &Json) -> Identity {
+    let text = |k: &str| {
+        a.get(k)
+            .and_then(Json::as_str)
+            .unwrap_or_default()
+            .to_string()
+    };
+    Identity {
+        game: text("game"),
+        version: text("version"),
+        name: text("name"),
+    }
+}
+
+fn target(v: &Json) -> Option<Target> {
+    match v {
+        Json::Str(s) => match s.as_str() {
+            "server" | "host" => Some(Target::Server),
+            "all" => Some(Target::All),
+            "others" => Some(Target::Others),
+            _ => None,
+        },
+        Json::Int(id) => u64::try_from(*id).ok().map(Target::Player),
+        _ => None,
+    }
+}
+
+/// Parses one request; `None` for anything malformed.
+#[must_use]
+pub fn parse_op(v: &Json) -> Option<NetOp> {
+    let a = v.as_arr()?;
+    let num = |j: &Json, k: &str| j.get(k).and_then(Json::as_f64).unwrap_or(0.0);
+    Some(match a.first()?.as_str()? {
+        "host" => {
+            let o = a.get(1)?;
+            NetOp::Host {
+                port: u16::try_from(o.get("port")?.as_i64()?).ok()?,
+                max_players: u16::try_from(o.get("max_players")?.as_i64()?).ok()?,
+                identity: identity(o),
+                memory: o.get("memory").and_then(Json::as_bool).unwrap_or(false),
+            }
+        }
+        "join" => {
+            let o = a.get(1)?;
+            NetOp::Join {
+                address: o.get("address")?.as_str()?.to_string(),
+                identity: identity(o),
+            }
+        }
+        "leave" => NetOp::Leave,
+        "kick" => NetOp::Kick(u64::try_from(a.get(1)?.as_i64()?).ok()?),
+        "send" => NetOp::Send {
+            name: a.get(1)?.as_str()?.to_string(),
+            data: a.get(2)?.as_str()?.to_string(),
+            to: target(a.get(3)?)?,
+            reliable: a.get(4).and_then(Json::as_bool).unwrap_or(true),
+        },
+        "simulate" => {
+            let o = a.get(1)?;
+            NetOp::Simulate(LinkConditions {
+                latency: num(o, "latency"),
+                jitter: num(o, "jitter"),
+                loss: num(o, "loss"),
+                duplicate: num(o, "duplicate"),
+            })
+        }
+        _ => return None,
+    })
+}
+
+/// Play's network session.
+#[derive(Default)]
+pub struct PlayNet {
+    session: Session,
+    /// Play time at the last update (the session's clock follows it).
+    clock: f32,
+    /// Whether scripts have used `ctx.net` (until then, frames carry no
+    /// `"net"`).
+    used: bool,
+    /// Problems with requests, for the Console.
+    pub warnings: Vec<String>,
+}
+
+impl PlayNet {
+    /// The session (for tests and the Profiler).
+    #[must_use]
+    pub fn session(&self) -> &Session {
+        &self.session
+    }
+
+    /// Advances the session to Play time `elapsed`, takes in what
+    /// arrived, and returns the frame's `"net"` (None until scripts use
+    /// `ctx.net`).
+    pub fn news(&mut self, elapsed: f32) -> Option<Json> {
+        if !self.used {
+            return None;
+        }
+        let dt = (elapsed - self.clock).max(0.0);
+        self.clock = elapsed;
+        self.session.update(Duration::from_secs_f32(dt.min(3600.0)));
+        let events: Vec<Json> = self
+            .session
+            .drain_events()
+            .into_iter()
+            .map(|e| {
+                Json::Arr(match e {
+                    NetEvent::Connected { me } => vec!["connected".into(), id(me)],
+                    NetEvent::PlayerJoined { id: p, name } => {
+                        vec!["player_joined".into(), id(p), name.into()]
+                    }
+                    NetEvent::PlayerLeft {
+                        id: p,
+                        name,
+                        reason,
+                    } => vec!["player_left".into(), id(p), name.into(), reason.into()],
+                    NetEvent::Disconnected { reason } => {
+                        vec!["disconnected".into(), reason.into()]
+                    }
+                    NetEvent::Message { from, name, data } => vec![
+                        "message".into(),
+                        id(from),
+                        name.into(),
+                        String::from_utf8_lossy(&data).into_owned().into(),
+                    ],
+                })
+            })
+            .collect();
+        Some(Json::obj([
+            ("state", self.state()),
+            ("events", Json::Arr(events)),
+        ]))
+    }
+
+    /// The state scripts see (`ctx.net.mode`, `.players`...).
+    #[must_use]
+    pub fn state(&self) -> Json {
+        let s = &self.session;
+        let hosting = s.mode() == automata_net::Mode::Hosting;
+        let players = s
+            .players()
+            .into_iter()
+            .map(|p| {
+                let rtt = if hosting { s.rtt(Some(p.id)) } else { 0.0 };
+                Json::Arr(vec![id(p.id), p.name.into(), rtt.into()])
+            })
+            .collect();
+        let (sent, received) = s.bandwidth();
+        Json::obj([
+            ("mode", s.mode().name().into()),
+            ("me", id(s.me())),
+            ("players", Json::Arr(players)),
+            ("rtt", if hosting { 0.0 } else { s.rtt(None) }.into()),
+            (
+                "port",
+                s.port().map_or(Json::Null, |p| Json::Int(i64::from(p))),
+            ),
+            ("bw", Json::Arr(vec![sent.into(), received.into()])),
+        ])
+    }
+
+    /// Runs a reply's requests, then sends what they (and the frame)
+    /// queued.
+    pub fn apply(&mut self, ops: &[NetOp]) {
+        if ops.is_empty() && !self.used {
+            return;
+        }
+        self.used = true;
+        for op in ops {
+            let result = match op {
+                NetOp::Host {
+                    port,
+                    max_players,
+                    identity,
+                    memory,
+                } => self
+                    .session
+                    .host_on(*port, *memory, identity.clone(), *max_players),
+                NetOp::Join { address, identity } => {
+                    self.session.join_address(address, identity.clone());
+                    Ok(())
+                }
+                NetOp::Leave => {
+                    self.session.leave();
+                    Ok(())
+                }
+                NetOp::Kick(player) => {
+                    self.session.kick(*player);
+                    Ok(())
+                }
+                NetOp::Send {
+                    name,
+                    data,
+                    to,
+                    reliable,
+                } => self.session.send(name, data.as_bytes(), *to, *reliable),
+                NetOp::Simulate(c) => {
+                    self.session.simulate(*c);
+                    Ok(())
+                }
+            };
+            if let Err(e) = result {
+                self.warnings.push(format!("ctx.net: {e}"));
+            }
+        }
+        self.session.flush();
+    }
+
+    /// Leaves any game (Play stopped): a goodbye, so the others needn't
+    /// wait for a time-out.
+    pub fn stop(&mut self) {
+        self.session.leave();
+        self.session.flush();
+        self.session.drain_events();
+    }
+}
+
+#[allow(clippy::cast_possible_wrap)]
+fn id(v: u64) -> Json {
+    Json::Int(v as i64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn op(text: &str) -> Option<NetOp> {
+        parse_op(&Json::parse(text).unwrap())
+    }
+
+    #[test]
+    fn requests_parse() {
+        assert_eq!(
+            op(
+                r#"["host",{"port":7777,"max_players":4,"name":"Ann","game":"G","version":"1","memory":true}]"#
+            ),
+            Some(NetOp::Host {
+                port: 7777,
+                max_players: 4,
+                identity: Identity {
+                    game: "G".into(),
+                    version: "1".into(),
+                    name: "Ann".into()
+                },
+                memory: true
+            })
+        );
+        assert!(matches!(
+            op(r#"["join",{"address":"1.2.3.4","name":"","game":"G","version":""}]"#),
+            Some(NetOp::Join { address, .. }) if address == "1.2.3.4"
+        ));
+        assert_eq!(op(r#"["leave"]"#), Some(NetOp::Leave));
+        assert_eq!(op(r#"["kick",3]"#), Some(NetOp::Kick(3)));
+        assert_eq!(
+            op(r#"["send","chat","{\"a\":1}",2,false]"#),
+            Some(NetOp::Send {
+                name: "chat".into(),
+                data: "{\"a\":1}".into(),
+                to: Target::Player(2),
+                reliable: false
+            })
+        );
+        assert!(matches!(
+            op(r#"["send","x","1","others",true]"#),
+            Some(NetOp::Send {
+                to: Target::Others,
+                ..
+            })
+        ));
+        assert_eq!(
+            op(r#"["simulate",{"latency":0.1,"jitter":0,"loss":0.5,"duplicate":0}]"#),
+            Some(NetOp::Simulate(LinkConditions {
+                latency: 0.1,
+                jitter: 0.0,
+                loss: 0.5,
+                duplicate: 0.0
+            }))
+        );
+        for bad in [
+            r#"["host",{"port":70000,"max_players":4}]"#,
+            r#"["send","x","1","nobody",true]"#,
+            r#"["kick",-1]"#,
+            r#"["dance"]"#,
+            r"[]",
+            r#"{"op":"host"}"#,
+        ] {
+            assert_eq!(op(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn two_play_sessions_talk_through_requests_and_news() {
+        let mut a = PlayNet::default();
+        let mut b = PlayNet::default();
+        assert_eq!(a.news(0.0), None, "no news until scripts use ctx.net");
+        let ident = |n: &str| Identity {
+            game: "G".into(),
+            version: "1".into(),
+            name: n.into(),
+        };
+        a.apply(&[NetOp::Host {
+            port: 39_201,
+            max_players: 4,
+            identity: ident("Ann"),
+            memory: true,
+        }]);
+        b.apply(&[NetOp::Join {
+            address: "memory:39201".into(),
+            identity: ident("Bo"),
+        }]);
+        let mut t = 0.0;
+        let mut last_b = Json::Null;
+        for _ in 0..10 {
+            t += 1.0 / 60.0;
+            a.news(t);
+            last_b = b.news(t).unwrap();
+            a.apply(&[]);
+            b.apply(&[]);
+        }
+        let state = b.state();
+        assert_eq!(state.get("mode").and_then(Json::as_str), Some("client"));
+        assert_eq!(state.get("me").and_then(Json::as_i64), Some(2));
+        assert_eq!(
+            state
+                .get("players")
+                .and_then(Json::as_arr)
+                .map(<[Json]>::len),
+            Some(2)
+        );
+        assert!(last_b.get("events").is_some());
+
+        b.apply(&[NetOp::Send {
+            name: "chat".into(),
+            data: "[1,2]".into(),
+            to: Target::Server,
+            reliable: true,
+        }]);
+        let mut got = None;
+        for _ in 0..10 {
+            t += 1.0 / 60.0;
+            let news = a.news(t).unwrap();
+            for e in news
+                .get("events")
+                .and_then(Json::as_arr)
+                .unwrap_or_default()
+            {
+                if e.as_arr().and_then(|a| a.first()).and_then(Json::as_str) == Some("message") {
+                    got = Some(e.dump());
+                }
+            }
+            a.apply(&[]);
+            b.news(t);
+            b.apply(&[]);
+        }
+        assert_eq!(got.as_deref(), Some(r#"["message",2,"chat","[1,2]"]"#));
+
+        a.apply(&[NetOp::Send {
+            name: "x".repeat(65),
+            data: String::new(),
+            to: Target::All,
+            reliable: true,
+        }]);
+        assert_eq!(a.warnings.len(), 1);
+        a.stop();
+        assert_eq!(a.session().mode(), automata_net::Mode::Offline);
+        b.stop();
+    }
+}

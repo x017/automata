@@ -49,6 +49,7 @@ pub mod fonts;
 pub mod json;
 pub mod lsp;
 pub mod models;
+pub mod net;
 pub mod newproject;
 pub mod play;
 pub mod present;

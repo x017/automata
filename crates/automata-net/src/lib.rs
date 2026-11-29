@@ -1,0 +1,62 @@
+//! AUTOMATA multiplayer connections (ROADMAP F1b).
+//!
+//! A [`Session`] is one machine's side of a network game: offline,
+//! hosting, connecting or a client. It gives scripts players, join and
+//! leave events, and named messages, and leaves replication (F1c) to
+//! `automata_core::net`.
+//!
+//! The layers, bottom up:
+//!
+//! - a [`Transport`] moves datagrams: [`UdpTransport`] on desktop and
+//!   Android, [`MemoryTransport`] in one process (tests, several scenes
+//!   side by side), with [`Conditioned`] wrapped around either to add
+//!   latency, jitter, loss and duplicates on purpose;
+//! - a small handshake ([`wire`]): the server only keeps state for a client
+//!   that proved it receives at its address, and refuses other games,
+//!   other versions, and a full game;
+//! - [renet](https://github.com/lucaspoffo/renet)'s channels (reliable
+//!   ordered and unreliable), acks, fragmentation and round-trip times,
+//!   which are sans-IO and so don't care what carries their bytes;
+//! - the session: players, routing (`Target::All` from a client goes
+//!   through the server, which stamps the real sender), events.
+//!
+//! ```
+//! use automata_net::{Identity, MemoryNetwork, NetEvent, Session, Target};
+//! use std::time::Duration;
+//!
+//! let net = MemoryNetwork::new();
+//! let me = |name: &str| Identity { game: "Demo".into(), version: "1".into(), name: name.into() };
+//! let mut host = Session::new();
+//! host.host(Box::new(net.bind(7777).unwrap()), me("Ann"), 4).unwrap();
+//! let mut guest = Session::new();
+//! guest.join(Box::new(net.bind(0).unwrap()), automata_net::Addr::Memory(7777), me("Bo"));
+//! for _ in 0..10 {
+//!     for s in [&mut host, &mut guest] {
+//!         s.update(Duration::from_millis(16));
+//!         s.flush();
+//!     }
+//! }
+//! assert_eq!(guest.players().len(), 2);
+//! guest.send("hello", b"hi", Target::Server, true).unwrap();
+//! guest.flush();
+//! host.update(Duration::from_millis(16));
+//! assert!(host.drain_events().iter().any(|e| matches!(e,
+//!     NetEvent::Message { from: 2, name, .. } if name == "hello")));
+//! ```
+
+mod conditioner;
+mod session;
+mod transport;
+pub mod wire;
+
+pub use conditioner::{Conditioned, LinkConditions};
+pub use session::{
+    Identity, Mode, NetError, NetEvent, Player, Session, Target, DEFAULT_PORT, HOST_ID,
+    MAX_MESSAGE, MAX_MESSAGE_NAME, MAX_PLAYERS, MAX_PLAYER_NAME,
+};
+pub use transport::{
+    resolve, Addr, MemoryNetwork, MemoryTransport, Transport, UdpTransport, MAX_PACKET,
+};
+
+#[cfg(test)]
+mod tests;

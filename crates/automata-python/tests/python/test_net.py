@@ -1,0 +1,317 @@
+"""Multiplayer connections: `automata.NetSession` and `ctx.net` (F1b).
+
+Sessions here talk over the in-process network (`memory:` addresses) or
+real UDP on localhost; `examples/oberon/net_lobby` runs two processes.
+"""
+
+import json
+import time
+
+import pytest
+
+import automata as at
+from automata import script_api as api
+
+
+def step(*sessions, dt=1 / 60):
+    """One frame for each session: events in, packets out."""
+    got = [s.update(dt) for s in sessions]
+    for s in sessions:
+        s.flush()
+    return got
+
+
+def run(*sessions, frames=10):
+    events = [[] for _ in sessions]
+    for _ in range(frames):
+        for i, ev in enumerate(step(*sessions)):
+            events[i].extend(ev)
+    return events
+
+
+# --- NetSession -----------------------------------------------------------
+
+
+def test_sessions_host_join_and_message_in_memory():
+    host, guest = at.NetSession(), at.NetSession()
+    assert host.mode == "offline" and host.me == 1 and host.players == []
+    host.host(41001, max_players=3, name="Ann", game="G", version="1", memory=True)
+    assert host.mode == "hosting" and host.port == 41001
+    guest.join("memory:41001", name="Bo", game="G", version="1")
+    assert guest.mode == "connecting" and guest.me == 0
+    h, g = run(host, guest)
+    assert h == [("connected", 1), ("player_joined", 1, "Ann"), ("player_joined", 2, "Bo")]
+    assert g == [("connected", 2), ("player_joined", 1, "Ann"), ("player_joined", 2, "Bo")]
+    assert guest.players == [(1, "Ann"), (2, "Bo")]
+    assert "client" in repr(guest)
+
+    guest.send("hi", b'{"x":1}', to="server")
+    host.send("all", b"1")  # default: everyone, the host too
+    host.send("bo", b"2", to=2, reliable=False)
+    h, g = run(host, guest)
+    assert sorted(h) == [("message", 1, "all", b"1"), ("message", 2, "hi", b'{"x":1}')]
+    assert sorted(g) == [("message", 1, "all", b"1"), ("message", 1, "bo", b"2")]
+    with pytest.raises(ValueError, match="unknown target"):
+        host.send("x", b"", to="everyone")
+    with pytest.raises(TypeError):
+        host.send("x", b"", to=True)
+    with pytest.raises(ValueError, match="at most"):
+        host.send("x", bytes(40000))
+
+    guest.leave()
+    h, g = run(host, guest)
+    assert g == [("disconnected", "left")]
+    assert h == [("player_left", 2, "Bo", "left")]
+    host.leave()
+
+
+def test_sessions_refuse_other_games_and_full_ones():
+    host = at.NetSession()
+    host.host(41002, max_players=1, game="G", version="1", memory=True)
+    a, b = at.NetSession(), at.NetSession()
+    a.join("memory:41002", game="G", version="1")
+    b.join("memory:41002", game="Other", version="1")
+    _, ea, eb = run(host, a, b)
+    assert ea == [("disconnected", "full")]
+    assert eb == [("disconnected", "wrong game")]
+    host.leave()
+
+
+def test_sessions_play_over_udp_with_a_bad_line():
+    host, guest = at.NetSession(), at.NetSession()
+    host.host(0, name="Ann", game="G")
+    port = host.port
+    assert port and port > 0
+    host.simulate(latency=0.03, jitter=0.01, loss=0.1)
+    guest.simulate(latency=0.03, loss=0.1)
+    guest.join(f"127.0.0.1:{port}", name="Bo", game="G")
+    deadline = time.time() + 10
+    while guest.mode != "client" and time.time() < deadline:
+        step(host, guest)
+        time.sleep(0.005)
+    assert guest.mode == "client"
+    for i in range(20):
+        guest.send("n", str(i).encode(), to="server")
+    got = []
+    deadline = time.time() + 10
+    while len(got) < 20 and time.time() < deadline:
+        (h, _) = step(host, guest)
+        got += [int(e[3]) for e in h if e[0] == "message"]
+        time.sleep(0.005)
+    assert got == list(range(20)), "reliable messages arrive, in order"
+    for _ in range(30):  # the acks come back
+        step(host, guest)
+        time.sleep(0.002)
+    assert guest.rtt() > 0.05
+    assert host.rtt(2) > 0.0
+    sent, received = guest.bandwidth
+    assert sent > 0 and received > 0
+    host.leave()
+    time.sleep(0.05)
+    deadline = time.time() + 5
+    events = []
+    while not events and time.time() < deadline:
+        events = [e for e in step(guest)[0] if e[0] == "disconnected"]
+        time.sleep(0.005)
+    assert events == [("disconnected", "server closed")]
+
+
+def test_hosting_on_a_taken_port_reports_it():
+    a, b = at.NetSession(), at.NetSession()
+    a.host(41003, memory=True)
+    b.host(41003, memory=True)
+    assert b.mode == "offline"
+    (ev,) = step(b)
+    assert len(ev) == 1 and ev[0][0] == "disconnected"
+    assert ev[0][1].startswith("couldn't host on memory:41003")
+    with pytest.raises(ValueError, match="max_players"):
+        b.host(41004, max_players=0, memory=True)
+    with pytest.raises(ValueError):
+        b.update(-1)
+    a.leave()
+
+
+# --- ctx.net in the script host ----------------------------------------------
+
+
+class NetBackend(api.Backend):
+    """A driver with an in-process session, as run_scene's."""
+
+    def __init__(self, base):
+        self.base = base
+        self.net = api.NetDriver(at.NetSession())
+        self.logs = []
+
+    def base_dir(self):
+        return self.base
+
+    def networking(self):
+        return True
+
+    def take_net(self):
+        return self.net.take(1 / 60)
+
+    def log(self, level, message):
+        self.logs.append((level, message))
+
+    def error(self, report):
+        raise AssertionError(report["traceback"])
+
+
+LOBBY = """
+def start(entity, ctx):
+    entity.state["log"] = log = []
+    for ch in ("net:connected", "net:player_joined", "net:player_left", "net:disconnected"):
+        ctx.subscribe(ch, lambda m: log.append((m.channel, m.data)))
+    ctx.subscribe("net:chat", lambda m: log.append(("chat", m.sender, m.data)))
+    ctx.subscribe("net:hello", lambda m: ctx.net.send("chat", {"to_you": m.sender}, to=m.sender))
+"""
+
+
+def make_host(tmp_path, name):
+    folder = tmp_path / name
+    folder.mkdir()
+    (folder / "build.ron").write_text('BuildConfig(\n    name: "Lobby Test",\n    version: "2.1",\n)\n')
+    (folder / "lobby.py").write_text(LOBBY)
+    backend = NetBackend(str(folder))
+    host = api.ScriptHost(backend, on_error="report")
+    return host, [{"id": 1, "name": "Game", "script": str(folder / "lobby.py")}]
+
+
+def frame(*pairs):
+    for host, records in pairs:
+        out = host.frame(records, delta=1 / 60)
+        host.backend.net.apply(out.net, host.backend.log)
+
+
+def log(host):
+    return host.entities[1].state["log"]
+
+
+def test_ctx_net_hosts_joins_and_messages(tmp_path):
+    a, ra = make_host(tmp_path, "a")
+    b, rb = make_host(tmp_path, "b")
+    frame((a, ra), (b, rb))  # start() subscribes
+    na, nb = a.ctx.net, b.ctx.net
+    assert na.offline and na.server and not na.client and na.me == 1
+    assert na.game == ("Lobby Test", "2.1")
+
+    na.host(port=41010, max_players=4, name="Ann", memory=True)
+    assert na.hosting and na.server and na.connected  # at once, before the driver answers
+    nb.join("memory:41010", name="Bo")
+    assert nb.connecting and nb.client and nb.me == 0 and not nb.server
+    for _ in range(10):
+        frame((a, ra), (b, rb))
+    assert nb.mode == "client" and nb.me == 2
+    assert [(p.id, p.name, p.me, p.host) for p in nb.players] == [
+        (1, "Ann", False, True), (2, "Bo", True, False)]
+    assert nb.player(1).name == "Ann" and nb.player(9) is None
+    assert ("net:connected", {"player": 2}) in log(b)
+    assert ("net:player_joined", {"player": 1, "name": "Ann"}) in log(b)
+    assert ("net:player_joined", {"player": 2, "name": "Bo"}) in log(a)
+    assert na.port == 41010 and nb.port and nb.port != 41010
+
+    # Messages: data round-trips as JSON, a reply goes back to its sender.
+    nb.send("hello")
+    na.send("hello")
+    na.send("chat", {"pos": (1, 2.5, 3), "who": "all", "ok": True, "none": None})
+    for _ in range(6):
+        frame((a, ra), (b, rb))
+    want = ("chat", 1, {"pos": [1, 2.5, 3], "who": "all", "ok": True, "none": None})
+    assert want in log(a) and want in log(b)
+    assert ("chat", 1, {"to_you": 2}) in log(b)
+    assert ("chat", 1, {"to_you": 1}) in log(a), "the host's own hello reaches itself"
+    assert ("chat", 2, {"to_you": 1}) in log(a)
+
+    nb.leave()
+    assert nb.offline
+    for _ in range(4):
+        frame((a, ra), (b, rb))
+    assert ("net:disconnected", {"reason": "left"}) in log(b)
+    assert ("net:player_left", {"player": 2, "name": "Bo", "reason": "left"}) in log(a)
+    assert [p.id for p in na.players] == [1]
+    a.backend.net.close()
+
+
+def test_ctx_net_checks_what_it_sends(tmp_path):
+    a, ra = make_host(tmp_path, "a")
+    frame((a, ra))
+    net = a.ctx.net
+    with pytest.raises(ValueError, match="network's own"):
+        net.send("player_joined")
+    with pytest.raises(ValueError, match="1 to 64 bytes"):
+        net.send("x" * 65)
+    with pytest.raises(ValueError, match="1 to 64 bytes"):
+        net.send("a*")
+    with pytest.raises(TypeError, match="can only carry"):
+        net.send("x", {1: 2})
+    with pytest.raises(TypeError, match="can only carry"):
+        net.send("x", object())
+    with pytest.raises(ValueError, match="32768"):
+        net.send("x", "y" * 40000)
+    with pytest.raises(ValueError, match="unknown 'to'"):
+        net.send("x", to="everyone")
+    with pytest.raises(ValueError, match="start at 1"):
+        net.send("x", to=0)
+    with pytest.raises(TypeError):
+        net.send("x", to=False)
+    with pytest.raises(ValueError, match="port"):
+        net.host(port=70000)
+    with pytest.raises(ValueError, match="max_players"):
+        net.host(max_players=0)
+    with pytest.raises(ValueError, match="address"):
+        net.join("  ")
+    with pytest.raises(RuntimeError, match="only the host"):
+        net.kick(2)
+    with pytest.raises(ValueError, match="non-negative"):
+        net.simulate(latency=-1)
+    with pytest.raises(ValueError, match="shares"):
+        net.simulate(loss=2)
+    net.leave()  # offline: nothing to do
+    assert a.backend.net.session.mode == "offline"
+    assert "offline" in repr(net)
+
+
+def test_offline_messages_reach_yourself(tmp_path):
+    a, ra = make_host(tmp_path, "a")
+    frame((a, ra))
+    a.ctx.net.send("chat", [1, 2])
+    a.ctx.net.send("chat", "not me", to="others")
+    a.ctx.net.send("chat", "me", to=1)
+    frame((a, ra))  # the requests go to the driver
+    frame((a, ra))  # its answers come back
+    assert log(a) == [("chat", 1, [1, 2]), ("chat", 1, "me")]
+
+
+def test_without_a_networking_driver(tmp_path):
+    class Plain(api.Backend):
+        def base_dir(self):
+            return str(tmp_path)
+
+    host = api.ScriptHost(Plain())
+    net = host.ctx.net
+    assert net.offline and net.server and net.players == ()
+    assert net.game == (tmp_path.name, "")
+    with pytest.raises(RuntimeError, match="can network"):
+        net.host()
+    with pytest.raises(RuntimeError, match="can network"):
+        net.join("1.2.3.4")
+    got = []
+    host.subscribe("net:ping", lambda m: got.append((m.sender, m.data)))
+    net.send("ping", 5)
+    net.send("ping", 6, to="others")
+    out = host.frame([])
+    assert out.net == []
+    host.frame([])
+    assert got == [(1, 5)]
+
+
+def test_the_net_driver_reports_bad_requests(tmp_path):
+    logs = []
+    driver = api.NetDriver(at.NetSession())
+    driver.apply([["send", "x", "1", "nobody", True], ["host", {}]],
+                 lambda level, msg: logs.append(msg))
+    assert len(logs) == 2 and all(m.startswith("ctx.net: ") for m in logs)
+    state, events = driver.take(0.1)
+    assert state["mode"] == "offline" and events == []
+    assert json.dumps(state)  # plain data, for Oberon's bridge too

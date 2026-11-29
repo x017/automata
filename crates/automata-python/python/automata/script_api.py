@@ -114,6 +114,9 @@ __all__ = [
     "KeySource",
     "KeyStore",
     "Message",
+    "Net",
+    "NetDriver",
+    "NetPlayer",
     "ScriptHost",
     "Subscription",
     "Time",
@@ -5764,10 +5767,12 @@ class Message:
 
     ``channel`` is the full channel name, ``data`` what was published and
     ``ctx`` the usual ``ctx``. Animation events also set ``entity`` (whose
-    animation it was), ``event`` (the event's name) and ``clip``.
+    animation it was), ``event`` (the event's name) and ``clip``. Network
+    messages (``net:<name>``) set ``sender``: the id of the player who sent
+    it (see :class:`Net`).
     """
 
-    __slots__ = ("channel", "data", "entity", "event", "clip", "ctx")
+    __slots__ = ("channel", "data", "entity", "event", "clip", "ctx", "sender")
 
     channel: str
     data: Any
@@ -5775,14 +5780,16 @@ class Message:
     event: str | None
     clip: str | None
     ctx: Context | None
+    sender: int | None
 
-    def __init__(self, channel, data=None, entity=None, event=None, clip=None):
+    def __init__(self, channel, data=None, entity=None, event=None, clip=None, sender=None):
         self.channel = channel
         self.data = data
         self.entity = entity
         self.event = event
         self.clip = clip
         self.ctx = None
+        self.sender = sender
 
     def __repr__(self):
         extra = f", data={self.data!r}" if self.data is not None else ""
@@ -7725,6 +7732,8 @@ class Context:
         self.ai = AI(self)
         self.particles = Particles(host)
         self.scene = SceneView(host)
+        #: Multiplayer: hosting, joining, players and messages (see :class:`Net`).
+        self.net = Net(host)
         self.audio = Audio(host)
         self.hud = Hud()
         #: Buttons, toggles, sliders, progress bars, panels (see :class:`Ui`).
@@ -7928,6 +7937,431 @@ class Context:
 
 
 # --------------------------------------------------------------------------
+# Multiplayer: ctx.net
+# --------------------------------------------------------------------------
+
+#: The port games host on unless they say otherwise.
+NET_DEFAULT_PORT = 7777
+#: The most bytes one message's data may take (as JSON).
+NET_MAX_MESSAGE = 32 * 1024
+#: Channel names the network itself uses (``net:<name>``); messages can't
+#: take them.
+NET_EVENTS = ("connected", "player_joined", "player_left", "disconnected")
+
+
+class NetPlayer:
+    """A player in a network game (``ctx.net.players``): ``id`` (the host
+    is 1), ``name``, ``rtt`` (round-trip seconds to them, measured by the
+    host; 0 elsewhere), ``me`` (it's you) and ``host`` (it's the host)."""
+
+    __slots__ = ("id", "name", "rtt", "me", "host")
+
+    def __init__(self, pid, name, rtt=0.0, me=False):
+        self.id = int(pid)
+        self.name = str(name)
+        self.rtt = float(rtt)
+        self.me = bool(me)
+        self.host = self.id == 1
+
+    def __eq__(self, other):
+        if isinstance(other, NetPlayer):
+            return self.id == other.id
+        return NotImplemented
+
+    def __hash__(self):
+        return hash(self.id)
+
+    def __repr__(self):
+        return f"NetPlayer({self.id}, {self.name!r})"
+
+
+def _net_identity(base):
+    """``(game, version)`` from ``build.ron`` in ``base`` or its parent, or
+    the folder's name and ``""``: players must match the host's."""
+    import re
+
+    for folder in (base, os.path.dirname(base)):
+        path = os.path.join(folder, "build.ron")
+        try:
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+        except OSError:
+            continue
+        name = re.search(r'\bname\s*:\s*"((?:[^"\\]|\\.)*)"', text)
+        version = re.search(r'\bversion\s*:\s*"((?:[^"\\]|\\.)*)"', text)
+        return (name.group(1) if name else os.path.basename(folder),
+                version.group(1) if version else "")
+    return os.path.basename(os.path.abspath(base)), ""
+
+
+def _net_target(to):
+    if to is None:
+        return "all"
+    if isinstance(to, NetPlayer):
+        return to.id
+    if isinstance(to, bool):
+        raise TypeError("a message's 'to' can't be True or False")
+    if isinstance(to, int):
+        if to < 1:
+            raise ValueError(f"player ids start at 1, not {to}")
+        return int(to)
+    if to in ("server", "host", "all", "others"):
+        return "server" if to == "host" else to
+    raise ValueError(f"unknown 'to' {to!r}: use \"all\", \"others\", \"server\" or a player "
+                     "(its id or ctx.net.players entry)")
+
+
+class Net:
+    """``ctx.net``: playing with other people over a LAN or the internet.
+
+    One player **hosts** (their game is the *server*) and the others
+    **join** it by address. Everyone runs the same scenes and scripts::
+
+        def update(entity, ctx):
+            if ctx.net.offline and ctx.input.just_pressed("h"):
+                ctx.net.host(port=7777, max_players=4)
+            if ctx.net.offline and ctx.input.just_pressed("j"):
+                ctx.net.join("192.168.1.20:7777")
+
+    What happens arrives on channels (see :meth:`Context.subscribe`):
+
+    - ``net:connected``: you're in (hosting started, or the host let you
+      in); ``data["player"]`` is your id.
+    - ``net:player_joined``: ``data["player"]``, ``data["name"]``. Everyone
+      gets one per player, themselves and those already there included,
+      so the host can spawn each player's avatar here.
+    - ``net:player_left``: ``player``, ``name`` and ``reason`` (``"left"``,
+      ``"timed out"``, ``"kicked"``, ``"connection error"``).
+    - ``net:disconnected``: you're offline again; ``data["reason"]`` is
+      ``"left"``, ``"server closed"``, ``"kicked"``, ``"timed out"``, ``"no
+      answer"``, ``"full"``, ``"wrong game"``, ``"wrong version"``,
+      ``"connection error"`` or a sentence starting ``"couldn't"``.
+    - ``net:<name>``: a message sent with :meth:`send`; ``m.data`` is what
+      it carries and ``m.sender`` who sent it (a player id).
+
+    Offline you're player 1 and the server of your own game, so
+    ``ctx.net.server`` is True and messages to ``"all"`` or ``"server"``
+    still arrive: single player runs the same code.
+
+    Games only find each other when they're the same game: ``build.ron``'s
+    ``name`` and ``version`` must match the host's (otherwise
+    ``net:disconnected`` says ``"wrong game"`` or ``"wrong version"``).
+    """
+
+    def __init__(self, host):
+        self._host = host
+        self._ops = []
+        self._state = {"mode": "offline", "me": 1, "players": [], "rtt": 0.0, "port": None,
+                       "bw": [0.0, 0.0]}
+        self._identity = None
+        self._local = []  # loop-back messages when the driver has no networking
+
+    # --- state ------------------------------------------------------------
+
+    @property
+    def mode(self) -> str:
+        """``"offline"``, ``"hosting"``, ``"connecting"`` or ``"client"``."""
+        return self._state["mode"]
+
+    @property
+    def offline(self) -> bool:
+        """Not in a network game (nor joining one)."""
+        return self.mode == "offline"
+
+    @property
+    def hosting(self) -> bool:
+        """You're the host: others can join your game."""
+        return self.mode == "hosting"
+
+    @property
+    def connecting(self) -> bool:
+        """Joining: waiting for the host to answer."""
+        return self.mode == "connecting"
+
+    @property
+    def connected(self) -> bool:
+        """In a network game: hosting, or joined."""
+        return self.mode in ("hosting", "client")
+
+    @property
+    def server(self) -> bool:
+        """Whether this machine runs the game's shared state: hosting, or
+        offline. Put code that only one machine should run (spawning
+        enemies, keeping score) behind it."""
+        return self.mode in ("hosting", "offline")
+
+    @property
+    def client(self) -> bool:
+        """Whether you're in (or joining) someone else's game."""
+        return self.mode in ("connecting", "client")
+
+    @property
+    def me(self) -> int:
+        """Your player id: 1 offline and when hosting, 0 while joining."""
+        return int(self._state["me"])
+
+    @property
+    def players(self) -> tuple[NetPlayer, ...]:
+        """Everyone in the game, by id (empty offline)."""
+        me = self.me
+        return tuple(NetPlayer(p[0], p[1], p[2] if len(p) > 2 else 0.0, p[0] == me)
+                     for p in self._state["players"])
+
+    def player(self, pid: int) -> NetPlayer | None:
+        """The player with id ``pid``, or None if they're not here."""
+        for p in self.players:
+            if p.id == pid:
+                return p
+        return None
+
+    @property
+    def rtt(self) -> float:
+        """The round-trip time to the host in seconds (a client; 0
+        otherwise)."""
+        return float(self._state.get("rtt") or 0.0)
+
+    @property
+    def port(self) -> int | None:
+        """The port you host on (or send from), or None offline."""
+        return self._state.get("port")
+
+    @property
+    def bandwidth(self) -> tuple[float, float]:
+        """``(sent, received)`` bytes per second."""
+        bw = self._state.get("bw") or (0.0, 0.0)
+        return float(bw[0]), float(bw[1])
+
+    @property
+    def game(self) -> tuple[str, str]:
+        """``(name, version)``: what players must match to join (from
+        ``build.ron``)."""
+        if self._identity is None:
+            self._identity = _net_identity(self._host.backend.base_dir())
+        return self._identity
+
+    # --- doing ------------------------------------------------------------
+
+    def _need_driver(self, what):
+        if not self._host.backend.networking():
+            raise RuntimeError(f"ctx.net.{what} needs a game that can network "
+                               "(Play in Oberon, run_scene or an exported game)")
+
+    @staticmethod
+    def _name(name):
+        if name is None:
+            name = os.environ.get("AUTOMATA_PLAYER_NAME", "")
+        return str(name)
+
+    def host(self, port: int = NET_DEFAULT_PORT, max_players: int = 4, name: str | None = None,
+             *, memory: bool = False) -> None:
+        """Starts hosting: others can join on ``port`` (UDP; ``0`` picks a
+        free one, see :attr:`port`), up to ``max_players`` with you. You
+        get ``net:connected`` and your own ``net:player_joined`` next frame;
+        if the port is taken, ``net:disconnected`` says why. ``name`` is
+        your player name (default: the ``AUTOMATA_PLAYER_NAME`` environment
+        variable, else ``"Player 1"``). ``memory=True`` hosts inside this
+        process only (``memory:<port>``), for tests. Leaves any game you're
+        in first."""
+        self._need_driver("host")
+        port, max_players = int(port), int(max_players)
+        if not 0 <= port <= 65535:
+            raise ValueError(f"port must be 0 to 65535, not {port}")
+        if not 1 <= max_players <= 64:
+            raise ValueError(f"max_players must be 1 to 64, not {max_players}")
+        game, version = self.game
+        self._ops.append(["host", {"port": port, "max_players": max_players,
+                                   "name": self._name(name), "game": game, "version": version,
+                                   "memory": bool(memory)}])
+        self._state = {**self._state, "mode": "hosting", "me": 1, "players": [], "port": port}
+
+    def join(self, address: str, name: str | None = None) -> None:
+        """Joins the game at ``address``: ``"192.168.1.20:7777"``, a host
+        name (``"game.example.com"``, port 7777 unless given) or
+        ``"memory:<port>"``. You're :attr:`connecting` until the host
+        answers: then ``net:connected`` and a ``net:player_joined`` for
+        everyone there, or ``net:disconnected`` with the reason. Leaves any
+        game you're in first."""
+        self._need_driver("join")
+        address = str(address).strip()
+        if not address:
+            raise ValueError("join needs an address, like \"192.168.1.20:7777\"")
+        game, version = self.game
+        self._ops.append(["join", {"address": address, "name": self._name(name), "game": game,
+                                   "version": version}])
+        self._state = {**self._state, "mode": "connecting", "me": 0, "players": []}
+
+    def leave(self) -> None:
+        """Leaves the game (the host's leaving ends it for everyone);
+        ``net:disconnected`` (``"left"``) follows."""
+        if self.offline:
+            return
+        self._ops.append(["leave"])
+        self._state = {**self._state, "mode": "offline", "me": 1, "players": [], "port": None}
+
+    def kick(self, player: int | NetPlayer) -> None:
+        """The host removes a player (they get ``net:disconnected``,
+        ``"kicked"``; everyone else ``net:player_left``)."""
+        if not self.hosting:
+            raise RuntimeError("only the host can kick players")
+        pid = player.id if isinstance(player, NetPlayer) else int(player)
+        self._ops.append(["kick", pid])
+
+    def send(self, name: str, data: Any = None, to: Any = "all", reliable: bool = True) -> None:
+        """Sends a message to scripts on other machines, which receive it on
+        the channel ``net:<name>`` (``ctx.subscribe("net:chat", fn)``), with
+        ``m.data`` and ``m.sender``::
+
+            ctx.net.send("chat", {"text": "hi!"})                 # everyone, you too
+            ctx.net.send("shoot", {"at": (1, 2, 3)}, to="server")  # just the host
+            ctx.net.send("ping", to=m.sender)                      # one player
+
+        ``to`` is ``"all"`` (the default, you included), ``"others"``,
+        ``"server"`` (the host) or a player (an id or a
+        :attr:`players` entry). ``data`` is numbers, text, True/False/None,
+        and lists and dicts of them (tuples arrive as lists), at most 32 KB
+        as JSON. ``reliable=False`` sends it at once without resending lost
+        copies: for things sent every frame, where a newer one soon
+        follows. Reliable messages from one sender arrive in the order sent.
+        Messages arrive next frame (on the host too)."""
+        name = str(name)
+        if not name or len(name.encode()) > 64 or any(c in name for c in "*?"):
+            raise ValueError(f"message names are 1 to 64 bytes without * or ?, not {name!r}")
+        if name in NET_EVENTS:
+            raise ValueError(f"{name!r} is the network's own channel; pick another name")
+        target = _net_target(to)
+        try:
+            plain = _plain(data, f"message {name!r}")
+        except (TypeError, ValueError) as exc:
+            raise type(exc)(f"message {name!r} can only carry numbers, text, True/False/None, "
+                            f"and lists and dicts of them ({exc})") from None
+        text = json.dumps(plain, separators=(",", ":"))
+        if len(text.encode()) > NET_MAX_MESSAGE:
+            raise ValueError(f"message {name!r} is {len(text.encode())} bytes as JSON; "
+                             f"the most is {NET_MAX_MESSAGE}")
+        if not self._host.backend.networking():
+            if target in ("all", "server") or target == self.me:
+                self._local.append([1, name, text])
+            return
+        self._ops.append(["send", name, text, target, bool(reliable)])
+
+    def simulate(self, latency: float = 0.0, jitter: float = 0.0, loss: float = 0.0,
+                 duplicate: float = 0.0) -> None:
+        """Makes your connection worse on purpose, to try the game the way
+        players far away or on bad Wi-Fi see it: what you send arrives
+        ``latency`` seconds late (plus or minus ``jitter``), a share
+        ``loss`` (0 to 1) is lost and a share ``duplicate`` arrives twice.
+        ``ctx.net.simulate()`` turns it off. Call it on each machine."""
+        values = [float(latency), float(jitter), float(loss), float(duplicate)]
+        if any(not math.isfinite(v) or v < 0 for v in values):
+            raise ValueError("simulate takes non-negative numbers")
+        if values[2] > 1 or values[3] > 1:
+            raise ValueError("loss and duplicate are shares, from 0 to 1")
+        self._need_driver("simulate")
+        self._ops.append(["simulate", dict(zip(("latency", "jitter", "loss", "duplicate"),
+                                               values))])
+
+    def __repr__(self):
+        return f"<ctx.net {self.mode}, me={self.me}, {len(self._state['players'])} players>"
+
+    # --- the host's side --------------------------------------------------
+
+    def _take_ops(self):
+        ops, self._ops = self._ops, []
+        return ops
+
+    def _frame(self, update):
+        """Applies the driver's news: ``(state, events)`` or None. Returns
+        the messages to publish."""
+        out = []
+        if self._local:
+            for sender, name, text in self._local:
+                out.append(Message(f"net:{name}", json.loads(text), sender=sender))
+            self._local = []
+        if not update:
+            return out
+        state, events = update
+        if state:
+            self._state = dict(state)
+        for ev in events or ():
+            kind = ev[0]
+            if kind == "connected":
+                out.append(Message("net:connected", {"player": int(ev[1])}))
+            elif kind == "player_joined":
+                out.append(Message("net:player_joined", {"player": int(ev[1]), "name": ev[2]}))
+            elif kind == "player_left":
+                out.append(Message("net:player_left",
+                                   {"player": int(ev[1]), "name": ev[2], "reason": ev[3]}))
+            elif kind == "disconnected":
+                out.append(Message("net:disconnected", {"reason": ev[1]}))
+            elif kind == "message":
+                try:
+                    data = json.loads(ev[3]) if ev[3] else None
+                except ValueError:
+                    continue  # not from this engine
+                out.append(Message(f"net:{ev[2]}", data, sender=int(ev[1])))
+        return out
+
+
+class NetDriver:
+    """Carries ``ctx.net``'s requests to a session object and its news back,
+    for drivers that run the session in process (``run_scene``, exported
+    games). ``session`` has :class:`automata.NetSession`'s methods."""
+
+    def __init__(self, session):
+        self.session = session
+
+    def take(self, delta):
+        """``(state, events)`` for :meth:`Backend.take_net`, after advancing
+        ``delta`` seconds."""
+        s = self.session
+        events = []
+        for ev in s.update(max(0.0, float(delta))):
+            if ev[0] == "message":
+                ev = ("message", ev[1], ev[2], bytes(ev[3]).decode("utf-8", "replace"))
+            events.append(list(ev))
+        return self.state(), events
+
+    def state(self):
+        s = self.session
+        hosting = s.mode == "hosting"
+        players = [[pid, name, s.rtt(pid) if hosting else 0.0] for pid, name in s.players]
+        return {"mode": s.mode, "me": s.me, "players": players,
+                "rtt": 0.0 if hosting else s.rtt(), "port": s.port, "bw": list(s.bandwidth)}
+
+    def apply(self, ops, log=None):
+        """Runs a frame's requests, then sends what they queued."""
+        s = self.session
+        for op in ops or ():
+            try:
+                kind = op[0]
+                if kind == "host":
+                    a = op[1]
+                    s.host(a["port"], a["max_players"], a["name"], a["game"], a["version"],
+                           a.get("memory", False))
+                elif kind == "join":
+                    a = op[1]
+                    s.join(a["address"], a["name"], a["game"], a["version"])
+                elif kind == "leave":
+                    s.leave()
+                elif kind == "kick":
+                    s.kick(int(op[1]))
+                elif kind == "send":
+                    s.send(op[1], op[2].encode("utf-8"), op[3], op[4])
+                elif kind == "simulate":
+                    a = op[1]
+                    s.simulate(a["latency"], a["jitter"], a["loss"], a["duplicate"])
+            except (ValueError, TypeError, KeyError) as exc:
+                if log is not None:
+                    log("warn", f"ctx.net: {exc}")
+        s.flush()
+
+    def close(self):
+        """Says goodbye (call when the game stops)."""
+        self.session.leave()
+        self.session.flush()
+
+
+# --------------------------------------------------------------------------
 # The host: scripts, frames, errors
 # --------------------------------------------------------------------------
 
@@ -7947,17 +8381,27 @@ class FrameOutput:
     :meth:`Backend.prepare_spawn` returned) and optionally ``p``, ``r``,
     ``s``, ``name`` and ``attrs`` (set over the prefab's own). The driver
     answers in the next frame's :meth:`Backend.take_spawned`.
+
+    ``net``: ``ctx.net``'s requests, in order: ``["host", {"port",
+    "max_players", "name", "game", "version", "memory"}]``, ``["join",
+    {"address", "name", "game", "version"}]``, ``["leave"]``, ``["kick",
+    id]``, ``["send", name, data as JSON text, to, reliable]`` (``to`` is
+    ``"all"``, ``"others"``, ``"server"`` or a player id) and
+    ``["simulate", {"latency", "jitter", "loss", "duplicate"}]``. The
+    driver answers in :meth:`Backend.take_net`; :class:`NetDriver` does
+    both for a session in process.
     """
 
-    __slots__ = ("writes", "sounds", "hud", "lock", "settings", "spawns")
+    __slots__ = ("writes", "sounds", "hud", "lock", "settings", "spawns", "net")
 
-    def __init__(self, writes, sounds, hud, lock, settings=None, spawns=None):
+    def __init__(self, writes, sounds, hud, lock, settings=None, spawns=None, net=None):
         self.writes = writes
         self.sounds = sounds
         self.hud = hud
         self.lock = lock
         self.settings = settings
         self.spawns = spawns if spawns is not None else []
+        self.net = net if net is not None else []
 
 
 class Backend:
@@ -8031,6 +8475,22 @@ class Backend:
         ``[(stand-in id, the new entity's id or None, error or None)]``.
         A request left out counts as failed."""
         return []
+
+    def networking(self):
+        """Whether this driver runs ``ctx.net``'s requests
+        (:attr:`FrameOutput.net`). Without it, hosting and joining raise
+        and messages only reach yourself."""
+        return False
+
+    def take_net(self):
+        """What the network did since the last frame: ``(state, events)``,
+        or None. ``state`` is a dict: ``mode``, ``me``, ``players`` (``[[id,
+        name, rtt], ...]``), ``rtt``, ``port`` and ``bw`` (``[sent,
+        received]`` bytes per second). ``events`` are lists:
+        ``["connected", me]``, ``["player_joined", id, name]``,
+        ``["player_left", id, name, reason]``, ``["disconnected", reason]``
+        and ``["message", sender, name, data as JSON text]``."""
+        return None
 
     def source_playing(self, entity):
         return False
@@ -8152,6 +8612,7 @@ class ScriptHost:
         if self.hot_reload and (elapsed - self._last_check > 0.4 or elapsed < self._last_check):
             self._last_check = elapsed
             self.reload_changed()
+        self._deliver_net()
         self._deliver_animation_events()
         self._deliver_joint_breaks()
         if self._timers:
@@ -8486,6 +8947,13 @@ class ScriptHost:
                 self._running = outer
         return delivered
 
+    def _deliver_net(self):
+        """Publishes what the network did since last frame (``net:*``)."""
+        net = self.ctx.net
+        update = self.backend.take_net() if self.backend.networking() else None
+        for message in net._frame(update):
+            self.publish(message)
+
     def _deliver_animation_events(self):
         """Hands each entity's new animation events to its script's
         ``on_animation_event(entity, ctx, name)`` and to the channel
@@ -8553,7 +9021,7 @@ class ScriptHost:
         self.ctx.input.touch_controls._draw(self.ctx.hud)
         out = FrameOutput(writes, self.ctx.audio._queue, self.ctx.hud._items,
                           self.ctx.input._lock_request, self.ctx.settings._take_apply(),
-                          spawns)
+                          spawns, self.ctx.net._take_ops())
         self.ctx.audio._queue = []
         self.ctx.hud._items = []
         self.ctx.input._lock_request = None

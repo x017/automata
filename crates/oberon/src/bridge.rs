@@ -230,6 +230,9 @@ pub struct FrameInput {
     /// What became of the last reply's spawns: the script side's stand-in
     /// id and the new entity's document id, or why it failed.
     pub spawned: Vec<(i64, Result<u64, String>)>,
+    /// The network session's news for `ctx.net` (state and events; see
+    /// [`crate::net::PlayNet::news`]), once scripts have used it.
+    pub net: Option<Json>,
 }
 
 /// What a script asked of an entity's Audio Source.
@@ -326,6 +329,8 @@ pub struct FrameReply {
     pub script_ms: Option<f32>,
     /// Player settings to apply now (`ctx.settings.volume`, `.graphics`).
     pub settings: PlayerSettings,
+    /// `ctx.net` requests, in order.
+    pub net: Vec<crate::net::NetOp>,
 }
 
 /// Player settings a script changed (or that were loaded from the
@@ -943,6 +948,9 @@ fn frame_input_json(msg: &mut Json, input: &FrameInput) {
             "water",
             Json::Arr(input.water.iter().map(|w| Json::floats(w)).collect()),
         );
+    }
+    if let Some(net) = &input.net {
+        msg.set("net", net.clone());
     }
     if !input.spawned.is_empty() {
         msg.set(
@@ -1700,6 +1708,10 @@ pub fn parse_msg(line: &str) -> Option<BridgeMsg> {
                 #[allow(clippy::cast_possible_truncation)]
                 script_ms: v.get("ms").and_then(Json::as_f64).map(|ms| ms as f32),
                 settings: parse_settings(v.get("settings")),
+                net: list("net")
+                    .iter()
+                    .filter_map(crate::net::parse_op)
+                    .collect(),
             })
         }
         "bye" => BridgeMsg::Bye,

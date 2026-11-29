@@ -729,7 +729,7 @@ sizes.
 | Phase | What | Size |
 |---|---|---|
 | **F1a** ✅ | **Spawning from scripts** everywhere: `ctx.scene.spawn(prefab, position=, rotation=, name=)` in behaviour scripts, in Oberon Play and `run_scene` alike, returning the new entity. Spawned entities get ids that scripts can keep. | M |
-| **F1b** | **Connections:** `automata-net` (renet, UDP, in-memory transport, link conditioner), plus `ctx.net.host/join/leave`, players, `net:player_joined` / `player_left` / `disconnected` events and `ctx.net.send`. Two headless processes talk in CI. | M |
+| **F1b** ✅ | **Connections:** `automata-net` (renet, UDP, in-memory transport, link conditioner), plus `ctx.net.host/join/leave`, players, `net:player_joined` / `player_left` / `disconnected` events and `ctx.net.send`. Two headless processes talk in CI. | M |
 | **F1c** | **Replication:** the `NetworkObject` component (scene file, Python, Inspector), with Server or Owner authority, snapshots with delta compression, interpolation, network spawn and despawn, ownership, synced attributes, and late joiners getting the full state. | L |
 | **F1d** | **Oberon and an example:** Play with 2–4 players (extra client windows), network simulation, the Profiler's network view, and a small co-op example (e.g. 2–4 players pushing crates onto pads), with headless tests that play it with latency and loss. | M |
 | **F1e** | **LAN and dedicated servers:** LAN discovery, joining by address, and a **dedicated server** build target (headless Linux, `automata-cli build --target server`). | M |

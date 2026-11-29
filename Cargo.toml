@@ -21,6 +21,7 @@ automata-assets = { path = "crates/automata-assets" }
 automata-core = { path = "crates/automata-core" }
 automata-input = { path = "crates/automata-input" }
 automata-nav = { path = "crates/automata-nav" }
+automata-net = { path = "crates/automata-net" }
 automata-physics = { path = "crates/automata-physics" }
 automata-renderer = { path = "crates/automata-renderer" }
 automata-scene = { path = "crates/automata-scene" }
@@ -59,6 +60,9 @@ rav1d = { version = "1.1", default-features = false, features = ["bitdepth_8"] }
 # Vorbis sound tracks in WebM videos (kira already builds these).
 symphonia-core = "0.6"
 symphonia-codec-vorbis = "0.6"
+# Multiplayer connections (F1b): reliable and unreliable channels over
+# any transport (sans-IO). Its only dependencies are bytes, log, octets.
+renet = "2.0"
 hecs = "0.11"
 pyo3 = "0.30"
 kira = { version = "0.12", default-features = false, features = ["wav", "ogg", "vorbis", "mp3", "flac", "pcm"] }

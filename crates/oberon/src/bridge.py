@@ -476,6 +476,16 @@ class BridgeBackend(api.Backend):
         self.emits = []
         self.gfx = None  # Play's graphics preset ("high"), from each frame
         self.spawned = []  # what became of the last reply's spawns
+        self.net = None  # the network session's news ({"state", "events"}), from Oberon
+
+    def networking(self):
+        return True  # Oberon runs the session; requests go back in the reply
+
+    def take_net(self):
+        news, self.net = self.net, None
+        if not news:
+            return None
+        return news.get("state"), news.get("events", [])
 
     def take_spawned(self):
         done, self.spawned = self.spawned, []
@@ -582,6 +592,7 @@ class Runner:
         self.backend.playing = set(msg.get("playing", []))
         # What became of the last reply's spawns: [stand-in id, id or null, error].
         self.backend.spawned = msg.get("spawned", [])
+        self.backend.net = msg.get("net")
         self.backend.water = msg.get("water", [])
         self.backend.gfx = msg.get("gfx")
         started = time.perf_counter()
@@ -602,6 +613,8 @@ class Runner:
         }
         if out.spawns:
             reply["spawns"] = out.spawns
+        if out.net:
+            reply["net"] = out.net
         if out.sounds:
             reply["sounds"] = out.sounds
         if out.hud:

@@ -69,6 +69,10 @@ def scenes():
     s.add(scripted("Spawner", "spawner.py"))
     yield "spawn", s
 
+    s = at.Scene()
+    s.add(scripted("Talker", "talker.py"))
+    yield "net", s
+
 
 def prefabs():
     """The prefab files scenarios spawn: (scenario, path, entities)."""

@@ -1315,12 +1315,42 @@ alone. See [Spawning while the game runs](docs/wiki/oberon/prefabs-and-attribute
   variant dropped by a script, with tests under `run_scene` and Oberon's
   bridge.
 
-#### F1b. Connections ⬜ M
+#### F1b. Connections ✅ M
 `automata-net`: renet over UDP and an in-memory transport, plus a link
 conditioner (latency, jitter, loss). `ctx.net.host/join/leave`, the player
 list, `net:player_joined` / `net:player_left` / `net:disconnected`, and
 `ctx.net.send` messages received with `ctx.subscribe`. Two headless
-processes talk in CI.
+processes talk in CI. See [Multiplayer](docs/wiki/oberon/multiplayer.md).
+- ✅ Engine: the `automata-net` crate. A `Session` hosts (`host_on`) or
+  joins (`join_address`) over UDP or the process-wide in-memory network
+  (`memory:<port>`). A small handshake (request, cookie, accept or deny)
+  checks the game's name and version hashes and the player limit, and
+  hands out player ids (the host is 1, never reused). renet (vendored,
+  MIT/Apache; octets BSD-2-Clause) carries reliable-ordered and unreliable
+  channels. Join, leave and disconnect events with reasons, a 5 s timeout,
+  messages to all, others, the server or one player (forwarded by the
+  host), RTT and bandwidth, and a link conditioner (latency, jitter, loss,
+  duplicates). Offline, messages to all or the server loop back.
+- ✅ Python: `automata.NetSession` (the session, for tools and tests),
+  and `ctx.net` in behaviour scripts: `host`, `join`, `leave`, `kick`,
+  `send`, `simulate`, `mode` and its flags, `me`, `players`
+  (`NetPlayer`), `rtt`, `port`, `bandwidth`, `game` (from `build.ron`).
+  Events arrive as `net:connected`, `net:player_joined`,
+  `net:player_left`, `net:disconnected` and `net:<name>` messages (with
+  `msg.sender`). `run_scene` owns a session and closes it at the end.
+- ✅ Oberon Play: the bridge reply carries `net` requests, and Play runs
+  the session (`oberon::net::PlayNet`) and sends its state and events back
+  in the next frame. Play's Stop leaves the game.
+- ✅ Tests: 27 `automata-net` tests (handshake, refusals, timeouts,
+  ordering, the conditioner), Python session and `ctx.net` tests, a `net`
+  scenario in the script conformance suite (both runners), Oberon
+  request and two-session tests, and a Play test where the Lobby hosts
+  through the real bridge.
+- ✅ Example: `examples/oberon/net_lobby`, host or join, a seat per player
+  and emotes, with tests that play it in-process and as **two headless
+  processes over UDP** (in CI).
+- Browsers have no UDP: `host` and `join` report `net:disconnected` there
+  until F1f.
 
 #### F1c. Replication ⬜ L
 The `NetworkObject` component (scene file, Python, Inspector) with Server
@@ -1535,7 +1565,7 @@ per effort. Reorder any time by telling me.
 | 43 | F3 Custom shaders | M | ✅ |
 | 44 | F2 Video playback | M | ✅ |
 | 45 | F1a Spawning from scripts | M | ✅ |
-| 46 | F1b Connections | M | ⬜ |
+| 46 | F1b Connections | M | ✅ |
 | 47 | F1c Replication | L | ⬜ |
 | 48 | F1d Oberon and a co-op example | M | ⬜ |
 | 49 | F1e LAN and dedicated servers | M | ⬜ |

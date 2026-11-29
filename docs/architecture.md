@@ -35,6 +35,7 @@ worlds.
 | `automata-nav` | ✅ C4 | Navigation meshes baked from static colliders, path finding, Nav Agents (steering, avoidance, jump links) |
 | `automata-audio` | Phase 7 | Kira-based audio |
 | `automata-assets` | ✅ Models | glTF 2.0 / OBJ model loading (meshes, base colour, textures), a hot-reloading cache, asset-root path resolution |
+| `automata-net` | ✅ F1b | Multiplayer connections: sessions that host or join (renet over UDP, or an in-process network for tests), a handshake that checks game and version, the player list, join/leave/disconnect events, named messages to all, others, the server or one player, and a link conditioner (latency, jitter, loss, duplicates). Sans-IO above the transport; no engine dependencies |
 | `automata-python` | ✅ Phase 5 | PyO3 bindings and Python API |
 
 New crates are introduced only when a subsystem boundary becomes meaningful —

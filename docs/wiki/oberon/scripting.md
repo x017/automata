@@ -180,6 +180,7 @@ for `entity` and `ctx`.
 | `ctx.save["coins"] = 12` | Values that last between runs, in save slots ([Save games](#save-games)) |
 | `ctx.settings.volume`, `.graphics`, `.bind("jump", "space")` | The player's settings, remembered automatically ([Settings](#player-settings)) |
 | `ctx.tr("menu.play")`, `ctx.tr("hud.coins", count=3)` | Text in the player's language from `lang/*.csv` ([Languages](#languages)) |
+| `ctx.net.host(port=7777)`, `.join("192.168.1.20:7777")`, `.players`, `.send("chat", data)` | Multiplayer: host or join a game, see who's playing, and message other machines on `net:<name>` channels ([Multiplayer](multiplayer.md)) |
 | `ctx.steam.unlock("ACH_WIN")`, `.add_stat("coins")`, `.open_overlay()` | Steam achievements, stats, the overlay and Cloud saves. Safe offline and in Play ([Steam](steam.md)) |
 | `ctx.log(...)`, `ctx.warn(...)` | Write to the Console. `print()` works too |
 
@@ -607,7 +608,8 @@ ctx.publish("door:open", "Player")
 ```
 
 `msg` has `channel`, `data` and `ctx`. Animation events also set `entity`,
-`event` and `clip`. `publish` delivers at once and returns how many
+`event` and `clip`. Messages from other machines (`net:*`,
+[Multiplayer](multiplayer.md)) set `sender`, the player who sent them. `publish` delivers at once and returns how many
 subscribers got the message.
 
 Subscribing the same function to the same pattern again does nothing, so

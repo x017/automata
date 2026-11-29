@@ -2309,9 +2309,14 @@ impl EditorApp {
                     self.last_script_ms = ms;
                 }
                 let mut lock = None;
+                let mut warnings = Vec::new();
                 if let Some(play) = &mut self.play {
                     play.apply_frame(&reply);
                     lock = play.lock_request.take();
+                    warnings = std::mem::take(&mut play.net.warnings);
+                }
+                for w in warnings {
+                    self.ui.log(LogLevel::Warn, w);
                 }
                 if let Some(locked) = lock {
                     self.lock_wanted = locked;
@@ -2364,7 +2369,7 @@ impl EditorApp {
             );
         }
         let cursor_in_view = !self.lock_active && self.pointer_in_view() && self.ui.scene_visible();
-        let (Some(play), Some(bridge)) = (&self.play, &mut self.bridge) else {
+        let (Some(play), Some(bridge)) = (&mut self.play, &mut self.bridge) else {
             return;
         };
         if play.paused || bridge.busy() {
@@ -2394,6 +2399,7 @@ impl EditorApp {
         }
         keys.sort_unstable();
         let mut frame = play.frame_input();
+        frame.net = play.net.news(play.elapsed);
         frame.pads = pad_names;
         let mut buttons: Vec<&'static str> = self.input.game_buttons.iter().copied().collect();
         buttons.sort_unstable();
@@ -2436,6 +2442,7 @@ impl EditorApp {
             }
         }
         if let Some(mut play) = self.play.take() {
+            play.net.stop();
             if let Some(audio) = &mut self.audio {
                 play.stop_audio(audio);
             }

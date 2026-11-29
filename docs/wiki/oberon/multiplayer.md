@@ -1,0 +1,159 @@
+# Multiplayer
+
+Play with friends over a LAN or the internet. One player **hosts** (their
+game is the *server*) and the others **join** it by address. Everyone runs
+the same scenes and the same scripts, and `ctx.net` tells each script who's
+playing and carries messages between machines.
+
+> **What's here so far (ROADMAP F1b):** connections, the player list,
+> join and leave events and messages. Objects that copy themselves to
+> every machine (`NetworkObject`, F1c), Play with several windows (F1d),
+> finding games on a LAN, dedicated servers, browser players, join codes
+> and Steam come next. See the ROADMAP (F1).
+
+The [Net Lobby](../../../examples/oberon/net_lobby/README.md) example is
+the smallest whole game: host or join, see who's there, wave.
+
+## Host and join
+
+```python
+# scripts/lobby.py
+def update(entity, ctx):
+    if ctx.net.offline and ctx.input.just_pressed("h"):
+        ctx.net.host(port=7777, max_players=4)
+    if ctx.net.offline and ctx.input.just_pressed("j"):
+        ctx.net.join("192.168.1.20:7777")
+    if ctx.net.connected and ctx.input.just_pressed("escape"):
+        ctx.net.leave()
+```
+
+- `ctx.net.host(port=7777, max_players=4, name=None)` opens the game on a
+  UDP port (`0` picks a free one; `ctx.net.port` says which). `max_players`
+  counts you.
+- `ctx.net.join(address, name=None)` takes `"192.168.1.20:7777"`, a host
+  name (`"game.example.com"`, port 7777 unless you give one) or
+  `"memory:<port>"` (a game hosted with `memory=True` in the same process,
+  for tests).
+- `name` is the player name others see (at most 32 bytes). By default it's
+  the `AUTOMATA_PLAYER_NAME` environment variable, or `"Player 2"` and so
+  on.
+- `ctx.net.leave()` goes back offline. When the host leaves, the game ends
+  for everyone.
+- `ctx.net.kick(player)` (the host only) removes a player.
+
+Games only connect to the same game: `build.ron`'s `name` and `version`
+(`ctx.net.game`) must match the host's. An older copy is turned away with
+`"wrong version"`, so players can't join with a game that no longer
+matches.
+
+To play over the internet, the host's router must forward the UDP port to
+the host's computer, and players join the router's public address. Join
+codes that need no port forwarding come with the relay (F1g).
+
+## Who's playing
+
+| Member | Meaning |
+|---|---|
+| `ctx.net.mode` | `"offline"`, `"hosting"`, `"connecting"` (waiting for the host's answer) or `"client"` (joined) |
+| `ctx.net.offline`, `.hosting`, `.connecting`, `.connected` | The same as flags. `connected` is hosting or joined |
+| `ctx.net.server`, `ctx.net.client` | Whether this machine runs the game's shared state (hosting, or offline), or is in someone else's game |
+| `ctx.net.me` | Your player id: 1 offline and when hosting, 0 while joining, then the id the host gave you |
+| `ctx.net.players` | Everyone in the game, in id order, as `NetPlayer`s with `id`, `name`, `rtt`, `me` and `host`. Empty offline |
+| `ctx.net.player(id)` | One player, or `None` |
+| `ctx.net.rtt` | Seconds a message takes to the host and back (on a client) |
+| `ctx.net.port` | The port you host on, or `None` offline |
+| `ctx.net.bandwidth` | `(sent, received)` bytes per second |
+
+The host is always player 1, and ids are never reused in a game. Every
+machine sees the same list in the same order, so scripts can agree on
+things (player 2 is blue, takes the second seat) without sending anything.
+The host sees every player's `rtt`; clients see 0 for the others.
+
+## Events
+
+Network events arrive on channels, like your own messages
+([Channels](scripting.md#channels)):
+
+```python
+def start(entity, ctx):
+    ctx.subscribe("net:player_joined", lambda m: ctx.log(m.data["name"], "joined"))
+    ctx.subscribe("net:player_left", lambda m: ctx.log(m.data["name"], "left:", m.data["reason"]))
+    ctx.subscribe("net:disconnected", lambda m: ctx.scene.load("menu.ron"))
+```
+
+| Channel | `m.data` | When |
+|---|---|---|
+| `net:connected` | `{"player": id}` | You're in: hosting started, or the host let you in |
+| `net:player_joined` | `{"player": id, "name": ...}` | Someone joined. Everyone gets one per player, including themselves and everyone already there, so the host can spawn each player's avatar here |
+| `net:player_left` | `{"player", "name", "reason"}` | Someone left: `"left"`, `"timed out"`, `"kicked"` or `"connection error"` |
+| `net:disconnected` | `{"reason": ...}` | You're offline again: `"left"`, `"server closed"`, `"kicked"`, `"timed out"`, `"no answer"`, `"full"`, `"wrong game"`, `"wrong version"`, `"connection error"`, or a sentence starting `"couldn't host"` / `"couldn't join"` (a port in use, an address that doesn't resolve) |
+
+A player who stops answering for 5 seconds times out.
+
+## Messages
+
+```python
+ctx.net.send("chat", {"text": "hi!"})                 # everyone, you too
+ctx.net.send("shoot", {"at": (1, 2, 3)}, to="server")  # just the host
+ctx.net.send("pong", to=m.sender)                      # one player
+ctx.net.send("aim", {"yaw": 1.2}, reliable=False)      # every frame; the latest wins
+
+def start(entity, ctx):
+    ctx.subscribe("net:chat", lambda m: ctx.log(ctx.net.player(m.sender).name, m.data["text"]))
+```
+
+- A message sent as `name` arrives on the channel `net:<name>`, with
+  `m.data` and `m.sender` (the sender's player id).
+- `to` is `"all"` (the default, you included), `"others"`, `"server"` (the
+  host) or a player (an id or a `NetPlayer`).
+- `data` is numbers, text, `True`/`False`/`None`, and lists and dicts of
+  them, at most 32 KB as JSON. Tuples arrive as lists.
+- Reliable messages (the default) are resent until they arrive, and one
+  sender's arrive in the order sent. `reliable=False` sends once: for
+  things sent every frame, where a newer one soon follows.
+- Messages arrive next frame, on the host too.
+
+Offline you're player 1 and the server of your own game: messages to
+`"all"`, `"server"` or yourself still arrive next frame. A game written for
+several players runs alone without special cases.
+
+## Try a bad connection
+
+`ctx.net.simulate(latency=0.1, jitter=0.02, loss=0.05)` makes your
+connection worse on purpose, to see the game the way players far away or
+on bad Wi-Fi see it: what you send arrives 100 ms late (give or take
+20 ms), and 5% of it is lost. `duplicate=` delivers a share twice.
+`ctx.net.simulate()` turns it off. It applies to what this machine sends,
+so call it on each.
+
+## Testing
+
+Scripts that use `ctx.net` run under `run_scene` too, so tests can play a
+game with several players in one process, over the in-process network
+(`memory=True`), or start real processes that talk over UDP:
+
+```python
+import automata as at
+
+def test_two_players(monkeypatch):
+    guest = at.NetSession()            # stands in for another player
+    def after(ctx):
+        if ctx.time.frame == 5:
+            guest.join("memory:39501", game="My Game", version="0.1.0")
+        guest.update(1 / 60)
+        guest.flush()
+    at.run_scene("level.ron", headless=True, max_frames=60, update=after)
+```
+
+`at.NetSession` is the connection itself, for tools and tests: `host`,
+`join`, `send`, `update(delta)` (returns the events) and `flush()`. See
+the Net Lobby's tests for both kinds.
+
+## Where it works
+
+| | Hosting and joining |
+|---|---|
+| Oberon Play | ✓ (one window per machine for now; several in one Oberon come with F1d) |
+| `run_scene` and exported desktop games | ✓ |
+| Android | ✓ |
+| The browser | Not yet: browsers can't use UDP. `ctx.net.host` and `join` report `net:disconnected` with a `"couldn't"` reason. WebSocket connections come with F1f |
