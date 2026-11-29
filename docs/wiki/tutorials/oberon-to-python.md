@@ -63,6 +63,7 @@ the file.
 | Spawning prefab files: `ctx.scene.spawn("prefabs/coin.prefab")` | ✓ | ✓ |
 | Spawning an `at.Prefab` or `at.Entity` built in code | — | ✓ |
 | Multiplayer: `ctx.net.host/join/send`, `net:*` events | ✓ | ✓ |
+| Network Objects: `entity.net`, `ctx.scene.spawn(..., owner=)` | ✓ | ✓ |
 
 Both columns run the same code for `entity` and `ctx`, and a shared test
 suite holds them to the same results. Stick to the common rows and a

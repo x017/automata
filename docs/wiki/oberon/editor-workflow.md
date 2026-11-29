@@ -112,3 +112,6 @@ scene points at too many objects or shadows: try a lower graphics preset
   prefabs while the game runs.
 - `examples/oberon/net_lobby/`: host or join a network game, see who's
   playing and send messages between machines (`ctx.net`).
+- `examples/oberon/net_courtyard/`: everyone walks their own avatar;
+  Network Objects copy avatars, a beacon and a physics ball to every
+  machine.

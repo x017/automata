@@ -28,6 +28,8 @@ pub const DEFAULT_PORT: u16 = 7777;
 pub const HOST_ID: u64 = 1;
 /// The most data one message may carry.
 pub const MAX_MESSAGE: usize = 32 * 1024;
+/// The most bytes one system message ([`Session::send_system`]) carries.
+pub const MAX_SYSTEM_MESSAGE: usize = 512 * 1024;
 /// The longest message name, in bytes.
 pub const MAX_MESSAGE_NAME: usize = 64;
 /// The longest player name, in bytes (longer ones are cut).
@@ -219,6 +221,8 @@ pub struct Session {
     timeout: Duration,
     conditions: LinkConditions,
     events: VecDeque<NetEvent>,
+    /// System messages received: `(sender, data)`.
+    system: VecDeque<(u64, Vec<u8>)>,
     players: BTreeMap<u64, String>,
     me: u64,
     welcomed: bool,
@@ -269,6 +273,7 @@ impl Session {
             timeout: Duration::from_secs(5),
             conditions: LinkConditions::default(),
             events: VecDeque::new(),
+            system: VecDeque::new(),
             players: BTreeMap::new(),
             me: HOST_ID,
             welcomed: false,
@@ -383,6 +388,13 @@ impl Session {
     /// Every waiting event.
     pub fn drain_events(&mut self) -> Vec<NetEvent> {
         self.events.drain(..).collect()
+    }
+
+    /// Takes the system messages received ([`Session::send_system`]) as
+    /// `(sender, data)`, oldest first. They never appear among
+    /// [`Session::drain_events`], so scripts don't see them.
+    pub fn drain_system(&mut self) -> Vec<(u64, Vec<u8>)> {
+        self.system.drain(..).collect()
     }
 
     // --- starting and stopping -----------------------------------------
@@ -590,6 +602,45 @@ impl Session {
     }
 
     // --- messages ------------------------------------------------------
+
+    /// Sends engine traffic (replication) between the server and clients,
+    /// read with [`Session::drain_system`]. From a client it always goes to
+    /// the server; from the host, to `Target::Player(id)` or every client
+    /// (`All` / `Others`). Never forwarded, never looped back; offline it
+    /// goes nowhere.
+    ///
+    /// # Errors
+    ///
+    /// [`NetError::TooBig`] past [`MAX_SYSTEM_MESSAGE`] bytes.
+    pub fn send_system(&mut self, data: &[u8], to: Target, reliable: bool) -> Result<(), NetError> {
+        if data.len() > MAX_SYSTEM_MESSAGE {
+            return Err(NetError::TooBig(format!(
+                "a system message can carry at most {MAX_SYSTEM_MESSAGE} bytes (this one has {})",
+                data.len()
+            )));
+        }
+        let channel = if reliable { RELIABLE } else { UNRELIABLE };
+        let msg = App::Sys {
+            data: data.to_vec(),
+        }
+        .encode();
+        match &mut self.role {
+            Role::Offline => {}
+            Role::Host(h) => match to {
+                Target::All | Target::Others => h.server.broadcast_message(channel, msg),
+                Target::Player(id) if id != HOST_ID && h.addr_of.contains_key(&id) => {
+                    h.server.send_message(id, channel, msg);
+                }
+                _ => {}
+            },
+            Role::Client(c) => {
+                if c.accepted {
+                    c.renet.send_message(channel, msg);
+                }
+            }
+        }
+        Ok(())
+    }
 
     /// Sends a script message: reliable (arrives, in order) or not (may be
     /// lost, but never late behind a lost one; for things sent every
@@ -897,8 +948,13 @@ impl Session {
         for sender in ids {
             for channel in [RELIABLE, UNRELIABLE] {
                 while let Some(bytes) = h.server.receive_message(sender, channel) {
-                    let Some(App::User { to, name, data, .. }) = App::decode(&bytes) else {
-                        continue; // clients only send script messages
+                    let (to, name, data) = match App::decode(&bytes) {
+                        Some(App::User { to, name, data, .. }) => (to, name, data),
+                        Some(App::Sys { data }) => {
+                            self.system.push_back((sender, data));
+                            continue;
+                        }
+                        _ => continue, // clients only send these two
                     };
                     let local = matches!(to, Target::Server | Target::All | Target::Others)
                         || to == Target::Player(HOST_ID);
@@ -1126,6 +1182,7 @@ impl Session {
                     self.events
                         .push_back(NetEvent::Message { from, name, data });
                 }
+                App::Sys { data } => self.system.push_back((HOST_ID, data)),
             }
         }
         if quiet {

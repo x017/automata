@@ -1076,6 +1076,11 @@ class EntityView:
     @property
     def video_player(self) -> Optional[VideoPlayer]: ...
     @property
+    def network_object(self) -> Optional[NetworkObject]: ...
+    @property
+    def net(self) -> Optional[tuple[int, int, str, bool, Optional[Vec3]]]:
+        """``(id, owner, authority, mine, velocity)`` in a network game."""
+    @property
     def animation(self) -> Optional[AnimationRef]: ...
     @property
     def joint(self) -> Optional[JointRef]:
@@ -1110,8 +1115,11 @@ class SceneView:
         scale: Optional[Vec3] = None,
         name: Optional[str] = None,
         attributes: Optional[dict[str, Any]] = None,
+        owner: Optional[int] = None,
     ) -> int:
         """Spawns after the callback; returns a ticket into next frame's `spawned`."""
+    def replicate(self, session: NetSession) -> None:
+        """Copies the scene's Network Objects over ``session`` from next frame."""
     @property
     def spawned(self) -> list[int]:
         """Root entity ids the previous frame's spawns made, by ticket."""
@@ -1231,6 +1239,32 @@ class NetSession:
     def rtt(self, player: int | None = None) -> float: ...
     @property
     def bandwidth(self) -> tuple[float, float]: ...
+
+class NetworkObject:
+    """Copied to every player in a network game (Oberon's Network
+    component): ``authority`` is ``"server"`` or ``"owner"``."""
+
+    def __init__(
+        self,
+        authority: str = "server",
+        transform: bool = True,
+        velocity: bool = False,
+        animation: bool = True,
+        attributes: list[str] = ...,
+        max_speed: float = 0.0,
+    ) -> None: ...
+    @property
+    def authority(self) -> str: ...
+    @property
+    def transform(self) -> bool: ...
+    @property
+    def velocity(self) -> bool: ...
+    @property
+    def animation(self) -> bool: ...
+    @property
+    def attributes(self) -> list[str]: ...
+    @property
+    def max_speed(self) -> float: ...
 
 class VideoPlayer:
     """A video attached to an entity (Oberon's Video Player component): an

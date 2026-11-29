@@ -58,7 +58,7 @@ pub mod world3d_impl;
 
 pub use components::{
     BodyType, CharacterController, CharacterMode, CharacterVelocity, Collider, Collider2D,
-    Collider3D, RigidBody, Shape2D, Shape3D,
+    Collider3D, Remote, RigidBody, Shape2D, Shape3D,
 };
 pub use events::{ContactForce, PhysicsEvent};
 pub use grass::record_grass_pushers;
@@ -72,7 +72,7 @@ pub use world3d_impl::{ColliderSnapshot, PhysicsWorld3D, WorldShape};
 pub mod prelude {
     pub use crate::components::{
         BodyType, CharacterController, CharacterMode, CharacterVelocity, Collider, Collider2D,
-        Collider3D, RigidBody, Shape2D, Shape3D,
+        Collider3D, Remote, RigidBody, Shape2D, Shape3D,
     };
     pub use crate::events::{ContactForce, PhysicsEvent};
     pub use crate::joint::{Joint, JointEdit, JointKind, JointMotor, JointState};

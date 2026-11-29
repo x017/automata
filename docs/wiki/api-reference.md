@@ -814,13 +814,14 @@ the number of frames run.
 | `nav` | `go(target)` (a point, an entity or a name; `None` stops), `stop()`, `target`, `arrived`, `moving`, `jumping`, `velocity`, `path`, `remaining_distance`, and settable `speed`, `stop_distance`, `hover`; or `None` without a Nav Agent ([Navigation](oberon/navigation.md#nav-agents)) |
 | `joint` | `kind`, `connected` (settable), `value`, `angle`, `attached`, `broken`, `force`, and settable `enabled`, `motor_speed`, `motor_target`, `limits`, `break_force`; or `None` without a Joint ([Physics → Joints](guides/physics.md#joints)) |
 | `camera_3d` | The camera as a `Camera3D` (get/set) |
+| `net` | Its place in a network game (`EntityNet`): `mine` (this machine simulates it; always True offline), `id` (the same on every machine), `owner` (a player id), `authority` (`"server"` / `"owner"`), `velocity`, `networked`; `None` fields offline ([Multiplayer → Shared objects](oberon/multiplayer.md#shared-objects)) |
 | `view` | The engine's `EntityView` for this frame |
 | `despawn()` | At the end of the frame |
 
 | `ctx` | |
 |---|---|
 | `time` | `delta`, `elapsed`, `frame` (from 1) |
-| `scene` | Script entities: `["Name"]`, `find`, `by_id`, `in`, iteration |
+| `scene` | Script entities: `["Name"]`, `find`, `by_id`, `in`, iteration; `spawn(prefab, position=None, rotation=None, scale=None, name=None, attributes=None, owner=None)` (`owner`: a player or id, for the server's network spawns) |
 | `input` | Keys with the aliases `"shift"`, `"ctrl"`, `"alt"` (either side) and `"left"`/`"right"`/`"up"`/`"down"`, or actions bound with `settings.bind`; `axis(neg, pos)`; `any_just_pressed()` (the new key's name, for rebinding); `prompt(name, device=None)` (the key's or action's label on the device in use: `"Space"`, `"A"`, `"×"`), `device` (`"keyboard"`, `"gamepad"`, `"touch"`), `controller` (`"xbox"`, `"playstation"`, `"switch"`, `"steam_deck"`, `"generic"` or `None`; see [Button prompts](oberon/scripting.md#button-prompts)); mouse buttons, `mouse_delta`, `lock_mouse`; `touches` (fingers, or the left mouse button as finger 0); `touch_controls` (on-screen sticks and buttons: `set(sticks, buttons, look, show)`, `visible`, `stick(side)`, `configured`; see [Touch controls](guides/touch-controls.md)) |
 | `physics` | `grounded`, `raycast`, `water_height(x, z)`; the rest of the engine's physics, which also accepts script entities |
 | `nav` | `ready`, `path(start, end, partial=False)` (corner points, or `None`), `path_length(start, end)`, `nearest(point, max_distance=5.0)`, `reachable(start, end)`; points may be entities ([Navigation](oberon/navigation.md#paths-from-scripts)) |
@@ -855,6 +856,19 @@ everyone), `update(delta)` (returns event tuples: `("connected", me)`,
 `("disconnected", reason)`, `("message", sender, name, data)`), `flush()`,
 `simulate(...)`, `set_timeout(seconds)`; `mode`, `me`, `players`, `port`,
 `bandwidth`, `rtt(player=None)`.
+
+**`at.NetworkObject(authority="server", transform=True, velocity=False,
+animation=True, attributes=[], max_speed=0.0)`**: the component that copies
+an entity to every machine (Oberon's Network Object). `authority` is
+`"server"` or `"owner"`; `attributes` names the attributes copied with it;
+`max_speed` (metres per second, 0 = none) is the fastest the server
+believes an owner moves it. A bad authority or a negative speed raises
+`ValueError`. `EntityView.network_object` reads it back, and
+`EntityView.net` gives `(id, owner, authority, mine, velocity)` once it's
+copied. Under `run_scene` the engine replicates over `ctx.net`'s session
+by itself; an update callback with its own `at.NetSession` calls
+`ctx.scene.replicate(session)` once, and spawns with
+`ctx.scene.spawn(prefab, owner=id)`.
 
 Reads see every write made earlier in the frame; writes apply after all
 scripts have run. That's the same model as Oberon's Play mode, from the same

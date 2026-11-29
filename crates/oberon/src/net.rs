@@ -131,6 +131,8 @@ pub struct PlayNet {
     /// Whether scripts have used `ctx.net` (until then, frames carry no
     /// `"net"`).
     used: bool,
+    /// Copies the scene's Network Objects over the session (F1c).
+    replicator: automata_core::net::Replicator,
     /// Problems with requests, for the Console.
     pub warnings: Vec<String>,
 }
@@ -257,6 +259,29 @@ impl PlayNet {
             }
         }
         self.session.flush();
+    }
+
+    /// Copies the game's Network Objects to and from the other machines
+    /// (after the frame's script writes), then sends what's queued.
+    pub fn replicate(&mut self, host: &mut dyn automata_core::net::NetHost, now: f64) {
+        if !self.used {
+            return;
+        }
+        for problem in self.replicator.update(host, &mut self.session, now) {
+            self.warnings.push(format!("network: {problem}"));
+        }
+    }
+
+    /// Whether scripts have used `ctx.net` this Play.
+    #[must_use]
+    pub fn in_use(&self) -> bool {
+        self.used
+    }
+
+    /// Whether the replicator is copying objects (hosting, or joined).
+    #[must_use]
+    pub fn replicating(&self) -> bool {
+        self.replicator.is_active()
     }
 
     /// Leaves any game (Play stopped): a goodbye, so the others needn't

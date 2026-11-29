@@ -179,6 +179,10 @@ def update(entity, ctx):
   the next frame.
 - In `at.run_scene`, `spawn` also takes an `at.Prefab` or an `at.Entity` you
   built in code.
+- In a network game, the server's spawns of a prefab file whose first
+  entity has a Network Object appear on every machine, simulated by the
+  player given as `owner=` ([Multiplayer → Spawning for
+  everyone](multiplayer.md#spawning-for-everyone)).
 
 [Crate Drop](../../../examples/oberon/crate_drop/README.md)
 is a small project that drops physics crates from two prefabs. One of them

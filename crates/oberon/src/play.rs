@@ -145,6 +145,27 @@ pub struct PlaySession {
     pub net: crate::net::PlayNet,
 }
 
+/// Network games make and remove copies of other machines' objects here.
+impl automata_core::net::NetHost for PlaySession {
+    fn world(&mut self) -> &mut automata_scene::SceneWorld {
+        self.scene.world_mut()
+    }
+
+    fn spawn_prefab(&mut self, prefab: &str) -> Result<Entity, String> {
+        let request = SpawnRequest {
+            prefab: prefab.to_string(),
+            ..SpawnRequest::default()
+        };
+        let id = PlaySession::spawn_prefab(self, &request)?;
+        self.entity_of(id)
+            .ok_or_else(|| format!("{prefab}: its root has no transform"))
+    }
+
+    fn despawn(&mut self, entity: Entity) {
+        PlaySession::despawn(self, entity);
+    }
+}
+
 /// The document as simulated (a play copy) and its ECS scene, with
 /// model paths pinned to the document's folder.
 fn simulated_scene(doc: &Document) -> (Document, Scene) {
@@ -456,10 +477,17 @@ impl PlaySession {
         self.spawned = reply
             .spawns
             .iter()
-            .map(|request| (request.id, self.spawn_prefab(request)))
+            .map(|request| {
+                let made = self.spawn_prefab(request);
+                if let Ok(id) = made {
+                    self.mark_network_spawn(id, request);
+                }
+                (request.id, made)
+            })
             .collect();
         self.apply_script_writes(&reply.writes);
         self.net.apply(&reply.net);
+        self.replicate();
         for s in &reply.sounds {
             self.audio_commands.push(AudioCommand::OneShot {
                 path: s.path.clone(),
@@ -668,6 +696,59 @@ impl PlaySession {
         Ok(root_id)
     }
 
+    /// The simulated entity of a document id.
+    fn entity_of(&self, id: u64) -> Option<Entity> {
+        self.map
+            .iter()
+            .find(|(i, _)| self.doc.entities.get(*i).is_some_and(|e| e.id == id))
+            .map(|&(_, e)| e)
+    }
+
+    /// A script's spawn of a prefab whose root has a Network Object: the
+    /// server's replicator makes it on every machine (owned by `owner=`).
+    fn mark_network_spawn(&mut self, id: u64, request: &SpawnRequest) {
+        let Some(entity) = self.entity_of(id) else {
+            return;
+        };
+        let world = self.scene.world_mut();
+        if world.get::<&automata_core::NetworkObject>(entity).is_ok() {
+            let _ = world.insert_one(
+                entity,
+                automata_core::NetSpawn {
+                    prefab: request.prefab.clone(),
+                    owner: request.owner.unwrap_or(0),
+                },
+            );
+        }
+    }
+
+    /// Copies Network Objects to and from the other machines (once scripts
+    /// use `ctx.net`). What arrives lands in the simulation; received
+    /// attributes go on into the display document, where scripts read them.
+    pub fn replicate(&mut self) {
+        if !self.net.in_use() {
+            return;
+        }
+        let now = f64::from(self.elapsed);
+        let mut net = std::mem::take(&mut self.net);
+        net.replicate(self, now);
+        self.net = net;
+        let world = self.scene.world();
+        for &(i, entity) in &self.map {
+            if world.get::<&automata_core::NetworkObject>(entity).is_err() {
+                continue;
+            }
+            if let (Ok(have), Some(entry)) = (
+                world.get::<&Attributes>(entity),
+                self.doc.entities.get_mut(i),
+            ) {
+                if entry.data.attributes != have.0 {
+                    entry.data.attributes.clone_from(&have.0);
+                }
+            }
+        }
+    }
+
     /// Adds an entity to the running game: the simulation, the display
     /// document and, with a transform, the scripts' view. Returns its
     /// document id.
@@ -775,6 +856,10 @@ impl PlaySession {
                         .get::<&automata_scene::Sprite2D>(entity)
                         .ok()
                         .map(|s| (*s).clone()),
+                    net: world
+                        .get::<&automata_core::NetIdentity>(entity)
+                        .ok()
+                        .map(|n| (*n).clone()),
                     vid: world
                         .get::<&automata_core::VideoPlayer>(entity)
                         .ok()
@@ -1076,6 +1161,9 @@ impl PlaySession {
             if self.scripted.contains(&c.entity) {
                 continue; // its script sets the velocity
             }
+            if world.get::<&automata_physics::Remote>(c.entity).is_ok() {
+                continue; // another machine moves it
+            }
             let grounded = if c.two_d {
                 self.physics2d.grounded(c.entity)
             } else {
@@ -1197,6 +1285,12 @@ pub(crate) mod tests {
             }
             if bridge.answered >= frames || std::time::Instant::now() > deadline {
                 break;
+            }
+            if bridge.busy() {
+                // Like the editor: no frame (nor network news) until the
+                // last one's answered.
+                std::thread::sleep(std::time::Duration::from_millis(1));
+                continue;
             }
             let mut input = play.frame_input();
             input.screen = [1280, 720];
@@ -1948,6 +2042,178 @@ pub(crate) mod tests {
         assert!(problems.is_empty(), "{}", problems.join("\n"));
     }
 
+    /// Net Courtyard replicates from Play (F1c): Play hosts through the
+    /// bridge on the in-process network and the engine's own replicator
+    /// joins it as player 2, from the same scene file. The joiner gets the
+    /// host's avatar, its own (the Game script spawns it with `owner=`), the
+    /// circling Beacon with its synced `laps` and the falling Ball; it walks
+    /// its avatar and Play sees it arrive (skipped without python3).
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn net_courtyard_replicates_from_play() {
+        use crate::bridge::{BridgeMsg, ScriptBridge};
+        use automata_core::net::{Replicator, WorldHost};
+        use automata_core::{AttributeValue, NetIdentity, SceneFile};
+        use automata_net::{Identity, Session};
+        let python = crate::bridge::default_python();
+        if std::process::Command::new(python)
+            .arg("--version")
+            .output()
+            .is_err()
+        {
+            return;
+        }
+        let game = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/oberon/net_courtyard");
+        let mut doc = Document::load(&game.join("level.ron")).unwrap();
+        let entry = doc
+            .entities
+            .iter_mut()
+            .find(|e| e.data.name.as_deref() == Some("Game"))
+            .unwrap();
+        let attrs = &mut entry.data.attributes;
+        attrs.insert("auto_host".into(), AttributeValue::Bool(true));
+        attrs.insert("memory".into(), AttributeValue::Bool(true));
+        attrs.insert("port".into(), AttributeValue::Int(39_701));
+        attrs.insert("player_name".into(), AttributeValue::Text("Oberon".into()));
+        let mut play = PlaySession::start(&doc);
+        let runtime = std::env::temp_dir().join(format!("oberon_courtyard_{}", std::process::id()));
+        let mut bridge = ScriptBridge::start(python, &runtime, &game).unwrap();
+        // The other player: a bare world from the same file.
+        let text = std::fs::read_to_string(game.join("level.ron")).unwrap();
+        let mut world = automata_scene::SceneWorld::new();
+        SceneFile::from_ron(&text)
+            .unwrap()
+            .apply_to_world(&mut world);
+        let mut session = Session::new();
+        let mut rep = Replicator::new();
+        let find = |world: &automata_scene::SceneWorld, name: &str| {
+            world
+                .query::<(Entity, &Name)>()
+                .iter()
+                .find(|(_, n)| n.0 == name)
+                .map(|(e, _)| e)
+        };
+        let (mut joined, mut now) = (false, 0.0_f64);
+        let mut errors = Vec::new();
+        let mut logs = Vec::new();
+        let mut connected_at = None;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(90);
+        while play.elapsed < 4.0 && std::time::Instant::now() < deadline {
+            for msg in bridge.poll() {
+                match msg {
+                    BridgeMsg::Frame(w) => play.apply_frame(&w),
+                    BridgeMsg::Error { msg, traceback, .. } => {
+                        errors.push(format!("{msg}\n{traceback}"));
+                    }
+                    BridgeMsg::Log { level, msg } => logs.push(format!("{level}: {msg}")),
+                    _ => {}
+                }
+            }
+            if !joined && play.net.session().mode() == automata_net::Mode::Hosting {
+                joined = true;
+                session.join_address(
+                    "memory:39701",
+                    Identity {
+                        game: "Net Courtyard".into(),
+                        version: "0.1.0".into(),
+                        name: "Engine".into(),
+                    },
+                );
+            }
+            if bridge.busy() {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+                continue;
+            }
+            let states = play.script_states(|rel| doc.resolve(rel));
+            let mut input = play.frame_input();
+            input.net = play.net.news(play.elapsed);
+            if bridge.send_frame_with(TIMESTEP, play.elapsed, &[], &states, &input) {
+                play.update(TIMESTEP);
+                // The joiner keeps time with Play.
+                if joined {
+                    session.update(std::time::Duration::from_secs_f32(TIMESTEP));
+                    for e in session.drain_events() {
+                        if matches!(e, automata_net::NetEvent::Connected { .. }) {
+                            connected_at = Some(play.elapsed);
+                        }
+                    }
+                    // Walk our avatar to (-3, -1) at 4 m/s once it's ours.
+                    if let Some(me) = find(&world, "Avatar 2") {
+                        let mine = world.get::<&NetIdentity>(me).is_ok_and(|n| n.mine);
+                        if mine {
+                            let mut t = world.get::<&mut Transform>(me).unwrap();
+                            let to = Vec3::new(-3.0, t.position.y, -1.0) - t.position;
+                            t.position += to.clamp_length_max(4.0 * TIMESTEP);
+                        }
+                    }
+                    now += f64::from(TIMESTEP);
+                    let mut host = WorldHost {
+                        world: &mut world,
+                        root: game.clone(),
+                    };
+                    let problems = rep.update(&mut host, &mut session, now);
+                    assert!(problems.is_empty(), "{problems:?}");
+                }
+            } else {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        }
+        drop(bridge.stop());
+        let host_view = play.script_states(|rel| doc.resolve(rel));
+        let warnings = std::mem::take(&mut play.net.warnings);
+        play.net.stop();
+        let _ = std::fs::remove_dir_all(&runtime);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert!(play.net.replicating() || play.net.session().mode() != automata_net::Mode::Hosting);
+        // The joiner has both avatars: the host's (made before it came) and
+        // its own, which only it simulates.
+        let net = |e: Entity| (*world.get::<&NetIdentity>(e).unwrap()).clone();
+        let ann = find(&world, "Avatar 1").expect("the host's avatar arrived");
+        let Some(me) = find(&world, "Avatar 2") else {
+            let names: Vec<String> = world.query::<&Name>().iter().map(|n| n.0.clone()).collect();
+            let host: Vec<&str> = host_view.iter().map(|s| s.name.as_str()).collect();
+            panic!(
+                "our avatar didn't arrive: we have {names:?} ({:?}, me {}, connected at \
+                 {connected_at:?}), Play has {host:?}; logs {logs:?}",
+                session.mode(),
+                session.me()
+            );
+        };
+        assert!(!net(ann).mine && net(ann).owner == 1);
+        assert!(net(me).mine && net(me).owner == 2);
+        assert!(world.get::<&automata_physics::Remote>(ann).is_ok());
+        // Play sees our avatar where we walked it, as someone else's.
+        let ours = host_view
+            .iter()
+            .find(|s| s.name == "Avatar 2")
+            .expect("Play has our avatar");
+        let n = ours.net.as_ref().expect("it's networked in Play");
+        assert!(!n.mine && n.owner == 2, "{n:?}");
+        let p = Vec3::from(ours.position);
+        assert!(p.distance(Vec3::new(-3.0, 0.5, -1.0)) < 0.2, "{p}");
+        // The server's Beacon circles here too, laps and all.
+        let beacon = find(&world, "Beacon").unwrap();
+        assert!(!net(beacon).mine);
+        let b = world.get::<&Transform>(beacon).unwrap().position;
+        assert!((Vec3::new(b.x, 0.0, b.z).length() - 4.0).abs() < 0.2, "{b}");
+        assert!(
+            (b - Vec3::new(4.0, 1.5, 0.0)).length() > 0.1,
+            "it moved: {b}"
+        );
+        let laps = world
+            .get::<&Attributes>(beacon)
+            .unwrap()
+            .0
+            .get("laps")
+            .cloned();
+        assert_eq!(laps, Some(AttributeValue::Int(1)));
+        // The Ball fell on the server; its copy here did too.
+        let ball = find(&world, "Ball").unwrap();
+        assert!(world.get::<&Transform>(ball).unwrap().position.y < 1.0);
+    }
+
     /// Net Lobby plays in Oberon: the Lobby's script hosts a game through
     /// the bridge (`ctx.net.host`, on the in-process network), a session
     /// standing in for another player joins it, and messages go both ways:
@@ -2019,6 +2285,10 @@ pub(crate) mod tests {
                 events.push(e);
             }
             guest.flush();
+            if bridge.busy() {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+                continue;
+            }
             let states = play.script_states(|rel| doc.resolve(rel));
             let mut input = play.frame_input();
             input.net = play.net.news(play.elapsed);

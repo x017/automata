@@ -10,7 +10,7 @@ use glam::{Quat, Vec3};
 use r2::control::{CharacterAutostep, CharacterLength, KinematicCharacterController};
 use r2::dynamics::{
     CCDSolver, ImpulseJointSet, IntegrationParameters, IslandManager, MultibodyJointSet,
-    RigidBodyBuilder, RigidBodySet,
+    RigidBodyBuilder, RigidBodySet, RigidBodyType,
 };
 use r2::geometry::{
     BroadPhaseBvh, ColliderBuilder, ColliderHandle, ColliderSet, CollisionEvent, NarrowPhase,
@@ -68,6 +68,9 @@ pub struct PhysicsWorld2D {
     entity_bodies: HashMap<Entity, r2::dynamics::RigidBodyHandle>,
     entity_colliders: HashMap<Entity, ColliderHandle>,
     controllers: HashMap<Entity, KinematicCharacterController>,
+    /// Bodies made kinematic for a [`crate::Remote`] marker, to give their
+    /// own type back when it goes.
+    remote: std::collections::HashSet<Entity>,
     grounded: HashMap<Entity, bool>,
     last_dt: f32,
     /// Every entity's [`crate::Joint`] as built (see `joints2d.rs`).
@@ -126,6 +129,7 @@ impl PhysicsWorld2D {
             entity_bodies: HashMap::new(),
             entity_colliders: HashMap::new(),
             controllers: HashMap::new(),
+            remote: std::collections::HashSet::new(),
             grounded: HashMap::new(),
             last_dt: 1.0 / 60.0,
             joints: HashMap::new(),
@@ -189,7 +193,12 @@ impl PhysicsWorld2D {
                 continue;
             }
             let collider = scene.get::<&Collider2D>(entity).ok().map(|c| (*c).clone());
-            to_spawn.push((entity, body.clone(), transform.copied(), collider));
+            let mut body = body.clone();
+            if scene.get::<&crate::Remote>(entity).is_ok() {
+                body.body_type = BodyType::KinematicPosition;
+                self.remote.insert(entity);
+            }
+            to_spawn.push((entity, body, transform.copied(), collider));
         }
 
         for (entity, body, transform, collider) in to_spawn {
@@ -264,13 +273,27 @@ impl PhysicsWorld2D {
             let Some(&handle) = self.entity_bodies.get(&entity) else {
                 continue;
             };
-            updates.push((body.clone(), transform.copied(), handle));
+            let mut body = body.clone();
+            let remote = scene.get::<&crate::Remote>(entity).is_ok();
+            // `Some(type)` when the body's type has to change.
+            let switch = if remote {
+                body.body_type = BodyType::KinematicPosition;
+                self.remote.insert(entity).then_some(body.body_type)
+            } else if self.remote.remove(&entity) {
+                Some(body.body_type)
+            } else {
+                None
+            };
+            updates.push((body, transform.copied(), handle, switch));
         }
 
-        for (body, transform, handle) in updates {
+        for (body, transform, handle, switch) in updates {
             let Some(rb) = self.bodies.get_mut(handle) else {
                 continue;
             };
+            if let Some(kind) = switch {
+                rb.set_body_type(rapier_type(kind), true);
+            }
             rb.set_gravity_scale(body.gravity_scale, true);
             rb.set_linear_damping(body.linear_damping);
             rb.set_angular_damping(body.angular_damping);
@@ -442,7 +465,7 @@ impl PhysicsWorld2D {
 
         let mut moves = Vec::new();
         for (entity, velocity) in &mut scene.query::<(hecs::Entity, &CharacterVelocity)>() {
-            if self.controllers.contains_key(&entity) {
+            if self.controllers.contains_key(&entity) && !self.remote.contains(&entity) {
                 moves.push((entity, velocity.velocity));
             }
         }
@@ -754,6 +777,16 @@ impl PhysicsWorld2D {
                     distance: toi.time_of_impact,
                 })
             })
+    }
+}
+
+/// The rapier body type for a [`BodyType`].
+fn rapier_type(kind: BodyType) -> RigidBodyType {
+    match kind {
+        BodyType::Dynamic => RigidBodyType::Dynamic,
+        BodyType::Static => RigidBodyType::Fixed,
+        BodyType::KinematicVelocity => RigidBodyType::KinematicVelocityBased,
+        BodyType::KinematicPosition => RigidBodyType::KinematicPositionBased,
     }
 }
 

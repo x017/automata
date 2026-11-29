@@ -37,13 +37,16 @@
 game is the <em>server</em>) and the others <strong>join</strong> it by address. Everyone runs
 the same scenes and the same scripts, and <code>ctx.net</code> tells each script who's
 playing and carries messages between machines.</p>
-<aside class="note"><p><strong>What's here so far (ROADMAP F1b):</strong> connections, the player list,
-join and leave events and messages. Objects that copy themselves to
-every machine (<code>NetworkObject</code>, F1c), Play with several windows (F1d),
+<aside class="note"><p><strong>What's here so far (ROADMAP F1b, F1c):</strong> connections, the player
+list, join and leave events, messages, and objects that copy themselves
+to every machine (<strong>Network Objects</strong>). Play with several windows (F1d),
 finding games on a LAN, dedicated servers, browser players, join codes
 and Steam come next. See the ROADMAP (F1).</p></aside>
-<p>The <a href="https://github.com/x017/automata/blob/main/examples/oberon/net_lobby/README.md" rel="noopener">Net Lobby</a> example is
-the smallest whole game: host or join, see who's there, wave.</p>
+<p>Two examples:</p>
+<ul><li><a href="https://github.com/x017/automata/blob/main/examples/oberon/net_lobby/README.md" rel="noopener">Net Lobby</a>, the smallest
+whole game: host or join, see who's there, wave.</li><li><a href="https://github.com/x017/automata/blob/main/examples/oberon/net_courtyard/README.md" rel="noopener">Net Courtyard</a>:
+everyone walks their own avatar around one courtyard, with a beacon and a
+ball the server moves.</li></ul>
 <h2 id="host-and-join">Host and join<a class="anchor" href="#host-and-join" aria-label="Link to this section">#</a></h2>
 <div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-c"># scripts/lobby.py</span>
 <span class="tok-k">def</span> <span class="tok-f">update</span>(entity, ctx):
@@ -101,6 +104,59 @@ things sent every frame, where a newer one soon follows.</li><li>Messages arrive
 <p>Offline you're player 1 and the server of your own game: messages to
 <code>&quot;all&quot;</code>, <code>&quot;server&quot;</code> or yourself still arrive next frame. A game written for
 several players runs alone without special cases.</p>
+<h2 id="shared-objects">Shared objects<a class="anchor" href="#shared-objects" aria-label="Link to this section">#</a></h2>
+<p>Messages are enough for a lobby. For a game, where things move, give the
+things everyone should see a <strong>Network Object</strong> (Inspector → Add Component
+→ Network Object), and the engine copies them to every machine by itself.</p>
+<div class="table"><table><thead><tr><th>Setting</th><th>What it does</th></tr></thead><tbody><tr><td><strong>Authority</strong></td><td>Who simulates it. <strong>Server</strong>: the host's game moves it and everyone else sees it (doors, enemies, the ball). <strong>Owner</strong>: one player's machine moves it (their character), the server checks it and passes it on</td></tr><tr><td><strong>Sync Transform</strong></td><td>Copy where it is (on by default)</td></tr><tr><td><strong>Sync Velocity</strong></td><td>Copy how fast it's going, for smoother guesses when packets are late</td></tr><tr><td><strong>Sync Animation</strong></td><td>Copy the clip or graph state its Animation plays (on by default)</td></tr><tr><td><strong>Max Speed</strong></td><td>Owner objects: the fastest the server believes they move, in metres per second (0 = no limit). Moves faster than this are cut short, so a player can't teleport</td></tr><tr><td><strong>Synced attributes</strong></td><td>A checkbox per attribute of the entity: these copy too (a door's <code>open</code>, a player's <code>hp</code>)</td></tr></tbody></table></div>
+<p>Every machine runs the same scripts on every copy, so a script asks whose
+the object is before moving it:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-c"># scripts/avatar.py: on the player prefab (Authority: Owner)</span>
+<span class="tok-k">def</span> <span class="tok-f">update</span>(entity, ctx):
+    <span class="tok-k">if</span> <span class="tok-k">not</span> entity.net.mine:
+        <span class="tok-k">return</span>              <span class="tok-c"># someone else&#x27;s: the engine moves this copy</span>
+    move = ctx.input.axis(<span class="tok-s">&quot;a&quot;</span>, <span class="tok-s">&quot;d&quot;</span>)
+    x, y, z = entity.transform.position
+    entity.transform.position = (x + move * <span class="tok-n">4</span> * ctx.time.delta, y, z)</code></pre></div>
+<p><code>entity.net</code> says where an entity stands:</p>
+<div class="table"><table><thead><tr><th></th><th></th></tr></thead><tbody><tr><td><code>mine</code></td><td>This machine simulates it: the server for Server objects, the owner for Owner ones. Offline, everything is <code>mine</code></td></tr><tr><td><code>id</code></td><td>Its id, the same on every machine (None offline)</td></tr><tr><td><code>owner</code></td><td>The id of the player who owns it (the host is 1)</td></tr><tr><td><code>authority</code></td><td><code>&quot;server&quot;</code> or <code>&quot;owner&quot;</code> (None offline or without a Network Object)</td></tr><tr><td><code>velocity</code></td><td>Its copied velocity, with Sync Velocity on</td></tr><tr><td><code>networked</code></td><td>Whether it's being copied</td></tr></tbody></table></div>
+<h3 id="objects-in-the-scene">Objects in the scene<a class="anchor" href="#objects-in-the-scene" aria-label="Link to this section">#</a></h3>
+<p>Network Objects placed in the scene exist on every machine already (it's
+the same scene), so nothing is created: the engine matches them by name,
+in order when names repeat. When a player joins, the engine checks that
+their scene has the same Network Objects as the host's; if not (an older
+version of the game, say) they leave with a warning, <em>"the host's scene
+has different network objects from yours"</em>.</p>
+<h3 id="spawning-for-everyone">Spawning for everyone<a class="anchor" href="#spawning-for-everyone" aria-label="Link to this section">#</a></h3>
+<p>Only the server spawns network objects. When it spawns a prefab whose first
+entity has a Network Object, the engine makes it on every machine, players
+who join later included. <code>owner=</code> says who simulates an Owner object, and
+<code>name=</code> names it the same everywhere:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-c"># scripts/game.py: the server gives each player an avatar</span>
+<span class="tok-k">def</span> <span class="tok-f">start</span>(entity, ctx):
+    <span class="tok-k">def</span> <span class="tok-f">joined</span>(m):
+        <span class="tok-k">if</span> ctx.net.server:
+            player = m.data[<span class="tok-s">&quot;player&quot;</span>]
+            ctx.scene.spawn(<span class="tok-s">&quot;prefabs/avatar.prefab&quot;</span>, position=(<span class="tok-n">0</span>, <span class="tok-n">0.5</span>, <span class="tok-n">0</span>),
+                            name=<span class="tok-s">f&quot;Avatar {player}&quot;</span>, owner=player)
+    ctx.subscribe(<span class="tok-s">&quot;net:player_joined&quot;</span>, joined)   <span class="tok-c"># the host gets its own too</span></code></pre></div>
+<p>When the server despawns it, it goes everywhere. When a player leaves,
+everything spawned for them goes with them, and scene objects they owned
+go back to the server. A client that wants something spawned asks the
+server with a message: its own spawns of network prefabs stay on its
+machine, with a warning in the Console.</p>
+<h3 id="what-happens-on-the-wire">What happens on the wire<a class="anchor" href="#what-happens-on-the-wire" aria-label="Link to this section">#</a></h3>
+<ul><li>The server sends what changed about 30 times a second: only the values
+that differ from the last state each player confirmed, so an object
+standing still costs almost nothing. Players who join get everything
+as it is.</li><li>Copies are shown 0.1 s in the past, gliding between the two states
+around that moment, so movement looks smooth whatever the packets do.
+When packets are late, a copy carries on the way it was going for up to
+a quarter of a second, then waits.</li><li>Physics runs where the object is simulated. On other machines its copy
+follows what arrives (its body turns kinematic), so a ball bounces once,
+on the server, and everyone sees the same bounce. Character controllers
+leave copies alone.</li><li>Messages and Network Objects use the same connection: send messages for
+events (a door opened, a goal), Network Objects for things that move.</li></ul>
 <h2 id="try-a-bad-connection">Try a bad connection<a class="anchor" href="#try-a-bad-connection" aria-label="Link to this section">#</a></h2>
 <p><code>ctx.net.simulate(latency=0.1, jitter=0.02, loss=0.05)</code> makes your
 connection worse on purpose, to see the game the way players far away or
@@ -124,14 +180,15 @@ game with several players in one process, over the in-process network
     at.run_scene(<span class="tok-s">&quot;level.ron&quot;</span>, headless=<span class="tok-b">True</span>, max_frames=<span class="tok-n">60</span>, update=after)</code></pre></div>
 <p><code>at.NetSession</code> is the connection itself, for tools and tests: <code>host</code>,
 <code>join</code>, <code>send</code>, <code>update(delta)</code> (returns the events) and <code>flush()</code>. See
-the Net Lobby's tests for both kinds.</p>
+the Net Lobby's tests for both kinds, and the Net Courtyard's for two
+processes checking each other's Network Objects.</p>
 <h2 id="where-it-works">Where it works<a class="anchor" href="#where-it-works" aria-label="Link to this section">#</a></h2>
-<div class="table"><table><thead><tr><th></th><th>Hosting and joining</th></tr></thead><tbody><tr><td>Oberon Play</td><td>✓ (one window per machine for now; several in one Oberon come with F1d)</td></tr><tr><td><code>run_scene</code> and exported desktop games</td><td>✓</td></tr><tr><td>Android</td><td>✓</td></tr><tr><td>The browser</td><td>Not yet: browsers can't use UDP. <code>ctx.net.host</code> and <code>join</code> report <code>net:disconnected</code> with a <code>&quot;couldn&#x27;t&quot;</code> reason. WebSocket connections come with F1f</td></tr></tbody></table></div>
+<div class="table"><table><thead><tr><th></th><th>Hosting, joining and Network Objects</th></tr></thead><tbody><tr><td>Oberon Play</td><td>✓ (one window per machine for now; several in one Oberon come with F1d)</td></tr><tr><td><code>run_scene</code> and exported desktop games</td><td>✓</td></tr><tr><td>Android</td><td>✓</td></tr><tr><td>The browser</td><td>Not yet: browsers can't use UDP. <code>ctx.net.host</code> and <code>join</code> report <code>net:disconnected</code> with a <code>&quot;couldn&#x27;t&quot;</code> reason. WebSocket connections come with F1f</td></tr></tbody></table></div>
     </article>
     <footer class="pager"><a class="prev" href="prefabs-and-attributes.html"><small>Previous</small>Prefabs &amp; attributes</a><a class="next" href="editor-workflow.html"><small>Next</small>Editor workflow</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/oberon/multiplayer.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#host-and-join">Host and join</a></li><li class="l2"><a href="#whos-playing">Who's playing</a></li><li class="l2"><a href="#events">Events</a></li><li class="l2"><a href="#messages">Messages</a></li><li class="l2"><a href="#try-a-bad-connection">Try a bad connection</a></li><li class="l2"><a href="#testing">Testing</a></li><li class="l2"><a href="#where-it-works">Where it works</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#host-and-join">Host and join</a></li><li class="l2"><a href="#whos-playing">Who's playing</a></li><li class="l2"><a href="#events">Events</a></li><li class="l2"><a href="#messages">Messages</a></li><li class="l2"><a href="#shared-objects">Shared objects</a></li><li class="l3"><a href="#objects-in-the-scene">Objects in the scene</a></li><li class="l3"><a href="#spawning-for-everyone">Spawning for everyone</a></li><li class="l3"><a href="#what-happens-on-the-wire">What happens on the wire</a></li><li class="l2"><a href="#try-a-bad-connection">Try a bad connection</a></li><li class="l2"><a href="#testing">Testing</a></li><li class="l2"><a href="#where-it-works">Where it works</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

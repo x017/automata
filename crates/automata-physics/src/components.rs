@@ -499,6 +499,15 @@ impl CharacterController {
     }
 }
 
+/// Component: something outside this machine moves the entity (it's a
+/// network copy of another player's object, see `automata_core::net`).
+/// Its body follows its [`automata_scene::Transform`] like a
+/// [`BodyType::KinematicPosition`] body whatever its own type, and a
+/// character controller doesn't move it. Removing the marker gives the
+/// body its own type back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Remote;
+
 /// Component: velocity applied to a kinematic character controller.
 ///
 /// Set this from your game logic; the physics world consumes it, resolves

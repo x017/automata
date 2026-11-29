@@ -644,6 +644,11 @@ impl EditorApp {
                     fields::toggle(d, flag);
                 });
             }
+            Intent::ToggleNetSync { id, attribute } => {
+                doc.modify(id, false, |d| {
+                    fields::toggle_net_sync(d, &attribute);
+                });
+            }
             Intent::Cycle { id, choice } => {
                 doc.modify(id, false, |d| {
                     fields::cycle(d, choice);

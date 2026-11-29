@@ -154,7 +154,10 @@ handle reads back what you passed to <code>spawn</code>. Anything you change on 
 this frame is kept.</li><li>A missing prefab file raises <code>FileNotFoundError</code> where you call <code>spawn</code>.
 If a file can't be read, the Console says why and the handle goes away
 the next frame.</li><li>In <code>at.run_scene</code>, <code>spawn</code> also takes an <code>at.Prefab</code> or an <code>at.Entity</code> you
-built in code.</li></ul>
+built in code.</li><li>In a network game, the server's spawns of a prefab file whose first
+entity has a Network Object appear on every machine, simulated by the
+player given as <code>owner=</code> (<a href="multiplayer.html#spawning-for-everyone">Multiplayer → Spawning for
+everyone</a>).</li></ul>
 <p><a href="https://github.com/x017/automata/blob/main/examples/oberon/crate_drop/README.md" rel="noopener">Crate Drop</a>
 is a small project that drops physics crates from two prefabs. One of them
 is a variant.</p>

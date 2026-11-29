@@ -23,7 +23,7 @@ use crate::session::Target;
 
 pub(crate) const MAGIC: &[u8; 4] = b"AUTM";
 /// Bumped when these layouts change; mismatched sides refuse each other.
-pub const PROTOCOL: u16 = 1;
+pub const PROTOCOL: u16 = 2;
 /// The padded size of a connection request.
 pub(crate) const REQUEST_SIZE: usize = 64;
 
@@ -195,6 +195,29 @@ impl<'a> Reader<'a> {
             .map(|b| u64::from_le_bytes(b.try_into().unwrap_or_default()))
     }
 
+    pub(crate) fn i64(&mut self) -> Option<i64> {
+        self.take(8)
+            .map(|b| i64::from_le_bytes(b.try_into().unwrap_or_default()))
+    }
+
+    pub(crate) fn f32(&mut self) -> Option<f32> {
+        self.u32().map(f32::from_bits)
+    }
+
+    pub(crate) fn f64(&mut self) -> Option<f64> {
+        self.u64().map(f64::from_bits)
+    }
+
+    pub(crate) fn str16(&mut self) -> Option<String> {
+        let n = self.u16()?;
+        let b = self.take(usize::from(n))?;
+        Some(String::from_utf8_lossy(b).into_owned())
+    }
+
+    pub(crate) fn done(&self) -> bool {
+        self.at >= self.b.len()
+    }
+
     pub(crate) fn str8(&mut self) -> Option<String> {
         let n = self.u8()?;
         let b = self.take(usize::from(n))?;
@@ -223,6 +246,7 @@ const WELCOME: u8 = 1;
 const JOINED: u8 = 2;
 const LEFT: u8 = 3;
 const USER: u8 = 4;
+const SYS: u8 = 5;
 
 /// A message between sessions (inside a renet channel).
 #[derive(Clone, Debug, PartialEq)]
@@ -244,6 +268,9 @@ pub(crate) enum App {
         name: String,
         data: Vec<u8>,
     },
+    /// Engine traffic (replication, `automata_core::net`): between the
+    /// server and one client, never forwarded or shown to scripts.
+    Sys { data: Vec<u8> },
 }
 
 impl App {
@@ -272,6 +299,7 @@ impl App {
                     .blob(data)
                     .0
             }
+            App::Sys { data } => Writer::kind(SYS).blob(data).0,
         }
     }
 
@@ -299,6 +327,9 @@ impl App {
                 from: r.u64()?,
                 to: r.target()?,
                 name: r.str8()?,
+                data: r.blob()?.to_vec(),
+            },
+            SYS => App::Sys {
                 data: r.blob()?.to_vec(),
             },
             _ => return None,
@@ -336,6 +367,9 @@ mod tests {
                 to: Target::Others,
                 name: String::new(),
                 data: Vec::new(),
+            },
+            App::Sys {
+                data: vec![1, 2, 3],
             },
         ];
         for m in all {

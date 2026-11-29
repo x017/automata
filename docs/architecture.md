@@ -27,7 +27,7 @@ worlds.
 
 | Crate | Status | Responsibility |
 |---|---|---|
-| `automata-core` | ✅ Phase 1–2 | Application lifecycle, main loop, timekeeping, logging, error types, windowed/headless runtime |
+| `automata-core` | ✅ Phase 1–2 | Application lifecycle, main loop, timekeeping, logging, error types, windowed/headless runtime; `net`: the `Replicator` that copies Network Objects over an `automata-net` session (F1c) |
 | `automata-input` | ✅ Phase 2 | Input event collection, keyboard/mouse state |
 | `automata-renderer` | ✅ Phase 2 (context) | wgpu device, surface, frame presentation; drawing in Phase 3 |
 | `automata-scene` | ✅ Phase 4 | Scenes, entities, ECS, transforms |
@@ -35,7 +35,7 @@ worlds.
 | `automata-nav` | ✅ C4 | Navigation meshes baked from static colliders, path finding, Nav Agents (steering, avoidance, jump links) |
 | `automata-audio` | Phase 7 | Kira-based audio |
 | `automata-assets` | ✅ Models | glTF 2.0 / OBJ model loading (meshes, base colour, textures), a hot-reloading cache, asset-root path resolution |
-| `automata-net` | ✅ F1b | Multiplayer connections: sessions that host or join (renet over UDP, or an in-process network for tests), a handshake that checks game and version, the player list, join/leave/disconnect events, named messages to all, others, the server or one player, and a link conditioner (latency, jitter, loss, duplicates). Sans-IO above the transport; no engine dependencies |
+| `automata-net` | ✅ F1b, F1c | Multiplayer connections: sessions that host or join (renet over UDP, or an in-process network for tests), a handshake that checks game, version and protocol, the player list, join/leave/disconnect events, named messages to all, others, the server or one player, engine messages (`send_system`), and a link conditioner (latency, jitter, loss, duplicates). `replication`: the world-free half of Network Objects (snapshot/delta encoding, acked baselines, interpolation tracks, the snapshot clock). Sans-IO above the transport; no engine dependencies |
 | `automata-python` | ✅ Phase 5 | PyO3 bindings and Python API |
 
 New crates are introduced only when a subsystem boundary becomes meaningful —

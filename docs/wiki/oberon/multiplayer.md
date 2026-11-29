@@ -5,14 +5,19 @@ game is the *server*) and the others **join** it by address. Everyone runs
 the same scenes and the same scripts, and `ctx.net` tells each script who's
 playing and carries messages between machines.
 
-> **What's here so far (ROADMAP F1b):** connections, the player list,
-> join and leave events and messages. Objects that copy themselves to
-> every machine (`NetworkObject`, F1c), Play with several windows (F1d),
+> **What's here so far (ROADMAP F1b, F1c):** connections, the player
+> list, join and leave events, messages, and objects that copy themselves
+> to every machine (**Network Objects**). Play with several windows (F1d),
 > finding games on a LAN, dedicated servers, browser players, join codes
 > and Steam come next. See the ROADMAP (F1).
 
-The [Net Lobby](../../../examples/oberon/net_lobby/README.md) example is
-the smallest whole game: host or join, see who's there, wave.
+Two examples:
+
+- [Net Lobby](../../../examples/oberon/net_lobby/README.md), the smallest
+  whole game: host or join, see who's there, wave.
+- [Net Courtyard](../../../examples/oberon/net_courtyard/README.md):
+  everyone walks their own avatar around one courtyard, with a beacon and a
+  ball the server moves.
 
 ## Host and join
 
@@ -117,6 +122,95 @@ Offline you're player 1 and the server of your own game: messages to
 `"all"`, `"server"` or yourself still arrive next frame. A game written for
 several players runs alone without special cases.
 
+## Shared objects
+
+Messages are enough for a lobby. For a game, where things move, give the
+things everyone should see a **Network Object** (Inspector → Add Component
+→ Network Object), and the engine copies them to every machine by itself.
+
+| Setting | What it does |
+|---|---|
+| **Authority** | Who simulates it. **Server**: the host's game moves it and everyone else sees it (doors, enemies, the ball). **Owner**: one player's machine moves it (their character), the server checks it and passes it on |
+| **Sync Transform** | Copy where it is (on by default) |
+| **Sync Velocity** | Copy how fast it's going, for smoother guesses when packets are late |
+| **Sync Animation** | Copy the clip or graph state its Animation plays (on by default) |
+| **Max Speed** | Owner objects: the fastest the server believes they move, in metres per second (0 = no limit). Moves faster than this are cut short, so a player can't teleport |
+| **Synced attributes** | A checkbox per attribute of the entity: these copy too (a door's `open`, a player's `hp`) |
+
+Every machine runs the same scripts on every copy, so a script asks whose
+the object is before moving it:
+
+```python
+# scripts/avatar.py: on the player prefab (Authority: Owner)
+def update(entity, ctx):
+    if not entity.net.mine:
+        return              # someone else's: the engine moves this copy
+    move = ctx.input.axis("a", "d")
+    x, y, z = entity.transform.position
+    entity.transform.position = (x + move * 4 * ctx.time.delta, y, z)
+```
+
+`entity.net` says where an entity stands:
+
+| | |
+|---|---|
+| `mine` | This machine simulates it: the server for Server objects, the owner for Owner ones. Offline, everything is `mine` |
+| `id` | Its id, the same on every machine (None offline) |
+| `owner` | The id of the player who owns it (the host is 1) |
+| `authority` | `"server"` or `"owner"` (None offline or without a Network Object) |
+| `velocity` | Its copied velocity, with Sync Velocity on |
+| `networked` | Whether it's being copied |
+
+### Objects in the scene
+
+Network Objects placed in the scene exist on every machine already (it's
+the same scene), so nothing is created: the engine matches them by name,
+in order when names repeat. When a player joins, the engine checks that
+their scene has the same Network Objects as the host's; if not (an older
+version of the game, say) they leave with a warning, *"the host's scene
+has different network objects from yours"*.
+
+### Spawning for everyone
+
+Only the server spawns network objects. When it spawns a prefab whose first
+entity has a Network Object, the engine makes it on every machine, players
+who join later included. `owner=` says who simulates an Owner object, and
+`name=` names it the same everywhere:
+
+```python
+# scripts/game.py: the server gives each player an avatar
+def start(entity, ctx):
+    def joined(m):
+        if ctx.net.server:
+            player = m.data["player"]
+            ctx.scene.spawn("prefabs/avatar.prefab", position=(0, 0.5, 0),
+                            name=f"Avatar {player}", owner=player)
+    ctx.subscribe("net:player_joined", joined)   # the host gets its own too
+```
+
+When the server despawns it, it goes everywhere. When a player leaves,
+everything spawned for them goes with them, and scene objects they owned
+go back to the server. A client that wants something spawned asks the
+server with a message: its own spawns of network prefabs stay on its
+machine, with a warning in the Console.
+
+### What happens on the wire
+
+- The server sends what changed about 30 times a second: only the values
+  that differ from the last state each player confirmed, so an object
+  standing still costs almost nothing. Players who join get everything
+  as it is.
+- Copies are shown 0.1 s in the past, gliding between the two states
+  around that moment, so movement looks smooth whatever the packets do.
+  When packets are late, a copy carries on the way it was going for up to
+  a quarter of a second, then waits.
+- Physics runs where the object is simulated. On other machines its copy
+  follows what arrives (its body turns kinematic), so a ball bounces once,
+  on the server, and everyone sees the same bounce. Character controllers
+  leave copies alone.
+- Messages and Network Objects use the same connection: send messages for
+  events (a door opened, a goal), Network Objects for things that move.
+
 ## Try a bad connection
 
 `ctx.net.simulate(latency=0.1, jitter=0.02, loss=0.05)` makes your
@@ -147,11 +241,12 @@ def test_two_players(monkeypatch):
 
 `at.NetSession` is the connection itself, for tools and tests: `host`,
 `join`, `send`, `update(delta)` (returns the events) and `flush()`. See
-the Net Lobby's tests for both kinds.
+the Net Lobby's tests for both kinds, and the Net Courtyard's for two
+processes checking each other's Network Objects.
 
 ## Where it works
 
-| | Hosting and joining |
+| | Hosting, joining and Network Objects |
 |---|---|
 | Oberon Play | ✓ (one window per machine for now; several in one Oberon come with F1d) |
 | `run_scene` and exported desktop games | ✓ |

@@ -73,12 +73,19 @@ def scenes():
     s.add(scripted("Talker", "talker.py"))
     yield "net", s
 
+    s = at.Scene()
+    s.add(scripted("Owner", "owner.py"))
+    s.add(plain("Lamp").add(at.NetworkObject(attributes=["lit"])))
+    yield "net_objects", s
+
 
 def prefabs():
     """The prefab files scenarios spawn: (scenario, path, entities)."""
     coin = scripted("Coin", "coin.py", (0.0, 0.5, 0.0), value=1, kind="coin")
     yield "spawn", "prefabs/coin.prefab", [coin]
     yield "spawn", "prefabs/pair.prefab", [plain("Left"), plain("Right", (1.0, 0.0, 0.0))]
+    buddy = plain("Buddy").add(at.NetworkObject(authority="owner", max_speed=5.0))
+    yield "net_objects", "prefabs/buddy.prefab", [buddy]
 
 
 if __name__ == "__main__":

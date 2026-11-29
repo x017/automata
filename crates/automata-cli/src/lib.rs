@@ -817,6 +817,10 @@ fn check_entity(
         let who = entity.name.as_deref().unwrap_or("an entity");
         check_video(project, base, who, video, entity.mesh_visual.is_some(), out);
     }
+    if let Some(net) = &entity.network_object {
+        let who = entity.name.as_deref().unwrap_or("an entity");
+        check_network_object(who, net, &entity.attributes, out);
+    }
     if let Some(graph) = entity
         .animation
         .as_ref()
@@ -1366,6 +1370,28 @@ fn check_sound(project: &Path, base: &Path, who: &str, rel: &str, out: &mut Vec<
         out.push(Message::error(format!(
             "{who}: sound {rel} is outside the project folder and won't ship \
              (drop it into the editor to import it into sounds/)"
+        )));
+    }
+}
+
+/// Checks a Network Object: the attributes it copies are the entity's,
+/// and a speed limit only on owner objects (the server's aren't checked).
+fn check_network_object(
+    who: &str,
+    net: &automata_core::NetworkObject,
+    attributes: &std::collections::BTreeMap<String, automata_core::AttributeValue>,
+    out: &mut Vec<Message>,
+) {
+    for name in &net.attributes {
+        if !attributes.contains_key(name) {
+            out.push(Message::warn(format!(
+                "{who}: the Network Object syncs attribute \"{name}\", which it doesn't have"
+            )));
+        }
+    }
+    if net.max_speed > 0.0 && net.authority == automata_core::Authority::Server {
+        out.push(Message::warn(format!(
+            "{who}: the Network Object's Max Speed only limits Owner objects"
         )));
     }
 }
@@ -3229,6 +3255,61 @@ mod tests {
         );
         assert!(
             has(Level::Warning, "Mute: the Audio Source has no clip"),
+            "{problems:?}"
+        );
+    }
+
+    #[test]
+    fn validation_checks_network_objects() {
+        use automata_core::scene_file::{EntityData, SceneFile};
+        use automata_core::{AttributeValue, NetworkObject};
+        let dir = project("network");
+        let mut door = EntityData {
+            name: Some("Door".into()),
+            network_object: Some(NetworkObject::server().with_attributes(["open", "locked"])),
+            ..Default::default()
+        };
+        door.attributes
+            .insert("open".into(), AttributeValue::Bool(false));
+        let fast = EntityData {
+            name: Some("Crate".into()),
+            network_object: Some(NetworkObject {
+                max_speed: 5.0,
+                ..NetworkObject::server()
+            }),
+            ..Default::default()
+        };
+        let fine = EntityData {
+            name: Some("Player".into()),
+            network_object: Some(NetworkObject {
+                max_speed: 5.0,
+                ..NetworkObject::owned()
+            }),
+            ..Default::default()
+        };
+        let scene = SceneFile {
+            version: 1,
+            entities: vec![door, fast, fine],
+        };
+        std::fs::write(dir.join("s.ron"), scene.to_ron().unwrap()).unwrap();
+        let cfg = BuildConfig {
+            start_scene: Some("s.ron".into()),
+            ..BuildConfig::default()
+        };
+        let problems = validate(&dir, &cfg);
+        let has = |text: &str| {
+            problems
+                .iter()
+                .any(|m| m.level == Level::Warning && m.text.contains(text))
+        };
+        assert!(
+            has("Door: the Network Object syncs attribute \"locked\""),
+            "{problems:?}"
+        );
+        assert!(!has("syncs attribute \"open\""), "{problems:?}");
+        assert!(has("Crate: the Network Object's Max Speed"), "{problems:?}");
+        assert!(
+            !problems.iter().any(|m| m.text.starts_with("Player")),
             "{problems:?}"
         );
     }

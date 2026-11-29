@@ -246,3 +246,31 @@ fn a_2d_rope_catches_a_falling_load_and_snaps_when_overloaded() {
     assert_eq!(snapped, vec![load]);
     assert!(joint_state(&scene, load).broken);
 }
+
+#[test]
+fn remote_bodies_follow_their_transform_in_2d() {
+    let mut scene = SceneWorld::new();
+    let ball = scene.spawn((
+        Transform::from_xy(0.0, 10.0),
+        RigidBody::dynamic(),
+        Collider2D::ball(0.5),
+    ));
+    let walker = scene.spawn((
+        Transform::from_xy(5.0, 5.0),
+        RigidBody::kinematic_position(),
+        Collider2D::capsule(0.35, 0.3),
+        CharacterController::new(),
+        CharacterVelocity::new(Vec3::new(3.0, 0.0, 0.0)),
+    ));
+    let mut physics = PhysicsWorld2D::new();
+    step_n(&mut physics, &mut scene, 5);
+    scene.insert_one(ball, Remote).unwrap();
+    scene.insert_one(walker, Remote).unwrap();
+    let (y, x) = (position(&scene, ball).y, position(&scene, walker).x);
+    step_n(&mut physics, &mut scene, 30);
+    assert!((position(&scene, ball).y - y).abs() < 1e-4);
+    assert!((position(&scene, walker).x - x).abs() < 1e-4);
+    scene.remove_one::<Remote>(ball).unwrap();
+    step_n(&mut physics, &mut scene, 30);
+    assert!(position(&scene, ball).y < y - 0.5);
+}

@@ -366,6 +366,13 @@ pub enum Intent {
         /// The property.
         flag: Flag,
     },
+    /// Turn copying one of a network object's attributes on or off.
+    ToggleNetSync {
+        /// Entity id.
+        id: u64,
+        /// The attribute's name.
+        attribute: String,
+    },
     /// Advance an enumerated property to its next option.
     Cycle {
         /// Entity id.
@@ -3210,6 +3217,28 @@ impl Ui {
             }
         }
 
+        if d.network_object.is_some() {
+            let kind = ComponentKind::Network;
+            let (ny, open) = self.section(canvas, x, y, w, kind.label(), id, Some(kind), false);
+            y = ny;
+            if open {
+                y = self.choice_row(canvas, x, y, w, e, "Authority", Choice::NetAuthority);
+                y = self.flag_row(canvas, x, y, w, e, "Sync Transform", Flag::NetTransform);
+                y = self.flag_row(canvas, x, y, w, e, "Sync Velocity", Flag::NetVelocity);
+                y = self.flag_row(canvas, x, y, w, e, "Sync Animation", Flag::NetAnimation);
+                let owner = e
+                    .data
+                    .network_object
+                    .as_ref()
+                    .is_some_and(|n| n.authority == automata_core::Authority::Owner);
+                if owner {
+                    y = self.float_row(canvas, x, y, w, e, "Max Speed", Field::NetMaxSpeed);
+                }
+                y = self.net_sync_rows(canvas, x, y, w, e);
+                y += 6.0;
+            }
+        }
+
         if d.character_controller.is_some() {
             let kind = ComponentKind::Character;
             let (ny, open) = self.section(canvas, x, y, w, kind.label(), id, Some(kind), false);
@@ -5184,6 +5213,78 @@ impl Ui {
             }
         }
         y + 28.0
+    }
+
+    /// A network object's synced attributes: a checkbox per attribute
+    /// the entity has (add attributes in the Attributes section first).
+    fn net_sync_rows(
+        &mut self,
+        canvas: &mut Canvas,
+        x: f32,
+        mut y: f32,
+        w: f32,
+        e: &EntityEntry,
+    ) -> f32 {
+        let Some(net) = e.data.network_object.as_ref() else {
+            return y;
+        };
+        let mut names: Vec<String> = e.data.attributes.keys().cloned().collect();
+        for synced in &net.attributes {
+            if !names.contains(synced) {
+                names.push(synced.clone()); // synced, but the entity lacks it
+            }
+        }
+        if self.row_visible(Rect::new(x, y, w, 16.0)) {
+            let line = if names.is_empty() {
+                "Synced attributes: none (add attributes first)"
+            } else {
+                "Synced attributes:"
+            };
+            canvas.text(x, y, layout::SMALL_SIZE, line, color::text_dim());
+        }
+        y += 18.0;
+        for name in names {
+            let on = net.attributes.contains(&name);
+            let r = Rect::new(x, y, w, layout::FIELD_H);
+            if self.row_visible(r) {
+                self.row_label(canvas, x, y, &name);
+                let b = Rect::new(x + layout::LABEL_W, y + 1.0, 18.0, 18.0);
+                let hot = self.hot(b);
+                let fill = if on {
+                    color::accent()
+                } else if hot {
+                    color::hover()
+                } else {
+                    color::field()
+                };
+                canvas.fill_rounded(b.x, b.y, b.w, b.h, 3.0, fill);
+                if on {
+                    canvas.polyline(
+                        &[
+                            (b.x + 4.0, b.y + 9.5),
+                            (b.x + 7.5, b.y + 13.0),
+                            (b.x + 14.0, b.y + 5.0),
+                        ],
+                        color::on_accent(),
+                        2.0,
+                    );
+                } else {
+                    canvas.stroke_rounded(b.x, b.y, b.w, b.h, 3.0, color::border(), 1.0);
+                }
+                self.tip(b, "Copy this attribute from whoever simulates the object");
+                if hot {
+                    self.cursor = CursorHint::Pointer;
+                    if self.p.pressed && self.play == PlayState::Editing {
+                        self.out.push(Intent::ToggleNetSync {
+                            id: e.id,
+                            attribute: name.clone(),
+                        });
+                    }
+                }
+            }
+            y += layout::ROW_STEP;
+        }
+        y
     }
 
     /// The Video Player's clip: file, size, length and codecs (or why it

@@ -558,3 +558,52 @@ fn the_global_memory_network_works_by_address() {
     assert!(guest.bandwidth().0 > 0.0 || guest.bandwidth().1 > 0.0);
     host.leave();
 }
+
+fn systems(s: &mut Session) -> Vec<(u64, Vec<u8>)> {
+    assert_eq!(
+        messages(s),
+        Vec::new(),
+        "system traffic leaked into script messages"
+    );
+    s.drain_system()
+}
+
+#[test]
+fn system_messages_go_between_server_and_clients_only() {
+    let net = MemoryNetwork::new();
+    let mut host = host_on(&net, 1, 4);
+    let mut a = join_to(&net, 1, "A");
+    let mut b = join_to(&net, 1, "B");
+    run(&mut [&mut host, &mut a, &mut b], 30);
+    for s in [&mut host, &mut a, &mut b] {
+        s.drain_events();
+    }
+    let (ida, idb) = (a.me(), b.me());
+    // Host to one client, then to all; never to itself.
+    host.send_system(b"one", Target::Player(ida), true).unwrap();
+    host.send_system(b"all", Target::All, false).unwrap();
+    run(&mut [&mut host, &mut a, &mut b], 10);
+    assert_eq!(systems(&mut host), Vec::new());
+    assert_eq!(
+        systems(&mut a),
+        vec![(HOST_ID, b"one".to_vec()), (HOST_ID, b"all".to_vec())]
+    );
+    assert_eq!(systems(&mut b), vec![(HOST_ID, b"all".to_vec())]);
+    // A client's go to the server, never on to others (whatever the target).
+    b.send_system(b"up", Target::Player(ida), true).unwrap();
+    run(&mut [&mut host, &mut a, &mut b], 10);
+    assert_eq!(systems(&mut host), vec![(idb, b"up".to_vec())]);
+    assert_eq!(systems(&mut a), Vec::new());
+    assert_eq!(systems(&mut b), Vec::new());
+    // Big ones are fine up to the limit; offline they go nowhere.
+    let big = vec![7u8; 100_000];
+    host.send_system(&big, Target::Player(idb), true).unwrap();
+    run(&mut [&mut host, &mut a, &mut b], 30);
+    assert_eq!(systems(&mut b), vec![(HOST_ID, big)]);
+    assert!(host
+        .send_system(&vec![0; MAX_SYSTEM_MESSAGE + 1], Target::All, true)
+        .is_err());
+    let mut offline = Session::new();
+    offline.send_system(b"x", Target::All, true).unwrap();
+    assert_eq!(offline.drain_system(), Vec::new());
+}

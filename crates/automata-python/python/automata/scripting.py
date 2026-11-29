@@ -277,6 +277,8 @@ class _ViewRecord:
             ctx = self._backend.ctx
             state = ctx.video.state(v) if ctx is not None else None
             return {"clip": vp.clip, "target": vp.target, "state": state}
+        if key == "net":
+            return v.net
         if key == "view":
             return v
         return None
@@ -342,12 +344,15 @@ class _EngineBackend(api.Backend):
         ctx = self.ctx
         if out.net and self._net is None:
             self._net = api.NetDriver(_core.NetSession())
+            # The engine copies the scene's Network Objects over it.
+            ctx.scene.replicate(self._net.session)
         if self._net is not None:
             self._net.apply(out.net, self.log)
         for req in out.spawns:
             ticket = ctx.scene.spawn(
                 req["prefab"], position=req.get("p"), rotation=req.get("r"),
                 scale=req.get("s"), name=req.get("name"), attributes=req.get("attrs"),
+                owner=req.get("owner"),
             )
             self._tickets.append((req["id"], ticket))
         views = {int(r.view.id): r.view for r in records}

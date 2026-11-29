@@ -169,7 +169,7 @@ for `entity` and `ctx`.
 | `ctx.scene.by_id(id)` | An entity by id (as in `hit.entity.id`), or `None` |
 | `"Name" in ctx.scene` | Whether an entity has that name |
 | `for e in ctx.scene:` | Every entity |
-| `ctx.scene.spawn("prefabs/coin.prefab", position=None, rotation=None, scale=None, name=None, attributes=None)` | Add a prefab's entities to the running game; returns the new entity right away ([Spawning](prefabs-and-attributes.md#spawning-while-the-game-runs)) |
+| `ctx.scene.spawn("prefabs/coin.prefab", position=None, rotation=None, scale=None, name=None, attributes=None, owner=None)` | Add a prefab's entities to the running game; returns the new entity right away ([Spawning](prefabs-and-attributes.md#spawning-while-the-game-runs)). In a network game the server's spawns of Network Object prefabs appear for everyone, simulated by `owner` ([Spawning for everyone](multiplayer.md#spawning-for-everyone)) |
 | `entity.despawn()` | Remove the entity at the end of the frame |
 | `ctx.camera` | The camera Play renders through, or `None` |
 | `ctx.get(key)`, `ctx.set(key, value)`, `ctx.scan(pattern)`, `ctx.keys(pattern)`, `ctx.ref(key)` | Other entities' state by key, like `"Player:attr:health"` ([Keys](#keys)) |
@@ -181,6 +181,7 @@ for `entity` and `ctx`.
 | `ctx.settings.volume`, `.graphics`, `.bind("jump", "space")` | The player's settings, remembered automatically ([Settings](#player-settings)) |
 | `ctx.tr("menu.play")`, `ctx.tr("hud.coins", count=3)` | Text in the player's language from `lang/*.csv` ([Languages](#languages)) |
 | `ctx.net.host(port=7777)`, `.join("192.168.1.20:7777")`, `.players`, `.send("chat", data)` | Multiplayer: host or join a game, see who's playing, and message other machines on `net:<name>` channels ([Multiplayer](multiplayer.md)) |
+| `entity.net.mine`, `.id`, `.owner`, `.authority`, `.velocity` | A Network Object's place in a network game: script its movement only when it's `mine` ([Shared objects](multiplayer.md#shared-objects)) |
 | `ctx.steam.unlock("ACH_WIN")`, `.add_stat("coins")`, `.open_overlay()` | Steam achievements, stats, the overlay and Cloud saves. Safe offline and in Play ([Steam](steam.md)) |
 | `ctx.log(...)`, `ctx.warn(...)` | Write to the Console. `print()` works too |
 

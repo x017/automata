@@ -285,6 +285,9 @@ pub enum Field {
     AudioRange,
     /// Video sound volume (1 = as recorded).
     VideoVolume,
+    /// The fastest an owner's moves of a network object are believed, in
+    /// metres per second (0 = no limit).
+    NetMaxSpeed,
     /// Animation playback rate (1 = normal; negative plays backwards).
     AnimSpeed,
     /// Particles made per second.
@@ -480,6 +483,12 @@ pub enum Flag {
     VideoLoop,
     /// A key press or click skips the full-screen video.
     VideoSkippable,
+    /// The network object's place is copied.
+    NetTransform,
+    /// The network object's velocity is copied (smoother guesses).
+    NetVelocity,
+    /// The network object's animation is copied.
+    NetAnimation,
     /// The animation's clip starts over when it ends.
     AnimLoop,
     /// The animation's clip plays when the game starts.
@@ -545,6 +554,31 @@ pub enum Choice {
     VideoTarget,
     /// How a full-screen video fills the screen: Contain, Cover, Stretch.
     VideoFit,
+    /// Who simulates a network object: Server or Owner.
+    NetAuthority,
+}
+
+/// A network authority's menu label.
+fn net_authority_label(a: automata_core::Authority) -> &'static str {
+    match a {
+        automata_core::Authority::Server => "Server",
+        automata_core::Authority::Owner => "Owner",
+    }
+}
+
+/// Turns copying an attribute of a network object on or off. Returns
+/// false without a Network Object.
+pub fn toggle_net_sync(data: &mut EntityData, attribute: &str) -> bool {
+    let Some(n) = &mut data.network_object else {
+        return false;
+    };
+    if let Some(i) = n.attributes.iter().position(|a| a == attribute) {
+        n.attributes.remove(i);
+    } else {
+        n.attributes.push(attribute.to_string());
+        n.attributes.sort();
+    }
+    true
 }
 
 /// A video target's menu label.
@@ -756,6 +790,7 @@ pub fn get(data: &EntityData, field: Field) -> Option<f32> {
         F::AudioPitch => data.audio_source.as_ref()?.pitch,
         F::AudioRange => data.audio_source.as_ref()?.range,
         F::VideoVolume => data.video_player.as_ref()?.volume,
+        F::NetMaxSpeed => data.network_object.as_ref()?.max_speed,
         F::AnimSpeed => data.animation.as_ref()?.speed,
         F::Nav(_) | F::NavBake(_) => return nav_get(data, field),
         F::TwoD(f) => return crate::fields2d::get(data, f),
@@ -1001,7 +1036,8 @@ pub fn range(field: Field) -> (f32, f32) {
         | F::PointIntensity
         | F::SpotIntensity
         | F::PointRange
-        | F::SpotRange => (0.0, 1_000.0),
+        | F::SpotRange
+        | F::NetMaxSpeed => (0.0, 1_000.0),
         F::WaterWaveDirection | F::LightAzimuth | F::EnvWindDirection => (-180.0, 180.0),
         F::LightElevation => (-89.0, 89.0),
         F::LightTimeOfDay => (5.0, 19.0),
@@ -1146,7 +1182,11 @@ pub fn scrub_step(field: Field) -> f32 {
         | F::AudioPitch
         | F::AnimSpeed
         | F::EnvExposure => 0.005,
-        F::AudioRange | F::LightShadowDistance | F::EnvToonBands | F::EnvPalette => 0.1,
+        F::AudioRange
+        | F::LightShadowDistance
+        | F::EnvToonBands
+        | F::EnvPalette
+        | F::NetMaxSpeed => 0.1,
         F::Scale(_) | F::LightDirection(_) => 0.01,
         _ => 0.02,
     }
@@ -1551,6 +1591,10 @@ pub fn set(data: &mut EntityData, field: Field, value: f32) -> bool {
             Some(video) => video.volume = v,
             None => return false,
         },
+        F::NetMaxSpeed => match &mut data.network_object {
+            Some(n) => n.max_speed = v.max(0.0),
+            None => return false,
+        },
         F::AudioVolume | F::AudioPitch | F::AudioRange => match &mut data.audio_source {
             Some(a) => match field {
                 F::AudioVolume => a.volume = v,
@@ -1595,6 +1639,9 @@ pub fn get_flag(data: &EntityData, flag: Flag) -> Option<bool> {
         Flag::VideoPlayOnStart => data.video_player.as_ref()?.play_on_start,
         Flag::VideoLoop => data.video_player.as_ref()?.looping,
         Flag::VideoSkippable => data.video_player.as_ref()?.skippable,
+        Flag::NetTransform => data.network_object.as_ref()?.transform,
+        Flag::NetVelocity => data.network_object.as_ref()?.velocity,
+        Flag::NetAnimation => data.network_object.as_ref()?.animation,
         Flag::AnimLoop => data.animation.as_ref()?.looping,
         Flag::AnimPlayOnStart => data.animation.as_ref()?.play_on_start,
         Flag::AnimRootMotion => data.animation.as_ref()?.root_motion,
@@ -1677,6 +1724,19 @@ pub fn toggle(data: &mut EntityData, flag: Flag) -> bool {
             }
             None => return false,
         },
+        Flag::NetTransform | Flag::NetVelocity | Flag::NetAnimation => {
+            match &mut data.network_object {
+                Some(n) => {
+                    let slot = match flag {
+                        Flag::NetTransform => &mut n.transform,
+                        Flag::NetVelocity => &mut n.velocity,
+                        _ => &mut n.animation,
+                    };
+                    *slot = !*slot;
+                }
+                None => return false,
+            }
+        }
         Flag::VideoPlayOnStart | Flag::VideoLoop | Flag::VideoSkippable => {
             match &mut data.video_player {
                 Some(video) => {
@@ -1828,6 +1888,7 @@ pub fn choice_label(data: &EntityData, choice: Choice) -> Option<&'static str> {
         Choice::Collider2DShape => crate::fields2d::shape_label(data)?,
         Choice::VideoTarget => video_target_label(data.video_player.as_ref()?.target),
         Choice::VideoFit => video_fit_label(data.video_player.as_ref()?.fit),
+        Choice::NetAuthority => net_authority_label(data.network_object.as_ref()?.authority),
     })
 }
 
@@ -2018,6 +2079,15 @@ pub fn cycle(data: &mut EntityData, choice: Choice) -> bool {
         },
         Choice::VideoFit => match &mut data.video_player {
             Some(v) => v.fit = next_of(&automata_core::VideoFit::ALL, v.fit),
+            None => return false,
+        },
+        Choice::NetAuthority => match &mut data.network_object {
+            Some(n) => {
+                n.authority = match n.authority {
+                    automata_core::Authority::Server => automata_core::Authority::Owner,
+                    automata_core::Authority::Owner => automata_core::Authority::Server,
+                };
+            }
             None => return false,
         },
         Choice::JointKind => {
@@ -2370,6 +2440,42 @@ mod tests {
             transform: Some(TransformData::default()),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn network_object_fields_edit_it() {
+        use crate::doc::ComponentKind;
+        let mut d = entity();
+        assert_eq!(get_flag(&d, Flag::NetTransform), None);
+        assert!(!toggle_net_sync(&mut d, "hp"));
+        ComponentKind::Network.add_to(&mut d);
+        assert!(ComponentKind::Network.present_in(&d));
+        assert_eq!(choice_label(&d, Choice::NetAuthority), Some("Server"));
+        assert_eq!(
+            choice_options(&d, Choice::NetAuthority),
+            vec!["Server", "Owner"]
+        );
+        assert!(set_choice(&mut d, Choice::NetAuthority, "Owner"));
+        assert_eq!(
+            d.network_object.as_ref().unwrap().authority,
+            automata_core::Authority::Owner
+        );
+        assert_eq!(get_flag(&d, Flag::NetVelocity), Some(false));
+        assert!(toggle(&mut d, Flag::NetVelocity));
+        assert_eq!(get_flag(&d, Flag::NetVelocity), Some(true));
+        assert!(set(&mut d, Field::NetMaxSpeed, -3.0));
+        assert_eq!(get(&d, Field::NetMaxSpeed), Some(0.0), "never negative");
+        assert!(set(&mut d, Field::NetMaxSpeed, 7.5));
+        assert!(toggle_net_sync(&mut d, "score"));
+        assert!(toggle_net_sync(&mut d, "hp"));
+        assert_eq!(
+            d.network_object.as_ref().unwrap().attributes,
+            ["hp", "score"]
+        );
+        assert!(toggle_net_sync(&mut d, "score"));
+        assert_eq!(d.network_object.as_ref().unwrap().attributes, ["hp"]);
+        ComponentKind::Network.remove_from(&mut d);
+        assert!(d.network_object.is_none());
     }
 
     #[test]

@@ -223,6 +223,9 @@ impl PyEntity {
                     StagedComponent::VideoPlayer(v) => {
                         Py::new(py, crate::video::PyVideoPlayer::from_inner(v.clone()))?.into_any()
                     }
+                    StagedComponent::NetworkObject(v) => {
+                        Py::new(py, crate::net::PyNetworkObject::from_inner(v.clone()))?.into_any()
+                    }
                     StagedComponent::ParticleEmitter(v) => Py::new(
                         py,
                         crate::particles::PyParticleEmitter::from_inner(v.clone()),
@@ -518,6 +521,9 @@ fn spawn_staged(scene: &mut Scene, staged: &StagedEntity) -> EntityId {
             StagedComponent::VideoPlayer(c) => {
                 let _ = scene.world_mut().insert_one(id, c.clone());
             }
+            StagedComponent::NetworkObject(c) => {
+                let _ = scene.world_mut().insert_one(id, c.clone());
+            }
             StagedComponent::Animation(c) => {
                 let _ = scene.world_mut().insert_one(id, c.clone());
             }
@@ -588,6 +594,11 @@ pub struct FrameWrites {
     pub attributes: HashMap<u64, AttributeMap>,
     /// Entities to spawn.
     pub spawns: Vec<StagedEntity>,
+    /// The owners asked for (`spawn(owner=...)`), by index into `spawns`.
+    pub spawn_owners: HashMap<usize, u64>,
+    /// A network session to replicate the scene over from now on
+    /// (`SceneView.replicate`); the game loop takes it.
+    pub net: Option<crate::net::SharedSession>,
     /// The entities the last [`apply_writes`] spawned, one per entry of
     /// `spawns` (entity bits), for the next frame's `ctx.scene.spawned`.
     pub spawned: Vec<u64>,
@@ -668,7 +679,12 @@ pub fn apply_writes(scene: &mut Scene, writes: &WriteQueue) {
     let spawned = drained
         .spawns
         .iter()
-        .map(|s| spawn_staged(scene, s).to_bits().get())
+        .enumerate()
+        .map(|(i, s)| {
+            let e = spawn_staged(scene, s);
+            mark_network_spawn(scene, e, s, drained.spawn_owners.get(&i).copied());
+            e.to_bits().get()
+        })
         .collect();
     writes.borrow_mut().spawned = spawned;
     for (emitter, position, direction, count) in drained.bursts {
@@ -738,6 +754,32 @@ pub fn apply_writes(scene: &mut Scene, writes: &WriteQueue) {
     }
 }
 
+/// A spawned prefab's first entity with a `NetworkObject` gets a
+/// [`automata_core::NetSpawn`], so a server's replicator shares it.
+fn mark_network_spawn(
+    scene: &mut Scene,
+    entity: EntityId,
+    staged: &StagedEntity,
+    owner: Option<u64>,
+) {
+    let Some(link) = &staged.prefab else {
+        return;
+    };
+    let networked = staged
+        .components
+        .iter()
+        .any(|c| matches!(c, StagedComponent::NetworkObject(_)));
+    if link.index == 0 && networked {
+        let _ = scene.world_mut().insert_one(
+            entity,
+            automata_core::NetSpawn {
+                prefab: link.path.clone(),
+                owner: owner.unwrap_or(0),
+            },
+        );
+    }
+}
+
 /// One entity's start-of-frame state, as seen by the update callback.
 #[derive(Debug, Clone)]
 struct EntitySnapshot {
@@ -750,6 +792,8 @@ struct EntitySnapshot {
     script: Option<String>,
     audio_source: Option<automata_core::AudioSource>,
     video_player: Option<automata_core::VideoPlayer>,
+    network_object: Option<automata_core::NetworkObject>,
+    net: Option<automata_core::NetIdentity>,
     animation: Option<automata_scene::AnimationState>,
     joint: Option<(automata_physics::Joint, automata_physics::JointState)>,
     attached: Option<(String, String)>,
@@ -804,6 +848,14 @@ impl SceneView {
                             .get::<&automata_core::VideoPlayer>(id)
                             .ok()
                             .map(|v| (*v).clone()),
+                        network_object: world
+                            .get::<&automata_core::NetworkObject>(id)
+                            .ok()
+                            .map(|n| (*n).clone()),
+                        net: world
+                            .get::<&automata_core::NetIdentity>(id)
+                            .ok()
+                            .map(|n| (*n).clone()),
                         animation: automata_scene::animation_state(world, id),
                         joint: world.get::<&automata_physics::Joint>(id).ok().map(|j| {
                             let state = world
@@ -887,7 +939,12 @@ impl SceneView {
     ///
     /// Returns a ticket: next frame, `ctx.scene.spawned[ticket]` is the
     /// id of the root entity it made.
-    #[pyo3(signature = (entity, position=None, rotation=None, scale=None, name=None, attributes=None))]
+    ///
+    /// In a network game the server's spawns of a prefab file whose first
+    /// entity has a `NetworkObject` appear for every player; `owner` (a
+    /// player id) is who simulates an `"owner"` object.
+    #[pyo3(signature = (entity, position=None, rotation=None, scale=None, name=None, attributes=None, owner=None))]
+    #[allow(clippy::too_many_arguments)] // Python keyword arguments
     fn spawn(
         &self,
         entity: &Bound<'_, PyAny>,
@@ -896,6 +953,7 @@ impl SceneView {
         scale: Option<(f32, f32, f32)>,
         name: Option<String>,
         attributes: Option<&Bound<'_, PyAny>>,
+        owner: Option<u64>,
     ) -> PyResult<usize> {
         check_name(name.as_deref())?;
         let mut staged = staged_from_py(entity, position)?;
@@ -931,7 +989,16 @@ impl SceneView {
         let mut writes = self.writes.borrow_mut();
         let ticket = writes.spawns.len();
         writes.spawns.extend(staged);
+        if let Some(owner) = owner {
+            writes.spawn_owners.insert(ticket, owner);
+        }
         Ok(ticket)
+    }
+
+    /// Replicates the scene's `NetworkObject`s over `session` from the next
+    /// frame on (the script host calls it once a game goes online).
+    fn replicate(&self, session: &crate::net::PyNetSession) {
+        self.writes.borrow_mut().net = Some(session.shared());
     }
 
     /// The ids of the root entities the previous frame's `spawn` calls
@@ -1006,6 +1073,8 @@ pub struct EntityView {
     script: Option<String>,
     audio_source: Option<automata_core::AudioSource>,
     video_player: Option<automata_core::VideoPlayer>,
+    network_object: Option<automata_core::NetworkObject>,
+    net: Option<automata_core::NetIdentity>,
     animation: Option<automata_scene::AnimationState>,
     joint: Option<(automata_physics::Joint, automata_physics::JointState)>,
     attached: Option<(String, String)>,
@@ -1027,6 +1096,8 @@ impl EntityView {
             script: snapshot.script.clone(),
             audio_source: snapshot.audio_source.clone(),
             video_player: snapshot.video_player.clone(),
+            network_object: snapshot.network_object.clone(),
+            net: snapshot.net.clone(),
             animation: snapshot.animation.clone(),
             joint: snapshot.joint.clone(),
             attached: snapshot.attached.clone(),
@@ -1173,6 +1244,31 @@ impl EntityView {
         self.video_player
             .clone()
             .map(crate::video::PyVideoPlayer::from_inner)
+    }
+
+    /// The entity's `NetworkObject`, or `None`.
+    #[getter]
+    fn network_object(&self) -> Option<crate::net::PyNetworkObject> {
+        self.network_object
+            .clone()
+            .map(crate::net::PyNetworkObject::from_inner)
+    }
+
+    /// The entity's place in the network game: `(id, owner, authority,
+    /// mine, velocity)`, or `None` offline or when it's no network object.
+    /// `velocity` is the copied one (a tuple) or `None`.
+    #[getter]
+    #[allow(clippy::type_complexity)]
+    fn net(&self) -> Option<(u32, u64, &'static str, bool, Option<(f32, f32, f32)>)> {
+        self.net.as_ref().map(|n| {
+            (
+                n.id,
+                n.owner,
+                n.authority.name(),
+                n.mine,
+                n.velocity.map(|v| (v[0], v[1], v[2])),
+            )
+        })
     }
 
     /// The entity's joint (`angle`, `broken`, `force`, `enabled`,

@@ -95,6 +95,7 @@ pub fn init_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<audio::PyAudio>()?;
     m.add_class::<video::PyVideo>()?;
     m.add_class::<video::PyVideoPlayer>()?;
+    m.add_class::<net::PyNetworkObject>()?;
     m.add_class::<net::PyNetSession>()?;
     m.add_class::<screen::PyScreen>()?;
     m.add_class::<gamepads::PyGamepads>()?;

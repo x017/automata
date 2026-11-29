@@ -1970,6 +1970,8 @@ pub enum StagedComponent {
     AudioSource(automata_core::AudioSource),
     /// A video the entity plays, full screen or on its mesh.
     VideoPlayer(automata_core::VideoPlayer),
+    /// Copied to every player in a network game.
+    NetworkObject(automata_core::NetworkObject),
     /// Makes particles.
     ParticleEmitter(automata_scene::ParticleEmitter),
     /// Which clip an animated model plays.
@@ -2000,13 +2002,16 @@ pub enum StagedComponent {
     CameraFollow2D(automata_scene::CameraFollow2D),
 }
 
-/// An `AudioSource` or `VideoPlayer`.
+/// An `AudioSource`, `VideoPlayer` or `NetworkObject`.
 fn extract_media(obj: &Bound<'_, PyAny>) -> Option<StagedComponent> {
     if let Ok(a) = obj.cast::<PyAudioSource>() {
         return Some(StagedComponent::AudioSource(a.get().inner.clone()));
     }
     if let Ok(v) = obj.cast::<crate::video::PyVideoPlayer>() {
         return Some(StagedComponent::VideoPlayer(v.get().inner()));
+    }
+    if let Ok(n) = obj.cast::<crate::net::PyNetworkObject>() {
+        return Some(StagedComponent::NetworkObject(n.get().inner()));
     }
     None
 }
@@ -2109,7 +2114,7 @@ pub fn extract_component(obj: &Bound<'_, PyAny>) -> PyResult<StagedComponent> {
         "unsupported component type {typename}; expected Transform, Camera3D, Camera2D, \
          RigidBody, Collider3D, Collider2D, CharacterController, CharacterVelocity, \
          MeshRenderer, DirectionalLight, PointLight, SpotLight, Environment, PostShader, Water, \
-         AudioSource, VideoPlayer, ParticleEmitter, Animation, Grass, Scatter, Terrain, Joint, \
+         AudioSource, VideoPlayer, NetworkObject, ParticleEmitter, Animation, Grass, Scatter, Terrain, Joint, \
          Attach, NavAgent, Navigation, NavLink, Ragdoll, Sprite, Tilemap, or CameraFollow2D"
     )))
 }

@@ -33,6 +33,7 @@ pub fn staged_to_entity_data(entity: &StagedEntity) -> EntityData {
             StagedComponent::PostShader(p) => data.post_shader = Some(p.clone()),
             StagedComponent::AudioSource(a) => data.audio_source = Some(a.clone()),
             StagedComponent::VideoPlayer(v) => data.video_player = Some(v.clone()),
+            StagedComponent::NetworkObject(n) => data.network_object = Some(n.clone()),
             StagedComponent::ParticleEmitter(e) => data.particle_emitter = Some(e.clone()),
             StagedComponent::Animation(a) => data.animation = Some(a.clone()),
             StagedComponent::Grass(g) => data.grass = Some(g.clone()),
@@ -119,6 +120,11 @@ pub fn entity_data_to_staged(data: &EntityData) -> StagedEntity {
     );
     components.extend(data.audio_source.clone().map(StagedComponent::AudioSource));
     components.extend(data.video_player.clone().map(StagedComponent::VideoPlayer));
+    components.extend(
+        data.network_object
+            .clone()
+            .map(|n| StagedComponent::NetworkObject(n.sanitized())),
+    );
     components.extend(data.animation.clone().map(StagedComponent::Animation));
     StagedEntity {
         name: data.name.clone(),

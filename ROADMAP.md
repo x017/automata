@@ -1352,11 +1352,49 @@ processes talk in CI. See [Multiplayer](docs/wiki/oberon/multiplayer.md).
 - Browsers have no UDP: `host` and `join` report `net:disconnected` there
   until F1f.
 
-#### F1c. Replication ⬜ L
-The `NetworkObject` component (scene file, Python, Inspector) with Server
-or Owner authority. Delta-compressed snapshots about 30 times a second,
-interpolation on clients, network spawn and despawn, ownership, synced
-attributes, and the full state for late joiners.
+#### F1c. Replication ✅ L
+- ✅ `automata_core::NetworkObject` (scene files, prefabs): Authority
+  (Server or Owner), Sync Transform / Velocity / Animation, synced
+  attributes and Max Speed for owner objects.
+- ✅ `automata_net::replication`, the world-free half: object states,
+  snapshots and updates encoded against the last state each player
+  acknowledged (delta compression; baselines kept until acked), a
+  30 Hz send clock, and interpolation tracks that show copies 0.1 s in the
+  past and extrapolate for at most 0.25 s over loss. Engine messages use a
+  new `SYS` message kind (`Session::send_system`), so the protocol version
+  is now 2: F1b-era peers are refused at the handshake.
+- ✅ `automata_core::net::Replicator`, the world half, running after the
+  frame's script writes and physics wherever a session runs (`run_scene`
+  and exported games, Oberon Play): scene objects matched by name
+  (`Name#n`) with a hash check on join (mismatched scenes leave with a
+  warning); the server's spawns of Network Object prefabs (`NetSpawn`,
+  `ctx.scene.spawn(..., owner=)`) made on every machine with the
+  server's name for them; despawns everywhere; a leaver's spawns removed and
+  their scene objects handed back to the server; full state for late
+  joiners; owner moves relayed by the server and clamped to Max Speed.
+  Copies get `NetIdentity` and the physics `Remote` marker (the body
+  follows its Transform kinematically and character controllers skip it).
+- ✅ Python: `at.NetworkObject`, `entity.net` (`EntityNet`: `mine`, `id`,
+  `owner`, `authority`, `velocity`, `networked`), `ctx.scene.spawn(...,
+  owner=)`, `EntityView.network_object` / `.net` and
+  `SceneView.replicate(session)`; `run_scene` replicates over `ctx.net`'s
+  session by itself.
+- ✅ Oberon: the Inspector's **Network Object** component (Authority,
+  the three sync flags, Max Speed, and a checkbox per attribute to sync),
+  Play replicating through `PlayNet` (`PlaySession` is the `NetHost`), and
+  received attributes copied into the display document scripts read.
+  `automata-cli check` warns about synced attributes the entity lacks and
+  Max Speed on server objects.
+- ✅ Tests: `automata-net` encoding and track tests, 7 end-to-end core
+  tests (scene objects, owners, spawns, leavers, late joiners, mismatched
+  scenes, and copies settling over a lossy link: 80 ms ± 30 ms, 20% loss,
+  5% duplicates), physics `Remote` tests, Python API tests, a `net_objects`
+  conformance scenario (both runners), Oberon field tests, and an Oberon
+  test where Play hosts Net Courtyard through the real bridge and the
+  engine's replicator joins it.
+- ✅ Example: `examples/oberon/net_courtyard`, owner avatars spawned per
+  player, a server beacon with a synced `laps` and a server physics ball,
+  with tests that play it as **two headless processes over UDP** (in CI).
 
 #### F1d. Oberon and a co-op example ⬜ M
 Play with 2–4 players (extra client windows), simulated latency and loss,
@@ -1566,7 +1604,7 @@ per effort. Reorder any time by telling me.
 | 44 | F2 Video playback | M | ✅ |
 | 45 | F1a Spawning from scripts | M | ✅ |
 | 46 | F1b Connections | M | ✅ |
-| 47 | F1c Replication | L | ⬜ |
+| 47 | F1c Replication | L | ✅ |
 | 48 | F1d Oberon and a co-op example | M | ⬜ |
 | 49 | F1e LAN and dedicated servers | M | ⬜ |
 | 50 | F1f Browser players | M | ⬜ |

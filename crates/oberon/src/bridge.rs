@@ -102,6 +102,8 @@ pub struct EntityState {
     pub spr: Option<automata_scene::Sprite2D>,
     /// The entity's Video Player and where its video is, if it has one.
     pub vid: Option<VideoView>,
+    /// Its place in a network game (`entity.net`), when it's copied.
+    pub net: Option<automata_core::NetIdentity>,
 }
 
 /// An entity's Video Player as scripts see it (`entity.video`).
@@ -407,6 +409,8 @@ pub struct SpawnRequest {
     pub name: Option<String>,
     /// Attributes set on the root, over the prefab's own.
     pub attributes: BTreeMap<String, AttributeValue>,
+    /// The player who owns it in a network game (`owner=`).
+    pub owner: Option<u64>,
 }
 
 /// What a script changed on one entity.
@@ -1040,7 +1044,24 @@ fn state_json(e: &EntityState) -> Json {
     if let Some(vid) = &e.vid {
         obj.set("vid", vid_state_json(vid));
     }
+    if let Some(net) = &e.net {
+        obj.set("net", net_state_json(net));
+    }
     obj
+}
+
+/// A copied entity's identity: `[id, owner, authority, mine, velocity]`
+/// (see the script API's `EntityNet`).
+fn net_state_json(n: &automata_core::NetIdentity) -> Json {
+    Json::Arr(vec![
+        Json::Int(i64::from(n.id)),
+        Json::Int(i64::try_from(n.owner).unwrap_or(i64::MAX)),
+        n.authority.name().into(),
+        n.mine.into(),
+        n.velocity.map_or(Json::Null, |v| {
+            Json::Arr(v.iter().map(|&x| f64::from(x).into()).collect())
+        }),
+    ])
 }
 
 /// A Video Player's state: `{"clip", "target", "state"}`, `state` being
@@ -1619,6 +1640,11 @@ fn parse_spawn(v: &Json) -> Option<SpawnRequest> {
             .iter()
             .filter_map(|(k, v)| Some((k.clone(), attr_from_json(v)?)))
             .collect(),
+        owner: v
+            .get("owner")
+            .and_then(Json::as_i64)
+            .and_then(|o| u64::try_from(o).ok())
+            .filter(|&o| o > 0),
     })
 }
 

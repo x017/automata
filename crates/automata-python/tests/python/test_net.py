@@ -315,3 +315,63 @@ def test_the_net_driver_reports_bad_requests(tmp_path):
     state, events = driver.take(0.1)
     assert state["mode"] == "offline" and events == []
     assert json.dumps(state)  # plain data, for Oberon's bridge too
+
+
+# --- Replication (F1c) ----------------------------------------------------
+
+
+def test_network_objects_build_check_and_round_trip(tmp_path):
+    no = at.NetworkObject()
+    assert (no.authority, no.transform, no.velocity, no.animation) == ("server", True, False, True)
+    assert no.attributes == [] and no.max_speed == 0.0
+    owned = at.NetworkObject(authority="owner", velocity=True, attributes=["hp", "score"],
+                             max_speed=8.0)
+    assert owned.authority == "owner" and owned.attributes == ["hp", "score"]
+    with pytest.raises(ValueError):
+        at.NetworkObject(authority="everyone")
+    with pytest.raises(ValueError):
+        at.NetworkObject(max_speed=-1.0)
+    scene = at.Scene()
+    scene.add(at.Entity("Crate").add(at.Transform()).add(owned))
+    path = str(tmp_path / "s.ron")
+    scene.save(path)
+    again = [c for c in at.Scene.load(path).find("Crate").components()
+             if isinstance(c, at.NetworkObject)]
+    assert len(again) == 1 and again[0].authority == "owner"
+    assert again[0].attributes == ["hp", "score"] and again[0].max_speed == 8.0
+
+
+def test_entity_net_reads_the_engines_identity():
+    off = api.EntityNet(None)
+    assert off.mine and not off.networked and off.id is None and off.authority is None
+    on = api.EntityNet((1 << 20, 2, "owner", False, (1.0, 0.0, -2.0)))
+    assert on.networked and not on.mine and on.owner == 2 and on.authority == "owner"
+    assert on.id == 1 << 20 and on.velocity == (1.0, 0.0, -2.0)
+    assert "owner=2" in repr(on)
+
+
+SPAWNER = """
+def start(entity, ctx):
+    ctx.scene.spawn("avatar.prefab", name="Avatar 2", owner=ctx.net.player(2) or 2)
+    ctx.scene.spawn("avatar.prefab", name="Lamp")
+    for bad in (0, -3, True, "2"):
+        try:
+            ctx.scene.spawn("avatar.prefab", owner=bad)
+        except ValueError:
+            entity.state.setdefault("refused", []).append(bad)
+    entity.state["net"] = entity.net
+"""
+
+
+def test_spawn_takes_an_owner(tmp_path):
+    folder = tmp_path / "game"
+    folder.mkdir()
+    (folder / "spawner.py").write_text(SPAWNER)
+    at.Prefab(at.Entity("Avatar").add(at.Transform())).save(str(folder / "avatar.prefab"))
+    host = api.ScriptHost(NetBackend(str(folder)), on_error="report")
+    out = host.frame([{"id": 1, "name": "Game", "script": str(folder / "spawner.py")}],
+                     delta=1 / 60)
+    requests = [s for s in out.spawns]
+    assert [r.get("owner") for r in requests] == [2, None]
+    assert host.entities[1].state["refused"] == [0, -3, True, "2"]
+    assert host.entities[1].state["net"].mine, "offline, everything is yours"

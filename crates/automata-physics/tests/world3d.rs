@@ -679,3 +679,56 @@ fn root_motion_walks_a_character_into_a_wall_and_stops() {
     assert!((2.4..2.65).contains(&x), "stopped at the wall, x = {x}");
     assert!((xs[179] - xs[150]).abs() < 1e-3, "and stays there");
 }
+
+/// A network copy (`Remote`) goes where its transform says, whatever its
+/// body type, and gets its own type back when the marker goes.
+#[test]
+fn remote_bodies_follow_their_transform_and_recover() {
+    let mut scene = SceneWorld::new();
+    let crate_ = scene.spawn((
+        Transform::from_position(Vec3::new(0.0, 10.0, 0.0)),
+        RigidBody::dynamic(),
+        Collider3D::ball(0.5),
+    ));
+    let walker = scene.spawn((
+        Transform::from_position(Vec3::new(0.0, 5.0, 0.0)),
+        RigidBody::kinematic_position(),
+        Collider3D::capsule(0.5, 0.4),
+        CharacterController::new(),
+        CharacterVelocity::new(Vec3::new(3.0, 0.0, 0.0)),
+    ));
+    let mut physics = PhysicsWorld3D::new();
+    step_n(&mut physics, &mut scene, 5); // bodies exist, crate falling
+    let y = position(&scene, crate_).y;
+    assert!(y < 10.0);
+    // Becomes remote after its body exists: stops falling, moves when told.
+    scene.insert_one(crate_, Remote).unwrap();
+    scene.insert_one(walker, Remote).unwrap();
+    let walker_x = position(&scene, walker).x;
+    step_n(&mut physics, &mut scene, 30);
+    assert!(
+        (position(&scene, crate_).y - y).abs() < 1e-4,
+        "held in place"
+    );
+    assert!(
+        (position(&scene, walker).x - walker_x).abs() < 1e-4,
+        "not walked"
+    );
+    scene.get::<&mut Transform>(crate_).unwrap().position = Vec3::new(4.0, 20.0, 0.0);
+    step_n(&mut physics, &mut scene, 2);
+    let p = position(&scene, crate_);
+    assert!((p - Vec3::new(4.0, 20.0, 0.0)).length() < 1e-3, "{p}");
+    // The marker goes: it falls again.
+    scene.remove_one::<Remote>(crate_).unwrap();
+    step_n(&mut physics, &mut scene, 30);
+    assert!(position(&scene, crate_).y < 19.0);
+    // Remote from the start: never falls.
+    let late = scene.spawn((
+        Transform::from_position(Vec3::new(9.0, 9.0, 0.0)),
+        RigidBody::dynamic(),
+        Collider3D::ball(0.5),
+        Remote,
+    ));
+    step_n(&mut physics, &mut scene, 30);
+    assert!((position(&scene, late).y - 9.0).abs() < 1e-4);
+}

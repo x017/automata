@@ -1126,6 +1126,14 @@ class Entity:
         return EntityVideo(self) if self._record.get("vid") is not None else None
 
     @property
+    def net(self) -> "EntityNet":
+        """This entity's place in a network game: ``mine`` (this machine
+        simulates it: script its movement only when it's yours), ``id``,
+        ``owner``, ``authority`` and ``velocity``. Offline, or for entities
+        without a Network Object, everything is ``mine``."""
+        return EntityNet(self._record.get("net"))
+
+    @property
     def animation(self) -> EntityAnimation | None:
         """This entity's animated model: ``play(clip, loop=True, fade=0,
         speed=None)``, ``stop(fade=0)``, ``clip``, ``time``, ``playing``,
@@ -5734,6 +5742,7 @@ class SceneView:
         scale: Iterable[float] | None = None,
         name: str | None = None,
         attributes: dict[str, Any] | None = None,
+        owner: Any = None,
     ) -> Entity:
         """Adds a prefab's entities to the running scene and returns the
         root's handle right away.
@@ -5750,8 +5759,13 @@ class SceneView:
         writes made to the handle this frame are applied. Until then the
         handle reads back what you gave here. Its ``id`` stays the same for
         its whole life. A missing prefab file raises ``FileNotFoundError``.
+
+        In a network game, the server's spawns of a prefab file whose
+        first entity has a Network Object appear for every player, and
+        ``owner`` (a player, or their id) is who simulates an ``"owner"``
+        one: ``ctx.scene.spawn("prefabs/player.prefab", owner=msg.sender)``.
         """
-        return self._host.spawn(prefab, position, rotation, scale, name, attributes)
+        return self._host.spawn(prefab, position, rotation, scale, name, attributes, owner)
 
     @property
     def entity_count(self) -> int:
@@ -7975,6 +7989,45 @@ class NetPlayer:
         return f"NetPlayer({self.id}, {self.name!r})"
 
 
+class EntityNet:
+    """``entity.net``: an entity's place in a network game.
+
+    ``mine`` is True when this machine simulates it: the server for
+    ``"server"`` Network Objects, the owner for ``"owner"`` ones (and
+    everyone, offline, for everything). Move it, animate it and change
+    its synced attributes only when it's yours: other machines' copies are
+    overwritten by what arrives. ``id`` is the same on every machine,
+    ``owner`` the id of the player who owns it (the host is 1),
+    ``authority`` ``"server"`` or ``"owner"``, and ``velocity`` its copied
+    velocity (with the Network Object's ``velocity`` on). All but ``mine``
+    are None offline; ``networked`` says whether it's being copied.
+    """
+
+    __slots__ = ("id", "owner", "authority", "mine", "velocity")
+
+    def __init__(self, raw=None):
+        if raw is None:
+            self.id = self.owner = self.authority = self.velocity = None
+            self.mine = True
+            return
+        nid, owner, authority, mine, velocity = raw
+        self.id = int(nid) if nid else None
+        self.owner = int(owner)
+        self.authority = str(authority)
+        self.mine = bool(mine)
+        self.velocity = tuple(float(x) for x in velocity) if velocity is not None else None
+
+    @property
+    def networked(self) -> bool:
+        return self.authority is not None
+
+    def __repr__(self):
+        if not self.networked:
+            return "EntityNet(offline)"
+        return (f"EntityNet(id={self.id}, owner={self.owner}, "
+                f"authority={self.authority!r}, mine={self.mine})")
+
+
 def _net_identity(base):
     """``(game, version)`` from ``build.ron`` in ``base`` or its parent, or
     the folder's name and ``""``: players must match the host's."""
@@ -8633,8 +8686,13 @@ class ScriptHost:
 
     # --- spawning ---------------------------------------------------------
 
-    def spawn(self, prefab, position, rotation, scale, name, attributes):
+    def spawn(self, prefab, position, rotation, scale, name, attributes, owner=None):
         """See :meth:`SceneView.spawn`."""
+        if owner is not None:
+            if isinstance(owner, NetPlayer):
+                owner = owner.id
+            elif isinstance(owner, bool) or not isinstance(owner, int) or owner < 1:
+                raise ValueError(f"owner is a player (or their id, from 1), not {owner!r}")
         if name is not None:
             name = str(name)
             if ":" in name:
@@ -8653,6 +8711,8 @@ class ScriptHost:
                 request[key] = record[key] = _vec(value, 3)
         if name is not None:
             request["name"] = name
+        if owner is not None:
+            request["owner"] = int(owner)
         attrs = {str(k): _tuple(v) for k, v in dict(attributes or {}).items()}
         if attrs:
             request["attrs"] = dict(attrs)

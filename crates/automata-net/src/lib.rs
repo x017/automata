@@ -2,8 +2,8 @@
 //!
 //! A [`Session`] is one machine's side of a network game: offline,
 //! hosting, connecting or a client. It gives scripts players, join and
-//! leave events, and named messages, and leaves replication (F1c) to
-//! `automata_core::net`.
+//! leave events, and named messages. Replication (F1c) is driven by
+//! `automata_core::net` from the world-free parts in [`replication`].
 //!
 //! The layers, bottom up:
 //!
@@ -45,6 +45,7 @@
 //! ```
 
 mod conditioner;
+pub mod replication;
 mod session;
 mod transport;
 pub mod wire;
@@ -52,7 +53,7 @@ pub mod wire;
 pub use conditioner::{Conditioned, LinkConditions};
 pub use session::{
     Identity, Mode, NetError, NetEvent, Player, Session, Target, DEFAULT_PORT, HOST_ID,
-    MAX_MESSAGE, MAX_MESSAGE_NAME, MAX_PLAYERS, MAX_PLAYER_NAME,
+    MAX_MESSAGE, MAX_MESSAGE_NAME, MAX_PLAYERS, MAX_PLAYER_NAME, MAX_SYSTEM_MESSAGE,
 };
 pub use transport::{
     resolve, Addr, MemoryNetwork, MemoryTransport, Transport, UdpTransport, MAX_PACKET,

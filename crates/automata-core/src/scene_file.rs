@@ -163,6 +163,9 @@ pub struct EntityData {
     /// [`crate::video`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub video_player: Option<crate::VideoPlayer>,
+    /// Copied to every player in a network game (see [`crate::net`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network_object: Option<crate::NetworkObject>,
     /// The prefab this entity is an instance of (see [`crate::prefab`]):
     /// loading re-syncs it with the prefab file except for the fields it
     /// overrides.
@@ -393,6 +396,7 @@ fn capture_2d(world: &SceneWorld, entity: Entity, data: &mut EntityData) {
 impl SceneFile {
     /// Captures every entity in a live world.
     #[must_use]
+    #[allow(clippy::too_many_lines)] // one step per kind of component
     pub fn from_world(world: &SceneWorld) -> Self {
         let mut entities = Vec::with_capacity(world.len() as usize);
         for eref in world {
@@ -488,6 +492,9 @@ impl SceneFile {
             }
             if let Some(video) = eref.get::<&crate::VideoPlayer>() {
                 data.video_player = Some((*video).clone());
+            }
+            if let Some(net) = eref.get::<&crate::NetworkObject>() {
+                data.network_object = Some((*net).clone());
             }
             entities.push(data);
         }
@@ -650,6 +657,9 @@ fn insert_media(world: &mut SceneWorld, entity: Entity, data: &EntityData) {
     if let Some(video) = &data.video_player {
         let _ = world.insert_one(entity, video.clone());
     }
+    if let Some(net) = &data.network_object {
+        let _ = world.insert_one(entity, net.clone().sanitized());
+    }
 }
 
 fn insert_gameplay(world: &mut SceneWorld, entity: Entity, data: &EntityData) {
@@ -797,6 +807,37 @@ mod tests {
             .find(|e| e.name.as_deref() == Some("TV"))
             .unwrap();
         assert_eq!(tv.video_player, file.entities[0].video_player);
+    }
+
+    #[test]
+    fn network_objects_round_trip_and_stay_terse() {
+        let file = SceneFile {
+            version: SCENE_FILE_VERSION,
+            entities: vec![EntityData {
+                name: Some("Hero".into()),
+                network_object: Some(crate::NetworkObject {
+                    max_speed: 12.0,
+                    ..crate::NetworkObject::owned().with_attributes(["hp"])
+                }),
+                ..EntityData::default()
+            }],
+        };
+        let text = file.to_ron().unwrap();
+        assert!(!text.contains("transform:"), "defaults stay out: {text}");
+        assert_eq!(SceneFile::from_ron(&text).unwrap(), file);
+        let short = SceneFile::from_ron(
+            r#"(version: 1, entities: [(name: Some("Door"), network_object: Some(()))])"#,
+        )
+        .unwrap();
+        let door = short.entities[0].network_object.clone().unwrap();
+        assert_eq!(door, crate::NetworkObject::server());
+        assert!(door.transform && door.animation && !door.velocity);
+        let mut world = SceneWorld::new();
+        file.apply_to_world(&mut world);
+        assert_eq!(
+            SceneFile::from_world(&world).entities[0].network_object,
+            file.entities[0].network_object
+        );
     }
 
     #[test]

@@ -295,6 +295,14 @@ struct RunQueues {
     video_commands: crate::video::VideoCommands,
     /// `Game.on_finish` callbacks, for a stepped run.
     finish_hooks: Vec<Py<PyAny>>,
+    /// Replication, once scripts host or join a game.
+    net: RefCell<Option<NetRun>>,
+}
+
+/// A network game the scene is replicated over.
+struct NetRun {
+    session: crate::net::SharedSession,
+    replicator: automata_core::Replicator,
 }
 
 impl RunQueues {
@@ -311,6 +319,7 @@ impl RunQueues {
             audio_commands: Rc::default(),
             video_commands: Rc::default(),
             finish_hooks: Vec::new(),
+            net: RefCell::new(None),
         }
     }
 
@@ -327,6 +336,7 @@ impl RunQueues {
         hud: &mut crate::screen::HudTextures,
         update_error: &mut Option<PyErr>,
     ) {
+        let mut net = self.net.borrow_mut();
         let mut extras = FrameExtras {
             sources,
             videos,
@@ -334,6 +344,7 @@ impl RunQueues {
             screen: &self.screen,
             audio_commands: &self.audio_commands,
             video_commands: &self.video_commands,
+            net: &mut net,
         };
         run_python_frame(
             ctx,
@@ -364,6 +375,7 @@ struct FrameExtras<'a> {
     screen: &'a crate::screen::ScreenQueue,
     audio_commands: &'a crate::audio::AudioCommands,
     video_commands: &'a crate::video::VideoCommands,
+    net: &'a mut Option<NetRun>,
 }
 
 /// Runs one frame's Python update and applies the buffered writes.
@@ -447,11 +459,19 @@ fn run_python_frame(
 
     // Writes recorded by the callback are applied even when it raised, so
     // error-recovery paths see a consistent world.
+    let session = writes.borrow_mut().net.take();
+    if let Some(session) = session {
+        *extras.net = Some(NetRun {
+            session,
+            replicator: automata_core::Replicator::new(),
+        });
+    }
     apply_writes(ctx.scene(), writes);
     {
         let (w3, w2, _) = ctx.world_state_mut().physics_parts();
         crate::physics::apply_physics_ops(w3, w2, physics_queue);
     }
+    replicate(ctx, extras.net.as_mut());
     PyEvents::flush(ctx.events(), outbox);
 
     run_audio_sources(ctx, extras, root.as_deref());
@@ -477,6 +497,23 @@ fn run_python_frame(
     if let Err(err) = call_result {
         tracing::error!(error = %err, "python update callback raised");
         *update_error = Some(err);
+    }
+}
+
+/// Keeps the scene's network objects in step with the other players'.
+fn replicate(ctx: &mut AppContext<'_>, net: Option<&mut NetRun>) {
+    let Some(run) = net else {
+        return;
+    };
+    let now = ctx.time().elapsed_seconds();
+    let mut host = automata_core::net::WorldHost {
+        world: ctx.scene().world_mut(),
+        root: crate::serialize::link_root(),
+    };
+    let mut session = run.session.0.borrow_mut();
+    for problem in run.replicator.update(&mut host, &mut session, now) {
+        tracing::warn!("{problem}");
+        eprintln!("automata: {problem}");
     }
 }
 

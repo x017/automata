@@ -3,6 +3,8 @@
 //! through `ctx.net` (the script host drives it each frame); tests and
 //! tools may drive one directly.
 
+use std::cell::{RefCell, RefMut};
+use std::rc::Rc;
 use std::time::Duration;
 
 use automata_net::{Identity, LinkConditions, NetEvent, Session, Target};
@@ -19,7 +21,30 @@ use pyo3::types::{PyBytes, PyTuple};
 /// `("message", sender, name, data)`, with `data` as bytes.
 #[pyclass(name = "NetSession", module = "automata._core", unsendable)]
 pub struct PyNetSession {
-    inner: Session,
+    inner: SharedSession,
+}
+
+/// A session shared between its Python object and the game loop, which
+/// replicates the scene over it (`SceneView.replicate`).
+#[derive(Clone)]
+pub struct SharedSession(pub Rc<RefCell<Session>>);
+
+impl std::fmt::Debug for SharedSession {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SharedSession")
+    }
+}
+
+impl PyNetSession {
+    fn session(&self) -> RefMut<'_, Session> {
+        self.inner.0.borrow_mut()
+    }
+
+    /// The session, for the game loop to replicate over.
+    #[must_use]
+    pub fn shared(&self) -> SharedSession {
+        self.inner.clone()
+    }
 }
 
 fn target(to: &Bound<'_, PyAny>) -> PyResult<Target> {
@@ -73,7 +98,7 @@ impl PyNetSession {
     #[new]
     fn new() -> Self {
         Self {
-            inner: Session::new(),
+            inner: SharedSession(Rc::new(RefCell::new(Session::new()))),
         }
     }
 
@@ -91,7 +116,7 @@ impl PyNetSession {
         version: &str,
         memory: bool,
     ) -> PyResult<()> {
-        self.inner
+        self.session()
             .host_on(port, memory, identity(name, game, version), max_players)
             .map_err(|e| PyValueError::new_err(e.to_string()))
     }
@@ -100,18 +125,18 @@ impl PyNetSession {
     /// (port 7777 unless given), or `"memory:<port>"`.
     #[pyo3(signature = (address, name="", game="", version=""))]
     fn join(&mut self, address: &str, name: &str, game: &str, version: &str) {
-        self.inner
+        self.session()
             .join_address(address, identity(name, game, version));
     }
 
     /// Leaves the game (a host closes it for everyone).
     fn leave(&mut self) {
-        self.inner.leave();
+        self.session().leave();
     }
 
     /// The host drops a player; whether there was one.
     fn kick(&mut self, player: u64) -> bool {
-        self.inner.kick(player)
+        self.session().kick(player)
     }
 
     /// Sends `data` (bytes) as message `name` to `to`: `"all"` (the
@@ -128,7 +153,7 @@ impl PyNetSession {
             Some(t) => target(t)?,
             None => Target::All,
         };
-        self.inner
+        self.session()
             .send(name, data, to, reliable)
             .map_err(|e| PyValueError::new_err(e.to_string()))
     }
@@ -136,9 +161,10 @@ impl PyNetSession {
     /// Advances `dt` seconds, takes in what arrived, and returns the
     /// events (see the class docs).
     fn update<'py>(&mut self, py: Python<'py>, dt: f64) -> PyResult<Vec<Bound<'py, PyTuple>>> {
-        self.inner.update(seconds(dt, "dt")?);
+        self.session().update(seconds(dt, "dt")?);
         let mut out = Vec::new();
-        for e in self.inner.drain_events() {
+        let events = self.session().drain_events();
+        for e in events {
             let t = match e {
                 NetEvent::Connected { me } => ("connected", me).into_pyobject(py)?,
                 NetEvent::PlayerJoined { id, name } => {
@@ -159,7 +185,7 @@ impl PyNetSession {
 
     /// Sends what this frame queued.
     fn flush(&mut self) {
-        self.inner.flush();
+        self.session().flush();
     }
 
     /// Makes what this session sends arrive late (`latency`, plus or minus
@@ -168,7 +194,7 @@ impl PyNetSession {
     /// turns it off.
     #[pyo3(signature = (latency=0.0, jitter=0.0, loss=0.0, duplicate=0.0))]
     fn simulate(&mut self, latency: f64, jitter: f64, loss: f64, duplicate: f64) {
-        self.inner.simulate(LinkConditions {
+        self.session().simulate(LinkConditions {
             latency,
             jitter,
             loss,
@@ -178,26 +204,27 @@ impl PyNetSession {
 
     /// How many seconds of silence drop a connection (5 by default).
     fn set_timeout(&mut self, seconds_: f64) -> PyResult<()> {
-        self.inner.set_timeout(seconds(seconds_, "the timeout")?);
+        self.session()
+            .set_timeout(seconds(seconds_, "the timeout")?);
         Ok(())
     }
 
     /// `"offline"`, `"hosting"`, `"connecting"` or `"client"`.
     #[getter]
     fn mode(&self) -> &'static str {
-        self.inner.mode().name()
+        self.session().mode().name()
     }
 
     /// Your player id (1 offline and when hosting, 0 while connecting).
     #[getter]
     fn me(&self) -> u64 {
-        self.inner.me()
+        self.session().me()
     }
 
     /// `[(id, name), ...]` for everyone in the game.
     #[getter]
     fn players(&self) -> Vec<(u64, String)> {
-        self.inner
+        self.session()
             .players()
             .into_iter()
             .map(|p| (p.id, p.name))
@@ -207,28 +234,144 @@ impl PyNetSession {
     /// The port hosted on (or sent from), or None offline.
     #[getter]
     fn port(&self) -> Option<u16> {
-        self.inner.port()
+        self.session().port()
     }
 
     /// The round-trip time in seconds: to the server (a client) or to
     /// `player` (the host).
     #[pyo3(signature = (player=None))]
     fn rtt(&self, player: Option<u64>) -> f64 {
-        self.inner.rtt(player)
+        self.session().rtt(player)
     }
 
     /// `(sent, received)` bytes per second.
     #[getter]
     fn bandwidth(&self) -> (f64, f64) {
-        self.inner.bandwidth()
+        self.session().bandwidth()
+    }
+
+    fn __repr__(&self) -> String {
+        let s = self.session();
+        format!(
+            "NetSession({}, me={}, players={})",
+            s.mode().name(),
+            s.me(),
+            s.players().len()
+        )
+    }
+}
+
+/// Marks an entity as part of the network game, copied to every player:
+/// what Oberon's Inspector calls Network. `authority` is `"server"` (the
+/// server simulates it: enemies, doors, the score) or `"owner"` (the
+/// player who owns it does: their avatar). `transform`, `velocity` and
+/// `animation` choose what's copied, `attributes` names the attributes
+/// copied, and `max_speed` (metres per second, 0 for none) stops owners
+/// moving their objects faster, or teleporting them.
+///
+/// Spawn owned objects on the server with
+/// `ctx.scene.spawn("prefabs/player.prefab", owner=player)`.
+///
+/// ```python
+/// at.Entity("Door").add(at.NetworkObject(attributes=["open"]))
+/// ```
+#[pyclass(name = "NetworkObject", module = "automata._core", frozen)]
+#[derive(Debug, Clone)]
+pub struct PyNetworkObject {
+    inner: automata_core::NetworkObject,
+}
+
+#[pymethods]
+impl PyNetworkObject {
+    /// Creates the component.
+    #[new]
+    #[pyo3(signature = (authority="server", transform=true, velocity=false, animation=true, attributes=Vec::new(), max_speed=0.0))]
+    fn new(
+        authority: &str,
+        transform: bool,
+        velocity: bool,
+        animation: bool,
+        attributes: Vec<String>,
+        max_speed: f32,
+    ) -> PyResult<Self> {
+        let authority = automata_core::Authority::from_name(authority).ok_or_else(|| {
+            PyValueError::new_err(format!(
+                "unknown authority {authority:?}; expected \"server\" or \"owner\""
+            ))
+        })?;
+        if !(max_speed.is_finite() && max_speed >= 0.0) {
+            return Err(PyValueError::new_err(
+                "max_speed must be a non-negative number (0 for no limit)",
+            ));
+        }
+        Ok(Self {
+            inner: automata_core::NetworkObject {
+                authority,
+                transform,
+                velocity,
+                animation,
+                attributes,
+                max_speed,
+            }
+            .sanitized(),
+        })
+    }
+
+    /// `"server"` or `"owner"`.
+    #[getter]
+    fn authority(&self) -> &'static str {
+        self.inner.authority.name()
+    }
+
+    /// Whether its transform is copied.
+    #[getter]
+    fn transform(&self) -> bool {
+        self.inner.transform
+    }
+
+    /// Whether its velocity is copied.
+    #[getter]
+    fn velocity(&self) -> bool {
+        self.inner.velocity
+    }
+
+    /// Whether its animation is copied.
+    #[getter]
+    fn animation(&self) -> bool {
+        self.inner.animation
+    }
+
+    /// The attributes copied.
+    #[getter]
+    fn attributes(&self) -> Vec<String> {
+        self.inner.attributes.clone()
+    }
+
+    /// The owner's speed limit (0: none).
+    #[getter]
+    fn max_speed(&self) -> f32 {
+        self.inner.max_speed
     }
 
     fn __repr__(&self) -> String {
         format!(
-            "NetSession({}, me={}, players={})",
-            self.inner.mode().name(),
-            self.inner.me(),
-            self.inner.players().len()
+            "NetworkObject(authority={:?}, attributes={:?})",
+            self.inner.authority.name(),
+            self.inner.attributes
         )
+    }
+}
+
+impl PyNetworkObject {
+    /// Wraps an engine component.
+    #[must_use]
+    pub fn from_inner(inner: automata_core::NetworkObject) -> Self {
+        Self { inner }
+    }
+
+    /// The engine component.
+    #[must_use]
+    pub fn inner(&self) -> automata_core::NetworkObject {
+        self.inner.clone()
     }
 }
