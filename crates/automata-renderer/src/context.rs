@@ -246,9 +246,16 @@ impl RenderContext {
         Ok(Some(texture))
     }
 
-    /// Presents an acquired frame's surface texture.
+    /// Presents an acquired frame's surface texture. A surface the OS
+    /// abandoned since the acquire (Android re-creating the activity) is
+    /// dropped instead of failing, as in [`reconfigure`](Self::reconfigure).
     pub(crate) fn present(&mut self, texture: wgpu::SurfaceTexture) {
-        self.queue.present(texture);
+        let queue = &self.queue;
+        if let ((), Some(error)) = crate::shader::catching(&self.device, || queue.present(texture))
+        {
+            warn!(%error, "presenting failed: the window's surface is gone; skipping frames until there's a new one");
+            self.surface = None;
+        }
     }
 
     /// Switches between [`wgpu::PresentMode::AutoVsync`] and
@@ -286,7 +293,15 @@ impl RenderContext {
             return;
         };
         if self.surface_usable(surface) {
-            surface.configure(&self.device, config);
+            // It can still go between the check and the configure (Android
+            // abandons it as the activity is re-created): catch that too.
+            let device = &self.device;
+            if let ((), Some(error)) =
+                crate::shader::catching(device, || surface.configure(device, config))
+            {
+                warn!(%error, "the window's surface is gone: skipping frames until there's a new one");
+                self.surface = None;
+            }
         } else {
             warn!("the window's surface is gone: skipping frames until there's a new one");
             self.surface = None;
@@ -341,7 +356,13 @@ impl RenderContext {
             warn!("the window's new surface can't be drawn to yet: skipping frames");
             return Ok(());
         }
-        surface.configure(&self.device, &config);
+        let device = &self.device;
+        if let ((), Some(error)) =
+            crate::shader::catching(device, || surface.configure(device, &config))
+        {
+            warn!(%error, "the window's new surface can't be drawn to yet: skipping frames");
+            return Ok(());
+        }
         self.config = Some(config);
         self.surface = Some(surface);
         self.size = (width, height);
