@@ -782,6 +782,70 @@ are independent of each other, and F1i needs only F1a–F1d.
 
 ---
 
+## 9. Keyframe animation and cutscenes 🟡 proposed
+
+ROADMAP G1 and G2. Asked for after F1a: Oberon can play and blend clips
+(the B4 graph editor is its Animator) but can't **make** an animation, and
+has nothing to **lay out a cutscene** with. Today clips come from Blender
+or Mixamo, and a cutscene is a video (F2) or a hand-written script that
+flies the camera between Empty markers with tweens (the camera rail
+tutorial). The proposals below stand unless you change them; they're
+queued after F1 in ROADMAP's run order and can move up at any time.
+
+### What the engine has today, and what that means
+
+| Fact | Consequence |
+|---|---|
+| The `Animation` component plays a model's glTF clips (skeletal and node), alone or picked by a graph (`.anim.ron`), with events, root motion and IK. | Keyframe clips plug into the **same component and graphs**: a door's Open/Close clips get the same `entity.animation.play`, events, graph editor and live view as a character's. No second animation system. |
+| Clips animate a model's own nodes and bones. Entities and components (lights, materials, attributes) have nothing that animates them over time except tweens. | A keyframe clip animates **entity properties by path** (`transform.position`, `mesh_visual.color`, `point_light.intensity`, `attributes.hp`), on the entity and its named children. |
+| Prefabs, materials, graphs and UI documents are RON files with an Oberon editor whose text stays the truth. | Clips (`.clip.ron`) and cutscenes (`.cutscene.ron`) follow suit: diffable files, Edit as Text, one undo step per edit, a Python builder for tests and generators. |
+| Both runners (Oberon Play over the bridge, `run_scene`) are held to the same results by the script conformance suite. | Clips and cutscenes are evaluated **in Rust on the ECS world**, so both runners share them; scripts only start, stop and query them. |
+| There's no general "hidden" flag on entities. | Cutscenes need show/hide: G2a adds a `Hidden` marker that the renderer, physics queries and scripts respect (`entity.visible`). |
+
+### Decisions (proposed)
+
+| Question | Proposal |
+|---|---|
+| Where keyframe clips live | `.clip.ron` files in `anims/`: length, loop, tracks and events. A track is a target (`""` for the entity itself, or a child's name), a property path and keys `(time, value, ease)`. Eases are step, linear, smooth (auto tangents) and the 31 tween curves; bezier tangents are editable in the curve view. |
+| How they play | The Animation component gets a **Clip Files** list next to the model's clips. Their names (`door_open`) work everywhere a clip name does: `Clip`, graph states, blend spaces, `entity.animation.play`, crossfades and events (`Door:animation:opened`). An entity without a model can have an Animation with only clip files. |
+| What can be keyed | Transform (position, rotation, scale), mesh colour and emissive, light colour, intensity and range, camera eye, target and FOV, attributes (numbers, vectors, colours, bools as steps), material parameters of custom shaders, and audio volume. A property the entity lacks is a warning in `automata check`, not a crash. |
+| Making them in Oberon | An **Animation** panel along the bottom: a dope sheet (a row per track, keys as diamonds), a time ruler with a scrubbing playhead that previews in the scene view, **Record**, which turns any change in the viewport or Inspector into a key at the playhead, box select, drag, copy and paste, and a curve view for the selected tracks. An events row places named events. |
+| Character clips | Phase G1c: pose a rigged model's bones with the rotate gizmo and key them, so short clips (a wave, a lever pull) need no Blender. Mixing keyed bones over a playing clip is left out. |
+| Cutscene files | `.cutscene.ron` in `cutscenes/`: length and **tracks**, each bound to a scene entity by name. Track kinds: **Camera** (shots: eye, target, FOV with cuts or blends, or "look through camera X"), **Animation** (play a clip or graph state on a character at a time, with fades), **Keyframes** (an inline clip moving objects), **Audio** (a sound at a time, with fades), **Video**, **Show/Hide**, **Events** (published as `cutscene:<event>` for scripts), **Subtitles** (localized `ctx.tr` keys) and **Fade** (to and from a colour). |
+| How a game plays one | `ctx.cutscene.play("cutscenes/intro.cutscene.ron", skippable=True)`, `.skip()`, `.playing`, `.time`, and `cutscene:finished` / `cutscene:skipped` channels. While it plays it drives the camera and, by default, the player's input is held (`hold_input=False` to keep it). Skipping jumps to the end state, so everything lands where the cutscene leaves it. A **Cutscene** component with Play On Start covers intros without code. |
+| Making them in Oberon | A **Timeline** tab: tracks on the left, bars and keys on a time ruler, drag and trim, snapping, the scene view looking through the cutscene camera while scrubbing, play in the editor without pressing Play, **Add Shot From View**, and Record shared with G1. |
+| Python | `at.Clip` and `at.Cutscene` builders (and `save`), `view.animation` and `ctx.cutscene` in `run_scene`, so tests and generators work headless. |
+| Multiplayer | Cutscenes play locally on each machine. With F1, the server starts them with a net message; syncing their time is later. |
+
+### Why not the alternatives
+
+- **A separate keyframe animator component**: two systems that blend
+  badly with each other. One Animation component keeps graphs, events and
+  the live view for doors and characters alike.
+- **Cutscenes as scripts only**: they work today but can't be seen or
+  timed in the editor, which is what was asked for.
+- **Cutscenes as clips**: one clip can't play other entities' graphs,
+  sounds and videos, or hold input; a timeline of tracks can, and reuses
+  clips inside it.
+
+### Phases (each ships and is tested on its own)
+
+| Phase | What | Size |
+|---|---|---|
+| **G1a** | **Keyframe clips**: the `.clip.ron` format, evaluation in Rust for every keyable property, Clip Files on the Animation component (names usable in graphs, events, crossfades), both runners, `at.Clip`, `automata check`, conformance tests. | M |
+| **G1b** | **Oberon Animation panel**: dope sheet, playhead preview, Record, key editing, curve view, events row, undo, Edit as Text, live view during Play; an example (a door, a lift and a pulsing light). | L |
+| **G1c** | **Bone posing**: rotate a rigged model's bones in the viewport and key them into a `.clip.ron`, with mirror-pose and rest-pose buttons. | M |
+| **G2a** | **Cutscene runtime**: the `.cutscene.ron` format, every track kind, `Hidden` / `entity.visible`, `ctx.cutscene`, the Cutscene component, skipping to the end state, both runners, `at.Cutscene`, `automata check`. | M |
+| **G2b** | **Oberon Timeline**: the editor tab, preview through the cutscene camera, Add Shot From View, trimming and snapping, Record; an example intro cutscene that hands over to the game. | L |
+
+### Still open
+
+- Whether G1c should also key IK targets (a hand reaching a lever) rather
+  than bones alone.
+- Whether a cutscene may contain another cutscene (nested sequences).
+- Letterbox bars as a track kind, or left to the Fade and Subtitles
+  tracks.
+
 ## Order
 
 Agreed: **quick wins first.**
@@ -846,7 +910,9 @@ its own round (#8 above): co-op and party games first (F1a–F1h: spawning
 from scripts, connections, replication, Oberon and an example, LAN and
 dedicated servers, browser players, a join-code relay, Steam), then
 competitive play (F1i: server-checked movement, prediction, lag
-compensation).
+compensation). F1a ✅ came first: behaviour scripts spawn prefabs in Play
+and `run_scene` alike (Crate Drop). Keyframe animation and cutscenes (#9,
+ROADMAP G1–G2) were added after F1a and are queued after F1.
 
 ## Process note
 

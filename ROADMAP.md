@@ -1438,6 +1438,49 @@ Consoles aren't planned: they need platform-holder dev kits and NDAs.
 
 ---
 
+## Track G: Animation and cutscenes
+
+Planned after F1a: making animations and cutscenes in Oberon, not only
+playing them. The decisions, reasons and open questions are in
+[`NEXT_PLANS.md` #9](NEXT_PLANS.md#9-keyframe-animation-and-cutscenes--proposed).
+
+### G1. Keyframe animation ⬜ L
+Clips made in Oberon that animate entity properties (transforms, colours,
+lights, cameras, attributes, shader parameters) and play through the same
+Animation component and graphs as model clips.
+
+#### G1a. Keyframe clips ⬜ M
+`.clip.ron` files (tracks of keys by property path, eases, events),
+evaluated in Rust for both runners. The Animation component's **Clip
+Files** make their names usable in `Clip`, graph states, blend spaces,
+`entity.animation.play` and events. `at.Clip` builds them in Python;
+`automata check` validates them.
+
+#### G1b. Oberon Animation panel ⬜ L
+A dope sheet with a scrubbing playhead that previews in the scene view,
+**Record** (changes become keys), key editing, a curve view, an events row,
+undo and Edit as Text, and the live state during Play. Example: a door, a
+lift and a pulsing light.
+
+#### G1c. Bone posing ⬜ M
+Pose a rigged model's bones in the viewport and key them into a clip, with
+mirror-pose and rest-pose, for short character clips without Blender.
+
+### G2. Cutscenes ⬜ L
+A timeline of tracks bound to scene entities: camera shots, animations,
+keyframes, sounds, video, show/hide, events, subtitles and fades.
+
+#### G2a. Cutscene runtime ⬜ M
+`.cutscene.ron` with every track kind, a `Hidden` marker
+(`entity.visible`), `ctx.cutscene.play/skip`, `cutscene:*` channels, a
+Cutscene component with Play On Start, skipping to the end state, both
+runners, `at.Cutscene`, `automata check`.
+
+#### G2b. Oberon Timeline ⬜ L
+The Timeline tab: tracks, bars and keys, drag, trim and snap, preview
+through the cutscene camera, play without pressing Play, **Add Shot From
+View**, Record. Example: an intro cutscene that hands over to the game.
+
 ## Run order
 
 The order "proceed" follows. It finishes the graphics request first (as
@@ -1500,6 +1543,11 @@ per effort. Reorder any time by telling me.
 | 51 | F1g Join-code relay | M | ⬜ |
 | 52 | F1h Steam | M | ⬜ |
 | 53 | F1i Competitive: server-checked movement | L | ⬜ |
+| 54 | G1a Keyframe clips | M | ⬜ |
+| 55 | G1b Oberon Animation panel | L | ⬜ |
+| 56 | G1c Bone posing | M | ⬜ |
+| 57 | G2a Cutscene runtime | M | ⬜ |
+| 58 | G2b Oberon Timeline | L | ⬜ |
 
 Large phases may span several "proceed"s. Each one ends with a pushed,
 working step and a report on what's left in that phase.
