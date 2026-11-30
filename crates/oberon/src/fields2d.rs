@@ -456,7 +456,10 @@ pub fn cycle_shape(data: &mut EntityData) -> bool {
             ],
             closed: false,
         },
-        Shape2D::Polyline { .. } => Shape2D::Cuboid { extents: size },
+        // A line's bounds are thin; the box keeps at least half a unit.
+        Shape2D::Polyline { .. } => Shape2D::Cuboid {
+            extents: size.max(Vec2::splat(0.5)),
+        },
     };
     true
 }
@@ -783,6 +786,11 @@ mod tests {
             get(&d, Field2D::ColliderExtents(0)),
             Some(0.5),
             "as wide as the line"
+        );
+        assert_eq!(
+            get(&d, Field2D::ColliderExtents(1)),
+            Some(0.5),
+            "not a sliver"
         );
     }
 
