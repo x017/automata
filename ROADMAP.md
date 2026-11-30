@@ -1668,12 +1668,66 @@ Done:
 - Script **overlap** queries don't exist yet; H1e adds them (and shape
   casts) with the same `layers=`.
 
-#### H1c. Locks, fast bodies, one-way platforms ⬜ M
+#### H1c. Locks, fast bodies, one-way platforms ✅ M
 **Lock** position and rotation per axis (top-down games, 2.5D, upright
 characters), **Fast** (continuous collision, so bullets don't pass through
 walls), a **max speed**, and **one-way** colliders (jump up through a
 platform, land on it, drop down with a script call) in 2D and 3D,
 including tilemap tiles.
+
+Done:
+- **Body settings** (`RigidBody`): `lock_position` and `lock_rotation`
+  (`[bool; 3]`), `fast` and `max_speed` (0 = no cap), skipped in scene
+  files while default. Locks map to rapier's locked axes (in 2D, X/Y
+  movement and Z turning) and also drop locked axes from velocities that
+  scripts set. Fast turns on rapier CCD. Max Speed is clamped before and
+  after every step, so gravity, impulses and scripts can't beat it. All
+  change while running.
+- **Fast, measured:** rapier already sweeps fast dynamic bodies against
+  *fixed* ones, so a wall stops a 200 m/s ball either way. Against a
+  moving 0.2-thick panel a plain ball ends at x≈46 (straight through) and
+  a Fast one at x≈4.9. The docs say so: Fast is for things that move.
+- **One-way colliders** (`automata-physics` `one_way.rs`, `motion3d.rs`,
+  `motion2d.rs`): `Collider.one_way: Option<[f32; 3]>`, the solid side in
+  the collider's own axes. A physics hook keeps a body contact only if its
+  normal is within 60° of that side (`ALLOWED_COS` 0.5), and once refused
+  a contact stays refused until the pair separates (state in the contact's
+  `user_data`), so a body rising through a ledge doesn't snag halfway. The
+  character controller skips a one-way collider unless the character's
+  feet are at or above its top. Tilemaps gain `one_way: Vec<i32>` (cell
+  values, auto-tiles negative): those cells become separate one-row boxes,
+  solid from above.
+- **Drop-through:** `DropThrough` asks a world to ignore one-way colliders
+  for an entity for some seconds (the longer request wins; the body is
+  woken). Each world takes only requests for its own entities, since 2D
+  and 3D sync from the same scene. Scripts call
+  `entity.drop_through(seconds=0.3)`, through the native view, the shared
+  script API (`"drop"` write) and Oberon's bridge (`EntityWrite.drop`).
+- **Python:** `at.RigidBody(..., lock_position="z", lock_rotation="xyz",
+  fast=True, max_speed=12.0)` (letters or bool tuples; ValueErrors for
+  other letters and negative speeds), `Collider3D/2D.one_way(direction |
+  None)` and `.one_way_direction`, `Tilemap(..., one_way=[...])`,
+  `.with_one_way()`, stubs. Tests: `test_motion_platforms.py` (settings,
+  saving, falling with locks and caps, a script dropping a body through a
+  ledge, one-way tiles).
+- **Oberon:** Rigidbody **Lock Move** / **Lock Turn** X Y Z (2D: Lock Move
+  X Y and **Lock Rotation**), **Fast**, **Max Speed**; Collider and
+  Collider 2D **One-Way** and **Solid Side**; the tilemap palette's
+  **One-Way Tile** box for the picked tile, with a list of one-way tiles.
+  Each edit is one undo step (`ui/motion_ui.rs`, with tests). Play honours
+  everything, including `drop_through` from scripts.
+- **Engine tests:** `tests/motion.rs` (locks against pushes and while
+  running, 2D locks, Fast against a moving panel, max speed falling and
+  pushed, bodies and characters through one-way platforms in both worlds,
+  a turned platform, one-way tiles, dropping through, each world's own
+  drop requests).
+- **Example:** `examples/oberon/cloud_tower`: a 2D tower of one-way planks
+  (tiles) and clouds (colliders) with Down to drop through, a crate that
+  hangs over a ledge without tipping (Lock Rotation), a crate that
+  parachutes down (Max Speed 4), and two hoppers dropping 90 u/s pellets on
+  a sliding gate: plain ones mostly pass through, Fast ones never.
+  Docs: Physics guide **Body settings** and **One-way platforms**, API
+  reference, Oberon interface, 2D and workflow pages.
 
 #### H1d. More 2D shapes ⬜ M
 Convex polygons, segments and open/closed polylines in `Shape2D`, edited
@@ -1825,7 +1879,7 @@ animation. Reorder any time by telling me.
 | 47 | F1c Replication | L | ✅ |
 | 48 | H1a Fixed step and smooth motion | M | ✅ |
 | 49 | H1b Collision layers | M | ✅ |
-| 50 | H1c Locks, fast bodies, one-way platforms | M | ⬜ |
+| 50 | H1c Locks, fast bodies, one-way platforms | M | ✅ |
 | 51 | H1d More 2D shapes | M | ⬜ |
 | 52 | H1e Seeing and asking physics | M | ⬜ |
 | 53 | H2a Moving platforms, conveyors, currents | M | ⬜ |

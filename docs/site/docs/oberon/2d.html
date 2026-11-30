@@ -77,7 +77,7 @@ that doesn't loop stops on its last frame.</p>
 <h2 id="tilemaps">Tilemaps<a class="anchor" href="#tilemaps" aria-label="Link to this section">#</a></h2>
 <p>A tilemap's grid starts at its entity's position and grows right and up:
 cell (0, 0) is the bottom-left one.</p>
-<div class="table"><table><thead><tr><th>Field</th><th>Meaning</th></tr></thead><tbody><tr><td><strong>Tileset</strong></td><td>The image the tiles come from</td></tr><tr><td><strong>Tiles</strong></td><td>Its columns × rows of tiles</td></tr><tr><td><strong>Grid</strong></td><td>Width × height in cells</td></tr><tr><td><strong>Cell Size</strong></td><td>World units per cell</td></tr><tr><td><strong>Solid</strong></td><td>The painted cells collide with 2D bodies and characters. Turn it off for scenery</td></tr><tr><td><strong>Color</strong>, <strong>Pixel Art</strong>, <strong>Layer</strong></td><td>As for sprites</td></tr><tr><td><strong>Auto-tiles</strong></td><td>Named sets of 16 tiles painted as one (below)</td></tr></tbody></table></div>
+<div class="table"><table><thead><tr><th>Field</th><th>Meaning</th></tr></thead><tbody><tr><td><strong>Tileset</strong></td><td>The image the tiles come from</td></tr><tr><td><strong>Tiles</strong></td><td>Its columns × rows of tiles</td></tr><tr><td><strong>Grid</strong></td><td>Width × height in cells</td></tr><tr><td><strong>Cell Size</strong></td><td>World units per cell</td></tr><tr><td><strong>Solid</strong></td><td>The painted cells collide with 2D bodies and characters. Turn it off for scenery</td></tr><tr><td><strong>One-Way Tile</strong></td><td>Shown while a tile is picked: cells with that tile are platforms, jumped up through from below and stood on from above. The list under it names the one-way tiles</td></tr><tr><td><strong>Color</strong>, <strong>Pixel Art</strong>, <strong>Layer</strong></td><td>As for sprites</td></tr><tr><td><strong>Auto-tiles</strong></td><td>Named sets of 16 tiles painted as one (below)</td></tr></tbody></table></div>
 <h3 id="painting">Painting<a class="anchor" href="#painting" aria-label="Link to this section">#</a></h3>
 <p>Select the tilemap, then pick a tile in the Inspector's palette. You can
 also pick an auto-tile, or <strong>Erase</strong>. While a tile is picked, dragging in
@@ -127,7 +127,11 @@ component sets the scene's rate and can turn that off; Pixel Peaks has
 one on its "Physics" entity. See
 <a href="../guides/physics.html#physics-rate-and-smooth-motion">Physics rate and smooth motion</a>.</li><li>Collider 2D and solid tilemaps have a <strong>Layer</strong> row, and colliders a
 <strong>Collides With</strong> row, once Physics Settings names some
-<a href="../guides/physics.html#collision-layers">collision layers</a>.</li></ul>
+<a href="../guides/physics.html#collision-layers">collision layers</a>.</li><li>A 2D Rigidbody has <strong>Lock Move</strong> (X, Y), <strong>Lock Rotation</strong>, <strong>Fast</strong> and
+<strong>Max Speed</strong> (<a href="../guides/physics.html#body-settings">Body settings</a>).</li><li>A Collider 2D with <strong>One-Way</strong> ticked is solid only from its <strong>Solid
+Side</strong> (0, 1 is from above). Scripts call <code>entity.drop_through()</code> to fall
+through it; see <a href="../guides/physics.html#one-way-platforms">One-way platforms</a>
+and the Cloud Tower example.</li></ul>
 <p>Collider 2D shapes are <strong>Box</strong>, <strong>Circle</strong> and <strong>Capsule</strong>, with an
 <strong>Offset</strong>. <strong>Is Trigger</strong> makes a sensor that reports overlaps but doesn't
 block. Moving a character's Transform from a script teleports it, which is

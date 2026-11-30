@@ -14,7 +14,38 @@ at.RigidBody.kinematic_position()   # you set position; it pushes dynamic bodies
 ```
 
 Fine-tuning: `at.RigidBody(body_type="dynamic", gravity_scale=1.0,
-linear_damping=0.0, angular_damping=0.0, enabled=True)`.
+linear_damping=0.0, angular_damping=0.0, enabled=True)`, plus the
+[body settings](#body-settings) below.
+
+### Body settings
+
+```python
+at.RigidBody("dynamic", lock_rotation="z")         # slides, never tips over
+at.RigidBody("dynamic", lock_position="z")         # stays on a 2D-style plane
+at.RigidBody("dynamic", lock_rotation="xyz")       # never turns at all
+at.RigidBody("dynamic", fast=True)                 # bullets, pellets, thrown spears
+at.RigidBody("dynamic", max_speed=4.0)             # floats down, never runs away
+```
+
+- **Locks** freeze movement or turning along the named axes (letters
+  `"x"`, `"y"`, `"z"`, or a tuple of three booleans). A locked axis
+  ignores gravity, hits and impulses alike. In 2D only `lock_rotation="z"`
+  means anything for turning.
+- **Fast** (continuous collision) sweeps the body along its whole path
+  every step, so it can't skip past something thin between two steps.
+  Fixed walls and floors already stop every dynamic body this way, Fast or
+  not. Fast is for hitting things that **move**: kinematic doors and
+  platforms, and other bodies. It costs a little time per body, so tick
+  it only on small fast things.
+- **Max Speed** caps the body's speed in units a second (0, the default,
+  means no cap). A crate with `max_speed=4` falls at 4 a second whatever
+  the gravity.
+
+In Oberon the Rigidbody section has **Lock Move** and **Lock Turn** rows
+(X, Y, Z boxes; in 2D, Lock Move X Y and **Lock Rotation**), a **Fast**
+box and **Max Speed**. [Cloud Tower](../../../examples/oberon/cloud_tower/README.md)
+shows all three: crates that never tip and float down, and a hopper of
+Fast pellets that never skip past a sliding gate.
 
 ## Colliders
 
@@ -148,6 +179,44 @@ collides with; **✕** removes it (whatever was on it goes to Default) and
 a **Layer** row, and colliders a **Collides With** row once the scene has
 layers. [Sorting Yard](../../../examples/oberon/sorting_yard/README.md)
 sorts falling balls with layers.
+
+## One-way platforms
+
+A one-way collider is solid from one side only: jump up through a ledge
+from below and land on it from above.
+
+```python
+at.Collider2D.cuboid(4, 0.25).one_way()            # solid from above (0, 1)
+at.Collider2D.cuboid(0.25, 4).one_way((1, 0))      # solid from the right
+at.Collider3D.cuboid(4, 0.25, 4).one_way()         # solid from above (0, 1, 0)
+at.Collider3D.cuboid(4, 0.25, 4).one_way(None)     # solid all round again
+
+at.Tilemap("sprites/props.png", 16, 16, cells, one_way=[1])  # cell value 1 is one-way
+```
+
+The direction is the **solid side**, in the collider's own axes (turn the
+entity and the platform turns with it). Things moving into the platform
+from that side land on it; things coming from anywhere else pass through,
+until they're clear of it. On a tilemap, `one_way` lists cell values whose
+tiles are one-way from above (`-n` for auto-tile n-1, as in the cells); the
+rest of the map stays solid.
+
+To fall through the platform you stand on, call `drop_through` from a
+script:
+
+```python
+if entity.grounded and ctx.input.just_pressed("s"):
+    entity.drop_through(0.25)   # ignore every one-way platform for 0.25 s
+```
+
+It works for character controllers and for dynamic bodies. Solid colliders
+stay solid. Calling it again while dropping keeps the longer time.
+
+In Oberon, a collider has a **One-Way** box and a **Solid Side** row. For
+a tilemap, pick a tile (or auto-tile) in its palette and tick **One-Way
+Tile**; the list under it names every one-way tile.
+[Cloud Tower](../../../examples/oberon/cloud_tower/README.md) is a tower
+of one-way planks and clouds.
 
 ## The per-frame toolbox
 
@@ -385,6 +454,11 @@ def on_update(self, ctx):
   aren't an ignored pair in Physics Settings, that the collider's
   Collides With lists the other's layer, and that `automata check`
   doesn't warn about a misspelt layer name.
+- **A bullet skips past a moving door:** tick **Fast** on the bullet's
+  Rigidbody (or make the door thicker).
+- **Can't jump up through a ledge:** its collider isn't One-Way, or the
+  Solid Side points the wrong way; for tiles, check the tile is ticked
+  **One-Way Tile**.
 - **Player falls through the floor:** collider sizes don't match the
   visual scale (use full sizes), or the floor lacks `RigidBody.fixed()`.
 - **Kinematic character never moves:** you set `Transform.position` instead

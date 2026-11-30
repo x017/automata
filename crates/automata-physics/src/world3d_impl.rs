@@ -31,6 +31,9 @@ mod terrain;
 #[path = "ragdoll3d.rs"]
 mod ragdoll;
 
+#[path = "motion3d.rs"]
+mod motion;
+
 use crate::components::{
     BodyType, CharacterController, CharacterVelocity, Collider3D, RigidBody, Shape3D,
 };
@@ -108,6 +111,12 @@ pub struct PhysicsWorld3D {
     ragdoll_layouts: HashMap<usize, Option<std::sync::Arc<automata_scene::RagdollLayout>>>,
     /// The scene's collision layers (from its Physics Settings).
     layers: CollisionLayers,
+    /// One-way colliders and their solid side, in local axes (H1c).
+    one_way: HashMap<ColliderHandle, Vector>,
+    /// Entities dropping through one-way colliders, and the seconds left.
+    drops: HashMap<Entity, f32>,
+    /// Bodies with a max speed (m/s).
+    max_speeds: HashMap<r3::dynamics::RigidBodyHandle, f32>,
 }
 
 /// What a built model shape depends on: the loaded model (by identity, so
@@ -196,6 +205,9 @@ impl PhysicsWorld3D {
             ragdolls: HashMap::new(),
             ragdoll_layouts: HashMap::new(),
             layers: CollisionLayers::default(),
+            one_way: HashMap::new(),
+            drops: HashMap::new(),
+            max_speeds: HashMap::new(),
         }
     }
 
@@ -291,6 +303,7 @@ impl PhysicsWorld3D {
         self.sync_joints(scene);
         self.sync_ragdolls(scene);
         self.sync_layers(scene);
+        self.sync_motion(scene);
     }
 
     fn spawn_missing(&mut self, scene: &mut SceneWorld) {
@@ -346,7 +359,9 @@ impl PhysicsWorld3D {
             }
             .gravity_scale(body.gravity_scale)
             .linear_damping(body.linear_damping)
-            .angular_damping(body.angular_damping);
+            .angular_damping(body.angular_damping)
+            .locked_axes(motion::locked_axes(&body))
+            .ccd_enabled(body.fast);
 
             if let Some(t) = transform {
                 // The builder takes a scaled axis (axis × angle), not the
@@ -359,6 +374,9 @@ impl PhysicsWorld3D {
             let handle = self.bodies.insert(builder.build());
             self.entity_bodies.insert(entity, handle);
             self.body_entities.insert(handle, entity);
+            if body.max_speed > 0.0 {
+                self.max_speeds.insert(handle, body.max_speed);
+            }
             trace!(?entity, "physics: spawned 3D body");
 
             if let Some(c) = collider {
@@ -488,6 +506,7 @@ impl PhysicsWorld3D {
             }
         }
         let mut updates = Vec::new();
+        self.max_speeds.clear();
         let mut bodies_query = scene.query::<(hecs::Entity, &RigidBody, Option<&Transform>)>();
         for (entity, body, transform) in &mut bodies_query {
             if !body.enabled {
@@ -496,6 +515,9 @@ impl PhysicsWorld3D {
             let Some(&handle) = self.entity_bodies.get(&entity) else {
                 continue;
             };
+            if body.max_speed > 0.0 {
+                self.max_speeds.insert(handle, body.max_speed);
+            }
             let mut body = body.clone();
             let remote = scene.get::<&crate::Remote>(entity).is_ok();
             // `Some(type)` when the body's type has to change.
@@ -520,6 +542,13 @@ impl PhysicsWorld3D {
             rb.set_gravity_scale(body.gravity_scale, true);
             rb.set_linear_damping(body.linear_damping);
             rb.set_angular_damping(body.angular_damping);
+            let axes = motion::locked_axes(&body);
+            if rb.locked_axes() != axes {
+                rb.set_locked_axes(axes, true);
+            }
+            if rb.is_ccd_enabled() != body.fast {
+                rb.enable_ccd(body.fast);
+            }
             if let (BodyType::KinematicPosition, Some(t)) = (body.body_type, transform) {
                 rb.set_next_kinematic_translation(Vector::new(
                     t.position.x,
@@ -647,6 +676,9 @@ impl PhysicsWorld3D {
         let character_pos = *collider.position();
         // It walks through what its layer passes through.
         let groups = collider.collision_groups();
+        // And through one-way colliders it isn't above.
+        let skipped = self.one_way_skipped(entity, collider_handle, &character_pos);
+        let skip = |h: ColliderHandle, _: &r3::geometry::Collider| !skipped.contains(&h);
 
         let query = self.broad_phase.as_query_pipeline(
             self.narrow_phase.query_dispatcher(),
@@ -654,7 +686,8 @@ impl PhysicsWorld3D {
             &self.colliders,
             QueryFilter::default()
                 .exclude_rigid_body(body_handle)
-                .groups(groups),
+                .groups(groups)
+                .predicate(&skip),
         );
         let mut collisions = Vec::new();
         let movement = controller.move_shape(
@@ -727,6 +760,12 @@ impl PhysicsWorld3D {
         self.drive_ragdolls(dt);
         let splashes = self.water_effects(scene, dt);
         self.sim_time += f64::from(dt);
+        self.limit_speeds();
+        let dropping = self.dropping_colliders();
+        let hooks = motion::OneWayHooks {
+            dirs: &self.one_way,
+            dropping: &dropping,
+        };
 
         self.pipeline.step(
             Vector::new(self.gravity.x, self.gravity.y, self.gravity.z),
@@ -740,9 +779,11 @@ impl PhysicsWorld3D {
             &mut self.multibody_joints,
             &mut self.soft_bodies,
             &mut self.ccd,
-            &(),
+            &hooks,
             &events,
         );
+        self.limit_speeds();
+        self.tick_drops(dt);
 
         let mut tick = PhysicsTick {
             splashes,
@@ -876,6 +917,8 @@ impl PhysicsWorld3D {
     pub fn set_velocity(&mut self, entity: Entity, velocity: Vec3) {
         if let Some(&handle) = self.entity_bodies.get(&entity) {
             if let Some(body) = self.bodies.get_mut(handle) {
+                // Locked axes stay still, even against a script.
+                let velocity = motion::unlocked(body.locked_axes(), velocity);
                 body.set_linvel(Vector::new(velocity.x, velocity.y, velocity.z), true);
             }
         }

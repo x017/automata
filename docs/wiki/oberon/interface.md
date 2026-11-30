@@ -144,7 +144,10 @@ Shows the selected entity.
   Light, Spot Light, Camera, Environment, Rigidbody, Collider, Joint,
   Character Controller, Physics Settings (the scene's physics rate,
   Smooth Motion and collision layers), Script. Colliders, solid tilemaps
-  and solid terrain have a **Layer** row. Each
+  and solid terrain have a **Layer** row. Rigidbodies have **Lock Move**,
+  **Lock Turn**, **Fast** and **Max Speed**; colliders a **One-Way** box
+  and **Solid Side** ([Body settings](../guides/physics.md#body-settings),
+  [One-way platforms](../guides/physics.md#one-way-platforms)). Each
   section folds open and closed. The **⋮** menu has Reset, Copy/Paste
   Component, and Remove.
 - **Fields**: drag the label to scrub a number, or click the field and

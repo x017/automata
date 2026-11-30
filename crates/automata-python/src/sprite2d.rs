@@ -381,6 +381,18 @@ fn autotiles(list: &[Bound<'_, PyAny>]) -> PyResult<Vec<AutoTile>> {
         .collect()
 }
 
+/// One-way cell values, sorted without repeats; 0 (empty) isn't one.
+fn one_way_cells(mut values: Vec<i32>) -> PyResult<Vec<i32>> {
+    if values.contains(&0) {
+        return Err(PyValueError::new_err(
+            "one_way lists cell values like 2 or -1; 0 is an empty cell",
+        ));
+    }
+    values.sort_unstable();
+    values.dedup();
+    Ok(values)
+}
+
 impl PyTilemap {
     fn edited(&self, f: impl FnOnce(&mut Tilemap)) -> Self {
         let mut inner = self.inner.clone();
@@ -395,7 +407,7 @@ impl PyTilemap {
     #[pyo3(signature = (
         width=16, height=9, tileset="", columns=1, rows=1, tile_size=1.0,
         autotiles=Vec::new(), color=(1.0, 1.0, 1.0, 1.0), pixelated=true, layer=0, collide=true,
-        collision_layer=""
+        collision_layer="", one_way=Vec::new()
     ))]
     #[allow(clippy::too_many_arguments)] // Python keyword arguments
     #[allow(clippy::needless_pass_by_value)] // pyo3 extracts owned values
@@ -412,6 +424,7 @@ impl PyTilemap {
         layer: i32,
         collide: bool,
         collision_layer: &str,
+        one_way: Vec<i32>,
     ) -> PyResult<Self> {
         let mut inner = Tilemap::new(grid("width", width)?, grid("height", height)?);
         tileset.clone_into(&mut inner.tileset);
@@ -424,6 +437,7 @@ impl PyTilemap {
         inner.layer = layer;
         inner.collide = collide;
         inner.collision_layer = crate::physics_components::layer_name(collision_layer)?;
+        inner.one_way = one_way_cells(one_way)?;
         Ok(Self { inner })
     }
 
@@ -434,7 +448,7 @@ impl PyTilemap {
     #[pyo3(signature = (
         rows_text, legend, tileset="", columns=1, rows=1, tile_size=1.0,
         autotiles=Vec::new(), color=(1.0, 1.0, 1.0, 1.0), pixelated=true, layer=0, collide=true,
-        collision_layer=""
+        collision_layer="", one_way=Vec::new()
     ))]
     #[allow(clippy::too_many_arguments)] // Python keyword arguments
     #[allow(clippy::needless_pass_by_value)] // pyo3 extracts owned values
@@ -451,6 +465,7 @@ impl PyTilemap {
         layer: i32,
         collide: bool,
         collision_layer: &str,
+        one_way: Vec<i32>,
     ) -> PyResult<Self> {
         let text: Vec<&str> = rows_text.iter().map(String::as_str).collect();
         let legend: Vec<(char, i32)> = legend.into_iter().collect();
@@ -465,6 +480,7 @@ impl PyTilemap {
         inner.layer = layer;
         inner.collide = collide;
         inner.collision_layer = crate::physics_components::layer_name(collision_layer)?;
+        inner.one_way = one_way_cells(one_way)?;
         Ok(Self { inner })
     }
 
@@ -550,6 +566,21 @@ impl PyTilemap {
     #[getter]
     fn collision_layer(&self) -> String {
         self.inner.collision_layer.clone()
+    }
+
+    /// The cell values that are one-way platforms: jumped up through from
+    /// below, stood on from above.
+    #[getter]
+    fn one_way(&self) -> Vec<i32> {
+        self.inner.one_way.clone()
+    }
+
+    /// A copy where these cell values are one-way platforms (``[]`` for
+    /// none).
+    #[allow(clippy::needless_pass_by_value)] // pyo3 extracts owned values
+    fn with_one_way(&self, values: Vec<i32>) -> PyResult<Self> {
+        let cells = one_way_cells(values)?;
+        Ok(self.edited(|m| m.one_way = cells))
     }
 
     /// Drawing order among sprites.

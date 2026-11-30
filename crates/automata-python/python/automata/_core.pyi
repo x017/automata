@@ -1126,6 +1126,7 @@ class EntityView:
     @property
     def ragdoll_state(self) -> Optional[dict[str, Any]]: ...
     def ragdoll_edit(self, **changes: Any) -> None: ...
+    def drop_through(self, seconds: float = 0.3) -> None: ...
     @property
     def sprite_state(self) -> Optional[dict[str, Any]]: ...
     def sprite_edit(self, **changes: Any) -> None: ...
@@ -1531,6 +1532,7 @@ class Tilemap:
         layer: int = 0,
         collide: bool = True,
         collision_layer: str = "",
+        one_way: List[int] = ...,
     ) -> None: ...
     @staticmethod
     def from_rows(
@@ -1546,6 +1548,7 @@ class Tilemap:
         layer: int = 0,
         collide: bool = True,
         collision_layer: str = "",
+        one_way: List[int] = ...,
     ) -> "Tilemap": ...
     def get(self, x: int, y: int) -> int: ...
     def tile_at(self, x: int, y: int) -> Optional[int]: ...
@@ -1570,6 +1573,11 @@ class Tilemap:
     @property
     def collision_layer(self) -> str:
         """Its collision layer (``""``: Default)."""
+    @property
+    def one_way(self) -> List[int]:
+        """Cell values that are one-way platforms: jumped up through from
+        below, stood on from above (``entity.drop_through()`` drops off)."""
+    def with_one_way(self, values: List[int]) -> "Tilemap": ...
     @property
     def layer(self) -> int: ...
     @property
@@ -1894,7 +1902,16 @@ class RigidBody:
         linear_damping: float = 0.0,
         angular_damping: float = 0.0,
         enabled: bool = True,
-    ) -> None: ...
+        lock_position: Union[str, tuple[bool, bool, bool], None] = None,
+        lock_rotation: Union[str, tuple[bool, bool, bool], None] = None,
+        fast: bool = False,
+        max_speed: float = 0.0,
+    ) -> None:
+        """``lock_position`` / ``lock_rotation``: axes it can't move along
+        or turn around (``"z"``, ``"xyz"`` or three booleans; in 2D only
+        X and Y moves and Z turns count). ``fast``: continuous collision,
+        so quick things don't pass through thin or moving things.
+        ``max_speed``: the most units per second it moves (0: no limit)."""
     @classmethod
     def dynamic(cls) -> RigidBody: ...
     @classmethod
@@ -1905,6 +1922,16 @@ class RigidBody:
     def kinematic_position(cls) -> RigidBody: ...
     @property
     def body_type(self) -> str: ...
+    @property
+    def lock_position(self) -> str: ...
+    @property
+    def lock_rotation(self) -> str: ...
+    @property
+    def fast(self) -> bool: ...
+    @property
+    def max_speed(self) -> float: ...
+    @property
+    def gravity_scale(self) -> float: ...
 
 class Collider3D:
     """A 3D physics collider component."""
@@ -1933,6 +1960,12 @@ class Collider3D:
     def collides_with(self, layers: Optional[list[str]]) -> Collider3D:
         """Only collide with these layers (and only those whose layer lets
         them); ``None`` goes back to whatever its layer collides with."""
+    def one_way(self, direction: Optional[tuple[float, float, float]] = (0.0, 1.0, 0.0)) -> Collider3D:
+        """One-way: things pass through moving along ``direction`` and land
+        on that side (a platform you jump up through). Turns with the
+        entity; ``None`` makes it solid again."""
+    @property
+    def one_way_direction(self) -> Optional[list[float]]: ...
 
 class Collider2D:
     """A 2D physics collider component."""
@@ -1954,6 +1987,12 @@ class Collider2D:
     def collides_with(self, layers: Optional[list[str]]) -> Collider2D:
         """Only collide with these layers (and only those whose layer lets
         them); ``None`` goes back to whatever its layer collides with."""
+    def one_way(self, direction: Optional[tuple[float, float]] = (0.0, 1.0)) -> Collider2D:
+        """One-way: things pass through moving along ``direction`` and land
+        on that side (a platform you jump up through). Turns with the
+        entity; ``None`` makes it solid again."""
+    @property
+    def one_way_direction(self) -> Optional[list[float]]: ...
 
 class CharacterController:
     """A kinematic character controller component."""

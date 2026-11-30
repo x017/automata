@@ -287,6 +287,27 @@ impl Ui {
                     y,
                     w,
                     e,
+                    "One-Way",
+                    Flag::TwoD(Flag2D::ColliderOneWay),
+                );
+                y = self.fields_row(
+                    canvas,
+                    x,
+                    y,
+                    w,
+                    e,
+                    "Solid Side",
+                    &[
+                        Field::TwoD(Field2D::ColliderOneWayDir(0)),
+                        Field::TwoD(Field2D::ColliderOneWayDir(1)),
+                    ],
+                );
+                y = self.flag_row(
+                    canvas,
+                    x,
+                    y,
+                    w,
+                    e,
                     "Enabled",
                     Flag::TwoD(Flag2D::ColliderEnabled),
                 );
@@ -925,6 +946,7 @@ impl Ui {
         y = self.flag_row(canvas, x, y, w, e, "Solid", Flag::TwoD(Flag2D::TileCollide));
         if m.collide {
             y = self.layer_rows(canvas, x, y, w, e, crate::layers::LayerOwner::Tilemap);
+            y = self.one_way_tile_rows(canvas, x, y, w, e);
         }
         y = self.flag_row(
             canvas,
@@ -941,6 +963,57 @@ impl Ui {
             m.width, m.height
         );
         self.gfx_note(canvas, x, y, w, &note)
+    }
+
+    /// One-Way for the tile the brush paints, and which tiles are one-way.
+    fn one_way_tile_rows(
+        &mut self,
+        canvas: &mut Canvas,
+        x: f32,
+        mut y: f32,
+        w: f32,
+        e: &EntityEntry,
+    ) -> f32 {
+        let Some(m) = e.data.tilemap.as_ref() else {
+            return y;
+        };
+        if let Some(BrushTool::Tile(v)) = self.brush.tool.filter(|t| *t != BrushTool::Tile(0)) {
+            let r = Rect::new(x, y, w, layout::FIELD_H);
+            self.tip(
+                r,
+                "Cells with the picked tile are platforms: jumped up through \
+                 from below, stood on from above",
+            );
+            y = self.flag_row(
+                canvas,
+                x,
+                y,
+                w,
+                e,
+                "One-Way Tile",
+                Flag::TwoD(Flag2D::TileOneWay(v)),
+            );
+        }
+        if m.one_way.is_empty() {
+            if !matches!(self.brush.tool, Some(BrushTool::Tile(v)) if v != 0) {
+                y = self.dim_lines(canvas, x, y, w, &["Pick a tile to make it one-way."]);
+            }
+        } else {
+            let names: Vec<String> = m
+                .one_way
+                .iter()
+                .map(|&v| match usize::try_from(-v) {
+                    Ok(k) => m
+                        .autotiles
+                        .get(k - 1)
+                        .map_or_else(|| format!("auto-tile {k}"), |a| format!("\"{}\"", a.name)),
+                    Err(_) => format!("tile {}", v - 1),
+                })
+                .collect();
+            let line = format!("One-way: {}", names.join(", "));
+            y = self.dim_lines(canvas, x, y, w, &[line.as_str()]);
+        }
+        y
     }
 
     /// Picks a tile brush (or switches the brush off if it's picked).

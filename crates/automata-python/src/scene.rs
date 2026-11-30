@@ -638,6 +638,8 @@ pub struct FrameWrites {
     pub ragdolls: Vec<(u64, automata_scene::RagdollEdit)>,
     /// Sprite clips played and sprites flipped or retinted, in call order.
     pub sprites: Vec<(u64, automata_scene::SpriteEdit)>,
+    /// Entities dropping through one-way colliders, for how many seconds.
+    pub drops: Vec<(u64, f32)>,
 }
 
 /// Shared write buffer between the per-frame views and the game loop.
@@ -743,6 +745,16 @@ pub fn apply_writes(scene: &mut Scene, writes: &WriteQueue) {
     for (bits, edit) in drained.ragdolls {
         if let Some(entity) = EntityId::from_bits(bits) {
             edit.apply(scene.world_mut(), entity);
+        }
+    }
+    for (bits, seconds) in drained.drops {
+        if let Some(entity) = EntityId::from_bits(bits) {
+            if scene.world().contains(entity) {
+                // The physics world picks this up on its next sync.
+                let _ = scene
+                    .world_mut()
+                    .insert_one(entity, automata_physics::DropThrough { seconds });
+            }
         }
     }
     for (bits, edit) in drained.sprites {
@@ -1411,6 +1423,20 @@ impl EntityView {
             }
         }
         self.writes.borrow_mut().ragdolls.push((self.id, edit));
+        Ok(())
+    }
+
+    /// Lets the entity fall (or move) through one-way colliders for
+    /// `seconds` (applied after the callback returns). Behaviour scripts
+    /// use `entity.drop_through()`.
+    #[pyo3(signature = (seconds = automata_physics::one_way::DEFAULT_DROP_SECONDS))]
+    fn drop_through(&self, seconds: f32) -> PyResult<()> {
+        if !seconds.is_finite() || seconds <= 0.0 {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "drop_through takes a number of seconds above 0, got {seconds}"
+            )));
+        }
+        self.writes.borrow_mut().drops.push((self.id, seconds));
         Ok(())
     }
 

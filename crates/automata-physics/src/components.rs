@@ -66,6 +66,31 @@ pub struct RigidBody {
     pub angular_damping: f32,
     /// Set to `false` to exclude this body from the simulation.
     pub enabled: bool,
+    /// Keeps it from moving along world X, Y, Z (2D uses X and Y). Forces
+    /// and collisions can't push it that way; a script still can.
+    #[serde(default, skip_serializing_if = "none_locked")]
+    pub lock_position: [bool; 3],
+    /// Keeps it from turning about world X, Y, Z (2D turns only about Z):
+    /// upright characters, top-down games.
+    #[serde(default, skip_serializing_if = "none_locked")]
+    pub lock_rotation: [bool; 3],
+    /// Continuous collision detection: a fast, small body (a bullet) can't
+    /// pass through a thin wall between two steps. Costs a little per body.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fast: bool,
+    /// The fastest it may move (m/s); `0.0`: no limit.
+    #[serde(default, skip_serializing_if = "is_zero_speed")]
+    pub max_speed: f32,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if signature
+fn none_locked(v: &[bool; 3]) -> bool {
+    !v.iter().any(|&b| b)
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if signature
+fn is_zero_speed(v: &f32) -> bool {
+    *v <= 0.0
 }
 
 impl Default for RigidBody {
@@ -76,6 +101,10 @@ impl Default for RigidBody {
             linear_damping: 0.0,
             angular_damping: 0.0,
             enabled: true,
+            lock_position: [false; 3],
+            lock_rotation: [false; 3],
+            fast: false,
+            max_speed: 0.0,
         }
     }
 }
@@ -140,6 +169,44 @@ impl RigidBody {
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
         self
+    }
+
+    /// Builder-style `lock_position` setter (world X, Y, Z).
+    #[must_use]
+    pub fn locking_position(mut self, x: bool, y: bool, z: bool) -> Self {
+        self.lock_position = [x, y, z];
+        self
+    }
+
+    /// Builder-style `lock_rotation` setter (about world X, Y, Z).
+    #[must_use]
+    pub fn locking_rotation(mut self, x: bool, y: bool, z: bool) -> Self {
+        self.lock_rotation = [x, y, z];
+        self
+    }
+
+    /// Builder-style `fast` setter (continuous collision).
+    #[must_use]
+    pub fn fast(mut self, fast: bool) -> Self {
+        self.fast = fast;
+        self
+    }
+
+    /// Builder-style `max_speed` setter (m/s, `0.0`: no limit).
+    #[must_use]
+    pub fn max_speed(mut self, speed: f32) -> Self {
+        self.max_speed = speed.max(0.0);
+        self
+    }
+
+    /// `velocity` cut down to `max_speed` (unchanged without a limit).
+    #[must_use]
+    pub fn limit_speed(&self, velocity: Vec3) -> Vec3 {
+        if self.max_speed > 0.0 && velocity.length_squared() > self.max_speed * self.max_speed {
+            velocity.normalize_or_zero() * self.max_speed
+        } else {
+            velocity
+        }
     }
 }
 
@@ -267,6 +334,11 @@ pub struct Collider<S> {
     /// touches in the scene's table).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub collides_with: Option<Vec<String>>,
+    /// One-way: things pass through it except when they come from this
+    /// side, the direction in the entity's local axes (`[0, 1, 0]`: land
+    /// on top, jump up through from below). `None`: solid from every side.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub one_way: Option<[f32; 3]>,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if signature
@@ -292,7 +364,19 @@ impl<S> Collider<S> {
             offset: [0.0; 3],
             layer: String::new(),
             collides_with: None,
+            one_way: None,
         }
+    }
+
+    /// Builder-style `one_way` setter: solid only from `direction`'s side
+    /// (local axes; `None` for solid all round). A zero direction is
+    /// `None`.
+    #[must_use]
+    pub fn one_way(mut self, direction: Option<Vec3>) -> Self {
+        self.one_way = direction
+            .and_then(Vec3::try_normalize)
+            .map(|d| d.to_array());
+        self
     }
 
     /// Builder-style `layer` setter (a layer name; "" is Default).

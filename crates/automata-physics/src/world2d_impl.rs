@@ -21,6 +21,9 @@ use r2::pipeline::{ChannelEventCollector, PhysicsPipeline, QueryFilter, QueryFil
 use rapier2d as r2;
 use tracing::trace;
 
+#[path = "motion2d.rs"]
+mod motion;
+
 use crate::components::{
     BodyType, CharacterController, CharacterVelocity, Collider2D, RigidBody, Shape2D,
 };
@@ -88,6 +91,14 @@ pub struct PhysicsWorld2D {
     tilemaps: HashMap<Entity, u64>,
     /// The scene's collision layers (from its Physics Settings).
     layers: CollisionLayers,
+    /// One-way colliders and their solid side, in local axes (H1c).
+    one_way: HashMap<ColliderHandle, Vector>,
+    /// The colliders of one-way tilemap cells.
+    tile_one_way: std::collections::HashSet<ColliderHandle>,
+    /// Entities dropping through one-way colliders, and the seconds left.
+    drops: HashMap<Entity, f32>,
+    /// Bodies with a max speed (m/s).
+    max_speeds: HashMap<r2::dynamics::RigidBodyHandle, f32>,
 }
 
 impl std::fmt::Debug for PhysicsWorld2D {
@@ -141,6 +152,10 @@ impl PhysicsWorld2D {
             statics: HashMap::new(),
             tilemaps: HashMap::new(),
             layers: CollisionLayers::default(),
+            one_way: HashMap::new(),
+            tile_one_way: std::collections::HashSet::new(),
+            drops: HashMap::new(),
+            max_speeds: HashMap::new(),
         }
     }
 
@@ -233,6 +248,7 @@ impl PhysicsWorld2D {
         self.despawn_removed(scene);
         self.sync_joints(scene);
         self.sync_layers(scene);
+        self.sync_motion(scene);
     }
 
     fn spawn_missing(&mut self, scene: &mut SceneWorld) {
@@ -265,7 +281,9 @@ impl PhysicsWorld2D {
             }
             .gravity_scale(body.gravity_scale)
             .linear_damping(body.linear_damping)
-            .angular_damping(body.angular_damping);
+            .angular_damping(body.angular_damping)
+            .locked_axes(motion::locked_axes(&body))
+            .ccd_enabled(body.fast);
 
             if let Some(t) = transform {
                 let angle = t.rotation.to_euler(glam::EulerRot::XYZ).2;
@@ -277,6 +295,9 @@ impl PhysicsWorld2D {
             let handle = self.bodies.insert(builder.build());
             self.entity_bodies.insert(entity, handle);
             self.body_entities.insert(handle, entity);
+            if body.max_speed > 0.0 {
+                self.max_speeds.insert(handle, body.max_speed);
+            }
             trace!(?entity, "physics: spawned 2D body");
 
             if let Some(c) = collider {
@@ -321,6 +342,7 @@ impl PhysicsWorld2D {
 
     fn update_existing(&mut self, scene: &mut SceneWorld) {
         let mut updates = Vec::new();
+        self.max_speeds.clear();
         let mut bodies_query = scene.query::<(hecs::Entity, &RigidBody, Option<&Transform>)>();
         for (entity, body, transform) in &mut bodies_query {
             if !body.enabled {
@@ -329,6 +351,9 @@ impl PhysicsWorld2D {
             let Some(&handle) = self.entity_bodies.get(&entity) else {
                 continue;
             };
+            if body.max_speed > 0.0 {
+                self.max_speeds.insert(handle, body.max_speed);
+            }
             let mut body = body.clone();
             let remote = scene.get::<&crate::Remote>(entity).is_ok();
             // `Some(type)` when the body's type has to change.
@@ -353,6 +378,13 @@ impl PhysicsWorld2D {
             rb.set_gravity_scale(body.gravity_scale, true);
             rb.set_linear_damping(body.linear_damping);
             rb.set_angular_damping(body.angular_damping);
+            let axes = motion::locked_axes(&body);
+            if rb.locked_axes() != axes {
+                rb.set_locked_axes(axes, true);
+            }
+            if rb.is_ccd_enabled() != body.fast {
+                rb.enable_ccd(body.fast);
+            }
             if let (BodyType::KinematicPosition, Some(t)) = (body.body_type, transform) {
                 let angle = t.rotation.to_euler(glam::EulerRot::XYZ).2;
                 rb.set_next_kinematic_translation(Vector::new(t.position.x, t.position.y));
@@ -455,7 +487,12 @@ impl PhysicsWorld2D {
             let Ok(map) = scene.get::<&automata_scene::Tilemap>(entity) else {
                 continue;
             };
-            let boxes = map.solid_boxes();
+            let boxes: Vec<([u32; 4], bool)> = map
+                .solid_boxes()
+                .into_iter()
+                .map(|b| (b, false))
+                .chain(map.one_way_boxes().into_iter().map(|b| (b, true)))
+                .collect();
             let size = map.tile_size;
             drop(map);
             let handle = self
@@ -464,7 +501,7 @@ impl PhysicsWorld2D {
             self.entity_bodies.insert(entity, handle);
             self.body_entities.insert(handle, entity);
             let scale = t.scale.truncate().abs() * size;
-            for [x0, y0, x1, y1] in boxes {
+            for ([x0, y0, x1, y1], one_way) in boxes {
                 #[allow(clippy::cast_precision_loss)] // ≤ 1024 cells
                 let (lo, hi) = (
                     glam::Vec2::new(x0 as f32, y0 as f32) * scale,
@@ -479,6 +516,9 @@ impl PhysicsWorld2D {
                 let c = self
                     .colliders
                     .insert_with_parent(collider, handle, &mut self.bodies);
+                if one_way {
+                    self.tile_one_way.insert(c);
+                }
                 self.entity_colliders.entry(entity).or_insert(c);
             }
             self.tilemaps.insert(entity, key);
@@ -571,13 +611,17 @@ impl PhysicsWorld2D {
             }
         }
 
+        // And through one-way colliders it isn't above.
+        let skipped = self.one_way_skipped(entity, collider_handle, &character_pos);
+        let skip = |h: ColliderHandle, _: &r2::geometry::Collider| !skipped.contains(&h);
         let query = self.broad_phase.as_query_pipeline(
             self.narrow_phase.query_dispatcher(),
             &self.bodies,
             &self.colliders,
             QueryFilter::default()
                 .exclude_rigid_body(body_handle)
-                .groups(groups),
+                .groups(groups)
+                .predicate(&skip),
         );
         let mut collisions = Vec::new();
         let movement = controller.move_shape(
@@ -626,6 +670,12 @@ impl PhysicsWorld2D {
         let (force_send, force_recv) = std::sync::mpsc::channel();
         let (tear_send, _tear_recv) = std::sync::mpsc::channel();
         let events = ChannelEventCollector::new(collision_send, force_send, tear_send);
+        self.limit_speeds();
+        let dropping = self.dropping_colliders();
+        let hooks = motion::OneWayHooks {
+            dirs: &self.one_way,
+            dropping: &dropping,
+        };
 
         self.pipeline.step(
             Vector::new(self.gravity.x, self.gravity.y),
@@ -639,9 +689,11 @@ impl PhysicsWorld2D {
             &mut self.multibody_joints,
             &mut self.soft_bodies,
             &mut self.ccd,
-            &(),
+            &hooks,
             &events,
         );
+        self.limit_speeds();
+        self.tick_drops(dt);
 
         let mut tick = PhysicsTick::default();
         while let Ok(event) = collision_recv.try_recv() {
@@ -734,6 +786,8 @@ impl PhysicsWorld2D {
     pub fn set_velocity(&mut self, entity: Entity, velocity: Vec3) {
         if let Some(&handle) = self.entity_bodies.get(&entity) {
             if let Some(body) = self.bodies.get_mut(handle) {
+                // Locked axes stay still, even against a script.
+                let velocity = motion::unlocked(body.locked_axes(), velocity);
                 body.set_linvel(Vector::new(velocity.x, velocity.y), true);
             }
         }

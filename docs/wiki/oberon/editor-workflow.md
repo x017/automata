@@ -113,6 +113,9 @@ scene points at too many objects or shadows: try a lower graphics preset
 - `examples/oberon/sorting_yard/`: collision layers sort falling balls
   (Physics Settings layers, a collider's Layer and Collides With, and rays
   limited to layers).
+- `examples/oberon/cloud_tower/`: a 2D tower of one-way planks and clouds
+  you drop through, crates with locked rotation and a Max Speed, and Fast
+  pellets that never skip past a sliding gate.
 - `examples/oberon/net_lobby/`: host or join a network game, see who's
   playing and send messages between machines (`ctx.net`).
 - `examples/oberon/net_courtyard/`: everyone walks their own avatar;

@@ -392,6 +392,8 @@ class _EngineBackend(api.Backend):
                 if isinstance(nav.get("go"), list):
                     nav = {**nav, "go": tuple(nav["go"])}
                 view.nav_edit(**nav)
+            if "drop" in w:
+                view.drop_through(float(w["drop"]))
             rag = w.get("rag")
             if rag:
                 for impulse, bone in rag.get("push") or ():

@@ -241,6 +241,10 @@ pub enum Field {
     BodyLinearDamping,
     /// Rigid body angular damping.
     BodyAngularDamping,
+    /// Rigid body speed limit (0 = none).
+    BodyMaxSpeed,
+    /// One-way collider direction, axis 0..3.
+    ColliderOneWayDir(u8),
     /// Ball/capsule collider radius.
     ColliderRadius,
     /// Box collider full extent, axis 0..3.
@@ -449,6 +453,14 @@ pub enum Flag {
     MeshGlowShadows,
     /// Rigid body participates in simulation.
     BodyEnabled,
+    /// The body can't move along an axis (0..3).
+    BodyLockMove(u8),
+    /// The body can't turn around an axis (0..3).
+    BodyLockTurn(u8),
+    /// The body is checked along its whole path each step (CCD).
+    BodyFast,
+    /// The 3D collider is one-way (solid from one side).
+    ColliderOneWay,
     /// Collider is a trigger (sensor).
     ColliderSensor,
     /// Collider collides.
@@ -783,6 +795,8 @@ pub fn get(data: &EntityData, field: Field) -> Option<f32> {
         F::BodyGravityScale => data.rigid_body.as_ref()?.gravity_scale,
         F::BodyLinearDamping => data.rigid_body.as_ref()?.linear_damping,
         F::BodyAngularDamping => data.rigid_body.as_ref()?.angular_damping,
+        F::BodyMaxSpeed => data.rigid_body.as_ref()?.max_speed,
+        F::ColliderOneWayDir(i) => data.collider_3d.as_ref()?.one_way?[axis(i)],
         F::ColliderRadius => match data.collider_3d.as_ref()?.shape {
             Shape3D::Ball { radius } | Shape3D::Capsule { radius, .. } => radius,
             _ => return None,
@@ -1025,7 +1039,11 @@ pub fn range(field: Field) -> (f32, f32) {
         | F::JointBreakForce => (0.0, 1_000_000.0),
         F::ScatterDensity => (0.0, 50.0),
         F::ScatterScale(_) => (0.01, 100.0),
-        F::EnvTemperature | F::EnvTint | F::EnvLift(_) | F::JointAxis(_) => (-1.0, 1.0),
+        F::EnvTemperature
+        | F::EnvTint
+        | F::EnvLift(_)
+        | F::JointAxis(_)
+        | F::ColliderOneWayDir(_) => (-1.0, 1.0),
         F::EnvContrast => (0.25, 3.0),
         F::EnvSaturation | F::EnvGain(_) => (0.0, 3.0),
         F::EnvGamma(_) => (0.1, 4.0),
@@ -1092,6 +1110,7 @@ pub fn range(field: Field) -> (f32, f32) {
         F::CameraFar => (0.01, 1_000_000.0),
         F::BodyLinearDamping
         | F::BodyAngularDamping
+        | F::BodyMaxSpeed
         | F::GrassDrawDistance
         | F::ColliderDensity
         | F::ColliderFriction
@@ -1203,8 +1222,9 @@ pub fn scrub_step(field: Field) -> f32 {
         | F::LightShadowDistance
         | F::EnvToonBands
         | F::EnvPalette
-        | F::NetMaxSpeed => 0.1,
-        F::Scale(_) | F::LightDirection(_) => 0.01,
+        | F::NetMaxSpeed
+        | F::BodyMaxSpeed => 0.1,
+        F::Scale(_) | F::LightDirection(_) | F::ColliderOneWayDir(_) => 0.01,
         _ => 0.02,
     }
 }
@@ -1562,6 +1582,15 @@ pub fn set(data: &mut EntityData, field: Field, value: f32) -> bool {
             Some(b) => b.angular_damping = v,
             None => return false,
         },
+        F::BodyMaxSpeed => match &mut data.rigid_body {
+            Some(b) => b.max_speed = v,
+            None => return false,
+        },
+        F::ColliderOneWayDir(i) => match data.collider_3d.as_mut().and_then(|c| c.one_way.as_mut())
+        {
+            Some(d) => d[axis(i)] = v,
+            None => return false,
+        },
         F::ColliderRadius => match data.collider_3d.as_mut().map(|c| &mut c.shape) {
             Some(Shape3D::Ball { radius } | Shape3D::Capsule { radius, .. }) => *radius = v,
             _ => return false,
@@ -1630,6 +1659,15 @@ pub fn set(data: &mut EntityData, field: Field, value: f32) -> bool {
     true
 }
 
+/// A one-way checkbox flipped: off, or on pointing up.
+#[must_use]
+pub fn toggled_one_way(current: Option<[f32; 3]>) -> Option<[f32; 3]> {
+    match current {
+        Some(_) => None,
+        None => Some([0.0, 1.0, 0.0]),
+    }
+}
+
 /// Reads a boolean property, or `None` if the entity lacks it.
 #[must_use]
 pub fn get_flag(data: &EntityData, flag: Flag) -> Option<bool> {
@@ -1639,6 +1677,10 @@ pub fn get_flag(data: &EntityData, flag: Flag) -> Option<bool> {
         Flag::SpotShadows => data.spot_light?.shadows,
         Flag::MeshGlowShadows => data.mesh_visual.as_ref()?.surface.glow_shadows,
         Flag::BodyEnabled => data.rigid_body.as_ref()?.enabled,
+        Flag::BodyLockMove(i) => data.rigid_body.as_ref()?.lock_position[axis(i)],
+        Flag::BodyLockTurn(i) => data.rigid_body.as_ref()?.lock_rotation[axis(i)],
+        Flag::BodyFast => data.rigid_body.as_ref()?.fast,
+        Flag::ColliderOneWay => data.collider_3d.as_ref()?.one_way.is_some(),
         Flag::ColliderSensor => data.collider_3d.as_ref()?.sensor,
         Flag::ColliderEnabled => data.collider_3d.as_ref()?.enabled,
         Flag::EnvFog => data.environment?.fog,
@@ -1699,6 +1741,22 @@ pub fn toggle(data: &mut EntityData, flag: Flag) -> bool {
         },
         Flag::BodyEnabled => match &mut data.rigid_body {
             Some(b) => b.enabled = !b.enabled,
+            None => return false,
+        },
+        Flag::BodyLockMove(i) => match &mut data.rigid_body {
+            Some(b) => b.lock_position[axis(i)] = !b.lock_position[axis(i)],
+            None => return false,
+        },
+        Flag::BodyLockTurn(i) => match &mut data.rigid_body {
+            Some(b) => b.lock_rotation[axis(i)] = !b.lock_rotation[axis(i)],
+            None => return false,
+        },
+        Flag::BodyFast => match &mut data.rigid_body {
+            Some(b) => b.fast = !b.fast,
+            None => return false,
+        },
+        Flag::ColliderOneWay => match &mut data.collider_3d {
+            Some(c) => c.one_way = toggled_one_way(c.one_way),
             None => return false,
         },
         Flag::ColliderSensor => match &mut data.collider_3d {

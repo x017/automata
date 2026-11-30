@@ -897,7 +897,7 @@ Run before everything else left on the roadmap.
 |---|---|---|
 | **H1a** ✅ | Fixed step bug, interpolation, Physics Rate setting, both runners. | M |
 | **H1b** ✅ | Collision layers and matrix, queries by layer. | M |
-| **H1c** | Locked axes, Fast (CCD), max speed, one-way colliders. | M |
+| **H1c** ✅ | Locked axes, Fast (CCD), max speed, one-way colliders. | M |
 | **H1d** | 2D polygons, segments, polylines, merged tilemap outlines, Outline From Sprite. | M |
 | **H1e** | Show Colliders everywhere; shape casts and overlaps for scripts. | M |
 | **H2a** | Moving platforms that carry, surface speed, Force Zones. | M |

@@ -74,6 +74,8 @@ pub enum Field2D {
     ColliderFriction,
     /// Collider 2D bounciness.
     ColliderRestitution,
+    /// Collider 2D one-way direction, X (0) / Y (1).
+    ColliderOneWayDir(u8),
 }
 
 /// A checkbox of a 2D component.
@@ -95,6 +97,10 @@ pub enum Flag2D {
     ColliderSensor,
     /// The 2D collider collides.
     ColliderEnabled,
+    /// The 2D collider is one-way (solid from one side).
+    ColliderOneWay,
+    /// Cells holding this value are one-way platforms.
+    TileOneWay(i32),
 }
 
 /// Whether a field holds a whole number.
@@ -137,6 +143,7 @@ pub fn range(field: Field2D) -> (f32, f32) {
         F::ColliderRadius => (0.005, 10_000.0),
         F::ColliderHalfHeight | F::ColliderDensity | F::ColliderFriction => (0.0, 10_000.0),
         F::FollowOffset(_) | F::FollowBounds(_) => (-1_000_000.0, 1_000_000.0),
+        F::ColliderOneWayDir(_) => (-1.0, 1.0),
     }
 }
 
@@ -201,6 +208,7 @@ pub fn get(data: &EntityData, field: Field2D) -> Option<f32> {
         F::ColliderDensity => data.collider_2d.as_ref()?.density,
         F::ColliderFriction => data.collider_2d.as_ref()?.friction,
         F::ColliderRestitution => data.collider_2d.as_ref()?.restitution,
+        F::ColliderOneWayDir(i) => data.collider_2d.as_ref()?.one_way?[slot(i, 2)],
     })
 }
 
@@ -298,7 +306,8 @@ pub fn set(data: &mut EntityData, field: Field2D, v: f32) -> bool {
         | F::ColliderHalfHeight
         | F::ColliderDensity
         | F::ColliderFriction
-        | F::ColliderRestitution => {
+        | F::ColliderRestitution
+        | F::ColliderOneWayDir(_) => {
             let Some(c) = &mut data.collider_2d else {
                 return false;
             };
@@ -313,6 +322,10 @@ pub fn set(data: &mut EntityData, field: Field2D, v: f32) -> bool {
                 (F::ColliderDensity, _) => c.density = v,
                 (F::ColliderFriction, _) => c.friction = v,
                 (F::ColliderRestitution, _) => c.restitution = v,
+                (F::ColliderOneWayDir(i), _) => match &mut c.one_way {
+                    Some(d) => d[slot(i, 2)] = v,
+                    None => return false,
+                },
                 _ => return false,
             }
         }
@@ -332,11 +345,38 @@ pub fn get_flag(data: &EntityData, flag: Flag2D) -> Option<bool> {
         Flag2D::TileCollide => data.tilemap.as_ref()?.collide,
         Flag2D::ColliderSensor => data.collider_2d.as_ref()?.sensor,
         Flag2D::ColliderEnabled => data.collider_2d.as_ref()?.enabled,
+        Flag2D::ColliderOneWay => data.collider_2d.as_ref()?.one_way.is_some(),
+        Flag2D::TileOneWay(v) => data.tilemap.as_ref()?.one_way.contains(&v),
     })
 }
 
 /// Flips a checkbox. Returns whether the entity has it.
 pub fn toggle(data: &mut EntityData, flag: Flag2D) -> bool {
+    match flag {
+        Flag2D::ColliderOneWay => {
+            let Some(c) = &mut data.collider_2d else {
+                return false;
+            };
+            c.one_way = crate::fields::toggled_one_way(c.one_way);
+            return true;
+        }
+        Flag2D::TileOneWay(v) => {
+            let Some(m) = &mut data.tilemap else {
+                return false;
+            };
+            if v == 0 {
+                return false;
+            }
+            if let Some(i) = m.one_way.iter().position(|&c| c == v) {
+                m.one_way.remove(i);
+            } else {
+                m.one_way.push(v);
+                m.one_way.sort_unstable();
+            }
+            return true;
+        }
+        _ => {}
+    }
     let slot: Option<&mut bool> = match flag {
         Flag2D::SpriteFlipX => data.sprite.as_mut().map(|s| &mut s.flip_x),
         Flag2D::SpriteFlipY => data.sprite.as_mut().map(|s| &mut s.flip_y),
@@ -350,6 +390,7 @@ pub fn toggle(data: &mut EntityData, flag: Flag2D) -> bool {
         Flag2D::TileCollide => data.tilemap.as_mut().map(|m| &mut m.collide),
         Flag2D::ColliderSensor => data.collider_2d.as_mut().map(|c| &mut c.sensor),
         Flag2D::ColliderEnabled => data.collider_2d.as_mut().map(|c| &mut c.enabled),
+        Flag2D::ColliderOneWay | Flag2D::TileOneWay(_) => None,
     };
     match slot {
         Some(b) => {

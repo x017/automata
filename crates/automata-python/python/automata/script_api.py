@@ -1027,6 +1027,7 @@ class Entity:
         self._rag_w: dict[str, Any] | None = None
         self._spr_w: dict[str, Any] | None = None
         self._video_w: list[list[Any]] | None = None
+        self._drop: float | None = None
 
     def _begin(self, record):
         """Starts a frame from a fresh record."""
@@ -1044,6 +1045,7 @@ class Entity:
         self._rag_w = None
         self._spr_w = None
         self._video_w = None
+        self._drop = None
         self.name = record.get("name") or ""
         self.script = record.get("script")
 
@@ -1246,6 +1248,21 @@ class Entity:
         ``frame``, ``color``, ``clip``, ``finished``. None without one."""
         return EntitySprite(self) if self._record.get("spr") is not None else None
 
+    def drop_through(self, seconds: float = 0.3) -> None:
+        """Lets it fall through one-way platforms (and one-way tiles) for
+        ``seconds``: press down to drop off a ledge you're standing on.
+
+        ::
+
+            if ctx.input.pressed("down") and self.entity.grounded:
+                self.entity.drop_through()
+        """
+        seconds = float(seconds)
+        if not seconds > 0.0 or seconds == float("inf"):
+            raise ValueError(f"drop_through takes a number of seconds above 0, got {seconds}")
+        self._drop = max(seconds, self._drop or 0.0)
+        self._dirty.add("drop")
+
     def despawn(self) -> None:
         """Removes the entity from the running scene (after this frame)."""
         self._despawn = True
@@ -1272,6 +1289,8 @@ class Entity:
             w["spr"] = dict(self._spr_w)
         if self._video_w:
             w["vid"] = [list(op) for op in self._video_w]
+        if self._drop is not None:
+            w["drop"] = self._drop
         for key in ("p", "r", "s", "v", "cam"):
             if key in d and self._vals.get(key) is not None:
                 w[key] = self._vals[key]

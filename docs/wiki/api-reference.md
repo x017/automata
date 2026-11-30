@@ -98,6 +98,9 @@ at.Tilemap.from_rows(rows_text, legend, **same options)   # top row first
 tm.get(x, y) -> int                # 0 empty, n tile n-1, -n auto-tile n-1
 tm.tile_at(x, y) -> int | None     # the tile shown, auto-tiles resolved
 tm.set(x, y, value) / tm.fill((x0, y0), (x1, y1), value) / tm.resize(w, h)
+# Tilemap(..., one_way=[1, -1]): cell values whose tiles are one-way from
+# above (n tile n-1, -n auto-tile n-1; ValueError for 0);
+# tm.one_way (sorted), tm.with_one_way([...])
                                    # each returns a changed copy
 tm.cell_at(x, y) -> (cx, cy)       # the cell under a local point
 tm.width, tm.height, tm.filled     # filled: painted cells
@@ -531,9 +534,15 @@ Scripts use the friendlier `entity.ragdoll`: `.on(push=None, bone=None)`,
 
 ```text
 at.RigidBody(body_type="dynamic", *, gravity_scale=1.0,
-             linear_damping=0.0, angular_damping=0.0, enabled=True)
+             linear_damping=0.0, angular_damping=0.0, enabled=True,
+             lock_position="", lock_rotation="", fast=False, max_speed=0.0)
 at.RigidBody.dynamic() / .fixed() / .kinematic_velocity() / .kinematic_position()
 body.body_type
+# lock_position / lock_rotation: axis letters ("z", "xy") or (bool, bool, bool);
+#   getters return letters. In 2D only lock_rotation="z" turns anything off.
+# fast: continuous collision against moving things (fixed ones always).
+# max_speed: units a second, 0 = no cap (ValueError if negative).
+# See guides/physics.md#body-settings.
 
 at.Collider3D.cuboid(x, y, z)      # FULL sizes
 at.Collider3D.ball(radius)
@@ -545,8 +554,10 @@ at.Collider3D.convex_hull(model)   # a model's convex hull (moving bodies)
 #                  .layer(name)       collision layer ("" / "Default": Default)
 #                  .collides_with(["World", ...] | None)  only touch these layers
 
+#                  .one_way(direction=(0, 1, 0) | None)  solid from that side only
 at.Collider2D.cuboid(x, y) / .ball(radius) / .capsule(half_height, radius)
-# same modifiers (.offset(x, y))
+# same modifiers (.offset(x, y), .one_way((0, 1)))
+# collider.one_way_direction -> list | None. See guides/physics.md#one-way-platforms.
 
 at.CharacterController(mode="normal", max_slope_climb_angle=0.7853982,
                        min_slope_slide_angle=0.5235988, autostep=None,
@@ -641,6 +652,7 @@ view.attach(to, bone="", offset=None)   # follow a bone from next frame (offset:
 view.detach()            # stop following, staying put
 view.attached_to         # (name, bone) | None
 view.despawn()           # queues removal (children too)
+view.drop_through(seconds=0.3)  # fall through one-way platforms for a while
 ```
 
 ```text
@@ -836,6 +848,7 @@ the number of frames run.
 | `net` | Its place in a network game (`EntityNet`): `mine` (this machine simulates it; always True offline), `id` (the same on every machine), `owner` (a player id), `authority` (`"server"` / `"owner"`), `velocity`, `networked`; `None` fields offline ([Multiplayer → Shared objects](oberon/multiplayer.md#shared-objects)) |
 | `view` | The engine's `EntityView` for this frame |
 | `despawn()` | At the end of the frame |
+| `drop_through(seconds=0.3)` | Ignore [one-way platforms](guides/physics.md#one-way-platforms) for that long (the longer time wins) |
 
 | `ctx` | |
 |---|---|

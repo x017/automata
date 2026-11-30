@@ -41,6 +41,7 @@ pub mod graphics;
 mod layers_ui;
 pub mod material_editor;
 pub mod menus;
+mod motion_ui;
 pub mod palette;
 pub mod picker;
 pub mod prefab_panel;
@@ -3154,6 +3155,7 @@ impl Ui {
                     Field::BodyAngularDamping,
                 );
                 y = self.flag_row(canvas, x, y, w, e, "Enabled", Flag::BodyEnabled);
+                y = self.motion_rows(canvas, x, y, w, e);
                 y += 6.0;
             }
         }
@@ -3172,6 +3174,8 @@ impl Ui {
                 y = self.float_row(canvas, x, y, w, e, "Bounciness", Field::ColliderRestitution);
                 y = self.layer_rows(canvas, x, y, w, e, crate::layers::LayerOwner::Collider);
                 y = self.flag_row(canvas, x, y, w, e, "Is Trigger", Flag::ColliderSensor);
+                y = self.flag_row(canvas, x, y, w, e, "One-Way", Flag::ColliderOneWay);
+                y = self.vec3_row(canvas, x, y, w, e, "Solid Side", Field::ColliderOneWayDir);
                 y = self.flag_row(canvas, x, y, w, e, "Enabled", Flag::ColliderEnabled);
                 y += 6.0;
             }

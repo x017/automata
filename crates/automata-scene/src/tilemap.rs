@@ -63,6 +63,10 @@ pub struct Tilemap {
     /// The collision layer its cells are on, by name (empty: Default;
     /// see the scene's Physics Settings).
     pub collision_layer: String,
+    /// Cell values that are one-way platforms (solid only from above:
+    /// jump up through them, land on top): `5` for tile 4, `-1` for the
+    /// first auto-tile, as in `cells`.
+    pub one_way: Vec<i32>,
 }
 
 impl Default for Tilemap {
@@ -94,7 +98,14 @@ impl Tilemap {
             layer: 0,
             collide: true,
             collision_layer: String::new(),
+            one_way: Vec::new(),
         }
+    }
+
+    /// Whether a cell value is a one-way platform.
+    #[must_use]
+    pub fn is_one_way(&self, cell: i32) -> bool {
+        cell != 0 && self.one_way.contains(&cell)
     }
 
     /// Tiles in the tileset (`columns × rows`).
@@ -231,7 +242,8 @@ impl Tilemap {
         let (w, h) = (self.width, self.height);
         let mut used = vec![false; (w * h) as usize];
         let solid = |x: u32, y: u32, used: &[bool]| {
-            self.get(i64::from(x), i64::from(y)) != 0 && !used[(y * w + x) as usize]
+            let c = self.get(i64::from(x), i64::from(y));
+            c != 0 && !self.is_one_way(c) && !used[(y * w + x) as usize]
         };
         let mut boxes = Vec::new();
         for y in 0..h {
@@ -261,6 +273,33 @@ impl Tilemap {
         boxes
     }
 
+    /// One-way cells merged along rows, `[x0, y0, x1, y1]` like
+    /// [`solid_boxes`](Self::solid_boxes) but one row high each, so every
+    /// box has a top to land on.
+    #[must_use]
+    pub fn one_way_boxes(&self) -> Vec<[u32; 4]> {
+        let mut boxes = Vec::new();
+        if self.one_way.is_empty() {
+            return boxes;
+        }
+        for y in 0..self.height {
+            let mut x = 0;
+            while x < self.width {
+                let one_way = |x: u32| self.is_one_way(self.get(i64::from(x), i64::from(y)));
+                if !one_way(x) {
+                    x += 1;
+                    continue;
+                }
+                let x0 = x;
+                while x < self.width && one_way(x) {
+                    x += 1;
+                }
+                boxes.push([x0, y, x, y + 1]);
+            }
+        }
+        boxes
+    }
+
     /// A content hash (physics rebuilds its colliders when it changes).
     #[must_use]
     pub fn shape_key(&self) -> u64 {
@@ -273,6 +312,7 @@ impl Tilemap {
         self.collision_layer.hash(&mut h);
         for &c in &self.cells {
             (c != 0).hash(&mut h);
+            self.is_one_way(c).hash(&mut h);
         }
         h.finish()
     }
@@ -336,6 +376,8 @@ struct TilemapFile {
     collide: bool,
     #[serde(skip_serializing_if = "String::is_empty")]
     collision_layer: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    one_way: Vec<i32>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -374,6 +416,7 @@ impl From<Tilemap> for TilemapFile {
             layer: m.layer,
             collide: m.collide,
             collision_layer: m.collision_layer,
+            one_way: m.one_way,
         }
     }
 }
@@ -406,6 +449,7 @@ impl From<TilemapFile> for Tilemap {
             layer: f.layer,
             collide: f.collide,
             collision_layer: f.collision_layer,
+            one_way: f.one_way,
         };
         map.fix_len();
         map

@@ -452,6 +452,9 @@ pub struct EntityWrite {
     pub spr: Option<automata_scene::SpriteEdit>,
     /// Requests to the entity's Video Player, in call order.
     pub vid: Vec<VideoWrite>,
+    /// Fall through one-way colliders for this many seconds
+    /// (`entity.drop_through()`).
+    pub drop: Option<f32>,
     /// Remove the entity from the running scene.
     pub despawn: bool,
 }
@@ -1592,6 +1595,10 @@ fn parse_write(w: &Json) -> Option<EntityWrite> {
         rag: w.get("rag").and_then(parse_rag),
         spr: w.get("spr").and_then(parse_spr),
         vid: w.get("vid").map(parse_vid).unwrap_or_default(),
+        drop: w
+            .get("drop")
+            .and_then(num)
+            .filter(|s| s.is_finite() && *s > 0.0),
         despawn: matches!(w.get("despawn"), Some(Json::Bool(true))),
     })
 }

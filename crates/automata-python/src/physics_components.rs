@@ -35,15 +35,36 @@ impl PyRigidBody {
 #[pymethods]
 impl PyRigidBody {
     #[new]
-    #[pyo3(signature = (body_type = "dynamic", *, gravity_scale = 1.0, linear_damping = 0.0, angular_damping = 0.0, enabled = true))]
+    #[pyo3(signature = (
+        body_type = "dynamic",
+        *,
+        gravity_scale = 1.0,
+        linear_damping = 0.0,
+        angular_damping = 0.0,
+        enabled = true,
+        lock_position = None,
+        lock_rotation = None,
+        fast = false,
+        max_speed = 0.0,
+    ))]
+    #[allow(clippy::too_many_arguments, clippy::needless_pass_by_value)] // Python kwargs
     fn new(
         body_type: &str,
         gravity_scale: f32,
         linear_damping: f32,
         angular_damping: f32,
         enabled: bool,
+        lock_position: Option<Axes>,
+        lock_rotation: Option<Axes>,
+        fast: bool,
+        max_speed: f32,
     ) -> PyResult<Self> {
         let body_type = parse_body_type(body_type)?;
+        if !max_speed.is_finite() || max_speed < 0.0 {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "max_speed is a speed in units per second (0 for no limit), got {max_speed}"
+            )));
+        }
         Ok(Self {
             inner: automata_physics::RigidBody {
                 body_type,
@@ -51,6 +72,10 @@ impl PyRigidBody {
                 linear_damping,
                 angular_damping,
                 enabled,
+                lock_position: axes(lock_position.as_ref(), "lock_position")?,
+                lock_rotation: axes(lock_rotation.as_ref(), "lock_rotation")?,
+                fast,
+                max_speed,
             },
         })
     }
@@ -97,8 +122,129 @@ impl PyRigidBody {
         }
     }
 
+    /// Which of X, Y, Z it can't move along, e.g. ``"z"`` (``""`` for none).
+    #[getter]
+    fn lock_position(&self) -> String {
+        axes_name(self.inner.lock_position)
+    }
+
+    /// Which axes it can't turn around, e.g. ``"xyz"`` (``""`` for none).
+    #[getter]
+    fn lock_rotation(&self) -> String {
+        axes_name(self.inner.lock_rotation)
+    }
+
+    /// Checked against walls and moving things along its whole path each
+    /// step (continuous collision), for bullets and other quick things.
+    #[getter]
+    fn fast(&self) -> bool {
+        self.inner.fast
+    }
+
+    /// The most units per second it can move; 0 for no limit.
+    #[getter]
+    fn max_speed(&self) -> f32 {
+        self.inner.max_speed
+    }
+
+    #[getter]
+    fn gravity_scale(&self) -> f32 {
+        self.inner.gravity_scale
+    }
+
     fn __repr__(&self) -> String {
-        format!("RigidBody({:?})", self.inner.body_type)
+        let b = &self.inner;
+        let mut s = format!("RigidBody({:?}", b.body_type);
+        if b.lock_position.contains(&true) {
+            let _ = std::fmt::Write::write_fmt(
+                &mut s,
+                format_args!(", lock_position={:?}", axes_name(b.lock_position)),
+            );
+        }
+        if b.lock_rotation.contains(&true) {
+            let _ = std::fmt::Write::write_fmt(
+                &mut s,
+                format_args!(", lock_rotation={:?}", axes_name(b.lock_rotation)),
+            );
+        }
+        if b.fast {
+            s.push_str(", fast=True");
+        }
+        if b.max_speed > 0.0 {
+            let _ = std::fmt::Write::write_fmt(&mut s, format_args!(", max_speed={}", b.max_speed));
+        }
+        s.push(')');
+        s
+    }
+}
+
+/// Locked axes from Python: a string of axis letters (``"xz"``) or three
+/// booleans (``(False, False, True)``).
+#[derive(FromPyObject)]
+pub(crate) enum Axes {
+    Letters(String),
+    Flags((bool, bool, bool)),
+}
+
+fn axes(value: Option<&Axes>, what: &str) -> PyResult<[bool; 3]> {
+    match value {
+        None => Ok([false; 3]),
+        Some(Axes::Flags((x, y, z))) => Ok([*x, *y, *z]),
+        Some(Axes::Letters(letters)) => {
+            let mut out = [false; 3];
+            for c in letters.chars().filter(|c| !matches!(c, ' ' | ',')) {
+                match c.to_ascii_lowercase() {
+                    'x' => out[0] = true,
+                    'y' => out[1] = true,
+                    'z' => out[2] = true,
+                    _ => {
+                        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                        "{what} takes axis letters like \"xz\" or three booleans, got {letters:?}"
+                    )))
+                    }
+                }
+            }
+            Ok(out)
+        }
+    }
+}
+
+fn axes_name(flags: [bool; 3]) -> String {
+    flags
+        .iter()
+        .zip(['x', 'y', 'z'])
+        .filter_map(|(on, c)| on.then_some(c))
+        .collect()
+}
+
+/// A one-way direction from Python: `None` for off, else a non-zero vector.
+fn one_way_dir(direction: Option<Vec<f32>>, dims: usize) -> PyResult<Option<glam::Vec3>> {
+    let Some(d) = direction else {
+        return Ok(None);
+    };
+    let v = match (dims, d.as_slice()) {
+        (2, [x, y]) => glam::Vec3::new(*x, *y, 0.0),
+        (3, [x, y, z]) => glam::Vec3::new(*x, *y, *z),
+        _ => {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "one_way takes a direction of {dims} numbers (the side things land on), got {d:?}"
+            )))
+        }
+    };
+    if !v.is_finite() || v.length_squared() < 1e-12 {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "one_way needs a non-zero direction; pass None to make it solid again",
+        ));
+    }
+    Ok(Some(v))
+}
+
+/// `", one_way=(x, y, z)"` for a collider's repr.
+fn one_way_repr(dir: Option<[f32; 3]>, dims: usize) -> String {
+    match dir {
+        None => String::new(),
+        Some(d) if dims == 2 => format!(", one_way=({}, {})", d[0], d[1]),
+        Some(d) => format!(", one_way=({}, {}, {})", d[0], d[1], d[2]),
     }
 }
 
@@ -267,11 +413,28 @@ impl PyCollider3D {
         Ok(Self { inner })
     }
 
+    /// Make it one-way: things pass through it moving along ``direction``
+    /// and land on that side, like a platform you jump up through. The
+    /// direction turns with the entity; ``None`` makes it solid again.
+    #[pyo3(signature = (direction = Some(vec![0.0, 1.0, 0.0])))]
+    fn one_way(&self, direction: Option<Vec<f32>>) -> PyResult<Self> {
+        Ok(Self {
+            inner: self.inner.clone().one_way(one_way_dir(direction, 3)?),
+        })
+    }
+
+    /// The one-way direction, or ``None`` for a solid collider.
+    #[getter]
+    fn one_way_direction(&self) -> Option<Vec<f32>> {
+        self.inner.one_way.map(|d| d[..3].to_vec())
+    }
+
     fn __repr__(&self) -> String {
         format!(
-            "Collider3D({:?}{})",
+            "Collider3D({:?}{}{})",
             self.inner.shape,
-            layer_repr(&self.inner.layer, self.inner.collides_with.as_ref())
+            layer_repr(&self.inner.layer, self.inner.collides_with.as_ref()),
+            one_way_repr(self.inner.one_way, 3)
         )
     }
 }
@@ -382,11 +545,28 @@ impl PyCollider2D {
         Ok(Self { inner })
     }
 
+    /// Make it one-way: things pass through it moving along ``direction``
+    /// and land on that side, like a platform you jump up through. The
+    /// direction turns with the entity; ``None`` makes it solid again.
+    #[pyo3(signature = (direction = Some(vec![0.0, 1.0])))]
+    fn one_way(&self, direction: Option<Vec<f32>>) -> PyResult<Self> {
+        Ok(Self {
+            inner: self.inner.clone().one_way(one_way_dir(direction, 2)?),
+        })
+    }
+
+    /// The one-way direction, or ``None`` for a solid collider.
+    #[getter]
+    fn one_way_direction(&self) -> Option<Vec<f32>> {
+        self.inner.one_way.map(|d| d[..2].to_vec())
+    }
+
     fn __repr__(&self) -> String {
         format!(
-            "Collider2D({:?}{})",
+            "Collider2D({:?}{}{})",
             self.inner.shape,
-            layer_repr(&self.inner.layer, self.inner.collides_with.as_ref())
+            layer_repr(&self.inner.layer, self.inner.collides_with.as_ref()),
+            one_way_repr(self.inner.one_way, 2)
         )
     }
 }

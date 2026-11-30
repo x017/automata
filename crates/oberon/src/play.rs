@@ -981,6 +981,10 @@ impl PlaySession {
             if let Some(edit) = &w.rag {
                 edit.clone().apply(world, entity);
             }
+            if let Some(seconds) = w.drop {
+                // The physics world picks this up on its next sync.
+                let _ = world.insert_one(entity, automata_physics::DropThrough { seconds });
+            }
             if let Some(edit) = &w.spr {
                 if let Ok(mut sprite) = world.get::<&mut automata_scene::Sprite2D>(entity) {
                     edit.apply(&mut sprite);

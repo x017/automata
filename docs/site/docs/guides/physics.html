@@ -42,7 +42,30 @@ at.RigidBody.fixed()                <span class="tok-c"># never moves — floors
 at.RigidBody.kinematic_velocity()   <span class="tok-c"># you set velocity; physics resolves collisions</span>
 at.RigidBody.kinematic_position()   <span class="tok-c"># you set position; it pushes dynamic bodies</span></code></pre></div>
 <p>Fine-tuning: `at.RigidBody(body_type="dynamic", gravity_scale=1.0,
-linear_damping=0.0, angular_damping=0.0, enabled=True)`.</p>
+linear_damping=0.0, angular_damping=0.0, enabled=True)`, plus the
+<a href="#body-settings">body settings</a> below.</p>
+<h3 id="body-settings">Body settings<a class="anchor" href="#body-settings" aria-label="Link to this section">#</a></h3>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>at.RigidBody(<span class="tok-s">&quot;dynamic&quot;</span>, lock_rotation=<span class="tok-s">&quot;z&quot;</span>)         <span class="tok-c"># slides, never tips over</span>
+at.RigidBody(<span class="tok-s">&quot;dynamic&quot;</span>, lock_position=<span class="tok-s">&quot;z&quot;</span>)         <span class="tok-c"># stays on a 2D-style plane</span>
+at.RigidBody(<span class="tok-s">&quot;dynamic&quot;</span>, lock_rotation=<span class="tok-s">&quot;xyz&quot;</span>)       <span class="tok-c"># never turns at all</span>
+at.RigidBody(<span class="tok-s">&quot;dynamic&quot;</span>, fast=<span class="tok-b">True</span>)                 <span class="tok-c"># bullets, pellets, thrown spears</span>
+at.RigidBody(<span class="tok-s">&quot;dynamic&quot;</span>, max_speed=<span class="tok-n">4.0</span>)             <span class="tok-c"># floats down, never runs away</span></code></pre></div>
+<ul><li><strong>Locks</strong> freeze movement or turning along the named axes (letters
+<code>&quot;x&quot;</code>, <code>&quot;y&quot;</code>, <code>&quot;z&quot;</code>, or a tuple of three booleans). A locked axis
+ignores gravity, hits and impulses alike. In 2D only <code>lock_rotation=&quot;z&quot;</code>
+means anything for turning.</li><li><strong>Fast</strong> (continuous collision) sweeps the body along its whole path
+every step, so it can't skip past something thin between two steps.
+Fixed walls and floors already stop every dynamic body this way, Fast or
+not. Fast is for hitting things that <strong>move</strong>: kinematic doors and
+platforms, and other bodies. It costs a little time per body, so tick
+it only on small fast things.</li><li><strong>Max Speed</strong> caps the body's speed in units a second (0, the default,
+means no cap). A crate with <code>max_speed=4</code> falls at 4 a second whatever
+the gravity.</li></ul>
+<p>In Oberon the Rigidbody section has <strong>Lock Move</strong> and <strong>Lock Turn</strong> rows
+(X, Y, Z boxes; in 2D, Lock Move X Y and <strong>Lock Rotation</strong>), a <strong>Fast</strong>
+box and <strong>Max Speed</strong>. <a href="https://github.com/x017/automata/blob/main/examples/oberon/cloud_tower/README.md" rel="noopener">Cloud Tower</a>
+shows all three: crates that never tip and float down, and a hopper of
+Fast pellets that never skip past a sliding gate.</p>
 <h2 id="colliders">Colliders<a class="anchor" href="#colliders" aria-label="Link to this section">#</a></h2>
 <div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>at.Collider3D.cuboid(x, y, z)   <span class="tok-c"># FULL sizes — match Transform.scale exactly</span>
 at.Collider3D.ball(radius)
@@ -132,6 +155,32 @@ collides with; <strong>✕</strong> removes it (whatever was on it goes to Defau
 a <strong>Layer</strong> row, and colliders a <strong>Collides With</strong> row once the scene has
 layers. <a href="https://github.com/x017/automata/blob/main/examples/oberon/sorting_yard/README.md" rel="noopener">Sorting Yard</a>
 sorts falling balls with layers.</p>
+<h2 id="one-way-platforms">One-way platforms<a class="anchor" href="#one-way-platforms" aria-label="Link to this section">#</a></h2>
+<p>A one-way collider is solid from one side only: jump up through a ledge
+from below and land on it from above.</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>at.Collider2D.cuboid(<span class="tok-n">4</span>, <span class="tok-n">0.25</span>).one_way()            <span class="tok-c"># solid from above (0, 1)</span>
+at.Collider2D.cuboid(<span class="tok-n">0.25</span>, <span class="tok-n">4</span>).one_way((<span class="tok-n">1</span>, <span class="tok-n">0</span>))      <span class="tok-c"># solid from the right</span>
+at.Collider3D.cuboid(<span class="tok-n">4</span>, <span class="tok-n">0.25</span>, <span class="tok-n">4</span>).one_way()         <span class="tok-c"># solid from above (0, 1, 0)</span>
+at.Collider3D.cuboid(<span class="tok-n">4</span>, <span class="tok-n">0.25</span>, <span class="tok-n">4</span>).one_way(<span class="tok-b">None</span>)     <span class="tok-c"># solid all round again</span>
+
+at.Tilemap(<span class="tok-s">&quot;sprites/props.png&quot;</span>, <span class="tok-n">16</span>, <span class="tok-n">16</span>, cells, one_way=[<span class="tok-n">1</span>])  <span class="tok-c"># cell value 1 is one-way</span></code></pre></div>
+<p>The direction is the <strong>solid side</strong>, in the collider's own axes (turn the
+entity and the platform turns with it). Things moving into the platform
+from that side land on it; things coming from anywhere else pass through,
+until they're clear of it. On a tilemap, <code>one_way</code> lists cell values whose
+tiles are one-way from above (<code>-n</code> for auto-tile n-1, as in the cells); the
+rest of the map stays solid.</p>
+<p>To fall through the platform you stand on, call <code>drop_through</code> from a
+script:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">if</span> entity.grounded <span class="tok-k">and</span> ctx.input.just_pressed(<span class="tok-s">&quot;s&quot;</span>):
+    entity.drop_through(<span class="tok-n">0.25</span>)   <span class="tok-c"># ignore every one-way platform for 0.25 s</span></code></pre></div>
+<p>It works for character controllers and for dynamic bodies. Solid colliders
+stay solid. Calling it again while dropping keeps the longer time.</p>
+<p>In Oberon, a collider has a <strong>One-Way</strong> box and a <strong>Solid Side</strong> row. For
+a tilemap, pick a tile (or auto-tile) in its palette and tick <strong>One-Way
+Tile</strong>; the list under it names every one-way tile.
+<a href="https://github.com/x017/automata/blob/main/examples/oberon/cloud_tower/README.md" rel="noopener">Cloud Tower</a> is a tower
+of one-way planks and clouds.</p>
 <h2 id="the-per-frame-toolbox">The per-frame toolbox<a class="anchor" href="#the-per-frame-toolbox" aria-label="Link to this section">#</a></h2>
 <div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>ctx.physics.grounded(player)                       <span class="tok-c"># standing on something?</span>
 ctx.physics.velocity(entity)                       <span class="tok-c"># current (vx, vy, vz)</span>
@@ -295,7 +344,10 @@ slopes:</p>
 haven't turned Smooth Motion off.</li><li><strong>Something passes through what it should hit:</strong> check the two layers
 aren't an ignored pair in Physics Settings, that the collider's
 Collides With lists the other's layer, and that <code>automata check</code>
-doesn't warn about a misspelt layer name.</li><li><strong>Player falls through the floor:</strong> collider sizes don't match the
+doesn't warn about a misspelt layer name.</li><li><strong>A bullet skips past a moving door:</strong> tick <strong>Fast</strong> on the bullet's
+Rigidbody (or make the door thicker).</li><li><strong>Can't jump up through a ledge:</strong> its collider isn't One-Way, or the
+Solid Side points the wrong way; for tiles, check the tile is ticked
+<strong>One-Way Tile</strong>.</li><li><strong>Player falls through the floor:</strong> collider sizes don't match the
 visual scale (use full sizes), or the floor lacks <code>RigidBody.fixed()</code>.</li><li><strong>Kinematic character never moves:</strong> you set <code>Transform.position</code> instead
 of <code>character_velocity</code> — the solver only sees the velocity component.</li><li><strong>A joint drifts apart or explodes:</strong> the bodies are very different in
 mass (a 1 kg link holding a 1000 kg ball). Raise the light ones' collider
@@ -308,7 +360,7 @@ try <code>friction(0.2)</code> on the wall or clamp velocity yourself.</li></ul>
     <footer class="pager"><a class="prev" href="touch-controls.html"><small>Previous</small>Touch controls</a><a class="next" href="events-and-resources.html"><small>Next</small>Events &amp; resources</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/guides/physics.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#bodies">Bodies</a></li><li class="l2"><a href="#colliders">Colliders</a></li><li class="l3"><a href="#colliders-from-models">Colliders from models</a></li><li class="l2"><a href="#physics-rate-and-smooth-motion">Physics rate and smooth motion</a></li><li class="l2"><a href="#collision-layers">Collision layers</a></li><li class="l2"><a href="#the-per-frame-toolbox">The per-frame toolbox</a></li><li class="l2"><a href="#water">Water</a></li><li class="l3"><a href="#ripples-and-wakes">Ripples and wakes</a></li><li class="l3"><a href="#splashes-and-spray">Splashes and spray</a></li><li class="l2"><a href="#joints">Joints</a></li><li class="l3"><a href="#joints-in-scripts">Joints in scripts</a></li><li class="l3"><a href="#joints-in-oberon">Joints in Oberon</a></li><li class="l2"><a href="#the-character-controller">The character controller</a></li><li class="l2"><a href="#common-pitfalls">Common pitfalls</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#bodies">Bodies</a></li><li class="l3"><a href="#body-settings">Body settings</a></li><li class="l2"><a href="#colliders">Colliders</a></li><li class="l3"><a href="#colliders-from-models">Colliders from models</a></li><li class="l2"><a href="#physics-rate-and-smooth-motion">Physics rate and smooth motion</a></li><li class="l2"><a href="#collision-layers">Collision layers</a></li><li class="l2"><a href="#one-way-platforms">One-way platforms</a></li><li class="l2"><a href="#the-per-frame-toolbox">The per-frame toolbox</a></li><li class="l2"><a href="#water">Water</a></li><li class="l3"><a href="#ripples-and-wakes">Ripples and wakes</a></li><li class="l3"><a href="#splashes-and-spray">Splashes and spray</a></li><li class="l2"><a href="#joints">Joints</a></li><li class="l3"><a href="#joints-in-scripts">Joints in scripts</a></li><li class="l3"><a href="#joints-in-oberon">Joints in Oberon</a></li><li class="l2"><a href="#the-character-controller">The character controller</a></li><li class="l2"><a href="#common-pitfalls">Common pitfalls</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
 </div>
 </body>
 </html>
