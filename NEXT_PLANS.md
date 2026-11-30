@@ -846,6 +846,114 @@ queued after F1 in ROADMAP's run order and can move up at any time.
 - Letterbox bars as a track kind, or left to the Fade and Subtitles
   tracks.
 
+## 10. Physics improvements 🟢 decided
+
+ROADMAP H1–H3. Asked for before release ("can we improve the physics
+library"), with the widest scope offered: fixes and game feel, more things
+that move (vehicles included), and identical results on every machine.
+Run before everything else left on the roadmap.
+
+### What the engine has today, and what that means
+
+| Fact | Consequence |
+|---|---|
+| Physics is Rapier 0.36 (2D and 3D), wrapped by `automata-physics`: bodies, ball/box/capsule colliders (plus mesh and convex hull in 3D), characters, joints, ragdolls, water, terrain heightfields and tilemap colliders. | Improvements extend the wrapper and the components; no engine switch. Rapier already has what the plan needs (collision groups, CCD, locked axes, a ray-cast vehicle controller, enhanced determinism, serializable worlds), all in `vendor/`. |
+| The core runner (`automata-core` `step_physics`: exported games, web, Android, `run_scene`) adds a step whenever less than one step of time has built up, so physics runs once per drawn frame at least. Oberon Play doesn't. | **A real bug**: on a 144 Hz screen a 60 Hz game runs about 2.4× too fast, and the two runners disagree. H1a fixes it first. |
+| Drawn positions are the last physics step's, with no smoothing. | Stutter whenever the frame rate isn't a multiple of 60 Hz; H1a interpolates. |
+| Colliders have no layers; queries filter only sensors and one excluded entity. | H1b adds named layers and a matrix. |
+| Scripts can `raycast`, check `grounded` and read `water_height`; shape casts exist in Rust but not for scripts. | H1e exposes casts and overlaps through `script_api.py` so both runners match. |
+| F1i (competitive play) needs to rewind and replay physics. | H3a's determinism and snapshots come before F1i. |
+
+### Decisions
+
+| Question | Decision |
+|---|---|
+| Fixed step | Step on accumulated time only, cap catch-up at 5 steps a frame (as Oberon Play does), and **interpolate** drawn transforms between the previous and current step. Teleports (setting a position from a script) skip interpolation for that body. A **Physics Rate** project setting: 30, 60 (default) or 120 Hz. |
+| Layers | 16 named layers per project (`Default` first), a symmetric matrix in Project Settings, and per collider **Layer** + **Collides With** overrides. Queries take `layers=["Enemies", ...]`. Saved by name, so renaming a layer is a project-wide edit in Oberon. |
+| One-way platforms | A collider flag with a direction (up by default). Characters and bodies pass through from below and land from above; `entity.drop_through()` lets a character fall through for a moment. Works per tile on tilemaps. |
+| Fast bodies | A **Fast** checkbox turns on continuous collision for that body only, since it costs time. |
+| 2D shapes | Convex polygon, segment, polyline (open or closed); tilemaps merge solid cells into outlines. Concave sprite outlines split into convex parts. |
+| Debug view | One switch in Oberon (view and Play) and `ctx.physics.debug` in games, drawn with the existing gizmo lines; colours by body type and layer. |
+| Moving platforms | Kinematic bodies pass their motion to characters standing on them (and their rotation, for spinning platforms). Dynamic bodies ride by friction, as now. |
+| Force zones | A **Force Zone** component on a sensor: directional (wind, current, conveyor belt in the air), radial (gravity well, explosion) or impulse once (jump pad), with falloff. |
+| Vehicles | Rapier's ray-cast vehicle in 3D: a Vehicle component with wheel entries bound to model nodes; `entity.vehicle.throttle/steer/brake`, default keys and gamepad. 2D cars are a simpler top-down model with grip. |
+| Determinism | Turn on Rapier's `enhanced-determinism` for both 2D and 3D, if the benchmark costs stay small (see open questions). Physics steps are numbered; scripts that change physics do it inside the step order. CI runs the same scene on Linux x86_64, Windows, macOS arm64, Android and the web and compares hashes. |
+| Snapshots and replays | `ctx.physics.snapshot()` returns an opaque in-memory blob of bodies, colliders, joints and contacts; `restore(blob)` rewinds. Replays record per-tick input, not state, plus the game's build hash. |
+
+### Why not the alternatives
+
+- **Switching to another physics engine** (Jolt, Box2D v3): bigger
+  rewrites, C++ (against the pure-Rust, `unsafe`-free build, and harder on
+  the web), and Rapier already covers every item above.
+- **Variable-step physics**: simpler, but unstable stacks and joints and
+  no determinism.
+- **Determinism through fixed-point maths**: exact, but a fork of the
+  physics engine; Rapier's mode gives the same guarantee across IEEE-754
+  platforms.
+
+### Phases (each ships and is tested on its own)
+
+| Phase | What | Size |
+|---|---|---|
+| **H1a** | Fixed step bug, interpolation, Physics Rate setting, both runners. | M |
+| **H1b** | Collision layers and matrix, queries by layer. | M |
+| **H1c** | Locked axes, Fast (CCD), max speed, one-way colliders. | M |
+| **H1d** | 2D polygons, segments, polylines, merged tilemap outlines, Outline From Sprite. | M |
+| **H1e** | Show Colliders everywhere; shape casts and overlaps for scripts. | M |
+| **H2a** | Moving platforms that carry, surface speed, Force Zones. | M |
+| **H2b** | Vehicles (3D ray-cast, 2D top-down) and a kart example. | L |
+| **H3a** | Enhanced determinism, cross-platform hash checks, snapshots. | L |
+| **H3b** | Input replays and Oberon's replay view. | M |
+
+### Still open
+
+- How much enhanced determinism slows the Lagoon and FPS benchmarks. If
+  it's more than about 10 %, it becomes a project setting (a second
+  template build) instead of always on.
+- Whether vehicles should also support tracked vehicles (tanks) and
+  bikes, or only four-wheelers at first.
+
+## 11. Level editor 🟢 decided
+
+ROADMAP I1–I2. Asked for before release, both the 2D and the 3D sets,
+after physics.
+
+### What the engine has today, and what that means
+
+| Fact | Consequence |
+|---|---|
+| Oberon places, moves, rotates and scales entities with gizmos and grid snapping, duplicates them, and drags prefabs into the scene. | The new tools build on the same selection, undo and gizmo code. |
+| Tilemaps (C6) have a tile brush, an eraser and 16-tile auto-tiles; cells are numbers in a RON file. | Flips and rotations need bits in the cell; old maps stay valid (no bits = no flip). |
+| Terrain (A13) has sculpt and paint brushes over a heightmap. | The prefab scatter brush reuses its brush cursor and stroke code. |
+| There's no way to make level geometry in Oberon; walls and floors are primitives or imported models. | I2a's Blocks fill the gap that Hammer- or ProBuilder-style blockout covers elsewhere. |
+
+### Decisions
+
+| Question | Decision |
+|---|---|
+| Tile tools | Brush, rectangle, line, fill, picker and select tools in the 2D view's toolbar, with shortcuts (B, R, L, F, Alt-click, S). Stamps are saved in the project (`stamps/*.stamp.ron`). |
+| Flipped tiles | Cell values keep their meaning; high bits store flip X, flip Y and a 90° rotation. |
+| Layers | A 2D level's layers are child entities (tilemaps, object groups, backgrounds) listed in a Layers panel; parallax is a component on the layer. |
+| Rule tiles | `.rules.ron` files: patterns over the 8 neighbours with "same", "other" and "any", random variants with weights, and animated tiles. The 16-tile auto-tile stays and keeps working. |
+| Blocks | A Block component (kind, size, per-face material and UV offset). Subtract blocks cut the solids they overlap. The game gets the baked mesh and collider, so blocks cost nothing at run time. |
+| Scatter | Painted copies are real entities grouped under one parent, so scripts and saving work as usual; large counts draw instanced (A11). |
+| Snap points | A **Snap Point** marker on prefab children; dragging snaps to the nearest compatible point within a radius, and Shift turns snapping off. |
+
+### Phases
+
+| Phase | What | Size |
+|---|---|---|
+| **I1a** | Tile tools, stamps, flipped and rotated tiles. | M |
+| **I1b** | Layers panel, parallax, rule tiles; a second Pixel Peaks level. | L |
+| **I2a** | Blocks: shapes, face handles, world UVs, subtraction, baking. | L |
+| **I2b** | Prefab brush and scatter. | M |
+| **I2c** | Snap points, vertex and surface snapping, Array; a 3D level built in Oberon. | M |
+
+### Still open
+
+- Whether blocks should allow free vertex editing (any shape), or stay
+  parametric shapes plus subtraction.
+
 ## Order
 
 Agreed: **quick wins first.**
@@ -912,7 +1020,11 @@ dedicated servers, browser players, a join-code relay, Steam), then
 competitive play (F1i: server-checked movement, prediction, lag
 compensation). F1a ✅ came first: behaviour scripts spawn prefabs in Play
 and `run_scene` alike (Crate Drop). Keyframe animation and cutscenes (#9,
-ROADMAP G1–G2) were added after F1a and are queued after F1.
+ROADMAP G1–G2) were added after F1a and are queued after F1. F1b and F1c
+✅ followed (connections, then replicated objects). Before release, the
+user asked for physics improvements (#10, ROADMAP H) and a level editor
+(#11, ROADMAP I) and for the whole roadmap to be done first; they run
+next, in that order, then the rest of F1, then G.
 
 ## Process note
 

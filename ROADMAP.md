@@ -1550,12 +1550,138 @@ The Timeline tab: tracks, bars and keys, drag, trim and snap, preview
 through the cutscene camera, play without pressing Play, **Add Shot From
 View**, Record. Example: an intro cutscene that hands over to the game.
 
+## Track H: Physics
+
+Asked for before release, and run first: the speed bug below affects every
+game today, and F1i (competitive multiplayer) builds on H3. The decisions,
+reasons and open questions are in
+[`NEXT_PLANS.md` #10](NEXT_PLANS.md#10-physics-improvements--decided).
+
+### H1. Fixes and game feel ⬜ L
+The fixed-step bug, smooth motion, and the everyday tools platformers,
+shooters and puzzle games reach for.
+
+#### H1a. Fixed step and smooth motion ⬜ M
+The core runner (exported games, web, Android, `run_scene`) forces a
+physics step every frame, so a 144 Hz screen runs a 60 Hz game about 2.4×
+too fast. Step only on accumulated time (with a capped catch-up, like
+Oberon Play), and **interpolate** drawn transforms between the last two
+steps so bodies don't stutter when frame and physics rates differ. A
+**Physics Rate** project setting (30/60/120 Hz), the same in both
+runners, with tests at 30, 60, 144 and 240 fps.
+
+#### H1b. Collision layers ⬜ M
+Up to 16 named layers in the project settings and a layer matrix (what
+collides with what). Each collider gets **Layer** and **Collides With**;
+rays, casts and overlaps take a layer mask. Tilemaps, terrain, characters
+and joints respect them. Oberon Inspector and Project Settings, Python
+(`at.Collider3D(layer=..)`), `automata check` for unknown layer names.
+
+#### H1c. Locks, fast bodies, one-way platforms ⬜ M
+**Lock** position and rotation per axis (top-down games, 2.5D, upright
+characters), **Fast** (continuous collision, so bullets don't pass through
+walls), a **max speed**, and **one-way** colliders (jump up through a
+platform, land on it, drop down with a script call) in 2D and 3D,
+including tilemap tiles.
+
+#### H1d. More 2D shapes ⬜ M
+Convex polygons, segments and open/closed polylines in `Shape2D`, edited
+with handles in Oberon's 2D view; tilemap colliders merged into outlines
+(no ghost bumps between tiles); **Outline From Sprite** traces a sprite's
+alpha into a polygon.
+
+#### H1e. Seeing and asking physics ⬜ M
+**Show Colliders** in Oberon's view and Play, and in games
+(`ctx.physics.debug = True`): shapes coloured by layer and body type,
+contact points, sleeping bodies dimmed. Scripts get shape casts and
+overlap queries (`ctx.physics.cast_sphere/box/circle`,
+`overlap_sphere/box/circle`, `point`), with the same results in both
+runners (conformance tests).
+
+### H2. More things that move ⬜ L
+
+#### H2a. Moving platforms, conveyors and currents ⬜ M
+Kinematic bodies **carry** characters and dynamic bodies standing on them
+(lifts, ferries, spinning platforms); a collider **surface speed**
+(conveyors, treadmills); **Force Zones** (wind, water currents, gravity
+wells, jump pads) as sensor volumes with a direction and strength.
+
+#### H2b. Vehicles ⬜ L
+A **Vehicle** component on Rapier's ray-cast vehicle: wheels (bound to
+model nodes, so they spin and steer visibly), suspension, grip, engine,
+brakes and steering, driven by `entity.vehicle` or the default
+controls; 2D top-down cars as a simpler mode. Example: a kart track.
+
+### H3. The same on every machine ⬜ L
+
+#### H3a. Deterministic physics and snapshots ⬜ L
+Rapier's **enhanced determinism** so the same inputs give bit-identical
+results on Windows, Linux, macOS, Android and the web (checked in CI by
+hashing a long run on each). **Snapshots**: save and restore the whole
+physics world in memory (`ctx.physics.snapshot()` / `restore()`), the base
+for rollback in F1i and for replays.
+
+#### H3b. Replays ⬜ M
+Record a run's inputs per physics tick to a small `.replay` file and play
+it back exactly (`ctx.replay.record/play/stop`), with a scrubbing
+playback view in Oberon; replays from an older build of the game are
+refused with a clear message.
+
+---
+
+## Track I: Level editor
+
+Asked for before release, after Track H. Oberon already places entities
+and prefabs with snapping, paints tilemaps with a tile brush and
+auto-tiles, and sculpts and paints terrain; this track adds the level
+building tools on top. The decisions are in
+[`NEXT_PLANS.md` #11](NEXT_PLANS.md#11-level-editor--decided).
+
+### I1. 2D level painting ⬜ L
+
+#### I1a. Tile tools ⬜ M
+Rectangle, line and **fill** tools, a tile picker (Alt-click), select,
+move, copy and paste a region, **stamps** (a saved selection painted as
+one), and flipped and rotated tiles (stored in the cell, drawn and
+collided correctly). One undo step per stroke.
+
+#### I1b. Layers and rule tiles ⬜ L
+A **Layers** panel for a 2D level: tilemap and object layers with show,
+lock, opacity, order and parallax (backgrounds). **Rule tiles**: pattern
+rules beyond the 16-tile auto-tile (the 47-tile blob set, random variants,
+animated tiles). Example: Pixel Peaks gets a second level painted only
+with these tools.
+
+### I2. 3D level building ⬜ L
+
+#### I2a. Blockout shapes ⬜ L
+A **Block** component: boxes, wedges (ramps), stairs, cylinders and
+arches with face handles to resize them in the viewport, grid snapping,
+world-space UVs so materials tile evenly, automatic colliders, and
+**subtract** blocks to cut doors and windows. Blocks bake to a mesh for
+the game; **Convert to Mesh** keeps the result.
+
+#### I2b. Prefab brush and scatter ⬜ M
+Paint prefabs onto terrain and meshes: density, spacing, random rotation
+and scale, align to the surface, erase, and a per-brush palette of
+prefabs; painted copies draw instanced.
+
+#### I2c. Modular snapping ⬜ M
+**Snap points** on prefabs (doorways, wall ends); a dragged piece snaps
+its point to the nearest one. Vertex and surface snapping (drop to the
+floor), rotation steps, and **Array** (repeat along a line or grid).
+Example: a 3D level built only in Oberon from blocks, a modular kit and
+the scatter brush.
+
 ## Run order
 
 The order "proceed" follows. It finishes the graphics request first (as
 agreed: sky → materials → shadows → water → styles), then the two "later"
 projects the user asked for (spring bones, grass), then the rest by value
-per effort. Reorder any time by telling me.
+per effort. Before release, the user asked for physics (Track H) and a
+level editor (Track I) too, and for the whole roadmap to be finished
+first; physics runs next, then the level editor, multiplayer and
+animation. Reorder any time by telling me.
 
 | # | Phase | Size | Status |
 |---|---|---|---|
@@ -1606,17 +1732,31 @@ per effort. Reorder any time by telling me.
 | 45 | F1a Spawning from scripts | M | ✅ |
 | 46 | F1b Connections | M | ✅ |
 | 47 | F1c Replication | L | ✅ |
-| 48 | F1d Oberon and a co-op example | M | ⬜ |
-| 49 | F1e LAN and dedicated servers | M | ⬜ |
-| 50 | F1f Browser players | M | ⬜ |
-| 51 | F1g Join-code relay | M | ⬜ |
-| 52 | F1h Steam | M | ⬜ |
-| 53 | F1i Competitive: server-checked movement | L | ⬜ |
-| 54 | G1a Keyframe clips | M | ⬜ |
-| 55 | G1b Oberon Animation panel | L | ⬜ |
-| 56 | G1c Bone posing | M | ⬜ |
-| 57 | G2a Cutscene runtime | M | ⬜ |
-| 58 | G2b Oberon Timeline | L | ⬜ |
+| 48 | H1a Fixed step and smooth motion | M | ⬜ |
+| 49 | H1b Collision layers | M | ⬜ |
+| 50 | H1c Locks, fast bodies, one-way platforms | M | ⬜ |
+| 51 | H1d More 2D shapes | M | ⬜ |
+| 52 | H1e Seeing and asking physics | M | ⬜ |
+| 53 | H2a Moving platforms, conveyors, currents | M | ⬜ |
+| 54 | H2b Vehicles | L | ⬜ |
+| 55 | H3a Deterministic physics and snapshots | L | ⬜ |
+| 56 | H3b Replays | M | ⬜ |
+| 57 | I1a Tile tools | M | ⬜ |
+| 58 | I1b Layers and rule tiles | L | ⬜ |
+| 59 | I2a Blockout shapes | L | ⬜ |
+| 60 | I2b Prefab brush and scatter | M | ⬜ |
+| 61 | I2c Modular snapping | M | ⬜ |
+| 62 | F1d Oberon and a co-op example | M | ⬜ |
+| 63 | F1e LAN and dedicated servers | M | ⬜ |
+| 64 | F1f Browser players | M | ⬜ |
+| 65 | F1g Join-code relay | M | ⬜ |
+| 66 | F1h Steam | M | ⬜ |
+| 67 | F1i Competitive: server-checked movement | L | ⬜ |
+| 68 | G1a Keyframe clips | M | ⬜ |
+| 69 | G1b Oberon Animation panel | L | ⬜ |
+| 70 | G1c Bone posing | M | ⬜ |
+| 71 | G2a Cutscene runtime | M | ⬜ |
+| 72 | G2b Oberon Timeline | L | ⬜ |
 
 Large phases may span several "proceed"s. Each one ends with a pushed,
 working step and a report on what's left in that phase.
