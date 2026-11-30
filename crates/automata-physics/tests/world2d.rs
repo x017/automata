@@ -163,7 +163,7 @@ fn shape_cast_reports_impact() {
 
     let hit = physics
         .cast_shape(
-            automata_physics::Shape2D::Ball { radius: 0.5 },
+            &automata_physics::Shape2D::Ball { radius: 0.5 },
             Vec3::ZERO,
             Vec3::new(1.0, 0.0, 0.0),
             100.0,

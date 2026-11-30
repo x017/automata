@@ -101,6 +101,8 @@ pub enum Flag2D {
     ColliderOneWay,
     /// Cells holding this value are one-way platforms.
     TileOneWay(i32),
+    /// A polyline collider joins its last point to its first.
+    ColliderClosed,
 }
 
 /// Whether a field holds a whole number.
@@ -199,7 +201,7 @@ pub fn get(data: &EntityData, field: Field2D) -> Option<f32> {
         },
         F::ColliderRadius => match data.collider_2d.as_ref()?.shape {
             Shape2D::Ball { radius } | Shape2D::Capsule { radius, .. } => radius,
-            Shape2D::Cuboid { .. } => return None,
+            _ => return None,
         },
         F::ColliderHalfHeight => match data.collider_2d.as_ref()?.shape {
             Shape2D::Capsule { half_height, .. } => half_height,
@@ -347,6 +349,10 @@ pub fn get_flag(data: &EntityData, flag: Flag2D) -> Option<bool> {
         Flag2D::ColliderEnabled => data.collider_2d.as_ref()?.enabled,
         Flag2D::ColliderOneWay => data.collider_2d.as_ref()?.one_way.is_some(),
         Flag2D::TileOneWay(v) => data.tilemap.as_ref()?.one_way.contains(&v),
+        Flag2D::ColliderClosed => match data.collider_2d.as_ref()?.shape {
+            Shape2D::Polyline { closed, .. } => closed,
+            _ => return None,
+        },
     })
 }
 
@@ -390,6 +396,10 @@ pub fn toggle(data: &mut EntityData, flag: Flag2D) -> bool {
         Flag2D::TileCollide => data.tilemap.as_mut().map(|m| &mut m.collide),
         Flag2D::ColliderSensor => data.collider_2d.as_mut().map(|c| &mut c.sensor),
         Flag2D::ColliderEnabled => data.collider_2d.as_mut().map(|c| &mut c.enabled),
+        Flag2D::ColliderClosed => match data.collider_2d.as_mut().map(|c| &mut c.shape) {
+            Some(Shape2D::Polyline { closed, .. }) => Some(closed),
+            _ => None,
+        },
         Flag2D::ColliderOneWay | Flag2D::TileOneWay(_) => None,
     };
     match slot {
@@ -404,19 +414,21 @@ pub fn toggle(data: &mut EntityData, flag: Flag2D) -> bool {
 /// The 2D collider's shape name.
 #[must_use]
 pub fn shape_label(data: &EntityData) -> Option<&'static str> {
-    Some(match data.collider_2d.as_ref()?.shape {
-        Shape2D::Cuboid { .. } => "Box",
-        Shape2D::Ball { .. } => "Circle",
-        Shape2D::Capsule { .. } => "Capsule",
-    })
+    Some(data.collider_2d.as_ref()?.shape.label())
 }
 
-/// Box → Circle → Capsule → Box, keeping about the same size.
+/// Box → Circle → Capsule → Polygon → Segment → Polyline → Box, keeping
+/// about the same size. A polygon starts as the box around the shape, a
+/// segment across its middle, a polyline as that segment bent upward.
 pub fn cycle_shape(data: &mut EntityData) -> bool {
+    use glam::Vec2;
     let Some(c) = &mut data.collider_2d else {
         return false;
     };
-    c.shape = match c.shape {
+    let (lo, hi) = c.shape.bounds();
+    let size = (hi - lo).max(Vec2::splat(0.1));
+    let half = size * 0.5;
+    c.shape = match &c.shape {
         Shape2D::Cuboid { extents } => Shape2D::Ball {
             radius: extents.max_element() * 0.5,
         },
@@ -424,14 +436,158 @@ pub fn cycle_shape(data: &mut EntityData) -> bool {
             half_height: radius * 0.5,
             radius: radius * 0.5,
         },
-        Shape2D::Capsule {
-            half_height,
-            radius,
-        } => Shape2D::Cuboid {
-            extents: glam::Vec2::new(radius * 2.0, (half_height + radius) * 2.0),
+        Shape2D::Capsule { .. } => Shape2D::Polygon {
+            points: vec![
+                Vec2::new(-half.x, -half.y),
+                Vec2::new(half.x, -half.y),
+                Vec2::new(half.x, half.y),
+                Vec2::new(-half.x, half.y),
+            ],
         },
+        Shape2D::Polygon { .. } => Shape2D::Segment {
+            a: Vec2::new(-half.x, 0.0),
+            b: Vec2::new(half.x, 0.0),
+        },
+        Shape2D::Segment { a, b } => Shape2D::Polyline {
+            points: vec![
+                *a,
+                (*a + *b) * 0.5 + Vec2::new(0.0, a.distance(*b) * 0.25),
+                *b,
+            ],
+            closed: false,
+        },
+        Shape2D::Polyline { .. } => Shape2D::Cuboid { extents: size },
     };
     true
+}
+
+/// The polygon for **Outline From Sprite**: entity `id`'s sprite frame
+/// traced round its opaque pixels, sized as the sprite is drawn (its size
+/// times the entity's scale, since colliders don't scale) and placed
+/// round the collider's offset.
+///
+/// # Errors
+/// A short reason: no sprite or image, the file can't be read, or the
+/// frame has no opaque pixels.
+pub fn sprite_outline(doc: &crate::doc::Document, id: u64) -> Result<Vec<glam::Vec2>, String> {
+    use glam::Vec2;
+    let e = doc
+        .index_of(id)
+        .map(|i| &doc.entities[i])
+        .ok_or("no such entity")?;
+    let sprite = e.data.sprite.as_ref().ok_or("it has no Sprite")?;
+    if sprite.image.is_empty() {
+        return Err("the sprite has no image".into());
+    }
+    let file = doc.resolve(&sprite.image);
+    let image = automata_assets::load_image_file(&file.to_string_lossy())?;
+    let scale = e.data.transform.map_or([1.0; 3], |t| t.scale);
+    let opts = automata_physics::shapes2d::ImageOutline {
+        columns: sprite.columns,
+        rows: sprite.rows,
+        frame: sprite.frame,
+        size: Vec2::new(
+            sprite.size[0] * scale[0].abs(),
+            sprite.size[1] * scale[1].abs(),
+        ),
+        flip_x: sprite.flip_x != (scale[0] < 0.0),
+        flip_y: sprite.flip_y != (scale[1] < 0.0),
+        ..Default::default()
+    };
+    let points = automata_physics::shapes2d::outline_from_image(&image, &opts)
+        .ok_or("the sprite's frame has no opaque pixels")?;
+    let offset = e
+        .data
+        .collider_2d
+        .as_ref()
+        .map_or(Vec2::ZERO, |c| Vec2::new(c.offset[0], c.offset[1]));
+    Ok(points.into_iter().map(|p| p - offset).collect())
+}
+
+/// A change to the points of a 2D collider's polygon, segment or polyline
+/// (dragged and double-clicked in the 2D view). Points are in the
+/// collider's own axes.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ShapeEdit {
+    /// Point `n` moves here.
+    Move(usize, glam::Vec2),
+    /// A new point goes in at index `n` (a segment becomes a polyline).
+    Insert(usize, glam::Vec2),
+    /// Point `n` goes (a polygon keeps at least 3, a polyline 2).
+    Remove(usize),
+    /// Every point, at once (Outline From Sprite): the shape becomes a
+    /// polygon through them.
+    Polygon(Vec<glam::Vec2>),
+}
+
+impl ShapeEdit {
+    /// Applies the edit; returns whether anything changed.
+    pub fn apply(&self, data: &mut EntityData) -> bool {
+        let Some(c) = &mut data.collider_2d else {
+            return false;
+        };
+        if let Self::Polygon(points) = self {
+            if points.len() < 3 {
+                return false;
+            }
+            c.shape = Shape2D::Polygon {
+                points: points.clone(),
+            };
+            return true;
+        }
+        if let (Self::Insert(n, p), Shape2D::Segment { a, b }) = (self, &c.shape) {
+            let mut points = vec![*a, *b];
+            points.insert((*n).min(2), *p);
+            c.shape = Shape2D::Polyline {
+                points,
+                closed: false,
+            };
+            return true;
+        }
+        let max = automata_physics::shapes2d::MAX_POINTS;
+        match (&mut c.shape, self) {
+            (Shape2D::Segment { a, b }, Self::Move(n, p)) => {
+                match n {
+                    0 => *a = *p,
+                    1 => *b = *p,
+                    _ => return false,
+                }
+                true
+            }
+            (Shape2D::Polygon { points } | Shape2D::Polyline { points, .. }, Self::Move(n, p)) => {
+                match points.get_mut(*n) {
+                    Some(q) => {
+                        *q = *p;
+                        true
+                    }
+                    None => false,
+                }
+            }
+            (
+                Shape2D::Polygon { points } | Shape2D::Polyline { points, .. },
+                Self::Insert(n, p),
+            ) => {
+                if *n > points.len() || points.len() >= max {
+                    return false;
+                }
+                points.insert(*n, *p);
+                true
+            }
+            (Shape2D::Polygon { points }, Self::Remove(n))
+                if points.len() > 3 && *n < points.len() =>
+            {
+                points.remove(*n);
+                true
+            }
+            (Shape2D::Polyline { points, .. }, Self::Remove(n))
+                if points.len() > 2 && *n < points.len() =>
+            {
+                points.remove(*n);
+                true
+            }
+            _ => false,
+        }
+    }
 }
 
 /// A 2D component edit that isn't a number or a checkbox: pictures,
@@ -609,7 +765,134 @@ mod tests {
         cycle_shape(&mut d);
         assert_eq!(shape_label(&d), Some("Capsule"));
         cycle_shape(&mut d);
-        assert_eq!(get(&d, Field2D::ColliderExtents(1)), Some(1.0));
+        assert_eq!(shape_label(&d), Some("Polygon"));
+        let square = d.collider_2d.as_ref().unwrap().shape.points().unwrap();
+        assert_eq!(square.len(), 4);
+        assert_eq!(get(&d, Field2D::ColliderRadius), None);
+        cycle_shape(&mut d);
+        assert_eq!(shape_label(&d), Some("Segment"));
+        assert_eq!(get_flag(&d, Flag2D::ColliderClosed), None);
+        cycle_shape(&mut d);
+        assert_eq!(shape_label(&d), Some("Polyline"));
+        assert_eq!(get_flag(&d, Flag2D::ColliderClosed), Some(false));
+        assert!(toggle(&mut d, Flag2D::ColliderClosed));
+        assert_eq!(get_flag(&d, Flag2D::ColliderClosed), Some(true));
+        cycle_shape(&mut d);
+        assert_eq!(shape_label(&d), Some("Box"));
+        assert_eq!(
+            get(&d, Field2D::ColliderExtents(0)),
+            Some(0.5),
+            "as wide as the line"
+        );
+    }
+
+    #[test]
+    fn shape_points_move_insert_and_remove_within_limits() {
+        use glam::Vec2;
+        let mut d = EntityData::default();
+        ComponentKind::Collider2D.add_to(&mut d);
+        assert!(
+            !ShapeEdit::Move(0, Vec2::ONE).apply(&mut d),
+            "a box has no points"
+        );
+        d.collider_2d.as_mut().unwrap().shape = Shape2D::Segment {
+            a: Vec2::ZERO,
+            b: Vec2::X,
+        };
+        assert!(ShapeEdit::Move(1, Vec2::new(2.0, 0.0)).apply(&mut d));
+        assert!(!ShapeEdit::Move(2, Vec2::ZERO).apply(&mut d));
+        assert!(
+            !ShapeEdit::Remove(0).apply(&mut d),
+            "a segment keeps both ends"
+        );
+        // A point added to a segment bends it into a polyline.
+        assert!(ShapeEdit::Insert(1, Vec2::new(1.0, 1.0)).apply(&mut d));
+        let shape = &d.collider_2d.as_ref().unwrap().shape;
+        assert_eq!(shape.label(), "Polyline");
+        assert_eq!(
+            shape.points().unwrap(),
+            [Vec2::ZERO, Vec2::new(1.0, 1.0), Vec2::new(2.0, 0.0)]
+        );
+        assert!(ShapeEdit::Remove(1).apply(&mut d));
+        assert!(!ShapeEdit::Remove(0).apply(&mut d), "a polyline keeps two");
+        assert!(!ShapeEdit::Polygon(vec![Vec2::ZERO, Vec2::X]).apply(&mut d));
+        let tri = vec![Vec2::ZERO, Vec2::X, Vec2::Y];
+        assert!(ShapeEdit::Polygon(tri).apply(&mut d));
+        assert!(!ShapeEdit::Remove(0).apply(&mut d), "a polygon keeps three");
+        assert!(ShapeEdit::Insert(3, Vec2::ONE).apply(&mut d));
+        assert!(
+            !ShapeEdit::Insert(9, Vec2::ONE).apply(&mut d),
+            "past the end"
+        );
+        assert!(ShapeEdit::Remove(0).apply(&mut d));
+        assert_eq!(
+            d.collider_2d
+                .as_ref()
+                .unwrap()
+                .shape
+                .points()
+                .unwrap()
+                .len(),
+            3
+        );
+    }
+
+    #[test]
+    fn outline_from_sprite_traces_the_opaque_pixels() {
+        use crate::doc::Document;
+        let root = std::env::temp_dir().join(format!("oberon-outline-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("art")).unwrap();
+        // A 16×16 picture with an opaque triangle: the bottom row full,
+        // narrowing to a point at the top (image rows run downward).
+        let img = image::RgbaImage::from_fn(16, 16, |x, y| {
+            let half = y.div_ceil(2);
+            let inside = x + half >= 8 && x < 8 + half;
+            image::Rgba([255, 255, 255, if inside { 255 } else { 0 }])
+        });
+        img.save(root.join("art/hill.png")).unwrap();
+        let mut doc = Document::new();
+        doc.path = Some(root.join("level.ron"));
+        let i = doc.add_entity_named("Hill");
+        let id = doc.entities[i].id;
+        assert!(sprite_outline(&doc, id).unwrap_err().contains("Sprite"));
+        doc.modify(id, false, |d| {
+            ComponentKind::Sprite.add_to(d);
+            ComponentKind::Collider2D.add_to(d);
+            d.transform.as_mut().unwrap().scale = [2.0, 2.0, 1.0];
+        });
+        assert!(sprite_outline(&doc, id).unwrap_err().contains("no image"));
+        doc.modify(id, false, |d| {
+            d.sprite.as_mut().unwrap().image = "art/hill.png".into();
+        });
+        let points = sprite_outline(&doc, id).unwrap();
+        assert!((3..=8).contains(&points.len()), "{points:?}");
+        // Sprite size 1 × scale 2: it spans about -1..1 across the bottom
+        // and comes to a point at the top.
+        let (lo, hi) = points
+            .iter()
+            .fold((glam::Vec2::MAX, glam::Vec2::MIN), |(lo, hi), p| {
+                (lo.min(*p), hi.max(*p))
+            });
+        assert!(
+            (lo.x + 1.0).abs() < 0.15 && (hi.x - 1.0).abs() < 0.15,
+            "{lo} {hi}"
+        );
+        assert!(
+            (lo.y + 1.0).abs() < 0.15 && (hi.y - 1.0).abs() < 0.15,
+            "{lo} {hi}"
+        );
+        let top = points.iter().max_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
+        assert!(top.x.abs() < 0.3, "the point is at the top: {top}");
+        let mut d = doc.entities[i].data.clone();
+        assert!(ShapeEdit::Polygon(points).apply(&mut d));
+        assert_eq!(shape_label(&d), Some("Polygon"));
+        assert!(d.collider_2d.as_ref().unwrap().shape.problem().is_none());
+        doc.modify(id, false, |d| {
+            d.sprite.as_mut().unwrap().image = "art/missing.png".into();
+        });
+        assert!(sprite_outline(&doc, id).is_err());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

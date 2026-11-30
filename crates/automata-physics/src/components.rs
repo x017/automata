@@ -211,7 +211,10 @@ impl RigidBody {
 }
 
 /// A 2D collision shape (used by [`Collider2D`]).
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+///
+/// Points are in the collider's own axes (around the entity's origin plus
+/// the collider's offset), like a box's centre.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Shape2D {
     /// Circle with the given radius.
     Ball {
@@ -230,6 +233,133 @@ pub enum Shape2D {
         /// Radius of the caps.
         radius: f32,
     },
+    /// A solid polygon through `points`, in order. Any simple outline
+    /// works: a concave one is split into convex parts (see
+    /// [`crate::shapes2d::convex_parts`]).
+    Polygon {
+        /// The corners, at least 3 (at most [`crate::shapes2d::MAX_POINTS`]).
+        points: Vec<Vec2>,
+    },
+    /// A thin line from `a` to `b`: a slope, a ledge, a wall. It has no
+    /// inside, so it's for things that don't fall (no Rigidbody, fixed or
+    /// kinematic); on a dynamic body it weighs nothing.
+    Segment {
+        /// One end.
+        a: Vec2,
+        /// The other end.
+        b: Vec2,
+    },
+    /// Thin lines joining `points`, and the last back to the first when
+    /// `closed`: hills, cave walls, a race track's edge. Hollow, like
+    /// [`Segment`](Self::Segment).
+    Polyline {
+        /// The points, at least 2.
+        points: Vec<Vec2>,
+        /// Joins the last point to the first.
+        #[serde(default)]
+        closed: bool,
+    },
+}
+
+impl Shape2D {
+    /// The shape's display name ("Box", "Circle", "Capsule",
+    /// "Polygon", "Segment", "Polyline").
+    #[must_use]
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Ball { .. } => "Circle",
+            Self::Cuboid { .. } => "Box",
+            Self::Capsule { .. } => "Capsule",
+            Self::Polygon { .. } => "Polygon",
+            Self::Segment { .. } => "Segment",
+            Self::Polyline { .. } => "Polyline",
+        }
+    }
+
+    /// The points of a polygon, segment (both ends) or polyline.
+    #[must_use]
+    pub fn points(&self) -> Option<Vec<Vec2>> {
+        match self {
+            Self::Polygon { points } | Self::Polyline { points, .. } => Some(points.clone()),
+            Self::Segment { a, b } => Some(vec![*a, *b]),
+            _ => None,
+        }
+    }
+
+    /// Thin shapes (segments and polylines) have no inside and no mass.
+    #[must_use]
+    pub fn is_hollow(&self) -> bool {
+        matches!(self, Self::Segment { .. } | Self::Polyline { .. })
+    }
+
+    /// A short reason the shape can't collide as given, if so: too few
+    /// points, no area, both ends of a segment in one place.
+    #[must_use]
+    pub fn problem(&self) -> Option<String> {
+        let max = crate::shapes2d::MAX_POINTS;
+        match self {
+            Self::Polygon { points } => {
+                if points.len() < 3 {
+                    Some(format!(
+                        "a polygon needs at least 3 points (it has {})",
+                        points.len()
+                    ))
+                } else if points.len() > max {
+                    Some(format!(
+                        "a polygon has at most {max} points (it has {})",
+                        points.len()
+                    ))
+                } else if crate::shapes2d::convex_parts(points).is_empty() {
+                    Some("the polygon's points are all on one line".into())
+                } else {
+                    None
+                }
+            }
+            Self::Segment { a, b } => (a.distance_squared(*b) <= 1e-12)
+                .then(|| "the segment's ends are in the same place".into()),
+            Self::Polyline { points, .. } => {
+                if points.len() < 2 {
+                    Some(format!(
+                        "a polyline needs at least 2 points (it has {})",
+                        points.len()
+                    ))
+                } else if points.len() > max {
+                    Some(format!(
+                        "a polyline has at most {max} points (it has {})",
+                        points.len()
+                    ))
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// The smallest box around the shape, as (min, max) in its own axes.
+    #[must_use]
+    pub fn bounds(&self) -> (Vec2, Vec2) {
+        match self {
+            Self::Ball { radius } => (Vec2::splat(-radius), Vec2::splat(*radius)),
+            Self::Cuboid { extents } => (-*extents * 0.5, *extents * 0.5),
+            Self::Capsule {
+                half_height,
+                radius,
+            } => {
+                let h = Vec2::new(*radius, half_height + radius);
+                (-h, h)
+            }
+            _ => {
+                let points = self.points().unwrap_or_default();
+                if points.is_empty() {
+                    return (Vec2::ZERO, Vec2::ZERO);
+                }
+                points.iter().fold((points[0], points[0]), |(lo, hi), p| {
+                    (lo.min(*p), hi.max(*p))
+                })
+            }
+        }
+    }
 }
 
 /// A 3D collision shape (used by [`Collider3D`]).
@@ -465,6 +595,24 @@ impl Collider2D {
             half_height,
             radius,
         })
+    }
+
+    /// A polygon collider through `points` (convex or not).
+    #[must_use]
+    pub fn polygon(points: Vec<Vec2>) -> Self {
+        Self::new(Shape2D::Polygon { points })
+    }
+
+    /// A thin line collider from `a` to `b`.
+    #[must_use]
+    pub fn segment(a: Vec2, b: Vec2) -> Self {
+        Self::new(Shape2D::Segment { a, b })
+    }
+
+    /// Thin lines through `points`, closed into a loop or not.
+    #[must_use]
+    pub fn polyline(points: Vec<Vec2>, closed: bool) -> Self {
+        Self::new(Shape2D::Polyline { points, closed })
     }
 }
 

@@ -439,7 +439,9 @@ impl PyCollider3D {
     }
 }
 
-/// A 2D collider: `Collider2D.ball(r)`, `.cuboid(x, y)`, `.capsule(hh, r)`.
+/// A 2D collider: `Collider2D.ball(r)`, `.cuboid(x, y)`, `.capsule(hh, r)`,
+/// `.polygon(points)`, `.segment(a, b)`, `.polyline(points, closed)` or
+/// `.outline(image, size)` (traced from a picture's opaque pixels).
 #[pyclass(name = "Collider2D", module = "automata._core", frozen)]
 #[derive(Debug, Clone)]
 pub struct PyCollider2D {
@@ -481,6 +483,105 @@ impl PyCollider2D {
         Self {
             inner: automata_physics::Collider2D::capsule(half_height, radius),
         }
+    }
+
+    /// A solid polygon through ``points`` (``[(x, y), ...]``, at least 3).
+    /// Concave outlines work: they're split into convex parts.
+    #[classmethod]
+    #[allow(clippy::needless_pass_by_value)] // pyo3 extracts lists as owned Vecs
+    fn polygon(_cls: &Bound<'_, PyType>, points: Vec<(f32, f32)>) -> PyResult<Self> {
+        checked(automata_physics::Collider2D::polygon(vec2s(&points)))
+    }
+
+    /// A thin line from ``a`` to ``b``, for ground, slopes and walls.
+    #[classmethod]
+    fn segment(_cls: &Bound<'_, PyType>, a: (f32, f32), b: (f32, f32)) -> PyResult<Self> {
+        checked(automata_physics::Collider2D::segment(
+            glam::Vec2::new(a.0, a.1),
+            glam::Vec2::new(b.0, b.1),
+        ))
+    }
+
+    /// Thin lines through ``points`` (at least 2), and back to the first
+    /// when ``closed``: hills, cave walls. Hollow, so for things that
+    /// don't fall.
+    #[classmethod]
+    #[pyo3(signature = (points, closed = false))]
+    #[allow(clippy::needless_pass_by_value)] // pyo3 extracts lists as owned Vecs
+    fn polyline(_cls: &Bound<'_, PyType>, points: Vec<(f32, f32)>, closed: bool) -> PyResult<Self> {
+        checked(automata_physics::Collider2D::polyline(
+            vec2s(&points),
+            closed,
+        ))
+    }
+
+    /// A polygon traced round the opaque pixels of ``image`` (a PNG or
+    /// JPEG; relative paths resolve like a sprite's), sized and centred
+    /// like a sprite of ``size``. ``columns``/``rows``/``frame`` pick one
+    /// frame of a sheet; ``alpha`` is how opaque a pixel must be (0 to 1);
+    /// ``tolerance`` is how many pixels the outline may cut corners by.
+    #[classmethod]
+    #[pyo3(signature = (image, size = (1.0, 1.0), *, columns = 1, rows = 1, frame = 0,
+                        flip_x = false, flip_y = false, alpha = 0.5, tolerance = 1.0))]
+    #[allow(clippy::too_many_arguments)] // Python keyword arguments
+    #[allow(clippy::fn_params_excessive_bools)] // Python keyword arguments
+    fn outline(
+        _cls: &Bound<'_, PyType>,
+        image: &str,
+        size: (f32, f32),
+        columns: u32,
+        rows: u32,
+        frame: u32,
+        flip_x: bool,
+        flip_y: bool,
+        alpha: f32,
+        tolerance: f32,
+    ) -> PyResult<Self> {
+        let picture = automata_assets::load_image_file(image)
+            .map_err(pyo3::exceptions::PyOSError::new_err)?;
+        let opts = automata_physics::shapes2d::ImageOutline {
+            columns,
+            rows,
+            frame,
+            size: glam::Vec2::new(size.0, size.1),
+            flip_x,
+            flip_y,
+            alpha,
+            tolerance,
+        };
+        let points =
+            automata_physics::shapes2d::outline_from_image(&picture, &opts).ok_or_else(|| {
+                pyo3::exceptions::PyValueError::new_err(format!(
+                    "{image}: frame {frame} has no pixels at least {alpha} opaque"
+                ))
+            })?;
+        checked(automata_physics::Collider2D::polygon(points))
+    }
+
+    /// The shape's name: ``"Box"``, ``"Circle"``, ``"Capsule"``,
+    /// ``"Polygon"``, ``"Segment"`` or ``"Polyline"``.
+    #[getter]
+    fn shape(&self) -> &'static str {
+        self.inner.shape.label()
+    }
+
+    /// A polygon's, segment's (both ends) or polyline's points, else
+    /// ``None``.
+    #[getter]
+    fn points(&self) -> Option<Vec<(f32, f32)>> {
+        self.inner
+            .shape
+            .points()
+            .map(|p| p.iter().map(|v| (v.x, v.y)).collect())
+    }
+
+    /// Whether a polyline joins its last point to its first.
+    #[getter]
+    fn closed(&self) -> bool {
+        matches!(
+            self.inner.shape,
+            automata_physics::Shape2D::Polyline { closed: true, .. }
+        )
     }
 
     /// A sensor detects overlaps without producing contact response.
@@ -562,12 +663,38 @@ impl PyCollider2D {
     }
 
     fn __repr__(&self) -> String {
+        let shape = match &self.inner.shape {
+            automata_physics::Shape2D::Polygon { points } => {
+                format!("Polygon({} points)", points.len())
+            }
+            automata_physics::Shape2D::Segment { a, b } => {
+                format!("Segment(({}, {}), ({}, {}))", a.x, a.y, b.x, b.y)
+            }
+            automata_physics::Shape2D::Polyline { points, closed } => format!(
+                "Polyline({} points{})",
+                points.len(),
+                if *closed { ", closed" } else { "" }
+            ),
+            other => format!("{other:?}"),
+        };
         format!(
-            "Collider2D({:?}{}{})",
-            self.inner.shape,
+            "Collider2D({}{}{})",
+            shape,
             layer_repr(&self.inner.layer, self.inner.collides_with.as_ref()),
             one_way_repr(self.inner.one_way, 2)
         )
+    }
+}
+
+fn vec2s(points: &[(f32, f32)]) -> Vec<glam::Vec2> {
+    points.iter().map(|&(x, y)| glam::Vec2::new(x, y)).collect()
+}
+
+/// The collider, or a `ValueError` saying why its shape can't collide.
+fn checked(inner: automata_physics::Collider2D) -> PyResult<PyCollider2D> {
+    match inner.shape.problem() {
+        Some(problem) => Err(pyo3::exceptions::PyValueError::new_err(problem)),
+        None => Ok(PyCollider2D { inner }),
     }
 }
 

@@ -820,6 +820,26 @@ impl EditorApp {
             Intent::EditLayers { id, edit } => {
                 doc.edit_layers(id, &edit);
             }
+            Intent::EditShape2D { id, edit, gesture } => {
+                doc.modify(id, gesture, |d| {
+                    edit.apply(d);
+                });
+            }
+            Intent::OutlineFromSprite(id) => match crate::fields2d::sprite_outline(doc, id) {
+                Ok(points) => {
+                    let n = points.len();
+                    doc.modify(id, false, |d| {
+                        crate::fields2d::ShapeEdit::Polygon(points).apply(d);
+                    });
+                    self.ui.log(
+                        LogLevel::Info,
+                        format!("Collider traced from the sprite: a polygon of {n} points"),
+                    );
+                }
+                Err(why) => self
+                    .ui
+                    .log(LogLevel::Warn, format!("Outline From Sprite: {why}")),
+            },
             Intent::SetJointTarget { id, target } => {
                 doc.modify(id, false, |d| {
                     if let Some(j) = &mut d.joint {

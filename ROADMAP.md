@@ -1729,11 +1729,59 @@ Done:
   Docs: Physics guide **Body settings** and **One-way platforms**, API
   reference, Oberon interface, 2D and workflow pages.
 
-#### H1d. More 2D shapes ⬜ M
+#### H1d. More 2D shapes ✅ M
 Convex polygons, segments and open/closed polylines in `Shape2D`, edited
 with handles in Oberon's 2D view; tilemap colliders merged into outlines
 (no ghost bumps between tiles); **Outline From Sprite** traces a sprite's
 alpha into a polygon.
+
+Shipped:
+
+- **Shapes:** `Shape2D::Polygon { points }`, `Segment { a, b }` and
+  `Polyline { points, closed }` (`closed` defaults to false in RON).
+  `Shape2D` gained `label()`, `points()`, `is_hollow()`, `bounds()` and
+  `problem()` (why a shape can't collide: too few or too many points (256
+  at most), points all on a line, a zero-length segment). An invalid shape
+  collides as a 0.05 ball and logs the problem instead of panicking.
+- **Concave polygons:** `automata_physics::shapes2d` cleans the outline
+  (drops repeated points and points on a straight line), then splits it into convex parts by ear clipping and Hertel–Mehlhorn
+  merging; self-crossing outlines fall back to the convex hull. A convex
+  polygon is one parry convex shape; a concave one a compound.
+- **Tilemap outlines:** `grid_outlines` walks the edges between solid and
+  empty cells into closed loops (holes included), merges straight runs and
+  each loop becomes a closed polyline, replacing the per-row boxes. A probe
+  of a ball rolling across a tiled floor: box ground made it hop (vy up to
+  1.16) at the seams; the outline kept vy ≈ 0. One-way tiles stay boxes.
+- **Outline From Sprite:** `outline_from_image(&Image, &ImageOutline)`
+  takes one frame of a sheet (columns, rows, frame, flips), thresholds its
+  alpha, traces the largest opaque region's border, simplifies it
+  (Ramer–Douglas–Peucker, `tolerance` in pixels) and scales it to the
+  sprite's size, centred.
+- **Python:** `Collider2D.polygon(points)`, `.segment(a, b)`,
+  `.polyline(points, closed=False)` (ValueError with the problem),
+  `.outline(image, size=(1, 1), *, columns, rows, frame, flip_x, flip_y,
+  alpha=0.5, tolerance=1.0)` (OSError for a missing file, ValueError for an
+  empty frame), getters `shape`, `points`, `closed`; stubs. Tests:
+  `test_shapes2d.py`.
+- **Oberon:** Shape cycles Box → Circle → Capsule → Polygon → Segment →
+  Polyline at about the same size; **Points** count, **Closed** tick,
+  **Outline From Sprite** button (uses the sprite's frame, size, flips and
+  the entity's scale) and the shape's problem in the Inspector. The 2D view
+  draws the selected 2D collider (`ui/shape2d.rs`) with a handle per point:
+  drag to move (snapping, Ctrl flips it), double-click an edge to add a
+  point (a segment becomes a polyline), right-click to remove; each change
+  is one undo step (`Intent::EditShape2D`, `ShapeEdit`). Tests in
+  `fields2d.rs`, `ui/shape2d.rs` and a UI drag test.
+- **Engine tests:** `tests/shapes2d.rs` (seamless tilemap outlines, concave
+  polygons resting on segments, balls rolling down polyline hills, closed
+  polylines as hollow walls, invalid shapes falling back, saving, loading
+  and shape casts) plus unit tests in `shapes2d.rs`.
+- **Example:** `examples/oberon/pebble_hills`: hills whose collider is
+  traced from their picture, a polyline half-pipe with rolling pebbles, a
+  segment ramp, a closed-polyline cage with a bouncing ball, a dropper of
+  traced boulders and concave crescents, a tiled floor, and a character
+  walking over it all. Docs: Physics guide **2D shapes**, API reference,
+  Oberon 2D (**Collider shapes**) and workflow pages.
 
 #### H1e. Seeing and asking physics ⬜ M
 **Show Colliders** in Oberon's view and Play, and in games
@@ -1920,7 +1968,7 @@ Reorder any time by telling me.
 | 48 | H1a Fixed step and smooth motion | M | ✅ |
 | 49 | H1b Collision layers | M | ✅ |
 | 50 | H1c Locks, fast bodies, one-way platforms | M | ✅ |
-| 51 | H1d More 2D shapes | M | ⬜ |
+| 51 | H1d More 2D shapes | M | ✅ |
 | 52 | H1e Seeing and asking physics | M | ⬜ |
 | 53 | H2a Moving platforms, conveyors, currents | M | ⬜ |
 | 54 | H2b Vehicles | L | ⬜ |

@@ -1976,6 +1976,43 @@ class Collider2D:
     def cuboid(cls, x: float, y: float) -> Collider2D: ...
     @classmethod
     def capsule(cls, half_height: float, radius: float) -> Collider2D: ...
+    @classmethod
+    def polygon(cls, points: list[tuple[float, float]]) -> Collider2D:
+        """A solid polygon through ``points`` (at least 3, at most 256);
+        concave outlines are split into convex parts. ``ValueError`` for
+        too few points or points on one line."""
+    @classmethod
+    def segment(cls, a: tuple[float, float], b: tuple[float, float]) -> Collider2D:
+        """A thin line from ``a`` to ``b`` (ground, slopes, walls)."""
+    @classmethod
+    def polyline(cls, points: list[tuple[float, float]], closed: bool = False) -> Collider2D:
+        """Thin lines through ``points`` (at least 2), joined back to the
+        first when ``closed``. Hollow: for things that don't fall."""
+    @classmethod
+    def outline(
+        cls,
+        image: str,
+        size: tuple[float, float] = (1.0, 1.0),
+        *,
+        columns: int = 1,
+        rows: int = 1,
+        frame: int = 0,
+        flip_x: bool = False,
+        flip_y: bool = False,
+        alpha: float = 0.5,
+        tolerance: float = 1.0,
+    ) -> Collider2D:
+        """A polygon traced round ``image``'s opaque pixels, sized and
+        centred like a sprite of ``size``. ``OSError`` for a missing image,
+        ``ValueError`` for a frame with no opaque pixels."""
+    @property
+    def shape(self) -> str:
+        """``"Box"``, ``"Circle"``, ``"Capsule"``, ``"Polygon"``,
+        ``"Segment"`` or ``"Polyline"``."""
+    @property
+    def points(self) -> Optional[list[tuple[float, float]]]: ...
+    @property
+    def closed(self) -> bool: ...
     def sensor(self, sensor: bool) -> Collider2D: ...
     def density(self, density: float) -> Collider2D: ...
     def friction(self, friction: float) -> Collider2D: ...

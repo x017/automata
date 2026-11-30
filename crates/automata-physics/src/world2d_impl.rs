@@ -42,6 +42,66 @@ fn pose_2d(t: &Transform) -> Pose {
     Pose::new(Vector::new(t.position.x, t.position.y), angle)
 }
 
+/// The engine shape for a [`Shape2D`]. Concave polygons become a compound
+/// of convex parts; a shape that can't collide as given (see
+/// [`Shape2D::problem`]) becomes a small circle.
+fn shared_shape(shape: &Shape2D) -> r2::geometry::SharedShape {
+    use r2::geometry::SharedShape;
+    let v = |p: glam::Vec2| Vector::new(p.x, p.y);
+    let fallback = || SharedShape::ball(0.05);
+    match shape {
+        Shape2D::Ball { radius } => SharedShape::ball(*radius),
+        Shape2D::Cuboid { extents } => SharedShape::cuboid(extents.x / 2.0, extents.y / 2.0),
+        Shape2D::Capsule {
+            half_height,
+            radius,
+        } => SharedShape::capsule_y(*half_height, *radius),
+        Shape2D::Polygon { points } => {
+            if points.len() > crate::shapes2d::MAX_POINTS {
+                return fallback();
+            }
+            let mut parts: Vec<SharedShape> = crate::shapes2d::convex_parts(points)
+                .into_iter()
+                .filter_map(|part| SharedShape::convex_polyline(part.into_iter().map(v).collect()))
+                .collect();
+            match parts.len() {
+                0 => fallback(),
+                1 => parts.remove(0),
+                _ => {
+                    SharedShape::compound(parts.into_iter().map(|p| (Pose::IDENTITY, p)).collect())
+                }
+            }
+        }
+        Shape2D::Segment { a, b } => {
+            if a.distance_squared(*b) <= 1e-12 {
+                fallback()
+            } else {
+                SharedShape::segment(v(*a), v(*b))
+            }
+        }
+        Shape2D::Polyline { points, closed } => {
+            if points.len() < 2 || points.len() > crate::shapes2d::MAX_POINTS {
+                return fallback();
+            }
+            SharedShape::polyline(
+                points.iter().copied().map(v).collect(),
+                polyline_indices(points.len(), *closed),
+            )
+        }
+    }
+}
+
+/// Index pairs joining `n` points in order, and back to the first when
+/// `closed`.
+fn polyline_indices(n: usize, closed: bool) -> Option<Vec<[u32; 2]>> {
+    let n = u32::try_from(n).ok()?;
+    let mut indices: Vec<[u32; 2]> = (0..n.saturating_sub(1)).map(|i| [i, i + 1]).collect();
+    if closed && n > 2 {
+        indices.push([n - 1, 0]);
+    }
+    Some(indices)
+}
+
 /// What a tilemap's colliders depend on: its solid cells, size and
 /// transform.
 fn tilemap_key(map: &automata_scene::Tilemap, t: &Transform) -> u64 {
@@ -312,24 +372,18 @@ impl PhysicsWorld2D {
         body: r2::dynamics::RigidBodyHandle,
         collider: &Collider2D,
     ) {
-        let mut builder = match collider.shape {
-            Shape2D::Ball { radius } => ColliderBuilder::ball(radius),
-            Shape2D::Cuboid { extents } => {
-                ColliderBuilder::cuboid(extents.x / 2.0, extents.y / 2.0)
-            }
-            Shape2D::Capsule {
-                half_height,
-                radius,
-            } => ColliderBuilder::capsule_y(half_height, radius),
+        if let Some(problem) = collider.shape.problem() {
+            tracing::warn!(?entity, "physics: {problem}; it collides as a small circle");
         }
-        .density(collider.density)
-        .friction(collider.friction)
-        .restitution(collider.restitution)
-        .sensor(collider.sensor)
-        .translation(Vector::new(collider.offset[0], collider.offset[1]))
-        .active_events(ActiveEvents::COLLISION_EVENTS)
-        .collision_groups(groups2d(collider.layer_bits(&self.layers)))
-        .user_data(entity_to_user_data(entity));
+        let mut builder = ColliderBuilder::new(shared_shape(&collider.shape))
+            .density(collider.density)
+            .friction(collider.friction)
+            .restitution(collider.restitution)
+            .sensor(collider.sensor)
+            .translation(Vector::new(collider.offset[0], collider.offset[1]))
+            .active_events(ActiveEvents::COLLISION_EVENTS)
+            .collision_groups(groups2d(collider.layer_bits(&self.layers)))
+            .user_data(entity_to_user_data(entity));
 
         if !collider.enabled {
             builder = builder.enabled(false);
@@ -458,8 +512,9 @@ impl PhysicsWorld2D {
         }
     }
 
-    /// Solid tilemaps: one fixed body each, a box collider per run of
-    /// solid cells; rebuilt whenever the cells, size or transform change.
+    /// Solid tilemaps: one fixed body each, a closed outline collider per
+    /// shape of solid cells and a box per run of one-way cells; rebuilt
+    /// whenever the cells, size or transform change.
     fn sync_tilemaps(&mut self, scene: &mut SceneWorld) {
         let mut wanted = Vec::new();
         for (entity, map, transform) in
@@ -487,12 +542,11 @@ impl PhysicsWorld2D {
             let Ok(map) = scene.get::<&automata_scene::Tilemap>(entity) else {
                 continue;
             };
-            let boxes: Vec<([u32; 4], bool)> = map
-                .solid_boxes()
-                .into_iter()
-                .map(|b| (b, false))
-                .chain(map.one_way_boxes().into_iter().map(|b| (b, true)))
-                .collect();
+            let outlines = crate::shapes2d::grid_outlines(map.width, map.height, |x, y| {
+                let c = map.get(i64::from(x), i64::from(y));
+                c != 0 && !map.is_one_way(c)
+            });
+            let boxes: Vec<[u32; 4]> = map.one_way_boxes();
             let size = map.tile_size;
             drop(map);
             let handle = self
@@ -501,7 +555,28 @@ impl PhysicsWorld2D {
             self.entity_bodies.insert(entity, handle);
             self.body_entities.insert(handle, entity);
             let scale = t.scale.truncate().abs() * size;
-            for ([x0, y0, x1, y1], one_way) in boxes {
+            // Solid cells: one closed outline per shape (and hole), so
+            // nothing catches on the seams between cells.
+            for outline in outlines {
+                let points: Vec<Vector> = outline
+                    .iter()
+                    .map(|p| {
+                        let q = p.as_vec2() * scale;
+                        Vector::new(q.x, q.y)
+                    })
+                    .collect();
+                let indices = polyline_indices(points.len(), true);
+                let collider = ColliderBuilder::polyline(points, indices)
+                    .active_events(ActiveEvents::COLLISION_EVENTS)
+                    .user_data(entity_to_user_data(entity))
+                    .build();
+                let c = self
+                    .colliders
+                    .insert_with_parent(collider, handle, &mut self.bodies);
+                self.entity_colliders.entry(entity).or_insert(c);
+            }
+            // One-way cells: a box per run, solid from above.
+            for [x0, y0, x1, y1] in boxes {
                 #[allow(clippy::cast_precision_loss)] // ≤ 1024 cells
                 let (lo, hi) = (
                     glam::Vec2::new(x0 as f32, y0 as f32) * scale,
@@ -516,9 +591,7 @@ impl PhysicsWorld2D {
                 let c = self
                     .colliders
                     .insert_with_parent(collider, handle, &mut self.bodies);
-                if one_way {
-                    self.tile_one_way.insert(c);
-                }
+                self.tile_one_way.insert(c);
                 self.entity_colliders.entry(entity).or_insert(c);
             }
             self.tilemaps.insert(entity, key);
@@ -847,7 +920,7 @@ impl PhysicsWorld2D {
     #[must_use]
     pub fn cast_shape(
         &self,
-        shape: Shape2D,
+        shape: &Shape2D,
         origin: Vec3,
         direction: Vec3,
         max_toi: f32,
@@ -869,16 +942,7 @@ impl PhysicsWorld2D {
             &self.colliders,
             query_filter,
         );
-        let shape: r2::geometry::SharedShape = match shape {
-            Shape2D::Ball { radius } => r2::geometry::SharedShape::ball(radius),
-            Shape2D::Cuboid { extents } => {
-                r2::geometry::SharedShape::cuboid(extents.x / 2.0, extents.y / 2.0)
-            }
-            Shape2D::Capsule {
-                half_height,
-                radius,
-            } => r2::geometry::SharedShape::capsule_y(half_height, radius),
-        };
+        let shape = shared_shape(shape);
         let pos = Pose::from_translation(Vector::new(origin.x, origin.y));
         let vel = Vector::new(direction.x, direction.y);
         query

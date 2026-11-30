@@ -556,8 +556,16 @@ at.Collider3D.convex_hull(model)   # a model's convex hull (moving bodies)
 
 #                  .one_way(direction=(0, 1, 0) | None)  solid from that side only
 at.Collider2D.cuboid(x, y) / .ball(radius) / .capsule(half_height, radius)
+at.Collider2D.polygon(points)                  # solid, 3..256 points; concave is split
+at.Collider2D.segment(a, b)                    # one line
+at.Collider2D.polyline(points, closed=False)   # lines through 2..256 points (hollow)
+at.Collider2D.outline(image, size=(1, 1), *, columns=1, rows=1, frame=0,
+                      flip_x=False, flip_y=False, alpha=0.5, tolerance=1.0)
 # same modifiers (.offset(x, y), .one_way((0, 1)))
-# collider.one_way_direction -> list | None. See guides/physics.md#one-way-platforms.
+# collider.shape -> "Box" | "Circle" | "Capsule" | "Polygon" | "Segment" | "Polyline"
+# collider.points -> [(x, y), ...] | None     collider.closed -> bool
+# collider.one_way_direction -> list | None. See guides/physics.md#one-way-platforms
+# and guides/physics.md#2d-shapes.
 
 at.CharacterController(mode="normal", max_slope_climb_angle=0.7853982,
                        min_slope_slide_angle=0.5235988, autostep=None,

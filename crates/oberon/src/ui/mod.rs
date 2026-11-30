@@ -48,6 +48,7 @@ pub mod prefab_panel;
 pub mod profiler;
 pub mod project_panel;
 pub mod settings;
+pub mod shape2d;
 pub mod springs;
 pub mod sprite2d;
 pub mod ui_editor;
@@ -466,6 +467,20 @@ pub enum Intent {
         /// What changes.
         edit: crate::fields2d::Edit2D,
     },
+    /// Move, add or remove a point of a 2D collider's polygon, segment or
+    /// polyline. A drag sends `gesture: true` edits and ends with
+    /// [`Intent::EndGesture`], one undo step.
+    EditShape2D {
+        /// Entity id.
+        id: u64,
+        /// What changes.
+        edit: crate::fields2d::ShapeEdit,
+        /// Part of a drag.
+        gesture: bool,
+    },
+    /// Trace the entity's sprite (its opaque pixels) into a polygon for its
+    /// 2D collider.
+    OutlineFromSprite(u64),
     /// A collision layer edit: the scene's layers (on its Physics
     /// Settings) or the entity's layer.
     EditLayers {
@@ -703,6 +718,7 @@ impl Intent {
             | Self::ResetComponent(id, _)
             | Self::ResetTransform(id)
             | Self::FitCollider(id)
+            | Self::OutlineFromSprite(id)
             | Self::DetachScript(id)
             | Self::Delete(id)
             | Self::Duplicate(id)
@@ -747,6 +763,7 @@ impl Intent {
             | Self::ResetComponent(id, _)
             | Self::ResetTransform(id)
             | Self::FitCollider(id)
+            | Self::OutlineFromSprite(id)
             | Self::DetachScript(id)
             | Self::Delete(id)
             | Self::UnlinkPrefab(id)
@@ -954,6 +971,14 @@ enum Drag {
     /// A foliage brush stroke on an entity.
     Brush {
         id: u64,
+    },
+    /// Dragging point `index` of entity `id`'s 2D collider (polygon,
+    /// segment or polyline) in the 2D view; `None` holds a press on an edge
+    /// so it doesn't select through.
+    ShapePoint {
+        id: u64,
+        index: Option<usize>,
+        moved: bool,
     },
     /// Press on a number field: drag scrubs; a click starts typing.
     Scrub {
@@ -5624,6 +5649,24 @@ impl Ui {
         } else {
             None
         };
+        // The lead's polygon / segment / polyline points, draggable in the
+        // 2D view.
+        let shaping = (editing && brushing.is_none() && proj.flat())
+            .then_some(selected)
+            .flatten()
+            .filter(|e| {
+                e.data
+                    .collider_2d
+                    .as_ref()
+                    .is_some_and(|c| c.shape.points().is_some())
+            })
+            .and_then(|e| Some((e, doc.world_transform(e)?)));
+        let shape_handle = |x: f32, y: f32| {
+            shaping.and_then(|(e, t)| shape2d::hit_handle(&e.data, &t, &proj, (x, y)))
+        };
+        let shape_edge = |x: f32, y: f32| {
+            shaping.and_then(|(e, t)| shape2d::hit_edge(&e.data, &t, &proj, (x, y)))
+        };
 
         // --- Camera: wheel zoom, RMB orbit, MMB pan (continue outside). ---
         if inside && p.scroll != 0.0 {
@@ -5641,7 +5684,18 @@ impl Ui {
                 }
             } else {
                 self.right_click = None;
-                if !moved {
+                let handle = if moved {
+                    None
+                } else {
+                    shape_handle(start.0, start.1)
+                };
+                if let (Some(index), Some((e, _))) = (handle, shaping) {
+                    self.out.push(Intent::EditShape2D {
+                        id: e.id,
+                        edit: crate::fields2d::ShapeEdit::Remove(index),
+                        gesture: false,
+                    });
+                } else if !moved {
                     let items = match view::pick(doc, &proj, start.0, start.1) {
                         Some(id) => {
                             self.out.push(Intent::Select(Some(id)));
@@ -5799,6 +5853,70 @@ impl Ui {
                     self.brush_end();
                 }
             }
+            Drag::ShapePoint { id, index, moved } => {
+                let entry = doc.index_of(id).map(|i| &doc.entities[i]);
+                let held = entry.and_then(|e| Some((e, doc.world_transform(e)?)));
+                if raw.down {
+                    if let (Some(index), Some((e, t))) = (index, held) {
+                        if let Some(pose) = shape2d::ShapePose::new(&e.data, &t) {
+                            let mut world = proj.ground_point(raw.x, raw.y, t.position[2]);
+                            // Holding Ctrl flips snapping for this drag.
+                            if self.prefs.snap.enabled != raw.ctrl && self.prefs.snap.step > 0.0 {
+                                let step = self.prefs.snap.step;
+                                world.x = (world.x / step).round() * step;
+                                world.y = (world.y / step).round() * step;
+                            }
+                            let point = pose.to_local(world);
+                            let now = e.data.collider_2d.as_ref().and_then(|c| c.shape.points());
+                            if now.and_then(|p| p.get(index).copied()) != Some(point) {
+                                self.out.push(Intent::EditShape2D {
+                                    id,
+                                    edit: crate::fields2d::ShapeEdit::Move(index, point),
+                                    gesture: true,
+                                });
+                            }
+                        }
+                    }
+                    let moved = moved || index.is_some();
+                    self.drag = Drag::ShapePoint { id, index, moved };
+                    if index.is_some() {
+                        self.cursor = CursorHint::Grabbing;
+                    }
+                } else {
+                    self.drag = Drag::None;
+                    if moved {
+                        self.out.push(Intent::EndGesture);
+                    }
+                }
+            }
+            Drag::None if inside && p.pressed && !p.alt && shape_handle(p.x, p.y).is_some() => {
+                if let Some((e, _)) = shaping {
+                    self.drag = Drag::ShapePoint {
+                        id: e.id,
+                        index: shape_handle(p.x, p.y),
+                        moved: false,
+                    };
+                }
+            }
+            Drag::None if inside && p.pressed && !p.alt && shape_edge(p.x, p.y).is_some() => {
+                if let (Some((e, _)), Some((at, point))) = (shaping, shape_edge(p.x, p.y)) {
+                    // A double-click adds a point there and drags it (one
+                    // undo step); a single press on the line just holds.
+                    let index = p.double_click.then_some(at);
+                    if index.is_some() {
+                        self.out.push(Intent::EditShape2D {
+                            id: e.id,
+                            edit: crate::fields2d::ShapeEdit::Insert(at, point),
+                            gesture: true,
+                        });
+                    }
+                    self.drag = Drag::ShapePoint {
+                        id: e.id,
+                        index,
+                        moved: index.is_some(),
+                    };
+                }
+            }
             Drag::None if inside && p.pressed && !p.alt && brushing.is_some() => {
                 if let Some(id) = brushing {
                     self.drag = Drag::Brush { id };
@@ -5836,7 +5954,15 @@ impl Ui {
             Drag::None if inside => gizmo.as_ref().and_then(|g| g.hit(p.x, p.y)),
             _ => None,
         };
-        if self.hover_axis.is_some() && matches!(self.drag, Drag::None) {
+        let shape_hot = match self.drag {
+            Drag::ShapePoint { index, .. } => index,
+            Drag::None if inside => shape_handle(p.x, p.y),
+            _ => None,
+        };
+        if matches!(self.drag, Drag::None) && shape_hot.is_some() {
+            self.hover_axis = None;
+        }
+        if (self.hover_axis.is_some() || shape_hot.is_some()) && matches!(self.drag, Drag::None) {
             self.cursor = CursorHint::Grab;
         }
 
@@ -5864,6 +5990,11 @@ impl Ui {
                     let lead = Some(id) == doc.selected;
                     let frame = doc.attach_frame(&doc.entities[i]);
                     draw_selection(canvas, &doc.entities[i].data, frame, &proj, lead);
+                    if let Some(t) = doc.world_transform(&doc.entities[i]) {
+                        let hot = if lead { shape_hot } else { None };
+                        let lead = lead && shaping.is_some();
+                        shape2d::draw_collider(canvas, &doc.entities[i].data, &t, &proj, lead, hot);
+                    }
                 }
             }
             if let Drag::ViewPress {
@@ -7250,6 +7381,100 @@ mod tests {
             None,
         );
         assert!(out.contains(&Intent::EndGesture));
+    }
+
+    #[test]
+    fn collider_points_drag_add_and_remove_in_the_2d_view() {
+        use crate::fields2d::ShapeEdit;
+        let mut c = canvas();
+        let mut doc = Document::new();
+        let i = doc.add_entity_named("Rock");
+        let id = doc.entities[i].id;
+        let square = vec![
+            glam::Vec2::new(-1.0, -1.0),
+            glam::Vec2::new(1.0, -1.0),
+            glam::Vec2::new(1.0, 1.0),
+            glam::Vec2::new(-1.0, 1.0),
+        ];
+        doc.modify(id, false, |d| {
+            d.collider_2d = Some(automata_physics::Collider2D::polygon(square));
+        });
+        doc.select(Some(id));
+        let mut ui = Ui::new();
+        ui.camera.set_two_d(true);
+        ui.camera.target = [0.0, 0.0, 0.0];
+        let proj = Projector::new(&ui.camera, lay().viewport);
+        let at = |x: f32, y: f32| proj.project(Vec3::new(x, y, 0.0)).unwrap();
+        let pointer = |(x, y): (f32, f32), down: bool, pressed: bool| Pointer {
+            x,
+            y,
+            down,
+            pressed,
+            ..Pointer::default()
+        };
+
+        // Drag the top-right corner out: gesture edits, then one undo step.
+        let grab = at(1.0, 1.0);
+        let to = at(2.0, 1.5);
+        ui.frame(&mut c, &doc, pointer(grab, true, true), None);
+        let out = ui.frame(&mut c, &doc, pointer(to, true, false), None);
+        let moved = out.iter().find_map(|i| match i {
+            Intent::EditShape2D {
+                id: target,
+                edit: ShapeEdit::Move(2, p),
+                gesture: true,
+            } if *target == id => Some(*p),
+            _ => None,
+        });
+        let moved = moved.expect("dragging a handle moves the point");
+        assert!(
+            (moved - glam::Vec2::new(2.0, 1.5)).length() < 0.05,
+            "{moved}"
+        );
+        assert!(
+            !out.iter().any(|i| matches!(i, Intent::SetTransform { .. })),
+            "the handle wins over the gizmo"
+        );
+        let out = ui.frame(&mut c, &doc, pointer(to, false, false), None);
+        assert!(out.contains(&Intent::EndGesture));
+
+        // Double-click the bottom edge: a point goes in between 0 and 1.
+        let edge = at(0.3, -1.0);
+        let press = Pointer {
+            double_click: true,
+            ..pointer(edge, true, true)
+        };
+        let out = ui.frame(&mut c, &doc, press, None);
+        let added = out.iter().find_map(|i| match i {
+            Intent::EditShape2D {
+                edit: ShapeEdit::Insert(n, p),
+                ..
+            } => Some((*n, *p)),
+            _ => None,
+        });
+        let (n, p) = added.expect("double-clicking an edge adds a point");
+        assert_eq!(n, 1);
+        assert!((p - glam::Vec2::new(0.3, -1.0)).length() < 0.05, "{p}");
+        let out = ui.frame(&mut c, &doc, pointer(edge, false, false), None);
+        assert!(out.contains(&Intent::EndGesture));
+        assert!(
+            !out.iter().any(|i| matches!(i, Intent::Select(_))),
+            "pressing the line keeps the selection"
+        );
+
+        // Right-click a handle: it goes, and no menu opens.
+        let corner = at(-1.0, 1.0);
+        let out = right_click(&mut ui, &mut c, &doc, corner.0, corner.1);
+        assert!(
+            out.iter().any(|i| matches!(
+                i,
+                Intent::EditShape2D {
+                    edit: ShapeEdit::Remove(3),
+                    ..
+                }
+            )),
+            "{out:?}"
+        );
     }
 
     #[test]

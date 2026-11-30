@@ -113,6 +113,9 @@ scene points at too many objects or shadows: try a lower graphics preset
 - `examples/oberon/sorting_yard/`: collision layers sort falling balls
   (Physics Settings layers, a collider's Layer and Collides With, and rays
   limited to layers).
+- `examples/oberon/pebble_hills/`: hills traced from their picture, a
+  polyline half-pipe, a segment ramp, a closed-polyline cage and falling
+  concave rocks (polygon, segment and polyline colliders).
 - `examples/oberon/cloud_tower/`: a 2D tower of one-way planks and clouds
   you drop through, crates with locked rotation and a Max Speed, and Fast
   pellets that never skip past a sliding gate.

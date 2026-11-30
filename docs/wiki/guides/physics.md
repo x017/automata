@@ -59,7 +59,11 @@ at.Collider3D.convex_hull("models/crate.glb")     # shrink-wrapped around it
 at.Collider2D.cuboid(x, y)
 at.Collider2D.ball(radius)
 at.Collider2D.capsule(half_height, radius)
+at.Collider2D.polygon(points) / .segment(a, b) / .polyline(points, closed=False)
+at.Collider2D.outline("sprites/rock.png", size=(1, 1))   # traced from a picture
 ```
+
+2D also has polygons, segments and polylines; see [2D shapes](#2d-shapes).
 
 Chainable material modifiers: `.friction(0.8)`, `.restitution(0.3)`
 (bounciness), `.density(2.0)`, `.sensor(True)` (detect overlap without
@@ -217,6 +221,63 @@ a tilemap, pick a tile (or auto-tile) in its palette and tick **One-Way
 Tile**; the list under it names every one-way tile.
 [Cloud Tower](../../../examples/oberon/cloud_tower/README.md) is a tower
 of one-way planks and clouds.
+
+## 2D shapes
+
+Besides boxes, circles and capsules, a 2D collider can be any outline:
+
+```python
+at.Collider2D.polygon([(0, 0), (2, 0), (2, 1), (1, 0.4), (0, 1)])  # solid; concave is fine
+at.Collider2D.segment((0, 0), (4, 2))                              # one thin line
+at.Collider2D.polyline([(0, 0), (3, 1), (6, 0)])                   # thin lines through points
+at.Collider2D.polyline(corners, closed=True)                      # ...joined back to the first
+
+# A polygon traced round a picture's opaque pixels, sized like a sprite:
+at.Collider2D.outline("sprites/props.png", size=(1, 1), columns=8, frame=1,
+                      flip_x=False, alpha=0.5, tolerance=1.0)
+```
+
+Points are in the collider's own axes (it turns with the entity and its
+**Offset** moves it), at most 256 of them.
+
+| Shape | Inside | Use it for |
+|---|---|---|
+| **Polygon** | Solid | Rocks, crates, anything that falls and tumbles |
+| **Segment** | A line | Ramps, slopes, thin walls |
+| **Polyline** | Lines only | Ground, tracks, hills, walls that stay put |
+
+A **concave** polygon (one with dents) is split into convex parts for you,
+so it falls and rests like any other body. A polyline is hollow: it is
+solid from either side, and something inside a closed polyline stays
+inside (a cage) instead of being pushed out. Give moving bodies polygons,
+not polylines.
+
+`outline` traces round the pixels whose alpha is at least `alpha` (0 to
+1) in one frame of a sprite sheet (`columns`, `rows`, `frame`), keeping the
+biggest opaque shape if there are several, then simplifies
+the outline so no point is more than `tolerance` pixels off. It raises
+`OSError` for a missing file and `ValueError` for a frame with nothing
+opaque in it.
+
+A shape that can't collide (a polygon with fewer than 3 points or with all
+of them on a line, a zero-length segment) collides as a small ball and logs
+a warning saying why; the `polygon`/`segment`/`polyline` builders raise
+`ValueError` instead. `collider.shape` names the shape (`"Polygon"`, ...),
+`collider.points` lists its points and `collider.closed` says whether a
+polyline is closed.
+
+**Tilemaps** collide as outlines too: the solid cells' edges are joined
+into closed polylines round each solid area. Bodies slide and roll across
+the cells without catching on the seams between them. (One-way tiles stay
+one box per row, as above.)
+
+In Oberon, the 2D view draws the selected entity's 2D collider. For a
+polygon, segment or polyline, drag a point's handle to move it, double-click
+a line to add a point and right-click a handle to remove one. **Outline From
+Sprite** in the Collider 2D section traces the entity's sprite. See
+[Oberon's 2D page](../oberon/2d.md#collider-shapes).
+[Pebble Hills](../../../examples/oberon/pebble_hills/README.md) uses every
+shape.
 
 ## The per-frame toolbox
 

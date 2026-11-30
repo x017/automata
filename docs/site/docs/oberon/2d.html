@@ -119,9 +119,10 @@ colliders. The rules are those of 3D <a href="../guides/physics.html">physics</a
 <ul><li>An entity with a <strong>Collider 2D</strong> and no <strong>Rigidbody</strong> is fixed ground
 that stays where it is. Moving its Transform moves it.</li><li>A <strong>Rigidbody</strong> makes it dynamic or kinematic.</li><li>A <strong>Character Controller</strong>, a kinematic Rigidbody and a Collider 2D make
 a character. A script sets <code>entity.character_velocity</code>, and
-<code>entity.grounded</code> says whether it's standing on something.</li><li>A solid tilemap makes boxes for its painted cells. Cells side by side
-in a row share one box, so characters running along don't catch on the
-seams. Changing the cells or moving the map rebuilds the boxes.</li><li>Characters and dynamic bodies are drawn between physics steps (Smooth
+<code>entity.grounded</code> says whether it's standing on something.</li><li>A solid tilemap collides as the outline of its painted cells (closed
+polylines round each solid area), so characters and rolling things don't
+catch on the seams between cells. Changing the cells or moving the map
+rebuilds it.</li><li>Characters and dynamic bodies are drawn between physics steps (Smooth
 Motion), so they glide on 120 and 144 Hz screens. A <strong>Physics Settings</strong>
 component sets the scene's rate and can turn that off; Pixel Peaks has
 one on its "Physics" entity. See
@@ -132,10 +133,28 @@ one on its "Physics" entity. See
 Side</strong> (0, 1 is from above). Scripts call <code>entity.drop_through()</code> to fall
 through it; see <a href="../guides/physics.html#one-way-platforms">One-way platforms</a>
 and the Cloud Tower example.</li></ul>
-<p>Collider 2D shapes are <strong>Box</strong>, <strong>Circle</strong> and <strong>Capsule</strong>, with an
-<strong>Offset</strong>. <strong>Is Trigger</strong> makes a sensor that reports overlaps but doesn't
-block. Moving a character's Transform from a script teleports it, which is
-how respawning works.</p>
+<p>Collider 2D shapes are <strong>Box</strong>, <strong>Circle</strong>, <strong>Capsule</strong>, <strong>Polygon</strong>,
+<strong>Segment</strong> and <strong>Polyline</strong>, with an <strong>Offset</strong>. <strong>Is Trigger</strong> makes a
+sensor that reports overlaps but doesn't block. Moving a character's
+Transform from a script teleports it, which is how respawning works.</p>
+<h3 id="collider-shapes">Collider shapes<a class="anchor" href="#collider-shapes" aria-label="Link to this section">#</a></h3>
+<p>Click <strong>Shape</strong> to cycle Box → Circle → Capsule → Polygon → Segment →
+Polyline. Each keeps about the size of the last: a polygon starts as the
+box round the shape, a segment across its middle, a polyline as that
+segment with a bend.</p>
+<p>The 2D view draws the selected entity's collider in green (yellow when it
+can't collide). A polygon, segment or polyline has a handle on every point:</p>
+<div class="table"><table><thead><tr><th>Do</th><th>To</th></tr></thead><tbody><tr><td>Drag a handle</td><td>Move the point (Ctrl flips snapping to the grid)</td></tr><tr><td>Double-click a line</td><td>Add a point there and drag it (a segment becomes a polyline)</td></tr><tr><td>Right-click a handle</td><td>Remove the point (a polygon keeps 3, a polyline 2)</td></tr></tbody></table></div>
+<p>Each change is one undo step. The handles win over the move gizmo where
+they overlap. The Inspector shows the <strong>Points</strong> count, a <strong>Closed</strong> tick
+for a polyline, and any problem in yellow ("the polygon's points are
+all on one line"). An invalid shape collides as a small ball until it's fixed.</p>
+<p><strong>Outline From Sprite</strong> (in the Collider 2D section of an entity with a
+Sprite) traces the sprite's current frame round its opaque pixels and makes
+the collider a polygon of that outline. It uses the sprite's size, flips
+and the entity's scale, so the collider matches what you see. Concave
+outlines are fine. The physics splits them into convex parts. See
+<a href="../guides/physics.html#2d-shapes">2D shapes</a> and the Pebble Hills example.</p>
 <h2 id="limits">Limits<a class="anchor" href="#limits" aria-label="Link to this section">#</a></h2>
 <ul><li>Ray casts from scripts (<code>ctx.physics.raycast</code>) look at the 3D world only.
 <code>ctx.physics2d</code> has <code>apply_impulse</code>, <code>grounded</code> and <code>body_count</code>.</li><li>Lighting, shadows, water, fog and post effects are for 3D scenes.
@@ -145,7 +164,7 @@ distance fading.</li></ul>
     <footer class="pager"><a class="prev" href="ai.html"><small>Previous</small>AI</a><a class="next" href="terrain.html"><small>Next</small>Terrain</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/oberon/2d.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#units-and-the-2d-view">Units and the 2D view</a></li><li class="l2"><a href="#starting-out">Starting out</a></li><li class="l2"><a href="#sprites">Sprites</a></li><li class="l2"><a href="#tilemaps">Tilemaps</a></li><li class="l3"><a href="#painting">Painting</a></li><li class="l3"><a href="#auto-tiles">Auto-tiles</a></li><li class="l3"><a href="#from-python">From Python</a></li><li class="l2"><a href="#cameras">Cameras</a></li><li class="l2"><a href="#physics">Physics</a></li><li class="l2"><a href="#limits">Limits</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#units-and-the-2d-view">Units and the 2D view</a></li><li class="l2"><a href="#starting-out">Starting out</a></li><li class="l2"><a href="#sprites">Sprites</a></li><li class="l2"><a href="#tilemaps">Tilemaps</a></li><li class="l3"><a href="#painting">Painting</a></li><li class="l3"><a href="#auto-tiles">Auto-tiles</a></li><li class="l3"><a href="#from-python">From Python</a></li><li class="l2"><a href="#cameras">Cameras</a></li><li class="l2"><a href="#physics">Physics</a></li><li class="l3"><a href="#collider-shapes">Collider shapes</a></li><li class="l2"><a href="#limits">Limits</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

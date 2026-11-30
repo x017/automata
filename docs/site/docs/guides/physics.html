@@ -75,7 +75,10 @@ at.Collider3D.convex_hull(<span class="tok-s">&quot;models/crate.glb&quot;</span
 
 at.Collider2D.cuboid(x, y)
 at.Collider2D.ball(radius)
-at.Collider2D.capsule(half_height, radius)</code></pre></div>
+at.Collider2D.capsule(half_height, radius)
+at.Collider2D.polygon(points) / .segment(a, b) / .polyline(points, closed=<span class="tok-b">False</span>)
+at.Collider2D.outline(<span class="tok-s">&quot;sprites/rock.png&quot;</span>, size=(<span class="tok-n">1</span>, <span class="tok-n">1</span>))   <span class="tok-c"># traced from a picture</span></code></pre></div>
+<p>2D also has polygons, segments and polylines; see <a href="#2d-shapes">2D shapes</a>.</p>
 <p>Chainable material modifiers: <code>.friction(0.8)</code>, <code>.restitution(0.3)</code>
 (bounciness), <code>.density(2.0)</code>, <code>.sensor(True)</code> (detect overlap without
 blocking movement — pickups, triggers).</p>
@@ -181,6 +184,47 @@ a tilemap, pick a tile (or auto-tile) in its palette and tick <strong>One-Way
 Tile</strong>; the list under it names every one-way tile.
 <a href="https://github.com/x017/automata/blob/main/examples/oberon/cloud_tower/README.md" rel="noopener">Cloud Tower</a> is a tower
 of one-way planks and clouds.</p>
+<h2 id="2d-shapes">2D shapes<a class="anchor" href="#2d-shapes" aria-label="Link to this section">#</a></h2>
+<p>Besides boxes, circles and capsules, a 2D collider can be any outline:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>at.Collider2D.polygon([(<span class="tok-n">0</span>, <span class="tok-n">0</span>), (<span class="tok-n">2</span>, <span class="tok-n">0</span>), (<span class="tok-n">2</span>, <span class="tok-n">1</span>), (<span class="tok-n">1</span>, <span class="tok-n">0.4</span>), (<span class="tok-n">0</span>, <span class="tok-n">1</span>)])  <span class="tok-c"># solid; concave is fine</span>
+at.Collider2D.segment((<span class="tok-n">0</span>, <span class="tok-n">0</span>), (<span class="tok-n">4</span>, <span class="tok-n">2</span>))                              <span class="tok-c"># one thin line</span>
+at.Collider2D.polyline([(<span class="tok-n">0</span>, <span class="tok-n">0</span>), (<span class="tok-n">3</span>, <span class="tok-n">1</span>), (<span class="tok-n">6</span>, <span class="tok-n">0</span>)])                   <span class="tok-c"># thin lines through points</span>
+at.Collider2D.polyline(corners, closed=<span class="tok-b">True</span>)                      <span class="tok-c"># ...joined back to the first</span>
+
+<span class="tok-c"># A polygon traced round a picture&#x27;s opaque pixels, sized like a sprite:</span>
+at.Collider2D.outline(<span class="tok-s">&quot;sprites/props.png&quot;</span>, size=(<span class="tok-n">1</span>, <span class="tok-n">1</span>), columns=<span class="tok-n">8</span>, frame=<span class="tok-n">1</span>,
+                      flip_x=<span class="tok-b">False</span>, alpha=<span class="tok-n">0.5</span>, tolerance=<span class="tok-n">1.0</span>)</code></pre></div>
+<p>Points are in the collider's own axes (it turns with the entity and its
+<strong>Offset</strong> moves it), at most 256 of them.</p>
+<div class="table"><table><thead><tr><th>Shape</th><th>Inside</th><th>Use it for</th></tr></thead><tbody><tr><td><strong>Polygon</strong></td><td>Solid</td><td>Rocks, crates, anything that falls and tumbles</td></tr><tr><td><strong>Segment</strong></td><td>A line</td><td>Ramps, slopes, thin walls</td></tr><tr><td><strong>Polyline</strong></td><td>Lines only</td><td>Ground, tracks, hills, walls that stay put</td></tr></tbody></table></div>
+<p>A <strong>concave</strong> polygon (one with dents) is split into convex parts for you,
+so it falls and rests like any other body. A polyline is hollow: it is
+solid from either side, and something inside a closed polyline stays
+inside (a cage) instead of being pushed out. Give moving bodies polygons,
+not polylines.</p>
+<p><code>outline</code> traces round the pixels whose alpha is at least <code>alpha</code> (0 to</p>
+<ol><li>in one frame of a sprite sheet (<code>columns</code>, <code>rows</code>, <code>frame</code>), keeping the
+biggest opaque shape if there are several, then simplifies
+the outline so no point is more than <code>tolerance</code> pixels off. It raises
+<code>OSError</code> for a missing file and <code>ValueError</code> for a frame with nothing
+opaque in it.</li></ol>
+<p>A shape that can't collide (a polygon with fewer than 3 points or with all
+of them on a line, a zero-length segment) collides as a small ball and logs
+a warning saying why; the <code>polygon</code>/<code>segment</code>/<code>polyline</code> builders raise
+<code>ValueError</code> instead. <code>collider.shape</code> names the shape (<code>&quot;Polygon&quot;</code>, ...),
+<code>collider.points</code> lists its points and <code>collider.closed</code> says whether a
+polyline is closed.</p>
+<p><strong>Tilemaps</strong> collide as outlines too: the solid cells' edges are joined
+into closed polylines round each solid area. Bodies slide and roll across
+the cells without catching on the seams between them. (One-way tiles stay
+one box per row, as above.)</p>
+<p>In Oberon, the 2D view draws the selected entity's 2D collider. For a
+polygon, segment or polyline, drag a point's handle to move it, double-click
+a line to add a point and right-click a handle to remove one. <strong>Outline From
+Sprite</strong> in the Collider 2D section traces the entity's sprite. See
+<a href="../oberon/2d.html#collider-shapes">Oberon's 2D page</a>.
+<a href="https://github.com/x017/automata/blob/main/examples/oberon/pebble_hills/README.md" rel="noopener">Pebble Hills</a> uses every
+shape.</p>
 <h2 id="the-per-frame-toolbox">The per-frame toolbox<a class="anchor" href="#the-per-frame-toolbox" aria-label="Link to this section">#</a></h2>
 <div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>ctx.physics.grounded(player)                       <span class="tok-c"># standing on something?</span>
 ctx.physics.velocity(entity)                       <span class="tok-c"># current (vx, vy, vz)</span>
@@ -360,7 +404,7 @@ try <code>friction(0.2)</code> on the wall or clamp velocity yourself.</li></ul>
     <footer class="pager"><a class="prev" href="touch-controls.html"><small>Previous</small>Touch controls</a><a class="next" href="events-and-resources.html"><small>Next</small>Events &amp; resources</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/guides/physics.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#bodies">Bodies</a></li><li class="l3"><a href="#body-settings">Body settings</a></li><li class="l2"><a href="#colliders">Colliders</a></li><li class="l3"><a href="#colliders-from-models">Colliders from models</a></li><li class="l2"><a href="#physics-rate-and-smooth-motion">Physics rate and smooth motion</a></li><li class="l2"><a href="#collision-layers">Collision layers</a></li><li class="l2"><a href="#one-way-platforms">One-way platforms</a></li><li class="l2"><a href="#the-per-frame-toolbox">The per-frame toolbox</a></li><li class="l2"><a href="#water">Water</a></li><li class="l3"><a href="#ripples-and-wakes">Ripples and wakes</a></li><li class="l3"><a href="#splashes-and-spray">Splashes and spray</a></li><li class="l2"><a href="#joints">Joints</a></li><li class="l3"><a href="#joints-in-scripts">Joints in scripts</a></li><li class="l3"><a href="#joints-in-oberon">Joints in Oberon</a></li><li class="l2"><a href="#the-character-controller">The character controller</a></li><li class="l2"><a href="#common-pitfalls">Common pitfalls</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#bodies">Bodies</a></li><li class="l3"><a href="#body-settings">Body settings</a></li><li class="l2"><a href="#colliders">Colliders</a></li><li class="l3"><a href="#colliders-from-models">Colliders from models</a></li><li class="l2"><a href="#physics-rate-and-smooth-motion">Physics rate and smooth motion</a></li><li class="l2"><a href="#collision-layers">Collision layers</a></li><li class="l2"><a href="#one-way-platforms">One-way platforms</a></li><li class="l2"><a href="#2d-shapes">2D shapes</a></li><li class="l2"><a href="#the-per-frame-toolbox">The per-frame toolbox</a></li><li class="l2"><a href="#water">Water</a></li><li class="l3"><a href="#ripples-and-wakes">Ripples and wakes</a></li><li class="l3"><a href="#splashes-and-spray">Splashes and spray</a></li><li class="l2"><a href="#joints">Joints</a></li><li class="l3"><a href="#joints-in-scripts">Joints in scripts</a></li><li class="l3"><a href="#joints-in-oberon">Joints in Oberon</a></li><li class="l2"><a href="#the-character-controller">The character controller</a></li><li class="l2"><a href="#common-pitfalls">Common pitfalls</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

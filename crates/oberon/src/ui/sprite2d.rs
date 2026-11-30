@@ -244,6 +244,7 @@ impl Ui {
                     "Half Height",
                     Field::TwoD(Field2D::ColliderHalfHeight),
                 );
+                y = self.shape_point_rows(canvas, x, y, w, e);
                 y = self.float_row(
                     canvas,
                     x,
@@ -321,6 +322,85 @@ impl Ui {
                     );
                 }
                 y += 6.0;
+            }
+        }
+        y
+    }
+
+    /// The point count, Closed, Outline From Sprite and what's wrong for a
+    /// polygon, segment or polyline 2D collider.
+    fn shape_point_rows(
+        &mut self,
+        canvas: &mut Canvas,
+        x: f32,
+        mut y: f32,
+        w: f32,
+        e: &EntityEntry,
+    ) -> f32 {
+        let Some(c) = e.data.collider_2d.as_ref() else {
+            return y;
+        };
+        let editing = self.play == PlayState::Editing;
+        let points = c.shape.points().unwrap_or_default();
+        if !points.is_empty() {
+            let r = Rect::new(x, y, w, layout::FIELD_H);
+            if self.row_visible(r) {
+                self.row_label(canvas, x, y, "Points");
+                let text = format!("{} · drag in the 2D view", points.len());
+                canvas.text(
+                    x + layout::LABEL_W,
+                    y + 3.0,
+                    layout::SMALL_SIZE,
+                    &text,
+                    color::text_dim(),
+                );
+            }
+            y += layout::ROW_STEP;
+            y = self.flag_row(
+                canvas,
+                x,
+                y,
+                w,
+                e,
+                "Closed",
+                Flag::TwoD(Flag2D::ColliderClosed),
+            );
+        }
+        if e.data.sprite.as_ref().is_some_and(|s| !s.image.is_empty()) {
+            let r = Rect::new(x + layout::LABEL_W, y, w - layout::LABEL_W, 22.0);
+            if self.row_visible(r) {
+                let style = if editing {
+                    ButtonStyle::Normal
+                } else {
+                    ButtonStyle::Disabled
+                };
+                self.tip(
+                    r,
+                    "Trace the sprite's opaque pixels into a polygon (concave is fine: \
+                     it's split into convex parts)",
+                );
+                if self.button(canvas, r, "Outline From Sprite", style) && editing {
+                    self.out.push(Intent::OutlineFromSprite(e.id));
+                }
+            }
+            y += 28.0;
+        }
+        if !points.is_empty() {
+            let hint: &[&str] = match &c.shape {
+                automata_physics::Shape2D::Segment { .. } => {
+                    &["Double-click the line to bend it into a polyline."]
+                }
+                _ => &["Double-click an edge to add a point, right-click one to remove it."],
+            };
+            y = self.dim_lines(canvas, x, y, w, hint);
+        }
+        if let Some(problem) = c.shape.problem() {
+            let line = format!("⚠ {problem}: it collides as a small ball");
+            for chunk in super::wrap_words(canvas, &line, w).into_iter().take(3) {
+                if self.row_visible(Rect::new(x, y, w, 16.0)) {
+                    canvas.text(x, y, layout::SMALL_SIZE, &chunk, color::warn());
+                }
+                y += 16.0;
             }
         }
         y

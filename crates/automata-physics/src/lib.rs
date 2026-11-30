@@ -54,6 +54,7 @@ pub mod layers;
 pub mod model_shape;
 pub mod one_way;
 pub mod ripples;
+pub mod shapes2d;
 pub mod smoothing;
 pub mod world;
 pub mod world2d_impl;
