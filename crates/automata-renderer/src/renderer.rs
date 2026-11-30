@@ -2431,7 +2431,11 @@ impl Renderer {
         );
 
         let (sprite_runs, sprites) = batch_sprites(&draw.sprites, &draw.screen_sprites);
-        self.sprite_batch.write(self.ctx.queue(), &sprites);
+        self.sprite_batch.write(
+            self.ctx.queue(),
+            &sprites,
+            world_sprites_to_flip(draw, &sprite_runs),
+        );
 
         // Skinned meshes' model and joint bind groups (shared by the shadow
         // and main passes); the rest draw instanced.
@@ -3650,6 +3654,33 @@ struct SpriteRun {
     screen: bool,
 }
 
+/// How many of the batched sprites (world sprites come first) are drawn
+/// under a Y-up view: a 2D camera, or the view set with
+/// [`DrawList::set_sprite_view`] (Oberon's camera). Their quads' `-y`
+/// corners are at the bottom, so their texture windows flip to keep
+/// images upright. Without either, world sprites use screen pixels (Y
+/// down) like the HUD, and nothing flips.
+fn world_sprites_to_flip(draw: &DrawList, runs: &[SpriteRun]) -> usize {
+    if draw.sprite_view.is_none() && draw.camera_2d.is_none() {
+        return 0;
+    }
+    runs.iter()
+        .filter(|r| !r.screen)
+        .map(|r| r.index_count as usize / 6)
+        .sum()
+}
+
+/// A texture window `(u0, v0, u1, v1)` (image rows top-down) for a quad
+/// whose `-y` corners are its top (`flip` false: screen pixels) or its
+/// bottom (`flip` true: a Y-up world).
+fn upright_uv(uv: [f32; 4], flip: bool) -> [f32; 4] {
+    if flip {
+        [uv[0], uv[3], uv[2], uv[1]]
+    } else {
+        uv
+    }
+}
+
 /// The world sprites then the screen ones (as many as the batch holds),
 /// grouped into runs of consecutive sprites sharing a texture to
 /// minimize bind group changes.
@@ -3719,16 +3750,18 @@ impl SpriteBatch {
         }
     }
 
-    /// Expands sprites into the shared vertex buffer.
-    fn write(&mut self, queue: &wgpu::Queue, sprites: &[&Sprite]) {
+    /// Expands sprites into the shared vertex buffer. The first `flip`
+    /// (world sprites under a Y-up view) take their image upright: its top
+    /// row on the quad's top edge (see [`world_sprites_to_flip`]).
+    fn write(&mut self, queue: &wgpu::Queue, sprites: &[&Sprite], flip: usize) {
         let mut vertices = Vec::with_capacity(sprites.len() * 4);
-        for sprite in sprites {
+        for (i, sprite) in sprites.iter().enumerate() {
             vertices.extend_from_slice(&pipeline::expand_sprite(
                 sprite.position,
                 sprite.size,
                 sprite.rotation,
                 sprite.color,
-                sprite.uv,
+                upright_uv(sprite.uv, i < flip),
             ));
         }
         queue.write_buffer(&self.vertex_buffer, 0, bytemuck::cast_slice(&vertices));
@@ -4455,6 +4488,57 @@ mod tests {
             center[0] > 200 && center[1] < 60,
             "expected red sprite at center, got {center:?}"
         );
+    }
+
+    #[test]
+    fn world_sprites_flip_their_texture_window_to_stay_upright() {
+        let uv = [0.25, 0.0, 0.5, 0.5];
+        assert_eq!(upright_uv(uv, false), uv, "screen pixels: Y down");
+        assert_eq!(upright_uv(uv, true), [0.25, 0.5, 0.5, 0.0], "Y-up world");
+        // A sprite's own vertical flip still flips back.
+        let flipped = [0.25, 0.5, 0.5, 0.0];
+        assert_eq!(upright_uv(flipped, true), uv);
+    }
+
+    /// A texture with a red top row and a blue bottom row, upright both
+    /// through a 2D camera (Y up) and in screen pixels (Y down).
+    #[test]
+    fn offscreen_sprites_draw_images_upright_in_world_and_screen() {
+        let Some(mut renderer) = pollster::block_on(offscreen()) else {
+            eprintln!("no GPU adapter; skipping sprite orientation test");
+            return;
+        };
+        let size = renderer.size();
+        let target = target(renderer.context().device(), size);
+        let mut rgba = [255u8, 0, 0, 255].repeat(2);
+        rgba.extend([0u8, 0, 255, 255].repeat(2));
+        let texture = renderer.create_texture_rgba(2, 2, &rgba);
+        let check = |pixels: &[u8], what: &str| {
+            let top = pixel_at(pixels, size, size.0 / 2, size.1 / 4);
+            let bottom = pixel_at(pixels, size, size.0 / 2, size.1 * 3 / 4);
+            assert!(top[0] > 200 && top[2] < 60, "{what}: top is red {top:?}");
+            assert!(
+                bottom[2] > 200 && bottom[0] < 60,
+                "{what}: bottom is blue {bottom:?}"
+            );
+        };
+
+        let mut draw = DrawList::new();
+        draw.set_camera_2d(crate::Camera2D::new(glam::Vec2::ZERO, 1.0));
+        draw.sprite(Sprite::new(texture.clone()).size(glam::Vec2::new(4.0, 2.0)));
+        renderer.render_offscreen(&draw, &target);
+        check(&read_pixels(&renderer, &target, size), "2D camera");
+
+        let mut draw = DrawList::new();
+        #[allow(clippy::cast_precision_loss)]
+        let (w, h) = (size.0 as f32, size.1 as f32);
+        draw.screen_sprite(
+            Sprite::new(texture)
+                .position(glam::Vec2::new(w / 2.0, h / 2.0))
+                .size(glam::Vec2::new(w, h)),
+        );
+        renderer.render_offscreen(&draw, &target);
+        check(&read_pixels(&renderer, &target, size), "screen");
     }
 
     #[test]
