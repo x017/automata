@@ -1818,6 +1818,45 @@ floor), rotation steps, and **Array** (repeat along a line or grid).
 Example: a 3D level built only in Oberon from blocks, a modular kit and
 the scatter brush.
 
+## Track J: AI game-making (MCP)
+
+Asked for after H1c: an MCP server good enough to make whole games from
+Claude Code, Cursor and other AI tools. The engine side (machine-readable
+commands, headless pictures, a component schema, an editor link) lives in
+this repository; the server itself goes in its own repository under its
+own name. The plan is in [`NEXT_PLANS.md` #12](NEXT_PLANS.md#12-ai-game-making-through-mcp--proposed).
+
+### J1. Engine side ⬜ L
+
+#### J1a. Machine-readable engine ⬜ M
+`--json` output for `check`, `test` and `export`; `automata schema` (every
+component and field with types, ranges and defaults, as JSON Schema);
+`automata run --headless` with scripted input, a JSON report (log, script
+errors, entity positions and attributes) and a **screenshot**; `llms.txt`
+docs for language models built with the site.
+
+#### J1b. Oberon editor link ⬜ L
+A local, versioned JSON-RPC link (WebSocket, localhost, token, off by
+default): read the scene tree, select, inspect, edit through the normal
+undo, add and remove, paint tiles, Play and Stop, read the console, and get
+a picture of the view.
+
+### J2. The MCP server (own repository) ⬜ L
+
+#### J2a. Project tools ⬜ L
+The server in Python with the official MCP SDK: new projects, scenes,
+prefabs, scripts, checking, headless runs with pictures, exports; the docs
+and schema as resources; starting-point prompts. Works without Oberon.
+
+#### J2b. Live editor tools ⬜ M
+The same assistant drives the open Oberon over J1b, so its changes appear
+on screen and it sees the view.
+
+#### J2c. Setup, tests and publishing ⬜ M
+Guides for Claude Code, Cursor, Codex, VS Code and Claude Desktop;
+game-making tasks run by a scripted client in CI; published to PyPI and
+the MCP registry.
+
 ## Run order
 
 The order "proceed" follows. It finishes the graphics request first (as
@@ -1826,7 +1865,8 @@ projects the user asked for (spring bones, grass), then the rest by value
 per effort. Before release, the user asked for physics (Track H) and a
 level editor (Track I) too, and for the whole roadmap to be finished
 first; physics runs next, then the level editor, multiplayer and
-animation. Reorder any time by telling me.
+animation. The MCP server (Track J) was added last, after animation.
+Reorder any time by telling me.
 
 | # | Phase | Size | Status |
 |---|---|---|---|
@@ -1902,6 +1942,11 @@ animation. Reorder any time by telling me.
 | 70 | G1c Bone posing | M | ⬜ |
 | 71 | G2a Cutscene runtime | M | ⬜ |
 | 72 | G2b Oberon Timeline | L | ⬜ |
+| 73 | J1a Machine-readable engine | M | ⬜ |
+| 74 | J1b Oberon editor link | L | ⬜ |
+| 75 | J2a MCP project tools | L | ⬜ |
+| 76 | J2b MCP live editor tools | M | ⬜ |
+| 77 | J2c MCP setup, tests and publishing | M | ⬜ |
 
 Large phases may span several "proceed"s. Each one ends with a pushed,
 working step and a report on what's left in that phase.

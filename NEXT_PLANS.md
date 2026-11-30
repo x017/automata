@@ -954,6 +954,66 @@ after physics.
 - Whether blocks should allow free vertex editing (any shape), or stay
   parametric shapes plus subtraction.
 
+## 12. AI game-making through MCP 🟡 proposed
+
+ROADMAP J1–J2. Asked for after H1c: "a full fledged MCP capable of
+creating games with Claude Code, Cursor and other harnesses", added to the
+roadmap (after animation, before release), possibly in its own repository
+under its own name.
+
+### What the engine has today, and what that means
+
+| Fact | Consequence |
+|---|---|
+| Scenes, prefabs, materials and UI are RON files; scripts are plain Python. An assistant can already write them as text. | The value of an MCP server is what plain file editing lacks: knowing the components and their fields, checking the result, running the game and **seeing** it. |
+| `at.Scene` / `at.Entity` build and save scenes from Python, and `at.run_scene(..., headless=True)` plays one for N frames. | The server can make and change scenes through the real engine types (so the files are always valid), and play them without a window. |
+| `automata-cli check` reports problems as text; `oberon new/run/test/export/bench/doctor` cover the rest. | These need machine-readable output (JSON) so a server or CI can act on them. |
+| Oberon renders offscreen (its screenshot example, CI under lavapipe), but there's no headless "run N frames, save a picture" command. | J1a adds one, so an assistant can look at what it built. |
+| Oberon has no way for another program to talk to it. | J1b adds a local editor link; without it the server works on files and Oberon reloads them. |
+
+### Decisions (proposed)
+
+| Question | Proposal |
+|---|---|
+| Where the code lives | **Split.** The engine repository gets the engine-side pieces that any tool can use (JSON output, headless captures, the component schema, an editor link, docs for language models). The **MCP server** lives in its own repository and talks to the engine only through those, so it can release on its own schedule and be listed in MCP registries. |
+| Language | **Python**, with the official MCP SDK. It imports the `automata` package for scenes and headless runs, and installs the way Claude Code, Cursor and Codex expect (`uvx <name>`, or `pip install`). |
+| Name | Its own name, since the plain `automata-mcp` is taken on PyPI by another project. Ideas: **Puck** (`puck-mcp`; Oberon's helper in *A Midsummer Night's Dream*, free on PyPI) or `oberon-mcp` (free, plainer). |
+| Compatibility | The engine reports a tool-protocol version in `automata --version --json` and the editor link's handshake; the server says which versions it supports and refuses others with a clear message. |
+| Safety | Files are written only inside the open project. The editor link listens on localhost only, is off until Oberon or the user turns it on, and needs a token. Every editor change is a normal undo step. |
+| What the assistant gets | **Tools** (actions), **resources** (the docs, the component schema, the project's files and scenes) and **prompts** (starting points such as "a 2D platformer", "a 3D walking scene"). Pictures come back as image content, so the model sees them. |
+
+### Tools (sketch)
+
+| Group | Tools |
+|---|---|
+| Project | `new_project(template)`, `project_info`, `list_assets`, `import_asset` |
+| Scenes | `scene_tree`, `add_entity`, `set_component`, `remove`, `instantiate_prefab`, `make_prefab`, `paint_tiles`, `sculpt_terrain` |
+| Scripts | `write_script` (checked by the language server), `script_api` (signatures and docs) |
+| Checking | `check` (JSON problems), `test` (the project's tests) |
+| Running | `run_headless(scene, frames, inputs)` → log, script errors, entity positions and attributes; `screenshot(scene, frame, camera)` → image |
+| Building | `export(target)` for desktop, web and Android |
+| Editor (with J1b) | `select`, `inspect`, `edit`, `play`, `stop`, `console`, `view_screenshot` |
+
+### Phases
+
+| Phase | Repository | What | Size |
+|---|---|---|---|
+| **J1a** | engine | `--json` on `check`, `test` and `export`; `automata schema` (every component and field, with types, ranges and defaults, as JSON Schema); `automata run --headless --frames N --input <file> --report out.json --screenshot out.png`; `llms.txt` and `llms-full.txt` built with the docs site. | M |
+| **J1b** | engine | Oberon's **editor link**: a local, versioned JSON-RPC protocol over a WebSocket (scene tree, select, inspect, edit through `Intent`s so changes undo, add and remove, paint tiles, Play and Stop, console, viewport picture). A **Settings → AI link** switch and a status badge. | L |
+| **J2a** | MCP | The server with project, scene, script, checking, running and building tools that work without Oberon; resources and prompts; tests that drive it like a client. | L |
+| **J2b** | MCP | Live editor tools over J1b, so changes appear in the open Oberon and the assistant sees the view. | M |
+| **J2c** | MCP | Setup guides for Claude Code, Cursor, Codex, VS Code and Claude Desktop; a set of game-making tasks (a platformer, a top-down shooter, a 3D walk) run by a scripted client in CI to catch regressions; published to PyPI and the MCP registry. | M |
+
+### Still open
+
+- The name, and whether you create the new repository (this session
+  works only on the engine's branch) or I set it up from here when J2a
+  starts.
+- Whether J2a waits for J1b, or ships first with file tools only (proposed:
+  ships first).
+- Whether the release (v0.1.0) should include the MCP server, or the
+  server gets its own first release right after.
+
 ## Order
 
 Agreed: **quick wins first.**
@@ -1024,7 +1084,8 @@ ROADMAP G1–G2) were added after F1a and are queued after F1. F1b and F1c
 ✅ followed (connections, then replicated objects). Before release, the
 user asked for physics improvements (#10, ROADMAP H) and a level editor
 (#11, ROADMAP I) and for the whole roadmap to be done first; they run
-next, in that order, then the rest of F1, then G.
+next, in that order, then the rest of F1, then G. After H1c, the user asked for an MCP server
+for making games with AI assistants (#12, ROADMAP J), queued last, after G.
 
 ## Process note
 
