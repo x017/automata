@@ -543,6 +543,9 @@ fn offscreen_debug_lines_draw_where_the_colliders_are() {
     let mut draw = DrawList::new();
     // An orthographic view of x and y from -4 to 4 (8 pixels per unit),
     // the origin in the middle.
+    // Black, so "dark" means nothing drawn (the default clear colour's
+    // blue is about 56 once stored in sRGB).
+    draw.set_clear_color(automata_renderer::Color::BLACK);
     draw.set_sprite_view(view);
     let drawn = automata_physics::record_debug_lines(
         &mut draw,
@@ -566,21 +569,6 @@ fn offscreen_debug_lines_draw_where_the_colliders_are() {
         }
         best
     };
-    // A coarse picture of what came out, for CI logs.
-    for y in (0..64).step_by(2) {
-        let row: String = (0..64)
-            .step_by(2)
-            .map(|x| {
-                let o = (y * 64 + x) * 4;
-                match pixels[o].max(pixels[o + 1]).max(pixels[o + 2]) {
-                    0..=19 => '.',
-                    20..=40 => '+',
-                    _ => '#',
-                }
-            })
-            .collect();
-        eprintln!("{row}");
-    }
     // World (1, 1) and (-1, -1) lie on the segment: pixels (40, 24) and
     // (24, 40). The other diagonal, (1, -1) -> (40, 40), stays dark.
     assert!(lit(40, 24) > 40, "upper right: {}", lit(40, 24));
