@@ -114,6 +114,30 @@ fn parse_body_type(s: &str) -> PyResult<BodyType> {
     }
 }
 
+/// A collision layer name, trimmed; `ValueError` for one that's too long
+/// or has line breaks.
+pub(crate) fn layer_name(name: &str) -> PyResult<String> {
+    let name = name.trim();
+    if name.chars().count() > 32 || name.contains(['\n', '\r', '\t']) {
+        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+            "a collision layer name is one line of up to 32 characters, got {name:?}"
+        )));
+    }
+    Ok(name.to_string())
+}
+
+/// `", layer=..., collides_with=[...]"` for a collider's repr.
+fn layer_repr(layer: &str, with: Option<&Vec<String>>) -> String {
+    let mut s = String::new();
+    if !layer.is_empty() {
+        let _ = std::fmt::Write::write_fmt(&mut s, format_args!(", layer={layer:?}"));
+    }
+    if let Some(with) = with {
+        let _ = std::fmt::Write::write_fmt(&mut s, format_args!(", collides_with={with:?}"));
+    }
+    s
+}
+
 /// A 3D collider: `Collider3D.ball(r)`, `.cuboid(x, y, z)`, `.capsule(hh, r)`.
 #[pyclass(name = "Collider3D", module = "automata._core", frozen)]
 #[derive(Debug, Clone)]
@@ -217,8 +241,38 @@ impl PyCollider3D {
         }
     }
 
+    /// Put it on a collision layer (a name from the scene's
+    /// ``PhysicsSettings(layers=...)``; ``""`` or ``"Default"`` for the
+    /// default one).
+    fn layer(&self, name: &str) -> PyResult<Self> {
+        Ok(Self {
+            inner: self.inner.clone().on_layer(&layer_name(name)?),
+        })
+    }
+
+    /// Only collide with these layers (and only those whose layer lets
+    /// them). ``None`` goes back to whatever its layer collides with.
+    #[pyo3(signature = (layers))]
+    fn collides_with(&self, layers: Option<Vec<String>>) -> PyResult<Self> {
+        let mut inner = self.inner.clone();
+        inner.collides_with = match layers {
+            Some(names) => Some(
+                names
+                    .iter()
+                    .map(|n| layer_name(n))
+                    .collect::<PyResult<_>>()?,
+            ),
+            None => None,
+        };
+        Ok(Self { inner })
+    }
+
     fn __repr__(&self) -> String {
-        format!("Collider3D({:?})", self.inner.shape)
+        format!(
+            "Collider3D({:?}{})",
+            self.inner.shape,
+            layer_repr(&self.inner.layer, self.inner.collides_with.as_ref())
+        )
     }
 }
 
@@ -302,8 +356,38 @@ impl PyCollider2D {
         }
     }
 
+    /// Put it on a collision layer (a name from the scene's
+    /// ``PhysicsSettings(layers=...)``; ``""`` or ``"Default"`` for the
+    /// default one).
+    fn layer(&self, name: &str) -> PyResult<Self> {
+        Ok(Self {
+            inner: self.inner.clone().on_layer(&layer_name(name)?),
+        })
+    }
+
+    /// Only collide with these layers (and only those whose layer lets
+    /// them). ``None`` goes back to whatever its layer collides with.
+    #[pyo3(signature = (layers))]
+    fn collides_with(&self, layers: Option<Vec<String>>) -> PyResult<Self> {
+        let mut inner = self.inner.clone();
+        inner.collides_with = match layers {
+            Some(names) => Some(
+                names
+                    .iter()
+                    .map(|n| layer_name(n))
+                    .collect::<PyResult<_>>()?,
+            ),
+            None => None,
+        };
+        Ok(Self { inner })
+    }
+
     fn __repr__(&self) -> String {
-        format!("Collider2D({:?})", self.inner.shape)
+        format!(
+            "Collider2D({:?}{})",
+            self.inner.shape,
+            layer_repr(&self.inner.layer, self.inner.collides_with.as_ref())
+        )
     }
 }
 

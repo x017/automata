@@ -293,7 +293,9 @@ impl WorldState {
     /// events are pushed onto the event queue.
     pub(crate) fn step_physics(&mut self, delta: f32, timestep: f32, clock: PhysicsClock) {
         let settings = automata_physics::PhysicsSettings::find(self.scene.world());
-        let timestep = settings.map_or(timestep, |s| s.timestep());
+        let timestep = settings
+            .as_ref()
+            .map_or(timestep, automata_physics::PhysicsSettings::timestep);
         if timestep <= 0.0 || !timestep.is_finite() {
             return;
         }
@@ -971,6 +973,7 @@ mod tests {
         world.scene.spawn((automata_physics::PhysicsSettings {
             rate: 30,
             smooth: true,
+            ..Default::default()
         },));
         let clock = PhysicsClock::RealTime { smooth: true };
         let t = simulated(&mut world, 144, 1.0, clock);
@@ -979,6 +982,7 @@ mod tests {
         world.scene.spawn((automata_physics::PhysicsSettings {
             rate: 30,
             smooth: true,
+            ..Default::default()
         },));
         let t = simulated(&mut world, 1000, 0.01, PhysicsClock::EveryFrame);
         assert!(
@@ -1028,6 +1032,7 @@ mod tests {
         let choppy = falling_heights(Some(automata_physics::PhysicsSettings {
             rate: 60,
             smooth: false,
+            ..Default::default()
         }));
         let repeats = choppy[3..]
             .windows(2)

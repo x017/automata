@@ -2482,7 +2482,7 @@ mod tests {
             ["60 per second", "120 per second", "30 per second"]
         );
         assert!(set_choice(&mut d, Choice::PhysicsRate, "30 per second"));
-        assert_eq!(d.physics_settings.unwrap().rate, 30);
+        assert_eq!(d.physics_settings.as_ref().unwrap().rate, 30);
         d.physics_settings.as_mut().unwrap().rate = 45;
         assert_eq!(choice_label(&d, Choice::PhysicsRate), Some("Custom"));
         assert_eq!(get_flag(&d, Flag::PhysicsSmooth), Some(true));

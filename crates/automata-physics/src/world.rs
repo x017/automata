@@ -27,6 +27,8 @@ pub struct RayFilter {
     pub exclude_entity: Option<Entity>,
     /// Only report "solid" contacts (not sensors, not back-faces).
     pub solid: bool,
+    /// Only see colliders on these layers, by name (`None`: every layer).
+    pub layers: Option<Vec<String>>,
 }
 
 impl RayFilter {
@@ -49,6 +51,13 @@ impl RayFilter {
     #[must_use]
     pub fn excluding(mut self, entity: Entity) -> Self {
         self.exclude_entity = Some(entity);
+        self
+    }
+
+    /// Only see colliders on these layers.
+    #[must_use]
+    pub fn on_layers<S: AsRef<str>>(mut self, layers: &[S]) -> Self {
+        self.layers = Some(layers.iter().map(|s| s.as_ref().to_string()).collect());
         self
     }
 }

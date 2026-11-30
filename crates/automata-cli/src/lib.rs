@@ -1397,16 +1397,18 @@ fn check_network_object(
     }
 }
 
-/// Checks the scene's Physics Settings: one per scene, at a rate physics
-/// runs at.
+/// Checks the scene's Physics Settings (one per scene, at a rate physics
+/// runs at, layers that fit) and that every collision layer named in the
+/// scene is one of them.
 fn check_physics_settings(file: &automata_core::scene_file::SceneFile, out: &mut Vec<Message>) {
+    use automata_physics::{CollisionLayers, DEFAULT_LAYER, MAX_LAYERS};
     let with: Vec<_> = file
         .entities
         .iter()
         .filter_map(|e| {
             Some((
                 e.name.as_deref().unwrap_or("an entity"),
-                e.physics_settings?,
+                e.physics_settings.as_ref()?,
             ))
         })
         .collect();
@@ -1418,7 +1420,7 @@ fn check_physics_settings(file: &automata_core::scene_file::SceneFile, out: &mut
             names[0]
         )));
     }
-    for (who, settings) in with {
+    for (who, settings) in &with {
         if settings.clamped_rate() != settings.rate {
             out.push(Message::warn(format!(
                 "{who}: a physics rate of {} per second runs as {} (it can be {} to {})",
@@ -1427,6 +1429,95 @@ fn check_physics_settings(file: &automata_core::scene_file::SceneFile, out: &mut
                 automata_physics::smoothing::MIN_RATE,
                 automata_physics::smoothing::MAX_RATE
             )));
+        }
+    }
+    let Some((who, settings)) = with.first() else {
+        check_layer_names(file, &CollisionLayers::default(), out);
+        return;
+    };
+    let mut seen: Vec<&str> = Vec::new();
+    for name in &settings.layers {
+        let name = name.trim();
+        if name.is_empty() || name.eq_ignore_ascii_case(DEFAULT_LAYER) {
+            out.push(Message::warn(format!(
+                "{who}: a collision layer can't be called \"{name}\" (Default is always there)"
+            )));
+        } else if seen.contains(&name) {
+            out.push(Message::warn(format!(
+                "{who}: two collision layers are called \"{name}\""
+            )));
+        } else {
+            seen.push(name);
+        }
+    }
+    if seen.len() >= MAX_LAYERS {
+        out.push(Message::warn(format!(
+            "{who}: {} collision layers; a scene can have {} besides Default, so {} are left out",
+            seen.len(),
+            MAX_LAYERS - 1,
+            seen[MAX_LAYERS - 1..].join(", ")
+        )));
+    }
+    let table = settings.collision_layers();
+    for (a, b) in &settings.ignore {
+        for name in [a, b] {
+            if table.index(name).is_none() {
+                out.push(Message::warn(format!(
+                    "{who}: \"{name}\" passes through another layer but isn't one of the \
+                     scene's collision layers"
+                )));
+            }
+        }
+    }
+    check_layer_names(file, &table, out);
+}
+
+/// Warns about collision layers named on colliders, tilemaps and terrain
+/// that the scene's Physics Settings don't have (physics puts them on
+/// Default).
+fn check_layer_names(
+    file: &automata_core::scene_file::SceneFile,
+    table: &automata_physics::CollisionLayers,
+    out: &mut Vec<Message>,
+) {
+    for e in &file.entities {
+        let who = e.name.as_deref().unwrap_or("an entity");
+        // (name, whether it's the thing's own layer rather than one it
+        // collides with)
+        let mut named: Vec<(&str, bool)> = Vec::new();
+        let colliders = [
+            e.collider_3d
+                .as_ref()
+                .map(|c| (&c.layer, c.collides_with.as_ref())),
+            e.collider_2d
+                .as_ref()
+                .map(|c| (&c.layer, c.collides_with.as_ref())),
+        ];
+        for (layer, with) in colliders.into_iter().flatten() {
+            named.push((layer.as_str(), true));
+            named.extend(with.into_iter().flatten().map(|n| (n.as_str(), false)));
+        }
+        if let Some(m) = &e.tilemap {
+            named.push((m.collision_layer.as_str(), true));
+        }
+        if let Some(t) = &e.terrain {
+            named.push((t.collision_layer.as_str(), true));
+        }
+        for (name, own) in named {
+            if table.index(name).is_some() {
+                continue;
+            }
+            out.push(Message::warn(if own {
+                format!(
+                    "{who}: collision layer \"{name}\" isn't in the scene's Physics Settings, \
+                     so it's on Default"
+                )
+            } else {
+                format!(
+                    "{who}: collides with \"{name}\", which isn't in the scene's Physics \
+                     Settings"
+                )
+            }));
         }
     }
 }
@@ -3337,6 +3428,53 @@ mod tests {
                 .any(|w| w.contains("Physics: a physics rate of 1000 per second runs as 240")),
             "{warnings:?}"
         );
+
+        // Layers: known names pass; unknown, repeated and Default don't.
+        let mut layered = entity("Physics", 60);
+        let settings = layered.physics_settings.as_mut().unwrap();
+        settings.layers = vec![
+            "Player".into(),
+            "Coins".into(),
+            "Player".into(),
+            "Default".into(),
+        ];
+        settings.ignore = vec![("Coins".into(), "Ghosts".into())];
+        let coin = EntityData {
+            name: Some("Coin".into()),
+            collider_2d: Some(
+                automata_physics::Collider2D::ball(0.5)
+                    .on_layer("Coins")
+                    .colliding_with(&["Player", "Enemies"]),
+            ),
+            ..Default::default()
+        };
+        let wall = EntityData {
+            name: Some("Wall".into()),
+            collider_3d: Some(
+                automata_physics::Collider3D::cuboid(1.0, 1.0, 1.0).on_layer("Walls"),
+            ),
+            ..Default::default()
+        };
+        let hero = EntityData {
+            name: Some("Hero".into()),
+            collider_2d: Some(automata_physics::Collider2D::ball(0.5).on_layer("Player")),
+            ..Default::default()
+        };
+        let warnings = check(vec![layered, coin, wall, hero]);
+        for expected in [
+            "two collision layers are called \"Player\"",
+            "can't be called \"Default\"",
+            "\"Ghosts\" passes through another layer",
+            "Coin: collides with \"Enemies\"",
+            "Wall: collision layer \"Walls\" isn't in the scene's Physics Settings",
+        ] {
+            assert!(
+                warnings.iter().any(|w| w.contains(expected)),
+                "{expected}: {warnings:?}"
+            );
+        }
+        assert!(!warnings.iter().any(|w| w.contains("Hero")), "{warnings:?}");
+        assert_eq!(warnings.len(), 5, "{warnings:?}");
     }
 
     #[test]

@@ -212,6 +212,12 @@ pub struct FrameInput {
     pub screen: [u32; 2],
     /// Solid colliders, for raycasts.
     pub colliders: Vec<ColliderShape>,
+    /// The collision layer bit of every collider in `colliders` that isn't
+    /// on Default: `(entity id, bit)`.
+    pub collider_layers: Vec<(u64, u32)>,
+    /// The scene's collision layer names, Default first (empty when it has
+    /// only Default), so `raycast(layers=...)` can name them.
+    pub layer_names: Vec<String>,
     /// The triangles behind every [`ColliderShape::Mesh`] key in
     /// `colliders`. The bridge sends each key's geometry only once.
     pub meshes: Vec<(u64, Arc<MeshTris>)>,
@@ -945,6 +951,32 @@ fn frame_input_json(msg: &mut Json, input: &FrameInput) {
         msg.set(
             "cols",
             Json::Arr(input.colliders.iter().map(collider_json).collect()),
+        );
+    }
+    if !input.layer_names.is_empty() {
+        msg.set(
+            "layers",
+            Json::Arr(
+                input
+                    .layer_names
+                    .iter()
+                    .map(|n| Json::from(n.as_str()))
+                    .collect(),
+            ),
+        );
+        msg.set(
+            "col_layers",
+            Json::Arr(
+                input
+                    .collider_layers
+                    .iter()
+                    .map(|&(id, bit)| {
+                        #[allow(clippy::cast_possible_wrap)] // ids fit in i64
+                        let id = id as i64;
+                        Json::Arr(vec![Json::Int(id), Json::Int(i64::from(bit))])
+                    })
+                    .collect(),
+            ),
         );
     }
     if !input.water.is_empty() {
@@ -2778,6 +2810,74 @@ mod tests {
             assert_eq!(attrs["heard"], AttributeValue::Int(heard), "frame {frame}");
             assert_eq!(attrs["state"], AttributeValue::Text("alert".into()));
         }
+        drop(bridge.stop());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn script_rays_can_be_limited_to_layers() {
+        let Some(python) = python() else {
+            eprintln!("no python; skipping");
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("oberon_bridge_layers_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("eye.py");
+        std::fs::write(
+            &script,
+            "def update(entity, ctx):\n    \
+             for key, layers in (('any', None), ('world', ['World']), \
+             ('default', ['Default']), ('nothing', ['Nope'])):\n        \
+             hit = ctx.physics.raycast((0, 0, 0), (0, 0, -1), 50, layers=layers)\n        \
+             entity.attributes[key] = hit.entity.name if hit else ''\n",
+        )
+        .unwrap();
+        let target = |id: u64, name: &str, position: [f32; 3]| EntityState {
+            id,
+            name: name.into(),
+            position,
+            scale: [1.0; 3],
+            ..EntityState::default()
+        };
+        let entities = vec![
+            EntityState {
+                script: Some(script.clone()),
+                ..target(1, "Eye", [0.0, 0.0, 5.0])
+            },
+            target(2, "Crate", [0.0, 0.0, -3.0]),
+            target(3, "Wall", [0.0, 0.0, -8.0]),
+        ];
+        let ball = |id: u64, center: [f32; 3]| ColliderShape::Ball {
+            id,
+            center,
+            radius: 0.5,
+        };
+        let input = FrameInput {
+            colliders: vec![ball(2, [0.0, 0.0, -3.0]), ball(3, [0.0, 0.0, -8.0])],
+            layer_names: vec!["Default".into(), "Player".into(), "World".into()],
+            collider_layers: vec![(3, 1 << 2)],
+            ..FrameInput::default()
+        };
+        let mut bridge = ScriptBridge::start(python, &dir.join(".oberon"), &dir).unwrap();
+        pump(&mut bridge, |m| matches!(m, BridgeMsg::Ready { .. }));
+        assert!(bridge.send_frame_with(0.016, 0.016, &[], &entities, &input));
+        let msgs = pump(&mut bridge, |m| {
+            matches!(m, BridgeMsg::Frame(_) | BridgeMsg::Error { .. })
+        });
+        let reply = msgs
+            .iter()
+            .find_map(|m| match m {
+                BridgeMsg::Frame(r) => Some(r.clone()),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{msgs:?}"));
+        let attrs = reply.writes[0].attributes.clone().unwrap();
+        let text = |k: &str| attrs[k].clone();
+        assert_eq!(text("any"), AttributeValue::Text("Crate".into()));
+        assert_eq!(text("world"), AttributeValue::Text("Wall".into()));
+        assert_eq!(text("default"), AttributeValue::Text("Crate".into()));
+        assert_eq!(text("nothing"), AttributeValue::Text(String::new()));
         drop(bridge.stop());
         let _ = std::fs::remove_dir_all(&dir);
     }

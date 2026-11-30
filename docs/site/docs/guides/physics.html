@@ -93,6 +93,45 @@ bodies move when your script moves them, so they aren't smoothed.</p>
 take exactly one step per frame, since there's no real time to follow, so
 tests can count frames. Give them <code>fixed_delta=1/60</code> to follow game time
 instead.</p>
+<h2 id="collision-layers">Collision layers<a class="anchor" href="#collision-layers" aria-label="Link to this section">#</a></h2>
+<p>By default everything collides with everything. <strong>Collision layers</strong> let a
+scene say otherwise: bullets that pass through their shooter, coins that
+only the player touches, a ghost that walks through walls, or a ray that
+only looks for enemies.</p>
+<p>A scene names up to 15 layers after <strong>Default</strong> in its Physics Settings,
+and lists the pairs that pass through each other:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>scene.add(at.Entity(<span class="tok-s">&quot;Physics&quot;</span>).add(at.PhysicsSettings(
+    layers=[<span class="tok-s">&quot;Player&quot;</span>, <span class="tok-s">&quot;Enemies&quot;</span>, <span class="tok-s">&quot;Bullets&quot;</span>, <span class="tok-s">&quot;World&quot;</span>],
+    ignore=[(<span class="tok-s">&quot;Bullets&quot;</span>, <span class="tok-s">&quot;Bullets&quot;</span>), (<span class="tok-s">&quot;Enemies&quot;</span>, <span class="tok-s">&quot;Enemies&quot;</span>)],
+)))</code></pre></div>
+<p>Every collider is on one layer (Default unless it says otherwise), and
+tilemaps and terrain have one too:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>at.Collider3D.ball(<span class="tok-n">0.2</span>).layer(<span class="tok-s">&quot;Bullets&quot;</span>)
+at.Collider2D.cuboid(<span class="tok-n">0.6</span>, <span class="tok-n">0.9</span>).layer(<span class="tok-s">&quot;Player&quot;</span>)
+at.Tilemap.from_rows(rows, legend, collision_layer=<span class="tok-s">&quot;World&quot;</span>)
+at.Terrain(size=<span class="tok-n">64</span>, collision_layer=<span class="tok-s">&quot;World&quot;</span>)</code></pre></div>
+<p>Two colliders touch when their layers aren't an ignored pair. A collider
+can narrow that further with <code>collides_with</code>: it then only touches the
+layers it lists (and only those whose own layer lets it):</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>at.Collider3D.ball(<span class="tok-n">0.35</span>).collides_with([<span class="tok-s">&quot;World&quot;</span>])   <span class="tok-c"># only the level</span>
+at.Collider3D.ball(<span class="tok-n">0.35</span>).collides_with(<span class="tok-b">None</span>)        <span class="tok-c"># back to its layer&#x27;s say</span></code></pre></div>
+<p>Layers apply to everything physical: bodies, triggers (a sensor only
+reports what its layer touches), characters (a character walks through
+what its layer ignores), joints' bodies, tilemaps and terrain. Rays take
+<code>layers=</code> to see only those layers, Default included by name:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>hit = ctx.physics.raycast(eye, forward, <span class="tok-n">30</span>, ignore=entity, layers=[<span class="tok-s">&quot;Enemies&quot;</span>, <span class="tok-s">&quot;World&quot;</span>])
+key = ctx.physics.cast_ray(origin, direction, layers=[<span class="tok-s">&quot;World&quot;</span>])</code></pre></div>
+<p>Layer names match exactly ("Default" in any case). A name that isn't in
+the scene's Physics Settings counts as Default, and <code>automata check</code>
+warns about it. Renaming or removing a layer in Oberon updates every
+collider, tilemap and terrain in the scene.</p>
+<p>In Oberon, the <strong>Physics Settings</strong> section has a <strong>Collision Layers</strong>
+list. Click a name to rename it; the menu beside it ticks the layers it
+collides with; <strong>✕</strong> removes it (whatever was on it goes to Default) and
+<strong>+ Add Layer</strong> adds one. Colliders, solid tilemaps and solid terrain get
+a <strong>Layer</strong> row, and colliders a <strong>Collides With</strong> row once the scene has
+layers. <a href="https://github.com/x017/automata/blob/main/examples/oberon/sorting_yard/README.md" rel="noopener">Sorting Yard</a>
+sorts falling balls with layers.</p>
 <h2 id="the-per-frame-toolbox">The per-frame toolbox<a class="anchor" href="#the-per-frame-toolbox" aria-label="Link to this section">#</a></h2>
 <div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>ctx.physics.grounded(player)                       <span class="tok-c"># standing on something?</span>
 ctx.physics.velocity(entity)                       <span class="tok-c"># current (vx, vy, vz)</span>
@@ -102,7 +141,8 @@ ctx.physics.apply_force(entity, (<span class="tok-n">10</span>, <span class="tok
 ctx.physics.gravity() / ctx.physics.set_gravity((<span class="tok-n">0</span>, -<span class="tok-n">9.81</span>, <span class="tok-n">0</span>))
 ctx.physics.body_count()
 
-key = ctx.physics.cast_ray(origin, direction, max_distance=<span class="tok-n">100.0</span>, exclude=player)
+key = ctx.physics.cast_ray(origin, direction, max_distance=<span class="tok-n">100.0</span>, exclude=player,
+                           layers=<span class="tok-b">None</span>)     <span class="tok-c"># layers=[&quot;World&quot;]: only those layers</span>
 hit = ctx.physics.ray_result(key)   <span class="tok-c"># (entity_id, point, normal, distance) or None</span>
 ctx.physics.water_height(x, z)      <span class="tok-c"># water surface height there, or None</span>
 ctx.water.splash(entity, <span class="tok-n">2.0</span>)       <span class="tok-c"># rings and foam (scene scripts; see Water)</span></code></pre></div>
@@ -252,7 +292,10 @@ slopes:</p>
 <code>offset</code>, <code>slide</code>, and <code>mode=&quot;normal&quot;</code> (or <code>&quot;autostep&quot;</code>-friendly setups).</p>
 <h2 id="common-pitfalls">Common pitfalls<a class="anchor" href="#common-pitfalls" aria-label="Link to this section">#</a></h2>
 <ul><li><strong>Bodies stutter on a fast screen:</strong> check the scene's Physics Settings
-haven't turned Smooth Motion off.</li><li><strong>Player falls through the floor:</strong> collider sizes don't match the
+haven't turned Smooth Motion off.</li><li><strong>Something passes through what it should hit:</strong> check the two layers
+aren't an ignored pair in Physics Settings, that the collider's
+Collides With lists the other's layer, and that <code>automata check</code>
+doesn't warn about a misspelt layer name.</li><li><strong>Player falls through the floor:</strong> collider sizes don't match the
 visual scale (use full sizes), or the floor lacks <code>RigidBody.fixed()</code>.</li><li><strong>Kinematic character never moves:</strong> you set <code>Transform.position</code> instead
 of <code>character_velocity</code> — the solver only sees the velocity component.</li><li><strong>A joint drifts apart or explodes:</strong> the bodies are very different in
 mass (a 1 kg link holding a 1000 kg ball). Raise the light ones' collider
@@ -265,7 +308,7 @@ try <code>friction(0.2)</code> on the wall or clamp velocity yourself.</li></ul>
     <footer class="pager"><a class="prev" href="touch-controls.html"><small>Previous</small>Touch controls</a><a class="next" href="events-and-resources.html"><small>Next</small>Events &amp; resources</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/guides/physics.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#bodies">Bodies</a></li><li class="l2"><a href="#colliders">Colliders</a></li><li class="l3"><a href="#colliders-from-models">Colliders from models</a></li><li class="l2"><a href="#physics-rate-and-smooth-motion">Physics rate and smooth motion</a></li><li class="l2"><a href="#the-per-frame-toolbox">The per-frame toolbox</a></li><li class="l2"><a href="#water">Water</a></li><li class="l3"><a href="#ripples-and-wakes">Ripples and wakes</a></li><li class="l3"><a href="#splashes-and-spray">Splashes and spray</a></li><li class="l2"><a href="#joints">Joints</a></li><li class="l3"><a href="#joints-in-scripts">Joints in scripts</a></li><li class="l3"><a href="#joints-in-oberon">Joints in Oberon</a></li><li class="l2"><a href="#the-character-controller">The character controller</a></li><li class="l2"><a href="#common-pitfalls">Common pitfalls</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#bodies">Bodies</a></li><li class="l2"><a href="#colliders">Colliders</a></li><li class="l3"><a href="#colliders-from-models">Colliders from models</a></li><li class="l2"><a href="#physics-rate-and-smooth-motion">Physics rate and smooth motion</a></li><li class="l2"><a href="#collision-layers">Collision layers</a></li><li class="l2"><a href="#the-per-frame-toolbox">The per-frame toolbox</a></li><li class="l2"><a href="#water">Water</a></li><li class="l3"><a href="#ripples-and-wakes">Ripples and wakes</a></li><li class="l3"><a href="#splashes-and-spray">Splashes and spray</a></li><li class="l2"><a href="#joints">Joints</a></li><li class="l3"><a href="#joints-in-scripts">Joints in scripts</a></li><li class="l3"><a href="#joints-in-oberon">Joints in Oberon</a></li><li class="l2"><a href="#the-character-controller">The character controller</a></li><li class="l2"><a href="#common-pitfalls">Common pitfalls</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

@@ -60,6 +60,9 @@ pub struct Tilemap {
     pub layer: i32,
     /// Filled cells are solid for 2D physics.
     pub collide: bool,
+    /// The collision layer its cells are on, by name (empty: Default;
+    /// see the scene's Physics Settings).
+    pub collision_layer: String,
 }
 
 impl Default for Tilemap {
@@ -90,6 +93,7 @@ impl Tilemap {
             pixelated: true,
             layer: 0,
             collide: true,
+            collision_layer: String::new(),
         }
     }
 
@@ -266,6 +270,7 @@ impl Tilemap {
         self.height.hash(&mut h);
         self.tile_size.to_bits().hash(&mut h);
         self.collide.hash(&mut h);
+        self.collision_layer.hash(&mut h);
         for &c in &self.cells {
             (c != 0).hash(&mut h);
         }
@@ -329,6 +334,8 @@ struct TilemapFile {
     pixelated: bool,
     layer: i32,
     collide: bool,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    collision_layer: String,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -366,6 +373,7 @@ impl From<Tilemap> for TilemapFile {
             pixelated: m.pixelated,
             layer: m.layer,
             collide: m.collide,
+            collision_layer: m.collision_layer,
         }
     }
 }
@@ -397,6 +405,7 @@ impl From<TilemapFile> for Tilemap {
             pixelated: f.pixelated,
             layer: f.layer,
             collide: f.collide,
+            collision_layer: f.collision_layer,
         };
         map.fix_len();
         map

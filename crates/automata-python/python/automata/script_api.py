@@ -2109,10 +2109,13 @@ class Physics:
         direction: Iterable[float],
         max_distance: float = 100.0,
         ignore: Entity | None = None,
+        layers: Iterable[str] | str | None = None,
     ) -> Hit | None:
         """The first collider along a ray, right now, or None.
 
         ``ignore`` skips one entity (usually the caster). Sensors are skipped.
+        ``layers`` (collision layer names from the scene's Physics Settings,
+        ``"Default"`` included) only sees colliders on those layers.
         """
         o = _vec(tuple(origin)[:3], 3)
         d = _vec(tuple(direction)[:3], 3)
@@ -2123,7 +2126,11 @@ class Physics:
         ignore_id = getattr(ignore, "id", ignore)
         if ignore_id is not None:
             ignore_id = self._host._driver_id(ignore_id)
-        hit = self._host.backend.raycast(o, d, float(max_distance), ignore_id)
+        if layers is None:
+            hit = self._host.backend.raycast(o, d, float(max_distance), ignore_id)
+        else:
+            names = [layers] if isinstance(layers, str) else [str(n) for n in layers]
+            hit = self._host.backend.raycast(o, d, float(max_distance), ignore_id, names)
         if hit is None:
             return None
         sid, point, normal, distance = hit
@@ -8472,9 +8479,10 @@ class Backend:
         ``ctx.settings.language`` starts as when the tables have it."""
         return _system_language()
 
-    def raycast(self, origin, direction, max_distance, ignore_id):
+    def raycast(self, origin, direction, max_distance, ignore_id, layers=None):
         """``(entity id, point, normal, distance)`` or None. ``direction``
-        is normalized."""
+        is normalized; ``layers`` (names, or None for all) limits what it
+        sees."""
         return None
 
     def grounded(self, entity):

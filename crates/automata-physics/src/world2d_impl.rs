@@ -25,6 +25,7 @@ use crate::components::{
     BodyType, CharacterController, CharacterVelocity, Collider2D, RigidBody, Shape2D,
 };
 use crate::events::{ContactForce, PhysicsEvent};
+use crate::layers::{groups2d, CollisionLayers};
 use crate::world::{
     entity_to_user_data, user_data_to_entity, CharacterMove, PhysicsTick, RayFilter, RayHit,
 };
@@ -85,6 +86,8 @@ pub struct PhysicsWorld2D {
     /// Solid tilemaps and what their colliders were built from (see
     /// [`tilemap_key`]).
     tilemaps: HashMap<Entity, u64>,
+    /// The scene's collision layers (from its Physics Settings).
+    layers: CollisionLayers,
 }
 
 impl std::fmt::Debug for PhysicsWorld2D {
@@ -137,6 +140,57 @@ impl PhysicsWorld2D {
             joint_warned: std::collections::HashSet::new(),
             statics: HashMap::new(),
             tilemaps: HashMap::new(),
+            layers: CollisionLayers::default(),
+        }
+    }
+
+    /// The scene's collision layers as of the last sync.
+    #[must_use]
+    pub fn layers(&self) -> &CollisionLayers {
+        &self.layers
+    }
+
+    /// Puts every collider in the groups of its layer and `collides_with`
+    /// (in the scene's current table), so a changed layer, table or list
+    /// takes effect at once.
+    fn sync_layers(&mut self, scene: &SceneWorld) {
+        self.layers = crate::PhysicsSettings::find(scene)
+            .map_or_else(CollisionLayers::default, |s| s.collision_layers());
+        let set = |colliders: &mut ColliderSet, handle: ColliderHandle, bits: (u32, u32)| {
+            let groups = groups2d(bits);
+            if colliders
+                .get(handle)
+                .is_some_and(|c| c.collision_groups() != groups)
+            {
+                if let Some(c) = colliders.get_mut(handle) {
+                    c.set_collision_groups(groups);
+                }
+            }
+        };
+        for (entity, collider) in &mut scene.query::<(Entity, &Collider2D)>() {
+            if let Some(&handle) = self.entity_colliders.get(&entity) {
+                set(
+                    &mut self.colliders,
+                    handle,
+                    collider.layer_bits(&self.layers),
+                );
+            }
+        }
+        for (entity, map) in &mut scene.query::<(Entity, &automata_scene::Tilemap)>() {
+            if !self.tilemaps.contains_key(&entity) {
+                continue;
+            }
+            let Some(body) = self
+                .entity_bodies
+                .get(&entity)
+                .and_then(|h| self.bodies.get(*h))
+            else {
+                continue;
+            };
+            let bits = self.layers.bits(&map.collision_layer, None::<&[&str]>);
+            for &handle in body.colliders() {
+                set(&mut self.colliders, handle, bits);
+            }
         }
     }
 
@@ -178,6 +232,7 @@ impl PhysicsWorld2D {
         self.update_existing(scene);
         self.despawn_removed(scene);
         self.sync_joints(scene);
+        self.sync_layers(scene);
     }
 
     fn spawn_missing(&mut self, scene: &mut SceneWorld) {
@@ -252,6 +307,7 @@ impl PhysicsWorld2D {
         .sensor(collider.sensor)
         .translation(Vector::new(collider.offset[0], collider.offset[1]))
         .active_events(ActiveEvents::COLLISION_EVENTS)
+        .collision_groups(groups2d(collider.layer_bits(&self.layers)))
         .user_data(entity_to_user_data(entity));
 
         if !collider.enabled {
@@ -498,6 +554,8 @@ impl PhysicsWorld2D {
         };
         let character_shape = collider.shared_shape().clone();
         let mut character_pos = *collider.position();
+        // It walks through what its layer passes through.
+        let groups = collider.collision_groups();
         // The entity's Transform leads: a script that teleported the
         // character (respawning it) moves its body there first.
         let body_at = self
@@ -517,7 +575,9 @@ impl PhysicsWorld2D {
             self.narrow_phase.query_dispatcher(),
             &self.bodies,
             &self.colliders,
-            QueryFilter::default().exclude_rigid_body(body_handle),
+            QueryFilter::default()
+                .exclude_rigid_body(body_handle)
+                .groups(groups),
         );
         let mut collisions = Vec::new();
         let movement = controller.move_shape(
@@ -699,6 +759,10 @@ impl PhysicsWorld2D {
         if filter.exclude_sensors {
             query_filter.flags |= QueryFilterFlags::EXCLUDE_SENSORS;
         }
+        if let Some(names) = &filter.layers {
+            query_filter =
+                query_filter.groups(groups2d((u32::MAX, self.layers.query_bits(Some(names)))));
+        }
         let predicate = |handle, _: &_| filter.exclude_entity != self.entity_for_collider(handle);
         query_filter = query_filter.predicate(&predicate);
         let query = self.broad_phase.as_query_pipeline(
@@ -739,6 +803,12 @@ impl PhysicsWorld2D {
         if filter.exclude_sensors {
             query_filter.flags |= QueryFilterFlags::EXCLUDE_SENSORS;
         }
+        if let Some(names) = &filter.layers {
+            query_filter =
+                query_filter.groups(groups2d((u32::MAX, self.layers.query_bits(Some(names)))));
+        }
+        let predicate = |handle, _: &_| filter.exclude_entity != self.entity_for_collider(handle);
+        query_filter = query_filter.predicate(&predicate);
         let query = self.broad_phase.as_query_pipeline(
             self.narrow_phase.query_dispatcher(),
             &self.bodies,

@@ -127,3 +127,37 @@ def test_terrain_grids_are_walked_cell_by_cell():
             assert math.isclose(a[0], b[0], abs_tol=1e-6), (o, d, a, b)
             assert all(math.isclose(p, q, abs_tol=1e-6) for p, q in zip(a[1], b[1]))
     assert hits > 60
+
+
+def test_rays_limited_to_layers_skip_the_other_layers():
+    # H1b: Oberon sends the layer names and each non-Default collider's bit.
+    bridge = load_bridge()
+    rng = random.Random(11)
+    for count in (10, 300):
+        shapes = random_scene(rng, count)
+        backend = bridge.BridgeBackend()
+        backend.set_shapes(shapes)
+        names = ["Default", "Player", "World"]
+        bits = {s[0]: 1 << (s[0] % 3) for s in shapes if s[0] % 3}
+        backend.set_layers(names, list(bits.items()))
+        for _ in range(100):
+            o = (rng.uniform(-30, 30), rng.uniform(1, 8), rng.uniform(-30, 30))
+            d = [rng.uniform(-1, 1), rng.uniform(-1, 0.2), rng.uniform(-1, 1)]
+            n = math.sqrt(sum(a * a for a in d)) or 1.0
+            d = (d[0] / n, d[1] / n, d[2] / n)
+            for layers, keep in (
+                (["World"], {2}),
+                (["Default", "Player"], {0, 1}),
+                (["default"], {0}),
+                (["Nope"], set()),
+            ):
+                visible = [s for s in shapes if s[0] % 3 in keep]
+                want = brute_force(bridge, visible, o, d, 80.0, None, {})
+                got = backend.raycast(o, d, 80.0, None, layers)
+                got = None if got is None else (got[0], got[3])
+                if want is None:
+                    assert got is None, (layers, got)
+                else:
+                    assert got[0] == want[0] and abs(got[1] - want[1]) < 1e-6, (layers, got, want)
+        # No layers given: everything is hit, as before.
+        assert backend.raycast((0, 20, 0), (0, -1, 0), 80.0, None) is not None

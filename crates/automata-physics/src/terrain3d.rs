@@ -15,7 +15,7 @@ use crate::world::entity_to_user_data;
 /// A terrain's body: what it was built from, to tell when to rebuild.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct TerrainBody {
-    body: RigidBodyHandle,
+    pub(super) body: RigidBodyHandle,
     revision: u64,
     size: f32,
     transform: Transform,
@@ -159,6 +159,43 @@ mod tests {
         let mut t = Terrain::new(32.0, 17);
         t.set_heights_with(|x, _| 4.0 + 0.25 * x);
         t
+    }
+
+    #[test]
+    fn terrain_sits_on_its_collision_layer() {
+        let mut scene = Scene::new();
+        scene.spawn((crate::PhysicsSettings {
+            layers: vec!["Ground".into(), "Ghosts".into()],
+            ignore: vec![("Ghosts".into(), "Ground".into())],
+            ..crate::PhysicsSettings::default()
+        },));
+        let mut terrain = slope();
+        terrain.collision_layer = "Ground".into();
+        let ground = scene.spawn((Transform::default(), terrain));
+        let ghost = scene.spawn((
+            Transform::from_position(Vec3::new(0.0, 8.0, 0.0)),
+            RigidBody::dynamic(),
+            Collider3D::ball(0.5).on_layer("Ghosts"),
+        ));
+        let mut physics = PhysicsWorld3D::new();
+        for _ in 0..90 {
+            physics.sync_from_scene(scene.world_mut());
+            physics.step(scene.world_mut(), 1.0 / 60.0);
+        }
+        let down = |layers: &[&str]| {
+            physics
+                .cast_ray(
+                    Vec3::new(8.0, 50.0, 0.0),
+                    -Vec3::Y,
+                    100.0,
+                    &RayFilter::default().on_layers(layers),
+                )
+                .map(|h| h.entity)
+        };
+        assert_eq!(down(&["Ground"]), Some(ground));
+        assert_eq!(down(&["Default"]), None);
+        let y = scene.world().get::<&Transform>(ghost).unwrap().position.y;
+        assert!(y < 0.0, "the ghost falls through the terrain: {y}");
     }
 
     #[test]

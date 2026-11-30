@@ -47,6 +47,7 @@ pub mod fields2d;
 pub mod files;
 pub mod fonts;
 pub mod json;
+pub mod layers;
 pub mod lsp;
 pub mod models;
 pub mod net;

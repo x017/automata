@@ -50,6 +50,7 @@ pub mod components;
 pub mod events;
 pub mod grass;
 pub mod joint;
+pub mod layers;
 pub mod model_shape;
 pub mod ripples;
 pub mod smoothing;
@@ -64,6 +65,7 @@ pub use components::{
 pub use events::{ContactForce, PhysicsEvent};
 pub use grass::record_grass_pushers;
 pub use joint::{Joint, JointEdit, JointKind, JointMotor, JointState};
+pub use layers::{CollisionLayers, DEFAULT_LAYER, MAX_LAYERS};
 pub use model_shape::{auto_model_shape, box_fill, collider_problem};
 pub use smoothing::{MotionSmoothing, PhysicsSettings};
 pub use world::{CharacterMove, PhysicsTick, RayFilter, RayHit, WaterSplash};
@@ -78,6 +80,7 @@ pub mod prelude {
     };
     pub use crate::events::{ContactForce, PhysicsEvent};
     pub use crate::joint::{Joint, JointEdit, JointKind, JointMotor, JointState};
+    pub use crate::layers::CollisionLayers;
     pub use crate::smoothing::{MotionSmoothing, PhysicsSettings};
     pub use crate::world::{CharacterMove, PhysicsTick, RayFilter, RayHit, WaterSplash};
     pub use crate::world2d_impl::PhysicsWorld2D;

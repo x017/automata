@@ -656,7 +656,7 @@ impl ComponentKind {
             Self::AudioSource => dst.audio_source.clone_from(&src.audio_source),
             Self::VideoPlayer => dst.video_player.clone_from(&src.video_player),
             Self::Network => dst.network_object.clone_from(&src.network_object),
-            Self::PhysicsSettings => dst.physics_settings = src.physics_settings,
+            Self::PhysicsSettings => dst.physics_settings.clone_from(&src.physics_settings),
             Self::Attach => dst.attach.clone_from(&src.attach),
             Self::Ragdoll => dst.ragdoll.clone_from(&src.ragdoll),
             Self::NavAgent => dst.nav_agent.clone_from(&src.nav_agent),
@@ -1479,6 +1479,25 @@ impl Document {
                     }
                 }
             }
+        }
+        self.touch();
+        true
+    }
+
+    /// Applies a collision layer edit for entity `id` (see
+    /// [`crate::layers`]): renaming or removing a layer edits every entity
+    /// that names it, in one undo step. Returns whether anything changed.
+    pub fn edit_layers(&mut self, id: u64, edit: &crate::layers::LayerEdit) -> bool {
+        let Some(idx) = self.index_of(id) else {
+            return false;
+        };
+        let mut datas: Vec<EntityData> = self.entities.iter().map(|e| e.data.clone()).collect();
+        if !crate::layers::apply(edit, idx, &mut datas) {
+            return false;
+        }
+        self.push_undo();
+        for (entry, data) in self.entities.iter_mut().zip(datas) {
+            entry.data = data;
         }
         self.touch();
         true

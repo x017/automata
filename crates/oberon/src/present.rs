@@ -817,6 +817,9 @@ impl EditorApp {
                     edit.apply(d);
                 });
             }
+            Intent::EditLayers { id, edit } => {
+                doc.edit_layers(id, &edit);
+            }
             Intent::SetJointTarget { id, target } => {
                 doc.modify(id, false, |d| {
                     if let Some(j) = &mut d.joint {

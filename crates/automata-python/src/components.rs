@@ -1453,8 +1453,17 @@ impl PyPostShader {
 /// shows bodies and characters part-way between steps, so they move as
 /// smoothly as the screen draws.
 ///
+/// ``layers`` names the scene's collision layers after ``"Default"`` (up to
+/// 15), and ``ignore`` lists pairs of them that pass through each other;
+/// every other pair collides. Colliders pick a layer with
+/// ``Collider2D.ball(0.5).layer("Coins")``.
+///
 /// ```python
-/// scene.add(at.Entity("Physics").add(at.PhysicsSettings(rate=120)))
+/// scene.add(at.Entity("Physics").add(at.PhysicsSettings(
+///     rate=120,
+///     layers=["Player", "Enemies", "Bullets"],
+///     ignore=[("Bullets", "Bullets"), ("Player", "Bullets")],
+/// )))
 /// ```
 #[pyclass(name = "PhysicsSettings", module = "automata._core", frozen)]
 #[derive(Debug, Clone)]
@@ -1466,17 +1475,86 @@ pub struct PyPhysicsSettings {
 impl PyPhysicsSettings {
     /// Physics settings; see the class docs.
     #[new]
-    #[pyo3(signature = (rate=60, smooth=true))]
-    fn new(rate: u32, smooth: bool) -> PyResult<Self> {
+    #[pyo3(signature = (rate=60, smooth=true, layers=Vec::new(), ignore=Vec::new()))]
+    #[allow(clippy::needless_pass_by_value)] // pyo3 extracts owned values
+    fn new(
+        rate: u32,
+        smooth: bool,
+        layers: Vec<String>,
+        ignore: Vec<(String, String)>,
+    ) -> PyResult<Self> {
         use automata_physics::smoothing::{MAX_RATE, MIN_RATE};
+        use automata_physics::{DEFAULT_LAYER, MAX_LAYERS};
+        use pyo3::exceptions::PyValueError;
         if !(MIN_RATE..=MAX_RATE).contains(&rate) {
-            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+            return Err(PyValueError::new_err(format!(
                 "the physics rate is {MIN_RATE} to {MAX_RATE} steps per second, got {rate}"
             )));
         }
+        let mut names: Vec<String> = Vec::new();
+        for name in &layers {
+            let name = crate::physics_components::layer_name(name)?;
+            if name.is_empty() || name.eq_ignore_ascii_case(DEFAULT_LAYER) {
+                return Err(PyValueError::new_err(
+                    "\"Default\" is always layer 0; list the other layers",
+                ));
+            }
+            if names.contains(&name) {
+                return Err(PyValueError::new_err(format!(
+                    "two collision layers are called {name:?}"
+                )));
+            }
+            names.push(name);
+        }
+        if names.len() >= MAX_LAYERS {
+            return Err(PyValueError::new_err(format!(
+                "a scene has at most {} collision layers besides Default, got {}",
+                MAX_LAYERS - 1,
+                names.len()
+            )));
+        }
+        let mut pairs = Vec::new();
+        for (a, b) in &ignore {
+            let (a, b) = (
+                crate::physics_components::layer_name(a)?,
+                crate::physics_components::layer_name(b)?,
+            );
+            for n in [&a, &b] {
+                let known =
+                    n.is_empty() || n.eq_ignore_ascii_case(DEFAULT_LAYER) || names.contains(n);
+                if !known {
+                    return Err(PyValueError::new_err(format!(
+                        "ignore names {n:?}, which isn't one of the layers"
+                    )));
+                }
+            }
+            pairs.push((a, b));
+        }
         Ok(Self {
-            inner: automata_physics::PhysicsSettings { rate, smooth },
+            inner: automata_physics::PhysicsSettings {
+                rate,
+                smooth,
+                layers: names,
+                ignore: pairs,
+            },
         })
+    }
+
+    /// The collision layers after Default.
+    #[getter]
+    fn layers(&self) -> Vec<String> {
+        self.inner.layers.clone()
+    }
+
+    /// The pairs of layers that pass through each other.
+    #[getter]
+    fn ignore(&self) -> Vec<(String, String)> {
+        self.inner.ignore.clone()
+    }
+
+    /// Whether colliders on layers ``a`` and ``b`` collide.
+    fn collides(&self, a: &str, b: &str) -> bool {
+        self.inner.layers_touch(a, b)
     }
 
     /// Physics steps per second.
@@ -1498,18 +1576,31 @@ impl PyPhysicsSettings {
     }
 
     fn __repr__(&self) -> String {
-        format!(
-            "PhysicsSettings(rate={}, smooth={})",
+        let mut s = format!(
+            "PhysicsSettings(rate={}, smooth={}",
             self.inner.rate,
             if self.inner.smooth { "True" } else { "False" }
-        )
+        );
+        if !self.inner.layers.is_empty() {
+            let _ = std::fmt::Write::write_fmt(
+                &mut s,
+                format_args!(", layers={:?}", self.inner.layers),
+            );
+        }
+        if !self.inner.ignore.is_empty() {
+            let _ = std::fmt::Write::write_fmt(
+                &mut s,
+                format_args!(", ignore={:?}", self.inner.ignore),
+            );
+        }
+        s + ")"
     }
 }
 
 impl PyPhysicsSettings {
     /// The engine component value.
     pub fn inner(&self) -> automata_physics::PhysicsSettings {
-        self.inner
+        self.inner.clone()
     }
 
     /// Wraps engine physics settings for Python.

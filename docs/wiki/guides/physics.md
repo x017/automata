@@ -90,6 +90,65 @@ take exactly one step per frame, since there's no real time to follow, so
 tests can count frames. Give them `fixed_delta=1/60` to follow game time
 instead.
 
+## Collision layers
+
+By default everything collides with everything. **Collision layers** let a
+scene say otherwise: bullets that pass through their shooter, coins that
+only the player touches, a ghost that walks through walls, or a ray that
+only looks for enemies.
+
+A scene names up to 15 layers after **Default** in its Physics Settings,
+and lists the pairs that pass through each other:
+
+```python
+scene.add(at.Entity("Physics").add(at.PhysicsSettings(
+    layers=["Player", "Enemies", "Bullets", "World"],
+    ignore=[("Bullets", "Bullets"), ("Enemies", "Enemies")],
+)))
+```
+
+Every collider is on one layer (Default unless it says otherwise), and
+tilemaps and terrain have one too:
+
+```python
+at.Collider3D.ball(0.2).layer("Bullets")
+at.Collider2D.cuboid(0.6, 0.9).layer("Player")
+at.Tilemap.from_rows(rows, legend, collision_layer="World")
+at.Terrain(size=64, collision_layer="World")
+```
+
+Two colliders touch when their layers aren't an ignored pair. A collider
+can narrow that further with `collides_with`: it then only touches the
+layers it lists (and only those whose own layer lets it):
+
+```python
+at.Collider3D.ball(0.35).collides_with(["World"])   # only the level
+at.Collider3D.ball(0.35).collides_with(None)        # back to its layer's say
+```
+
+Layers apply to everything physical: bodies, triggers (a sensor only
+reports what its layer touches), characters (a character walks through
+what its layer ignores), joints' bodies, tilemaps and terrain. Rays take
+`layers=` to see only those layers, Default included by name:
+
+```python
+hit = ctx.physics.raycast(eye, forward, 30, ignore=entity, layers=["Enemies", "World"])
+key = ctx.physics.cast_ray(origin, direction, layers=["World"])
+```
+
+Layer names match exactly ("Default" in any case). A name that isn't in
+the scene's Physics Settings counts as Default, and `automata check`
+warns about it. Renaming or removing a layer in Oberon updates every
+collider, tilemap and terrain in the scene.
+
+In Oberon, the **Physics Settings** section has a **Collision Layers**
+list. Click a name to rename it; the menu beside it ticks the layers it
+collides with; **✕** removes it (whatever was on it goes to Default) and
+**+ Add Layer** adds one. Colliders, solid tilemaps and solid terrain get
+a **Layer** row, and colliders a **Collides With** row once the scene has
+layers. [Sorting Yard](../../../examples/oberon/sorting_yard/README.md)
+sorts falling balls with layers.
+
 ## The per-frame toolbox
 
 ```python
@@ -101,7 +160,8 @@ ctx.physics.apply_force(entity, (10, 0, 0))        # continuous push
 ctx.physics.gravity() / ctx.physics.set_gravity((0, -9.81, 0))
 ctx.physics.body_count()
 
-key = ctx.physics.cast_ray(origin, direction, max_distance=100.0, exclude=player)
+key = ctx.physics.cast_ray(origin, direction, max_distance=100.0, exclude=player,
+                           layers=None)     # layers=["World"]: only those layers
 hit = ctx.physics.ray_result(key)   # (entity_id, point, normal, distance) or None
 ctx.physics.water_height(x, z)      # water surface height there, or None
 ctx.water.splash(entity, 2.0)       # rings and foam (scene scripts; see Water)
@@ -321,6 +381,10 @@ def on_update(self, ctx):
 
 - **Bodies stutter on a fast screen:** check the scene's Physics Settings
   haven't turned Smooth Motion off.
+- **Something passes through what it should hit:** check the two layers
+  aren't an ignored pair in Physics Settings, that the collider's
+  Collides With lists the other's layer, and that `automata check`
+  doesn't warn about a misspelt layer name.
 - **Player falls through the floor:** collider sizes don't match the
   visual scale (use full sizes), or the floor lacks `RigidBody.fixed()`.
 - **Kinematic character never moves:** you set `Transform.position` instead

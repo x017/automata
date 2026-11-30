@@ -355,12 +355,29 @@ class PhysicsSettings:
     """Scene-wide physics (one per scene, usually on an entity called
     "Physics"). ``rate`` is physics steps per second (10 to 240; 60 when a
     scene has none). ``smooth`` shows bodies and characters part-way between
-    steps so they move as smoothly as the screen draws."""
+    steps so they move as smoothly as the screen draws.
+
+    ``layers`` names up to 15 collision layers after ``"Default"``;
+    ``ignore`` lists pairs of layers that pass through each other, e.g.
+    ``PhysicsSettings(layers=["Player", "Coins"], ignore=[("Coins", "Coins")])``.
+    """
 
     rate: int
     smooth: bool
     timestep: float
-    def __init__(self, rate: int = 60, smooth: bool = True) -> None: ...
+    layers: list[str]
+    """The collision layers after Default."""
+    ignore: list[tuple[str, str]]
+    """The pairs of layers that pass through each other."""
+    def __init__(
+        self,
+        rate: int = 60,
+        smooth: bool = True,
+        layers: list[str] = ...,
+        ignore: list[tuple[str, str]] = ...,
+    ) -> None: ...
+    def collides(self, a: str, b: str) -> bool:
+        """Whether colliders on layers ``a`` and ``b`` collide."""
 
 class Environment:
     """Scene-wide look: sky and sun, ambient, exposure, tone mapping, fog
@@ -753,6 +770,8 @@ class Terrain:
     """Lighting roughness (0 shiny .. 1 matte)."""
     collide: bool
     """Whether it's solid."""
+    collision_layer: str
+    """Its collision layer (``""``: Default)."""
     def __init__(
         self,
         size: float = 64.0,
@@ -760,6 +779,7 @@ class Terrain:
         layers: Optional[list[TerrainLayer]] = None,
         roughness: float = 0.9,
         collide: bool = True,
+        collision_layer: str = "",
     ) -> None: ...
     def shape(self, height: Callable[[float, float], float]) -> Terrain:
         """A copy with every height set by ``height(x, z)``."""
@@ -1510,6 +1530,7 @@ class Tilemap:
         pixelated: bool = True,
         layer: int = 0,
         collide: bool = True,
+        collision_layer: str = "",
     ) -> None: ...
     @staticmethod
     def from_rows(
@@ -1524,6 +1545,7 @@ class Tilemap:
         pixelated: bool = True,
         layer: int = 0,
         collide: bool = True,
+        collision_layer: str = "",
     ) -> "Tilemap": ...
     def get(self, x: int, y: int) -> int: ...
     def tile_at(self, x: int, y: int) -> Optional[int]: ...
@@ -1545,6 +1567,9 @@ class Tilemap:
     def tile_size(self) -> float: ...
     @property
     def collide(self) -> bool: ...
+    @property
+    def collision_layer(self) -> str:
+        """Its collision layer (``""``: Default)."""
     @property
     def layer(self) -> int: ...
     @property
@@ -1815,6 +1840,7 @@ class Physics:
         direction: tuple[float, float, float],
         max_distance: float = 1000.0,
         exclude: Optional[int | EntityView] = None,
+        layers: Optional[list[str]] = None,
     ) -> Optional[tuple[int, tuple[float, float, float], tuple[float, float, float], float]]: ...
     def cast_ray(
         self,
@@ -1822,6 +1848,7 @@ class Physics:
         direction: tuple[float, float, float],
         max_distance: float = 1000.0,
         exclude: Optional[int | EntityView] = None,
+        layers: Optional[list[str]] = None,
     ) -> int: ...
     def ray_result(
         self, key: int
@@ -1900,6 +1927,12 @@ class Collider3D:
     def friction(self, friction: float) -> Collider3D: ...
     def restitution(self, restitution: float) -> Collider3D: ...
     def offset(self, x: float, y: float, z: float) -> Collider3D: ...
+    def layer(self, name: str) -> Collider3D:
+        """Put it on a collision layer from ``PhysicsSettings(layers=...)``
+        (``""`` or ``"Default"`` for the default one)."""
+    def collides_with(self, layers: Optional[list[str]]) -> Collider3D:
+        """Only collide with these layers (and only those whose layer lets
+        them); ``None`` goes back to whatever its layer collides with."""
 
 class Collider2D:
     """A 2D physics collider component."""
@@ -1915,6 +1948,12 @@ class Collider2D:
     def friction(self, friction: float) -> Collider2D: ...
     def restitution(self, restitution: float) -> Collider2D: ...
     def offset(self, x: float, y: float) -> Collider2D: ...
+    def layer(self, name: str) -> Collider2D:
+        """Put it on a collision layer from ``PhysicsSettings(layers=...)``
+        (``""`` or ``"Default"`` for the default one)."""
+    def collides_with(self, layers: Optional[list[str]]) -> Collider2D:
+        """Only collide with these layers (and only those whose layer lets
+        them); ``None`` goes back to whatever its layer collides with."""
 
 class CharacterController:
     """A kinematic character controller component."""

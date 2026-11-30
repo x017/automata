@@ -1606,12 +1606,67 @@ Done:
 - **Docs:** Physics guide (*Physics rate and smooth motion*), game loop,
   performance, 2D, Inspector, API reference.
 
-#### H1b. Collision layers ⬜ M
+#### H1b. Collision layers ✅ M
 Up to 16 named layers in the project settings and a layer matrix (what
 collides with what). Each collider gets **Layer** and **Collides With**;
 rays, casts and overlaps take a layer mask. Tilemaps, terrain, characters
 and joints respect them. Oberon Inspector and Project Settings, Python
 (`at.Collider3D(layer=..)`), `automata check` for unknown layer names.
+
+Done:
+- **The table lives in the scene**, on the H1a **Physics Settings**
+  component rather than in project settings, because `run_scene` and
+  exported scenes don't read `build.ron`: `layers` (up to 15 names after
+  the built-in **Default**) and `ignore` (pairs that pass through each
+  other; the matrix is "everything touches" minus these). Scene file:
+  `physics_settings: Some((layers: ["Player", "Enemies"], ignore: [("Enemies", "Enemies")]))`.
+- **Engine** (`automata-physics` `layers.rs`): `CollisionLayers` resolves
+  names to rapier `InteractionGroups`. Layers use bits 1–16 (ragdolls
+  keep group 32), a collider's membership is its layer's bit, its filter
+  is its layer's row of the matrix, narrowed by `collides_with`, so two
+  colliders touch only if both agree. `Collider<S>` gains `layer` (empty
+  or an unknown name: Default) and `collides_with: Option<Vec<String>>`;
+  `Tilemap` and `Terrain` gain `collision_layer`. Both worlds re-apply the
+  groups every sync, so changing a layer, a list or the table while
+  running takes effect at once. Sensors report only what their layer
+  touches, characters walk through what theirs ignores (their shape
+  casts use the collider's groups), joined bodies keep their layers.
+  `RayFilter::layers` limits rays and collider snapshots (what Oberon's
+  scripts ray-cast against). Tests: `tests/layers.rs` (both worlds,
+  `collides_with` both ways, rays and snapshots, characters, tilemaps,
+  changes while running) and a terrain test.
+- **Python:** `at.PhysicsSettings(layers=[...], ignore=[(a, b)])` with
+  `.layers`, `.ignore`, `.collides(a, b)` and ValueErrors for Default,
+  duplicates, more than 15, unknown names in `ignore` and names over 32
+  characters; `Collider3D/2D.layer(name)` and `.collides_with(list|None)`;
+  `Tilemap(..., collision_layer=)`, `Terrain(..., collision_layer=)`;
+  `ctx.physics.raycast/cast_ray(..., layers=None)` and the script API's
+  `ctx.physics.raycast(..., layers=)` (a name or a list), in Oberon's
+  bridge too (Oberon sends the layer names and each collider's bit with
+  the frame; the bridge skips shapes off the asked layers). Tests:
+  `test_collision_layers.py` (3D and 2D) and a bridge grid test.
+- **Oberon:** Physics Settings shows **Collision Layers**: Default, then a
+  row per layer with its name (click to rename), a menu ticking the
+  layers it collides with, and ✕; **+ Add Layer** picks the next free
+  name (Player, Enemies, Pickups, Bullets, World, Triggers, then
+  "Layer N"). Collider, Collider 2D, solid Tilemap and solid Terrain get a
+  **Layer** row (a name that isn't a layer shows in warning colour), and
+  colliders a **Collides With** menu once the scene has layers. Every
+  edit is `Intent::EditLayers` → `Document::edit_layers`, one undo step;
+  renaming a layer renames it everywhere in the scene, removing one sends
+  its colliders to Default and drops it from `ignore` and Collides With
+  lists (`oberon/src/layers.rs`, with tests). Oberon Play honours layers
+  and gives scripts the names for `raycast(layers=)`.
+- **`automata check`** warns about a collider, tilemap or terrain on a
+  layer that isn't in the scene's Physics Settings, and about `ignore` or
+  Collides With names that aren't layers.
+- **Example:** `examples/oberon/sorting_yard`: red balls fall through a
+  sieve, blue ones stay on it, ghost balls (`collides_with(["World"])`)
+  drop through everything, and a Scanner looks through the sieve with
+  `raycast(layers=["Red"])`. Docs: Physics guide **Collision layers**, API
+  reference, Oberon interface and 2D pages.
+- Script **overlap** queries don't exist yet; H1e adds them (and shape
+  casts) with the same `layers=`.
 
 #### H1c. Locks, fast bodies, one-way platforms ⬜ M
 **Lock** position and rotation per axis (top-down games, 2.5D, upright
@@ -1769,7 +1824,7 @@ animation. Reorder any time by telling me.
 | 46 | F1b Connections | M | ✅ |
 | 47 | F1c Replication | L | ✅ |
 | 48 | H1a Fixed step and smooth motion | M | ✅ |
-| 49 | H1b Collision layers | M | ⬜ |
+| 49 | H1b Collision layers | M | ✅ |
 | 50 | H1c Locks, fast bodies, one-way platforms | M | ⬜ |
 | 51 | H1d More 2D shapes | M | ⬜ |
 | 52 | H1e Seeing and asking physics | M | ⬜ |

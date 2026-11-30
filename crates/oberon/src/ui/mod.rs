@@ -38,6 +38,7 @@ mod code_view;
 pub mod dialogs;
 pub mod file_browser;
 pub mod graphics;
+mod layers_ui;
 pub mod material_editor;
 pub mod menus;
 pub mod palette;
@@ -464,6 +465,14 @@ pub enum Intent {
         /// What changes.
         edit: crate::fields2d::Edit2D,
     },
+    /// A collision layer edit: the scene's layers (on its Physics
+    /// Settings) or the entity's layer.
+    EditLayers {
+        /// Entity id.
+        id: u64,
+        /// What changes.
+        edit: crate::layers::LayerEdit,
+    },
     /// Point an entity's Joint at another entity by name (`None`: the world).
     SetJointTarget {
         /// Entity id.
@@ -707,6 +716,7 @@ impl Intent {
             | Self::SetAnimGraph { id, .. }
             | Self::SetJointTarget { id, .. }
             | Self::Edit2D { id, .. }
+            | Self::EditLayers { id, .. }
             | Self::SetAttach { id, .. }
             | Self::SetNavLink { id, .. }
             | Self::PasteComponent { id, .. }
@@ -746,6 +756,7 @@ impl Intent {
             | Self::SetAnimGraph { id, .. }
             | Self::SetJointTarget { id, .. }
             | Self::Edit2D { id, .. }
+            | Self::EditLayers { id, .. }
             | Self::SetAttach { id, .. }
             | Self::SetNavLink { id, .. }
             | Self::PasteComponent { id, .. }
@@ -899,6 +910,9 @@ enum EditTarget {
     AnimProp(anim_editor::AnimProp),
     /// A 2D component's text (a sprite clip's name).
     Text2D(sprite2d::Text2D),
+    /// A collision layer's name in Physics Settings (its place in the
+    /// list after Default).
+    LayerName(u8),
 }
 
 #[derive(Debug, Clone)]
@@ -1139,6 +1153,9 @@ pub struct Ui {
     import_edit: Option<(PathBuf, automata_assets::import::ImportSettings)>,
     /// The Assets tab: model thumbnails and sounds.
     pub assets: assets_panel::AssetBrowser,
+    /// The scene's collision layer names, Default first, as of the
+    /// Inspector's last draw (for Layer menus).
+    layer_names: Vec<String>,
 }
 
 impl Default for Ui {
@@ -1185,6 +1202,7 @@ impl Ui {
             camera_preview: None,
             anim_preview: None,
             nav_overlay: None,
+            layer_names: vec![automata_physics::DEFAULT_LAYER.to_string()],
             nav_missing: None,
             show_nav: true,
             brush: brush::Brush::default(),
@@ -1447,6 +1465,10 @@ impl Ui {
             }
             EditTarget::DialogName => self.submit_dialog(&edit.buffer),
             EditTarget::Text2D(which) => Self::commit_text_2d(edit.id, which, &edit.buffer),
+            EditTarget::LayerName(n) => Some(Intent::EditLayers {
+                id: edit.id,
+                edit: crate::layers::LayerEdit::Rename(usize::from(n), edit.buffer.clone()),
+            }),
             EditTarget::FileRename => self.commit_file_rename(&edit.buffer),
             EditTarget::UiProp(prop) => {
                 self.commit_ui_prop(prop, &edit.buffer);
@@ -2730,6 +2752,7 @@ impl Ui {
         let mut y = y;
         let id = e.id;
         let d = &e.data;
+        self.layer_names = crate::layers::scene_layers(doc.entities.iter().map(|e| &e.data));
 
         // Header: icon + editable name.
         let header = Rect::new(x, y, w, 24.0);
@@ -3147,6 +3170,7 @@ impl Ui {
                 y = self.float_row(canvas, x, y, w, e, "Density", Field::ColliderDensity);
                 y = self.float_row(canvas, x, y, w, e, "Friction", Field::ColliderFriction);
                 y = self.float_row(canvas, x, y, w, e, "Bounciness", Field::ColliderRestitution);
+                y = self.layer_rows(canvas, x, y, w, e, crate::layers::LayerOwner::Collider);
                 y = self.flag_row(canvas, x, y, w, e, "Is Trigger", Flag::ColliderSensor);
                 y = self.flag_row(canvas, x, y, w, e, "Enabled", Flag::ColliderEnabled);
                 y += 6.0;
@@ -3224,6 +3248,8 @@ impl Ui {
             if open {
                 y = self.choice_row(canvas, x, y, w, e, "Rate", Choice::PhysicsRate);
                 y = self.flag_row(canvas, x, y, w, e, "Smooth Motion", Flag::PhysicsSmooth);
+                y += 6.0;
+                y = self.physics_layer_rows(canvas, x, y, w, e);
                 y += 6.0;
             }
         }
@@ -7851,6 +7877,129 @@ mod tests {
                 id,
                 target: Some("Frame".into())
             }))
+        );
+    }
+
+    /// Clicks down the Inspector (scrolling) until a click opens a menu
+    /// `want` accepts, or makes an intent `hit` accepts.
+    fn hunt_inspector(
+        ui: &mut Ui,
+        c: &mut Canvas,
+        doc: &Document,
+        x: f32,
+        mut want: impl FnMut(&menus::Menu) -> bool,
+        mut hit: impl FnMut(&Intent) -> bool,
+    ) -> (Option<menus::Menu>, Option<Intent>) {
+        let insp = lay().inspector;
+        for _ in 0..30 {
+            for y in (insp.y as i32..(insp.y + insp.h) as i32).step_by(6) {
+                ui.menu = None;
+                let out = click(ui, c, doc, x, y as f32);
+                if let Some(i) = out.into_iter().find(|i| hit(i)) {
+                    return (None, Some(i));
+                }
+                if let Some(m) = ui.menu.as_ref().filter(|m| want(m)) {
+                    return (Some(m.clone()), None);
+                }
+            }
+            let wheel = Pointer {
+                x: insp.x + 40.0,
+                y: insp.y + 200.0,
+                scroll: -3.0,
+                ..Pointer::default()
+            };
+            ui.frame(c, doc, wheel, None);
+        }
+        (None, None)
+    }
+
+    #[test]
+    fn the_inspector_puts_colliders_on_layers_and_adds_layers() {
+        use crate::layers::{LayerEdit, LayerOwner};
+        let mut c = canvas();
+        let mut doc = Document::new();
+        let idx = doc.add_entity_named("Physics");
+        let physics = doc.entities[idx].id;
+        doc.modify(physics, false, |d| {
+            ComponentKind::PhysicsSettings.add_to(d);
+            d.physics_settings.as_mut().unwrap().layers = vec!["Player".into(), "Coins".into()];
+        });
+        let idx = doc.add_entity_named("Coin");
+        let coin = doc.entities[idx].id;
+        doc.modify(coin, false, |d| ComponentKind::Collider.add_to(d));
+        doc.select(Some(coin));
+        let mut ui = Ui::new();
+        ui.frame(&mut c, &doc, Pointer::default(), None);
+        let insp = lay().inspector;
+        let value_x = insp.x + layout::PAD + layout::LABEL_W + 40.0;
+        let (menu, _) = hunt_inspector(
+            &mut ui,
+            &mut c,
+            &doc,
+            value_x,
+            |m| m.items.iter().any(|i| i.label.trim() == "✓ Default"),
+            |_| false,
+        );
+        let menu = menu.expect("a Layer menu");
+        let labels: Vec<&str> = menu.items.iter().map(|i| i.label.trim()).collect();
+        assert_eq!(labels, ["✓ Default", "Player", "Coins"]);
+        let edit = LayerEdit::Set(LayerOwner::Collider, "Coins".into());
+        assert_eq!(
+            menu.items[2].action,
+            Some(menus::Action::Intent(Intent::EditLayers {
+                id: coin,
+                edit: edit.clone()
+            }))
+        );
+        assert!(doc.edit_layers(coin, &edit));
+        assert_eq!(
+            doc.entities[idx].data.collider_3d.as_ref().unwrap().layer,
+            "Coins"
+        );
+
+        // Physics Settings: + Add Layer adds one.
+        doc.select(Some(physics));
+        let mut ui = Ui::new();
+        ui.frame(&mut c, &doc, Pointer::default(), None);
+        let (_, add) = hunt_inspector(
+            &mut ui,
+            &mut c,
+            &doc,
+            insp.x + insp.w / 2.0,
+            |_| false,
+            |i| {
+                matches!(
+                    i,
+                    Intent::EditLayers {
+                        edit: LayerEdit::Add,
+                        ..
+                    }
+                )
+            },
+        );
+        let Some(Intent::EditLayers { id, edit }) = add else {
+            panic!("an + Add Layer button");
+        };
+        assert!(doc.edit_layers(id, &edit));
+        assert_eq!(
+            doc.entities[0]
+                .data
+                .physics_settings
+                .as_ref()
+                .unwrap()
+                .layers,
+            ["Player", "Coins", "Enemies"]
+        );
+        // One undo takes it back.
+        doc.undo();
+        assert_eq!(
+            doc.entities[0]
+                .data
+                .physics_settings
+                .as_ref()
+                .unwrap()
+                .layers,
+            ["Player", "Coins"]
         );
     }
 

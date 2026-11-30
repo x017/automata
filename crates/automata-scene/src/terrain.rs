@@ -153,6 +153,9 @@ pub struct Terrain {
     pub roughness: f32,
     /// Whether it's solid (a heightfield collider in physics).
     pub collide: bool,
+    /// The collision layer it's on, by name (empty: Default; see the
+    /// scene's Physics Settings).
+    pub collision_layer: String,
     resolution: u32,
     heights: Arc<Vec<f32>>,
     splat: Arc<Vec<[u8; 4]>>,
@@ -181,6 +184,7 @@ impl PartialEq for Terrain {
             && self.layers == other.layers
             && self.roughness.to_bits() == other.roughness.to_bits()
             && self.collide == other.collide
+            && self.collision_layer == other.collision_layer
             && (Arc::ptr_eq(&self.heights, &other.heights) || self.heights == other.heights)
             && (Arc::ptr_eq(&self.splat, &other.splat) || self.splat == other.splat)
     }
@@ -227,6 +231,7 @@ impl Terrain {
             layers: default_layers(),
             roughness: 0.9,
             collide: true,
+            collision_layer: String::new(),
             resolution,
             heights: Arc::new(vec![0.0; (resolution * resolution) as usize]),
             splat: Arc::new(vec![[255, 0, 0, 0]; (side * side) as usize]),
@@ -1205,6 +1210,8 @@ struct TerrainFile {
     layers: [TerrainLayer; TERRAIN_LAYERS],
     roughness: f32,
     collide: bool,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    collision_layer: String,
     heights: HeightsFile,
     /// The splat map as an RGBA PNG (empty: all the first layer).
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -1277,6 +1284,7 @@ impl From<Terrain> for TerrainFile {
             layers: t.layers,
             roughness: t.roughness,
             collide: t.collide,
+            collision_layer: t.collision_layer.clone(),
             heights,
             splat,
         }
@@ -1289,6 +1297,7 @@ impl From<TerrainFile> for Terrain {
         t.layers = f.layers;
         t.roughness = f.roughness;
         t.collide = f.collide;
+        t.collision_layer = f.collision_layer;
         let r = t.resolution;
         let base = if f.heights.min.is_finite() {
             f.heights.min

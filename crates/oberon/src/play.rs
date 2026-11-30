@@ -472,8 +472,30 @@ impl PlaySession {
             .iter()
             .map(|w| w.pack().to_vec())
             .collect();
+        let layers = snapshot.layers();
+        let (layer_names, collider_layers) = if layers.len() > 1 {
+            (layers.names().iter().map(ToString::to_string).collect(), {
+                let members = snapshot.memberships();
+                let ids: std::collections::HashMap<Entity, u64> = if members.is_empty() {
+                    std::collections::HashMap::new()
+                } else {
+                    self.map
+                        .iter()
+                        .filter_map(|&(i, e)| Some((e, self.doc.entities.get(i)?.id)))
+                        .collect()
+                };
+                members
+                    .into_iter()
+                    .filter_map(|(e, bit)| Some((*ids.get(&e)?, bit)))
+                    .collect()
+            })
+        } else {
+            (Vec::new(), Vec::new())
+        };
         FrameInput {
             colliders,
+            collider_layers,
+            layer_names,
             meshes,
             playing,
             water,
@@ -1544,6 +1566,46 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn play_honours_collision_layers_and_tells_scripts() {
+        let mut doc = Document::starter();
+        let world = doc.create(CreateKind::Empty);
+        let w = doc.index_of(world).unwrap();
+        doc.entities[w].data.physics_settings = Some(automata_physics::PhysicsSettings {
+            layers: vec!["Ghosts".into(), "World".into()],
+            ignore: vec![("Ghosts".into(), "World".into())],
+            ..Default::default()
+        });
+        let ground = doc
+            .entities
+            .iter()
+            .position(|e| e.name() == "Ground")
+            .unwrap();
+        doc.entities[ground]
+            .data
+            .collider_3d
+            .as_mut()
+            .unwrap()
+            .layer = "World".into();
+        let solid = doc.create(CreateKind::PhysicsCube);
+        let ghost = doc.create(CreateKind::PhysicsCube);
+        let (s, g) = (doc.index_of(solid).unwrap(), doc.index_of(ghost).unwrap());
+        doc.entities[g].data.collider_3d.as_mut().unwrap().layer = "Ghosts".into();
+        let mut play = PlaySession::start(&doc);
+        let input = play.frame_input();
+        assert_eq!(input.layer_names, ["Default", "Ghosts", "World"]);
+        let ground_id = play.doc.entities[ground].id;
+        let ghost_id = play.doc.entities[g].id;
+        assert!(input.collider_layers.contains(&(ground_id, 1 << 2)));
+        assert!(input.collider_layers.contains(&(ghost_id, 1 << 1)));
+        for _ in 0..240 {
+            play.update(1.0 / 60.0);
+        }
+        let y = |i: usize| play.doc.entities[i].data.transform.unwrap().position[1];
+        assert!(y(s) > 0.0, "the plain cube lands: {}", y(s));
+        assert!(y(g) < -2.0, "the ghost falls through the World: {}", y(g));
+    }
+
+    #[test]
     fn play_shows_bodies_between_steps_at_the_scenes_rate() {
         let (timestep, smooth) = cube_heights(None);
         assert!((timestep - TIMESTEP).abs() < 1e-9);
@@ -1553,6 +1615,7 @@ pub(crate) mod tests {
         let (timestep, choppy) = cube_heights(Some(automata_physics::PhysicsSettings {
             rate: 30,
             smooth: false,
+            ..Default::default()
         }));
         assert!((timestep - 1.0 / 30.0).abs() < 1e-9);
         let repeats = choppy[3..]

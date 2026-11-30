@@ -542,6 +542,8 @@ at.Collider3D.mesh(model)          # a model's triangles (static scenery)
 at.Collider3D.convex_hull(model)   # a model's convex hull (moving bodies)
 # modifiers chain: .sensor(bool) .density(d) .friction(f) .restitution(r)
 #                  .offset(x, y, z)   shape centre relative to the entity
+#                  .layer(name)       collision layer ("" / "Default": Default)
+#                  .collides_with(["World", ...] | None)  only touch these layers
 
 at.Collider2D.cuboid(x, y) / .ball(radius) / .capsule(half_height, radius)
 # same modifiers (.offset(x, y))
@@ -567,12 +569,19 @@ joint.replace(**opts)              # a copy with some options changed
 at.JointMotor(speed=0.0, *, target=None, stiffness=400.0, damping=80.0,
               max_force=0.0)       # target set: pull to it; else turn at speed
 
-at.PhysicsSettings(rate=60, smooth=True)   # one per scene (an entity "Physics")
+at.PhysicsSettings(rate=60, smooth=True, layers=[], ignore=[])
+                                   # one per scene (an entity "Physics")
 # rate: physics steps per second, 10 to 240 (ValueError outside); 30 is
 #       cheaper, 120 steadier. Game speed is the same at any rate.
 # smooth: draw bodies and characters between steps (smooth on 120/144 Hz
 #       screens, one step of delay). Getters: rate, smooth, timestep.
+# layers: up to 15 collision layer names after "Default" (ValueError for
+#       Default, duplicates, more than 15 or names over 32 characters).
+# ignore: pairs of layers that pass through each other, e.g.
+#       [("Bullets", "Bullets")]. Getters: layers, ignore; .collides(a, b).
 #       Saved as physics_settings in scene files.
+# Tilemap(..., collision_layer="") and Terrain(..., collision_layer="") put
+# their colliders on a layer. See guides/physics.md#collision-layers.
 
 view.joint -> JointRef | None      # kind, component, value, angle, attached,
                                    # broken, force (N); settable: connected,
@@ -691,7 +700,10 @@ ctx.physics.apply_force(entity, (fx, fy, fz))
 ctx.physics.gravity() -> Vec3
 ctx.physics.set_gravity((gx, gy, gz))
 ctx.physics.body_count() -> int
-key = ctx.physics.cast_ray(origin, direction, max_distance=1000.0, exclude=None)
+ctx.physics.raycast(origin, direction, max_distance=1000.0, exclude=None,
+                    layers=None) -> (entity_id, point, normal, distance) | None
+key = ctx.physics.cast_ray(origin, direction, max_distance=1000.0, exclude=None,
+                           layers=None)   # layers: collision layer names to see
 ctx.physics.ray_result(key) -> (entity_id, point, normal, distance) | None
 ctx.physics.water_height(x, z) -> float | None   # surface height, waves included
 ctx.physics.splash((x, y, z), strength=1.0)      # rings and foam, from the next step
@@ -830,7 +842,7 @@ the number of frames run.
 | `time` | `delta`, `elapsed`, `frame` (from 1) |
 | `scene` | Script entities: `["Name"]`, `find`, `by_id`, `in`, iteration; `spawn(prefab, position=None, rotation=None, scale=None, name=None, attributes=None, owner=None)` (`owner`: a player or id, for the server's network spawns) |
 | `input` | Keys with the aliases `"shift"`, `"ctrl"`, `"alt"` (either side) and `"left"`/`"right"`/`"up"`/`"down"`, or actions bound with `settings.bind`; `axis(neg, pos)`; `any_just_pressed()` (the new key's name, for rebinding); `prompt(name, device=None)` (the key's or action's label on the device in use: `"Space"`, `"A"`, `"×"`), `device` (`"keyboard"`, `"gamepad"`, `"touch"`), `controller` (`"xbox"`, `"playstation"`, `"switch"`, `"steam_deck"`, `"generic"` or `None`; see [Button prompts](oberon/scripting.md#button-prompts)); mouse buttons, `mouse_delta`, `lock_mouse`; `touches` (fingers, or the left mouse button as finger 0); `touch_controls` (on-screen sticks and buttons: `set(sticks, buttons, look, show)`, `visible`, `stick(side)`, `configured`; see [Touch controls](guides/touch-controls.md)) |
-| `physics` | `grounded`, `raycast`, `water_height(x, z)`; the rest of the engine's physics, which also accepts script entities |
+| `physics` | `grounded`, `raycast(origin, direction, max_distance=100.0, ignore=None, layers=None)` (`layers`: only those [collision layers](guides/physics.md#collision-layers)), `water_height(x, z)`; the rest of the engine's physics, which also accepts script entities |
 | `nav` | `ready`, `path(start, end, partial=False)` (corner points, or `None`), `path_length(start, end)`, `nearest(point, max_distance=5.0)`, `reachable(start, end)`; points may be entities ([Navigation](oberon/navigation.md#paths-from-scripts)) |
 | `ai` | State machines (`state_machine(states, initial)`), behaviour-tree nodes (`sequence`, `selector`, `parallel`, `action`, `condition`, `wait`, `invert`, `succeed`, `repeat`, `cooldown`; `SUCCESS`, `FAILURE`, `RUNNING`), sight (`can_see(viewer, target, fov=120, distance=20, eye=1.6, aim=1.0, forward=(0, 0, -1), walls=True)`, `visible(viewer, targets=None, ...)`) and hearing (`noise(position_or_entity, radius=10, kind="noise")`, `hear(listener, hearing=1.0, kinds=None)`, `noises`). See [AI helpers](#ai-helpers-ctxai-automataai) |
 | `water` | `height(x, z)` (same as `physics.water_height`), `splash(position_or_entity, strength=1.0)`: rings and foam at that point (strength 0–10; 1 is about a crate dropped from a couple of metres) |

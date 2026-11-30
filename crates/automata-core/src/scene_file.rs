@@ -465,7 +465,9 @@ impl SceneFile {
             if let Some(velocity) = eref.get::<&automata_physics::CharacterVelocity>() {
                 data.character_velocity = Some(*velocity);
             }
-            data.physics_settings = eref.get::<&automata_physics::PhysicsSettings>().map(|s| *s);
+            data.physics_settings = eref
+                .get::<&automata_physics::PhysicsSettings>()
+                .map(|s| (*s).clone());
             if let Some(joint) = eref.get::<&automata_physics::Joint>() {
                 data.joint = Some((*joint).clone());
             }
@@ -634,7 +636,7 @@ pub fn spawn_entity(world: &mut SceneWorld, data: &EntityData) -> Entity {
     if let Some(velocity) = &data.character_velocity {
         let _ = world.insert_one(entity, *velocity);
     }
-    if let Some(settings) = data.physics_settings {
+    if let Some(settings) = data.physics_settings.clone() {
         let _ = world.insert_one(entity, settings);
     }
     insert_gameplay(world, entity, data);
@@ -1086,9 +1088,10 @@ mod tests {
         let settings = automata_physics::PhysicsSettings {
             rate: 120,
             smooth: false,
+            ..Default::default()
         };
         let mut world = SceneWorld::new();
-        world.spawn((settings,));
+        world.spawn((settings.clone(),));
         let file = SceneFile::from_world(&world);
         let text = file.to_ron().unwrap();
         assert!(text.contains("physics_settings"), "{text}");

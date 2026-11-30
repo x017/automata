@@ -283,6 +283,9 @@ impl Ui {
         y = self.choice_row(canvas, x, y, w, e, "Resolution", Choice::TerrainResolution);
         y = self.float_row(canvas, x, y, w, e, "Size", Field::TerrainSize);
         y = self.flag_row(canvas, x, y, w, e, "Solid", Flag::TerrainCollide);
+        if e.data.terrain.as_ref().is_some_and(|t| t.collide) {
+            y = self.layer_rows(canvas, x, y, w, e, crate::layers::LayerOwner::Terrain);
+        }
         y = self.float_row(canvas, x, y, w, e, "Roughness", Field::TerrainRoughness);
         for layer in 0..4u8 {
             let name = BrushTool::Layer(layer).label();

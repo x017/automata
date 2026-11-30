@@ -84,6 +84,8 @@ pub struct QueuedRay {
     pub max_distance: f32,
     /// Entity to exclude (if any).
     pub exclude: Option<EntityId>,
+    /// Only colliders on these collision layers (`None`: all).
+    pub layers: Option<Vec<String>>,
 }
 
 /// A resolved raycast result.
@@ -144,6 +146,7 @@ pub fn apply_physics_ops(
         if let Some(ex) = ray.exclude {
             filter = filter.excluding(ex);
         }
+        filter.layers = ray.layers;
         let hit = world3d
             .cast_ray(ray.origin, ray.direction, ray.max_distance, &filter)
             .map(|h| RayResult {
@@ -276,7 +279,8 @@ impl PyPhysics {
     /// point, normal, distance)`, or `None`. Tests the colliders as they
     /// were at the start of the frame (after the physics step); sensors
     /// are skipped. `exclude` (an entity or id) ignores the caster itself.
-    #[pyo3(signature = (origin, direction, max_distance = 1000.0, exclude = None))]
+    /// `layers` (collision layer names) only sees colliders on those layers.
+    #[pyo3(signature = (origin, direction, max_distance = 1000.0, exclude = None, layers = None))]
     #[allow(clippy::type_complexity)] // the tuple is the documented Python shape
     fn raycast(
         &self,
@@ -284,11 +288,13 @@ impl PyPhysics {
         direction: (f32, f32, f32),
         max_distance: f32,
         exclude: Option<&Bound<'_, PyAny>>,
+        layers: Option<Vec<String>>,
     ) -> PyResult<Option<(u64, (f32, f32, f32), (f32, f32, f32), f32)>> {
         let mut filter = RayFilter::no_sensors();
         if let Some(e) = exclude.map(entity_id).transpose()? {
             filter = filter.excluding(e);
         }
+        filter.layers = layers;
         Ok(self
             .colliders
             .cast_ray(
@@ -327,14 +333,16 @@ impl PyPhysics {
     /// Queue a raycast; returns a result key. The hit is readable **next
     /// frame** via [`ray_result`](Self::ray_result).
     ///
-    /// `direction` need not be normalized.
-    #[pyo3(signature = (origin, direction, max_distance = 1000.0, exclude = None))]
+    /// `direction` need not be normalized; `layers` (collision layer names)
+    /// only sees colliders on those layers.
+    #[pyo3(signature = (origin, direction, max_distance = 1000.0, exclude = None, layers = None))]
     fn cast_ray(
         &mut self,
         origin: (f32, f32, f32),
         direction: (f32, f32, f32),
         max_distance: f32,
         exclude: Option<&Bound<'_, PyAny>>,
+        layers: Option<Vec<String>>,
     ) -> PyResult<u64> {
         let exclude = exclude.map(entity_id).transpose()?;
         let mut q = self.queue.borrow_mut();
@@ -346,6 +354,7 @@ impl PyPhysics {
             direction: Vec3::new(direction.0, direction.1, direction.2),
             max_distance,
             exclude,
+            layers,
         });
         Ok(key)
     }

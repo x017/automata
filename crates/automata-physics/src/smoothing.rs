@@ -35,7 +35,7 @@ pub const MAX_RATE: u32 = 240;
 
 /// Component: scene-wide physics settings. One per scene (usually on an
 /// entity called "Physics"); without one a scene uses the defaults.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PhysicsSettings {
     /// Physics steps per second, from [`MIN_RATE`] to [`MAX_RATE`]
@@ -46,6 +46,14 @@ pub struct PhysicsSettings {
     /// move as smoothly as the screen draws (default on). Off shows each
     /// step as it is, a little choppier but with no delay.
     pub smooth: bool,
+    /// The scene's collision layers after Default (layer 0): up to 15
+    /// names. Colliders pick one by name (see [`crate::layers`]).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub layers: Vec<String>,
+    /// Pairs of layers that pass through each other (both ways). Every
+    /// other pair touches.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ignore: Vec<(String, String)>,
 }
 
 impl Default for PhysicsSettings {
@@ -53,8 +61,23 @@ impl Default for PhysicsSettings {
         Self {
             rate: 60,
             smooth: true,
+            layers: Vec::new(),
+            ignore: Vec::new(),
         }
     }
+}
+
+/// Whether two layer names mean the same layer ("" is Default).
+fn same_layer(a: &str, b: &str) -> bool {
+    let norm = |s: &str| {
+        let s = s.trim();
+        if s.is_empty() || s.eq_ignore_ascii_case(crate::layers::DEFAULT_LAYER) {
+            String::new()
+        } else {
+            s.to_string()
+        }
+    };
+    norm(a) == norm(b)
 }
 
 impl PhysicsSettings {
@@ -76,7 +99,31 @@ impl PhysicsSettings {
     /// The scene's settings: the first entity's with the component.
     #[must_use]
     pub fn find(scene: &SceneWorld) -> Option<Self> {
-        scene.query::<&PhysicsSettings>().iter().next().copied()
+        scene.query::<&PhysicsSettings>().iter().next().cloned()
+    }
+
+    /// The collision layer table these settings describe.
+    #[must_use]
+    pub fn collision_layers(&self) -> crate::layers::CollisionLayers {
+        crate::layers::CollisionLayers::from_names(&self.layers, &self.ignore)
+    }
+
+    /// Whether layers `a` and `b` (names; empty is Default) touch.
+    #[must_use]
+    pub fn layers_touch(&self, a: &str, b: &str) -> bool {
+        !self.ignore.iter().any(|(x, y)| {
+            (same_layer(x, a) && same_layer(y, b)) || (same_layer(x, b) && same_layer(y, a))
+        })
+    }
+
+    /// Makes layers `a` and `b` touch or pass through each other.
+    pub fn set_layers_touch(&mut self, a: &str, b: &str, touch: bool) {
+        self.ignore.retain(|(x, y)| {
+            !((same_layer(x, a) && same_layer(y, b)) || (same_layer(x, b) && same_layer(y, a)))
+        });
+        if !touch {
+            self.ignore.push((a.to_string(), b.to_string()));
+        }
     }
 }
 
@@ -276,7 +323,10 @@ mod tests {
         let s = PhysicsSettings::default();
         assert_eq!((s.rate, s.smooth), (60, true));
         assert!((s.timestep() - 1.0 / 60.0).abs() < 1e-9);
-        let fast = PhysicsSettings { rate: 10_000, ..s };
+        let fast = PhysicsSettings {
+            rate: 10_000,
+            ..s.clone()
+        };
         assert_eq!(fast.clamped_rate(), MAX_RATE);
         let stopped = PhysicsSettings { rate: 0, ..s };
         assert_eq!(stopped.clamped_rate(), MIN_RATE);
@@ -286,6 +336,7 @@ mod tests {
         scene.spawn((PhysicsSettings {
             rate: 30,
             smooth: false,
+            ..Default::default()
         },));
         assert_eq!(PhysicsSettings::find(&scene).unwrap().rate, 30);
         let back: PhysicsSettings = ron::from_str("(rate: 120)").unwrap();

@@ -346,9 +346,11 @@ class ShapeIndex:
                         cells.setdefault((x, y, z), []).append(i)
         self.cells = cells
 
-    def _test(self, i, o, d, max_distance, ignore_id, best):
+    def _test(self, i, o, d, max_distance, ignore_id, best, skip=None):
         s = self.shapes[i]
         if ignore_id is not None and s[0] == ignore_id:
+            return best
+        if skip is not None and s[0] in skip:
             return best
         # Cheap reject: the ray misses the shape's bounding sphere.
         r = self.bounds[i]
@@ -365,15 +367,16 @@ class ShapeIndex:
         t, n = hit
         return (s[0], (o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t), n, t)
 
-    def raycast(self, o, d, max_distance, ignore_id=None):
-        """The closest hit along a unit-direction ray: ``(id, point, normal, t)``."""
+    def raycast(self, o, d, max_distance, ignore_id=None, skip=None):
+        """The closest hit along a unit-direction ray: ``(id, point, normal, t)``.
+        Shapes whose id is in ``skip`` (a set) aren't hit."""
         best = None
         if self.cells is None:
             for i in range(len(self.shapes)):
-                best = self._test(i, o, d, max_distance, ignore_id, best)
+                best = self._test(i, o, d, max_distance, ignore_id, best, skip)
             return best
         for i in self.big:
-            best = self._test(i, o, d, max_distance, ignore_id, best)
+            best = self._test(i, o, d, max_distance, ignore_id, best, skip)
         # Walk the grid cells along the ray (Amanatides & Woo), nearest first;
         # stop once a hit is closer than the next cell.
         size = self.cell
@@ -396,7 +399,7 @@ class ShapeIndex:
             for i in self.cells.get((cell[0], cell[1], cell[2]), ()):
                 if i not in seen:
                     seen.add(i)
-                    best = self._test(i, o, d, max_distance, ignore_id, best)
+                    best = self._test(i, o, d, max_distance, ignore_id, best, skip)
             k = 0 if t_max[0] <= t_max[1] and t_max[0] <= t_max[2] else (1 if t_max[1] <= t_max[2] else 2)
             t = t_max[k]
             if best is not None and best[3] <= t:
@@ -406,7 +409,9 @@ class ShapeIndex:
         return best
 
 
-def raycast_shapes(shapes, origin, direction, max_distance, ignore_id=None, meshes=None, index=None):
+def raycast_shapes(
+    shapes, origin, direction, max_distance, ignore_id=None, meshes=None, index=None, skip=None
+):
     """The closest hit among collider shapes: ``(id, point, normal, t)``.
 
     Shapes are ``[id, "box", cx, cy, cz, qx, qy, qz, qw, hx, hy, hz]``,
@@ -424,7 +429,7 @@ def raycast_shapes(shapes, origin, direction, max_distance, ignore_id=None, mesh
     d = (d[0] / length, d[1] / length, d[2] / length)
     if index is None:
         index = ShapeIndex(shapes, meshes)
-    return index.raycast(o, d, float(max_distance), ignore_id)
+    return index.raycast(o, d, float(max_distance), ignore_id, skip)
 
 
 # --------------------------------------------------------------------------
@@ -477,6 +482,9 @@ class BridgeBackend(api.Backend):
         self.gfx = None  # Play's graphics preset ("high"), from each frame
         self.spawned = []  # what became of the last reply's spawns
         self.net = None  # the network session's news ({"state", "events"}), from Oberon
+        self.layer_names = []  # the scene's collision layers, Default first (or none)
+        self.layer_of = {}  # entity id -> layer bit, for colliders not on Default
+        self.skips = {}  # layer mask -> the shape ids a ray on those layers skips
 
     def networking(self):
         return True  # Oberon runs the session; requests go back in the reply
@@ -494,12 +502,36 @@ class BridgeBackend(api.Backend):
     def set_shapes(self, shapes):
         self.shapes = shapes
         self.index = None  # rebuilt by the frame's first ray cast
+        self.skips = {}
 
-    def raycast(self, origin, direction, max_distance, ignore_id):
+    def set_layers(self, names, col_layers):
+        self.layer_names = list(names or [])
+        self.layer_of = {i: bit for i, bit in col_layers or []}
+        self.skips = {}
+
+    def _layer_skip(self, layers):
+        """The shape ids a ray limited to ``layers`` (names) passes."""
+        names = self.layer_names or ["Default"]
+        mask = 0
+        for name in layers:
+            name = str(name).strip()
+            if name == "" or name.lower() == "default":
+                mask |= 1
+            elif name in names:
+                mask |= 1 << names.index(name)
+        skip = self.skips.get(mask)
+        if skip is None:
+            skip = {s[0] for s in self.shapes if not self.layer_of.get(s[0], 1) & mask}
+            self.skips[mask] = skip
+        return skip
+
+    def raycast(self, origin, direction, max_distance, ignore_id, layers=None):
         if self.index is None:
             self.index = ShapeIndex(self.shapes, self.meshes)
+        skip = None if layers is None else self._layer_skip(layers)
         return raycast_shapes(
-            self.shapes, origin, direction, max_distance, ignore_id, self.meshes, self.index
+            self.shapes, origin, direction, max_distance, ignore_id, self.meshes, self.index,
+            skip,
         )
 
     def source_playing(self, entity):
@@ -585,6 +617,7 @@ class Runner:
         for key, verts, indices, *grid in msg.get("meshes", []):
             self.backend.meshes[key] = Mesh(verts, indices, grid[0] if grid else None)
         self.backend.set_shapes(msg.get("cols", []))
+        self.backend.set_layers(msg.get("layers", []), msg.get("col_layers", []))
         # The navigation mesh arrives when it changes (null: none).
         if "navmesh" in msg:
             nav = msg["navmesh"]

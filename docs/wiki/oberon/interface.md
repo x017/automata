@@ -142,8 +142,9 @@ Shows the selected entity.
 - **Name** at the top.
 - **Components**: Transform, Mesh Renderer, Directional Light, Point
   Light, Spot Light, Camera, Environment, Rigidbody, Collider, Joint,
-  Character Controller, Physics Settings (the scene's physics rate and
-  Smooth Motion), Script. Each
+  Character Controller, Physics Settings (the scene's physics rate,
+  Smooth Motion and collision layers), Script. Colliders, solid tilemaps
+  and solid terrain have a **Layer** row. Each
   section folds open and closed. The **⋮** menu has Reset, Copy/Paste
   Component, and Remove.
 - **Fields**: drag the label to scrub a number, or click the field and

@@ -271,6 +271,7 @@ impl Ui {
                     "Bounciness",
                     Field::TwoD(Field2D::ColliderRestitution),
                 );
+                y = self.layer_rows(canvas, x, y, w, e, crate::layers::LayerOwner::Collider);
                 y = self.flag_row(
                     canvas,
                     x,
@@ -922,6 +923,9 @@ impl Ui {
         y = self.color_row(canvas, x, y, w, e, "Color", super::ColorTarget::Tilemap);
         y = self.float_row(canvas, x, y, w, e, "Layer", f(Field2D::TileLayer));
         y = self.flag_row(canvas, x, y, w, e, "Solid", Flag::TwoD(Flag2D::TileCollide));
+        if m.collide {
+            y = self.layer_rows(canvas, x, y, w, e, crate::layers::LayerOwner::Tilemap);
+        }
         y = self.flag_row(
             canvas,
             x,

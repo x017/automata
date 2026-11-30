@@ -35,6 +35,7 @@ use crate::components::{
     BodyType, CharacterController, CharacterVelocity, Collider3D, RigidBody, Shape3D,
 };
 use crate::events::{ContactForce, PhysicsEvent};
+use crate::layers::{groups3d, CollisionLayers};
 use crate::model_shape::build_model_shape;
 use crate::world::{
     entity_to_user_data, user_data_to_entity, CharacterMove, PhysicsTick, RayFilter, RayHit,
@@ -105,6 +106,8 @@ pub struct PhysicsWorld3D {
     ragdolls: HashMap<Entity, ragdoll::RagdollBodies>,
     /// Ragdoll layouts by model (`None`: the model can't have one).
     ragdoll_layouts: HashMap<usize, Option<std::sync::Arc<automata_scene::RagdollLayout>>>,
+    /// The scene's collision layers (from its Physics Settings).
+    layers: CollisionLayers,
 }
 
 /// What a built model shape depends on: the loaded model (by identity, so
@@ -192,6 +195,54 @@ impl PhysicsWorld3D {
             terrains: HashMap::new(),
             ragdolls: HashMap::new(),
             ragdoll_layouts: HashMap::new(),
+            layers: CollisionLayers::default(),
+        }
+    }
+
+    /// The scene's collision layers as of the last sync.
+    #[must_use]
+    pub fn layers(&self) -> &CollisionLayers {
+        &self.layers
+    }
+
+    /// Puts every collider in the groups of its layer and `collides_with`
+    /// (in the scene's current table), so a changed layer, table or list
+    /// takes effect at once.
+    fn sync_layers(&mut self, scene: &SceneWorld) {
+        self.layers = crate::PhysicsSettings::find(scene)
+            .map_or_else(CollisionLayers::default, |s| s.collision_layers());
+        let set = |colliders: &mut ColliderSet, handle: ColliderHandle, bits: (u32, u32)| {
+            let groups = groups3d(bits);
+            if colliders
+                .get(handle)
+                .is_some_and(|c| c.collision_groups() != groups)
+            {
+                if let Some(c) = colliders.get_mut(handle) {
+                    c.set_collision_groups(groups);
+                }
+            }
+        };
+        for (entity, collider) in &mut scene.query::<(Entity, &Collider3D)>() {
+            if let Some(&handle) = self.entity_colliders.get(&entity) {
+                set(
+                    &mut self.colliders,
+                    handle,
+                    collider.layer_bits(&self.layers),
+                );
+            }
+        }
+        for (entity, terrain) in &mut scene.query::<(Entity, &automata_scene::Terrain)>() {
+            let Some(body) = self
+                .terrains
+                .get(&entity)
+                .and_then(|t| self.bodies.get(t.body))
+            else {
+                continue;
+            };
+            let bits = self.layers.bits(&terrain.collision_layer, None::<&[&str]>);
+            for &handle in body.colliders() {
+                set(&mut self.colliders, handle, bits);
+            }
         }
     }
 
@@ -239,6 +290,7 @@ impl PhysicsWorld3D {
         mark_characters(scene);
         self.sync_joints(scene);
         self.sync_ragdolls(scene);
+        self.sync_layers(scene);
     }
 
     fn spawn_missing(&mut self, scene: &mut SceneWorld) {
@@ -397,6 +449,7 @@ impl PhysicsWorld3D {
                 collider.offset[2],
             ))
             .active_events(ActiveEvents::COLLISION_EVENTS)
+            .collision_groups(groups3d(collider.layer_bits(&self.layers)))
             .user_data(entity_to_user_data(entity));
 
         if !collider.enabled {
@@ -592,12 +645,16 @@ impl PhysicsWorld3D {
         };
         let character_shape = collider.shared_shape().clone();
         let character_pos = *collider.position();
+        // It walks through what its layer passes through.
+        let groups = collider.collision_groups();
 
         let query = self.broad_phase.as_query_pipeline(
             self.narrow_phase.query_dispatcher(),
             &self.bodies,
             &self.colliders,
-            QueryFilter::default().exclude_rigid_body(body_handle),
+            QueryFilter::default()
+                .exclude_rigid_body(body_handle)
+                .groups(groups),
         );
         let mut collisions = Vec::new();
         let movement = controller.move_shape(
@@ -869,6 +926,10 @@ impl PhysicsWorld3D {
         if filter.exclude_sensors {
             query_filter.flags |= QueryFilterFlags::EXCLUDE_SENSORS;
         }
+        if let Some(names) = &filter.layers {
+            query_filter =
+                query_filter.groups(groups3d((u32::MAX, self.layers.query_bits(Some(names)))));
+        }
         let predicate = |handle, _: &_| filter.exclude_entity != self.entity_for_collider(handle);
         query_filter = query_filter.predicate(&predicate);
         let query = self.broad_phase.as_query_pipeline(
@@ -908,11 +969,13 @@ impl PhysicsWorld3D {
                     shape: c.shared_shape().clone(),
                     pose: *c.position(),
                     sensor: c.is_sensor(),
+                    memberships: c.collision_groups().memberships.bits(),
                 })
             })
             .collect();
         ColliderSnapshot {
             colliders,
+            layers: self.layers.clone(),
             tree: std::sync::OnceLock::new(),
         }
     }
@@ -932,6 +995,12 @@ impl PhysicsWorld3D {
         if filter.exclude_sensors {
             query_filter.flags |= QueryFilterFlags::EXCLUDE_SENSORS;
         }
+        if let Some(names) = &filter.layers {
+            query_filter =
+                query_filter.groups(groups3d((u32::MAX, self.layers.query_bits(Some(names)))));
+        }
+        let predicate = |handle, _: &_| filter.exclude_entity != self.entity_for_collider(handle);
+        query_filter = query_filter.predicate(&predicate);
         let query = self.broad_phase.as_query_pipeline(
             self.narrow_phase.query_dispatcher(),
             &self.bodies,
@@ -1012,6 +1081,8 @@ struct SnapshotCollider {
     shape: r3::geometry::SharedShape,
     pose: Pose,
     sensor: bool,
+    /// Its layer's bit.
+    memberships: u32,
 }
 
 /// The colliders of a [`PhysicsWorld3D`] frozen at one moment: their
@@ -1021,6 +1092,8 @@ struct SnapshotCollider {
 #[derive(Clone, Default)]
 pub struct ColliderSnapshot {
     colliders: Vec<SnapshotCollider>,
+    /// The scene's layers, to resolve [`RayFilter::layers`].
+    layers: CollisionLayers,
     /// A bounding-volume tree over `colliders`, built by the first ray cast
     /// once there are enough colliders for it to pay off (scripts in big
     /// scenes cast thousands of rays a frame).
@@ -1035,6 +1108,7 @@ impl std::fmt::Debug for ColliderSnapshot {
         f.debug_struct("ColliderSnapshot")
             .field("colliders", &self.colliders.len())
             .field("tree", &self.tree.get().is_some())
+            .field("layers", &self.layers)
             .finish()
     }
 }
@@ -1164,6 +1238,22 @@ fn shape_key(shape: &r3::geometry::SharedShape) -> u64 {
 }
 
 impl ColliderSnapshot {
+    /// The scene's collision layers when the snapshot was taken.
+    #[must_use]
+    pub fn layers(&self) -> &CollisionLayers {
+        &self.layers
+    }
+
+    /// The layer bit of every collider that isn't on Default.
+    #[must_use]
+    pub fn memberships(&self) -> Vec<(Entity, u32)> {
+        self.colliders
+            .iter()
+            .filter(|c| c.memberships != 1)
+            .map(|c| (c.entity, c.memberships))
+            .collect()
+    }
+
     /// The closest hit along a ray (`direction` need not be normalized),
     /// honouring the filter's excluded entity and sensor setting.
     #[must_use]
@@ -1180,8 +1270,11 @@ impl ColliderSnapshot {
         }
         let dir = direction / len;
         let ray = r3::geometry::Ray::new(origin, dir);
+        let mask = self.layers.query_bits(filter.layers.as_deref());
         let skip = |c: &SnapshotCollider| {
-            (filter.exclude_sensors && c.sensor) || filter.exclude_entity == Some(c.entity)
+            (filter.exclude_sensors && c.sensor)
+                || filter.exclude_entity == Some(c.entity)
+                || c.memberships & mask == 0
         };
         let hit_at = |c: &SnapshotCollider, limit: f32| {
             c.shape

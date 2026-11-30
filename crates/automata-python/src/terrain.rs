@@ -130,13 +130,16 @@ impl PyTerrain {
     /// samples a side (3..1025: 129 gives a sample every half metre on a
     /// 64 m terrain).
     #[new]
-    #[pyo3(signature = (size=64.0, resolution=129, layers=None, roughness=0.9, collide=true))]
+    #[pyo3(signature = (
+        size=64.0, resolution=129, layers=None, roughness=0.9, collide=true, collision_layer=""
+    ))]
     fn new(
         size: f32,
         resolution: u32,
         layers: Option<Vec<Bound<'_, PyAny>>>,
         roughness: f32,
         collide: bool,
+        collision_layer: &str,
     ) -> PyResult<Self> {
         let mut inner = Terrain::new(positive("size", size)?, resolution);
         if let Some(layers) = layers {
@@ -149,6 +152,7 @@ impl PyTerrain {
         }
         inner.roughness = roughness.clamp(0.0, 1.0);
         inner.collide = collide;
+        inner.collision_layer = crate::physics_components::layer_name(collision_layer)?;
         Ok(Self { inner })
     }
 
@@ -334,6 +338,12 @@ impl PyTerrain {
     #[getter]
     fn collide(&self) -> bool {
         self.inner.collide
+    }
+
+    /// The collision layer it's on ("" is Default).
+    #[getter]
+    fn collision_layer(&self) -> String {
+        self.inner.collision_layer.clone()
     }
 
     fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {

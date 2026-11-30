@@ -1,0 +1,43 @@
+(
+    version: 1,
+    entities: [
+        (
+            name: Some("Blue Ball"),
+            transform: Some((
+                position: (0.0, 0.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Sphere(
+                    size: 0.7,
+                ),
+                color: (0.2, 0.45, 0.95, 1.0),
+                surface: (
+                    roughness: Some(0.4),
+                ),
+            )),
+            rigid_body: Some((
+                body_type: Dynamic,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Ball(
+                    radius: 0.35,
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+                layer: "Blue",
+            )),
+            script: Some((
+                path: "scripts/ball.py",
+            )),
+        ),
+    ],
+)

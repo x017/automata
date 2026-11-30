@@ -259,6 +259,14 @@ pub struct Collider<S> {
     /// local axes and world units (2D colliders use `x` and `y`).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub offset: [f32; 3],
+    /// The collision layer it's on, by name (empty: Default). See
+    /// [`crate::layers`].
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub layer: String,
+    /// Narrows the layers it touches to these (`None`: whatever its layer
+    /// touches in the scene's table).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collides_with: Option<Vec<String>>,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if signature
@@ -282,7 +290,29 @@ impl<S> Collider<S> {
             sensor: false,
             enabled: true,
             offset: [0.0; 3],
+            layer: String::new(),
+            collides_with: None,
         }
+    }
+
+    /// Builder-style `layer` setter (a layer name; "" is Default).
+    #[must_use]
+    pub fn on_layer(mut self, layer: &str) -> Self {
+        self.layer = layer.trim().to_string();
+        self
+    }
+
+    /// Builder-style `collides_with` setter (layer names).
+    #[must_use]
+    pub fn colliding_with<N: AsRef<str>>(mut self, layers: &[N]) -> Self {
+        self.collides_with = Some(layers.iter().map(|s| s.as_ref().to_string()).collect());
+        self
+    }
+
+    /// `(memberships, filter)` group bits in this layer table.
+    #[must_use]
+    pub fn layer_bits(&self, table: &crate::layers::CollisionLayers) -> (u32, u32) {
+        table.bits(&self.layer, self.collides_with.as_deref())
     }
 
     /// Builder-style `density` setter.

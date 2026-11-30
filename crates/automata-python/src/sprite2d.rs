@@ -394,7 +394,8 @@ impl PyTilemap {
     #[new]
     #[pyo3(signature = (
         width=16, height=9, tileset="", columns=1, rows=1, tile_size=1.0,
-        autotiles=Vec::new(), color=(1.0, 1.0, 1.0, 1.0), pixelated=true, layer=0, collide=true
+        autotiles=Vec::new(), color=(1.0, 1.0, 1.0, 1.0), pixelated=true, layer=0, collide=true,
+        collision_layer=""
     ))]
     #[allow(clippy::too_many_arguments)] // Python keyword arguments
     #[allow(clippy::needless_pass_by_value)] // pyo3 extracts owned values
@@ -410,6 +411,7 @@ impl PyTilemap {
         pixelated: bool,
         layer: i32,
         collide: bool,
+        collision_layer: &str,
     ) -> PyResult<Self> {
         let mut inner = Tilemap::new(grid("width", width)?, grid("height", height)?);
         tileset.clone_into(&mut inner.tileset);
@@ -421,6 +423,7 @@ impl PyTilemap {
         inner.pixelated = pixelated;
         inner.layer = layer;
         inner.collide = collide;
+        inner.collision_layer = crate::physics_components::layer_name(collision_layer)?;
         Ok(Self { inner })
     }
 
@@ -430,7 +433,8 @@ impl PyTilemap {
     #[staticmethod]
     #[pyo3(signature = (
         rows_text, legend, tileset="", columns=1, rows=1, tile_size=1.0,
-        autotiles=Vec::new(), color=(1.0, 1.0, 1.0, 1.0), pixelated=true, layer=0, collide=true
+        autotiles=Vec::new(), color=(1.0, 1.0, 1.0, 1.0), pixelated=true, layer=0, collide=true,
+        collision_layer=""
     ))]
     #[allow(clippy::too_many_arguments)] // Python keyword arguments
     #[allow(clippy::needless_pass_by_value)] // pyo3 extracts owned values
@@ -446,6 +450,7 @@ impl PyTilemap {
         pixelated: bool,
         layer: i32,
         collide: bool,
+        collision_layer: &str,
     ) -> PyResult<Self> {
         let text: Vec<&str> = rows_text.iter().map(String::as_str).collect();
         let legend: Vec<(char, i32)> = legend.into_iter().collect();
@@ -459,6 +464,7 @@ impl PyTilemap {
         inner.pixelated = pixelated;
         inner.layer = layer;
         inner.collide = collide;
+        inner.collision_layer = crate::physics_components::layer_name(collision_layer)?;
         Ok(Self { inner })
     }
 
@@ -538,6 +544,12 @@ impl PyTilemap {
     #[getter]
     fn collide(&self) -> bool {
         self.inner.collide
+    }
+
+    /// The collision layer its cells are on ("" is Default).
+    #[getter]
+    fn collision_layer(&self) -> String {
+        self.inner.collision_layer.clone()
     }
 
     /// Drawing order among sprites.
