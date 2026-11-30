@@ -517,10 +517,6 @@ fn quarter_turned_boxes_hit_balls() {
 fn offscreen_debug_lines_draw_where_the_colliders_are() {
     use automata_renderer::{DrawList, Renderer};
     let size = (64, 64);
-    let Ok(mut renderer) = pollster::block_on(Renderer::new_offscreen(size)) else {
-        eprintln!("no GPU adapter; skipping the debug line render test");
-        return;
-    };
     let mut scene = SceneWorld::new();
     scene.spawn((
         Transform::default(),
@@ -529,11 +525,25 @@ fn offscreen_debug_lines_draw_where_the_colliders_are() {
     let mut physics = PhysicsWorld2D::new();
     physics.sync_from_scene(&mut scene);
     let lines = physics.debug_lines();
+    // Checked before the adapter so it runs without a GPU too.
+    assert!(!lines.lines.is_empty(), "no debug lines for the segment");
+    let view = glam::Mat4::from_scale(Vec3::new(0.25, 0.25, 0.1));
+    for l in &lines.lines {
+        let at = automata_physics::debug::project_segment(&view, l.a, l.b, Vec2::new(64.0, 64.0));
+        eprintln!(
+            "debug line {:?} -> {:?} colour {:?}: pixels {at:?}",
+            l.a, l.b, l.color
+        );
+    }
+    let Ok(mut renderer) = pollster::block_on(Renderer::new_offscreen(size)) else {
+        eprintln!("no GPU adapter; skipping the debug line render test");
+        return;
+    };
 
     let mut draw = DrawList::new();
     // An orthographic view of x and y from -4 to 4 (8 pixels per unit),
     // the origin in the middle.
-    draw.set_sprite_view(glam::Mat4::from_scale(Vec3::new(0.25, 0.25, 0.1)));
+    draw.set_sprite_view(view);
     let drawn = automata_physics::record_debug_lines(
         &mut draw,
         size,
@@ -556,6 +566,21 @@ fn offscreen_debug_lines_draw_where_the_colliders_are() {
         }
         best
     };
+    // A coarse picture of what came out, for CI logs.
+    for y in (0..64).step_by(2) {
+        let row: String = (0..64)
+            .step_by(2)
+            .map(|x| {
+                let o = (y * 64 + x) * 4;
+                match pixels[o].max(pixels[o + 1]).max(pixels[o + 2]) {
+                    0..=19 => '.',
+                    20..=40 => '+',
+                    _ => '#',
+                }
+            })
+            .collect();
+        eprintln!("{row}");
+    }
     // World (1, 1) and (-1, -1) lie on the segment: pixels (40, 24) and
     // (24, 40). The other diagonal, (1, -1) -> (40, 40), stays dark.
     assert!(lit(40, 24) > 40, "upper right: {}", lit(40, 24));

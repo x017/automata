@@ -80,7 +80,7 @@ jobs:
       # in y-down screen space).
       - name: Tests (GPU offscreen, physics debug lines)
         shell: bash
-        run: cargo test -p automata-physics --test queries offscreen -- --nocapture --test-threads=1
+        run: cargo test -p automata-physics --test queries offscreen -- --nocapture --test-threads=1 2>&1 | tee /tmp/gpu-physics-test.log
         env:
           WGPU_BACKEND: vulkan,gl
 
@@ -102,6 +102,10 @@ jobs:
         if: failure()
         run: python3 .github/scripts/annotate_log.py gpu-test
 
+      - name: Annotate gpu-physics-test log
+        if: failure()
+        run: python3 .github/scripts/annotate_log.py gpu-physics-test
+
       # The log-zip endpoint is unreachable from the dev sandbox; publish the
       # fmt / clippy / test outputs to a scratch branch on failure so they can
       # be read via plain git. Only runs when a step failed.
@@ -116,6 +120,7 @@ jobs:
           cp /tmp/clippy.log clippy.log 2>/dev/null || true
           cp /tmp/cpu-test.log cpu-test.log 2>/dev/null || true
           cp /tmp/gpu-test.log gpu-test.log 2>/dev/null || true
+          cp /tmp/gpu-physics-test.log gpu-physics-test.log 2>/dev/null || true
           git add -A
           git commit -m "ci test logs $(date -u +%FT%TZ)"
           git push -f origin ci-logs
