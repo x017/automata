@@ -469,6 +469,11 @@ pub struct Collider<S> {
     /// on top, jump up through from below). `None`: solid from every side.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub one_way: Option<[f32; 3]>,
+    /// Surface speed (m/s) in the entity's local axes: what touches it is
+    /// dragged along as if it moved that fast while staying put
+    /// (conveyor belts, treadmills, an escalator). 2D uses `x` and `y`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub surface_speed: [f32; 3],
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if signature
@@ -495,7 +500,19 @@ impl<S> Collider<S> {
             layer: String::new(),
             collides_with: None,
             one_way: None,
+            surface_speed: [0.0; 3],
         }
+    }
+
+    /// Builder-style `surface_speed` setter (m/s, local axes).
+    #[must_use]
+    pub fn surface_speed(mut self, speed: Vec3) -> Self {
+        self.surface_speed = if speed.is_finite() {
+            speed.to_array()
+        } else {
+            [0.0; 3]
+        };
+        self
     }
 
     /// Builder-style `one_way` setter: solid only from `direction`'s side

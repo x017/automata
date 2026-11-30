@@ -1126,6 +1126,11 @@ class EntityView:
     @property
     def ragdoll_state(self) -> Optional[dict[str, Any]]: ...
     def ragdoll_edit(self, **changes: Any) -> None: ...
+    @property
+    def zone_state(self) -> Optional[dict[str, Any]]:
+        """The Force Zone as ``{"kind", "dir", "str", "fall", "on"}``, or None."""
+    def zone_edit(self, **changes: Any) -> None:
+        """Change the Force Zone: ``on``, ``strength``, ``direction``."""
     def drop_through(self, seconds: float = 0.3) -> None: ...
     @property
     def sprite_state(self) -> Optional[dict[str, Any]]: ...
@@ -1916,6 +1921,12 @@ class Physics:
         self, entity: int | EntityView, velocity: tuple[float, float, float]
     ) -> None: ...
     def grounded(self, entity: int | EntityView) -> bool: ...
+    def zone_force(self, entity: int | EntityView) -> tuple[float, float, float]:
+        """The push (m/s²) Force Zones give a character now."""
+    def launch(self, entity: int | EntityView) -> Optional[tuple[float, float, float]]:
+        """A jump pad's take-off velocity for a character this frame, or None."""
+    def ground(self, entity: int | EntityView) -> Optional[int]:
+        """The id of what a character stands on, or None."""
     def gravity(self) -> tuple[float, float, float]: ...
     def set_gravity(self, gravity: tuple[float, float, float]) -> None: ...
     def body_count(self) -> int: ...
@@ -1925,6 +1936,12 @@ class Physics2D:
 
     def apply_impulse(self, entity: int | EntityView, impulse: tuple[float, float]) -> None: ...
     def grounded(self, entity: int | EntityView) -> bool: ...
+    def zone_force(self, entity: int | EntityView) -> tuple[float, float, float]:
+        """The push (m/s²) Force Zones give a character now."""
+    def launch(self, entity: int | EntityView) -> Optional[tuple[float, float, float]]:
+        """A jump pad's take-off velocity for a character this frame, or None."""
+    def ground(self, entity: int | EntityView) -> Optional[int]:
+        """The id of what a character stands on, or None."""
     def body_count(self) -> int: ...
 
 class RigidBody:
@@ -1996,6 +2013,11 @@ class Collider3D:
     def collides_with(self, layers: Optional[list[str]]) -> Collider3D:
         """Only collide with these layers (and only those whose layer lets
         them); ``None`` goes back to whatever its layer collides with."""
+    def surface_speed(self, speed: tuple[float, float, float]) -> Collider3D:
+        """Carry what touches it along at ``speed`` m/s (its own axes): a conveyor."""
+    @property
+    def conveyor_speed(self) -> tuple[float, float, float]:
+        """The surface speed (zero: none)."""
     def one_way(self, direction: Optional[tuple[float, float, float]] = (0.0, 1.0, 0.0)) -> Collider3D:
         """One-way: things pass through moving along ``direction`` and land
         on that side (a platform you jump up through). Turns with the
@@ -2060,6 +2082,11 @@ class Collider2D:
     def collides_with(self, layers: Optional[list[str]]) -> Collider2D:
         """Only collide with these layers (and only those whose layer lets
         them); ``None`` goes back to whatever its layer collides with."""
+    def surface_speed(self, speed: tuple[float, float]) -> Collider2D:
+        """Carry what touches it along at ``speed`` m/s (its own axes): a conveyor."""
+    @property
+    def conveyor_speed(self) -> tuple[float, float]:
+        """The surface speed (zero: none)."""
     def one_way(self, direction: Optional[tuple[float, float]] = (0.0, 1.0)) -> Collider2D:
         """One-way: things pass through moving along ``direction`` and land
         on that side (a platform you jump up through). Turns with the
@@ -2114,6 +2141,47 @@ class JointMotor:
     def damping(self) -> float: ...
     @property
     def max_force(self) -> float: ...
+
+class ForceZone:
+    """Pushes what's inside the sensor collider on the same entity.
+
+    ``ForceZone.directional((1, 0, 0), 6)`` is wind; ``ForceZone.radial(-8)``
+    pushes away from the centre; ``ForceZone.impulse((0, 1, 0), 12)`` is a
+    jump pad. Physics bodies are pushed whatever they weigh; characters
+    read ``entity.zone_force`` and ``entity.launched``."""
+
+    @classmethod
+    def directional(
+        cls,
+        direction: tuple[float, ...] = (0.0, 1.0, 0.0),
+        strength: float = 10.0,
+        *,
+        falloff: str = "none",
+        enabled: bool = True,
+    ) -> ForceZone: ...
+    @classmethod
+    def radial(
+        cls, strength: float = 10.0, *, falloff: str = "none", enabled: bool = True
+    ) -> ForceZone: ...
+    @classmethod
+    def impulse(
+        cls,
+        direction: tuple[float, ...] = (0.0, 1.0, 0.0),
+        strength: float = 10.0,
+        *,
+        falloff: str = "none",
+        enabled: bool = True,
+    ) -> ForceZone: ...
+    @property
+    def kind(self) -> str: ...
+    @property
+    def direction(self) -> tuple[float, float, float]: ...
+    @property
+    def strength(self) -> float: ...
+    @property
+    def falloff(self) -> str: ...
+    @property
+    def enabled(self) -> bool: ...
 
 class Joint:
     """Holds this entity's body to another entity's (``connected``, by

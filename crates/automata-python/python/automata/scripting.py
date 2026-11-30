@@ -261,6 +261,10 @@ class _ViewRecord:
                 "limits": None if j.limits is None else list(j.limits),
                 "bf": j.break_force,
             }
+        if key == "zone":
+            return v.zone_state
+        if key in ("push", "launch", "gnd"):
+            return self._backend.zone_feel(v, key)
         if key == "att":
             a = v.attached_to
             return None if a is None else list(a)
@@ -413,6 +417,16 @@ class _EngineBackend(api.Backend):
                 if "size" in spr:
                     spr = {**spr, "size": tuple(spr["size"])}
                 view.sprite_edit(**spr)
+            zone = w.get("zone")
+            if zone:
+                changes = {}
+                if "on" in zone:
+                    changes["on"] = bool(zone["on"])
+                if "str" in zone:
+                    changes["strength"] = float(zone["str"])
+                if "dir" in zone:
+                    changes["direction"] = [float(x) for x in zone["dir"]]
+                view.zone_edit(**changes)
             joint = view.joint if w.get("joint") else None
             if joint is not None:
                 for k, val in w["joint"].items():
@@ -572,6 +586,22 @@ class _EngineBackend(api.Backend):
             return bool(self.ctx.physics.grounded(e) or self.ctx.physics2d.grounded(e))
         except Exception:  # noqa: BLE001 - not a character
             return False
+
+    def zone_feel(self, entity: Any, key: str) -> Any:
+        """A character's Force-Zone push, jump-pad launch or ground id."""
+        try:
+            e = _unwrap(entity)
+            p3, p2 = self.ctx.physics, self.ctx.physics2d
+            if key == "push":
+                a, b = p3.zone_force(e), p2.zone_force(e)
+                f = (a[0] + b[0], a[1] + b[1], a[2] + b[2])
+                return None if f == (0.0, 0.0, 0.0) else f
+            if key == "launch":
+                return p3.launch(e) or p2.launch(e)
+            g = p3.ground(e)
+            return g if g is not None else p2.ground(e)
+        except Exception:  # noqa: BLE001 - not a character
+            return None
 
     def source_playing(self, entity: Any) -> bool:
         return bool(self.ctx.audio.source_playing(_unwrap(entity)))

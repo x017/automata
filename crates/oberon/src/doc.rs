@@ -315,6 +315,9 @@ pub enum ComponentKind {
     Character,
     /// Holds the entity's body to another entity's (or to the world).
     Joint,
+    /// Pushes what's inside the entity's sensor collider: wind, currents,
+    /// gravity wells, jump pads.
+    ForceZone,
     /// A sound the entity plays.
     AudioSource,
     /// A video the entity plays, full screen or on its mesh.
@@ -347,7 +350,7 @@ pub enum ComponentKind {
 
 impl ComponentKind {
     /// Every addable component, in menu order.
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 32] = [
         Self::Mesh,
         Self::Animation,
         Self::Light,
@@ -365,6 +368,7 @@ impl ComponentKind {
         Self::Collider,
         Self::Character,
         Self::Joint,
+        Self::ForceZone,
         Self::AudioSource,
         Self::VideoPlayer,
         Self::Network,
@@ -402,6 +406,7 @@ impl ComponentKind {
             Self::Collider => "Collider",
             Self::Character => "Character Controller",
             Self::Joint => "Joint",
+            Self::ForceZone => "Force Zone",
             Self::AudioSource => "Audio Source",
             Self::VideoPlayer => "Video Player",
             Self::Network => "Network Object",
@@ -440,6 +445,7 @@ impl ComponentKind {
             Self::Collider => data.collider_3d.is_some(),
             Self::Character => data.character_controller.is_some(),
             Self::Joint => data.joint.is_some(),
+            Self::ForceZone => data.force_zone.is_some(),
             Self::AudioSource => data.audio_source.is_some(),
             Self::VideoPlayer => data.video_player.is_some(),
             Self::Network => data.network_object.is_some(),
@@ -561,6 +567,23 @@ impl ComponentKind {
                 data.joint
                     .get_or_insert_with(automata_physics::Joint::default);
             }
+            Self::ForceZone => {
+                // A zone is a sensor volume: its collider stops blocking.
+                if is_2d(data) {
+                    Self::Collider2D.add_to(data);
+                    if let Some(c) = &mut data.collider_2d {
+                        c.sensor = true;
+                    }
+                } else {
+                    Self::Collider.add_to(data);
+                    if let Some(c) = &mut data.collider_3d {
+                        c.sensor = true;
+                    }
+                }
+                data.force_zone.get_or_insert_with(|| {
+                    automata_physics::ForceZone::directional(glam::Vec3::Y, 10.0)
+                });
+            }
             Self::AudioSource => {
                 data.audio_source
                     .get_or_insert_with(automata_core::AudioSource::default);
@@ -653,6 +676,7 @@ impl ComponentKind {
                 dst.character_velocity = src.character_velocity;
             }
             Self::Joint => dst.joint.clone_from(&src.joint),
+            Self::ForceZone => dst.force_zone.clone_from(&src.force_zone),
             Self::AudioSource => dst.audio_source.clone_from(&src.audio_source),
             Self::VideoPlayer => dst.video_player.clone_from(&src.video_player),
             Self::Network => dst.network_object.clone_from(&src.network_object),
@@ -693,6 +717,7 @@ impl ComponentKind {
                 data.character_velocity = None;
             }
             Self::Joint => data.joint = None,
+            Self::ForceZone => data.force_zone = None,
             Self::AudioSource => data.audio_source = None,
             Self::VideoPlayer => data.video_player = None,
             Self::Network => data.network_object = None,

@@ -126,6 +126,8 @@ for `entity` and `ctx`.
 | `ctx.ai.can_see(entity, "Player")` / `ctx.ai.hear(entity)` | Sight (a cone, blocked by walls) and hearing (noises made with `ctx.ai.noise`) ([AI](ai.md#sight)) |
 | `ctx.ai.state_machine({...})` / `ctx.ai.selector(...)` | State machines and behaviour trees for enemy brains ([AI](ai.md)) |
 | `entity.joint` | The entity's Joint while it runs, or `None`: `.angle`, `.value`, `.force`, `.attached`, `.broken`; set `.motor_target`, `.motor_speed`, `.limits`, `.enabled`, `.connected`. `on_joint_broken(entity, ctx)` runs when it snaps ([Physics → Joints](../guides/physics.md#joints)) |
+| `entity.zone` | The entity's Force Zone, or `None`: `.kind`, `.falloff`; set `.enabled`, `.strength`, `.direction` ([Physics → Force Zones](../guides/physics.md#moving-platforms-conveyors-and-force-zones)) |
+| `entity.zone_force`, `entity.launched`, `entity.ground` | What a character feels: the zones' push (m/s²), a jump pad's take-off velocity this frame (or `None`), and what it stands on (or `None`) |
 | `entity.despawn()` | Remove the entity until Play stops |
 | `entity.state` | A dict of your own that persists between frames (not saved) |
 

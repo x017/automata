@@ -239,6 +239,29 @@ fn one_way_dir(direction: Option<Vec<f32>>, dims: usize) -> PyResult<Option<glam
     Ok(Some(v))
 }
 
+/// A surface speed of `dims` numbers.
+fn surface_speed_of(speed: &[f32], dims: usize) -> PyResult<glam::Vec3> {
+    if speed.len() != dims || speed.iter().any(|x| !x.is_finite()) {
+        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+            "surface_speed takes {dims} numbers (m/s along the collider's axes), got {speed:?}"
+        )));
+    }
+    Ok(glam::Vec3::new(
+        speed[0],
+        speed[1],
+        speed.get(2).copied().unwrap_or(0.0),
+    ))
+}
+
+/// `", surface_speed=(x, y, z)"` for a collider's repr (nothing at rest).
+fn surface_speed_repr(s: [f32; 3], dims: usize) -> String {
+    match s {
+        [0.0, 0.0, 0.0] => String::new(),
+        [x, y, _] if dims == 2 => format!(", surface_speed=({x}, {y})"),
+        [x, y, z] => format!(", surface_speed=({x}, {y}, {z})"),
+    }
+}
+
 /// `", one_way=(x, y, z)"` for a collider's repr.
 fn one_way_repr(dir: Option<[f32; 3]>, dims: usize) -> String {
     match dir {
@@ -429,12 +452,34 @@ impl PyCollider3D {
         self.inner.one_way.map(|d| d[..3].to_vec())
     }
 
+    /// Give it a surface speed (m/s, its own axes): what touches it is
+    /// carried along, like a conveyor belt or a treadmill. ``(0, 0, 0)``
+    /// stops it.
+    #[pyo3(signature = (speed))]
+    #[allow(clippy::needless_pass_by_value)] // pyo3 extracts owned values
+    fn surface_speed(&self, speed: Vec<f32>) -> PyResult<Self> {
+        Ok(Self {
+            inner: self
+                .inner
+                .clone()
+                .surface_speed(surface_speed_of(&speed, 3)?),
+        })
+    }
+
+    /// The surface speed (``(0, 0, 0)``: none).
+    #[getter]
+    fn conveyor_speed(&self) -> (f32, f32, f32) {
+        let s = self.inner.surface_speed;
+        (s[0], s[1], s[2])
+    }
+
     fn __repr__(&self) -> String {
         format!(
-            "Collider3D({:?}{}{})",
+            "Collider3D({:?}{}{}{})",
             self.inner.shape,
             layer_repr(&self.inner.layer, self.inner.collides_with.as_ref()),
-            one_way_repr(self.inner.one_way, 3)
+            one_way_repr(self.inner.one_way, 3),
+            surface_speed_repr(self.inner.surface_speed, 3)
         )
     }
 }
@@ -662,6 +707,26 @@ impl PyCollider2D {
         self.inner.one_way.map(|d| d[..2].to_vec())
     }
 
+    /// Give it a surface speed (m/s, its own axes): what touches it is
+    /// carried along, like a conveyor belt. ``(0, 0)`` stops it.
+    #[pyo3(signature = (speed))]
+    #[allow(clippy::needless_pass_by_value)] // pyo3 extracts owned values
+    fn surface_speed(&self, speed: Vec<f32>) -> PyResult<Self> {
+        Ok(Self {
+            inner: self
+                .inner
+                .clone()
+                .surface_speed(surface_speed_of(&speed, 2)?),
+        })
+    }
+
+    /// The surface speed (``(0, 0)``: none).
+    #[getter]
+    fn conveyor_speed(&self) -> (f32, f32) {
+        let s = self.inner.surface_speed;
+        (s[0], s[1])
+    }
+
     fn __repr__(&self) -> String {
         let shape = match &self.inner.shape {
             automata_physics::Shape2D::Polygon { points } => {
@@ -678,10 +743,11 @@ impl PyCollider2D {
             other => format!("{other:?}"),
         };
         format!(
-            "Collider2D({}{}{})",
+            "Collider2D({}{}{}{})",
             shape,
             layer_repr(&self.inner.layer, self.inner.collides_with.as_ref()),
-            one_way_repr(self.inner.one_way, 2)
+            one_way_repr(self.inner.one_way, 2),
+            surface_speed_repr(self.inner.surface_speed, 2)
         )
     }
 }

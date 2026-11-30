@@ -3205,6 +3205,9 @@ impl Ui {
                 y = self.flag_row(canvas, x, y, w, e, "Is Trigger", Flag::ColliderSensor);
                 y = self.flag_row(canvas, x, y, w, e, "One-Way", Flag::ColliderOneWay);
                 y = self.vec3_row(canvas, x, y, w, e, "Solid Side", Field::ColliderOneWayDir);
+                y = self.vec3_row(canvas, x, y, w, e, "Surface Speed", |i| {
+                    Field::Zone(crate::fields_zone::ZoneField::SurfaceSpeed(i))
+                });
                 y = self.flag_row(canvas, x, y, w, e, "Enabled", Flag::ColliderEnabled);
                 y += 6.0;
             }
@@ -3216,6 +3219,16 @@ impl Ui {
             y = ny;
             if open {
                 y = self.joint_rows(canvas, doc, x, y, w, e);
+                y += 6.0;
+            }
+        }
+
+        if d.force_zone.is_some() {
+            let kind = ComponentKind::ForceZone;
+            let (ny, open) = self.section(canvas, x, y, w, kind.label(), id, Some(kind), false);
+            y = ny;
+            if open {
+                y = self.zone_rows(canvas, x, y, w, e);
                 y += 6.0;
             }
         }
@@ -3878,6 +3891,62 @@ impl Ui {
             canvas.text(x, y, layout::SMALL_SIZE, hint, color::text_dim());
         }
         y + 16.0
+    }
+
+    /// The Force Zone's rows: its kind, which way and how hard (no
+    /// direction for radial zones), falloff, and what the strength means.
+    fn zone_rows(
+        &mut self,
+        canvas: &mut Canvas,
+        x: f32,
+        mut y: f32,
+        w: f32,
+        e: &EntityEntry,
+    ) -> f32 {
+        use crate::fields_zone::{self, ZoneField};
+        let Some(zone) = e.data.force_zone.as_ref() else {
+            return y;
+        };
+        let radial = zone.kind == automata_physics::ZoneKind::Radial;
+        y = self.choice_row(canvas, x, y, w, e, "Type", Choice::ZoneKind);
+        if !radial {
+            if crate::doc::is_2d(&e.data) {
+                y = self.fields_row(
+                    canvas,
+                    x,
+                    y,
+                    w,
+                    e,
+                    "Direction",
+                    &[
+                        Field::Zone(ZoneField::Direction(0)),
+                        Field::Zone(ZoneField::Direction(1)),
+                    ],
+                );
+            } else {
+                y = self.vec3_row(canvas, x, y, w, e, "Direction", |i| {
+                    Field::Zone(ZoneField::Direction(i))
+                });
+            }
+        }
+        y = self.float_row(
+            canvas,
+            x,
+            y,
+            w,
+            e,
+            "Strength",
+            Field::Zone(ZoneField::Strength),
+        );
+        y = self.choice_row(canvas, x, y, w, e, "Falloff", Choice::ZoneFalloff);
+        y = self.flag_row(canvas, x, y, w, e, "Enabled", Flag::ZoneEnabled);
+        if let Some(hint) = fields_zone::hint(&e.data) {
+            if self.row_visible(Rect::new(x, y, w, 16.0)) {
+                canvas.text(x, y, layout::SMALL_SIZE, hint, color::text_dim());
+            }
+            y += 16.0;
+        }
+        y
     }
 
     /// The Ragdoll section: whether it starts limp, how heavy and stiff

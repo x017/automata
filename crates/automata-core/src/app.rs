@@ -342,6 +342,10 @@ impl WorldState {
                 steps
             }
         };
+        // Per-frame physics reports (launches) start over, every frame
+        // even without a step, so scripts see each one once.
+        self.physics3d.begin_frame();
+        self.physics2d.begin_frame();
         for _ in 0..steps {
             if smooth {
                 self.smoothing.before_step(self.scene.world());

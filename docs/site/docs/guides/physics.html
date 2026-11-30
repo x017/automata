@@ -412,6 +412,61 @@ settings that type uses: hinge and ball angles in degrees, slider distances
 in metres. Renaming an entity keeps joints pointed at it. The
 <code>examples/oberon/joint_yard</code> example has a door, a rope bridge and a chain
 to take apart.</p>
+<h2 id="moving-platforms-conveyors-and-force-zones">Moving platforms, conveyors and Force Zones<a class="anchor" href="#moving-platforms-conveyors-and-force-zones" aria-label="Link to this section">#</a></h2>
+<p><strong>Platforms carry what stands on them.</strong> Give a lift, a ferry or a
+turntable a kinematic Rigidbody and move it (a script, an animation, a
+slider joint's motor): characters standing on it go along with it, turning
+with a spinning platform, and dynamic crates ride it by friction. Nothing
+to switch on.</p>
+<p><strong>Conveyors</strong> are colliders with a <strong>surface speed</strong>: what touches them is
+carried along it, in the collider's own axes (so a belt turned 90° carries
+the other way). The collider itself doesn't move.</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>belt = at.Entity(<span class="tok-s">&quot;Belt&quot;</span>).add(at.Collider3D.cuboid(<span class="tok-n">8</span>, <span class="tok-n">0.5</span>, <span class="tok-n">2</span>).surface_speed((<span class="tok-n">2</span>, <span class="tok-n">0</span>, <span class="tok-n">0</span>)))
+treadmill = at.Entity(<span class="tok-s">&quot;Treadmill&quot;</span>).add(at.Collider2D.cuboid(<span class="tok-n">6</span>, <span class="tok-n">0.5</span>).surface_speed((-<span class="tok-n">3</span>, <span class="tok-n">0</span>)))</code></pre></div>
+<p><strong>Force Zones</strong> push what's inside a trigger collider on the same entity:</p>
+<div class="table"><table><thead><tr><th>Kind</th><th>Does</th><th>Strength</th></tr></thead><tbody><tr><td><code>ForceZone.directional(direction, strength)</code></td><td>Steady push along the direction: wind, a current, an updraft</td><td>m/s²</td></tr><tr><td><code>ForceZone.radial(strength)</code></td><td>Pull toward the zone's centre (a gravity well); negative pushes away</td><td>m/s²</td></tr><tr><td><code>ForceZone.impulse(direction, strength)</code></td><td>Launch on entering: a jump pad. Tops speed up to <code>strength</code>, doesn't add to it</td><td>m/s</td></tr></tbody></table></div>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>updraft = (
+    at.Entity(<span class="tok-s">&quot;Updraft&quot;</span>)
+    .add(at.Transform(position=(<span class="tok-n">0</span>, <span class="tok-n">3</span>, <span class="tok-n">0</span>)))
+    .add(at.Collider3D.cuboid(<span class="tok-n">2</span>, <span class="tok-n">6</span>, <span class="tok-n">2</span>).sensor(<span class="tok-b">True</span>))       <span class="tok-c"># the zone&#x27;s shape</span>
+    .add(at.ForceZone.directional((<span class="tok-n">0</span>, <span class="tok-n">1</span>, <span class="tok-n">0</span>), <span class="tok-n">15.0</span>, falloff=<span class="tok-s">&quot;linear&quot;</span>))
+)
+pad = (
+    at.Entity(<span class="tok-s">&quot;Pad&quot;</span>)
+    .add(at.Collider2D.cuboid(<span class="tok-n">1</span>, <span class="tok-n">0.2</span>).sensor(<span class="tok-b">True</span>))
+    .add(at.ForceZone.impulse((<span class="tok-n">0</span>, <span class="tok-n">1</span>), <span class="tok-n">12.0</span>))
+)</code></pre></div>
+<p>Directions are in the entity's own axes. <code>falloff</code> (<code>&quot;none&quot;</code>, <code>&quot;linear&quot;</code>,
+<code>&quot;smooth&quot;</code>) fades the push toward the zone's edge. The trigger collider's
+<a href="#collision-layers">layers</a> choose what a zone affects. A push is the same
+whatever a body weighs. Zones leave fixed bodies and other triggers alone.</p>
+<p><strong>Characters</strong> move as their script says, so they <em>read</em> zones rather than
+being shoved:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">def</span> <span class="tok-f">update</span>(entity, ctx):
+    s = entity.state
+    fx, fy, _ = entity.zone_force          <span class="tok-c"># m/s² from the zones it&#x27;s in</span>
+    s[<span class="tok-s">&quot;vx&quot;</span>] += fx * ctx.time.delta
+    s[<span class="tok-s">&quot;vy&quot;</span>] += (fy - GRAVITY) * ctx.time.delta
+    <span class="tok-k">if</span> entity.launched:                    <span class="tok-c"># a jump pad, this frame only</span>
+        s[<span class="tok-s">&quot;vx&quot;</span>], s[<span class="tok-s">&quot;vy&quot;</span>] = entity.launched[<span class="tok-n">0</span>], entity.launched[<span class="tok-n">1</span>]
+    <span class="tok-k">if</span> entity.ground <span class="tok-k">is</span> <span class="tok-k">not</span> <span class="tok-b">None</span> <span class="tok-k">and</span> entity.ground.name == <span class="tok-s">&quot;Lift&quot;</span>:
+        ...                                <span class="tok-c"># what it stands on</span>
+    entity.character_velocity = (s[<span class="tok-s">&quot;vx&quot;</span>], s[<span class="tok-s">&quot;vy&quot;</span>], <span class="tok-n">0</span>)</code></pre></div>
+<p>The engine's own controls in Oberon's Play (characters without a script)
+do this for you: wind drifts the hero, pads throw it.</p>
+<h3 id="force-zones-in-scripts">Force Zones in scripts<a class="anchor" href="#force-zones-in-scripts" aria-label="Link to this section">#</a></h3>
+<p><code>entity.zone</code> is a zone's settings while the game runs: <code>kind</code>, <code>falloff</code>,
+and settable <code>enabled</code>, <code>strength</code> and <code>direction</code>. Switch a fan off with
+<code>ctx.scene[&quot;Fan&quot;].zone.enabled = False</code>, or turn a current round with
+<code>zone.direction = (-1, 0, 0)</code>. The key store reaches them too:
+<code>ctx.get(&quot;Fan:zone:enabled&quot;)</code>.</p>
+<h3 id="force-zones-in-oberon">Force Zones in Oberon<a class="anchor" href="#force-zones-in-oberon" aria-label="Link to this section">#</a></h3>
+<p><strong>Add Component → Force Zone</strong> makes the entity's collider a trigger (and
+adds one if it has none) with an updraft. The Force Zone section picks the
+<strong>Type</strong>, <strong>Direction</strong> (not for radial zones), <strong>Strength</strong>, <strong>Falloff</strong> and
+<strong>Enabled</strong>, with a line saying what the strength means. Colliders (3D and
+2D) have a <strong>Surface Speed</strong> row for conveyors. <code>automata check</code> warns about
+a zone without a collider, or whose collider isn't a trigger.</p>
 <h2 id="the-character-controller">The character controller<a class="anchor" href="#the-character-controller" aria-label="Link to this section">#</a></h2>
 <p>The platformer recipe — tight movement that still collides and climbs
 slopes:</p>
@@ -450,7 +505,9 @@ visual scale (use full sizes), or the floor lacks <code>RigidBody.fixed()</code>
 of <code>character_velocity</code> — the solver only sees the velocity component.</li><li><strong>A shape cast hits the asker:</strong> pass <code>ignore=entity</code>; the sweep starts
 inside your own collider otherwise, and hits it at distance 0.</li><li><strong>Not sure what's colliding with what:</strong> turn on <strong>Show Colliders</strong>
 (View menu, or <code>ctx.physics.debug = True</code>): outlines show each
-collider's real shape and layer, and red dots where things touch.</li><li><strong>A joint drifts apart or explodes:</strong> the bodies are very different in
+collider's real shape and layer, and red dots where things touch.</li><li><strong>A Force Zone does nothing:</strong> its collider must be a trigger (Is
+Trigger), its layers must reach what it should push, and characters only
+feel it through <code>entity.zone_force</code> / <code>entity.launched</code> in their script.</li><li><strong>A joint drifts apart or explodes:</strong> the bodies are very different in
 mass (a 1 kg link holding a 1000 kg ball). Raise the light ones' collider
 <code>density</code>, or lower the heavy one's.</li><li><strong>A joined pair pushes itself apart:</strong> they overlap and you turned on
 <code>collide_connected</code>; leave it off.</li><li><strong>Dynamic body jitters against a wall:</strong> that's restitution/friction;
@@ -461,7 +518,7 @@ try <code>friction(0.2)</code> on the wall or clamp velocity yourself.</li></ul>
     <footer class="pager"><a class="prev" href="touch-controls.html"><small>Previous</small>Touch controls</a><a class="next" href="events-and-resources.html"><small>Next</small>Events &amp; resources</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/guides/physics.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#bodies">Bodies</a></li><li class="l3"><a href="#body-settings">Body settings</a></li><li class="l2"><a href="#colliders">Colliders</a></li><li class="l3"><a href="#colliders-from-models">Colliders from models</a></li><li class="l2"><a href="#physics-rate-and-smooth-motion">Physics rate and smooth motion</a></li><li class="l2"><a href="#collision-layers">Collision layers</a></li><li class="l2"><a href="#one-way-platforms">One-way platforms</a></li><li class="l2"><a href="#2d-shapes">2D shapes</a></li><li class="l2"><a href="#the-per-frame-toolbox">The per-frame toolbox</a></li><li class="l2"><a href="#asking-about-shapes">Asking about shapes</a></li><li class="l2"><a href="#show-colliders">Show Colliders</a></li><li class="l2"><a href="#water">Water</a></li><li class="l3"><a href="#ripples-and-wakes">Ripples and wakes</a></li><li class="l3"><a href="#splashes-and-spray">Splashes and spray</a></li><li class="l2"><a href="#joints">Joints</a></li><li class="l3"><a href="#joints-in-scripts">Joints in scripts</a></li><li class="l3"><a href="#joints-in-oberon">Joints in Oberon</a></li><li class="l2"><a href="#the-character-controller">The character controller</a></li><li class="l2"><a href="#common-pitfalls">Common pitfalls</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#bodies">Bodies</a></li><li class="l3"><a href="#body-settings">Body settings</a></li><li class="l2"><a href="#colliders">Colliders</a></li><li class="l3"><a href="#colliders-from-models">Colliders from models</a></li><li class="l2"><a href="#physics-rate-and-smooth-motion">Physics rate and smooth motion</a></li><li class="l2"><a href="#collision-layers">Collision layers</a></li><li class="l2"><a href="#one-way-platforms">One-way platforms</a></li><li class="l2"><a href="#2d-shapes">2D shapes</a></li><li class="l2"><a href="#the-per-frame-toolbox">The per-frame toolbox</a></li><li class="l2"><a href="#asking-about-shapes">Asking about shapes</a></li><li class="l2"><a href="#show-colliders">Show Colliders</a></li><li class="l2"><a href="#water">Water</a></li><li class="l3"><a href="#ripples-and-wakes">Ripples and wakes</a></li><li class="l3"><a href="#splashes-and-spray">Splashes and spray</a></li><li class="l2"><a href="#joints">Joints</a></li><li class="l3"><a href="#joints-in-scripts">Joints in scripts</a></li><li class="l3"><a href="#joints-in-oberon">Joints in Oberon</a></li><li class="l2"><a href="#moving-platforms-conveyors-and-force-zones">Moving platforms, conveyors and Force Zones</a></li><li class="l3"><a href="#force-zones-in-scripts">Force Zones in scripts</a></li><li class="l3"><a href="#force-zones-in-oberon">Force Zones in Oberon</a></li><li class="l2"><a href="#the-character-controller">The character controller</a></li><li class="l2"><a href="#common-pitfalls">Common pitfalls</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

@@ -252,6 +252,9 @@ impl PyEntity {
                     StagedComponent::Joint(v) => {
                         Py::new(py, crate::joints::PyJoint::from_inner(v.clone()))?.into_any()
                     }
+                    StagedComponent::ForceZone(v) => {
+                        Py::new(py, crate::zones::PyForceZone::from_inner(v.clone()))?.into_any()
+                    }
                     StagedComponent::Attach(v) => {
                         Py::new(py, crate::animation::PyAttach { inner: v.clone() })?.into_any()
                     }
@@ -541,6 +544,9 @@ fn spawn_staged(scene: &mut Scene, staged: &StagedEntity) -> EntityId {
             StagedComponent::Joint(c) => {
                 let _ = scene.world_mut().insert_one(id, c.clone());
             }
+            StagedComponent::ForceZone(c) => {
+                let _ = scene.world_mut().insert_one(id, c.clone());
+            }
             StagedComponent::Attach(a) => {
                 let offset = staged
                     .components
@@ -630,6 +636,8 @@ pub struct FrameWrites {
     pub animations: Vec<(u64, automata_scene::AnimationCommand)>,
     /// Changes to entities' joints, in call order.
     pub joints: Vec<(u64, automata_physics::JointEdit)>,
+    /// Changes to entities' Force Zones, in call order.
+    pub zones: Vec<(u64, automata_physics::ZoneEdit)>,
     /// Attaching entities to bones (`None` detaches), in call order.
     pub attachments: Vec<(u64, Option<automata_scene::Attachment>)>,
     /// Changes to nav agents (targets, speeds), in call order.
@@ -715,6 +723,16 @@ pub fn apply_writes(scene: &mut Scene, writes: &WriteQueue) {
                 .get::<&mut automata_physics::Joint>(entity)
             {
                 edit.apply(&mut joint);
+            }
+        }
+    }
+    for (bits, edit) in drained.zones {
+        if let Some(entity) = EntityId::from_bits(bits) {
+            if let Ok(mut zone) = scene
+                .world_mut()
+                .get::<&mut automata_physics::ForceZone>(entity)
+            {
+                edit.apply(&mut zone);
             }
         }
     }
@@ -816,6 +834,7 @@ struct EntitySnapshot {
     net: Option<automata_core::NetIdentity>,
     animation: Option<automata_scene::AnimationState>,
     joint: Option<(automata_physics::Joint, automata_physics::JointState)>,
+    zone: Option<automata_physics::ForceZone>,
     attached: Option<(String, String)>,
     nav_agent: Option<automata_nav::NavAgent>,
     ragdoll: Option<automata_scene::RagdollStatus>,
@@ -884,6 +903,10 @@ impl SceneView {
                                 .unwrap_or_default();
                             ((*j).clone(), state)
                         }),
+                        zone: world
+                            .get::<&automata_physics::ForceZone>(id)
+                            .ok()
+                            .map(|z| (*z).clone()),
                         attached: world
                             .get::<&automata_scene::Attachment>(id)
                             .ok()
@@ -1097,6 +1120,7 @@ pub struct EntityView {
     net: Option<automata_core::NetIdentity>,
     animation: Option<automata_scene::AnimationState>,
     joint: Option<(automata_physics::Joint, automata_physics::JointState)>,
+    zone: Option<automata_physics::ForceZone>,
     attached: Option<(String, String)>,
     nav_agent: Option<automata_nav::NavAgent>,
     ragdoll: Option<automata_scene::RagdollStatus>,
@@ -1120,6 +1144,7 @@ impl EntityView {
             net: snapshot.net.clone(),
             animation: snapshot.animation.clone(),
             joint: snapshot.joint.clone(),
+            zone: snapshot.zone.clone(),
             attached: snapshot.attached.clone(),
             nav_agent: snapshot.nav_agent.clone(),
             ragdoll: snapshot.ragdoll.clone(),
@@ -1390,6 +1415,58 @@ impl EntityView {
             .as_ref()
             .map(|s| crate::ragdoll::status_dict(py, s))
             .transpose()
+    }
+
+    /// The entity's Force Zone as `{"kind", "dir", "str", "fall", "on"}`,
+    /// or `None` without one. Behaviour scripts read it through
+    /// `entity.zone`.
+    #[getter]
+    fn zone_state<'py>(
+        &self,
+        py: Python<'py>,
+    ) -> PyResult<Option<Bound<'py, pyo3::types::PyDict>>> {
+        self.zone
+            .as_ref()
+            .map(|z| crate::zones::zone_dict(py, z))
+            .transpose()
+    }
+
+    /// Changes the Force Zone (applied after the callback returns): `on`
+    /// switches it, `strength` and `direction` (2 or 3 numbers) retune it.
+    /// Behaviour scripts use `entity.zone.enabled = False` and the like.
+    #[pyo3(signature = (**changes))]
+    fn zone_edit(&mut self, changes: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<()> {
+        let mut edit = automata_physics::ZoneEdit::default();
+        if let Some(changes) = changes {
+            for (key, value) in changes.iter() {
+                match key.extract::<String>()?.as_str() {
+                    "on" => edit.enabled = Some(value.extract()?),
+                    "strength" => edit.strength = Some(value.extract()?),
+                    "direction" => {
+                        let d: Vec<f32> = value.extract()?;
+                        edit.direction = match d.as_slice() {
+                            [x, y] => Some([*x, *y, 0.0]),
+                            [x, y, z] => Some([*x, *y, *z]),
+                            _ => {
+                                return Err(pyo3::exceptions::PyValueError::new_err(
+                                    "direction takes 2 or 3 numbers",
+                                ))
+                            }
+                        };
+                    }
+                    other => {
+                        return Err(pyo3::exceptions::PyTypeError::new_err(format!(
+                            "zone_edit() got an unexpected keyword {other:?}"
+                        )))
+                    }
+                }
+            }
+        }
+        if let Some(zone) = &mut self.zone {
+            edit.apply(zone);
+        }
+        self.writes.borrow_mut().zones.push((self.id, edit));
+        Ok(())
     }
 
     /// Changes the ragdoll (applied after the callback returns): `on`

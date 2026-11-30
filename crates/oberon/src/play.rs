@@ -43,6 +43,11 @@ const JUMP_SPEED: f32 = 7.0;
 /// Gravity applied to characters (m/s²). Kinematic characters are not
 /// affected by the physics world's gravity, so the session integrates it.
 const CHARACTER_GRAVITY: f32 = 20.0;
+/// How fast Force-Zone drift dies away in the air (per second): a steady
+/// wind of `a` m/s² carries a falling character at about `a / 1` m/s.
+const ZONE_FADE_AIR: f32 = 1.0;
+/// ... and on the ground, where feet grip (`a / 4` m/s).
+const ZONE_FADE_GROUND: f32 = 4.0;
 
 /// The player's controls for this frame (set by the app from the keyboard).
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -78,6 +83,14 @@ fn video_command(entity: Entity, op: crate::bridge::VideoWrite) -> automata_core
 struct Character {
     entity: Entity,
     vertical: f32,
+    /// Sideways speed from Force Zones (wind, currents, a pad's sideways
+    /// part), dying away once out of them.
+    drift: Vec3,
+    /// Whether this frame's jump-pad launch is already taken.
+    launch_taken: bool,
+    /// A launch from the last frame's final step, not taken yet (the new
+    /// frame clears the physics world's).
+    pending_launch: Option<Vec3>,
     /// A 2D (side-view) character: walks along X, jumps along Y in the
     /// 2D physics world.
     two_d: bool,
@@ -256,6 +269,9 @@ impl PlaySession {
             .map(|(entity, _)| Character {
                 entity,
                 vertical: 0.0,
+                drift: Vec3::ZERO,
+                launch_taken: false,
+                pending_launch: None,
                 two_d: scene
                     .world()
                     .get::<&automata_physics::Collider2D>(entity)
@@ -848,6 +864,9 @@ impl PlaySession {
             self.characters.push(Character {
                 entity,
                 vertical: 0.0,
+                drift: Vec3::ZERO,
+                launch_taken: false,
+                pending_launch: None,
                 two_d,
             });
         }
@@ -927,6 +946,26 @@ impl PlaySession {
                             .unwrap_or_default();
                         ((*j).clone(), state)
                     }),
+                    zone: world
+                        .get::<&automata_physics::ForceZone>(entity)
+                        .ok()
+                        .map(|z| (*z).clone()),
+                    push: if character {
+                        (self.physics.zone_force(entity) + self.physics2d.zone_force(entity))
+                            .to_array()
+                    } else {
+                        [0.0; 3]
+                    },
+                    launch: self
+                        .physics
+                        .launch(entity)
+                        .or_else(|| self.physics2d.launch(entity))
+                        .map(|v| v.to_array()),
+                    ground: self
+                        .physics
+                        .ground_of(entity)
+                        .or_else(|| self.physics2d.ground_of(entity))
+                        .and_then(|g| self.doc_id(g)),
                     attached: world
                         .get::<&automata_scene::Attachment>(entity)
                         .ok()
@@ -1011,6 +1050,21 @@ impl PlaySession {
             if let Some(edit) = &w.joint {
                 if let Ok(mut joint) = world.get::<&mut automata_physics::Joint>(entity) {
                     edit.apply(&mut joint);
+                }
+            }
+            if let Some(edit) = &w.zone {
+                if let Ok(mut zone) = world.get::<&mut automata_physics::ForceZone>(entity) {
+                    edit.apply(&mut zone);
+                }
+                // The Inspector shows what the script set.
+                if let Some(z) = self
+                    .map
+                    .iter()
+                    .find(|(_, e)| *e == entity)
+                    .and_then(|&(i, _)| self.doc.entities.get_mut(i))
+                    .and_then(|slot| slot.data.force_zone.as_mut())
+                {
+                    edit.apply(z);
                 }
             }
             match &w.attach {
@@ -1173,6 +1227,20 @@ impl PlaySession {
         if !smooth {
             self.smoothing.clear();
         }
+        // A new drawn frame: last frame's launches (which scripts saw) go,
+        // but the controls still get one that came in its final step.
+        for c in &mut self.characters {
+            c.pending_launch = if c.launch_taken {
+                None
+            } else if c.two_d {
+                self.physics2d.launch(c.entity)
+            } else {
+                self.physics.launch(c.entity)
+            };
+            c.launch_taken = false;
+        }
+        self.physics.begin_frame();
+        self.physics2d.begin_frame();
         self.accumulator += dt.clamp(0.0, 0.25);
         let mut steps = 0;
         while self.accumulator >= self.timestep && steps < MAX_STEPS {
@@ -1293,17 +1361,48 @@ impl PlaySession {
             if world.get::<&automata_physics::Remote>(c.entity).is_ok() {
                 continue; // another machine moves it
             }
-            let grounded = if c.two_d {
-                self.physics2d.grounded(c.entity)
+            let (grounded, push, launch) = if c.two_d {
+                let p = &self.physics2d;
+                (
+                    p.grounded(c.entity),
+                    p.zone_force(c.entity),
+                    p.launch(c.entity),
+                )
             } else {
-                self.physics.grounded(c.entity)
+                let p = &self.physics;
+                (
+                    p.grounded(c.entity),
+                    p.zone_force(c.entity),
+                    p.launch(c.entity),
+                )
             };
-            c.vertical = if grounded && input.jump {
+            // Force Zones: pushes build up sideways drift (fading out of
+            // them, faster on the ground) and lift or press down; a pad's
+            // launch sets the take-off speed once.
+            let dt = self.timestep;
+            let fade = if grounded {
+                ZONE_FADE_GROUND
+            } else {
+                ZONE_FADE_AIR
+            };
+            c.drift =
+                (c.drift + Vec3::new(push.x, 0.0, push.z) * dt) * (1.0 - (fade * dt).min(1.0));
+            if c.two_d {
+                c.drift.z = 0.0;
+            }
+            let lift = push.y * dt;
+            let launch = c.pending_launch.take().or(launch);
+            c.vertical = if let Some(launch) = launch.filter(|_| !c.launch_taken) {
+                c.launch_taken = true;
+                let v = automata_physics::zones::launched(c.drift + Vec3::Y * c.vertical, launch);
+                c.drift = Vec3::new(v.x, 0.0, if c.two_d { 0.0 } else { v.z });
+                v.y
+            } else if grounded && input.jump {
                 JUMP_SPEED
-            } else if grounded && c.vertical <= 0.0 {
+            } else if grounded && c.vertical <= 0.0 && lift <= 0.0 {
                 -2.0 // keep in contact with the ground
             } else {
-                (c.vertical - CHARACTER_GRAVITY * self.timestep).max(-50.0)
+                (c.vertical + lift - CHARACTER_GRAVITY * self.timestep).max(-50.0)
             };
             // Side view: left/right walks along X (forward/back does
             // nothing), whichever way the camera looks.
@@ -1312,7 +1411,7 @@ impl PlaySession {
             } else {
                 wish
             };
-            let velocity = CharacterVelocity::new(along * speed + Vec3::Y * c.vertical);
+            let velocity = CharacterVelocity::new(along * speed + c.drift + Vec3::Y * c.vertical);
             let _ = world.insert_one(c.entity, velocity);
         }
     }
@@ -2218,6 +2317,93 @@ pub(crate) mod tests {
             doc.entities[idx].data.attributes["hp"],
             automata_core::AttributeValue::Int(3)
         );
+    }
+
+    /// Force Zones in Play (H2a): the hero on the default controls drifts
+    /// with the wind and a jump pad throws it far higher than a jump;
+    /// scripts see the pad's zone, the launch and what the hero stands on.
+    #[test]
+    fn the_default_hero_feels_wind_and_jump_pads() {
+        use automata_physics::{
+            CharacterController, CharacterVelocity, Collider3D, ForceZone, RigidBody,
+        };
+        let at = |x: f32, y: f32| {
+            Some(TransformData::from(Transform::from_position(Vec3::new(
+                x, y, 0.0,
+            ))))
+        };
+        let level = |zone: ForceZone, size: Vec3, centre_y: f32| {
+            let mut doc = Document::new();
+            let ground = doc.push_spawned(automata_core::EntityData {
+                name: Some("Ground".into()),
+                transform: at(0.0, -0.5),
+                collider_3d: Some(Collider3D::cuboid(80.0, 1.0, 20.0)),
+                ..Default::default()
+            });
+            let hero = doc.push_spawned(automata_core::EntityData {
+                name: Some("Hero".into()),
+                transform: at(0.0, 1.0),
+                rigid_body: Some(RigidBody::kinematic_position()),
+                collider_3d: Some(Collider3D::capsule(0.4, 0.3)),
+                character_controller: Some(CharacterController::new().snap_to_ground(0.2)),
+                character_velocity: Some(CharacterVelocity::default()),
+                ..Default::default()
+            });
+            let zone = doc.push_spawned(automata_core::EntityData {
+                name: Some("Zone".into()),
+                transform: at(0.0, centre_y),
+                collider_3d: Some(Collider3D::cuboid(size.x, size.y, size.z).sensor(true)),
+                force_zone: Some(zone),
+                ..Default::default()
+            });
+            (doc, ground, hero, zone)
+        };
+
+        // Wind along +X: the hero, standing still, is blown along.
+        let (doc, ground, hero, _) = level(
+            ForceZone::directional(Vec3::X, 8.0),
+            Vec3::new(8.0, 4.0, 8.0),
+            1.5,
+        );
+        let mut play = PlaySession::start(&doc);
+        for _ in 0..60 {
+            play.update(TIMESTEP);
+        }
+        let p = play.player_position().unwrap();
+        assert!(p.x > 0.8 && p.x < 3.5 && p.z.abs() < 1e-3, "{p}");
+        let states = play.script_states(|p| PathBuf::from(p));
+        let me = states.iter().find(|s| s.id == hero).unwrap();
+        assert_eq!(me.ground, Some(ground));
+        assert!((me.push[0] - 8.0).abs() < 1e-3, "{:?}", me.push);
+
+        // A jump pad under the hero: launched once, way up.
+        let (doc, _, hero, pad) = level(
+            ForceZone::impulse(Vec3::Y, 14.0),
+            Vec3::new(2.0, 1.0, 2.0),
+            0.5,
+        );
+        let mut play = PlaySession::start(&doc);
+        let (mut top, mut launches) = (0.0_f32, 0);
+        // One second: up and still in the air (landing back on the pad
+        // launches it again, about 1.4 s in).
+        for _ in 0..60 {
+            play.update(TIMESTEP);
+            let states = play.script_states(|p| PathBuf::from(p));
+            let me = states.iter().find(|s| s.id == hero).unwrap();
+            launches += usize::from(me.launch.is_some());
+            if launches == 1 && me.launch.is_some() {
+                assert_eq!(me.launch, Some([0.0, 14.0, 0.0]));
+            }
+            let zone = states.iter().find(|s| s.id == pad).unwrap().zone.clone();
+            assert_eq!(
+                zone.map(|z| z.kind),
+                Some(automata_physics::ZoneKind::Impulse)
+            );
+            top = top.max(play.player_position().unwrap().y);
+        }
+        // A plain jump (7 m/s) rises about 1.2 m; the pad's 14 m/s about 4.9.
+        assert!(top > 4.5, "{top}");
+        assert_eq!(launches, 1, "a pad launches once on the way in");
     }
 
     /// The script conformance suite (`tests/script_conformance/`): every

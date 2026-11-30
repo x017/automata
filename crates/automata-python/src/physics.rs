@@ -179,6 +179,47 @@ fn entity_id(obj: &Bound<'_, PyAny>) -> PyResult<EntityId> {
     )))
 }
 
+/// What a character feels from the physics world this frame: Force
+/// Zones' push, a jump pad's launch, and what it stands on.
+#[derive(Debug, Clone, Copy, Default)]
+struct ZoneFeel {
+    push: Vec3,
+    launch: Option<Vec3>,
+    ground: Option<u64>,
+}
+
+impl ZoneFeel {
+    /// Every character's feel (those that feel nothing left out).
+    fn of_characters(
+        scene: &SceneWorld,
+        read: impl Fn(automata_scene::Entity) -> (Vec3, Option<Vec3>, Option<automata_scene::Entity>),
+    ) -> HashMap<u64, Self> {
+        let mut out = HashMap::new();
+        for (entity, _) in &mut scene.query::<(
+            automata_scene::Entity,
+            &automata_physics::CharacterController,
+        )>() {
+            let (push, launch, ground) = read(entity);
+            if push != Vec3::ZERO || launch.is_some() || ground.is_some() {
+                let ground = ground.map(|g| g.to_bits().get());
+                out.insert(
+                    entity.to_bits().get(),
+                    Self {
+                        push,
+                        launch,
+                        ground,
+                    },
+                );
+            }
+        }
+        out
+    }
+
+    fn find(map: &HashMap<u64, Self>, entity: &Bound<'_, PyAny>) -> PyResult<Option<Self>> {
+        Ok(map.get(&entity_id(entity)?.to_bits().get()).copied())
+    }
+}
+
 /// Per-frame 3D physics view: queries against the stepped world plus queued
 /// mutations. Obtained via `ctx.physics`.
 #[pyclass(name = "Physics", module = "automata._core", unsendable)]
@@ -188,6 +229,7 @@ pub struct PyPhysics {
     gravity: (f32, f32, f32),
     velocities: Rc<HashMap<u64, (f32, f32, f32)>>,
     grounded: Rc<HashSet<u64>>,
+    feel: Rc<HashMap<u64, ZoneFeel>>,
     colliders: Rc<automata_physics::ColliderSnapshot>,
     colliders2d: Rc<automata_physics::ColliderSnapshot2D>,
     water: Rc<Vec<automata_renderer::WaterSurface>>,
@@ -226,12 +268,16 @@ impl PyPhysics {
                 grounded.insert(entity.to_bits().get());
             }
         }
+        let feel = ZoneFeel::of_characters(scene, |e| {
+            (world.zone_force(e), world.launch(e), world.ground_of(e))
+        });
         let g = world.gravity();
         Self {
             body_count: world.body_count(),
             gravity: (g.x, g.y, g.z),
             velocities: Rc::new(velocities),
             grounded: Rc::new(grounded),
+            feel: Rc::new(feel),
             colliders: Rc::new(world.collider_snapshot()),
             colliders2d: Rc::new(automata_physics::ColliderSnapshot2D::default()),
             water: Rc::new(world.water_surfaces().to_vec()),
@@ -573,6 +619,23 @@ impl PyPhysics {
         Ok(self.grounded.contains(&entity.to_bits().get()))
     }
 
+    /// The push (m/s²) Force Zones give a character now; `(0, 0, 0)`
+    /// outside them.
+    fn zone_force(&self, entity: &Bound<'_, PyAny>) -> PyResult<(f32, f32, f32)> {
+        Ok(ZoneFeel::find(&self.feel, entity)?.map_or((0.0, 0.0, 0.0), |f| f.push.into()))
+    }
+
+    /// The take-off velocity a jump pad gave a character this frame, or
+    /// `None`.
+    fn launch(&self, entity: &Bound<'_, PyAny>) -> PyResult<Option<(f32, f32, f32)>> {
+        Ok(ZoneFeel::find(&self.feel, entity)?.and_then(|f| f.launch.map(Into::into)))
+    }
+
+    /// The id of what a character stands on, or `None`.
+    fn ground(&self, entity: &Bound<'_, PyAny>) -> PyResult<Option<u64>> {
+        Ok(ZoneFeel::find(&self.feel, entity)?.and_then(|f| f.ground))
+    }
+
     /// World gravity.
     fn gravity(&self) -> (f32, f32, f32) {
         self.gravity
@@ -597,6 +660,7 @@ impl PyPhysics {
 pub struct PyPhysics2D {
     body_count: usize,
     grounded: Rc<HashSet<u64>>,
+    feel: Rc<HashMap<u64, ZoneFeel>>,
     queue: PhysicsQueue,
 }
 
@@ -623,9 +687,13 @@ impl PyPhysics2D {
                 grounded.insert(entity.to_bits().get());
             }
         }
+        let feel = ZoneFeel::of_characters(scene, |e| {
+            (world.zone_force(e), world.launch(e), world.ground_of(e))
+        });
         Self {
             body_count: world.body_count(),
             grounded: Rc::new(grounded),
+            feel: Rc::new(feel),
             queue,
         }
     }
@@ -647,6 +715,21 @@ impl PyPhysics2D {
     fn grounded(&self, entity: &Bound<'_, PyAny>) -> PyResult<bool> {
         let entity = entity_id(entity)?;
         Ok(self.grounded.contains(&entity.to_bits().get()))
+    }
+
+    /// The push (m/s², `z` = 0) 2D Force Zones give a character now.
+    fn zone_force(&self, entity: &Bound<'_, PyAny>) -> PyResult<(f32, f32, f32)> {
+        Ok(ZoneFeel::find(&self.feel, entity)?.map_or((0.0, 0.0, 0.0), |f| f.push.into()))
+    }
+
+    /// The take-off velocity a 2D jump pad gave a character this frame.
+    fn launch(&self, entity: &Bound<'_, PyAny>) -> PyResult<Option<(f32, f32, f32)>> {
+        Ok(ZoneFeel::find(&self.feel, entity)?.and_then(|f| f.launch.map(Into::into)))
+    }
+
+    /// The id of what a 2D character stands on, or `None`.
+    fn ground(&self, entity: &Bound<'_, PyAny>) -> PyResult<Option<u64>> {
+        Ok(ZoneFeel::find(&self.feel, entity)?.and_then(|f| f.ground))
     }
 
     /// Number of bodies in the 2D world.

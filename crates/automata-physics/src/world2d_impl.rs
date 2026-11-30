@@ -32,6 +32,9 @@ use snapshot::SnapshotCollider;
 #[path = "motion2d.rs"]
 mod motion;
 
+#[path = "zones2d.rs"]
+mod zone_world;
+
 use crate::components::{
     BodyType, CharacterController, CharacterVelocity, Collider2D, RigidBody, Shape2D,
 };
@@ -168,6 +171,8 @@ pub struct PhysicsWorld2D {
     drops: HashMap<Entity, f32>,
     /// Bodies with a max speed (m/s).
     max_speeds: HashMap<r2::dynamics::RigidBodyHandle, f32>,
+    /// Force Zones, surface speeds and what characters stand on (H2a).
+    zones: zone_world::ZoneState,
 }
 
 impl std::fmt::Debug for PhysicsWorld2D {
@@ -225,6 +230,7 @@ impl PhysicsWorld2D {
             tile_one_way: std::collections::HashSet::new(),
             drops: HashMap::new(),
             max_speeds: HashMap::new(),
+            zones: zone_world::ZoneState::default(),
         }
     }
 
@@ -624,6 +630,7 @@ impl PhysicsWorld2D {
         self.entity_colliders.remove(&entity);
         self.controllers.remove(&entity);
         self.grounded.remove(&entity);
+        self.zones.forget(entity);
         trace!(?entity, "physics: removed 2D body");
     }
 
@@ -696,12 +703,19 @@ impl PhysicsWorld2D {
         // And through one-way colliders it isn't above.
         let skipped = self.one_way_skipped(entity, collider_handle, &character_pos);
         let skip = |h: ColliderHandle, _: &r2::geometry::Collider| !skipped.contains(&h);
+        // The query sees no bodies: given them, Rapier's controller adds a
+        // kinematic body's velocity to a character touching it (a step
+        // late, only while it moves). Carrying is done after the step
+        // instead (see `zones2d.rs`); the filter here needs only colliders.
+        let no_bodies = r2::dynamics::RigidBodySet::new();
         let query = self.broad_phase.as_query_pipeline(
             self.narrow_phase.query_dispatcher(),
-            &self.bodies,
+            &no_bodies,
             &self.colliders,
+            // Characters walk through sensors (triggers, Force Zones).
             QueryFilter::default()
                 .exclude_rigid_body(body_handle)
+                .exclude_sensors()
                 .groups(groups)
                 .predicate(&skip),
         );
@@ -716,6 +730,19 @@ impl PhysicsWorld2D {
         );
 
         let actual = Vec3::new(movement.translation.x, movement.translation.y, 0.0);
+        // What it stands on now, to carry it if that moves.
+        let standing_at = Pose::from_parts(
+            character_pos.translation + movement.translation,
+            character_pos.rotation,
+        );
+        self.record_ground(
+            entity,
+            body_handle,
+            &*character_shape,
+            &standing_at,
+            controller.up,
+            &skipped,
+        );
 
         if let Ok(mut transform) = scene.get::<&mut Transform>(entity) {
             transform.position += actual;
@@ -754,9 +781,12 @@ impl PhysicsWorld2D {
         let events = ChannelEventCollector::new(collision_send, force_send, tear_send);
         self.limit_speeds();
         let dropping = self.dropping_colliders();
+        self.apply_zones(dt);
+        let carry = self.carry_starts();
         let hooks = motion::OneWayHooks {
             dirs: &self.one_way,
             dropping: &dropping,
+            surfaces: &self.zones.surfaces,
         };
 
         self.pipeline.step(
@@ -775,6 +805,7 @@ impl PhysicsWorld2D {
             &events,
         );
         self.limit_speeds();
+        self.carry_characters(scene, carry, dt);
         self.tick_drops(dt);
 
         let mut tick = PhysicsTick::default();

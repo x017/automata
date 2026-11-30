@@ -42,6 +42,9 @@ mod ragdoll;
 #[path = "motion3d.rs"]
 mod motion;
 
+#[path = "zones3d.rs"]
+mod zone_world;
+
 use crate::components::{
     BodyType, CharacterController, CharacterVelocity, Collider3D, RigidBody, Shape3D,
 };
@@ -126,6 +129,8 @@ pub struct PhysicsWorld3D {
     drops: HashMap<Entity, f32>,
     /// Bodies with a max speed (m/s).
     max_speeds: HashMap<r3::dynamics::RigidBodyHandle, f32>,
+    /// Force Zones, surface speeds and what characters stand on (H2a).
+    zones: zone_world::ZoneState,
 }
 
 /// What a built model shape depends on: the loaded model (by identity, so
@@ -217,6 +222,7 @@ impl PhysicsWorld3D {
             one_way: HashMap::new(),
             drops: HashMap::new(),
             max_speeds: HashMap::new(),
+            zones: zone_world::ZoneState::default(),
         }
     }
 
@@ -611,6 +617,7 @@ impl PhysicsWorld3D {
         self.static_colliders.remove(&entity);
         self.controllers.remove(&entity);
         self.grounded.remove(&entity);
+        self.zones.forget(entity);
         trace!(?entity, "physics: removed 3D body");
     }
 
@@ -689,12 +696,20 @@ impl PhysicsWorld3D {
         let skipped = self.one_way_skipped(entity, collider_handle, &character_pos);
         let skip = |h: ColliderHandle, _: &r3::geometry::Collider| !skipped.contains(&h);
 
+        // The query sees no bodies: given them, Rapier's controller adds a
+        // kinematic body's velocity to a character touching it (a step
+        // late, only while it moves, never turning it). Carrying is done
+        // after the step instead (see `zones3d.rs`); the filter here needs
+        // only colliders.
+        let no_bodies = r3::dynamics::RigidBodySet::new();
         let query = self.broad_phase.as_query_pipeline(
             self.narrow_phase.query_dispatcher(),
-            &self.bodies,
+            &no_bodies,
             &self.colliders,
+            // Characters walk through sensors (triggers, Force Zones).
             QueryFilter::default()
                 .exclude_rigid_body(body_handle)
+                .exclude_sensors()
                 .groups(groups)
                 .predicate(&skip),
         );
@@ -712,6 +727,17 @@ impl PhysicsWorld3D {
             movement.translation.x,
             movement.translation.y,
             movement.translation.z,
+        );
+        // What it stands on now, to carry it if that moves.
+        let standing_at =
+            Pose::from_parts(character_pos.translation + actual, character_pos.rotation);
+        self.record_ground(
+            entity,
+            body_handle,
+            &*character_shape,
+            &standing_at,
+            controller.up,
+            &skipped,
         );
 
         if let Ok(mut transform) = scene.get::<&mut Transform>(entity) {
@@ -771,9 +797,12 @@ impl PhysicsWorld3D {
         self.sim_time += f64::from(dt);
         self.limit_speeds();
         let dropping = self.dropping_colliders();
+        self.apply_zones(dt);
+        let carry = self.carry_starts();
         let hooks = motion::OneWayHooks {
             dirs: &self.one_way,
             dropping: &dropping,
+            surfaces: &self.zones.surfaces,
         };
 
         self.pipeline.step(
@@ -792,6 +821,7 @@ impl PhysicsWorld3D {
             &events,
         );
         self.limit_speeds();
+        self.carry_characters(scene, carry, dt);
         self.tick_drops(dt);
 
         let mut tick = PhysicsTick {

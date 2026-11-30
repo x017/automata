@@ -60,6 +60,7 @@ pub mod smoothing;
 pub mod world;
 pub mod world2d_impl;
 pub mod world3d_impl;
+pub mod zones;
 
 pub use components::{
     BodyType, CharacterController, CharacterMode, CharacterVelocity, Collider, Collider2D,
@@ -79,6 +80,7 @@ pub use world::{
 };
 pub use world2d_impl::{ColliderSnapshot2D, PhysicsWorld2D};
 pub use world3d_impl::{ColliderSnapshot, PhysicsWorld3D, WorldShape};
+pub use zones::{Falloff, ForceZone, ZoneEdit, ZoneKind};
 
 /// Everything you need to use physics: `use automata_physics::prelude::*`.
 pub mod prelude {

@@ -2149,6 +2149,8 @@ pub enum StagedComponent {
     Terrain(automata_scene::Terrain),
     /// Holds the entity's body to another's (or the world).
     Joint(automata_physics::Joint),
+    /// Pushes what's inside the entity's sensor collider.
+    ForceZone(automata_physics::ForceZone),
     /// Follows a bone of another entity (the transform is its offset).
     Attach(automata_core::scene_file::AttachData),
     /// Finds its own way around the navigation mesh.
@@ -2186,6 +2188,7 @@ fn extract_media(obj: &Bound<'_, PyAny>) -> Option<StagedComponent> {
 
 /// Extracts a staged component from an arbitrary Python object, raising a
 /// `TypeError` listing the supported types when it matches none.
+#[allow(clippy::too_many_lines)] // one check per component type
 pub fn extract_component(obj: &Bound<'_, PyAny>) -> PyResult<StagedComponent> {
     if let Ok(t) = obj.cast::<PyTransform>() {
         return Ok(StagedComponent::Transform(t.borrow().inner()));
@@ -2250,6 +2253,9 @@ pub fn extract_component(obj: &Bound<'_, PyAny>) -> PyResult<StagedComponent> {
     if let Ok(j) = obj.cast::<crate::joints::PyJoint>() {
         return Ok(StagedComponent::Joint(j.get().inner()));
     }
+    if let Ok(z) = obj.cast::<crate::zones::PyForceZone>() {
+        return Ok(StagedComponent::ForceZone(z.get().inner()));
+    }
     if let Ok(a) = obj.cast::<crate::animation::PyAttach>() {
         return Ok(StagedComponent::Attach(a.get().inner.clone()));
     }
@@ -2282,7 +2288,7 @@ pub fn extract_component(obj: &Bound<'_, PyAny>) -> PyResult<StagedComponent> {
         "unsupported component type {typename}; expected Transform, Camera3D, Camera2D, \
          RigidBody, Collider3D, Collider2D, CharacterController, CharacterVelocity, \
          MeshRenderer, DirectionalLight, PointLight, SpotLight, Environment, PostShader, Water, \
-         AudioSource, VideoPlayer, NetworkObject, ParticleEmitter, Animation, Grass, Scatter, Terrain, Joint, \
+         AudioSource, VideoPlayer, NetworkObject, ParticleEmitter, Animation, Grass, Scatter, Terrain, Joint, ForceZone, \
          Attach, NavAgent, Navigation, NavLink, Ragdoll, Sprite, Tilemap, or CameraFollow2D"
     )))
 }

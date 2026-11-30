@@ -874,6 +874,78 @@ class EntityAnimation:
         return f"Animation({self._e.name!r}, clip={self.clip!r})"
 
 
+class EntityZone:
+    """An entity's Force Zone as a script sees it (``entity.zone``).
+
+    ``kind`` is ``"directional"`` (wind, a current), ``"radial"`` (a pull to
+    the centre; negative strength pushes away) or ``"impulse"`` (a jump
+    pad: a launch on entering). Scripts can switch it and retune it::
+
+        fan.zone.enabled = not fan.zone.enabled
+        current.zone.direction = (-1, 0, 0)  # turn the current around
+    """
+
+    __slots__ = ("_e",)
+
+    def __init__(self, entity):
+        self._e = entity
+
+    def _st(self):
+        return self._e._zone_state() or {}
+
+    @property
+    def kind(self) -> str:
+        """``"directional"``, ``"radial"`` or ``"impulse"``."""
+        return str(self._st().get("kind", "directional"))
+
+    @property
+    def falloff(self) -> str:
+        """``"none"``, ``"linear"`` or ``"smooth"``: how it fades to the edge."""
+        return str(self._st().get("fall", "none"))
+
+    @property
+    def enabled(self) -> bool:
+        """Whether it pushes; set False to switch it off."""
+        return bool(self._st().get("on", True))
+
+    @enabled.setter
+    def enabled(self, on: bool) -> None:
+        self._e._zone_set("on", bool(on))
+
+    @property
+    def strength(self) -> float:
+        """m/s² (directional, radial) or take-off speed in m/s (impulse)."""
+        return float(self._st().get("str", 0.0))
+
+    @strength.setter
+    def strength(self, value: float) -> None:
+        v = float(value)
+        if v != v or v in (float("inf"), float("-inf")):
+            raise ValueError("strength must be a number")
+        self._e._zone_set("str", v)
+
+    @property
+    def direction(self) -> Vec3:
+        """Which way it pushes, in the entity's own axes (unit length)."""
+        d = self._st().get("dir") or (0.0, 1.0, 0.0)
+        return (float(d[0]), float(d[1]), float(d[2]) if len(d) > 2 else 0.0)
+
+    @direction.setter
+    def direction(self, value: Iterable[float]) -> None:
+        d = [float(x) for x in value]
+        if len(d) == 2:
+            d.append(0.0)
+        if len(d) != 3 or any(x != x for x in d):
+            raise ValueError("direction takes 2 or 3 numbers")
+        n = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) ** 0.5
+        if n <= 1e-9 or n == float("inf"):
+            raise ValueError("direction can't be zero")
+        self._e._zone_set("dir", [d[0] / n, d[1] / n, d[2] / n])
+
+    def __repr__(self):
+        return f"ForceZone({self._e.name!r}, {self.kind}, strength={self.strength:g})"
+
+
 class EntityJoint:
     """``entity.joint``: the entity's Joint and how it's holding up.
 
@@ -1023,6 +1095,9 @@ class Entity:
         self._joint_read = False
         self._joint_w: dict[str, Any] | None = None
         self._joint_was_broken = False
+        self._zone_st: dict[str, Any] | None = None
+        self._zone_read = False
+        self._zone_w: dict[str, Any] | None = None
         self._nav_w: dict[str, Any] | None = None
         self._rag_w: dict[str, Any] | None = None
         self._spr_w: dict[str, Any] | None = None
@@ -1041,6 +1116,9 @@ class Entity:
         self._joint_st = None
         self._joint_read = False
         self._joint_w = None
+        self._zone_st = None
+        self._zone_read = False
+        self._zone_w = None
         self._nav_w = None
         self._rag_w = None
         self._spr_w = None
@@ -1088,6 +1166,57 @@ class Entity:
     def grounded(self) -> bool:
         """True when a character is standing on something."""
         return bool(self._read("g", False))
+
+    @property
+    def ground(self) -> Entity | None:
+        """What a character stands on (a platform, a conveyor ...), or None
+        in the air. Lifts and spinning platforms carry what stands on them."""
+        gid = self._read("gnd")
+        return None if gid is None else self._host.entities.get(int(gid))
+
+    @property
+    def zone_force(self) -> Vec3:
+        """The push (m/s²) Force Zones give this character now: add
+        ``zone_force * dt`` to your velocity. (0, 0, 0) outside them.
+        Physics bodies get pushed by themselves; characters move as their
+        script says, so they read it."""
+        f = self._read("push")
+        return (0.0, 0.0, 0.0) if f is None else (float(f[0]), float(f[1]), float(f[2]))
+
+    @property
+    def launched(self) -> Vec3 | None:
+        """The take-off velocity a jump pad (an impulse Force Zone) gave this
+        character this frame, or None. Set your velocity from it::
+
+            if entity.launched:
+                s["vx"], s["vy"] = entity.launched[0], entity.launched[1]
+        """
+        v = self._read("launch")
+        return None if v is None else (float(v[0]), float(v[1]), float(v[2]))
+
+    @property
+    def zone(self) -> EntityZone | None:
+        """The entity's Force Zone (``enabled``, ``strength``, ``direction``,
+        ``kind``, ``falloff``), or None without one."""
+        return EntityZone(self) if self._zone_state() is not None else None
+
+    def _zone_state(self) -> dict[str, Any] | None:
+        """This frame's Force Zone (a dict our own writes update), or None."""
+        if not self._zone_read:
+            self._zone_read = True
+            rec = self._record.get("zone")
+            self._zone_st = None if rec is None else dict(rec)
+        return self._zone_st
+
+    def _zone_set(self, key, value):
+        st = self._zone_state()
+        if st is None:
+            raise AttributeError(f"{self.name!r} has no ForceZone")
+        st[key] = value
+        if self._zone_w is None:
+            self._zone_w = {}
+        self._zone_w[key] = value
+        self._dirty.add("zone")
 
     @property
     def attributes(self) -> Attributes:
@@ -1281,6 +1410,8 @@ class Entity:
             w["anim"] = list(self._anim)
         if self._joint_w:
             w["joint"] = dict(self._joint_w)
+        if self._zone_w:
+            w["zone"] = dict(self._zone_w)
         if self._nav_w:
             w["nav"] = dict(self._nav_w)
         if self._rag_w:
@@ -6140,11 +6271,19 @@ _JOINT_FIELDS = {
     "limits": (lambda j: j.limits, lambda j, v: _set_attr(j, "limits", v)),
     "break_force": (lambda j: j.break_force, lambda j, v: _set_attr(j, "break_force", v)),
 }
+_ZONE_FIELDS = {
+    "kind": (lambda z: z.kind, None),
+    "falloff": (lambda z: z.falloff, None),
+    "enabled": (lambda z: z.enabled, lambda z, v: _set_attr(z, "enabled", v)),
+    "strength": (lambda z: z.strength, lambda z, v: _set_attr(z, "strength", v)),
+    "direction": (lambda z: z.direction, lambda z, v: _set_attr(z, "direction", v)),
+}
 COMPONENTS = {
     "animation": (lambda e: e.animation, "no Animation (or its model isn't animated)",
                   _ANIMATION_FIELDS),
     "transform": (lambda e: e.transform, "no Transform", _TRANSFORM_FIELDS),
     "joint": (lambda e: e.joint, "no Joint", _JOINT_FIELDS),
+    "zone": (lambda e: e.zone, "no ForceZone", _ZONE_FIELDS),
     "attr": (lambda e: e.attributes, "no attributes", None),  # fields: its attributes
 }
 

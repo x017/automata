@@ -807,6 +807,30 @@ const ENTITY: &[Member] = &[
         "This entity's Joint while it runs: angle, value, force, broken; motor_target, enabled.",
         None,
     ),
+    prop(
+        "zone",
+        "ForceZone | None",
+        "This entity's Force Zone: enabled, strength, direction (settable); kind, falloff.",
+        None,
+    ),
+    prop(
+        "zone_force",
+        "(x, y, z)",
+        "The push (m/s²) Force Zones give this character now; add zone_force * dt to its velocity.",
+        None,
+    ),
+    prop(
+        "launched",
+        "(x, y, z) | None",
+        "The take-off velocity a jump pad gave this character this frame, or None.",
+        None,
+    ),
+    prop(
+        "ground",
+        "Entity | None",
+        "What the character stands on (a lift, a conveyor ...), or None in the air.",
+        Some(Ty::Entity),
+    ),
 ];
 
 const CAMERA: &[Member] = &[
@@ -1503,6 +1527,7 @@ mod tests {
             ("ctx.ui.screens.", "show"),
             ("ctx.input.", "mouse_over_ui"),
             ("entity.", "joint"),
+            ("entity.", "zone_force"),
             ("ctx.steam.", "unlock"),
             ("ctx.steam.", "open_overlay"),
             ("ctx.input.", "prompt"),

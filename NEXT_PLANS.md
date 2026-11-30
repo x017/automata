@@ -900,7 +900,7 @@ Run before everything else left on the roadmap.
 | **H1c** ✅ | Locked axes, Fast (CCD), max speed, one-way colliders. | M |
 | **H1d** ✅ | 2D polygons, segments, polylines, merged tilemap outlines, Outline From Sprite. | M |
 | **H1e** ✅ | Show Colliders everywhere; shape casts and overlaps for scripts. | M |
-| **H2a** | Moving platforms that carry, surface speed, Force Zones. | M |
+| **H2a** ✅ | Moving platforms that carry, surface speed, Force Zones. | M |
 | **H2b** | Vehicles (3D ray-cast, 2D top-down) and a kart example. | L |
 | **H3a** | Enhanced determinism, cross-platform hash checks, snapshots. | L |
 | **H3b** | Input replays and Oberon's replay view. | M |

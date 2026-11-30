@@ -136,6 +136,10 @@ pub struct EntityData {
     /// A joint holding this entity's body to another's (or to the world).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub joint: Option<automata_physics::Joint>,
+    /// Pushes what's inside this entity's sensor collider (wind, a gravity
+    /// well, a jump pad).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub force_zone: Option<automata_physics::ForceZone>,
     /// Follows a bone of another entity's model (a sword in a hand); the
     /// entity's `transform` is then its offset in the bone's space.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -471,6 +475,9 @@ impl SceneFile {
             if let Some(joint) = eref.get::<&automata_physics::Joint>() {
                 data.joint = Some((*joint).clone());
             }
+            data.force_zone = eref
+                .get::<&automata_physics::ForceZone>()
+                .map(|z| (*z).clone());
             if let Some(n) = eref.get::<&automata_nav::Navigation>() {
                 data.navigation = Some((*n).clone());
             }
@@ -675,6 +682,9 @@ fn insert_media(world: &mut SceneWorld, entity: Entity, data: &EntityData) {
 fn insert_gameplay(world: &mut SceneWorld, entity: Entity, data: &EntityData) {
     if let Some(joint) = &data.joint {
         let _ = world.insert_one(entity, joint.clone());
+    }
+    if let Some(zone) = &data.force_zone {
+        let _ = world.insert_one(entity, zone.clone());
     }
     if let Some(n) = &data.navigation {
         let _ = world.insert_one(entity, n.clone());
@@ -1148,6 +1158,31 @@ mod tests {
         assert_eq!(rope.kind, JointKind::Rope);
         assert_eq!(rope.connected.as_deref(), Some("Hook"));
         assert!(rope.enabled && rope.motor.is_none());
+    }
+
+    #[test]
+    fn force_zones_and_surface_speeds_round_trip() {
+        use automata_physics::{Collider2D, Falloff, ForceZone};
+        let mut world = SceneWorld::new();
+        let pad = ForceZone::impulse(glam::Vec3::Y, 12.0).falloff(Falloff::Linear);
+        let belt = Collider2D::cuboid(8.0, 1.0).surface_speed(glam::Vec3::X * 3.0);
+        world.spawn((Name::new("Pad"), pad.clone()));
+        world.spawn((Name::new("Belt"), belt.clone()));
+        let file = SceneFile::from_world(&world);
+        let text = file.to_ron().unwrap();
+        assert!(text.contains("force_zone") && text.contains("surface_speed"));
+        let back = SceneFile::from_ron(&text).unwrap();
+        assert_eq!(back, file);
+        let mut loaded = SceneWorld::new();
+        back.apply_to_world(&mut loaded);
+        assert_eq!(loaded.query::<&ForceZone>().iter().next(), Some(&pad));
+        assert_eq!(loaded.query::<&Collider2D>().iter().next(), Some(&belt));
+        let short = SceneFile::from_ron(
+            "(version: 1, entities: [(force_zone: Some((kind: Radial, strength: -4.0)))])",
+        )
+        .unwrap();
+        let well = short.entities[0].force_zone.clone().unwrap();
+        assert!(well.enabled && well.strength < 0.0 && well.falloff == Falloff::None);
     }
 
     #[test]

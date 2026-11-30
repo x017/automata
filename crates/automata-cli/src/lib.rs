@@ -847,6 +847,9 @@ fn check_entity(
     if let Some(joint) = &entity.joint {
         check_joint(file, entity, joint, out);
     }
+    if entity.force_zone.is_some() {
+        check_zone(entity, out);
+    }
 }
 
 /// Checks the fonts scripts name: every string literal ending in `.ttf` or
@@ -1152,6 +1155,26 @@ fn check_joint(
                 "{who}: its Joint is connected to {partner:?}, but no entity has that name"
             )));
         }
+    }
+}
+
+/// Warns about a Force Zone that can't push: no collider to give it a
+/// shape, or one that isn't a trigger (nothing gets inside).
+fn check_zone(entity: &automata_core::scene_file::EntityData, out: &mut Vec<Message>) {
+    let who = entity.name.as_deref().unwrap_or("an entity");
+    let sensor = entity
+        .collider_3d
+        .as_ref()
+        .map(|c| c.sensor)
+        .or_else(|| entity.collider_2d.as_ref().map(|c| c.sensor));
+    match sensor {
+        None => out.push(Message::warn(format!(
+            "{who}: its Force Zone needs a collider on the same entity (its shape is the zone)"
+        ))),
+        Some(false) => out.push(Message::warn(format!(
+            "{who}: its Force Zone's collider isn't a trigger, so nothing gets inside"
+        ))),
+        Some(true) => {}
     }
 }
 
@@ -3248,6 +3271,43 @@ mod tests {
             ],
         };
         std::fs::write(dir.join("j.ron"), scene.to_ron().unwrap()).unwrap();
+        let zones = SceneFile {
+            version: 1,
+            entities: vec![
+                EntityData {
+                    name: Some("Fan".into()),
+                    collider_3d: Some(
+                        automata_physics::Collider3D::cuboid(1.0, 1.0, 1.0).sensor(true),
+                    ),
+                    force_zone: Some(automata_physics::ForceZone::default()),
+                    ..Default::default()
+                },
+                EntityData {
+                    name: Some("Wall".into()),
+                    collider_2d: Some(automata_physics::Collider2D::cuboid(1.0, 1.0)),
+                    force_zone: Some(automata_physics::ForceZone::default()),
+                    ..Default::default()
+                },
+                EntityData {
+                    name: Some("Air".into()),
+                    force_zone: Some(automata_physics::ForceZone::radial(5.0)),
+                    ..Default::default()
+                },
+            ],
+        };
+        std::fs::write(dir.join("z.ron"), zones.to_ron().unwrap()).unwrap();
+        let zone_cfg = BuildConfig {
+            start_scene: Some("z.ron".into()),
+            ..BuildConfig::default()
+        };
+        let zone_texts: Vec<String> = validate(&dir, &zone_cfg)
+            .into_iter()
+            .filter(|m| m.level == Level::Warning)
+            .map(|m| m.text)
+            .collect();
+        assert_eq!(zone_texts.len(), 2, "{zone_texts:?}");
+        assert!(zone_texts[0].starts_with("Wall:") && zone_texts[0].contains("trigger"));
+        assert!(zone_texts[1].starts_with("Air:") && zone_texts[1].contains("needs a collider"));
         let cfg = BuildConfig {
             start_scene: Some("j.ron".into()),
             ..BuildConfig::default()

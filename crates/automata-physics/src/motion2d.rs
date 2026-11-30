@@ -39,30 +39,68 @@ pub(super) fn unlocked(axes: LockedAxes, velocity: glam::Vec3) -> glam::Vec3 {
     )
 }
 
-/// The contact hook for one-way colliders.
+/// The contact hook for one-way colliders and moving surfaces.
 pub(super) struct OneWayHooks<'a> {
     /// Each one-way collider's solid side, in its local axes.
     pub dirs: &'a HashMap<ColliderHandle, Vector>,
     /// Colliders of entities dropping through right now.
     pub dropping: &'a HashSet<ColliderHandle>,
+    /// Each moving surface's speed, in its local axes (H2a).
+    pub surfaces: &'a HashMap<ColliderHandle, Vector>,
 }
 
 impl PhysicsHooks for OneWayHooks<'_> {
     fn modify_solver_contacts(&self, context: &mut ContactModificationContext<'_>) {
+        if self.one_way(context) {
+            self.surface_speed(context);
+        }
+    }
+}
+
+impl OneWayHooks<'_> {
+    /// Moving surfaces drag what touches them: the contact's friction aims
+    /// for their speed (along the contact) instead of standing still.
+    fn surface_speed(&self, context: &mut ContactModificationContext<'_>) {
+        let speed = |h: ColliderHandle| -> Option<(Vector, r2::math::Rotation)> {
+            let local = self.surfaces.get(&h)?;
+            Some((*local, context.colliders.get(h)?.position().rotation))
+        };
+        let (s1, s2) = (speed(context.collider1), speed(context.collider2));
+        if s1.is_none() && s2.is_none() {
+            return;
+        }
+        let Some(rigid) = context.rigid_mut() else {
+            return;
+        };
+        let n = *rigid.normal;
+        let along = |s: Option<(Vector, r2::math::Rotation)>| {
+            s.map_or(Vector::ZERO, |(local, rot)| {
+                super::zone_world::surface_velocity(local, rot, n)
+            })
+        };
+        // The solver drives collider 1's surface relative to collider 2's.
+        let relative = along(s1) - along(s2);
+        for contact in rigid.solver_contacts.iter_mut() {
+            contact.tangent_velocity = relative;
+        }
+    }
+
+    /// The one-way rule; false when it dropped the contact.
+    fn one_way(&self, context: &mut ContactModificationContext<'_>) -> bool {
         let (platform, other, flip) = if self.dirs.contains_key(&context.collider1) {
             (context.collider1, context.collider2, false)
         } else if self.dirs.contains_key(&context.collider2) {
             (context.collider2, context.collider1, true)
         } else {
-            return;
+            return true;
         };
         let Some(c) = context.colliders.get(platform) else {
-            return;
+            return true;
         };
         let dir = c.position().rotation * self.dirs[&platform];
         let dropping = self.dropping.contains(&other);
         let Some(rigid) = context.rigid_mut() else {
-            return;
+            return true;
         };
         // The normal points out of collider 1.
         let n = if flip { -*rigid.normal } else { *rigid.normal };
@@ -77,6 +115,7 @@ impl PhysicsHooks for OneWayHooks<'_> {
         if !keep {
             rigid.solver_contacts.clear();
         }
+        keep
     }
 }
 
@@ -123,12 +162,25 @@ impl PhysicsWorld2D {
         for &handle in &self.tile_one_way {
             wanted.insert(handle, Vector::new(0.0, 1.0));
         }
-        for (&handle, _) in self.one_way.iter().filter(|(h, _)| !wanted.contains_key(h)) {
+        // The hook runs for one-way colliders and moving surfaces alike.
+        let before: HashSet<ColliderHandle> = self
+            .one_way
+            .keys()
+            .chain(self.zones.surfaces.keys())
+            .copied()
+            .collect();
+        self.sync_zones(scene);
+        let hooked: HashSet<ColliderHandle> = wanted
+            .keys()
+            .chain(self.zones.surfaces.keys())
+            .copied()
+            .collect();
+        for &handle in before.difference(&hooked) {
             if let Some(c) = self.colliders.get_mut(handle) {
                 c.set_active_hooks(c.active_hooks() - ActiveHooks::MODIFY_SOLVER_CONTACTS);
             }
         }
-        for &handle in wanted.keys() {
+        for &handle in &hooked {
             if let Some(c) = self.colliders.get_mut(handle) {
                 c.set_active_hooks(c.active_hooks() | ActiveHooks::MODIFY_SOLVER_CONTACTS);
             }

@@ -62,6 +62,26 @@ def scenes():
     yield "shape_queries", s
 
     s = at.Scene()
+    s.add(plain("Ground", (0.0, -0.5, 0.0)).add(at.Collider3D.cuboid(40.0, 1.0, 10.0)))
+
+    def character(name, script, position):
+        return (scripted(name, script, position)
+                .add(at.RigidBody.kinematic_position())
+                .add(at.Collider3D.capsule(0.4, 0.3))
+                .add(at.CharacterController(snap_to_ground=0.2))
+                .add(at.CharacterVelocity((0.0, 0.0, 0.0))))
+
+    s.add(character("Hero", "hero.py", (0.0, 1.0, 0.0)))
+    s.add(plain("Fan", (0.0, 1.5, 0.0)).add(at.Collider3D.cuboid(4.0, 3.0, 4.0).sensor(True))
+          .add(at.ForceZone.directional((1.0, 0.0, 0.0), 3.0)))
+    s.add(character("Jumper", "jumper.py", (10.0, 1.0, 0.0)))
+    s.add(plain("Pad", (10.0, 0.5, 0.0)).add(at.Collider3D.cuboid(2.0, 1.0, 2.0).sensor(True))
+          .add(at.ForceZone.impulse((0.0, 1.0, 0.0), 8.0)))
+    s.add(plain("Belt", (-10.0, -0.4, 0.0))
+          .add(at.Collider3D.cuboid(4.0, 1.0, 2.0).surface_speed((2.0, 0.0, 0.0))))
+    yield "force_zones", s
+
+    s = at.Scene()
     s.add(scripted("Doomed", "doomed.py", (2.0, 0.0, 0.0)))
     s.add(scripted("Watcher", "watcher.py"))
     yield "scene", s

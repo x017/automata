@@ -97,6 +97,14 @@ pub struct EntityState {
     pub anim: Option<automata_scene::AnimationState>,
     /// The entity's joint and how it's holding, if it has one.
     pub joint: Option<(automata_physics::Joint, automata_physics::JointState)>,
+    /// The entity's Force Zone, if it has one.
+    pub zone: Option<automata_physics::ForceZone>,
+    /// A character's push from Force Zones (m/s²; zero outside them).
+    pub push: [f32; 3],
+    /// A jump pad's launch velocity for a character this frame.
+    pub launch: Option<[f32; 3]>,
+    /// What a character stands on (its entity id).
+    pub ground: Option<u64>,
     /// What the entity follows, `(entity name, bone)`, if it's attached.
     pub attached: Option<(String, String)>,
     /// The entity's Nav Agent and how it's getting on, if it has one.
@@ -583,6 +591,8 @@ pub struct EntityWrite {
     pub anim: Vec<automata_scene::AnimationCommand>,
     /// Changes to the entity's joint.
     pub joint: Option<automata_physics::JointEdit>,
+    /// Changes to the entity's Force Zone.
+    pub zone: Option<automata_physics::ZoneEdit>,
     /// Attach the entity to a bone, or detach it.
     pub attach: Option<AttachWrite>,
     /// Changes to the entity's Nav Agent (`entity.nav.go`, `speed`).
@@ -1254,6 +1264,28 @@ fn state_json(e: &EntityState) -> Json {
     if let Some((joint, state)) = &e.joint {
         obj.set("joint", joint_json(joint, state));
     }
+    if let Some(z) = &e.zone {
+        obj.set(
+            "zone",
+            Json::obj([
+                ("kind", Json::from(z.kind.name())),
+                ("dir", Json::floats(&z.local_direction().to_array())),
+                ("str", Json::Float(f64::from(z.strength))),
+                ("fall", Json::from(z.falloff.name())),
+                ("on", Json::Bool(z.enabled)),
+            ]),
+        );
+    }
+    if e.push.iter().any(|v| v.abs() > 0.0) {
+        obj.set("push", Json::floats(&e.push));
+    }
+    if let Some(l) = &e.launch {
+        obj.set("launch", Json::floats(l));
+    }
+    if let Some(g) = e.ground {
+        #[allow(clippy::cast_possible_wrap)] // entity ids are small
+        obj.set("gnd", Json::Int(g as i64));
+    }
     if let Some(agent) = &e.nav {
         obj.set("nav", nav_state_json(agent));
     }
@@ -1577,6 +1609,18 @@ fn parse_joint(v: &Json) -> Option<automata_physics::JointEdit> {
     (!edit.is_empty()).then_some(edit)
 }
 
+/// One `entity.zone` write: only the keys a script set (`"on"`, `"str"`,
+/// `"dir"`: 3 numbers).
+fn parse_zone(v: &Json) -> Option<automata_physics::ZoneEdit> {
+    v.as_obj()?;
+    let edit = automata_physics::ZoneEdit {
+        enabled: v.get("on").and_then(Json::as_bool),
+        strength: v.get("str").and_then(num).filter(|x| x.is_finite()),
+        direction: v.get("dir").and_then(Json::as_floats::<3>),
+    };
+    (edit != automata_physics::ZoneEdit::default()).then_some(edit)
+}
+
 /// `{"clip", "time", "len", "playing", "speed", "loop", "clips", "lens",
 /// "springs", "rm", "ev"}`, plus with an animation graph `"graph"` (its
 /// path), `"gl"` (layers: `[name, state, time, from or null, fade,
@@ -1777,6 +1821,7 @@ fn parse_write(w: &Json) -> Option<EntityWrite> {
             .filter_map(parse_anim)
             .collect(),
         joint: w.get("joint").and_then(parse_joint),
+        zone: w.get("zone").and_then(parse_zone),
         attach: w.get("att").and_then(parse_attach),
         nav: w.get("nav").and_then(parse_nav),
         rag: w.get("rag").and_then(parse_rag),

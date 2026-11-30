@@ -550,6 +550,86 @@ in metres. Renaming an entity keeps joints pointed at it. The
 `examples/oberon/joint_yard` example has a door, a rope bridge and a chain
 to take apart.
 
+## Moving platforms, conveyors and Force Zones
+
+**Platforms carry what stands on them.** Give a lift, a ferry or a
+turntable a kinematic Rigidbody and move it (a script, an animation, a
+slider joint's motor): characters standing on it go along with it, turning
+with a spinning platform, and dynamic crates ride it by friction. Nothing
+to switch on.
+
+**Conveyors** are colliders with a **surface speed**: what touches them is
+carried along it, in the collider's own axes (so a belt turned 90° carries
+the other way). The collider itself doesn't move.
+
+```python
+belt = at.Entity("Belt").add(at.Collider3D.cuboid(8, 0.5, 2).surface_speed((2, 0, 0)))
+treadmill = at.Entity("Treadmill").add(at.Collider2D.cuboid(6, 0.5).surface_speed((-3, 0)))
+```
+
+**Force Zones** push what's inside a trigger collider on the same entity:
+
+| Kind | Does | Strength |
+|---|---|---|
+| `ForceZone.directional(direction, strength)` | Steady push along the direction: wind, a current, an updraft | m/s² |
+| `ForceZone.radial(strength)` | Pull toward the zone's centre (a gravity well); negative pushes away | m/s² |
+| `ForceZone.impulse(direction, strength)` | Launch on entering: a jump pad. Tops speed up to `strength`, doesn't add to it | m/s |
+
+```python
+updraft = (
+    at.Entity("Updraft")
+    .add(at.Transform(position=(0, 3, 0)))
+    .add(at.Collider3D.cuboid(2, 6, 2).sensor(True))       # the zone's shape
+    .add(at.ForceZone.directional((0, 1, 0), 15.0, falloff="linear"))
+)
+pad = (
+    at.Entity("Pad")
+    .add(at.Collider2D.cuboid(1, 0.2).sensor(True))
+    .add(at.ForceZone.impulse((0, 1), 12.0))
+)
+```
+
+Directions are in the entity's own axes. `falloff` (`"none"`, `"linear"`,
+`"smooth"`) fades the push toward the zone's edge. The trigger collider's
+[layers](#collision-layers) choose what a zone affects. A push is the same
+whatever a body weighs. Zones leave fixed bodies and other triggers alone.
+
+**Characters** move as their script says, so they *read* zones rather than
+being shoved:
+
+```python
+def update(entity, ctx):
+    s = entity.state
+    fx, fy, _ = entity.zone_force          # m/s² from the zones it's in
+    s["vx"] += fx * ctx.time.delta
+    s["vy"] += (fy - GRAVITY) * ctx.time.delta
+    if entity.launched:                    # a jump pad, this frame only
+        s["vx"], s["vy"] = entity.launched[0], entity.launched[1]
+    if entity.ground is not None and entity.ground.name == "Lift":
+        ...                                # what it stands on
+    entity.character_velocity = (s["vx"], s["vy"], 0)
+```
+
+The engine's own controls in Oberon's Play (characters without a script)
+do this for you: wind drifts the hero, pads throw it.
+
+### Force Zones in scripts
+
+`entity.zone` is a zone's settings while the game runs: `kind`, `falloff`,
+and settable `enabled`, `strength` and `direction`. Switch a fan off with
+`ctx.scene["Fan"].zone.enabled = False`, or turn a current round with
+`zone.direction = (-1, 0, 0)`. The key store reaches them too:
+`ctx.get("Fan:zone:enabled")`.
+
+### Force Zones in Oberon
+
+**Add Component → Force Zone** makes the entity's collider a trigger (and
+adds one if it has none) with an updraft. The Force Zone section picks the
+**Type**, **Direction** (not for radial zones), **Strength**, **Falloff** and
+**Enabled**, with a line saying what the strength means. Colliders (3D and
+2D) have a **Surface Speed** row for conveyors. `automata check` warns about
+a zone without a collider, or whose collider isn't a trigger.
+
 ## The character controller
 
 The platformer recipe — tight movement that still collides and climbs
@@ -606,6 +686,9 @@ def on_update(self, ctx):
 - **Not sure what's colliding with what:** turn on **Show Colliders**
   (View menu, or `ctx.physics.debug = True`): outlines show each
   collider's real shape and layer, and red dots where things touch.
+- **A Force Zone does nothing:** its collider must be a trigger (Is
+  Trigger), its layers must reach what it should push, and characters only
+  feel it through `entity.zone_force` / `entity.launched` in their script.
 - **A joint drifts apart or explodes:** the bodies are very different in
   mass (a 1 kg link holding a 1000 kg ball). Raise the light ones' collider
   `density`, or lower the heavy one's.

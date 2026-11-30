@@ -303,6 +303,18 @@ impl Ui {
                         Field::TwoD(Field2D::ColliderOneWayDir(1)),
                     ],
                 );
+                y = self.fields_row(
+                    canvas,
+                    x,
+                    y,
+                    w,
+                    e,
+                    "Surface Speed",
+                    &[
+                        Field::Zone(crate::fields_zone::ZoneField::SurfaceSpeed2D(0)),
+                        Field::Zone(crate::fields_zone::ZoneField::SurfaceSpeed2D(1)),
+                    ],
+                );
                 y = self.flag_row(
                     canvas,
                     x,
@@ -407,7 +419,7 @@ impl Ui {
     }
 
     /// Several number fields side by side under one label.
-    fn fields_row(
+    pub(super) fn fields_row(
         &mut self,
         canvas: &mut Canvas,
         x: f32,

@@ -44,6 +44,7 @@ pub mod code;
 pub mod doc;
 pub mod fields;
 pub mod fields2d;
+pub mod fields_zone;
 pub mod files;
 pub mod fonts;
 pub mod json;

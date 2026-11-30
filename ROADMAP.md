@@ -1841,11 +1841,47 @@ Shipped:
 
 ### H2. More things that move ⬜ L
 
-#### H2a. Moving platforms, conveyors and currents ⬜ M
+#### H2a. Moving platforms, conveyors and currents ✅ M
 Kinematic bodies **carry** characters and dynamic bodies standing on them
 (lifts, ferries, spinning platforms); a collider **surface speed**
 (conveyors, treadmills); **Force Zones** (wind, water currents, gravity
 wells, jump pads) as sensor volumes with a direction and strength.
+
+Shipped:
+- **Carrying** (`automata-physics` `zones3d.rs` / `zones2d.rs`): each
+  character remembers what it stands on (a short shape cast after its
+  move). Before a step the world notes the poses of kinematic grounds; after
+  it, a character on one moves by that body's pose change, and by the
+  surface's speed × dt on a conveyor, as a collide-and-slide move. In 3D it
+  also turns by the platform's yaw, so a turntable turns its rider. Rapier's
+  own kinematic-friction carry is off (character queries get no body set),
+  so motion isn't counted twice. Dynamic bodies ride by friction. Character
+  moves now skip triggers (before this they treated them as solid).
+- **Surface speed**: `Collider.surface_speed` (local axes, zero = none),
+  applied as the contacts' tangent velocity in the shared contact hook (the
+  one one-way colliders use), so it works for bodies and characters in 2D
+  and 3D. Saved as `surface_speed`; Python `.surface_speed((x, y[, z]))`.
+- **Force Zones**: a `ForceZone` component next to a trigger collider:
+  `directional`, `radial` or `impulse`, with a strength, a local direction,
+  a `falloff` (none, linear, smooth) and `enabled`. The trigger's layers
+  choose what it pushes. Pushes are the same whatever a body weighs. Impulse
+  zones launch once per entry, topping speed up. Zones skip fixed bodies,
+  triggers and kinematic bodies that aren't characters. Characters aren't
+  shoved: they read `zone_force(e)` (this step's push), `launch(e)` (kept
+  until `begin_frame()`, called once per drawn frame by both runners) and
+  `ground_of(e)`.
+- **Scripts**: `entity.zone_force`, `entity.launched`, `entity.ground`
+  and `entity.zone` (settable `enabled`, `strength`, `direction`; also
+  `ctx.ref("Fan:zone:enabled")`), the same in both runners
+  (`tests/script_conformance/force_zones`). `ctx.physics(2d).zone_force /
+  launch / ground` in Python.
+- **Oberon**: Add Component → Force Zone (makes the collider a trigger), its
+  Inspector section, a Surface Speed row on both colliders, and the default
+  Play controls feel zones (wind drifts the hero, pads throw it). Scenes
+  save `force_zone`; `automata check` warns about zones without a trigger
+  collider.
+- Docs: [Physics → Moving platforms, conveyors and Force Zones](docs/wiki/guides/physics.md#moving-platforms-conveyors-and-force-zones),
+  the API reference and Oberon's Scripting and Interface pages.
 
 #### H2b. Vehicles ⬜ L
 A **Vehicle** component on Rapier's ray-cast vehicle: wheels (bound to
@@ -2018,7 +2054,7 @@ Reorder any time by telling me.
 | 50 | H1c Locks, fast bodies, one-way platforms | M | ✅ |
 | 51 | H1d More 2D shapes | M | ✅ |
 | 52 | H1e Seeing and asking physics | M | ✅ |
-| 53 | H2a Moving platforms, conveyors, currents | M | ⬜ |
+| 53 | H2a Moving platforms, conveyors, currents | M | ✅ |
 | 54 | H2b Vehicles | L | ⬜ |
 | 55 | H3a Deterministic physics and snapshots | L | ⬜ |
 | 56 | H3b Replays | M | ⬜ |

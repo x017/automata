@@ -336,6 +336,8 @@ pub enum Field {
     NavBake(NavBakeField),
     /// A number of a 2D component (Sprite, Tilemap, Camera 2D …).
     TwoD(crate::fields2d::Field2D),
+    /// A Force Zone's number, or a collider's Surface Speed.
+    Zone(crate::fields_zone::ZoneField),
 }
 
 /// A Nav Agent's numbers.
@@ -533,6 +535,8 @@ pub enum Flag {
     RagdollActive,
     /// A checkbox of a 2D component.
     TwoD(crate::fields2d::Flag2D),
+    /// The Force Zone pushes.
+    ZoneEnabled,
 }
 
 /// An enumerated property of an entity (cycled by a dropdown-style button).
@@ -572,6 +576,10 @@ pub enum Choice {
     NetAuthority,
     /// Physics steps per second: 30, 60 or 120.
     PhysicsRate,
+    /// Directional → Radial → Impulse Force Zone.
+    ZoneKind,
+    /// None → Linear → Smooth Force Zone falloff.
+    ZoneFalloff,
 }
 
 /// The Physics Settings rates offered in the Inspector.
@@ -825,6 +833,7 @@ pub fn get(data: &EntityData, field: Field) -> Option<f32> {
         F::AnimSpeed => data.animation.as_ref()?.speed,
         F::Nav(_) | F::NavBake(_) => return nav_get(data, field),
         F::TwoD(f) => return crate::fields2d::get(data, f),
+        F::Zone(f) => return crate::fields_zone::get(data, f),
         F::JointAnchor(_)
         | F::JointAxis(_)
         | F::JointLimitMin
@@ -988,6 +997,7 @@ pub fn range(field: Field) -> (f32, f32) {
     use Field as F;
     match field {
         F::TwoD(f) => crate::fields2d::range(f),
+        F::Zone(f) => crate::fields_zone::range(f),
         F::ParticleColor(_)
         | F::RagdollStiffness
         | F::ParticleEndColor(_)
@@ -1131,6 +1141,7 @@ pub fn scrub_step(field: Field) -> f32 {
     use Field as F;
     match field {
         F::TwoD(f) => crate::fields2d::scrub_step(f),
+        F::Zone(f) => crate::fields_zone::scrub_step(f),
         F::Rotation(_)
         | F::CameraFov
         | F::CharacterSlope
@@ -1655,6 +1666,7 @@ pub fn set(data: &mut EntityData, field: Field, value: f32) -> bool {
         },
         F::Nav(_) | F::NavBake(_) => return nav_set(data, field, v),
         F::TwoD(f) => return crate::fields2d::set(data, f, v),
+        F::Zone(f) => return crate::fields_zone::set(data, f, v),
     }
     true
 }
@@ -1717,6 +1729,7 @@ pub fn get_flag(data: &EntityData, flag: Flag) -> Option<bool> {
         Flag::TerrainCollide => data.terrain.as_ref()?.collide,
         Flag::RagdollActive => data.ragdoll.as_ref()?.active,
         Flag::TwoD(f) => return crate::fields2d::get_flag(data, f),
+        Flag::ZoneEnabled => data.force_zone.as_ref()?.enabled,
     })
 }
 
@@ -1877,6 +1890,10 @@ pub fn toggle(data: &mut EntityData, flag: Flag) -> bool {
             None => return false,
         },
         Flag::TwoD(f) => return crate::fields2d::toggle(data, f),
+        Flag::ZoneEnabled => match &mut data.force_zone {
+            Some(z) => z.enabled = !z.enabled,
+            None => return false,
+        },
         Flag::TerrainCollide => match &mut data.terrain {
             Some(t) => t.collide = !t.collide,
             None => return false,
@@ -1970,6 +1987,8 @@ pub fn choice_label(data: &EntityData, choice: Choice) -> Option<&'static str> {
         Choice::VideoFit => video_fit_label(data.video_player.as_ref()?.fit),
         Choice::NetAuthority => net_authority_label(data.network_object.as_ref()?.authority),
         Choice::PhysicsRate => physics_rate_label(data.physics_settings.as_ref()?.rate),
+        Choice::ZoneKind => crate::fields_zone::kind_label(data.force_zone.as_ref()?.kind),
+        Choice::ZoneFalloff => crate::fields_zone::falloff_label(data.force_zone.as_ref()?.falloff),
     })
 }
 
@@ -2194,6 +2213,8 @@ pub fn cycle(data: &mut EntityData, choice: Choice) -> bool {
             }
             j.kind = next;
         }
+        Choice::ZoneKind => return crate::fields_zone::cycle_kind(data),
+        Choice::ZoneFalloff => return crate::fields_zone::cycle_falloff(data),
     }
     true
 }

@@ -566,6 +566,19 @@ at.Collider2D.outline(image, size=(1, 1), *, columns=1, rows=1, frame=0,
 # collider.points -> [(x, y), ...] | None     collider.closed -> bool
 # collider.one_way_direction -> list | None. See guides/physics.md#one-way-platforms
 # and guides/physics.md#2d-shapes.
+# Both kinds: .surface_speed((x, y[, z])) carries what touches it (a conveyor,
+# m/s in the collider's axes); collider.conveyor_speed reads it back.
+
+at.ForceZone.directional(direction=(0, 1, 0), strength=10.0, *, falloff="none",
+                         enabled=True)    # steady push (m/s²): wind, currents
+at.ForceZone.radial(strength=10.0, *, falloff="none", enabled=True)
+                                          # pull to the centre; negative: away
+at.ForceZone.impulse(direction=(0, 1, 0), strength=10.0, *, falloff="none",
+                     enabled=True)        # launch (m/s) on entering: jump pads
+# Pushes what's inside the trigger collider on the same entity; its layers
+# choose what. direction: 2 or 3 numbers, local axes (ValueError if zero).
+# falloff: "none" | "linear" | "smooth". Getters: kind, direction, strength,
+# falloff, enabled. See guides/physics.md#moving-platforms-conveyors-and-force-zones.
 
 at.CharacterController(mode="normal", max_slope_climb_angle=0.7853982,
                        min_slope_slide_angle=0.5235988, autostep=None,
@@ -601,6 +614,12 @@ at.PhysicsSettings(rate=60, smooth=True, layers=[], ignore=[])
 #       Saved as physics_settings in scene files.
 # Tilemap(..., collision_layer="") and Terrain(..., collision_layer="") put
 # their colliders on a layer. See guides/physics.md#collision-layers.
+
+view.zone_state -> dict | None     # {"kind", "dir", "str", "fall", "on"}
+view.zone_edit(on=, strength=, direction=)   # applied after the callback
+ctx.physics.zone_force(entity) / ctx.physics2d.zone_force(entity) -> (x, y, z)
+ctx.physics.launch(entity) -> (x, y, z) | None   # a jump pad's, this frame
+ctx.physics.ground(entity) -> int | None         # id of what it stands on
 
 view.joint -> JointRef | None      # kind, component, value, angle, attached,
                                    # broken, force (N); settable: connected,
@@ -861,6 +880,10 @@ the number of frames run.
 | `animation` | `play(clip, loop=True, fade=0.0, speed=None, restart=False)`, `stop(fade=0.0)`, `clip`, `time` (settable), `duration`, `length(clip)`, `playing`, `speed` (settable), `looping`, `clips`, `springs`, `reset_springs()`, `root_motion` (settable), or `None` without an Animation. Reads include this frame's requests |
 | `nav` | `go(target)` (a point, an entity or a name; `None` stops), `stop()`, `target`, `arrived`, `moving`, `jumping`, `velocity`, `path`, `remaining_distance`, and settable `speed`, `stop_distance`, `hover`; or `None` without a Nav Agent ([Navigation](oberon/navigation.md#nav-agents)) |
 | `joint` | `kind`, `connected` (settable), `value`, `angle`, `attached`, `broken`, `force`, and settable `enabled`, `motor_speed`, `motor_target`, `limits`, `break_force`; or `None` without a Joint ([Physics → Joints](guides/physics.md#joints)) |
+| `zone` | A Force Zone's `kind`, `falloff`, and settable `enabled`, `strength`, `direction`; or `None` without one ([Physics → Force Zones](guides/physics.md#moving-platforms-conveyors-and-force-zones)) |
+| `zone_force` | The push (m/s²) Force Zones give this character now; `(0, 0, 0)` outside them |
+| `launched` | The take-off velocity a jump pad gave this character this frame, or `None` |
+| `ground` | The entity a character stands on (a lift, a conveyor), or `None` in the air |
 | `camera_3d` | The camera as a `Camera3D` (get/set) |
 | `net` | Its place in a network game (`EntityNet`): `mine` (this machine simulates it; always True offline), `id` (the same on every machine), `owner` (a player id), `authority` (`"server"` / `"owner"`), `velocity`, `networked`; `None` fields offline ([Multiplayer → Shared objects](oberon/multiplayer.md#shared-objects)) |
 | `view` | The engine's `EntityView` for this frame |
