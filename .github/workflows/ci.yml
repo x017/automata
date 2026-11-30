@@ -76,6 +76,14 @@ jobs:
         env:
           WGPU_BACKEND: vulkan,gl
 
+      # Show Colliders' outlines on real pixels (lines turned the right way
+      # in y-down screen space).
+      - name: Tests (GPU offscreen, physics debug lines)
+        shell: bash
+        run: cargo test -p automata-physics --test queries offscreen -- --nocapture --test-threads=1
+        env:
+          WGPU_BACKEND: vulkan,gl
+
       # Surface the logs as check-run annotations too: readable through the
       # REST API even when log downloads and branch pushes are unavailable.
       - name: Annotate fmt log

@@ -143,7 +143,9 @@ Polyline. Each keeps about the size of the last: a polygon starts as the
 box round the shape, a segment across its middle, a polyline as that
 segment with a bend.</p>
 <p>The 2D view draws the selected entity's collider in green (yellow when it
-can't collide). A polygon, segment or polyline has a handle on every point:</p>
+can't collide). To see every collider at once, in their real shapes and
+coloured by layer, turn on <strong>View → Show Colliders</strong>
+(<a href="../guides/physics.html#show-colliders">Show Colliders</a>). A polygon, segment or polyline has a handle on every point:</p>
 <div class="table"><table><thead><tr><th>Do</th><th>To</th></tr></thead><tbody><tr><td>Drag a handle</td><td>Move the point (Ctrl flips snapping to the grid)</td></tr><tr><td>Double-click a line</td><td>Add a point there and drag it (a segment becomes a polyline)</td></tr><tr><td>Right-click a handle</td><td>Remove the point (a polygon keeps 3, a polyline 2)</td></tr></tbody></table></div>
 <p>Each change is one undo step. The handles win over the move gizmo where
 they overlap. The Inspector shows the <strong>Points</strong> count, a <strong>Closed</strong> tick

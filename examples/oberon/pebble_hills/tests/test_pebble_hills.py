@@ -147,3 +147,41 @@ def test_the_character_walks_over_the_traced_hills(tmp_path):
     assert sum(g for _, g in on_hills) > 0.8 * len(on_hills), "kept its feet going up and down"
     for (x, y, _), _ in on_hills:
         assert y > hill_top(x) - 0.1, f"never sank into the hills: {(x, y)}"
+
+
+def test_the_dropper_skips_spots_that_are_taken(tmp_path):
+    """A block parked under the first drop spot: the dropper asks the
+    physics (``overlap_circle``) and drops at the next spot instead."""
+    game = tmp_path / "game"
+    shutil.copytree(GAME, game, ignore=shutil.ignore_patterns("tests", "__pycache__", "build"))
+    scene = at.Scene.load(str(game / "level.ron"))
+    x0, y0, _ = part(scene.find("Dropper"), at.Transform).position
+    scene.add(at.Entity("Block").add(at.Transform(position=(x0, y0 - 0.8, 0.0))).add(at.Collider2D.cuboid(1.0, 1.0)))
+    scene.save(str(game / "level.ron"))
+    first, attrs = {}, {}
+
+    def after(ctx):
+        for e in ctx.scene:
+            if e.name.split()[0] in PREFABS_TITLES and "x" not in first:
+                first["x"] = e.transform.position[0]
+        attrs.update(dict(ctx.scene["Dropper"].attributes))
+
+    at.run_scene(str(game / "level.ron"), headless=True, max_frames=60, update=after, fixed_delta=1 / 60)
+    assert attrs["dropped"] == 1 and attrs.get("skipped") == 1, attrs
+    assert first["x"] == build_level.DROP_XS[1], first
+
+
+PREFABS_TITLES = tuple(p.title() for p in PREFABS)
+
+
+def test_the_player_sees_rocks_coming(tmp_path):
+    """The first rock drops just beside where the player starts: the circle
+    swept up from its head (``cast_circle``) sees it coming."""
+    seen = []
+
+    def after(ctx):
+        seen.append(ctx.scene["Player"].attributes.get("rock_above", False))
+
+    at.run_scene(LEVEL, headless=True, max_frames=90, update=after, fixed_delta=1 / 60)
+    assert not any(seen[:30]), "nothing above before the first drop"
+    assert any(seen), "the falling boulder was seen"

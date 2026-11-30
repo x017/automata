@@ -1094,6 +1094,9 @@ pub struct Ui {
     pub nav_missing: Option<PathBuf>,
     /// Whether the navigation mesh is drawn while editing.
     pub show_nav: bool,
+    /// Show Colliders (View menu): every collider's outline over the scene
+    /// view, while editing and in Play.
+    pub show_colliders: bool,
     /// The foliage brush (Grass and Scatter painting).
     pub brush: brush::Brush,
     /// Pictures of sprite frames and tiles for the Inspector.
@@ -1231,6 +1234,7 @@ impl Ui {
             layer_names: vec![automata_physics::DEFAULT_LAYER.to_string()],
             nav_missing: None,
             show_nav: true,
+            show_colliders: false,
             brush: brush::Brush::default(),
             thumbs_2d: sprite2d::Thumbs2D::default(),
             anim_scrub: false,

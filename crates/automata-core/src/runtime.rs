@@ -223,6 +223,19 @@ impl<'a, F: FnMut(&mut AppContext<'_>)> Runtime<'a, F> {
         automata_scene::simulate_particles(self.world.scene_mut().world_mut(), delta.as_secs_f32());
         automata_scene::record_draw_list(self.world.scene().world(), &mut self.state.draw);
         automata_physics::record_grass_pushers(self.world.scene().world(), &mut self.state.draw);
+        // Show Colliders (`ctx.physics.debug`): outlines over the scene,
+        // under the HUD.
+        if self.world.physics_debug() {
+            if let Some(renderer) = &self.state.renderer {
+                automata_physics::record_debug_lines(
+                    &mut self.state.draw,
+                    renderer.size(),
+                    &renderer.white_texture(),
+                    &self.world.physics3d_ref().debug_lines(),
+                    &self.world.physics2d_ref().debug_lines(),
+                );
+            }
+        }
         // Waves run on the physics clock, so floating bodies ride exactly
         // the waves that are drawn.
         self.state

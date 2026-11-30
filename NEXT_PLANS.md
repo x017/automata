@@ -861,7 +861,7 @@ Run before everything else left on the roadmap.
 | The core runner (`automata-core` `step_physics`: exported games, web, Android, `run_scene`) adds a step whenever less than one step of time has built up, so physics runs once per drawn frame at least. Oberon Play doesn't. | **A real bug**: on a 144 Hz screen a 60 Hz game runs about 2.4× too fast, and the two runners disagree. H1a fixes it first. |
 | Drawn positions are the last physics step's, with no smoothing. | Stutter whenever the frame rate isn't a multiple of 60 Hz; H1a interpolates. |
 | Colliders have no layers; queries filter only sensors and one excluded entity. | H1b adds named layers and a matrix. |
-| Scripts can `raycast`, check `grounded` and read `water_height`; shape casts exist in Rust but not for scripts. | H1e exposes casts and overlaps through `script_api.py` so both runners match. |
+| Scripts can `raycast`, check `grounded` and read `water_height`; shape casts exist in Rust but not for scripts. | H1e exposes casts and overlaps through `script_api.py` so both runners match (done: both answer from the same snapshot code). |
 | F1i (competitive play) needs to rewind and replay physics. | H3a's determinism and snapshots come before F1i. |
 
 ### Decisions
@@ -899,7 +899,7 @@ Run before everything else left on the roadmap.
 | **H1b** ✅ | Collision layers and matrix, queries by layer. | M |
 | **H1c** ✅ | Locked axes, Fast (CCD), max speed, one-way colliders. | M |
 | **H1d** ✅ | 2D polygons, segments, polylines, merged tilemap outlines, Outline From Sprite. | M |
-| **H1e** | Show Colliders everywhere; shape casts and overlaps for scripts. | M |
+| **H1e** ✅ | Show Colliders everywhere; shape casts and overlaps for scripts. | M |
 | **H2a** | Moving platforms that carry, surface speed, Force Zones. | M |
 | **H2b** | Vehicles (3D ray-cast, 2D top-down) and a kart example. | L |
 | **H3a** | Enhanced determinism, cross-platform hash checks, snapshots. | L |

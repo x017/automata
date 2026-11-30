@@ -1,7 +1,7 @@
 """Type stubs for the native automata._core extension module."""
 
 import os
-from typing import Any, Callable, Dict, Iterator, List, Literal, Optional, Union
+from typing import Any, Callable, Dict, Iterator, List, Literal, Optional, Sequence, Tuple, Union
 
 #: A custom attribute value: bool, int, float, str, a Vec3 or an RGBA color.
 AttributeValue = Union[
@@ -1861,6 +1861,42 @@ class Physics:
     def ray_result(
         self, key: int
     ) -> Optional[tuple[int, tuple[float, float, float], tuple[float, float, float], float]]: ...
+    def cast_shape(
+        self,
+        shape: str,
+        size: Sequence[float],
+        origin: Tuple[float, float, float],
+        direction: Tuple[float, float, float],
+        max_distance: float = 1000.0,
+        exclude: Optional[Entity] = None,
+        layers: Optional[List[str]] = None,
+        rotation: Tuple[float, float, float] = (0.0, 0.0, 0.0),
+    ) -> Optional[Tuple[int, Tuple[float, float, float], Tuple[float, float, float], float]]:
+        """Sweeps ``"sphere"`` ([r]), ``"box"`` (half sizes [x, y, z], XYZ
+        Euler ``rotation``), ``"circle"`` ([r]) or ``"box2d"`` ([x, y],
+        ``rotation``'s Z): ``(entity id, point, normal, distance)`` or None."""
+        ...
+    def overlap(
+        self,
+        shape: str,
+        size: Sequence[float],
+        center: Tuple[float, float, float],
+        exclude: Optional[Entity] = None,
+        layers: Optional[List[str]] = None,
+        rotation: Tuple[float, float, float] = (0.0, 0.0, 0.0),
+    ) -> List[int]:
+        """Entity ids whose colliders overlap the shape, nearest first."""
+        ...
+    def point(
+        self,
+        point: Tuple[float, float, float],
+        exclude: Optional[Entity] = None,
+        layers: Optional[List[str]] = None,
+    ) -> List[int]:
+        """Entity ids whose colliders contain the point (3D, then 2D)."""
+        ...
+    debug: bool
+    """Show Colliders: draw every collider over the frame."""
     def water_height(self, x: float, z: float) -> Optional[float]:
         """The water surface height at world (x, z), waves included, or None."""
         ...

@@ -14,16 +14,21 @@
 //!   script file and line, so the Console can jump there), `reloaded` (hot
 //!   reload after a save) and `frame` (the writes scripts made).
 //!
+//! * runner → Oberon, mid-frame: `query` (a script's shape cast, overlap
+//!   or point test). The thread reading the runner's output answers it at
+//!   once (`answer` on stdin) from the colliders the frame was sent with
+//!   ([`PlayQueries`]), so scripts get the same answers as in the game.
+//!
 //! Frames are pipelined, never awaited: Oberon sends the next frame only
 //! after the previous reply arrived and applies replies as they come, so a
 //! slow script lowers the script tick rate instead of freezing the editor.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use automata_core::scene_file::TransformData;
@@ -241,6 +246,140 @@ pub struct FrameInput {
     /// The network session's news for `ctx.net` (state and events; see
     /// [`crate::net::PlayNet::news`]), once scripts have used it.
     pub net: Option<Json>,
+    /// The colliders scripts' shape queries ask this frame.
+    pub queries: Option<Arc<PlayQueries>>,
+}
+
+/// Play's colliders as scripts' shape queries see them in one frame
+/// (`ctx.physics.cast_sphere`, `overlap_box`, `point`, ...): the
+/// simulation's own collider snapshots, 3D and 2D, so Play answers exactly
+/// as the game's physics would.
+pub struct PlayQueries {
+    /// The 3D world's colliders.
+    pub world3d: automata_physics::ColliderSnapshot,
+    /// The 2D world's colliders.
+    pub world2d: automata_physics::ColliderSnapshot2D,
+    /// The document id of each simulated entity.
+    pub ids: HashMap<automata_scene::Entity, u64>,
+}
+
+impl std::fmt::Debug for PlayQueries {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PlayQueries")
+            .field("world2d", &self.world2d.len())
+            .field("ids", &self.ids.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// Frames compare their queries by identity (snapshots are rebuilt every
+/// frame).
+impl PartialEq for PlayQueries {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self, other)
+    }
+}
+
+impl PlayQueries {
+    /// The answer to one `query` line: a hit `[id, point, normal,
+    /// distance]` or `null` for `"cast"`, a list of ids for `"overlap"`
+    /// and `"point"`; `null` for a malformed question.
+    #[must_use]
+    pub fn answer(&self, q: &Json) -> Json {
+        self.try_answer(q).unwrap_or(Json::Null)
+    }
+
+    fn try_answer(&self, q: &Json) -> Option<Json> {
+        let vec3 = |key: &str| {
+            q.get(key)
+                .and_then(Json::as_floats::<3>)
+                .map(glam::Vec3::from)
+        };
+        let mut filter = automata_physics::RayFilter::no_sensors();
+        if let Some(ignore) = q.get("ignore").and_then(Json::as_i64) {
+            #[allow(clippy::cast_sign_loss)] // document ids are positive
+            let ignore = ignore as u64;
+            if let Some((&entity, _)) = self.ids.iter().find(|(_, id)| **id == ignore) {
+                filter = filter.excluding(entity);
+            }
+        }
+        filter.layers = q.get("layers").and_then(Json::as_arr).map(|names| {
+            names
+                .iter()
+                .filter_map(|n| n.as_str().map(str::to_string))
+                .collect()
+        });
+        let id = |e: &automata_scene::Entity| self.ids.get(e).map(|&id| Json::from(id_json(id)));
+        let ids =
+            |found: Vec<automata_scene::Entity>| Json::Arr(found.iter().filter_map(id).collect());
+        let shape = || {
+            let size: Vec<f32> = q
+                .get("size")?
+                .as_arr()?
+                .iter()
+                .map(|v| {
+                    v.as_f64().map(|f| {
+                        #[allow(clippy::cast_possible_truncation)]
+                        let f = f as f32;
+                        f
+                    })
+                })
+                .collect::<Option<_>>()?;
+            let rot = q
+                .get("rot")
+                .and_then(Json::as_floats::<3>)
+                .unwrap_or_default();
+            automata_physics::QueryShape::from_parts(q.get("shape")?.as_str()?, &size, rot)
+        };
+        Some(match q.get("q")?.as_str()? {
+            "cast" => {
+                let (at, dir) = (vec3("at")?, vec3("dir")?);
+                #[allow(clippy::cast_possible_truncation)]
+                let max = q.get("max").and_then(Json::as_f64)? as f32;
+                let hit = match &shape()? {
+                    automata_physics::QueryShape::World3D(s) => {
+                        self.world3d.cast_shape(s, at, dir, max, &filter)
+                    }
+                    automata_physics::QueryShape::World2D(s) => {
+                        self.world2d.cast_shape(s, at, dir, max, &filter)
+                    }
+                };
+                match hit.and_then(|h| Some((id(&h.entity)?, h))) {
+                    Some((id, h)) => Json::Arr(vec![
+                        id,
+                        Json::floats(&h.point.to_array()),
+                        Json::floats(&h.normal.to_array()),
+                        Json::Float(f64::from(h.distance)),
+                    ]),
+                    None => Json::Null,
+                }
+            }
+            "overlap" => {
+                let at = vec3("at")?;
+                ids(match &shape()? {
+                    automata_physics::QueryShape::World3D(s) => {
+                        self.world3d.overlap(s, at, &filter)
+                    }
+                    automata_physics::QueryShape::World2D(s) => {
+                        self.world2d.overlap(s, at, &filter)
+                    }
+                })
+            }
+            "point" => {
+                let at = vec3("at")?;
+                let mut found = self.world3d.colliders_at(at, &filter);
+                found.extend(self.world2d.colliders_at(at, &filter));
+                ids(found)
+            }
+            _ => return None,
+        })
+    }
+}
+
+/// A document id as JSON (ids stay far below `i64::MAX`).
+#[allow(clippy::cast_possible_wrap)]
+fn id_json(id: u64) -> i64 {
+    id as i64
 }
 
 /// What a script asked of an entity's Audio Source.
@@ -339,6 +478,8 @@ pub struct FrameReply {
     pub settings: PlayerSettings,
     /// `ctx.net` requests, in order.
     pub net: Vec<crate::net::NetOp>,
+    /// `ctx.physics.debug` turned Show Colliders on or off.
+    pub physics_debug: Option<bool>,
 }
 
 /// Player settings a script changed (or that were loaded from the
@@ -518,10 +659,41 @@ enum Event {
     Eof,
 }
 
+/// Answers a runner's `query` line on its stdin (`{"op": "answer", "a":
+/// ...}`), from the colliders the frame was sent with.
+fn answer_query(
+    line: &str,
+    stdin: &Mutex<Option<ChildStdin>>,
+    queries: &Mutex<Option<Arc<PlayQueries>>>,
+) {
+    let current = queries
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    let a = match (Json::parse(line), current) {
+        (Ok(q), Some(queries)) => queries.answer(&q),
+        _ => Json::Null,
+    };
+    let mut reply = Json::obj([("op", Json::from("answer")), ("a", a)]).dump();
+    reply.push('\n');
+    if let Some(stdin) = stdin
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_mut()
+    {
+        let _ = stdin
+            .write_all(reply.as_bytes())
+            .and_then(|()| stdin.flush());
+    }
+}
+
 /// A running script runner process.
 pub struct ScriptBridge {
     child: Child,
-    stdin: Option<ChildStdin>,
+    /// Shared with the output thread, which answers queries on it.
+    stdin: Arc<Mutex<Option<ChildStdin>>>,
+    /// What the current frame's queries ask.
+    queries: Arc<Mutex<Option<Arc<PlayQueries>>>>,
     rx: Receiver<Event>,
     in_flight: Option<Instant>,
     frame: u64,
@@ -578,11 +750,19 @@ impl ScriptBridge {
             .stderr(Stdio::piped())
             .spawn()?;
         let (tx, rx) = mpsc::channel();
+        let stdin = Arc::new(Mutex::new(child.stdin.take()));
+        let queries: Arc<Mutex<Option<Arc<PlayQueries>>>> = Arc::default();
         if let Some(out) = child.stdout.take() {
             let tx = tx.clone();
+            let (stdin, queries) = (Arc::clone(&stdin), Arc::clone(&queries));
             std::thread::spawn(move || {
                 for line in BufReader::new(out).lines() {
                     let Ok(line) = line else { break };
+                    // Queries are answered here, while the script waits.
+                    if line.starts_with("{\"op\":\"query\"") {
+                        answer_query(&line, &stdin, &queries);
+                        continue;
+                    }
                     if tx.send(Event::Line(line)).is_err() {
                         return;
                     }
@@ -600,10 +780,10 @@ impl ScriptBridge {
                 }
             });
         }
-        let stdin = child.stdin.take();
         Ok(Self {
             child,
             stdin,
+            queries,
             rx,
             in_flight: None,
             frame: 0,
@@ -633,7 +813,8 @@ impl ScriptBridge {
     }
 
     fn send(&mut self, msg: &Json) -> bool {
-        let Some(stdin) = &mut self.stdin else {
+        let mut stdin = self.stdin.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(stdin) = stdin.as_mut() else {
             return false;
         };
         let mut line = msg.dump();
@@ -686,6 +867,11 @@ impl ScriptBridge {
             ),
         ]);
         frame_input_json(&mut msg, input);
+        // The frame's queries must be in place before the runner can ask.
+        self.queries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone_from(&input.queries);
         let new_meshes: Vec<Json> = input
             .meshes
             .iter()
@@ -785,7 +971,8 @@ impl ScriptBridge {
     #[must_use]
     pub fn stop(mut self) -> Vec<BridgeMsg> {
         let _ = self.send(&Json::obj([("op", Json::from("stop"))]));
-        self.stdin = None; // EOF also ends the runner's read loop
+        // EOF also ends the runner's read loop.
+        *self.stdin.lock().unwrap_or_else(PoisonError::into_inner) = None;
         let deadline = Instant::now() + Duration::from_millis(400);
         while Instant::now() < deadline {
             if matches!(self.child.try_wait(), Ok(Some(_))) {
@@ -1777,6 +1964,7 @@ pub fn parse_msg(line: &str) -> Option<BridgeMsg> {
                     .iter()
                     .filter_map(crate::net::parse_op)
                     .collect(),
+                physics_debug: v.get("physics_debug").and_then(Json::as_bool),
             })
         }
         "bye" => BridgeMsg::Bye,

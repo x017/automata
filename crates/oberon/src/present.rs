@@ -3032,6 +3032,7 @@ impl EditorApp {
                 ui.set_material_preview_image(img);
                 ui.profiler.since("Material preview", t);
             }
+            viewport.show_colliders = ui.show_colliders;
             match play {
                 // A script tab covers the scene view: skip the 3D render.
                 Some(session) if !ui.scene_visible() => {

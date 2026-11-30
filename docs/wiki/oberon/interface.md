@@ -134,6 +134,12 @@ widget (top-right) shows the view orientation.
   camera sees, with a notch marking "up".
 - When a camera is selected, a **live preview** of its view appears in
   the bottom-right corner. See [Cameras](cameras.md).
+- **View → Show Colliders** draws every collider's outline, coloured by
+  collision layer and shaded by body type, while editing and in Play. In
+  Play it also shows where things touch (red dots) and dims bodies that
+  have gone to sleep. A script can turn it on too
+  (`ctx.physics.debug = True`). See
+  [Show Colliders](../guides/physics.md#show-colliders).
 
 ## Inspector
 

@@ -140,6 +140,8 @@ pub enum UiAction {
     ToggleSnap,
     /// Switch the scene view between 3D and the flat 2D view.
     Toggle2D,
+    /// Show (or hide) every collider's outline in the scene view.
+    ToggleColliders,
     /// Open Duplicate Along for an entity.
     DuplicateAlong(u64),
     /// Show the Files panel in the left sidebar.
@@ -501,6 +503,15 @@ impl Ui {
                     format!("{}2D View", if self.camera.two_d { "✓ " } else { "   " }),
                     "2",
                     UiAction::Toggle2D,
+                    true,
+                ),
+                MenuItem::ui(
+                    format!(
+                        "{}Show Colliders",
+                        if self.show_colliders { "✓ " } else { "   " }
+                    ),
+                    "",
+                    UiAction::ToggleColliders,
                     true,
                 ),
                 MenuItem::separator(),
@@ -921,6 +932,18 @@ impl Ui {
             UiAction::Toggle2D => {
                 let on = !self.camera.two_d;
                 self.camera.set_two_d(on);
+            }
+            UiAction::ToggleColliders => {
+                self.show_colliders = !self.show_colliders;
+                self.log(
+                    super::LogLevel::Info,
+                    if self.show_colliders {
+                        "Show Colliders: on (colour = layer; full = dynamic, pale = kinematic, \
+                         dark = fixed; faint = sensor; dim = asleep; red dots = contacts)"
+                    } else {
+                        "Show Colliders: off"
+                    },
+                );
             }
             UiAction::BuildSettings => {
                 self.load_build_settings(doc.path.as_deref());

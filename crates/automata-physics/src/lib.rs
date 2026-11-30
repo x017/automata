@@ -47,6 +47,7 @@
 #![warn(missing_docs)]
 
 pub mod components;
+pub mod debug;
 pub mod events;
 pub mod grass;
 pub mod joint;
@@ -64,6 +65,7 @@ pub use components::{
     BodyType, CharacterController, CharacterMode, CharacterVelocity, Collider, Collider2D,
     Collider3D, Remote, RigidBody, Shape2D, Shape3D,
 };
+pub use debug::{record_debug_lines, DebugBody, DebugLine, DebugLines};
 pub use events::{ContactForce, PhysicsEvent};
 pub use grass::record_grass_pushers;
 pub use joint::{Joint, JointEdit, JointKind, JointMotor, JointState};
@@ -71,8 +73,11 @@ pub use layers::{CollisionLayers, DEFAULT_LAYER, MAX_LAYERS};
 pub use model_shape::{auto_model_shape, box_fill, collider_problem};
 pub use one_way::DropThrough;
 pub use smoothing::{MotionSmoothing, PhysicsSettings};
-pub use world::{CharacterMove, PhysicsTick, RayFilter, RayHit, WaterSplash};
-pub use world2d_impl::PhysicsWorld2D;
+pub use world::{
+    CharacterMove, PhysicsTick, QueryShape, QueryShape2D, QueryShape3D, RayFilter, RayHit,
+    WaterSplash,
+};
+pub use world2d_impl::{ColliderSnapshot2D, PhysicsWorld2D};
 pub use world3d_impl::{ColliderSnapshot, PhysicsWorld3D, WorldShape};
 
 /// Everything you need to use physics: `use automata_physics::prelude::*`.
@@ -85,7 +90,10 @@ pub mod prelude {
     pub use crate::joint::{Joint, JointEdit, JointKind, JointMotor, JointState};
     pub use crate::layers::CollisionLayers;
     pub use crate::smoothing::{MotionSmoothing, PhysicsSettings};
-    pub use crate::world::{CharacterMove, PhysicsTick, RayFilter, RayHit, WaterSplash};
-    pub use crate::world2d_impl::PhysicsWorld2D;
+    pub use crate::world::{
+        CharacterMove, PhysicsTick, QueryShape, QueryShape2D, QueryShape3D, RayFilter, RayHit,
+        WaterSplash,
+    };
+    pub use crate::world2d_impl::{ColliderSnapshot2D, PhysicsWorld2D};
     pub use crate::world3d_impl::{ColliderSnapshot, PhysicsWorld3D, WorldShape};
 }

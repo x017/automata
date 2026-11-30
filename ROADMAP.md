@@ -1665,8 +1665,8 @@ Done:
   drop through everything, and a Scanner looks through the sieve with
   `raycast(layers=["Red"])`. Docs: Physics guide **Collision layers**, API
   reference, Oberon interface and 2D pages.
-- Script **overlap** queries don't exist yet; H1e adds them (and shape
-  casts) with the same `layers=`.
+- Script **overlap** queries and shape casts came in H1e, with the same
+  `layers=`.
 
 #### H1c. Locks, fast bodies, one-way platforms ✅ M
 **Lock** position and rotation per axis (top-down games, 2.5D, upright
@@ -1783,13 +1783,61 @@ Shipped:
   walking over it all. Docs: Physics guide **2D shapes**, API reference,
   Oberon 2D (**Collider shapes**) and workflow pages.
 
-#### H1e. Seeing and asking physics ⬜ M
+#### H1e. Seeing and asking physics ✅ M
 **Show Colliders** in Oberon's view and Play, and in games
 (`ctx.physics.debug = True`): shapes coloured by layer and body type,
 contact points, sleeping bodies dimmed. Scripts get shape casts and
 overlap queries (`ctx.physics.cast_sphere/box/circle`,
 `overlap_sphere/box/circle`, `point`), with the same results in both
 runners (conformance tests).
+
+Shipped:
+- **Snapshot queries** (`automata-physics` `snapshot.rs`, shared by both
+  worlds through `#[path]`): `ColliderSnapshot` and the new
+  `ColliderSnapshot2D` answer `cast_shape` (`QueryShape3D` sphere/box,
+  `QueryShape2D` circle/box), `overlap` and `colliders_at` (nearest first,
+  each entity once) with a `RayFilter` (layers, sensors, one excluded
+  entity), using a BVH from 32 colliders. Directions are normalised; a zero
+  or non-finite direction, a negative or NaN reach and bad sizes answer
+  nothing; a shape already touching hits at distance 0. `QueryShape::from_parts`
+  names shapes as scripts do (`"sphere"`, `"box"`, `"circle"`, `"box2d"`).
+- **A GJK miss, worked around:** a thin box turned exactly a quarter turn
+  swept flat into a ball came back empty in the ball's frame (1.5 rad hit,
+  π/2 didn't). A miss is now asked again in the query shape's own frame
+  (the collider moving back), and a hit either way counts
+  (`quarter_turned_boxes_hit_balls`).
+- **Show Colliders** (`debug.rs`): Rapier's `debug-render` pipeline feeds a
+  collecting backend that recolours every line by layer (8 hues, Default
+  green), body type (dynamic full, kinematic pale, fixed dark), sensor
+  (faint) and sleep (dimmed). Contacts are the solver contacts mapped to
+  manifold points (resting bodies sit 0.01 apart, so a distance filter
+  found none). `record_debug_lines` projects the lines through the
+  frame's 3D camera and 2D view and draws them as thin turned screen
+  sprites under the HUD; an offscreen GPU test checks a diagonal lands the
+  right way up (CI's GPU step).
+- **Games:** `WorldState::physics_debug`, drawn by the windowed runtime
+  after the scene is recorded. pyo3 `Physics` gets `cast_shape`,
+  `overlap`, `point` (3D then 2D, over the frame's 3D and 2D snapshots)
+  and a `debug` property carried through the physics queue.
+- **Scripts** (`script_api.py`): `cast_sphere`, `cast_box` (3 sizes = 3D,
+  2 = 2D, `rotation` XYZ radians or an angle), `cast_circle`,
+  `overlap_sphere/box/circle`, `point` and `debug`, with full sizes,
+  `ignore` and `layers` (a name or a list), entities standing for their
+  position, and ValueError/TypeError for bad sizes and points.
+- **Oberon Play:** the bridge runner asks mid-frame (`op: query`); the
+  thread reading its output answers at once on stdin from `PlayQueries`
+  (the simulation's own snapshots plus document ids), so Play and the game
+  answer from the same code. Replies carry `physics_debug`.
+  **View → Show Colliders** draws edit-time outlines (rebuilt when the
+  document changes) and Play's live ones through the same GPU overlay.
+- **Tests:** `tests/queries.rs` (8), `tests/script_conformance/shape_queries`
+  (31 answers, both runners), `test_shape_queries.py`, an Oberon test of
+  the answers, malformed questions, the reply flag and both outline sets.
+- **Example:** Pebble Hills' dropper checks drop spots with
+  `overlap_circle`, the player sweeps `cast_circle` overhead ("Look out
+  above!") and C toggles Show Colliders; its HUD is now drawn every frame.
+  Docs: Physics guide **Asking about shapes** and **Show Colliders**, API
+  reference, Oberon interface and 2D pages.
 
 ### H2. More things that move ⬜ L
 
@@ -1969,7 +2017,7 @@ Reorder any time by telling me.
 | 49 | H1b Collision layers | M | ✅ |
 | 50 | H1c Locks, fast bodies, one-way platforms | M | ✅ |
 | 51 | H1d More 2D shapes | M | ✅ |
-| 52 | H1e Seeing and asking physics | M | ⬜ |
+| 52 | H1e Seeing and asking physics | M | ✅ |
 | 53 | H2a Moving platforms, conveyors, currents | M | ⬜ |
 | 54 | H2b Vehicles | L | ⬜ |
 | 55 | H3a Deterministic physics and snapshots | L | ⬜ |

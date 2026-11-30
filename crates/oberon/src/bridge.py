@@ -10,7 +10,9 @@ The script-facing API (`entity`, `ctx`, loading, hot reload, errors) is
 `_automata_script_api.py` next to this file: the same module `run_scene`
 uses (`automata/script_api.py`), so scripts behave the same in the editor
 and in the game. This file is only the driver: the JSON protocol, the
-Console, and ray casts against the collider shapes Oberon sends.
+Console, and ray casts against the collider shapes Oberon sends. Shape
+casts, overlaps and point tests ask Oberon mid-frame (an ``op: query``
+line, answered at once on stdin from the frame's colliders).
 
 It is pure standard-library Python on purpose: the editor works with any
 `python3`, whether or not the `automata` package is installed.
@@ -32,6 +34,36 @@ _out = sys.stdout
 def send(msg):
     _out.write(json.dumps(msg, separators=(",", ":")) + "\n")
     _out.flush()
+
+
+# Lines that came in while a query waited for its answer (a "stop"), for
+# the main loop.
+_pending = []
+
+
+def read_line():
+    """The next message line from Oberon ("" at the end)."""
+    if _pending:
+        return _pending.pop(0)
+    return sys.stdin.readline()
+
+
+def ask(query):
+    """Asks Oberon a physics question in the middle of a frame and waits
+    for the answer: its bridge thread answers at once from the frame's
+    colliders (Rapier's own shapes, so Play agrees with the game)."""
+    send({"op": "query", **query})
+    while True:
+        line = sys.stdin.readline()
+        if not line:
+            return None
+        try:
+            msg = json.loads(line)
+        except ValueError:
+            continue
+        if msg.get("op") == "answer":
+            return msg.get("a")
+        _pending.append(line)
 
 
 class _ConsoleStream:
@@ -485,6 +517,7 @@ class BridgeBackend(api.Backend):
         self.layer_names = []  # the scene's collision layers, Default first (or none)
         self.layer_of = {}  # entity id -> layer bit, for colliders not on Default
         self.skips = {}  # layer mask -> the shape ids a ray on those layers skips
+        self.debug_change = None  # ctx.physics.debug set this frame, for Oberon
 
     def networking(self):
         return True  # Oberon runs the session; requests go back in the reply
@@ -524,6 +557,30 @@ class BridgeBackend(api.Backend):
             skip = {s[0] for s in self.shapes if not self.layer_of.get(s[0], 1) & mask}
             self.skips[mask] = skip
         return skip
+
+    def cast_shape(self, kind, half, rotation, origin, direction, max_distance, ignore_id,
+                   layers=None):
+        a = ask({"q": "cast", "shape": kind, "size": list(half), "rot": list(rotation),
+                 "at": list(origin), "dir": list(direction), "max": max_distance,
+                 "ignore": ignore_id, "layers": layers})
+        if not a:
+            return None
+        sid, point, normal, distance = a
+        return sid, tuple(point), tuple(normal), distance
+
+    def overlap(self, kind, half, rotation, center, ignore_id, layers=None):
+        return ask({"q": "overlap", "shape": kind, "size": list(half), "rot": list(rotation),
+                    "at": list(center), "ignore": ignore_id, "layers": layers}) or []
+
+    def point(self, point, ignore_id, layers=None):
+        return ask({"q": "point", "at": list(point), "ignore": ignore_id,
+                    "layers": layers}) or []
+
+    def set_physics_debug(self, on):
+        on = bool(on)
+        if on != self.physics_debug():
+            self.debug_change = on
+        self._physics_debug = on
 
     def raycast(self, origin, direction, max_distance, ignore_id, layers=None):
         if self.index is None:
@@ -665,6 +722,9 @@ class Runner:
         if self.backend.emits:
             reply["emits"] = self.backend.emits
             self.backend.emits = []
+        if self.backend.debug_change is not None:
+            reply["physics_debug"] = self.backend.debug_change
+            self.backend.debug_change = None
         send(reply)
 
     def stop(self):
@@ -676,7 +736,10 @@ def main():
     sys.stdout = _ConsoleStream("info")
     runner = Runner()
     send({"op": "ready", "protocol": PROTOCOL, "python": sys.version.split()[0]})
-    for raw in sys.stdin:
+    while True:
+        raw = read_line()
+        if not raw:
+            break
         raw = raw.strip()
         if not raw:
             continue

@@ -66,6 +66,7 @@ pub(crate) enum PhysicsClock {
 /// callback. This is a single aggregate so the frame-context constructor
 /// stays small.
 #[derive(Default)]
+#[allow(clippy::struct_excessive_bools)] // independent switches, not a state machine
 pub struct WorldState {
     scene: Scene,
     events: Events,
@@ -84,6 +85,8 @@ pub struct WorldState {
     nav: Option<std::sync::Arc<automata_nav::NavMesh>>,
     /// Whether the scene's navigation was got ready.
     nav_ready: bool,
+    /// Whether colliders are drawn over the frame (`ctx.physics.debug`).
+    physics_debug: bool,
 }
 
 impl WorldState {
@@ -92,6 +95,19 @@ impl WorldState {
     #[must_use]
     pub fn cursor_locked(&self) -> bool {
         self.cursor_locked
+    }
+
+    /// Whether the game shows its colliders (**Show Colliders**, what
+    /// scripts set with `ctx.physics.debug = True`). The windowed runtime
+    /// draws them over each frame.
+    #[must_use]
+    pub fn physics_debug(&self) -> bool {
+        self.physics_debug
+    }
+
+    /// Shows or hides the colliders over the frame.
+    pub fn set_physics_debug(&mut self, on: bool) {
+        self.physics_debug = on;
     }
 
     /// Locks (hides and captures) or releases the cursor.

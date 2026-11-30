@@ -22,7 +22,7 @@ use glam::Vec2;
 use crate::bridge::{HudItem, HudKind};
 
 use crate::doc::Document;
-use crate::play::PlaySession;
+use crate::play::{ColliderLines, PlaySession};
 use crate::view::ViewCamera;
 
 /// Renders the document's scene to an RGBA8 pixel buffer of `width`×`height`.
@@ -31,6 +31,12 @@ use crate::view::ViewCamera;
 /// the editor runs on exactly one device — the real GPU. Without one, it
 /// falls back to a wireframe projection so the viewport is never blank.
 pub struct ViewportRenderer {
+    /// Show Colliders (View menu): collider outlines over the scene, while
+    /// editing and in Play.
+    pub show_colliders: bool,
+    /// The edited document's collider outlines, and the change counter
+    /// they were made at.
+    edit_colliders: Option<(u64, ColliderLines)>,
     scene: Scene,
     /// Reused offscreen render target and its size (recreated on resize).
     target: Option<(RenderTarget, (u32, u32))>,
@@ -218,6 +224,8 @@ impl ViewportRenderer {
             hud_text: None,
             hud_font_errors: Vec::new(),
             hud_missing: Vec::new(),
+            show_colliders: false,
+            edit_colliders: None,
             entities: Vec::new(),
             previewed: None,
             material: MaterialPreview::default(),
@@ -264,6 +272,7 @@ impl ViewportRenderer {
                 Some(camera),
                 size,
                 Vec::new(),
+                None,
                 None,
             );
             p.shown = Some((asset, shape, size));
@@ -413,6 +422,7 @@ impl ViewportRenderer {
             Some(camera),
             size,
             Vec::new(),
+            None,
             None,
         );
         Some((self.preview_frame.as_slice(), size.0, size.1))
@@ -597,6 +607,7 @@ impl ViewportRenderer {
                     (width, height),
                     Vec::new(),
                     None,
+                    None,
                 );
             }
             None => {
@@ -605,6 +616,24 @@ impl ViewportRenderer {
             }
         }
         (self.frame.as_slice(), width, height)
+    }
+
+    /// What Show Colliders draws over Play: the session's colliders when
+    /// the editor or a script (`ctx.physics.debug`) shows them.
+    fn play_colliders(&self, session: &PlaySession) -> Option<ColliderLines> {
+        (self.show_colliders || session.script_debug).then(|| session.collider_lines())
+    }
+
+    /// Rebuilds the edited document's collider outlines when it changed.
+    fn refresh_edit_colliders(&mut self, doc: &Document) {
+        let counter = doc.change_counter();
+        if self
+            .edit_colliders
+            .as_ref()
+            .is_none_or(|(c, _)| *c != counter)
+        {
+            self.edit_colliders = Some((counter, PlaySession::edit_collider_lines(doc)));
+        }
     }
 
     /// Renders a running play-mode simulation (its own live ECS world).
@@ -626,6 +655,7 @@ impl ViewportRenderer {
         match renderer {
             Some(renderer) => {
                 let editor_cam = session.scene_camera().is_none().then(|| cam.to_camera3d());
+                let play_colliders = self.play_colliders(session);
                 let root = session.doc.base_dir();
                 let hud = self.hud_sprites(renderer, &root, &session.hud);
                 let water = Some(Self::water_frame(session, editor_cam));
@@ -645,6 +675,7 @@ impl ViewportRenderer {
                     (width, height),
                     overlay,
                     water,
+                    play_colliders.as_ref(),
                 );
             }
             None => {
@@ -666,6 +697,9 @@ impl ViewportRenderer {
         height: u32,
     ) -> usize {
         self.sync(renderer, doc);
+        if self.show_colliders {
+            self.refresh_edit_colliders(doc);
+        }
         self.meshes = Self::draw_scene(
             renderer,
             &mut self.target,
@@ -674,6 +708,9 @@ impl ViewportRenderer {
             (width.max(1), height.max(1)),
             Vec::new(),
             None,
+            self.show_colliders
+                .then(|| self.edit_colliders.as_ref().map(|(_, l)| l))
+                .flatten(),
         );
         self.meshes
     }
@@ -689,6 +726,7 @@ impl ViewportRenderer {
         height: u32,
     ) -> usize {
         let editor_cam = session.scene_camera().is_none().then(|| cam.to_camera3d());
+        let play_colliders = self.play_colliders(session);
         let root = session.doc.base_dir();
         let hud = self.hud_sprites(renderer, &root, &session.hud);
         let water = Some(Self::water_frame(session, editor_cam));
@@ -706,6 +744,7 @@ impl ViewportRenderer {
             size,
             overlay,
             water,
+            play_colliders.as_ref(),
         );
         self.meshes
     }
@@ -745,8 +784,11 @@ impl ViewportRenderer {
         size: (u32, u32),
         overlay: Vec<Sprite>,
         water: Option<WaterFrame>,
+        colliders: Option<&ColliderLines>,
     ) -> usize {
-        let meshes = Self::draw_scene(renderer, target, world, camera, size, overlay, water);
+        let meshes = Self::draw_scene(
+            renderer, target, world, camera, size, overlay, water, colliders,
+        );
         if let Some((texture, _)) = target.as_ref() {
             renderer.read_texture_rgba_into(texture, size, frame);
         }
@@ -763,6 +805,7 @@ impl ViewportRenderer {
         size: (u32, u32),
         overlay: Vec<Sprite>,
         water: Option<WaterFrame>,
+        colliders: Option<&ColliderLines>,
     ) -> usize {
         // Reuse the render target across frames (recreate on resize).
         if target.as_ref().map(|(_, s)| *s) != Some(size) {
@@ -793,6 +836,16 @@ impl ViewportRenderer {
         // Script HUD sprites: screen pixels, drawn over the scene.
         for sprite in overlay {
             draw.screen_sprite(sprite);
+        }
+        // Show Colliders: outlines over the scene, under the HUD.
+        if let Some(lines) = colliders {
+            automata_physics::record_debug_lines(
+                &mut draw,
+                size,
+                &renderer.white_texture(),
+                &lines.world3d,
+                &lines.world2d,
+            );
         }
         renderer.render_offscreen(&draw, texture);
         draw.mesh_count()

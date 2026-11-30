@@ -1,7 +1,7 @@
 //! Shared physics-world types: ray hits, filters, character moves, ticks.
 
 use automata_scene::Entity;
-use glam::Vec3;
+use glam::{Quat, Vec2, Vec3};
 
 use crate::events::{ContactForce, PhysicsEvent};
 
@@ -16,6 +16,76 @@ pub struct RayHit {
     pub normal: Vec3,
     /// Distance from the ray origin to the impact point.
     pub distance: f32,
+}
+
+/// A shape that sweeps or overlaps the 3D world in a query (see
+/// [`ColliderSnapshot::cast_shape`](crate::ColliderSnapshot::cast_shape)).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum QueryShape3D {
+    /// A ball.
+    Sphere {
+        /// Radius.
+        radius: f32,
+    },
+    /// A box, turned by `rotation`.
+    Box {
+        /// Half the size along each local axis.
+        half_extents: Vec3,
+        /// Its turn in the world.
+        rotation: Quat,
+    },
+}
+
+/// A shape that sweeps or overlaps the 2D world in a query (see
+/// [`ColliderSnapshot2D::cast_shape`](crate::ColliderSnapshot2D::cast_shape)).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum QueryShape2D {
+    /// A circle.
+    Circle {
+        /// Radius.
+        radius: f32,
+    },
+    /// A rectangle, turned by `angle`.
+    Box {
+        /// Half the width and height.
+        half_extents: Vec2,
+        /// Counter-clockwise turn in radians.
+        angle: f32,
+    },
+}
+
+/// A query shape for either world, as scripts name them: `"sphere"`
+/// (`size` = `[radius]`), `"box"` (`[x, y, z]` half sizes, turned by the
+/// XYZ Euler `rotation` in radians), `"circle"` (`[radius]`) or `"box2d"`
+/// (`[x, y]` half sizes, turned by `rotation`'s Z).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum QueryShape {
+    /// Asks the 3D world.
+    World3D(QueryShape3D),
+    /// Asks the 2D world.
+    World2D(QueryShape2D),
+}
+
+impl QueryShape {
+    /// The shape a script named, or `None` for an unknown kind or the
+    /// wrong number of sizes.
+    #[must_use]
+    pub fn from_parts(kind: &str, size: &[f32], rotation: [f32; 3]) -> Option<Self> {
+        let [rx, ry, rz] = rotation;
+        Some(match (kind, size) {
+            ("sphere", &[radius]) => Self::World3D(QueryShape3D::Sphere { radius }),
+            ("box", &[x, y, z]) => Self::World3D(QueryShape3D::Box {
+                half_extents: Vec3::new(x, y, z),
+                rotation: Quat::from_euler(glam::EulerRot::XYZ, rx, ry, rz),
+            }),
+            ("circle", &[radius]) => Self::World2D(QueryShape2D::Circle { radius }),
+            ("box2d", &[x, y]) => Self::World2D(QueryShape2D::Box {
+                half_extents: Vec2::new(x, y),
+                angle: rz,
+            }),
+            _ => return None,
+        })
+    }
 }
 
 /// What to include/exclude in a raycast or shape cast.

@@ -17,7 +17,15 @@ use r3::pipeline::{
     ActiveEvents, ChannelEventCollector, PhysicsPipeline, QueryFilter, QueryFilterFlags,
 };
 use rapier3d as r3;
+// The name the shared snapshot queries know Rapier by.
+use rapier3d as rp;
 use tracing::trace;
+
+// The same query code serves the 2D and the 3D world, each with its Rapier.
+#[allow(clippy::duplicate_mod)]
+#[path = "snapshot.rs"]
+mod snapshot;
+use snapshot::SnapshotCollider;
 
 #[path = "water.rs"]
 mod water;
@@ -41,7 +49,8 @@ use crate::events::{ContactForce, PhysicsEvent};
 use crate::layers::{groups3d, CollisionLayers};
 use crate::model_shape::build_model_shape;
 use crate::world::{
-    entity_to_user_data, user_data_to_entity, CharacterMove, PhysicsTick, RayFilter, RayHit,
+    entity_to_user_data, user_data_to_entity, CharacterMove, PhysicsTick, QueryShape3D, RayFilter,
+    RayHit,
 };
 
 /// The 3D physics world. Owns the Rapier sets; you own the ECS scene.
@@ -998,6 +1007,54 @@ impl PhysicsWorld3D {
             })
     }
 
+    /// Every collider's outline and the points where colliders touch, for
+    /// **Show Colliders** (see [`crate::debug`]).
+    #[must_use]
+    pub fn debug_lines(&self) -> crate::debug::DebugLines {
+        let mut out = crate::debug::DebugLines::default();
+        let mut pipeline = r3::pipeline::DebugRenderPipeline::new(
+            r3::pipeline::DebugRenderStyle {
+                subdivisions: 16,
+                ..r3::pipeline::DebugRenderStyle::default()
+            },
+            r3::pipeline::DebugRenderMode::COLLIDER_SHAPES,
+        );
+        let mut backend = DebugBackend {
+            bodies: &self.bodies,
+            lines: &mut out.lines,
+            last: None,
+        };
+        pipeline.render_colliders(&mut backend, &self.bodies, &self.colliders);
+        // The contacts the solver acts on (as Rapier's own debug view finds
+        // them): midway between the two surfaces.
+        for pair in self.narrow_phase.contact_pairs() {
+            let (Some(co1), Some(co2)) = (
+                self.colliders.get(pair.collider1),
+                self.colliders.get(pair.collider2),
+            ) else {
+                continue;
+            };
+            for manifold in pair.manifolds() {
+                let pos1 = manifold
+                    .subshape_pos1()
+                    .map_or(*co1.position(), |p| co1.position() * p);
+                let pos2 = manifold
+                    .subshape_pos2()
+                    .map_or(*co2.position(), |p| co2.position() * p);
+                for contact in &manifold.data.solver_contacts {
+                    let id = (contact.contact_id[0] & !r3::geometry::NEW_CONTACT_BIT) as usize;
+                    if let Some(pt) = manifold.points.get(id) {
+                        let p = pos1
+                            .transform_point(pt.local_p1)
+                            .midpoint(pos2.transform_point(pt.local_p2));
+                        out.contacts.push(p);
+                    }
+                }
+            }
+        }
+        out
+    }
+
     /// Every enabled collider's shape and world pose, for answering raycasts
     /// later without the world (see [`ColliderSnapshot`]).
     #[must_use]
@@ -1117,17 +1174,6 @@ fn controller_from_config(config: &CharacterController) -> KinematicCharacterCon
     }
 }
 
-/// One collider in a [`ColliderSnapshot`].
-#[derive(Clone)]
-struct SnapshotCollider {
-    entity: Entity,
-    shape: r3::geometry::SharedShape,
-    pose: Pose,
-    sensor: bool,
-    /// Its layer's bit.
-    memberships: u32,
-}
-
 /// The colliders of a [`PhysicsWorld3D`] frozen at one moment: their
 /// shapes and world poses. Raycasts against it answer immediately, so
 /// game code can ask "what's under the crosshair?" in the middle of a
@@ -1142,9 +1188,6 @@ pub struct ColliderSnapshot {
     /// scenes cast thousands of rays a frame).
     tree: std::sync::OnceLock<r3::parry::partitioning::Bvh>,
 }
-
-/// Colliders below this count are simply all tested.
-const SNAPSHOT_TREE_FROM: usize = 32;
 
 impl std::fmt::Debug for ColliderSnapshot {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -1274,6 +1317,78 @@ fn grid_triangles(h: &r3::parry::shape::HeightField) -> (Vec<Vec3>, Vec<[u32; 3]
     (vertices, triangles)
 }
 
+/// Collects Rapier's collider outlines in **Show Colliders** colours.
+struct DebugBackend<'a> {
+    bodies: &'a RigidBodySet,
+    lines: &'a mut Vec<crate::debug::DebugLine>,
+    /// The last collider drawn and its colour (outlines come many lines
+    /// at a time).
+    last: Option<(ColliderHandle, [f32; 4])>,
+}
+
+impl r3::pipeline::DebugRenderBackend for DebugBackend<'_> {
+    fn filter_object(&self, object: r3::pipeline::DebugRenderObject<'_>) -> bool {
+        matches!(object, r3::pipeline::DebugRenderObject::Collider(..))
+    }
+
+    fn draw_line(
+        &mut self,
+        object: r3::pipeline::DebugRenderObject<'_>,
+        a: Vector,
+        b: Vector,
+        _color: r3::pipeline::DebugColor,
+    ) {
+        let r3::pipeline::DebugRenderObject::Collider(handle, co) = object else {
+            return;
+        };
+        let color = match self.last {
+            Some((h, c)) if h == handle => c,
+            _ => {
+                let body = co.parent().and_then(|p| self.bodies.get(p));
+                let kind = match body.map(r3::dynamics::RigidBody::body_type) {
+                    Some(RigidBodyType::Dynamic) => crate::debug::DebugBody::Dynamic,
+                    Some(
+                        RigidBodyType::KinematicPositionBased
+                        | RigidBodyType::KinematicVelocityBased,
+                    ) => crate::debug::DebugBody::Kinematic,
+                    _ => crate::debug::DebugBody::Static,
+                };
+                let c = crate::debug::debug_color(
+                    crate::debug::layer_index(co.collision_groups().memberships.bits()),
+                    kind,
+                    co.is_sensor(),
+                    body.is_some_and(r3::dynamics::RigidBody::is_sleeping),
+                );
+                self.last = Some((handle, c));
+                c
+            }
+        };
+        self.lines.push(crate::debug::DebugLine { a, b, color });
+    }
+}
+
+/// The engine shape and pose of a query shape at `at`, or `None` for a
+/// shape that can't be built (a negative or non-finite size).
+fn query_shape(shape: &QueryShape3D, at: Vec3) -> Option<(r3::geometry::SharedShape, Pose)> {
+    if !at.is_finite() {
+        return None;
+    }
+    match *shape {
+        QueryShape3D::Sphere { radius } if radius.is_finite() && radius >= 0.0 => Some((
+            r3::geometry::SharedShape::ball(radius),
+            Pose::from_translation(at),
+        )),
+        QueryShape3D::Box {
+            half_extents,
+            rotation,
+        } if half_extents.is_finite() && half_extents.min_element() >= 0.0 => Some((
+            r3::geometry::SharedShape::cuboid(half_extents.x, half_extents.y, half_extents.z),
+            Pose::from_parts(at, rotation.normalize()),
+        )),
+        _ => None,
+    }
+}
+
 /// The key of a shape's shared geometry (its allocation address, stable
 /// for as long as any collider holds the shape).
 fn shape_key(shape: &r3::geometry::SharedShape) -> u64 {
@@ -1329,18 +1444,7 @@ impl ColliderSnapshot {
                     distance: hit.time_of_impact,
                 })
         };
-        if self.colliders.len() >= SNAPSHOT_TREE_FROM {
-            let tree = self.tree.get_or_init(|| {
-                let leaves: Vec<_> = self
-                    .colliders
-                    .iter()
-                    .map(|c| c.shape.compute_aabb(&c.pose))
-                    .collect();
-                r3::parry::partitioning::Bvh::from_leaves(
-                    r3::parry::partitioning::BvhBuildStrategy::default(),
-                    &leaves,
-                )
-            });
+        if let Some(tree) = snapshot::tree(&self.tree, &self.colliders) {
             let (index, toi) = tree.cast_ray(&ray, max_distance, |i, limit| {
                 let c = &self.colliders[i as usize];
                 if skip(c) {
@@ -1363,6 +1467,75 @@ impl ColliderSnapshot {
             }
         }
         best
+    }
+
+    /// Which colliders a query with `filter` sees.
+    fn seen(&self, filter: &RayFilter) -> snapshot::Seen {
+        snapshot::Seen {
+            mask: self.layers.query_bits(filter.layers.as_deref()),
+            exclude: filter.exclude_entity,
+            sensors: !filter.exclude_sensors,
+        }
+    }
+
+    /// Sweeps `shape` from `origin` along `direction` (need not be
+    /// normalized) for up to `max_distance`; the first collider it touches.
+    /// The hit's point is where it touches that collider, its normal that
+    /// collider's surface there, and its distance how far the shape moved.
+    /// A shape already touching something hits it at distance 0.
+    #[must_use]
+    pub fn cast_shape(
+        &self,
+        shape: &QueryShape3D,
+        origin: Vec3,
+        direction: Vec3,
+        max_distance: f32,
+        filter: &RayFilter,
+    ) -> Option<RayHit> {
+        let len = direction.length();
+        if len <= f32::EPSILON || !len.is_finite() || max_distance.is_nan() || max_distance < 0.0 {
+            return None;
+        }
+        let (shape, pose) = query_shape(shape, origin)?;
+        let tree = snapshot::tree(&self.tree, &self.colliders);
+        let seen = self.seen(filter);
+        let hit = snapshot::cast(
+            &self.colliders,
+            tree,
+            &*shape,
+            &pose,
+            direction / len,
+            max_distance,
+            &seen,
+        )?;
+        Some(RayHit {
+            entity: self.colliders[hit.index].entity,
+            point: hit.point,
+            normal: hit.normal.normalize_or_zero(),
+            distance: hit.distance,
+        })
+    }
+
+    /// The entities whose colliders overlap `shape` placed at `center`,
+    /// nearest first, each once.
+    #[must_use]
+    pub fn overlap(&self, shape: &QueryShape3D, center: Vec3, filter: &RayFilter) -> Vec<Entity> {
+        let Some((shape, pose)) = query_shape(shape, center) else {
+            return Vec::new();
+        };
+        let tree = snapshot::tree(&self.tree, &self.colliders);
+        snapshot::overlap(&self.colliders, tree, &*shape, &pose, &self.seen(filter))
+    }
+
+    /// The entities whose colliders contain `point` (meshes only count
+    /// their surface), nearest first, each once.
+    #[must_use]
+    pub fn colliders_at(&self, point: Vec3, filter: &RayFilter) -> Vec<Entity> {
+        if !point.is_finite() {
+            return Vec::new();
+        }
+        let tree = snapshot::tree(&self.tree, &self.colliders);
+        snapshot::containing(&self.colliders, tree, point, &self.seen(filter))
     }
 
     /// The triangles behind a [`WorldShape::Mesh`] key, in the collider's

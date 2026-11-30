@@ -108,7 +108,12 @@ colour). A selected Point Light shows its range as three rings, and a
 selected Spot Light shows its cone out to its range. The fainter inner
 circle is where the light is still at full strength.</li><li>Cameras draw their view <strong>frustum</strong>: a pyramid showing exactly what the
 camera sees, with a notch marking "up".</li><li>When a camera is selected, a <strong>live preview</strong> of its view appears in
-the bottom-right corner. See <a href="cameras.html">Cameras</a>.</li></ul>
+the bottom-right corner. See <a href="cameras.html">Cameras</a>.</li><li><strong>View → Show Colliders</strong> draws every collider's outline, coloured by
+collision layer and shaded by body type, while editing and in Play. In
+Play it also shows where things touch (red dots) and dims bodies that
+have gone to sleep. A script can turn it on too
+(<code>ctx.physics.debug = True</code>). See
+<a href="../guides/physics.html#show-colliders">Show Colliders</a>.</li></ul>
 <h2 id="inspector">Inspector<a class="anchor" href="#inspector" aria-label="Link to this section">#</a></h2>
 <p>Shows the selected entity.</p>
 <ul><li><strong>Name</strong> at the top.</li><li><strong>Components</strong>: Transform, Mesh Renderer, Directional Light, Point

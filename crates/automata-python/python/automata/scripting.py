@@ -515,6 +515,31 @@ class _EngineBackend(api.Backend):
     ) -> Any:
         return self.ctx.physics.raycast(origin, direction, max_distance, ignore_id, layers)
 
+    def cast_shape(
+        self, kind: str, half: Any, rotation: Any, origin: Any, direction: Any,
+        max_distance: float, ignore_id: Any, layers: Any = None,
+    ) -> Any:
+        return self.ctx.physics.cast_shape(
+            kind, list(half), tuple(origin), tuple(direction), max_distance, ignore_id, layers,
+            tuple(rotation),
+        )
+
+    def overlap(
+        self, kind: str, half: Any, rotation: Any, center: Any, ignore_id: Any, layers: Any = None,
+    ) -> Any:
+        return self.ctx.physics.overlap(
+            kind, list(half), tuple(center), ignore_id, layers, tuple(rotation)
+        )
+
+    def point(self, point: Any, ignore_id: Any, layers: Any = None) -> Any:
+        return self.ctx.physics.point(tuple(point), ignore_id, layers)
+
+    def physics_debug(self) -> bool:
+        return bool(self.ctx.physics.debug)
+
+    def set_physics_debug(self, on: bool) -> None:
+        self.ctx.physics.debug = bool(on)
+
     def water_height(self, x: float, z: float) -> Any:
         return self.ctx.physics.water_height(x, z)
 

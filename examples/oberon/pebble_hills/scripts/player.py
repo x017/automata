@@ -4,6 +4,9 @@ A/D or the arrow keys run; Space (or W / up) jumps, higher while held. The
 hills are a polygon traced from their picture and the half-pipe is a
 polyline, so the character controller walks up and down their slopes (up
 to 60 degrees) the same as on boxes.
+
+C shows every collider (``ctx.physics.debug``), and a circle swept up from
+the player's head (``ctx.physics.cast_circle``) warns of rocks above.
 """
 
 from __future__ import annotations
@@ -20,6 +23,7 @@ GRAVITY = 28.0
 FALL_MAX = 18.0
 CUT = 0.45  # letting go of jump early keeps this much of the upward speed
 COYOTE = 0.1  # seconds after leaving the ground a jump still counts
+ROCKS = ("Boulder", "Crescent", "Pebble")
 
 
 def jump_held(keys) -> bool:
@@ -68,4 +72,16 @@ def update(entity: Entity, ctx: Context) -> None:
             sprite.play("jump" if vy > 0 else "fall")
         else:
             sprite.play("run" if abs(s["vx"]) > 0.5 else "idle")
-    ctx.hud.text("A/D run, Space jump", 24, 30, size=20, shadow=True)
+
+    # Show Colliders: outlines coloured by layer and body type.
+    if keys.just_pressed("c"):
+        ctx.physics.debug = not ctx.physics.debug
+    # A circle as wide as the player, swept 16 cells up from its head.
+    x, y, _ = entity.transform.position
+    above = ctx.physics.cast_circle((x, y + 0.5), 0.3, (0, 1), 16.0, ignore=entity)
+    rock = above is not None and above.entity is not None and above.entity.name.split()[0] in ROCKS
+    entity.attributes["rock_above"] = rock
+    if rock:
+        ctx.hud.text("Look out above!", 640, 90, size=28, color=(1.0, 0.8, 0.3, 1.0),
+                     align="center", shadow=True)
+    ctx.hud.text("A/D run, Space jump, C show colliders", 24, 30, size=20, shadow=True)

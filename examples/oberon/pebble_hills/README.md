@@ -13,6 +13,24 @@ jumps. A dropper moves along the top dropping boulders, crescents and
 pebbles. They pile up in the valleys, slide down the ramp and roll into
 the half-pipe.
 
+Press **C** to show every collider (or turn on **View → Show Colliders**
+in Oberon). The outlines show the shapes the physics really uses: the
+traced hills, the crescent's convex parts, the tilemap's single smooth
+outline, with red dots where things touch. Rocks that come to rest are
+dimmed: they're asleep until something knocks them.
+
+## Asking the physics
+
+Two scripts ask the physics questions
+([Asking about shapes](../../../docs/wiki/guides/physics.md#asking-about-shapes)):
+
+- The **Dropper** checks each drop spot with
+  `ctx.physics.overlap_circle` before dropping. Where rocks have piled up
+  to the top, it moves on to the next spot.
+- The **Player** sweeps a circle up from its head with
+  `ctx.physics.cast_circle`. When a rock is falling overhead it shows
+  **Look out above!**
+
 ## What's in it
 
 | Entity | Collider | Why |

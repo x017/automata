@@ -52,6 +52,16 @@ def scenes():
     yield "raycast", s
 
     s = at.Scene()
+    s.add(at.Entity("Physics").add(at.PhysicsSettings(layers=["Pickups"])))
+    s.add(plain("Wall", (0.0, 1.0, -5.0)).add(at.Collider3D.cuboid(1.0, 1.0, 1.0)))
+    s.add(plain("Coin", (3.0, 1.0, 0.0)).add(at.Collider3D.ball(0.25).layer("Pickups")))
+    s.add(plain("Zone", (-3.0, 1.0, 0.0)).add(at.Collider3D.cuboid(2.0, 2.0, 2.0).sensor(True)))
+    s.add(plain("Block2D", (20.0, 0.0, 0.0)).add(at.Collider2D.cuboid(1.0, 1.0)))
+    s.add(plain("Ball2D", (24.0, 0.0, 0.0)).add(at.Collider2D.ball(0.5)))
+    s.add(scripted("Prober", "prober.py", (0.0, 1.0, 0.0)))
+    yield "shape_queries", s
+
+    s = at.Scene()
     s.add(scripted("Doomed", "doomed.py", (2.0, 0.0, 0.0)))
     s.add(scripted("Watcher", "watcher.py"))
     yield "scene", s

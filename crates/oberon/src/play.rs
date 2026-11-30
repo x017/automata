@@ -83,6 +83,15 @@ struct Character {
     two_d: bool,
 }
 
+/// What Show Colliders draws: each world's outlines and contacts.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ColliderLines {
+    /// The 3D world's.
+    pub world3d: automata_physics::DebugLines,
+    /// The 2D world's (on z = 0).
+    pub world2d: automata_physics::DebugLines,
+}
+
 /// A running simulation of a document.
 pub struct PlaySession {
     /// The document as simulated (shown by the UI while playing).
@@ -129,6 +138,8 @@ pub struct PlaySession {
     pub hud: Vec<HudItem>,
     /// A cursor lock request from a script, taken by the app.
     pub lock_request: Option<bool>,
+    /// Whether a script turned on Show Colliders (`ctx.physics.debug`).
+    pub script_debug: bool,
     /// Collision triangles of mesh / convex-hull colliders by shape key,
     /// read out of the physics world once (scripts raycast against them).
     mesh_tris: std::cell::RefCell<HashMap<u64, std::sync::Arc<MeshTris>>>,
@@ -286,6 +297,7 @@ impl PlaySession {
             video_clock: 0.0,
             hud: Vec::new(),
             lock_request: None,
+            script_debug: false,
             mesh_tris: std::cell::RefCell::default(),
             graphics: None,
             volume: None,
@@ -492,6 +504,15 @@ impl PlaySession {
         } else {
             (Vec::new(), Vec::new())
         };
+        let queries = crate::bridge::PlayQueries {
+            world3d: snapshot,
+            world2d: self.physics2d.collider_snapshot(),
+            ids: self
+                .map
+                .iter()
+                .filter_map(|&(i, e)| Some((e, self.doc.entities.get(i)?.id)))
+                .collect(),
+        };
         FrameInput {
             colliders,
             collider_layers,
@@ -501,7 +522,33 @@ impl PlaySession {
             water,
             nav: self.nav.clone(),
             spawned: self.spawned.clone(),
+            queries: Some(std::sync::Arc::new(queries)),
             ..FrameInput::default()
+        }
+    }
+
+    /// The colliders' outlines and contacts right now, 3D and 2D, for Show
+    /// Colliders.
+    #[must_use]
+    pub fn collider_lines(&self) -> ColliderLines {
+        ColliderLines {
+            world3d: self.physics.debug_lines(),
+            world2d: self.physics2d.debug_lines(),
+        }
+    }
+
+    /// The outlines of `doc`'s colliders where they stand (no simulation),
+    /// for Show Colliders while editing.
+    #[must_use]
+    pub fn edit_collider_lines(doc: &Document) -> ColliderLines {
+        let (_, mut scene) = simulated_scene(doc);
+        let mut physics = PhysicsWorld3D::new();
+        physics.sync_from_scene(scene.world_mut());
+        let mut physics2d = automata_physics::PhysicsWorld2D::new();
+        physics2d.sync_from_scene(scene.world_mut());
+        ColliderLines {
+            world3d: physics.debug_lines(),
+            world2d: physics2d.debug_lines(),
         }
     }
 
@@ -555,6 +602,9 @@ impl PlaySession {
         self.hud.clone_from(&reply.hud);
         if reply.lock.is_some() {
             self.lock_request = reply.lock;
+        }
+        if let Some(on) = reply.physics_debug {
+            self.script_debug = on;
         }
         if let Some(volume) = reply.settings.volume {
             self.volume = Some(volume);
@@ -2200,6 +2250,86 @@ pub(crate) mod tests {
             .flat_map(|d| run_conformance(python, d))
             .collect();
         assert!(problems.is_empty(), "{}", problems.join("\n"));
+    }
+
+    /// Show Colliders and shape queries in Play (H1e): the session's
+    /// colliders answer scripts' questions with document ids (malformed
+    /// ones get `null`), a reply's `physics_debug` turns the outlines on,
+    /// and the edited document has outlines too, coloured by body type.
+    #[test]
+    fn play_answers_shape_queries_and_shows_colliders() {
+        use crate::json::Json;
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/script_conformance/shape_queries");
+        let doc = Document::load(&dir.join("scene.ron")).unwrap();
+        let id = |name: &str| doc.entities.iter().find(|e| e.name() == name).unwrap().id;
+        let mut play = PlaySession::start(&doc);
+        play.update(TIMESTEP);
+        let queries = play.frame_input().queries.unwrap();
+        let ask = |text: &str| queries.answer(&Json::parse(text).unwrap());
+        let hit = ask(
+            r#"{"op":"query","q":"cast","shape":"sphere","size":[0.25],"rot":[0,0,0],
+                "at":[0,1,0],"dir":[0,0,-1],"max":50,"ignore":null,"layers":null}"#,
+        );
+        let hit = hit.as_arr().unwrap();
+        assert_eq!(hit[0].as_i64(), Some(i64::try_from(id("Wall")).unwrap()));
+        assert!((hit[3].as_f64().unwrap() - 4.25).abs() < 1e-3);
+        let ids = |j: Json| -> Vec<u64> {
+            j.as_arr()
+                .unwrap()
+                .iter()
+                .map(|v| u64::try_from(v.as_i64().unwrap()).unwrap())
+                .collect()
+        };
+        let coin = id("Coin");
+        assert_eq!(
+            ids(ask(r#"{"q":"point","at":[3,1,0],"layers":["Pickups"]}"#)),
+            vec![coin]
+        );
+        assert_eq!(
+            ids(ask(&format!(
+                r#"{{"q":"overlap","shape":"sphere","size":[0.5],"at":[3,1,0],"ignore":{coin}}}"#
+            ))),
+            Vec::<u64>::new()
+        );
+        assert_eq!(
+            ids(ask(
+                r#"{"q":"overlap","shape":"circle","size":[0.1],"at":[24,0,0]}"#
+            )),
+            vec![id("Ball2D")]
+        );
+        for bad in [
+            r#"{"q":"cast","shape":"cone","size":[1],"at":[0,0,0],"dir":[1,0,0],"max":5}"#,
+            r#"{"q":"overlap","shape":"box","size":[1,1],"at":[0,0,0]}"#,
+            r#"{"q":"point"}"#,
+            r#"{"q":"teleport"}"#,
+        ] {
+            assert_eq!(ask(bad), Json::Null, "{bad}");
+        }
+
+        assert!(!play.script_debug);
+        play.apply_frame(&FrameReply {
+            physics_debug: Some(true),
+            ..FrameReply::default()
+        });
+        assert!(play.script_debug);
+        let live = play.collider_lines();
+        assert!(!live.world3d.lines.is_empty() && !live.world2d.lines.is_empty());
+        assert!(live
+            .world2d
+            .lines
+            .iter()
+            .all(|l| l.a.z == 0.0 && l.b.z == 0.0));
+        let edit = PlaySession::edit_collider_lines(&doc);
+        assert_eq!(edit.world3d.lines.len(), live.world3d.lines.len());
+        assert_eq!(edit.world2d.lines.len(), live.world2d.lines.len());
+        // The reply field parses from the runner's JSON.
+        let Some(crate::bridge::BridgeMsg::Frame(reply)) =
+            crate::bridge::parse_msg(r#"{"op":"frame","writes":[],"physics_debug":false}"#)
+        else {
+            panic!("a frame reply");
+        };
+        assert_eq!(reply.physics_debug, Some(false));
     }
 
     /// Net Courtyard replicates from Play (F1c): Play hosts through the

@@ -11,6 +11,9 @@
 //!   safe (no live world references cross into Python).
 //! - **Mutations** (`apply_impulse`, `set_gravity`, ...) are queued as ops
 //!   and applied right after the callback returns.
+//! - **Shape queries** (`cast_shape`, `overlap`, `point`) answer at once
+//!   from the frame's collider snapshots, 3D and 2D (the same snapshot code
+//!   Oberon's Play answers scripts with).
 //!
 //! Rapier itself is never exposed.
 
@@ -18,7 +21,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use automata_physics::{PhysicsWorld2D, PhysicsWorld3D, RayFilter};
+use automata_physics::{PhysicsWorld2D, PhysicsWorld3D, QueryShape, RayFilter};
 use automata_scene::{Entity as EntityId, SceneWorld};
 use glam::Vec3;
 use pyo3::exceptions::PyTypeError;
@@ -113,6 +116,8 @@ pub struct PhysicsFrame {
     pub results: HashMap<u64, Option<RayResult>>,
     /// Next result key.
     pub next_key: u64,
+    /// Show Colliders turned on or off this frame (`ctx.physics.debug`).
+    pub debug: Option<bool>,
 }
 
 /// Shared frame state between the physics views and the game loop.
@@ -184,9 +189,13 @@ pub struct PyPhysics {
     velocities: Rc<HashMap<u64, (f32, f32, f32)>>,
     grounded: Rc<HashSet<u64>>,
     colliders: Rc<automata_physics::ColliderSnapshot>,
+    colliders2d: Rc<automata_physics::ColliderSnapshot2D>,
     water: Rc<Vec<automata_renderer::WaterSurface>>,
     nav: Option<std::sync::Arc<automata_nav::NavMesh>>,
     queue: PhysicsQueue,
+    /// Whether colliders are shown (as of this frame's start, or as set
+    /// since).
+    debug: bool,
 }
 
 impl std::fmt::Debug for PyPhysics {
@@ -224,10 +233,48 @@ impl PyPhysics {
             velocities: Rc::new(velocities),
             grounded: Rc::new(grounded),
             colliders: Rc::new(world.collider_snapshot()),
+            colliders2d: Rc::new(automata_physics::ColliderSnapshot2D::default()),
             water: Rc::new(world.water_surfaces().to_vec()),
             nav: None,
             queue,
+            debug: false,
         }
+    }
+
+    /// Adds the 2D world's colliders, for the 2D shape queries.
+    pub(crate) fn with_2d(mut self, world: &PhysicsWorld2D) -> Self {
+        self.colliders2d = Rc::new(world.collider_snapshot());
+        self
+    }
+
+    /// Whether colliders are being shown as the frame starts.
+    pub(crate) fn with_debug(mut self, on: bool) -> Self {
+        self.debug = on;
+        self
+    }
+
+    /// The query shape a script named.
+    fn query_shape(shape: &str, size: &[f32], rotation: (f32, f32, f32)) -> PyResult<QueryShape> {
+        QueryShape::from_parts(shape, size, rotation.into()).ok_or_else(|| {
+            pyo3::exceptions::PyValueError::new_err(format!(
+                "unknown query shape {shape:?} with {} sizes (sphere [r], box [x, y, z], \
+                 circle [r] or box2d [x, y])",
+                size.len()
+            ))
+        })
+    }
+
+    /// A query's filter: sensors skipped, `exclude` ignored, only `layers`.
+    fn query_filter(
+        exclude: Option<&Bound<'_, PyAny>>,
+        layers: Option<Vec<String>>,
+    ) -> PyResult<RayFilter> {
+        let mut filter = RayFilter::no_sensors();
+        if let Some(e) = exclude.map(entity_id).transpose()? {
+            filter = filter.excluding(e);
+        }
+        filter.layers = layers;
+        Ok(filter)
     }
 
     /// Adds the scene's navigation mesh, for the path queries.
@@ -311,6 +358,104 @@ impl PyPhysics {
                     h.distance,
                 )
             }))
+    }
+
+    /// Sweeps a shape and returns the first collider it touches as
+    /// `(entity, point, normal, distance)`, or `None`. `shape` is
+    /// `"sphere"` (`size` = `[radius]`), `"box"` (half sizes `[x, y, z]`,
+    /// turned by the XYZ Euler `rotation` in radians), `"circle"` or
+    /// `"box2d"` (half sizes `[x, y]`, turned by `rotation`'s Z) — the last
+    /// two ask the 2D world. `point` is where it touches the collider,
+    /// `normal` that collider's surface there and `distance` how far the
+    /// shape moved. Sensors are skipped.
+    #[pyo3(signature = (shape, size, origin, direction, max_distance = 1000.0, exclude = None, layers = None, rotation = (0.0, 0.0, 0.0)))]
+    #[allow(clippy::type_complexity, clippy::too_many_arguments)] // the documented Python shape
+    #[allow(clippy::needless_pass_by_value)] // pyo3 hands over owned lists
+    fn cast_shape(
+        &self,
+        shape: &str,
+        size: Vec<f32>,
+        origin: (f32, f32, f32),
+        direction: (f32, f32, f32),
+        max_distance: f32,
+        exclude: Option<&Bound<'_, PyAny>>,
+        layers: Option<Vec<String>>,
+        rotation: (f32, f32, f32),
+    ) -> PyResult<Option<(u64, (f32, f32, f32), (f32, f32, f32), f32)>> {
+        let query = Self::query_shape(shape, &size, rotation)?;
+        let filter = Self::query_filter(exclude, layers)?;
+        let (origin, direction) = (Vec3::from(origin), Vec3::from(direction));
+        let hit = match &query {
+            QueryShape::World3D(q) => {
+                self.colliders
+                    .cast_shape(q, origin, direction, max_distance, &filter)
+            }
+            QueryShape::World2D(q) => {
+                self.colliders2d
+                    .cast_shape(q, origin, direction, max_distance, &filter)
+            }
+        };
+        Ok(hit.map(|h| {
+            (
+                h.entity.to_bits().get(),
+                h.point.into(),
+                h.normal.into(),
+                h.distance,
+            )
+        }))
+    }
+
+    /// The entities (ids) whose colliders overlap a shape placed at
+    /// `center`, nearest first. Shapes as for [`Self::cast_shape`].
+    #[pyo3(signature = (shape, size, center, exclude = None, layers = None, rotation = (0.0, 0.0, 0.0)))]
+    #[allow(clippy::needless_pass_by_value)] // pyo3 hands over owned lists
+    fn overlap(
+        &self,
+        shape: &str,
+        size: Vec<f32>,
+        center: (f32, f32, f32),
+        exclude: Option<&Bound<'_, PyAny>>,
+        layers: Option<Vec<String>>,
+        rotation: (f32, f32, f32),
+    ) -> PyResult<Vec<u64>> {
+        let query = Self::query_shape(shape, &size, rotation)?;
+        let filter = Self::query_filter(exclude, layers)?;
+        let found = match &query {
+            QueryShape::World3D(q) => self.colliders.overlap(q, Vec3::from(center), &filter),
+            QueryShape::World2D(q) => self.colliders2d.overlap(q, Vec3::from(center), &filter),
+        };
+        Ok(found.into_iter().map(|e| e.to_bits().get()).collect())
+    }
+
+    /// The entities (ids) whose colliders contain `point`: the 3D ones,
+    /// then the 2D ones (which use its X and Y), each nearest first.
+    #[pyo3(signature = (point, exclude = None, layers = None))]
+    fn point(
+        &self,
+        point: (f32, f32, f32),
+        exclude: Option<&Bound<'_, PyAny>>,
+        layers: Option<Vec<String>>,
+    ) -> PyResult<Vec<u64>> {
+        let filter = Self::query_filter(exclude, layers)?;
+        let p = Vec3::from(point);
+        let mut found = self.colliders.colliders_at(p, &filter);
+        found.extend(self.colliders2d.colliders_at(p, &filter));
+        Ok(found.into_iter().map(|e| e.to_bits().get()).collect())
+    }
+
+    /// Whether the game draws its colliders over each frame (**Show
+    /// Colliders**): outlines coloured by layer and body type, contact
+    /// points, sleeping bodies dimmed. Setting it applies from this frame.
+    #[getter]
+    fn debug(&self) -> bool {
+        // A change this frame wins (any copy of the view may have made it).
+        self.queue.borrow().debug.unwrap_or(self.debug)
+    }
+
+    #[setter]
+    fn set_debug(&mut self, on: bool) {
+        self.debug = on;
+        self.queue.borrow_mut().debug = Some(on);
     }
 
     /// The height of the water surface at world `(x, z)`, waves included

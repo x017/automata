@@ -19,7 +19,15 @@ use r2::math::{Pose, Vector};
 use r2::pipeline::ActiveEvents;
 use r2::pipeline::{ChannelEventCollector, PhysicsPipeline, QueryFilter, QueryFilterFlags};
 use rapier2d as r2;
+// The name the shared snapshot queries know Rapier by.
+use rapier2d as rp;
 use tracing::trace;
+
+// The same query code serves the 2D and the 3D world, each with its Rapier.
+#[allow(clippy::duplicate_mod)]
+#[path = "snapshot.rs"]
+mod snapshot;
+use snapshot::SnapshotCollider;
 
 #[path = "motion2d.rs"]
 mod motion;
@@ -30,7 +38,8 @@ use crate::components::{
 use crate::events::{ContactForce, PhysicsEvent};
 use crate::layers::{groups2d, CollisionLayers};
 use crate::world::{
-    entity_to_user_data, user_data_to_entity, CharacterMove, PhysicsTick, RayFilter, RayHit,
+    entity_to_user_data, user_data_to_entity, CharacterMove, PhysicsTick, QueryShape2D, RayFilter,
+    RayHit,
 };
 
 #[path = "joints2d.rs"]
@@ -915,6 +924,79 @@ impl PhysicsWorld2D {
             })
     }
 
+    /// Every enabled collider's shape and world pose, for answering queries
+    /// later without the world (see [`ColliderSnapshot2D`]).
+    #[must_use]
+    pub fn collider_snapshot(&self) -> ColliderSnapshot2D {
+        let colliders = self
+            .colliders
+            .iter()
+            .filter(|(_, c)| c.is_enabled())
+            .filter_map(|(_, c)| {
+                Some(SnapshotCollider {
+                    entity: user_data_to_entity(c.user_data)?,
+                    shape: c.shared_shape().clone(),
+                    pose: *c.position(),
+                    sensor: c.is_sensor(),
+                    memberships: c.collision_groups().memberships.bits(),
+                })
+            })
+            .collect();
+        ColliderSnapshot2D {
+            colliders,
+            layers: self.layers.clone(),
+            tree: std::sync::OnceLock::new(),
+        }
+    }
+
+    /// Every collider's outline (at `z = 0`) and the points where colliders
+    /// touch, for **Show Colliders** (see [`crate::debug`]).
+    #[must_use]
+    pub fn debug_lines(&self) -> crate::debug::DebugLines {
+        let mut out = crate::debug::DebugLines::default();
+        let mut pipeline = r2::pipeline::DebugRenderPipeline::new(
+            r2::pipeline::DebugRenderStyle {
+                subdivisions: 24,
+                ..r2::pipeline::DebugRenderStyle::default()
+            },
+            r2::pipeline::DebugRenderMode::COLLIDER_SHAPES,
+        );
+        let mut backend = DebugBackend {
+            bodies: &self.bodies,
+            lines: &mut out.lines,
+            last: None,
+        };
+        pipeline.render_colliders(&mut backend, &self.bodies, &self.colliders);
+        // The contacts the solver acts on (as Rapier's own debug view finds
+        // them): midway between the two surfaces.
+        for pair in self.narrow_phase.contact_pairs() {
+            let (Some(co1), Some(co2)) = (
+                self.colliders.get(pair.collider1),
+                self.colliders.get(pair.collider2),
+            ) else {
+                continue;
+            };
+            for manifold in pair.manifolds() {
+                let pos1 = manifold
+                    .subshape_pos1()
+                    .map_or(*co1.position(), |p| co1.position() * p);
+                let pos2 = manifold
+                    .subshape_pos2()
+                    .map_or(*co2.position(), |p| co2.position() * p);
+                for contact in &manifold.data.solver_contacts {
+                    let id = (contact.contact_id[0] & !r2::geometry::NEW_CONTACT_BIT) as usize;
+                    if let Some(pt) = manifold.points.get(id) {
+                        let p = pos1
+                            .transform_point(pt.local_p1)
+                            .midpoint(pos2.transform_point(pt.local_p2));
+                        out.contacts.push(p.extend(0.0));
+                    }
+                }
+            }
+        }
+        out
+    }
+
     /// Shape-cast: sweep a shape from `origin` along `direction` and report
     /// the first impact.
     #[must_use]
@@ -965,6 +1047,233 @@ impl PhysicsWorld2D {
                     distance: toi.time_of_impact,
                 })
             })
+    }
+}
+
+/// Collects Rapier's collider outlines in **Show Colliders** colours.
+struct DebugBackend<'a> {
+    bodies: &'a RigidBodySet,
+    lines: &'a mut Vec<crate::debug::DebugLine>,
+    /// The last collider drawn and its colour.
+    last: Option<(ColliderHandle, [f32; 4])>,
+}
+
+impl r2::pipeline::DebugRenderBackend for DebugBackend<'_> {
+    fn filter_object(&self, object: r2::pipeline::DebugRenderObject<'_>) -> bool {
+        matches!(object, r2::pipeline::DebugRenderObject::Collider(..))
+    }
+
+    fn draw_line(
+        &mut self,
+        object: r2::pipeline::DebugRenderObject<'_>,
+        a: Vector,
+        b: Vector,
+        _color: r2::pipeline::DebugColor,
+    ) {
+        let r2::pipeline::DebugRenderObject::Collider(handle, co) = object else {
+            return;
+        };
+        let color = match self.last {
+            Some((h, c)) if h == handle => c,
+            _ => {
+                let body = co.parent().and_then(|p| self.bodies.get(p));
+                let kind = match body.map(r2::dynamics::RigidBody::body_type) {
+                    Some(RigidBodyType::Dynamic) => crate::debug::DebugBody::Dynamic,
+                    Some(
+                        RigidBodyType::KinematicPositionBased
+                        | RigidBodyType::KinematicVelocityBased,
+                    ) => crate::debug::DebugBody::Kinematic,
+                    _ => crate::debug::DebugBody::Static,
+                };
+                let c = crate::debug::debug_color(
+                    crate::debug::layer_index(co.collision_groups().memberships.bits()),
+                    kind,
+                    co.is_sensor(),
+                    body.is_some_and(r2::dynamics::RigidBody::is_sleeping),
+                );
+                self.last = Some((handle, c));
+                c
+            }
+        };
+        self.lines.push(crate::debug::DebugLine {
+            a: a.extend(0.0),
+            b: b.extend(0.0),
+            color,
+        });
+    }
+}
+
+/// The colliders of a [`PhysicsWorld2D`] frozen at one moment (the 2D twin
+/// of [`crate::ColliderSnapshot`]): ray and shape casts, overlaps and point
+/// tests answer at once, from any thread.
+#[derive(Clone, Default)]
+pub struct ColliderSnapshot2D {
+    colliders: Vec<SnapshotCollider>,
+    /// The scene's layers, to resolve [`RayFilter::layers`].
+    layers: CollisionLayers,
+    /// A bounding-volume tree over `colliders`, built by the first query
+    /// once there are enough colliders for it to pay off.
+    tree: std::sync::OnceLock<r2::parry::partitioning::Bvh>,
+}
+
+impl std::fmt::Debug for ColliderSnapshot2D {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ColliderSnapshot2D")
+            .field("colliders", &self.colliders.len())
+            .field("layers", &self.layers)
+            .finish_non_exhaustive()
+    }
+}
+
+impl ColliderSnapshot2D {
+    /// How many colliders it holds.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.colliders.len()
+    }
+
+    /// Whether it holds no colliders.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.colliders.is_empty()
+    }
+
+    /// Which colliders a query with `filter` sees.
+    fn seen(&self, filter: &RayFilter) -> snapshot::Seen {
+        snapshot::Seen {
+            mask: self.layers.query_bits(filter.layers.as_deref()),
+            exclude: filter.exclude_entity,
+            sensors: !filter.exclude_sensors,
+        }
+    }
+
+    /// The closest hit along a ray in the XY plane (`direction` need not be
+    /// normalized; Z is ignored).
+    #[must_use]
+    pub fn cast_ray(
+        &self,
+        origin: Vec3,
+        direction: Vec3,
+        max_distance: f32,
+        filter: &RayFilter,
+    ) -> Option<RayHit> {
+        let d = direction.truncate();
+        let len = d.length();
+        if len <= f32::EPSILON || !len.is_finite() || !origin.is_finite() {
+            return None;
+        }
+        let dir = d / len;
+        let ray = r2::geometry::Ray::new(origin.truncate(), dir);
+        let seen = self.seen(filter);
+        let mut best: Option<RayHit> = None;
+        for c in &self.colliders {
+            if !seen.sees(c) {
+                continue;
+            }
+            let limit = best.as_ref().map_or(max_distance, |b| b.distance);
+            if let Some(hit) = c
+                .shape
+                .cast_ray_and_get_normal(&c.pose, &ray, limit, filter.solid)
+            {
+                if best
+                    .as_ref()
+                    .is_some_and(|b| hit.time_of_impact >= b.distance)
+                {
+                    continue;
+                }
+                let p = ray.point_at(hit.time_of_impact);
+                best = Some(RayHit {
+                    entity: c.entity,
+                    point: p.extend(0.0),
+                    normal: hit.normal.extend(0.0),
+                    distance: hit.time_of_impact,
+                });
+            }
+        }
+        best
+    }
+
+    /// Sweeps `shape` from `origin` along `direction` (XY; need not be
+    /// normalized) for up to `max_distance`: the first collider it
+    /// touches, as [`crate::ColliderSnapshot::cast_shape`] does in 3D.
+    #[must_use]
+    pub fn cast_shape(
+        &self,
+        shape: &QueryShape2D,
+        origin: Vec3,
+        direction: Vec3,
+        max_distance: f32,
+        filter: &RayFilter,
+    ) -> Option<RayHit> {
+        let d = direction.truncate();
+        let len = d.length();
+        if len <= f32::EPSILON || !len.is_finite() || max_distance.is_nan() || max_distance < 0.0 {
+            return None;
+        }
+        let (shape, pose) = query_shape(shape, origin)?;
+        let tree = snapshot::tree(&self.tree, &self.colliders);
+        let hit = snapshot::cast(
+            &self.colliders,
+            tree,
+            &*shape,
+            &pose,
+            d / len,
+            max_distance,
+            &self.seen(filter),
+        )?;
+        Some(RayHit {
+            entity: self.colliders[hit.index].entity,
+            point: hit.point.extend(0.0),
+            normal: hit.normal.normalize_or_zero().extend(0.0),
+            distance: hit.distance,
+        })
+    }
+
+    /// The entities whose colliders overlap `shape` placed at `center`
+    /// (XY), nearest first, each once.
+    #[must_use]
+    pub fn overlap(&self, shape: &QueryShape2D, center: Vec3, filter: &RayFilter) -> Vec<Entity> {
+        let Some((shape, pose)) = query_shape(shape, center) else {
+            return Vec::new();
+        };
+        let tree = snapshot::tree(&self.tree, &self.colliders);
+        snapshot::overlap(&self.colliders, tree, &*shape, &pose, &self.seen(filter))
+    }
+
+    /// The entities whose colliders contain `point` (XY; open polylines
+    /// and segments only count their line), nearest first, each once.
+    #[must_use]
+    pub fn colliders_at(&self, point: Vec3, filter: &RayFilter) -> Vec<Entity> {
+        if !point.is_finite() {
+            return Vec::new();
+        }
+        let tree = snapshot::tree(&self.tree, &self.colliders);
+        snapshot::containing(&self.colliders, tree, point.truncate(), &self.seen(filter))
+    }
+}
+
+/// The engine shape and pose of a query shape at `at` (XY), or `None` for
+/// a shape that can't be built (a negative or non-finite size).
+fn query_shape(shape: &QueryShape2D, at: Vec3) -> Option<(r2::geometry::SharedShape, Pose)> {
+    let at = at.truncate();
+    if !at.is_finite() {
+        return None;
+    }
+    match *shape {
+        QueryShape2D::Circle { radius } if radius.is_finite() && radius >= 0.0 => Some((
+            r2::geometry::SharedShape::ball(radius),
+            Pose::from_translation(at),
+        )),
+        QueryShape2D::Box {
+            half_extents,
+            angle,
+        } if half_extents.is_finite() && half_extents.min_element() >= 0.0 && angle.is_finite() => {
+            Some((
+                r2::geometry::SharedShape::cuboid(half_extents.x, half_extents.y),
+                Pose::new(at, angle),
+            ))
+        }
+        _ => None,
     }
 }
 

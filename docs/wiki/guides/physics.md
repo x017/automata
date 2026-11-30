@@ -300,6 +300,83 @@ ctx.water.splash(entity, 2.0)       # rings and foam (scene scripts; see Water)
 `ctx.physics2d` mirrors the essentials for the 2D world (`apply_impulse`,
 `grounded`, `body_count`).
 
+## Asking about shapes
+
+A ray is a thin line. To ask "would something this big fit there?" or
+"what's around me?", sweep or place a whole shape. Behaviour scripts
+(`update(entity, ctx)`) get these on `ctx.physics`, the same in Oberon's
+Play and in the game:
+
+```python
+# Sweeps: the first collider the shape would touch, or None.
+hit = ctx.physics.cast_sphere(origin, 0.5, direction, 20, ignore=entity)
+hit = ctx.physics.cast_box(origin, (1, 2, 1), direction, 20, rotation=(0, 0.5, 0))
+hit = ctx.physics.cast_circle((x, y), 0.3, (0, 1), 16, ignore=entity)   # 2D
+hit = ctx.physics.cast_box((x, y), (2, 1), (0, -1), 10, rotation=0.3)  # 2D (two sizes)
+if hit:
+    hit.entity, hit.point, hit.normal, hit.distance
+
+# Overlaps: every entity whose collider overlaps the shape, nearest first.
+near = ctx.physics.overlap_sphere(entity, 3.0)          # an entity stands for its position
+inside = ctx.physics.overlap_box((0, 1, 0), (4, 2, 4), layers=["Enemies"])
+ctx.physics.overlap_circle((x, y), 0.7)                 # 2D
+
+# Points: every entity whose collider contains the point (3D, then 2D).
+ctx.physics.point((x, y, z))
+```
+
+- **Sizes are full sizes**, like colliders: `cast_box(origin, (1, 2, 1), ...)`
+  sweeps a box 1 wide, 2 tall and 1 deep. Spheres and circles take a radius.
+- **3D or 2D:** spheres and boxes with three sizes ask the 3D world;
+  circles and boxes with two sizes ask the 2D one (its X and Y; hits have
+  z = 0).
+- **`rotation`** turns a box: XYZ Euler angles in radians in 3D, one
+  angle in radians in 2D.
+- **`distance`** is how far the shape moved before touching. A shape that
+  starts out touching something hits it at distance 0, with the normal
+  pointing out of it. `point` is where the two touch, on the collider hit.
+- **`ignore`** skips one entity (usually the asker), **`layers`** only sees
+  colliders on those [collision layers](#collision-layers) (a name or a
+  list; `"Default"` included). Sensors are never seen.
+- **Every question sees the colliders as they were at the start of the
+  frame**, like `raycast`: things moved earlier in the same frame haven't
+  moved yet as far as the questions know.
+- Mesh colliders, open polylines and segments are only their surface:
+  `point` inside a mesh room finds nothing, a sweep through its wall stops
+  at the wall.
+
+The engine's lower-level form, in `Game` callbacks, is
+`ctx.physics.cast_shape(shape, size, origin, direction, ...)`,
+`ctx.physics.overlap(shape, size, center, ...)` and
+`ctx.physics.point(point, ...)` with shapes named `"sphere"`, `"box"`,
+`"circle"` and `"box2d"` and half sizes; they return entity ids.
+
+## Show Colliders
+
+Turn on **View → Show Colliders** in Oberon, or set
+`ctx.physics.debug = True` in a script (a debug key is handy), to see
+every collider drawn over the game:
+
+- **Colour = collision layer.** Default is green; each layer you add in
+  Physics Settings gets its own colour, in order.
+- **Shade = body type:** full colour for dynamic bodies, pale (washed
+  towards white) for kinematic ones, dark for fixed ones and colliders
+  without a Rigidbody.
+- **Faint = sensor.** **Dimmed = asleep:** a body at rest that the physics
+  has stopped simulating until something touches it.
+- **Red dots = contacts:** where colliders touch this step.
+
+```python
+def update(entity, ctx):
+    if ctx.input.just_pressed("c"):
+        ctx.physics.debug = not ctx.physics.debug
+```
+
+It works in Play, in `run_scene` and in exported games, and while editing
+(Oberon shows the colliders where they stand). The outlines are drawn
+under the HUD and aren't part of the game, so turn it off before
+shipping, or leave the key in as a cheat.
+
 ## Water
 
 Every entity with a [`Water`](rendering-and-lights.md#water) component is
@@ -524,6 +601,11 @@ def on_update(self, ctx):
   visual scale (use full sizes), or the floor lacks `RigidBody.fixed()`.
 - **Kinematic character never moves:** you set `Transform.position` instead
   of `character_velocity` — the solver only sees the velocity component.
+- **A shape cast hits the asker:** pass `ignore=entity`; the sweep starts
+  inside your own collider otherwise, and hits it at distance 0.
+- **Not sure what's colliding with what:** turn on **Show Colliders**
+  (View menu, or `ctx.physics.debug = True`): outlines show each
+  collider's real shape and layer, and red dots where things touch.
 - **A joint drifts apart or explodes:** the bodies are very different in
   mass (a 1 kg link holding a 1000 kg ball). Raise the light ones' collider
   `density`, or lower the heavy one's.

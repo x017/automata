@@ -13,12 +13,13 @@ automata-renderer = { workspace = true }
 automata-scene = { workspace = true }
 glam = { workspace = true }
 hecs = { workspace = true }
-rapier2d = { workspace = true }
-rapier3d = { workspace = true }
+rapier2d = { workspace = true, features = ["debug-render"] }
+rapier3d = { workspace = true, features = ["debug-render"] }
 serde = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+pollster = { workspace = true }
 ron = { workspace = true }
 
 [lints]

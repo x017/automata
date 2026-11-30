@@ -727,6 +727,15 @@ key = ctx.physics.cast_ray(origin, direction, max_distance=1000.0, exclude=None,
 ctx.physics.ray_result(key) -> (entity_id, point, normal, distance) | None
 ctx.physics.water_height(x, z) -> float | None   # surface height, waves included
 ctx.physics.splash((x, y, z), strength=1.0)      # rings and foam, from the next step
+ctx.physics.cast_shape(shape, size, origin, direction, max_distance=1000.0,
+                       exclude=None, layers=None, rotation=(0, 0, 0))
+    -> (entity_id, point, normal, distance) | None
+    # shape: "sphere" [r], "box" [hx, hy, hz] (XYZ Euler rotation, radians),
+    #        "circle" [r] or "box2d" [hx, hy] (rotation's Z) -- half sizes
+ctx.physics.overlap(shape, size, center, exclude=None, layers=None,
+                    rotation=(0, 0, 0)) -> [entity_id, ...]   # nearest first
+ctx.physics.point((x, y, z), exclude=None, layers=None) -> [entity_id, ...]
+ctx.physics.debug = True   # Show Colliders: outlines over every frame
 ```
 
 `ctx.physics2d`: `apply_impulse(entity, (x, y))`, `grounded(entity)`,
@@ -863,7 +872,7 @@ the number of frames run.
 | `time` | `delta`, `elapsed`, `frame` (from 1) |
 | `scene` | Script entities: `["Name"]`, `find`, `by_id`, `in`, iteration; `spawn(prefab, position=None, rotation=None, scale=None, name=None, attributes=None, owner=None)` (`owner`: a player or id, for the server's network spawns) |
 | `input` | Keys with the aliases `"shift"`, `"ctrl"`, `"alt"` (either side) and `"left"`/`"right"`/`"up"`/`"down"`, or actions bound with `settings.bind`; `axis(neg, pos)`; `any_just_pressed()` (the new key's name, for rebinding); `prompt(name, device=None)` (the key's or action's label on the device in use: `"Space"`, `"A"`, `"×"`), `device` (`"keyboard"`, `"gamepad"`, `"touch"`), `controller` (`"xbox"`, `"playstation"`, `"switch"`, `"steam_deck"`, `"generic"` or `None`; see [Button prompts](oberon/scripting.md#button-prompts)); mouse buttons, `mouse_delta`, `lock_mouse`; `touches` (fingers, or the left mouse button as finger 0); `touch_controls` (on-screen sticks and buttons: `set(sticks, buttons, look, show)`, `visible`, `stick(side)`, `configured`; see [Touch controls](guides/touch-controls.md)) |
-| `physics` | `grounded`, `raycast(origin, direction, max_distance=100.0, ignore=None, layers=None)` (`layers`: only those [collision layers](guides/physics.md#collision-layers)), `water_height(x, z)`; the rest of the engine's physics, which also accepts script entities |
+| `physics` | `grounded`, `raycast(origin, direction, max_distance=100.0, ignore=None, layers=None)` (`layers`: only those [collision layers](guides/physics.md#collision-layers)), [shape questions](guides/physics.md#asking-about-shapes) `cast_sphere(origin, radius, direction, max_distance=100.0, ignore=None, layers=None)`, `cast_box(origin, size, direction, ..., rotation=None)`, `cast_circle(...)` (each a `Hit` or None), `overlap_sphere(center, radius, ignore=None, layers=None)`, `overlap_box(center, size, ..., rotation=None)`, `overlap_circle(...)`, `point(point, ignore=None, layers=None)` (lists of entities, nearest first), `debug` ([Show Colliders](guides/physics.md#show-colliders)), `water_height(x, z)`; the rest of the engine's physics, which also accepts script entities |
 | `nav` | `ready`, `path(start, end, partial=False)` (corner points, or `None`), `path_length(start, end)`, `nearest(point, max_distance=5.0)`, `reachable(start, end)`; points may be entities ([Navigation](oberon/navigation.md#paths-from-scripts)) |
 | `ai` | State machines (`state_machine(states, initial)`), behaviour-tree nodes (`sequence`, `selector`, `parallel`, `action`, `condition`, `wait`, `invert`, `succeed`, `repeat`, `cooldown`; `SUCCESS`, `FAILURE`, `RUNNING`), sight (`can_see(viewer, target, fov=120, distance=20, eye=1.6, aim=1.0, forward=(0, 0, -1), walls=True)`, `visible(viewer, targets=None, ...)`) and hearing (`noise(position_or_entity, radius=10, kind="noise")`, `hear(listener, hearing=1.0, kinds=None)`, `noises`). See [AI helpers](#ai-helpers-ctxai-automataai) |
 | `water` | `height(x, z)` (same as `physics.water_height`), `splash(position_or_entity, strength=1.0)`: rings and foam at that point (strength 0–10; 1 is about a crate dropped from a couple of metres) |

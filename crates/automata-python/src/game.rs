@@ -378,6 +378,17 @@ struct FrameExtras<'a> {
     net: &'a mut Option<NetRun>,
 }
 
+/// Applies the frame's queued physics changes (and raycasts), and Show
+/// Colliders if a script switched it.
+fn apply_physics(ctx: &mut AppContext<'_>, physics_queue: &crate::physics::PhysicsQueue) {
+    let (w3, w2, _) = ctx.world_state_mut().physics_parts();
+    crate::physics::apply_physics_ops(w3, w2, physics_queue);
+    let debug = physics_queue.borrow_mut().debug.take();
+    if let Some(on) = debug {
+        ctx.world_state_mut().set_physics_debug(on);
+    }
+}
+
 /// Runs one frame's Python update and applies the buffered writes.
 #[allow(clippy::too_many_arguments)]
 fn run_python_frame(
@@ -400,7 +411,9 @@ fn run_python_frame(
                 scene_world,
                 Rc::clone(physics_queue),
             )
-            .with_nav(world.nav().cloned()),
+            .with_nav(world.nav().cloned())
+            .with_2d(world.physics2d_ref())
+            .with_debug(world.physics_debug()),
             crate::physics::PyPhysics2D::snapshot(
                 world.physics2d_ref(),
                 scene_world,
@@ -467,10 +480,7 @@ fn run_python_frame(
         });
     }
     apply_writes(ctx.scene(), writes);
-    {
-        let (w3, w2, _) = ctx.world_state_mut().physics_parts();
-        crate::physics::apply_physics_ops(w3, w2, physics_queue);
-    }
+    apply_physics(ctx, physics_queue);
     replicate(ctx, extras.net.as_mut());
     PyEvents::flush(ctx.events(), outbox);
 

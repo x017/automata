@@ -241,6 +241,60 @@ ctx.physics.water_height(x, z)      <span class="tok-c"># water surface height t
 ctx.water.splash(entity, <span class="tok-n">2.0</span>)       <span class="tok-c"># rings and foam (scene scripts; see Water)</span></code></pre></div>
 <p><code>ctx.physics2d</code> mirrors the essentials for the 2D world (<code>apply_impulse</code>,
 <code>grounded</code>, <code>body_count</code>).</p>
+<h2 id="asking-about-shapes">Asking about shapes<a class="anchor" href="#asking-about-shapes" aria-label="Link to this section">#</a></h2>
+<p>A ray is a thin line. To ask "would something this big fit there?" or
+"what's around me?", sweep or place a whole shape. Behaviour scripts
+(<code>update(entity, ctx)</code>) get these on <code>ctx.physics</code>, the same in Oberon's
+Play and in the game:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-c"># Sweeps: the first collider the shape would touch, or None.</span>
+hit = ctx.physics.cast_sphere(origin, <span class="tok-n">0.5</span>, direction, <span class="tok-n">20</span>, ignore=entity)
+hit = ctx.physics.cast_box(origin, (<span class="tok-n">1</span>, <span class="tok-n">2</span>, <span class="tok-n">1</span>), direction, <span class="tok-n">20</span>, rotation=(<span class="tok-n">0</span>, <span class="tok-n">0.5</span>, <span class="tok-n">0</span>))
+hit = ctx.physics.cast_circle((x, y), <span class="tok-n">0.3</span>, (<span class="tok-n">0</span>, <span class="tok-n">1</span>), <span class="tok-n">16</span>, ignore=entity)   <span class="tok-c"># 2D</span>
+hit = ctx.physics.cast_box((x, y), (<span class="tok-n">2</span>, <span class="tok-n">1</span>), (<span class="tok-n">0</span>, -<span class="tok-n">1</span>), <span class="tok-n">10</span>, rotation=<span class="tok-n">0.3</span>)  <span class="tok-c"># 2D (two sizes)</span>
+<span class="tok-k">if</span> hit:
+    hit.entity, hit.point, hit.normal, hit.distance
+
+<span class="tok-c"># Overlaps: every entity whose collider overlaps the shape, nearest first.</span>
+near = ctx.physics.overlap_sphere(entity, <span class="tok-n">3.0</span>)          <span class="tok-c"># an entity stands for its position</span>
+inside = ctx.physics.overlap_box((<span class="tok-n">0</span>, <span class="tok-n">1</span>, <span class="tok-n">0</span>), (<span class="tok-n">4</span>, <span class="tok-n">2</span>, <span class="tok-n">4</span>), layers=[<span class="tok-s">&quot;Enemies&quot;</span>])
+ctx.physics.overlap_circle((x, y), <span class="tok-n">0.7</span>)                 <span class="tok-c"># 2D</span>
+
+<span class="tok-c"># Points: every entity whose collider contains the point (3D, then 2D).</span>
+ctx.physics.point((x, y, z))</code></pre></div>
+<ul><li><strong>Sizes are full sizes</strong>, like colliders: <code>cast_box(origin, (1, 2, 1), ...)</code>
+sweeps a box 1 wide, 2 tall and 1 deep. Spheres and circles take a radius.</li><li><strong>3D or 2D:</strong> spheres and boxes with three sizes ask the 3D world;
+circles and boxes with two sizes ask the 2D one (its X and Y; hits have
+z = 0).</li><li><strong><code>rotation</code></strong> turns a box: XYZ Euler angles in radians in 3D, one
+angle in radians in 2D.</li><li><strong><code>distance</code></strong> is how far the shape moved before touching. A shape that
+starts out touching something hits it at distance 0, with the normal
+pointing out of it. <code>point</code> is where the two touch, on the collider hit.</li><li><strong><code>ignore</code></strong> skips one entity (usually the asker), <strong><code>layers</code></strong> only sees
+colliders on those <a href="#collision-layers">collision layers</a> (a name or a
+list; <code>&quot;Default&quot;</code> included). Sensors are never seen.</li><li><strong>Every question sees the colliders as they were at the start of the
+frame</strong>, like <code>raycast</code>: things moved earlier in the same frame haven't
+moved yet as far as the questions know.</li><li>Mesh colliders, open polylines and segments are only their surface:
+<code>point</code> inside a mesh room finds nothing, a sweep through its wall stops
+at the wall.</li></ul>
+<p>The engine's lower-level form, in <code>Game</code> callbacks, is
+<code>ctx.physics.cast_shape(shape, size, origin, direction, ...)</code>,
+<code>ctx.physics.overlap(shape, size, center, ...)</code> and
+<code>ctx.physics.point(point, ...)</code> with shapes named <code>&quot;sphere&quot;</code>, <code>&quot;box&quot;</code>,
+<code>&quot;circle&quot;</code> and <code>&quot;box2d&quot;</code> and half sizes; they return entity ids.</p>
+<h2 id="show-colliders">Show Colliders<a class="anchor" href="#show-colliders" aria-label="Link to this section">#</a></h2>
+<p>Turn on <strong>View → Show Colliders</strong> in Oberon, or set
+<code>ctx.physics.debug = True</code> in a script (a debug key is handy), to see
+every collider drawn over the game:</p>
+<ul><li><strong>Colour = collision layer.</strong> Default is green; each layer you add in
+Physics Settings gets its own colour, in order.</li><li><strong>Shade = body type:</strong> full colour for dynamic bodies, pale (washed
+towards white) for kinematic ones, dark for fixed ones and colliders
+without a Rigidbody.</li><li><strong>Faint = sensor.</strong> <strong>Dimmed = asleep:</strong> a body at rest that the physics
+has stopped simulating until something touches it.</li><li><strong>Red dots = contacts:</strong> where colliders touch this step.</li></ul>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">def</span> <span class="tok-f">update</span>(entity, ctx):
+    <span class="tok-k">if</span> ctx.input.just_pressed(<span class="tok-s">&quot;c&quot;</span>):
+        ctx.physics.debug = <span class="tok-k">not</span> ctx.physics.debug</code></pre></div>
+<p>It works in Play, in <code>run_scene</code> and in exported games, and while editing
+(Oberon shows the colliders where they stand). The outlines are drawn
+under the HUD and aren't part of the game, so turn it off before
+shipping, or leave the key in as a cheat.</p>
 <h2 id="water">Water<a class="anchor" href="#water" aria-label="Link to this section">#</a></h2>
 <p>Every entity with a <a href="rendering-and-lights.html#water"><code>Water</code></a> component is
 also a volume of water. Dynamic bodies in it get two things each step:</p>
@@ -393,7 +447,10 @@ Rigidbody (or make the door thicker).</li><li><strong>Can't jump up through a le
 Solid Side points the wrong way; for tiles, check the tile is ticked
 <strong>One-Way Tile</strong>.</li><li><strong>Player falls through the floor:</strong> collider sizes don't match the
 visual scale (use full sizes), or the floor lacks <code>RigidBody.fixed()</code>.</li><li><strong>Kinematic character never moves:</strong> you set <code>Transform.position</code> instead
-of <code>character_velocity</code> — the solver only sees the velocity component.</li><li><strong>A joint drifts apart or explodes:</strong> the bodies are very different in
+of <code>character_velocity</code> — the solver only sees the velocity component.</li><li><strong>A shape cast hits the asker:</strong> pass <code>ignore=entity</code>; the sweep starts
+inside your own collider otherwise, and hits it at distance 0.</li><li><strong>Not sure what's colliding with what:</strong> turn on <strong>Show Colliders</strong>
+(View menu, or <code>ctx.physics.debug = True</code>): outlines show each
+collider's real shape and layer, and red dots where things touch.</li><li><strong>A joint drifts apart or explodes:</strong> the bodies are very different in
 mass (a 1 kg link holding a 1000 kg ball). Raise the light ones' collider
 <code>density</code>, or lower the heavy one's.</li><li><strong>A joined pair pushes itself apart:</strong> they overlap and you turned on
 <code>collide_connected</code>; leave it off.</li><li><strong>Dynamic body jitters against a wall:</strong> that's restitution/friction;
@@ -404,7 +461,7 @@ try <code>friction(0.2)</code> on the wall or clamp velocity yourself.</li></ul>
     <footer class="pager"><a class="prev" href="touch-controls.html"><small>Previous</small>Touch controls</a><a class="next" href="events-and-resources.html"><small>Next</small>Events &amp; resources</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/guides/physics.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#bodies">Bodies</a></li><li class="l3"><a href="#body-settings">Body settings</a></li><li class="l2"><a href="#colliders">Colliders</a></li><li class="l3"><a href="#colliders-from-models">Colliders from models</a></li><li class="l2"><a href="#physics-rate-and-smooth-motion">Physics rate and smooth motion</a></li><li class="l2"><a href="#collision-layers">Collision layers</a></li><li class="l2"><a href="#one-way-platforms">One-way platforms</a></li><li class="l2"><a href="#2d-shapes">2D shapes</a></li><li class="l2"><a href="#the-per-frame-toolbox">The per-frame toolbox</a></li><li class="l2"><a href="#water">Water</a></li><li class="l3"><a href="#ripples-and-wakes">Ripples and wakes</a></li><li class="l3"><a href="#splashes-and-spray">Splashes and spray</a></li><li class="l2"><a href="#joints">Joints</a></li><li class="l3"><a href="#joints-in-scripts">Joints in scripts</a></li><li class="l3"><a href="#joints-in-oberon">Joints in Oberon</a></li><li class="l2"><a href="#the-character-controller">The character controller</a></li><li class="l2"><a href="#common-pitfalls">Common pitfalls</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#bodies">Bodies</a></li><li class="l3"><a href="#body-settings">Body settings</a></li><li class="l2"><a href="#colliders">Colliders</a></li><li class="l3"><a href="#colliders-from-models">Colliders from models</a></li><li class="l2"><a href="#physics-rate-and-smooth-motion">Physics rate and smooth motion</a></li><li class="l2"><a href="#collision-layers">Collision layers</a></li><li class="l2"><a href="#one-way-platforms">One-way platforms</a></li><li class="l2"><a href="#2d-shapes">2D shapes</a></li><li class="l2"><a href="#the-per-frame-toolbox">The per-frame toolbox</a></li><li class="l2"><a href="#asking-about-shapes">Asking about shapes</a></li><li class="l2"><a href="#show-colliders">Show Colliders</a></li><li class="l2"><a href="#water">Water</a></li><li class="l3"><a href="#ripples-and-wakes">Ripples and wakes</a></li><li class="l3"><a href="#splashes-and-spray">Splashes and spray</a></li><li class="l2"><a href="#joints">Joints</a></li><li class="l3"><a href="#joints-in-scripts">Joints in scripts</a></li><li class="l3"><a href="#joints-in-oberon">Joints in Oberon</a></li><li class="l2"><a href="#the-character-controller">The character controller</a></li><li class="l2"><a href="#common-pitfalls">Common pitfalls</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

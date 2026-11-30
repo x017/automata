@@ -101,6 +101,12 @@ impl DrawList {
         self.screen_sprites.push(sprite);
     }
 
+    /// Adds screen sprites under those already added (debug overlays that
+    /// shouldn't cover the HUD).
+    pub fn screen_sprites_under(&mut self, sprites: Vec<Sprite>) {
+        self.screen_sprites.splice(0..0, sprites);
+    }
+
     /// Views the world's sprites through `view_proj` instead of the 2D
     /// camera (the editor shows them through its own 3D view: sprites
     /// lie on the z = 0 plane).
@@ -262,6 +268,13 @@ impl DrawList {
     #[must_use]
     pub fn camera_3d(&self) -> Option<Camera3D> {
         self.camera_3d
+    }
+
+    /// The view world sprites are drawn through, if one was set with
+    /// [`Self::set_sprite_view`].
+    #[must_use]
+    pub fn sprite_view(&self) -> Option<Mat4> {
+        self.sprite_view
     }
 
     /// The clear color for the frame.

@@ -2110,12 +2110,217 @@ class Hit:
         return f"Hit({getattr(self.entity, 'name', None)!r}, distance={self.distance:.2f})"
 
 
+def _query_point(p, what):
+    """A query position: ``(x, y, z)`` or ``(x, y)`` (z = 0), or anything
+    with a position (an Entity)."""
+    if isinstance(p, Entity):
+        p = p.transform.position
+    try:
+        v = [float(c) for c in tuple(p)[:3]]
+    except (TypeError, ValueError):
+        raise TypeError(f"{what} must be (x, y, z) or (x, y)") from None
+    if len(v) == 2:
+        v.append(0.0)
+    if len(v) != 3 or not all(math.isfinite(c) for c in v):
+        raise ValueError(f"{what} must be 2 or 3 finite numbers")
+    return tuple(v)
+
+
+def _query_size(value, what):
+    """A radius: a finite number >= 0."""
+    try:
+        r = float(value)
+    except (TypeError, ValueError):
+        raise TypeError(f"{what} must be a number") from None
+    if not math.isfinite(r) or r < 0.0:
+        raise ValueError(f"{what} must be a finite number >= 0")
+    return r
+
+
+def _query_box(size, rotation):
+    """A box's ``(kind, half sizes, rotation)``: 3 sizes ask the 3D world
+    (``rotation``: XYZ Euler radians), 2 the 2D one (``rotation``: the
+    angle in radians)."""
+    try:
+        full = [float(c) for c in size]
+    except (TypeError, ValueError):
+        raise TypeError("size must be (x, y, z) for a 3D box or (w, h) for a 2D one") from None
+    if len(full) not in (2, 3) or not all(math.isfinite(c) and c >= 0.0 for c in full):
+        raise ValueError("size must be 3 (3D) or 2 (2D) finite numbers >= 0")
+    half = [c / 2.0 for c in full]
+    if len(full) == 2:
+        angle = 0.0 if rotation is None else float(rotation)
+        return "box2d", half, (0.0, 0.0, angle)
+    rot = (0.0, 0.0, 0.0) if rotation is None else tuple(float(c) for c in tuple(rotation)[:3])
+    if len(rot) != 3:
+        raise ValueError("rotation must be (x, y, z) Euler angles in radians")
+    return "box", half, rot
+
+
 class Physics:
-    """``ctx.physics``: ``grounded`` and ``raycast`` (plus the engine's full
-    physics API under ``run_scene``)."""
+    """``ctx.physics``: ``grounded``, ``raycast``, shape casts
+    (``cast_sphere``/``cast_box``/``cast_circle``), overlaps
+    (``overlap_sphere``/``overlap_box``/``overlap_circle``), ``point`` and
+    ``debug`` (plus the engine's full physics API under ``run_scene``).
+
+    Every question sees the colliders as they were at the start of the
+    frame; sensors are skipped; ``ignore`` skips one entity (usually the
+    asker) and ``layers`` (collision layer names, ``"Default"`` included)
+    only sees colliders on those layers. Spheres and 3D boxes ask the 3D
+    world; circles and 2D boxes (two sizes) the 2D one."""
 
     def __init__(self, host):
         self._host = host
+
+    def _ignore(self, ignore):
+        ignore_id = getattr(ignore, "id", ignore)
+        return None if ignore_id is None else self._host._driver_id(ignore_id)
+
+    @staticmethod
+    def _layers(layers):
+        if layers is None:
+            return None
+        return [layers] if isinstance(layers, str) else [str(n) for n in layers]
+
+    def _entities(self, ids):
+        out = []
+        for sid in ids or ():
+            e = self._host.entities.get(self._host._script_id(sid))
+            if e is not None and e not in out:
+                out.append(e)
+        return out
+
+    def _cast(self, kind, half, rotation, origin, direction, max_distance, ignore, layers):
+        o = _query_point(origin, "origin")
+        d = _query_point(direction, "direction")
+        length = math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2])
+        if length < 1e-9:
+            return None
+        d = (d[0] / length, d[1] / length, d[2] / length)
+        hit = self._host.backend.cast_shape(
+            kind, list(half), tuple(rotation), o, d, float(max_distance), self._ignore(ignore),
+            self._layers(layers),
+        )
+        if hit is None:
+            return None
+        sid, point, normal, distance = hit
+        return Hit(self._host.entities.get(self._host._script_id(sid)), point, normal, distance)
+
+    def _overlap(self, kind, half, rotation, center, ignore, layers):
+        c = _query_point(center, "center")
+        ids = self._host.backend.overlap(
+            kind, list(half), tuple(rotation), c, self._ignore(ignore), self._layers(layers),
+        )
+        return self._entities(ids)
+
+    def cast_sphere(
+        self,
+        origin: Iterable[float],
+        radius: float,
+        direction: Iterable[float],
+        max_distance: float = 100.0,
+        ignore: Entity | None = None,
+        layers: Iterable[str] | str | None = None,
+    ) -> Hit | None:
+        """Sweeps a ball of ``radius`` from ``origin`` along ``direction``
+        and returns the first collider it touches, or None. The hit's
+        ``point`` is where it touches, ``normal`` that collider's surface
+        there and ``distance`` how far the ball moved (0 when it starts
+        touching something)."""
+        r = _query_size(radius, "radius")
+        return self._cast("sphere", [r], (0.0, 0.0, 0.0), origin, direction, max_distance,
+                          ignore, layers)
+
+    def cast_box(
+        self,
+        origin: Iterable[float],
+        size: Iterable[float],
+        direction: Iterable[float],
+        max_distance: float = 100.0,
+        ignore: Entity | None = None,
+        layers: Iterable[str] | str | None = None,
+        rotation: Iterable[float] | float | None = None,
+    ) -> Hit | None:
+        """Sweeps a box of ``size`` (full sizes: ``(x, y, z)`` in 3D,
+        ``(w, h)`` in 2D) like :meth:`cast_sphere`. ``rotation`` turns it:
+        XYZ Euler angles in radians in 3D, an angle in radians in 2D."""
+        kind, half, rot = _query_box(size, rotation)
+        return self._cast(kind, half, rot, origin, direction, max_distance, ignore, layers)
+
+    def cast_circle(
+        self,
+        origin: Iterable[float],
+        radius: float,
+        direction: Iterable[float],
+        max_distance: float = 100.0,
+        ignore: Entity | None = None,
+        layers: Iterable[str] | str | None = None,
+    ) -> Hit | None:
+        """:meth:`cast_sphere` in the 2D world (X and Y; Z is ignored and
+        hits have z = 0)."""
+        r = _query_size(radius, "radius")
+        return self._cast("circle", [r], (0.0, 0.0, 0.0), origin, direction, max_distance,
+                          ignore, layers)
+
+    def overlap_sphere(
+        self,
+        center: Iterable[float],
+        radius: float,
+        ignore: Entity | None = None,
+        layers: Iterable[str] | str | None = None,
+    ) -> list[Entity]:
+        """The entities whose colliders overlap a ball at ``center``,
+        nearest first, each once."""
+        r = _query_size(radius, "radius")
+        return self._overlap("sphere", [r], (0.0, 0.0, 0.0), center, ignore, layers)
+
+    def overlap_box(
+        self,
+        center: Iterable[float],
+        size: Iterable[float],
+        ignore: Entity | None = None,
+        layers: Iterable[str] | str | None = None,
+        rotation: Iterable[float] | float | None = None,
+    ) -> list[Entity]:
+        """The entities whose colliders overlap a box at ``center`` (sizes
+        and ``rotation`` as for :meth:`cast_box`), nearest first."""
+        kind, half, rot = _query_box(size, rotation)
+        return self._overlap(kind, half, rot, center, ignore, layers)
+
+    def overlap_circle(
+        self,
+        center: Iterable[float],
+        radius: float,
+        ignore: Entity | None = None,
+        layers: Iterable[str] | str | None = None,
+    ) -> list[Entity]:
+        """:meth:`overlap_sphere` in the 2D world."""
+        r = _query_size(radius, "radius")
+        return self._overlap("circle", [r], (0.0, 0.0, 0.0), center, ignore, layers)
+
+    def point(
+        self,
+        point: Iterable[float],
+        ignore: Entity | None = None,
+        layers: Iterable[str] | str | None = None,
+    ) -> list[Entity]:
+        """The entities whose colliders contain ``point``: 3D ones first,
+        then 2D ones (by its X and Y). Mesh colliders, open polylines and
+        segments only count their surface."""
+        p = _query_point(point, "point")
+        ids = self._host.backend.point(p, self._ignore(ignore), self._layers(layers))
+        return self._entities(ids)
+
+    @property
+    def debug(self) -> bool:
+        """Show Colliders in the game: when True, every collider is drawn
+        over the frame (colour by layer, shade by body type, sensors faint,
+        sleeping bodies dimmed, contacts as red dots)."""
+        return bool(self._host.backend.physics_debug())
+
+    @debug.setter
+    def debug(self, on: bool) -> None:
+        self._host.backend.set_physics_debug(bool(on))
 
     def grounded(self, entity: Entity) -> bool:
         if isinstance(entity, Entity):
@@ -8503,6 +8708,31 @@ class Backend:
         is normalized; ``layers`` (names, or None for all) limits what it
         sees."""
         return None
+
+    def cast_shape(self, kind, half, rotation, origin, direction, max_distance, ignore_id,
+                   layers=None):
+        """A shape cast: ``(entity id, point, normal, distance)`` or None.
+        ``kind`` is ``"sphere"`` / ``"circle"`` (``half`` = ``[radius]``),
+        ``"box"`` (half sizes ``[x, y, z]``, ``rotation`` XYZ Euler radians)
+        or ``"box2d"`` (``[x, y]``, ``rotation``'s Z); ``direction`` is
+        normalized."""
+        return None
+
+    def overlap(self, kind, half, rotation, center, ignore_id, layers=None):
+        """The entity ids whose colliders overlap the shape (as for
+        :meth:`cast_shape`) at ``center``, nearest first."""
+        return []
+
+    def point(self, point, ignore_id, layers=None):
+        """The entity ids whose colliders contain ``point`` (3D, then 2D)."""
+        return []
+
+    def physics_debug(self):
+        """Whether colliders are shown (``ctx.physics.debug``)."""
+        return bool(getattr(self, "_physics_debug", False))
+
+    def set_physics_debug(self, on):
+        self._physics_debug = bool(on)
 
     def grounded(self, entity):
         return False
