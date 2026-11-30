@@ -567,6 +567,13 @@ joint.replace(**opts)              # a copy with some options changed
 at.JointMotor(speed=0.0, *, target=None, stiffness=400.0, damping=80.0,
               max_force=0.0)       # target set: pull to it; else turn at speed
 
+at.PhysicsSettings(rate=60, smooth=True)   # one per scene (an entity "Physics")
+# rate: physics steps per second, 10 to 240 (ValueError outside); 30 is
+#       cheaper, 120 steadier. Game speed is the same at any rate.
+# smooth: draw bodies and characters between steps (smooth on 120/144 Hz
+#       screens, one step of delay). Getters: rate, smooth, timestep.
+#       Saved as physics_settings in scene files.
+
 view.joint -> JointRef | None      # kind, component, value, angle, attached,
                                    # broken, force (N); settable: connected,
                                    # enabled, motor_speed, motor_target,

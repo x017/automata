@@ -121,7 +121,11 @@ that stays where it is. Moving its Transform moves it.</li><li>A <strong>Rigidbo
 a character. A script sets <code>entity.character_velocity</code>, and
 <code>entity.grounded</code> says whether it's standing on something.</li><li>A solid tilemap makes boxes for its painted cells. Cells side by side
 in a row share one box, so characters running along don't catch on the
-seams. Changing the cells or moving the map rebuilds the boxes.</li></ul>
+seams. Changing the cells or moving the map rebuilds the boxes.</li><li>Characters and dynamic bodies are drawn between physics steps (Smooth
+Motion), so they glide on 120 and 144 Hz screens. A <strong>Physics Settings</strong>
+component sets the scene's rate and can turn that off; Pixel Peaks has
+one on its "Physics" entity. See
+<a href="../guides/physics.html#physics-rate-and-smooth-motion">Physics rate and smooth motion</a>.</li></ul>
 <p>Collider 2D shapes are <strong>Box</strong>, <strong>Circle</strong> and <strong>Capsule</strong>, with an
 <strong>Offset</strong>. <strong>Is Trigger</strong> makes a sensor that reports overlaps but doesn't
 block. Moving a character's Transform from a script teleports it, which is

@@ -78,8 +78,9 @@ script count. Leave part of the frame for it.</p>
 <code>fixed_delta</code> option of <code>at.Game</code>). Physics therefore takes one step per
 frame however long the frame took, and each row shows the cost of one
 60 Hz frame. A real game that falls below 60 FPS runs extra physics steps
-to catch up, up to four per frame, so it slows down faster than these
-rows suggest.</p>
+to catch up, up to five per frame, so it slows down faster than these
+rows suggest. A scene's <a href="physics.html#physics-rate-and-smooth-motion">Physics Settings</a>
+rate of 30 halves the physics cost.</p>
 <h2 id="measure-on-your-machine">Measure on your machine<a class="anchor" href="#measure-on-your-machine" aria-label="Link to this section">#</a></h2>
 <div class="codeblock" data-lang="sh"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>python examples/bench/run.py            # every scene in every runner
 python examples/bench/run.py --quick    # 100 and 1,000 entities only

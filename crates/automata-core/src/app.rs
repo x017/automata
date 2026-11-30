@@ -42,6 +42,23 @@ pub enum AppState {
     Shutdown,
 }
 
+/// The most physics steps one frame runs (catching up after a slow frame).
+const MAX_PHYSICS_STEPS: u32 = 5;
+
+/// How a runner's frames drive physics.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PhysicsClock {
+    /// Steps follow the frame's real (or fixed) time, so the game runs at
+    /// the same speed at any frame rate. `smooth` shows bodies between
+    /// steps ([`automata_physics::MotionSmoothing`]); only frames that
+    /// are drawn need it.
+    RealTime { smooth: bool },
+    /// One step per frame: headless runs going flat out (no frame pacing
+    /// and no fixed delta), where real time has no meaning and tests count
+    /// frames.
+    EveryFrame,
+}
+
 /// Engine state shared with the game each frame: the ECS scene, the event
 /// queue, and the resource store.
 ///
@@ -56,6 +73,8 @@ pub struct WorldState {
     physics3d: automata_physics::PhysicsWorld3D,
     physics2d: automata_physics::PhysicsWorld2D,
     physics_accumulator: f32,
+    /// Shows bodies between physics steps (see [`PhysicsClock`]).
+    smoothing: automata_physics::MotionSmoothing,
     audio: SharedAudio,
     cursor_locked: bool,
     graphics_quality: automata_renderer::GraphicsQuality,
@@ -265,24 +284,50 @@ impl WorldState {
         (&mut self.physics3d, &mut self.physics2d, &mut self.scene)
     }
 
-    /// Step both physics worlds at the fixed timestep until `delta` seconds
-    /// of accumulated frame time are consumed. Collision and contact-force
+    /// Steps both physics worlds at the fixed timestep. With
+    /// [`PhysicsClock::RealTime`], as many steps as `delta` seconds of
+    /// accumulated time hold (the remainder carries over to the next frame);
+    /// with [`PhysicsClock::EveryFrame`], one. The scene's
+    /// [`PhysicsSettings`](automata_physics::PhysicsSettings) override
+    /// `timestep` and can turn smoothing off. Collision and contact-force
     /// events are pushed onto the event queue.
-    pub(crate) fn step_physics(&mut self, delta: f32, timestep: f32) {
-        const MAX_STEPS: u32 = 4;
-        if timestep <= 0.0 {
+    pub(crate) fn step_physics(&mut self, delta: f32, timestep: f32, clock: PhysicsClock) {
+        let settings = automata_physics::PhysicsSettings::find(self.scene.world());
+        let timestep = settings.map_or(timestep, |s| s.timestep());
+        if timestep <= 0.0 || !timestep.is_finite() {
             return;
         }
-        self.physics_accumulator += delta;
-        // Run whole fixed steps; the remainder carries over. Guarantee at
-        // least one step per frame so a fast loop never starves physics.
-        let mut steps = 0;
-        if self.physics_accumulator < timestep {
-            self.physics_accumulator += timestep;
+        let smooth = matches!(clock, PhysicsClock::RealTime { smooth: true })
+            && settings.is_none_or(|s| s.smooth);
+        // True poses back in before physics reads them.
+        self.smoothing.restore(self.scene.world_mut());
+        if !smooth {
+            self.smoothing.clear();
         }
-        while self.physics_accumulator >= timestep && steps < MAX_STEPS {
-            self.physics_accumulator -= timestep;
-            steps += 1;
+        let steps = match clock {
+            PhysicsClock::EveryFrame => 1,
+            PhysicsClock::RealTime { .. } => {
+                self.physics_accumulator += delta.max(0.0);
+                // Whole steps only; a hair of slack so a frame of exactly
+                // one timestep (a fixed delta) never rounds down to none.
+                let slack = timestep * 1e-4;
+                let mut steps = 0;
+                while self.physics_accumulator + slack >= timestep && steps < MAX_PHYSICS_STEPS {
+                    self.physics_accumulator = (self.physics_accumulator - timestep).max(0.0);
+                    steps += 1;
+                }
+                if steps == MAX_PHYSICS_STEPS {
+                    // Too far behind (a stall): drop the backlog rather
+                    // than spiral, as Oberon Play does.
+                    self.physics_accumulator = 0.0;
+                }
+                steps
+            }
+        };
+        for _ in 0..steps {
+            if smooth {
+                self.smoothing.before_step(self.scene.world());
+            }
 
             self.prepare_nav();
             {
@@ -316,6 +361,11 @@ impl WorldState {
                 self.physics2d.step(scene, timestep)
             };
             self.push_physics_events(tick2d);
+        }
+        if smooth {
+            self.smoothing.after_steps(self.scene.world(), steps > 0);
+            let alpha = self.physics_accumulator / timestep;
+            self.smoothing.show(self.scene.world_mut(), alpha);
         }
     }
 
@@ -711,6 +761,11 @@ impl Application {
             .fixed_delta
             .filter(|d| d.is_finite() && *d > 0.0)
             .map(Duration::from_secs_f32);
+        let headless_clock = if fixed.is_none() && self.config.target_fps.is_none() {
+            PhysicsClock::EveryFrame
+        } else {
+            PhysicsClock::RealTime { smooth: false }
+        };
         while !self.quit_requested {
             let delta = fixed.unwrap_or_else(|| frame_start.elapsed());
             frame_start = Instant::now();
@@ -723,7 +778,8 @@ impl Application {
                 self.world.events.send(event);
             }
             if let Some(timestep) = self.config.physics_timestep {
-                self.world.step_physics(delta.as_secs_f32(), timestep);
+                self.world
+                    .step_physics(delta.as_secs_f32(), timestep, headless_clock);
             }
             self.world.pump_audio(delta.as_secs_f64());
 
@@ -871,6 +927,117 @@ mod tests {
         assert!(!app.is_stepping());
         assert_eq!(app.state(), AppState::Shutdown);
         assert!(app.run(|_| {}).is_err());
+    }
+
+    /// Simulated seconds after `seconds` of frames at `fps`.
+    fn simulated(world: &mut WorldState, fps: u32, seconds: f32, clock: PhysicsClock) -> f64 {
+        #[allow(clippy::cast_precision_loss)]
+        let dt = 1.0 / fps as f32;
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let frames = (seconds * fps as f32).round() as u32;
+        for _ in 0..frames {
+            world.step_physics(dt, 1.0 / 60.0, clock);
+        }
+        f64::from(world.physics3d.water_time())
+    }
+
+    #[test]
+    fn physics_runs_at_the_same_speed_at_any_frame_rate() {
+        let clock = PhysicsClock::RealTime { smooth: true };
+        for fps in [30, 60, 144, 165, 240] {
+            let mut world = WorldState::default();
+            let t = simulated(&mut world, fps, 2.0, clock);
+            assert!(
+                (t - 2.0).abs() <= 1.0 / 60.0 + 1e-6,
+                "{fps} fps simulated {t} s in 2 s"
+            );
+        }
+        // A stall catches up at most five steps, then drops the backlog.
+        let mut world = WorldState::default();
+        world.step_physics(1.0, 1.0 / 60.0, clock);
+        assert!((world.physics3d.water_time() - 5.0 / 60.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn flat_out_headless_frames_step_once_each() {
+        let mut world = WorldState::default();
+        let t = simulated(&mut world, 1000, 0.01, PhysicsClock::EveryFrame);
+        assert!((t - 10.0 / 60.0).abs() < 1e-6, "{t}");
+    }
+
+    #[test]
+    fn the_scenes_physics_settings_set_the_rate() {
+        let mut world = WorldState::default();
+        world.scene.spawn((automata_physics::PhysicsSettings {
+            rate: 30,
+            smooth: true,
+        },));
+        let clock = PhysicsClock::RealTime { smooth: true };
+        let t = simulated(&mut world, 144, 1.0, clock);
+        assert!((t - 1.0).abs() <= 1.0 / 30.0 + 1e-6, "{t}");
+        let mut world = WorldState::default();
+        world.scene.spawn((automata_physics::PhysicsSettings {
+            rate: 30,
+            smooth: true,
+        },));
+        let t = simulated(&mut world, 1000, 0.01, PhysicsClock::EveryFrame);
+        assert!(
+            (t - 10.0 / 30.0).abs() < 1e-6,
+            "one 30 Hz step a frame: {t}"
+        );
+    }
+
+    /// The heights a falling ball is drawn at, frame by frame, at 144 fps.
+    fn falling_heights(settings: Option<automata_physics::PhysicsSettings>) -> Vec<f32> {
+        use automata_physics::{Collider3D, RigidBody};
+        let mut world = WorldState::default();
+        if let Some(settings) = settings {
+            world.scene.spawn((settings,));
+        }
+        let ball = world.scene.spawn((
+            automata_scene::Transform::from_position(glam::Vec3::new(0.0, 50.0, 0.0)),
+            RigidBody::dynamic(),
+            Collider3D::ball(0.5),
+        ));
+        (0..72)
+            .map(|_| {
+                world.step_physics(
+                    1.0 / 144.0,
+                    1.0 / 60.0,
+                    PhysicsClock::RealTime { smooth: true },
+                );
+                world
+                    .scene
+                    .world()
+                    .get::<&automata_scene::Transform>(ball)
+                    .unwrap()
+                    .position
+                    .y
+            })
+            .collect()
+    }
+
+    #[test]
+    fn smoothing_draws_a_falling_ball_lower_every_frame() {
+        let smooth = falling_heights(None);
+        // Past the first step, every frame shows it lower than the last
+        // (without smoothing, about half the frames repeat a height).
+        for pair in smooth[3..].windows(2) {
+            assert!(pair[1] < pair[0], "{smooth:?}");
+        }
+        let choppy = falling_heights(Some(automata_physics::PhysicsSettings {
+            rate: 60,
+            smooth: false,
+        }));
+        let repeats = choppy[3..]
+            .windows(2)
+            .filter(|p| (p[0] - p[1]).abs() < 1e-6)
+            .count();
+        assert!(repeats > 20, "{repeats} repeated heights: {choppy:?}");
+        // Smoothing shows the last step's motion one step late, never
+        // somewhere physics didn't go: it ends between the same two steps.
+        let (s, c) = (smooth[71], choppy[71]);
+        assert!(s >= c && s - c < 0.2, "{s} vs {c}");
     }
 
     #[test]

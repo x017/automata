@@ -3217,6 +3217,17 @@ impl Ui {
             }
         }
 
+        if d.physics_settings.is_some() {
+            let kind = ComponentKind::PhysicsSettings;
+            let (ny, open) = self.section(canvas, x, y, w, kind.label(), id, Some(kind), false);
+            y = ny;
+            if open {
+                y = self.choice_row(canvas, x, y, w, e, "Rate", Choice::PhysicsRate);
+                y = self.flag_row(canvas, x, y, w, e, "Smooth Motion", Flag::PhysicsSmooth);
+                y += 6.0;
+            }
+        }
+
         if d.network_object.is_some() {
             let kind = ComponentKind::Network;
             let (ny, open) = self.section(canvas, x, y, w, kind.label(), id, Some(kind), false);

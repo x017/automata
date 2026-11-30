@@ -1446,6 +1446,78 @@ impl PyPostShader {
     }
 }
 
+/// Scene-wide physics settings (one per scene, usually on an entity called
+/// "Physics"). ``rate`` is physics steps per second (10 to 240; 60 when a
+/// scene has none): 30 is cheaper, 120 steadier for fast objects and tall
+/// stacks, and the game runs at the same speed either way. ``smooth``
+/// shows bodies and characters part-way between steps, so they move as
+/// smoothly as the screen draws.
+///
+/// ```python
+/// scene.add(at.Entity("Physics").add(at.PhysicsSettings(rate=120)))
+/// ```
+#[pyclass(name = "PhysicsSettings", module = "automata._core", frozen)]
+#[derive(Debug, Clone)]
+pub struct PyPhysicsSettings {
+    inner: automata_physics::PhysicsSettings,
+}
+
+#[pymethods]
+impl PyPhysicsSettings {
+    /// Physics settings; see the class docs.
+    #[new]
+    #[pyo3(signature = (rate=60, smooth=true))]
+    fn new(rate: u32, smooth: bool) -> PyResult<Self> {
+        use automata_physics::smoothing::{MAX_RATE, MIN_RATE};
+        if !(MIN_RATE..=MAX_RATE).contains(&rate) {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "the physics rate is {MIN_RATE} to {MAX_RATE} steps per second, got {rate}"
+            )));
+        }
+        Ok(Self {
+            inner: automata_physics::PhysicsSettings { rate, smooth },
+        })
+    }
+
+    /// Physics steps per second.
+    #[getter]
+    fn rate(&self) -> u32 {
+        self.inner.rate
+    }
+
+    /// Whether bodies are shown between physics steps.
+    #[getter]
+    fn smooth(&self) -> bool {
+        self.inner.smooth
+    }
+
+    /// Seconds per physics step (``1 / rate``).
+    #[getter]
+    fn timestep(&self) -> f32 {
+        self.inner.timestep()
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "PhysicsSettings(rate={}, smooth={})",
+            self.inner.rate,
+            if self.inner.smooth { "True" } else { "False" }
+        )
+    }
+}
+
+impl PyPhysicsSettings {
+    /// The engine component value.
+    pub fn inner(&self) -> automata_physics::PhysicsSettings {
+        self.inner
+    }
+
+    /// Wraps engine physics settings for Python.
+    pub fn from_inner(inner: automata_physics::PhysicsSettings) -> Self {
+        Self { inner }
+    }
+}
+
 /// An orthographic 2D camera. The first entity carrying one becomes the
 /// frame's 2D camera.
 #[pyclass(name = "Camera2D", module = "automata._core", frozen)]
@@ -1966,6 +2038,8 @@ pub enum StagedComponent {
     Water(Water),
     /// A user WGSL effect drawn over the frame.
     PostShader(automata_scene::PostShader),
+    /// Scene-wide physics: steps per second and smooth motion.
+    PhysicsSettings(automata_physics::PhysicsSettings),
     /// A sound the entity plays.
     AudioSource(automata_core::AudioSource),
     /// A video the entity plays, full screen or on its mesh.
@@ -2002,7 +2076,7 @@ pub enum StagedComponent {
     CameraFollow2D(automata_scene::CameraFollow2D),
 }
 
-/// An `AudioSource`, `VideoPlayer` or `NetworkObject`.
+/// An `AudioSource`, `VideoPlayer`, `NetworkObject` or `PhysicsSettings`.
 fn extract_media(obj: &Bound<'_, PyAny>) -> Option<StagedComponent> {
     if let Ok(a) = obj.cast::<PyAudioSource>() {
         return Some(StagedComponent::AudioSource(a.get().inner.clone()));
@@ -2012,6 +2086,9 @@ fn extract_media(obj: &Bound<'_, PyAny>) -> Option<StagedComponent> {
     }
     if let Ok(n) = obj.cast::<crate::net::PyNetworkObject>() {
         return Some(StagedComponent::NetworkObject(n.get().inner()));
+    }
+    if let Ok(p) = obj.cast::<PyPhysicsSettings>() {
+        return Some(StagedComponent::PhysicsSettings(p.get().inner()));
     }
     None
 }

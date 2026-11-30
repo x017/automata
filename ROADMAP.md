@@ -1557,18 +1557,54 @@ game today, and F1i (competitive multiplayer) builds on H3. The decisions,
 reasons and open questions are in
 [`NEXT_PLANS.md` #10](NEXT_PLANS.md#10-physics-improvements--decided).
 
-### H1. Fixes and game feel ⬜ L
+### H1. Fixes and game feel 🔨 L
 The fixed-step bug, smooth motion, and the everyday tools platformers,
 shooters and puzzle games reach for.
 
-#### H1a. Fixed step and smooth motion ⬜ M
-The core runner (exported games, web, Android, `run_scene`) forces a
-physics step every frame, so a 144 Hz screen runs a 60 Hz game about 2.4×
+#### H1a. Fixed step and smooth motion ✅ M
+The core runner (exported games, web, Android, `run_scene`) forced a
+physics step every frame, so a 144 Hz screen ran a 60 Hz game about 2.4×
 too fast. Step only on accumulated time (with a capped catch-up, like
 Oberon Play), and **interpolate** drawn transforms between the last two
 steps so bodies don't stutter when frame and physics rates differ. A
-**Physics Rate** project setting (30/60/120 Hz), the same in both
-runners, with tests at 30, 60, 144 and 240 fps.
+**Physics Rate** setting (30/60/120 Hz), the same in both runners, with
+tests at 30, 60, 144 and 240 fps.
+
+Done:
+- **The bug:** `automata-core` `step_physics` no longer adds a step when
+  less than one has built up. It runs whole steps of accumulated time, at
+  most 5 a frame (a longer stall drops the backlog, as Oberon Play does),
+  with a hair of slack so a frame of exactly one timestep never rounds
+  down to none. `PhysicsClock::RealTime` drives windowed, web and Android
+  runs and paced or fixed-delta headless runs; headless runs going flat
+  out (no `target_fps`, no `fixed_delta`) use `PhysicsClock::EveryFrame`,
+  one step per frame as before, so tests that count frames still work.
+- **Smooth Motion:** `automata_physics::MotionSmoothing`
+  (`smoothing.rs`) remembers dynamic bodies' and character controllers'
+  poses (whatever their body type; not `Remote` copies) before each step,
+  and after the frame's steps writes the pose `accumulator / timestep` of
+  the way from the previous to the current one into the `Transform`. So
+  scripts, cameras and the 2D follow camera see what's drawn. Before the
+  next step the true pose goes back, unless a script moved the entity in
+  between (a teleport, kept unsmoothed). On in drawn frames (the windowed
+  runtime and Oberon's view); off headless and in Oberon's tests.
+- **Physics Settings** component (`rate` 10–240, default 60; `smooth`,
+  default on), one per scene: scene file `physics_settings`,
+  `at.PhysicsSettings(rate=, smooth=)`, Oberon Inspector (Rate: 30/60/120
+  per second, Smooth Motion), Oberon Play's `timestep` and
+  `set_smoothing`, and `automata check` warnings for two of them or a
+  rate it clamps.
+- **Tests:** the same simulated time at 30, 60, 144, 165 and 240 fps and
+  a capped stall (core); one step per flat-out headless frame at the
+  scene's rate; a falling ball drawn lower every 144 fps frame with
+  smoothing and repeating heights without; teleports, despawns and which
+  entities are smoothed (physics); the same in Oberon Play; the Inspector
+  fields; scene file round trip; `automata check`; Python settings,
+  saving, and game speed at rates 30/60/120.
+- **Example:** Pixel Peaks has a "Physics" entity (60 per second, Smooth
+  Motion), so its hero glides on fast screens.
+- **Docs:** Physics guide (*Physics rate and smooth motion*), game loop,
+  performance, 2D, Inspector, API reference.
 
 #### H1b. Collision layers ⬜ M
 Up to 16 named layers in the project settings and a layer matrix (what
@@ -1732,7 +1768,7 @@ animation. Reorder any time by telling me.
 | 45 | F1a Spawning from scripts | M | ✅ |
 | 46 | F1b Connections | M | ✅ |
 | 47 | F1c Replication | L | ✅ |
-| 48 | H1a Fixed step and smooth motion | M | ⬜ |
+| 48 | H1a Fixed step and smooth motion | M | ✅ |
 | 49 | H1b Collision layers | M | ⬜ |
 | 50 | H1c Locks, fast bodies, one-way platforms | M | ⬜ |
 | 51 | H1d More 2D shapes | M | ⬜ |

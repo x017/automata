@@ -489,6 +489,8 @@ pub enum Flag {
     NetVelocity,
     /// The network object's animation is copied.
     NetAnimation,
+    /// Physics Settings: show bodies between steps.
+    PhysicsSmooth,
     /// The animation's clip starts over when it ends.
     AnimLoop,
     /// The animation's clip plays when the game starts.
@@ -556,6 +558,21 @@ pub enum Choice {
     VideoFit,
     /// Who simulates a network object: Server or Owner.
     NetAuthority,
+    /// Physics steps per second: 30, 60 or 120.
+    PhysicsRate,
+}
+
+/// The Physics Settings rates offered in the Inspector.
+const PHYSICS_RATES: [u32; 3] = [30, 60, 120];
+
+/// A physics rate's menu label.
+fn physics_rate_label(rate: u32) -> &'static str {
+    match rate {
+        30 => "30 per second",
+        60 => "60 per second",
+        120 => "120 per second",
+        _ => "Custom",
+    }
 }
 
 /// A network authority's menu label.
@@ -1642,6 +1659,7 @@ pub fn get_flag(data: &EntityData, flag: Flag) -> Option<bool> {
         Flag::NetTransform => data.network_object.as_ref()?.transform,
         Flag::NetVelocity => data.network_object.as_ref()?.velocity,
         Flag::NetAnimation => data.network_object.as_ref()?.animation,
+        Flag::PhysicsSmooth => data.physics_settings.as_ref()?.smooth,
         Flag::AnimLoop => data.animation.as_ref()?.looping,
         Flag::AnimPlayOnStart => data.animation.as_ref()?.play_on_start,
         Flag::AnimRootMotion => data.animation.as_ref()?.root_motion,
@@ -1722,6 +1740,10 @@ pub fn toggle(data: &mut EntityData, flag: Flag) -> bool {
                 };
                 *slot = !*slot;
             }
+            None => return false,
+        },
+        Flag::PhysicsSmooth => match &mut data.physics_settings {
+            Some(p) => p.smooth = !p.smooth,
             None => return false,
         },
         Flag::NetTransform | Flag::NetVelocity | Flag::NetAnimation => {
@@ -1889,6 +1911,7 @@ pub fn choice_label(data: &EntityData, choice: Choice) -> Option<&'static str> {
         Choice::VideoTarget => video_target_label(data.video_player.as_ref()?.target),
         Choice::VideoFit => video_fit_label(data.video_player.as_ref()?.fit),
         Choice::NetAuthority => net_authority_label(data.network_object.as_ref()?.authority),
+        Choice::PhysicsRate => physics_rate_label(data.physics_settings.as_ref()?.rate),
     })
 }
 
@@ -2079,6 +2102,10 @@ pub fn cycle(data: &mut EntityData, choice: Choice) -> bool {
         },
         Choice::VideoFit => match &mut data.video_player {
             Some(v) => v.fit = next_of(&automata_core::VideoFit::ALL, v.fit),
+            None => return false,
+        },
+        Choice::PhysicsRate => match &mut data.physics_settings {
+            Some(p) => p.rate = next_of(&PHYSICS_RATES, p.rate),
             None => return false,
         },
         Choice::NetAuthority => match &mut data.network_object {
@@ -2440,6 +2467,29 @@ mod tests {
             transform: Some(TransformData::default()),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn physics_settings_fields_edit_it() {
+        use crate::doc::ComponentKind;
+        let mut d = EntityData::default();
+        assert_eq!(choice_label(&d, Choice::PhysicsRate), None);
+        ComponentKind::PhysicsSettings.add_to(&mut d);
+        assert!(ComponentKind::PhysicsSettings.present_in(&d));
+        assert_eq!(choice_label(&d, Choice::PhysicsRate), Some("60 per second"));
+        assert_eq!(
+            choice_options(&d, Choice::PhysicsRate),
+            ["60 per second", "120 per second", "30 per second"]
+        );
+        assert!(set_choice(&mut d, Choice::PhysicsRate, "30 per second"));
+        assert_eq!(d.physics_settings.unwrap().rate, 30);
+        d.physics_settings.as_mut().unwrap().rate = 45;
+        assert_eq!(choice_label(&d, Choice::PhysicsRate), Some("Custom"));
+        assert_eq!(get_flag(&d, Flag::PhysicsSmooth), Some(true));
+        assert!(toggle(&mut d, Flag::PhysicsSmooth));
+        assert_eq!(get_flag(&d, Flag::PhysicsSmooth), Some(false));
+        ComponentKind::PhysicsSettings.remove_from(&mut d);
+        assert!(d.physics_settings.is_none());
     }
 
     #[test]

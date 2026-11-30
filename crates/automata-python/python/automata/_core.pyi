@@ -351,6 +351,17 @@ class PostShader:
     params: list[float]
     def __init__(self, shader: str, params: Optional[list[float]] = None) -> None: ...
 
+class PhysicsSettings:
+    """Scene-wide physics (one per scene, usually on an entity called
+    "Physics"). ``rate`` is physics steps per second (10 to 240; 60 when a
+    scene has none). ``smooth`` shows bodies and characters part-way between
+    steps so they move as smoothly as the screen draws."""
+
+    rate: int
+    smooth: bool
+    timestep: float
+    def __init__(self, rate: int = 60, smooth: bool = True) -> None: ...
+
 class Environment:
     """Scene-wide look: sky and sun, ambient, exposure, tone mapping, fog
     (optionally height fog lying low), god rays and depth of field

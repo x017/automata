@@ -1,8 +1,8 @@
 # Guide: Physics
 
 Rapier-powered rigid bodies in 3D and 2D, a character controller, and
-raycasts — stepped at a fixed 60 Hz so gameplay is identical at any frame
-rate.
+raycasts — stepped at a fixed rate (60 a second by default) so gameplay is
+identical at any frame rate, and drawn smoothly between steps.
 
 ## Bodies
 
@@ -57,6 +57,38 @@ stores only the path.
 
 > **2D and 3D are separate worlds.** A `Collider2D` never touches a
 > `Collider3D`. Pick one per game; per entity, use the matching family.
+
+## Physics rate and smooth motion
+
+Physics runs in fixed steps, 60 a second unless the scene says otherwise,
+whatever the screen's refresh rate. A frame runs as many steps as the
+time since the last one holds (at most five; after a long stall the
+backlog is dropped). So a 30 FPS phone and a 240 Hz monitor run the game
+at the same speed.
+
+A scene can set its own rate and smoothing with one **Physics Settings**
+component (in Oberon: add it to any entity, usually an empty one called
+"Physics"):
+
+```python
+scene.add(at.Entity("Physics").add(at.PhysicsSettings(rate=60, smooth=True)))
+```
+
+| Setting | What it does |
+|---|---|
+| `rate` | Steps per second, 10 to 240 (Oberon offers 30, 60 and 120). **30** halves the physics cost (phones, hundreds of bodies). **120** is steadier for fast objects and tall stacks. |
+| `smooth` | **Smooth Motion** (on by default): each drawn frame shows dynamic bodies and characters part-way between their last two steps, so they move as smoothly as the screen draws instead of stuttering between 60 positions a second. It costs one step of delay (17 ms at 60). Off shows each step as it is. |
+
+With smoothing on, an entity's `transform` holds the smoothed pose during
+the frame, so cameras and labels that follow it don't jitter against it.
+Physics itself always uses the true pose. Setting a position from a script
+still teleports the body there at once, unsmoothed. Kinematic and fixed
+bodies move when your script moves them, so they aren't smoothed.
+
+Headless runs (`headless=True` with no `target_fps` and no `fixed_delta`)
+take exactly one step per frame, since there's no real time to follow, so
+tests can count frames. Give them `fixed_delta=1/60` to follow game time
+instead.
 
 ## The per-frame toolbox
 
@@ -287,6 +319,8 @@ def on_update(self, ctx):
 
 ## Common pitfalls
 
+- **Bodies stutter on a fast screen:** check the scene's Physics Settings
+  haven't turned Smooth Motion off.
 - **Player falls through the floor:** collider sizes don't match the
   visual scale (use full sizes), or the floor lacks `RigidBody.fixed()`.
 - **Kinematic character never moves:** you set `Transform.position` instead

@@ -123,6 +123,7 @@ pub fn init_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<components::PyEnvironment>()?;
     m.add_class::<components::PyWater>()?;
     m.add_class::<components::PyPostShader>()?;
+    m.add_class::<components::PyPhysicsSettings>()?;
     m.add_class::<foliage::PyGrass>()?;
     m.add_class::<foliage::PyScatter>()?;
     m.add_class::<terrain::PyTerrain>()?;

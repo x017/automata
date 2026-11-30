@@ -2144,6 +2144,8 @@ impl EditorApp {
             PlayState::Editing => {
                 self.doc.end_gesture();
                 let mut session = PlaySession::start(&self.doc);
+                // The view draws every frame: show bodies between steps.
+                session.set_smoothing(true);
                 if let Some(warning) = session.nav_warning.take() {
                     self.ui.log(LogLevel::Warn, warning);
                 }

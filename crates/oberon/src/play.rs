@@ -94,6 +94,13 @@ pub struct PlaySession {
     /// `(entity index in doc, ECS entity)` for every entity with a transform.
     map: Vec<(usize, Entity)>,
     accumulator: f32,
+    /// Seconds per physics step: the scene's Physics Settings rate, or
+    /// [`TIMESTEP`].
+    pub timestep: f32,
+    /// Shows bodies between physics steps; on when the editor draws Play
+    /// (see [`Self::set_smoothing`]) and the scene doesn't turn it off.
+    smoothing: automata_physics::MotionSmoothing,
+    smooth: bool,
     /// Whether the simulation is paused.
     pub paused: bool,
     /// Simulated seconds since Play.
@@ -245,6 +252,8 @@ impl PlaySession {
             })
             .collect();
 
+        let timestep = automata_physics::PhysicsSettings::find(scene.world())
+            .map_or(TIMESTEP, |s| s.timestep());
         let mut physics = PhysicsWorld3D::new();
         physics.sync_from_scene(scene.world_mut());
         let mut physics2d = automata_physics::PhysicsWorld2D::new();
@@ -260,6 +269,9 @@ impl PlaySession {
             physics2d,
             map,
             accumulator: 0.0,
+            timestep,
+            smoothing: automata_physics::MotionSmoothing::new(),
+            smooth: false,
             paused: false,
             elapsed: 0.0,
             steps: 0,
@@ -1080,20 +1092,38 @@ impl PlaySession {
         };
         automata_scene::animate_on(self.scene.world_mut(), dt.clamp(0.0, 0.25), Some(&ground));
         automata_scene::animate_sprites(self.scene.world_mut(), dt.clamp(0.0, 0.25));
+        let smooth = self.smoothing_on();
+        self.smoothing.restore(self.scene.world_mut());
+        if !smooth {
+            self.smoothing.clear();
+        }
         self.accumulator += dt.clamp(0.0, 0.25);
         let mut steps = 0;
-        while self.accumulator >= TIMESTEP && steps < MAX_STEPS {
-            self.accumulator -= TIMESTEP;
+        while self.accumulator >= self.timestep && steps < MAX_STEPS {
+            self.accumulator -= self.timestep;
             steps += 1;
-            self.step_once();
+            if smooth {
+                self.smoothing.before_step(self.scene.world());
+            }
+            self.physics_step();
         }
         if steps == MAX_STEPS {
             self.accumulator = 0.0;
         }
-        if steps > 0 {
+        if smooth {
+            self.smoothing.after_steps(self.scene.world(), steps > 0);
+            let alpha = self.accumulator / self.timestep;
+            self.smoothing.show(self.scene.world_mut(), alpha);
+        }
+        if steps > 0 || (smooth && !self.smoothing.is_empty()) {
             self.write_back();
+        }
+        if steps > 0 {
             #[allow(clippy::cast_precision_loss)] // a handful of steps
-            automata_scene::simulate_particles(self.scene.world_mut(), steps as f32 * TIMESTEP);
+            automata_scene::simulate_particles(
+                self.scene.world_mut(),
+                steps as f32 * self.timestep,
+            );
             // The models moved: what's attached to them follows.
             automata_scene::attach_to_bones(self.scene.world_mut());
         }
@@ -1113,8 +1143,31 @@ impl PlaySession {
             .sum()
     }
 
-    /// Runs exactly one physics step (used by tests and frame stepping).
+    /// Shows bodies between physics steps when `on` (the editor's view
+    /// does; tests that check exact positions don't), unless the scene's
+    /// Physics Settings turn smoothing off.
+    pub fn set_smoothing(&mut self, on: bool) {
+        self.smooth = on;
+    }
+
+    /// Whether bodies are shown between physics steps right now.
+    #[must_use]
+    pub fn smoothing_on(&self) -> bool {
+        self.smooth
+            && automata_physics::PhysicsSettings::find(self.scene.world()).is_none_or(|s| s.smooth)
+    }
+
+    /// Runs exactly one physics step (used by tests and frame stepping),
+    /// showing where it left everything.
     pub fn step_once(&mut self) {
+        self.smoothing.restore(self.scene.world_mut());
+        self.smoothing.clear();
+        self.physics_step();
+    }
+
+    /// One physics step at [`Self::timestep`].
+    fn physics_step(&mut self) {
+        let timestep = self.timestep;
         let world = self.scene.world_mut();
         self.physics.sync_from_scene(world);
         self.drive_characters();
@@ -1125,17 +1178,17 @@ impl PlaySession {
             world,
             &automata_nav::AgentWorld {
                 nav: self.nav.as_deref(),
-                dt: TIMESTEP,
+                dt: timestep,
                 grounded: &grounded,
             },
         );
         self.physics.sync_from_scene(world);
-        self.physics.move_characters(world, TIMESTEP);
-        let _tick = self.physics.step(world, TIMESTEP);
+        self.physics.move_characters(world, timestep);
+        let _tick = self.physics.step(world, timestep);
         self.physics2d.sync_from_scene(world);
-        self.physics2d.move_characters(world, TIMESTEP);
-        let _tick = self.physics2d.step(world, TIMESTEP);
-        self.elapsed += TIMESTEP;
+        self.physics2d.move_characters(world, timestep);
+        let _tick = self.physics2d.step(world, timestep);
+        self.elapsed += timestep;
         self.steps += 1;
     }
 
@@ -1174,7 +1227,7 @@ impl PlaySession {
             } else if grounded && c.vertical <= 0.0 {
                 -2.0 // keep in contact with the ground
             } else {
-                (c.vertical - CHARACTER_GRAVITY * TIMESTEP).max(-50.0)
+                (c.vertical - CHARACTER_GRAVITY * self.timestep).max(-50.0)
             };
             // Side view: left/right walks along X (forward/back does
             // nothing), whichever way the camera looks.
@@ -1467,6 +1520,46 @@ pub(crate) mod tests {
             doc.entities[idx].data.transform.unwrap().position[1],
             start_y
         );
+    }
+
+    /// The cube's drawn height each frame of a 144 fps Play.
+    fn cube_heights(settings: Option<automata_physics::PhysicsSettings>) -> (f32, Vec<f32>) {
+        let mut doc = Document::starter();
+        let id = doc.create(CreateKind::PhysicsCube);
+        let idx = doc.index_of(id).unwrap();
+        if let Some(settings) = settings {
+            let world = doc.create(CreateKind::Empty);
+            let w = doc.index_of(world).unwrap();
+            doc.entities[w].data.physics_settings = Some(settings);
+        }
+        let mut play = PlaySession::start(&doc);
+        play.set_smoothing(true);
+        let heights = (0..40)
+            .map(|_| {
+                play.update(1.0 / 144.0);
+                play.doc.entities[idx].data.transform.unwrap().position[1]
+            })
+            .collect();
+        (play.timestep, heights)
+    }
+
+    #[test]
+    fn play_shows_bodies_between_steps_at_the_scenes_rate() {
+        let (timestep, smooth) = cube_heights(None);
+        assert!((timestep - TIMESTEP).abs() < 1e-9);
+        for pair in smooth[3..].windows(2) {
+            assert!(pair[1] < pair[0], "lower every frame: {smooth:?}");
+        }
+        let (timestep, choppy) = cube_heights(Some(automata_physics::PhysicsSettings {
+            rate: 30,
+            smooth: false,
+        }));
+        assert!((timestep - 1.0 / 30.0).abs() < 1e-9);
+        let repeats = choppy[3..]
+            .windows(2)
+            .filter(|p| (p[0] - p[1]).abs() < 1e-6)
+            .count();
+        assert!(repeats > 20, "30 Hz unsmoothed repeats: {choppy:?}");
     }
 
     #[test]

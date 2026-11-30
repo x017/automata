@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Guide: Physics · AUTOMATA docs</title>
-<meta name="description" content="Rapier-powered rigid bodies in 3D and 2D, a character controller, and raycasts — stepped at a fixed 60 Hz so gameplay is identical at any frame rate.">
+<meta name="description" content="Rapier-powered rigid bodies in 3D and 2D, a character controller, and raycasts — stepped at a fixed rate (60 a second by default) so gameplay is identical at any frame rate, and drawn smoothly…">
 <meta name="theme-color" content="#000000">
 <link rel="stylesheet" href="../_static/docs.css">
 <script>window.DOCS_ROOT = "../";</script>
@@ -34,8 +34,8 @@
     <article class="prose">
 <h1>Guide: Physics</h1>
 <p>Rapier-powered rigid bodies in 3D and 2D, a character controller, and
-raycasts — stepped at a fixed 60 Hz so gameplay is identical at any frame
-rate.</p>
+raycasts — stepped at a fixed rate (60 a second by default) so gameplay is
+identical at any frame rate, and drawn smoothly between steps.</p>
 <h2 id="bodies">Bodies<a class="anchor" href="#bodies" aria-label="Link to this section">#</a></h2>
 <div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>at.RigidBody.dynamic()              <span class="tok-c"># gravity, forces, collisions — crates, balls</span>
 at.RigidBody.fixed()                <span class="tok-c"># never moves — floors, walls, platforms</span>
@@ -73,6 +73,26 @@ it for dynamic bodies a box or capsule fits badly.</li><li>Boxes, balls and caps
 fit.</li></ul>
 <aside class="note"><p><strong>2D and 3D are separate worlds.</strong> A <code>Collider2D</code> never touches a
 <code>Collider3D</code>. Pick one per game; per entity, use the matching family.</p></aside>
+<h2 id="physics-rate-and-smooth-motion">Physics rate and smooth motion<a class="anchor" href="#physics-rate-and-smooth-motion" aria-label="Link to this section">#</a></h2>
+<p>Physics runs in fixed steps, 60 a second unless the scene says otherwise,
+whatever the screen's refresh rate. A frame runs as many steps as the
+time since the last one holds (at most five; after a long stall the
+backlog is dropped). So a 30 FPS phone and a 240 Hz monitor run the game
+at the same speed.</p>
+<p>A scene can set its own rate and smoothing with one <strong>Physics Settings</strong>
+component (in Oberon: add it to any entity, usually an empty one called
+"Physics"):</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>scene.add(at.Entity(<span class="tok-s">&quot;Physics&quot;</span>).add(at.PhysicsSettings(rate=<span class="tok-n">60</span>, smooth=<span class="tok-b">True</span>)))</code></pre></div>
+<div class="table"><table><thead><tr><th>Setting</th><th>What it does</th></tr></thead><tbody><tr><td><code>rate</code></td><td>Steps per second, 10 to 240 (Oberon offers 30, 60 and 120). <strong>30</strong> halves the physics cost (phones, hundreds of bodies). <strong>120</strong> is steadier for fast objects and tall stacks.</td></tr><tr><td><code>smooth</code></td><td><strong>Smooth Motion</strong> (on by default): each drawn frame shows dynamic bodies and characters part-way between their last two steps, so they move as smoothly as the screen draws instead of stuttering between 60 positions a second. It costs one step of delay (17 ms at 60). Off shows each step as it is.</td></tr></tbody></table></div>
+<p>With smoothing on, an entity's <code>transform</code> holds the smoothed pose during
+the frame, so cameras and labels that follow it don't jitter against it.
+Physics itself always uses the true pose. Setting a position from a script
+still teleports the body there at once, unsmoothed. Kinematic and fixed
+bodies move when your script moves them, so they aren't smoothed.</p>
+<p>Headless runs (<code>headless=True</code> with no <code>target_fps</code> and no <code>fixed_delta</code>)
+take exactly one step per frame, since there's no real time to follow, so
+tests can count frames. Give them <code>fixed_delta=1/60</code> to follow game time
+instead.</p>
 <h2 id="the-per-frame-toolbox">The per-frame toolbox<a class="anchor" href="#the-per-frame-toolbox" aria-label="Link to this section">#</a></h2>
 <div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>ctx.physics.grounded(player)                       <span class="tok-c"># standing on something?</span>
 ctx.physics.velocity(entity)                       <span class="tok-c"># current (vx, vy, vz)</span>
@@ -231,7 +251,8 @@ slopes:</p>
 <code>autostep</code>, <code>max_slope_climb_angle</code>, <code>min_slope_slide_angle</code>,
 <code>offset</code>, <code>slide</code>, and <code>mode=&quot;normal&quot;</code> (or <code>&quot;autostep&quot;</code>-friendly setups).</p>
 <h2 id="common-pitfalls">Common pitfalls<a class="anchor" href="#common-pitfalls" aria-label="Link to this section">#</a></h2>
-<ul><li><strong>Player falls through the floor:</strong> collider sizes don't match the
+<ul><li><strong>Bodies stutter on a fast screen:</strong> check the scene's Physics Settings
+haven't turned Smooth Motion off.</li><li><strong>Player falls through the floor:</strong> collider sizes don't match the
 visual scale (use full sizes), or the floor lacks <code>RigidBody.fixed()</code>.</li><li><strong>Kinematic character never moves:</strong> you set <code>Transform.position</code> instead
 of <code>character_velocity</code> — the solver only sees the velocity component.</li><li><strong>A joint drifts apart or explodes:</strong> the bodies are very different in
 mass (a 1 kg link holding a 1000 kg ball). Raise the light ones' collider
@@ -244,7 +265,7 @@ try <code>friction(0.2)</code> on the wall or clamp velocity yourself.</li></ul>
     <footer class="pager"><a class="prev" href="touch-controls.html"><small>Previous</small>Touch controls</a><a class="next" href="events-and-resources.html"><small>Next</small>Events &amp; resources</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/guides/physics.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#bodies">Bodies</a></li><li class="l2"><a href="#colliders">Colliders</a></li><li class="l3"><a href="#colliders-from-models">Colliders from models</a></li><li class="l2"><a href="#the-per-frame-toolbox">The per-frame toolbox</a></li><li class="l2"><a href="#water">Water</a></li><li class="l3"><a href="#ripples-and-wakes">Ripples and wakes</a></li><li class="l3"><a href="#splashes-and-spray">Splashes and spray</a></li><li class="l2"><a href="#joints">Joints</a></li><li class="l3"><a href="#joints-in-scripts">Joints in scripts</a></li><li class="l3"><a href="#joints-in-oberon">Joints in Oberon</a></li><li class="l2"><a href="#the-character-controller">The character controller</a></li><li class="l2"><a href="#common-pitfalls">Common pitfalls</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#bodies">Bodies</a></li><li class="l2"><a href="#colliders">Colliders</a></li><li class="l3"><a href="#colliders-from-models">Colliders from models</a></li><li class="l2"><a href="#physics-rate-and-smooth-motion">Physics rate and smooth motion</a></li><li class="l2"><a href="#the-per-frame-toolbox">The per-frame toolbox</a></li><li class="l2"><a href="#water">Water</a></li><li class="l3"><a href="#ripples-and-wakes">Ripples and wakes</a></li><li class="l3"><a href="#splashes-and-spray">Splashes and spray</a></li><li class="l2"><a href="#joints">Joints</a></li><li class="l3"><a href="#joints-in-scripts">Joints in scripts</a></li><li class="l3"><a href="#joints-in-oberon">Joints in Oberon</a></li><li class="l2"><a href="#the-character-controller">The character controller</a></li><li class="l2"><a href="#common-pitfalls">Common pitfalls</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

@@ -162,6 +162,10 @@ def build():
         )
     )
 
+    # Physics steps 60 times a second; Smooth Motion draws the hero
+    # between steps, so it glides on 120 and 144 Hz screens too.
+    scene.add(at.Entity("Physics").add(at.PhysicsSettings(rate=60, smooth=True)))
+
     # Ten cells tall; it trails the player and stays over the level.
     scene.add(
         at.Entity("Camera")

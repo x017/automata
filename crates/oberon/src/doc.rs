@@ -321,6 +321,8 @@ pub enum ComponentKind {
     VideoPlayer,
     /// Copied to every player in a network game.
     Network,
+    /// Scene-wide physics: steps per second and smooth motion.
+    PhysicsSettings,
     /// Follows a bone of another entity's model (a sword in a hand).
     Attach,
     /// Lets an animated model go limp and fall under physics.
@@ -345,7 +347,7 @@ pub enum ComponentKind {
 
 impl ComponentKind {
     /// Every addable component, in menu order.
-    pub const ALL: [Self; 30] = [
+    pub const ALL: [Self; 31] = [
         Self::Mesh,
         Self::Animation,
         Self::Light,
@@ -366,6 +368,7 @@ impl ComponentKind {
         Self::AudioSource,
         Self::VideoPlayer,
         Self::Network,
+        Self::PhysicsSettings,
         Self::Attach,
         Self::Ragdoll,
         Self::NavAgent,
@@ -402,6 +405,7 @@ impl ComponentKind {
             Self::AudioSource => "Audio Source",
             Self::VideoPlayer => "Video Player",
             Self::Network => "Network Object",
+            Self::PhysicsSettings => "Physics Settings",
             Self::Attach => "Attach To Bone",
             Self::Ragdoll => "Ragdoll",
             Self::NavAgent => "Nav Agent",
@@ -439,6 +443,7 @@ impl ComponentKind {
             Self::AudioSource => data.audio_source.is_some(),
             Self::VideoPlayer => data.video_player.is_some(),
             Self::Network => data.network_object.is_some(),
+            Self::PhysicsSettings => data.physics_settings.is_some(),
             Self::Attach => data.attach.is_some(),
             Self::Ragdoll => data.ragdoll.is_some(),
             Self::NavAgent => data.nav_agent.is_some(),
@@ -568,6 +573,10 @@ impl ComponentKind {
                 data.network_object
                     .get_or_insert_with(automata_core::NetworkObject::default);
             }
+            Self::PhysicsSettings => {
+                data.physics_settings
+                    .get_or_insert_with(automata_physics::PhysicsSettings::default);
+            }
             Self::Attach => {
                 data.attach
                     .get_or_insert_with(automata_core::scene_file::AttachData::default);
@@ -647,6 +656,7 @@ impl ComponentKind {
             Self::AudioSource => dst.audio_source.clone_from(&src.audio_source),
             Self::VideoPlayer => dst.video_player.clone_from(&src.video_player),
             Self::Network => dst.network_object.clone_from(&src.network_object),
+            Self::PhysicsSettings => dst.physics_settings = src.physics_settings,
             Self::Attach => dst.attach.clone_from(&src.attach),
             Self::Ragdoll => dst.ragdoll.clone_from(&src.ragdoll),
             Self::NavAgent => dst.nav_agent.clone_from(&src.nav_agent),
@@ -686,6 +696,7 @@ impl ComponentKind {
             Self::AudioSource => data.audio_source = None,
             Self::VideoPlayer => data.video_player = None,
             Self::Network => data.network_object = None,
+            Self::PhysicsSettings => data.physics_settings = None,
             Self::Attach => data.attach = None,
             Self::Ragdoll => data.ragdoll = None,
             Self::NavAgent => data.nav_agent = None,

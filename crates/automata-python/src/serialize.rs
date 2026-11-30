@@ -31,6 +31,7 @@ pub fn staged_to_entity_data(entity: &StagedEntity) -> EntityData {
             StagedComponent::Environment(e) => data.environment = Some(*e),
             StagedComponent::Water(w) => data.water = Some(*w),
             StagedComponent::PostShader(p) => data.post_shader = Some(p.clone()),
+            StagedComponent::PhysicsSettings(p) => data.physics_settings = Some(*p),
             StagedComponent::AudioSource(a) => data.audio_source = Some(a.clone()),
             StagedComponent::VideoPlayer(v) => data.video_player = Some(v.clone()),
             StagedComponent::NetworkObject(n) => data.network_object = Some(n.clone()),
@@ -85,6 +86,7 @@ pub fn entity_data_to_staged(data: &EntityData) -> StagedEntity {
     components.extend(data.environment.map(StagedComponent::Environment));
     components.extend(data.water.map(StagedComponent::Water));
     components.extend(data.post_shader.clone().map(StagedComponent::PostShader));
+    components.extend(data.physics_settings.map(StagedComponent::PhysicsSettings));
     components.extend(data.grass.clone().map(StagedComponent::Grass));
     components.extend(data.scatter.clone().map(StagedComponent::Scatter));
     components.extend(data.terrain.clone().map(StagedComponent::Terrain));

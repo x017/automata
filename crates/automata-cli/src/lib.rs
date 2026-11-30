@@ -727,6 +727,7 @@ pub fn validate(project: &Path, cfg: &BuildConfig) -> Vec<Message> {
                         for entity in &file.entities {
                             check_entity(project, base, &file, entity, &mut out);
                         }
+                        check_physics_settings(&file, &mut out);
                     }
                 },
             }
@@ -1393,6 +1394,40 @@ fn check_network_object(
         out.push(Message::warn(format!(
             "{who}: the Network Object's Max Speed only limits Owner objects"
         )));
+    }
+}
+
+/// Checks the scene's Physics Settings: one per scene, at a rate physics
+/// runs at.
+fn check_physics_settings(file: &automata_core::scene_file::SceneFile, out: &mut Vec<Message>) {
+    let with: Vec<_> = file
+        .entities
+        .iter()
+        .filter_map(|e| {
+            Some((
+                e.name.as_deref().unwrap_or("an entity"),
+                e.physics_settings?,
+            ))
+        })
+        .collect();
+    if with.len() > 1 {
+        let names: Vec<_> = with.iter().map(|(who, _)| *who).collect();
+        out.push(Message::warn(format!(
+            "More than one entity has Physics Settings ({}); only {}'s are used",
+            names.join(", "),
+            names[0]
+        )));
+    }
+    for (who, settings) in with {
+        if settings.clamped_rate() != settings.rate {
+            out.push(Message::warn(format!(
+                "{who}: a physics rate of {} per second runs as {} (it can be {} to {})",
+                settings.rate,
+                settings.clamped_rate(),
+                automata_physics::smoothing::MIN_RATE,
+                automata_physics::smoothing::MAX_RATE
+            )));
+        }
     }
 }
 
@@ -3256,6 +3291,51 @@ mod tests {
         assert!(
             has(Level::Warning, "Mute: the Audio Source has no clip"),
             "{problems:?}"
+        );
+    }
+
+    #[test]
+    fn validation_checks_physics_settings() {
+        use automata_core::scene_file::{EntityData, SceneFile};
+        use automata_physics::PhysicsSettings;
+        let dir = project("physics_settings");
+        let entity = |name: &str, rate: u32| EntityData {
+            name: Some(name.into()),
+            physics_settings: Some(PhysicsSettings {
+                rate,
+                ..PhysicsSettings::default()
+            }),
+            ..Default::default()
+        };
+        let check = |entities: Vec<EntityData>| {
+            let scene = SceneFile {
+                version: 1,
+                entities,
+            };
+            std::fs::write(dir.join("s.ron"), scene.to_ron().unwrap()).unwrap();
+            let cfg = BuildConfig {
+                start_scene: Some("s.ron".into()),
+                ..BuildConfig::default()
+            };
+            validate(&dir, &cfg)
+                .into_iter()
+                .filter(|m| m.level == Level::Warning)
+                .map(|m| m.text)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(check(vec![entity("Physics", 120)]), Vec::<String>::new());
+        let warnings = check(vec![entity("Physics", 1000), entity("World", 60)]);
+        assert!(
+            warnings
+                .iter()
+                .any(|w| w.contains("Physics Settings (Physics, World)")),
+            "{warnings:?}"
+        );
+        assert!(
+            warnings
+                .iter()
+                .any(|w| w.contains("Physics: a physics rate of 1000 per second runs as 240")),
+            "{warnings:?}"
         );
     }
 

@@ -85,8 +85,9 @@ Every runner advances the game by exactly 1/60 s per frame (the
 `fixed_delta` option of `at.Game`). Physics therefore takes one step per
 frame however long the frame took, and each row shows the cost of one
 60 Hz frame. A real game that falls below 60 FPS runs extra physics steps
-to catch up, up to four per frame, so it slows down faster than these
-rows suggest.
+to catch up, up to five per frame, so it slows down faster than these
+rows suggest. A scene's [Physics Settings](physics.md#physics-rate-and-smooth-motion)
+rate of 30 halves the physics cost.
 
 ## Measure on your machine
 

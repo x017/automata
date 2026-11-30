@@ -129,6 +129,10 @@ pub struct EntityData {
     /// Character velocity.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub character_velocity: Option<automata_physics::CharacterVelocity>,
+    /// Scene-wide physics: steps per second and smooth motion (one per
+    /// scene).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub physics_settings: Option<automata_physics::PhysicsSettings>,
     /// A joint holding this entity's body to another's (or to the world).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub joint: Option<automata_physics::Joint>,
@@ -461,6 +465,7 @@ impl SceneFile {
             if let Some(velocity) = eref.get::<&automata_physics::CharacterVelocity>() {
                 data.character_velocity = Some(*velocity);
             }
+            data.physics_settings = eref.get::<&automata_physics::PhysicsSettings>().map(|s| *s);
             if let Some(joint) = eref.get::<&automata_physics::Joint>() {
                 data.joint = Some((*joint).clone());
             }
@@ -628,6 +633,9 @@ pub fn spawn_entity(world: &mut SceneWorld, data: &EntityData) -> Entity {
     }
     if let Some(velocity) = &data.character_velocity {
         let _ = world.insert_one(entity, *velocity);
+    }
+    if let Some(settings) = data.physics_settings {
+        let _ = world.insert_one(entity, settings);
     }
     insert_gameplay(world, entity, data);
     if let Some(attach) = &data.attach {
@@ -1071,6 +1079,27 @@ mod tests {
         assert!((env.exposure - 2.0).abs() < f32::EPSILON);
         assert_eq!(env.tonemapping, automata_renderer::Tonemapping::Aces);
         assert!(!env.fog);
+    }
+
+    #[test]
+    fn physics_settings_round_trip_and_respawn() {
+        let settings = automata_physics::PhysicsSettings {
+            rate: 120,
+            smooth: false,
+        };
+        let mut world = SceneWorld::new();
+        world.spawn((settings,));
+        let file = SceneFile::from_world(&world);
+        let text = file.to_ron().unwrap();
+        assert!(text.contains("physics_settings"), "{text}");
+        let back = SceneFile::from_ron(&text).unwrap();
+        assert_eq!(back, file);
+        let mut again = SceneWorld::new();
+        back.apply_to_world(&mut again);
+        assert_eq!(
+            automata_physics::PhysicsSettings::find(&again),
+            Some(settings)
+        );
     }
 
     #[test]

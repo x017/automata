@@ -45,8 +45,14 @@ frames = game.run(update)</code></pre></div>
 <p>Every frame, in order:</p>
 <ol><li><strong>Time advances</strong> — <code>ctx.time.delta</code> (seconds since last frame),
 <code>elapsed</code>, <code>frame</code> (1-based counter) are refreshed.</li><li><strong>Events age</strong> — an event sent this frame becomes readable next frame,
-then expires.</li><li><strong>Physics steps</strong> — a fixed 60 Hz timestep, as many steps as fit the
-elapsed frame time. Frame rate never changes simulation speed.</li><li><strong>Your <code>update(ctx)</code> runs</strong> — input snapshot, scene snapshot, buffered
+then expires.</li><li><strong>Physics steps</strong> — at a fixed rate (60 a second, or the scene's
+<a href="physics.html#physics-rate-and-smooth-motion">Physics Settings</a>), as many
+steps as fit the elapsed time (at most five; a longer stall is dropped
+rather than caught up). Frame rate never changes simulation speed. With
+<strong>Smooth Motion</strong> (on by default) a drawn frame shows bodies and
+characters part-way between their last two steps, so a 144 Hz screen
+sees 144 different positions, not 60. Headless runs with no frame pacing
+and no <code>fixed_delta</code> take exactly one step per frame instead.</li><li><strong>Your <code>update(ctx)</code> runs</strong> — input snapshot, scene snapshot, buffered
 writes.</li><li><strong>Your buffered writes apply</strong> — transforms, velocities, camera changes,
 spawns, despawns all land at once.</li><li><strong>The frame renders</strong> (windowed mode) — the scene is recorded into a
 draw list and presented.</li></ol>

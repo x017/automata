@@ -172,7 +172,11 @@ impl<'a, F: FnMut(&mut AppContext<'_>)> Runtime<'a, F> {
             self.world.events_mut().send(event);
         }
         if let Some(timestep) = self.config.physics_timestep {
-            self.world.step_physics(delta.as_secs_f32(), timestep);
+            self.world.step_physics(
+                delta.as_secs_f32(),
+                timestep,
+                crate::app::PhysicsClock::RealTime { smooth: true },
+            );
         }
         self.world.pump_audio(delta.as_secs_f64());
 

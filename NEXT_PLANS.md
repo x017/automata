@@ -895,7 +895,7 @@ Run before everything else left on the roadmap.
 
 | Phase | What | Size |
 |---|---|---|
-| **H1a** | Fixed step bug, interpolation, Physics Rate setting, both runners. | M |
+| **H1a** ✅ | Fixed step bug, interpolation, Physics Rate setting, both runners. | M |
 | **H1b** | Collision layers and matrix, queries by layer. | M |
 | **H1c** | Locked axes, Fast (CCD), max speed, one-way colliders. | M |
 | **H1d** | 2D polygons, segments, polylines, merged tilemap outlines, Outline From Sprite. | M |

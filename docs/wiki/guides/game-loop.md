@@ -20,8 +20,14 @@ Every frame, in order:
    `elapsed`, `frame` (1-based counter) are refreshed.
 2. **Events age** — an event sent this frame becomes readable next frame,
    then expires.
-3. **Physics steps** — a fixed 60 Hz timestep, as many steps as fit the
-   elapsed frame time. Frame rate never changes simulation speed.
+3. **Physics steps** — at a fixed rate (60 a second, or the scene's
+   [Physics Settings](physics.md#physics-rate-and-smooth-motion)), as many
+   steps as fit the elapsed time (at most five; a longer stall is dropped
+   rather than caught up). Frame rate never changes simulation speed. With
+   **Smooth Motion** (on by default) a drawn frame shows bodies and
+   characters part-way between their last two steps, so a 144 Hz screen
+   sees 144 different positions, not 60. Headless runs with no frame pacing
+   and no `fixed_delta` take exactly one step per frame instead.
 4. **Your `update(ctx)` runs** — input snapshot, scene snapshot, buffered
    writes.
 5. **Your buffered writes apply** — transforms, velocities, camera changes,

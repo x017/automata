@@ -628,6 +628,13 @@
             )),
         ),
         (
+            name: Some("Physics"),
+            physics_settings: Some((
+                rate: 60,
+                smooth: true,
+            )),
+        ),
+        (
             name: Some("Camera"),
             transform: Some((
                 position: (2.5, 2.5, 0.0),
