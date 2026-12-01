@@ -68,12 +68,21 @@ def test_a_headless_run_shows_fast_pellets_and_settled_crates():
         if frame == 600:
             for name in ("Plain Hopper", "Fast Hopper"):
                 seen[name] = dict(ctx.scene[name].attributes.items())
+        # Where the first plain pellet and the gate were, for the failure
+        # message (it went through in every local run; CI saw it stopped
+        # once, unexplained).
+        pellet = ctx.scene.find("Plain Hopper Pellet 1")
+        if pellet is not None and frame < 80:
+            seen.setdefault("trace", []).append(
+                (frame, round(pellet.transform.position[1], 3),
+                 round(ctx.scene["Gate"].transform.position[0], 3),
+                 ctx.physics2d.body_count()))
 
     at.run_scene(LEVEL, headless=True, max_frames=600, update=after, fixed_delta=1 / 60)
     plain, fast = seen["Plain Hopper"], seen["Fast Hopper"]
     assert plain["dropped"] >= 30 and fast["dropped"] >= 30
     # Plain pellets mostly skip through the moving gate; Fast ones never do.
-    assert plain["passed"] > plain["dropped"] // 2, plain
+    assert plain["passed"] > plain["dropped"] // 2, (plain, seen.get("trace"))
     assert fast["passed"] == 0, fast
 
     # Crate 1 hangs over a ledge's edge without tipping (locked rotation).

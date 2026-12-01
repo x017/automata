@@ -48,7 +48,9 @@ wgpu = { version = "30", default-features = false, features = [
     "wgsl",
 ] }
 pollster = "1.0"
-glam = { version = "0.33", features = ["serde"] }
+# libm: the same trigonometry bits on every platform (deterministic physics,
+# H3a); Rapier's enhanced-determinism turns it on through glamx anyway.
+glam = { version = "0.33", features = ["serde", "libm"] }
 serde = { version = "1", features = ["derive"] }
 ron = "0.8"
 bytemuck = { version = "1", features = ["derive"] }
