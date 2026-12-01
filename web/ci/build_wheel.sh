@@ -13,8 +13,19 @@ repo="$(cd "$(dirname "$0")/../.." && pwd)"
 out="$repo/web/dist/wheel"
 stage="${STAGE:-$(mktemp -d)}"
 
-pyodide xbuildenv install "$PYODIDE_VERSION"
-pyodide xbuildenv install-emscripten
+# GitHub's release downloads now and then arrive damaged (a checksum
+# mismatch): try a few times before giving up.
+retry() {
+  local n
+  for n in 1 2 3 4; do
+    "$@" && return 0
+    echo "attempt $n of: $* failed; retrying in $((n * 15))s" >&2
+    sleep $((n * 15))
+  done
+  "$@"
+}
+retry pyodide xbuildenv install "$PYODIDE_VERSION"
+retry pyodide xbuildenv install-emscripten
 emsdk_dir="$(pyodide config get emsdk_dir 2>/dev/null || true)"
 if [ -z "$emsdk_dir" ] || [ ! -f "$emsdk_dir/emsdk_env.sh" ]; then
   emsdk_dir="$(dirname "$(find "$HOME" -path '*xbuildenv*' -name emsdk_env.sh -print -quit)")"
