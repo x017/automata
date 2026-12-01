@@ -8,8 +8,8 @@
 //! ```
 
 use automata_scene::{
-    tile_value, AutoTile, CameraFollow2D, Sprite2D, SpriteClip, TileOrientation, TilePattern,
-    Tilemap, MAX_TILEMAP_SIDE,
+    tile_value, AutoTile, CameraFollow2D, Layer2D, Layers2D, Sprite2D, SpriteClip, TileOrientation,
+    TilePattern, TileRule, TileRules, Tilemap, MAX_TILEMAP_SIDE,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -311,6 +311,10 @@ impl PySprite {
 /// which neighbours (up, right, down, left) hold the same auto-tile. The
 /// tiles follow each other from ``first``, ordered by the neighbour mask
 /// ``up·1 + right·2 + down·4 + left·8``.
+///
+/// With ``rules`` (a ``.rules.ron`` file, see ``TileRules``) it's a rule
+/// tile instead: 8-neighbour patterns, the 47-tile blob set, random
+/// variants and animation.
 #[pyclass(name = "AutoTile", module = "automata._core", frozen)]
 #[derive(Debug, Clone)]
 pub struct PyAutoTile {
@@ -320,14 +324,17 @@ pub struct PyAutoTile {
 #[pymethods]
 impl PyAutoTile {
     #[new]
-    #[pyo3(signature = (name, first=0))]
-    fn new(name: &str, first: u32) -> Self {
-        Self {
-            inner: AutoTile {
-                name: name.to_owned(),
-                first,
-            },
-        }
+    #[pyo3(signature = (name, first=0, rules=""))]
+    fn new(name: &str, first: u32, rules: &str) -> Self {
+        let mut inner = AutoTile::with_rules(name, rules.trim());
+        inner.first = first;
+        Self { inner }
+    }
+
+    /// The rule file, or ``""`` for the 16-tile auto-tile.
+    #[getter]
+    fn rules(&self) -> String {
+        self.inner.rules.clone()
     }
 
     /// The brush's name.
@@ -343,10 +350,17 @@ impl PyAutoTile {
     }
 
     fn __repr__(&self) -> String {
-        format!(
-            "AutoTile({:?}, first={})",
-            self.inner.name, self.inner.first
-        )
+        if self.inner.rules.is_empty() {
+            format!(
+                "AutoTile({:?}, first={})",
+                self.inner.name, self.inner.first
+            )
+        } else {
+            format!(
+                "AutoTile({:?}, rules={:?})",
+                self.inner.name, self.inner.rules
+            )
+        }
     }
 }
 
@@ -823,4 +837,458 @@ pub(crate) fn edit_from(
         }
     }
     Ok(edit)
+}
+
+/// One rule of a ``TileRules``: a ``pattern`` over a cell's 8 neighbours,
+/// three rows of three, top first. ``#`` means that neighbour holds the
+/// same rule tile, ``.`` that it doesn't and ``?`` either; the middle is
+/// the cell itself. A matching rule shows one of ``tiles`` (tileset tiles
+/// counting from 0): picked at random by ``weights`` but always the same
+/// for a cell, or with ``fps`` played as an animation. ``turns`` also
+/// matches the pattern turned (each quarter turn clockwise) and
+/// ``mirror`` mirrored left to right; the tile is drawn turned to match.
+///
+/// ```python
+/// at.TileRule(["?.?", "#*#", "?#?"], [1, 2, 3], weights=[6, 1, 1])
+/// ```
+#[pyclass(name = "TileRule", module = "automata._core", frozen)]
+#[derive(Debug, Clone)]
+pub struct PyTileRule {
+    pub(crate) inner: TileRule,
+}
+
+#[pymethods]
+impl PyTileRule {
+    #[new]
+    #[pyo3(signature = (pattern, tiles, weights=Vec::new(), fps=0.0, turns=false, mirror=false))]
+    fn new(
+        pattern: Vec<String>,
+        tiles: Vec<u32>,
+        weights: Vec<f32>,
+        fps: f32,
+        turns: bool,
+        mirror: bool,
+    ) -> PyResult<Self> {
+        if pattern.len() != 3 || pattern.iter().any(|r| r.chars().count() != 3) {
+            return Err(PyValueError::new_err(
+                "pattern is three rows of three characters, like [\"?.?\", \"#*#\", \"?#?\"]",
+            ));
+        }
+        if tiles.is_empty() {
+            return Err(PyValueError::new_err("a rule needs at least one tile"));
+        }
+        if weights.iter().any(|w| !(w.is_finite() && *w >= 0.0)) {
+            return Err(PyValueError::new_err("weights must be 0 or more"));
+        }
+        if !(fps.is_finite() && fps >= 0.0) {
+            return Err(PyValueError::new_err("fps must be 0 or more"));
+        }
+        Ok(Self {
+            inner: TileRule {
+                pattern,
+                tiles,
+                weights,
+                fps,
+                turns,
+                mirror,
+            },
+        })
+    }
+
+    /// The three pattern rows, top first.
+    #[getter]
+    fn pattern(&self) -> Vec<String> {
+        self.inner.pattern.clone()
+    }
+
+    /// The tiles it picks from.
+    #[getter]
+    fn tiles(&self) -> Vec<u32> {
+        self.inner.tiles.clone()
+    }
+
+    /// How likely each tile is.
+    #[getter]
+    fn weights(&self) -> Vec<f32> {
+        self.inner.weights.clone()
+    }
+
+    /// Animation frames a second (0: not animated).
+    #[getter]
+    fn fps(&self) -> f32 {
+        self.inner.fps
+    }
+
+    /// Whether it also matches turned.
+    #[getter]
+    fn turns(&self) -> bool {
+        self.inner.turns
+    }
+
+    /// Whether it also matches mirrored.
+    #[getter]
+    fn mirror(&self) -> bool {
+        self.inner.mirror
+    }
+
+    fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
+        other
+            .cast::<Self>()
+            .is_ok_and(|o| o.get().inner == self.inner)
+    }
+
+    fn __repr__(&self) -> String {
+        format!("TileRule({:?}, {:?})", self.inner.pattern, self.inner.tiles)
+    }
+}
+
+/// A rule tile's rules, saved as a ``.rules.ron`` file next to the
+/// tileset and used by ``AutoTile(name, rules="ground.rules.ron")``. The
+/// first rule that matches a cell's neighbours picks its tile;
+/// ``fallback`` shows when none does. ``edges_join`` counts the outside of
+/// the map as the same tile.
+///
+/// ```python
+/// at.TileRules.blob47("Ground", first=0).save("tiles/ground.rules.ron")
+/// at.TileRules.animated("Water", [40, 41, 42, 43], fps=6)
+/// ```
+#[pyclass(name = "TileRules", module = "automata._core", frozen)]
+#[derive(Debug, Clone)]
+pub struct PyTileRules {
+    pub(crate) inner: TileRules,
+}
+
+#[pymethods]
+#[allow(clippy::needless_pass_by_value)] // pyo3 hands over owned lists
+impl PyTileRules {
+    #[new]
+    #[pyo3(signature = (name, rules=Vec::new(), fallback=None, edges_join=false))]
+    fn new(
+        name: &str,
+        rules: Vec<PyRef<'_, PyTileRule>>,
+        fallback: Option<u32>,
+        edges_join: bool,
+    ) -> Self {
+        Self {
+            inner: TileRules {
+                name: name.to_owned(),
+                edges_join,
+                rules: rules.iter().map(|r| r.inner.clone()).collect(),
+                fallback,
+            },
+        }
+    }
+
+    /// The 47-tile blob set: tile ``first + i`` for the ``i``-th of
+    /// ``TileRules.blob47_masks()``, so every cell gets its edges and
+    /// inner corners.
+    #[staticmethod]
+    #[pyo3(signature = (name, first=0))]
+    fn blob47(name: &str, first: u32) -> Self {
+        Self {
+            inner: TileRules::blob47(name, first),
+        }
+    }
+
+    /// The blob set's 47 neighbour masks in tile order (N 1, NE 2, E 4,
+    /// SE 8, S 16, SW 32, W 64, NW 128; a corner counts only with both its
+    /// sides).
+    #[staticmethod]
+    fn blob47_masks() -> Vec<u32> {
+        // As ints (a `Vec<u8>` would come out as `bytes`).
+        TileRules::blob47_masks()
+            .into_iter()
+            .map(u32::from)
+            .collect()
+    }
+
+    /// One rule that picks among ``tiles`` at random by ``weights``.
+    #[staticmethod]
+    #[pyo3(signature = (name, tiles, weights=Vec::new()))]
+    fn random(name: &str, tiles: Vec<u32>, weights: Vec<f32>) -> Self {
+        Self {
+            inner: TileRules::random(name, &tiles, &weights),
+        }
+    }
+
+    /// One rule that plays ``tiles`` at ``fps``.
+    #[staticmethod]
+    #[pyo3(signature = (name, tiles, fps=6.0))]
+    fn animated(name: &str, tiles: Vec<u32>, fps: f32) -> PyResult<Self> {
+        positive("fps", fps)?;
+        Ok(Self {
+            inner: TileRules::animated(name, &tiles, fps),
+        })
+    }
+
+    /// Reads a ``.rules.ron`` file.
+    #[staticmethod]
+    fn load(path: std::path::PathBuf) -> PyResult<Self> {
+        let text = std::fs::read_to_string(&path).map_err(|e| {
+            pyo3::exceptions::PyOSError::new_err(format!("{}: {e}", path.display()))
+        })?;
+        TileRules::from_ron(&text)
+            .map(|inner| Self { inner })
+            .map_err(|e| PyValueError::new_err(format!("{}: {e}", path.display())))
+    }
+
+    /// Writes the rules as a ``.rules.ron`` file.
+    fn save(&self, path: std::path::PathBuf) -> PyResult<()> {
+        let text = self.inner.to_ron().map_err(PyValueError::new_err)?;
+        if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+            std::fs::create_dir_all(dir)
+                .map_err(|e| pyo3::exceptions::PyOSError::new_err(e.to_string()))?;
+        }
+        std::fs::write(&path, text + "\n")
+            .map_err(|e| pyo3::exceptions::PyOSError::new_err(format!("{}: {e}", path.display())))
+    }
+
+    /// The name shown in the editor.
+    #[getter]
+    fn name(&self) -> String {
+        self.inner.name.clone()
+    }
+
+    /// The rules, first match wins.
+    #[getter]
+    fn rules(&self) -> Vec<PyTileRule> {
+        self.inner
+            .rules
+            .iter()
+            .map(|r| PyTileRule { inner: r.clone() })
+            .collect()
+    }
+
+    /// The tile when no rule matches.
+    #[getter]
+    fn fallback(&self) -> Option<u32> {
+        self.inner.fallback
+    }
+
+    /// Whether the outside of the map counts as the same tile.
+    #[getter]
+    fn edges_join(&self) -> bool {
+        self.inner.edges_join
+    }
+
+    /// Every tile the rules can show.
+    fn tiles(&self) -> Vec<u32> {
+        self.inner.tiles()
+    }
+
+    /// The tile and its turn for a cell whose ``neighbours`` (8 bools, top
+    /// row left to right, then left, right, then the bottom row) hold the
+    /// same tile: ``(tile, flip_x, flip_y, rotate)``, or None.
+    #[pyo3(signature = (neighbours, at=(0, 0), time=0.0))]
+    fn resolve(
+        &self,
+        neighbours: [bool; 8],
+        at: (i64, i64),
+        time: f32,
+    ) -> Option<(u32, bool, bool, bool)> {
+        let same = |dx: i64, dy: i64| {
+            automata_scene::rule_tiles::NEIGHBOURS
+                .iter()
+                .position(|&d| d == (dx, dy))
+                .is_some_and(|i| neighbours[i])
+        };
+        self.inner
+            .resolve(at.0, at.1, same, time)
+            .map(|(t, o)| (t, o.flip_x, o.flip_y, o.rotate))
+    }
+
+    fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
+        other
+            .cast::<Self>()
+            .is_ok_and(|o| o.get().inner == self.inner)
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "TileRules({:?}, {} rules)",
+            self.inner.name,
+            self.inner.rules.len()
+        )
+    }
+}
+
+/// One 2D layer of a ``Layers2D``: a name and look for draw layer
+/// ``order`` (the ``layer`` of sprites and tilemaps). ``opacity`` fades
+/// everything on it; ``parallax`` is how much of the camera's movement it
+/// follows across and up (1 moves with the level, 0 stays on screen, a
+/// far sky is about 0.2) from ``origin``; ``repeat_x`` repeats each sprite
+/// and map side by side to fill the view. ``hidden`` and ``locked`` are
+/// for the editor only.
+#[pyclass(name = "Layer2D", module = "automata._core", frozen)]
+#[derive(Debug, Clone)]
+pub struct PyLayer2D {
+    pub(crate) inner: Layer2D,
+}
+
+#[pymethods]
+impl PyLayer2D {
+    #[new]
+    #[pyo3(signature = (name, order=0, opacity=1.0, parallax=(1.0, 1.0), origin=(0.0, 0.0), repeat_x=false, hidden=false, locked=false))]
+    #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)] // keyword arguments
+    fn new(
+        name: &str,
+        order: i32,
+        opacity: f32,
+        parallax: (f32, f32),
+        origin: (f32, f32),
+        repeat_x: bool,
+        hidden: bool,
+        locked: bool,
+    ) -> PyResult<Self> {
+        if !(0.0..=1.0).contains(&opacity) {
+            return Err(PyValueError::new_err("opacity is from 0 to 1"));
+        }
+        if !(parallax.0.is_finite() && parallax.1.is_finite()) {
+            return Err(PyValueError::new_err("parallax must be finite"));
+        }
+        Ok(Self {
+            inner: Layer2D {
+                name: name.to_owned(),
+                order,
+                opacity,
+                parallax: [parallax.0, parallax.1],
+                origin: [origin.0, origin.1],
+                repeat_x,
+                hidden,
+                locked,
+            },
+        })
+    }
+
+    /// The layer's name.
+    #[getter]
+    fn name(&self) -> String {
+        self.inner.name.clone()
+    }
+
+    /// Its draw layer.
+    #[getter]
+    fn order(&self) -> i32 {
+        self.inner.order
+    }
+
+    /// How opaque everything on it is.
+    #[getter]
+    fn opacity(&self) -> f32 {
+        self.inner.opacity
+    }
+
+    /// How much of the camera's movement it follows.
+    #[getter]
+    fn parallax(&self) -> (f32, f32) {
+        (self.inner.parallax[0], self.inner.parallax[1])
+    }
+
+    /// Where parallax leaves it as placed.
+    #[getter]
+    fn origin(&self) -> (f32, f32) {
+        (self.inner.origin[0], self.inner.origin[1])
+    }
+
+    /// Whether it repeats sideways.
+    #[getter]
+    fn repeat_x(&self) -> bool {
+        self.inner.repeat_x
+    }
+
+    /// Hidden in the editor.
+    #[getter]
+    fn hidden(&self) -> bool {
+        self.inner.hidden
+    }
+
+    /// Locked in the editor.
+    #[getter]
+    fn locked(&self) -> bool {
+        self.inner.locked
+    }
+
+    fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
+        other
+            .cast::<Self>()
+            .is_ok_and(|o| o.get().inner == self.inner)
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "Layer2D({:?}, order={}, opacity={}, parallax=({}, {}))",
+            self.inner.name,
+            self.inner.order,
+            self.inner.opacity,
+            self.inner.parallax[0],
+            self.inner.parallax[1]
+        )
+    }
+}
+
+/// A scene's 2D layers, kept on one entity (Oberon calls it "Layers"):
+///
+/// ```python
+/// at.Entity("Layers").add(at.Layers2D([
+///     at.Layer2D("Sky", order=-10, parallax=(0.2, 0.1), repeat_x=True),
+///     at.Layer2D("Ground", order=0),
+/// ]))
+/// ```
+#[pyclass(name = "Layers2D", module = "automata._core", frozen)]
+#[derive(Debug, Clone)]
+pub struct PyLayers2D {
+    pub(crate) inner: Layers2D,
+}
+
+#[pymethods]
+#[allow(clippy::needless_pass_by_value)] // pyo3 hands over owned lists
+impl PyLayers2D {
+    #[new]
+    #[pyo3(signature = (layers=Vec::new()))]
+    fn new(layers: Vec<PyRef<'_, PyLayer2D>>) -> PyResult<Self> {
+        let layers: Vec<Layer2D> = layers.iter().map(|l| l.inner.clone()).collect();
+        for (i, l) in layers.iter().enumerate() {
+            if layers[..i].iter().any(|o| o.order == l.order) {
+                return Err(PyValueError::new_err(format!(
+                    "two layers use draw layer {}",
+                    l.order
+                )));
+            }
+        }
+        Ok(Self {
+            inner: Layers2D::new(layers),
+        })
+    }
+
+    /// The layers.
+    #[getter]
+    fn layers(&self) -> Vec<PyLayer2D> {
+        self.inner
+            .layers
+            .iter()
+            .map(|l| PyLayer2D { inner: l.clone() })
+            .collect()
+    }
+
+    /// The layer called ``name``, or None.
+    fn get(&self, name: &str) -> Option<PyLayer2D> {
+        self.inner
+            .named(name)
+            .map(|l| PyLayer2D { inner: l.clone() })
+    }
+
+    fn __len__(&self) -> usize {
+        self.inner.layers.len()
+    }
+
+    fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
+        other
+            .cast::<Self>()
+            .is_ok_and(|o| o.get().inner == self.inner)
+    }
+
+    fn __repr__(&self) -> String {
+        let names: Vec<&str> = self.inner.layers.iter().map(|l| l.name.as_str()).collect();
+        format!("Layers2D({names:?})")
+    }
 }

@@ -146,6 +146,10 @@ pub fn init_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<sprite2d::PyTilemap>()?;
     m.add_class::<sprite2d::PyAutoTile>()?;
     m.add_class::<sprite2d::PyCameraFollow2D>()?;
+    m.add_class::<sprite2d::PyTileRule>()?;
+    m.add_class::<sprite2d::PyTileRules>()?;
+    m.add_class::<sprite2d::PyLayer2D>()?;
+    m.add_class::<sprite2d::PyLayers2D>()?;
     m.add_class::<nav::PyNavigation>()?;
     m.add_class::<nav::PyNavLink>()?;
     m.add_class::<animation::PyAnimationRef>()?;

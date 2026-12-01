@@ -1556,6 +1556,66 @@ impl Document {
         true
     }
 
+    /// Applies a 2D layer edit (see [`crate::level_layers`]) in one undo
+    /// step; the first edit of a scene without layers adds its "Layers"
+    /// entity, filled with the layers in use. Returns whether anything
+    /// changed.
+    pub fn edit_level_layers(&mut self, edit: &crate::level_layers::LevelLayerEdit) -> bool {
+        use crate::level_layers as ll;
+        let mut datas: Vec<EntityData> = self.entities.iter().map(|e| e.data.clone()).collect();
+        let added = ll::layers_index(&datas).is_none();
+        if added {
+            datas.push(EntityData {
+                name: Some(self.unique_name(ll::LAYERS_ENTITY)),
+                layers_2d: Some(ll::discover(&datas)),
+                ..EntityData::default()
+            });
+        }
+        let Some(at) = ll::layers_index(&datas) else {
+            return false;
+        };
+        if !ll::apply(edit, at, &mut datas) && !added {
+            return false;
+        }
+        self.push_undo();
+        if added {
+            let id = self.alloc_id();
+            let data = datas.pop().unwrap_or_default();
+            self.entities.push(EntityEntry { id, data });
+        }
+        for (entry, data) in self.entities.iter_mut().zip(datas) {
+            entry.data = data;
+        }
+        self.touch();
+        true
+    }
+
+    /// Adds the scene's "Layers" entity (filled with the layers in use)
+    /// if it has none; returns its id.
+    pub fn ensure_level_layers(&mut self) -> u64 {
+        use crate::level_layers as ll;
+        let datas: Vec<EntityData> = self.entities.iter().map(|e| e.data.clone()).collect();
+        if let Some(i) = ll::layers_index(&datas) {
+            return self.entities[i].id;
+        }
+        self.push_undo();
+        let id = self.alloc_id();
+        let data = EntityData {
+            name: Some(self.unique_name(ll::LAYERS_ENTITY)),
+            layers_2d: Some(ll::discover(&datas)),
+            ..EntityData::default()
+        };
+        self.entities.push(EntityEntry { id, data });
+        self.touch();
+        id
+    }
+
+    /// The scene's 2D layers, if it has a "Layers" entity.
+    #[must_use]
+    pub fn level_layers(&self) -> Option<&automata_scene::Layers2D> {
+        self.entities.iter().find_map(|e| e.data.layers_2d.as_ref())
+    }
+
     /// Adds a mesh visual to the entity (one per entity).
     pub fn add_mesh(&mut self, id: u64, cube: bool) -> bool {
         let Some(idx) = self.index_of(id) else {

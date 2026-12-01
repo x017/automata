@@ -878,6 +878,34 @@ impl EditorApp {
             Intent::EditLayers { id, edit } => {
                 doc.edit_layers(id, &edit);
             }
+            Intent::EditLevelLayers(edit) => {
+                doc.edit_level_layers(&edit);
+            }
+            Intent::NewRuleTile(id) => {
+                let Some(map) = doc
+                    .index_of(id)
+                    .and_then(|i| doc.entities[i].data.tilemap.clone())
+                else {
+                    return;
+                };
+                match crate::tiles::new_rule_file(&doc.base_dir(), &map.tileset, map.tile_count()) {
+                    Ok(path) => {
+                        let what = if map.tile_count() >= 47 {
+                            "the 47-tile blob set"
+                        } else {
+                            "a starter: open it to write the rules"
+                        };
+                        self.ui.log(LogLevel::Info, format!("Made {path} ({what})"));
+                        self.ui.files_changed(Some(&doc.resolve(&path)));
+                        doc.modify(id, false, |d| {
+                            crate::fields2d::Edit2D::AddRuleTile(path.clone()).apply(d);
+                        });
+                    }
+                    Err(e) => self
+                        .ui
+                        .log(LogLevel::Error, format!("Couldn't write a rule file: {e}")),
+                }
+            }
             Intent::EditShape2D { id, edit, gesture } => {
                 doc.modify(id, gesture, |d| {
                     edit.apply(d);
@@ -1266,6 +1294,11 @@ impl EditorApp {
                 self.viewport.invalidate();
                 self.ui
                     .log(LogLevel::Info, "Asset files changed on disk; reloaded");
+            }
+            if automata_scene::refresh_rule_tiles() {
+                self.viewport.invalidate();
+                self.ui
+                    .log(LogLevel::Info, "A rule tile file changed on disk; reloaded");
             }
             if self.play.is_none() {
                 let n = self.doc.poll_prefabs();

@@ -32,11 +32,13 @@ mod events;
 mod foliage;
 mod handle;
 pub mod ik;
+pub mod layers2d;
 mod particles;
 mod post_shader;
 pub mod ragdoll;
 mod render;
 mod resources;
+pub mod rule_tiles;
 mod scene;
 mod springs;
 mod sprite2d;
@@ -59,6 +61,7 @@ pub use foliage::{
     PAINT_CELL,
 };
 pub use handle::{Assets, Handle};
+pub use layers2d::{Layer2D, Layers2D};
 pub use particles::{
     blend_label, burst, load_particle_textures, preview_particles, simulate_particles, spawn_burst,
     splash_emitter, spray_emitter, EmitterShape, FieldValue as ParticleField, ParticleEmitter,
@@ -74,6 +77,9 @@ pub use render::{
     MeshVisualKind, PointLight, SpotLight, SpriteRenderer, Surface,
 };
 pub use resources::Resources;
+pub use rule_tiles::{
+    load_rules, refresh_rule_tiles, NeighbourMatch, TileRule, TileRules, RULES_EXT,
+};
 pub use scene::{EntityId, Name, Scene, SceneWorld};
 pub use springs::SpringSim;
 pub use sprite2d::{
@@ -88,7 +94,7 @@ pub use tile_pattern::{
     tile_value, TileOrientation, TilePattern, TileStamp, TILE_FLIP_X, TILE_FLIP_Y,
     TILE_ORIENTATION, TILE_ROTATE,
 };
-pub use tilemap::{frame_uv, AutoTile, Tilemap, MAX_TILEMAP_SIDE};
+pub use tilemap::{frame_uv, AutoTile, TileClock, Tilemap, MAX_TILEMAP_SIDE};
 pub use transform::{propagate_transforms, GlobalTransform, Parent, Transform};
 
 pub use hecs::Entity;

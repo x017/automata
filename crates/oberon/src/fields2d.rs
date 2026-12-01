@@ -76,6 +76,12 @@ pub enum Field2D {
     ColliderRestitution,
     /// Collider 2D one-way direction, X (0) / Y (1).
     ColliderOneWayDir(u8),
+    /// A 2D layer's opacity (by draw layer), on the scene's Layers.
+    LayerOpacity(i32),
+    /// A 2D layer's parallax across (0) / up (1).
+    LayerParallax(i32, u8),
+    /// Where a 2D layer's parallax starts, X (0) / Y (1).
+    LayerOrigin(i32, u8),
 }
 
 /// A checkbox of a 2D component.
@@ -103,6 +109,12 @@ pub enum Flag2D {
     TileOneWay(i32),
     /// A polyline collider joins its last point to its first.
     ColliderClosed,
+    /// A 2D layer is hidden in the editor (by draw layer).
+    LayerHidden(i32),
+    /// A 2D layer is locked in the editor.
+    LayerLocked(i32),
+    /// A 2D layer repeats sideways.
+    LayerRepeat(i32),
 }
 
 /// Whether a field holds a whole number.
@@ -131,7 +143,9 @@ pub fn whole(field: Field2D) -> bool {
 pub fn range(field: Field2D) -> (f32, f32) {
     use Field2D as F;
     match field {
-        F::SpriteColor(_) | F::TileColor(_) | F::ColliderRestitution => (0.0, 1.0),
+        F::SpriteColor(_) | F::TileColor(_) | F::ColliderRestitution | F::LayerOpacity(_) => {
+            (0.0, 1.0)
+        }
         F::SpriteSize(_) | F::ColliderExtents(_) => (0.01, 10_000.0),
         F::SpriteLayer | F::TileLayer => (-1_000.0, 1_000.0),
         F::SpriteColumns | F::SpriteRows | F::TileColumns | F::TileRows => (1.0, 256.0),
@@ -144,8 +158,9 @@ pub fn range(field: Field2D) -> (f32, f32) {
         F::FollowDeadZone(_) => (0.0, 1_000.0),
         F::ColliderRadius => (0.005, 10_000.0),
         F::ColliderHalfHeight | F::ColliderDensity | F::ColliderFriction => (0.0, 10_000.0),
-        F::FollowOffset(_) | F::FollowBounds(_) => (-1_000_000.0, 1_000_000.0),
+        F::FollowOffset(_) | F::FollowBounds(_) | F::LayerOrigin(..) => (-1_000_000.0, 1_000_000.0),
         F::ColliderOneWayDir(_) => (-1.0, 1.0),
+        F::LayerParallax(..) => (-4.0, 4.0),
     }
 }
 
@@ -157,7 +172,12 @@ pub fn scrub_step(field: Field2D) -> f32 {
         return 0.1;
     }
     match field {
-        F::SpriteColor(_) | F::TileColor(_) | F::ColliderRestitution | F::FollowSmoothing => 0.005,
+        F::SpriteColor(_)
+        | F::TileColor(_)
+        | F::ColliderRestitution
+        | F::FollowSmoothing
+        | F::LayerOpacity(_)
+        | F::LayerParallax(..) => 0.005,
         F::ClipFps(_) => 0.05,
         _ => 0.01,
     }
@@ -211,7 +231,22 @@ pub fn get(data: &EntityData, field: Field2D) -> Option<f32> {
         F::ColliderFriction => data.collider_2d.as_ref()?.friction,
         F::ColliderRestitution => data.collider_2d.as_ref()?.restitution,
         F::ColliderOneWayDir(i) => data.collider_2d.as_ref()?.one_way?[slot(i, 2)],
+        F::LayerOpacity(o) => data.layers_2d.as_ref()?.get(o)?.opacity,
+        F::LayerParallax(o, i) => data.layers_2d.as_ref()?.get(o)?.parallax[slot(i, 2)],
+        F::LayerOrigin(o, i) => data.layers_2d.as_ref()?.get(o)?.origin[slot(i, 2)],
     })
+}
+
+/// The scene's entry for draw layer `order`, made if it has none.
+fn layer_entry(data: &mut EntityData, order: i32) -> Option<&mut automata_scene::Layer2D> {
+    let layers = data.layers_2d.as_mut()?;
+    if layers.get(order).is_none() {
+        layers.layers.push(automata_scene::Layer2D::new(
+            &format!("Layer {order}"),
+            order,
+        ));
+    }
+    layers.get_mut(order)
 }
 
 /// Writes a field (already clamped to its range; whole fields are
@@ -223,6 +258,17 @@ pub fn set(data: &mut EntityData, field: Field2D, v: f32) -> bool {
     let n = v as i64;
     let u = n.max(0) as u32;
     match field {
+        F::LayerOpacity(o) | F::LayerParallax(o, _) | F::LayerOrigin(o, _) => {
+            let Some(l) = layer_entry(data, o) else {
+                return false;
+            };
+            match field {
+                F::LayerOpacity(_) => l.opacity = v,
+                F::LayerParallax(_, i) => l.parallax[slot(i, 2)] = v,
+                F::LayerOrigin(_, i) => l.origin[slot(i, 2)] = v,
+                _ => return false,
+            }
+        }
         F::SpriteSize(_)
         | F::SpriteColor(_)
         | F::SpriteLayer
@@ -353,12 +399,27 @@ pub fn get_flag(data: &EntityData, flag: Flag2D) -> Option<bool> {
             Shape2D::Polyline { closed, .. } => closed,
             _ => return None,
         },
+        Flag2D::LayerHidden(o) => data.layers_2d.as_ref()?.get(o)?.hidden,
+        Flag2D::LayerLocked(o) => data.layers_2d.as_ref()?.get(o)?.locked,
+        Flag2D::LayerRepeat(o) => data.layers_2d.as_ref()?.get(o)?.repeat_x,
     })
 }
 
 /// Flips a checkbox. Returns whether the entity has it.
 pub fn toggle(data: &mut EntityData, flag: Flag2D) -> bool {
     match flag {
+        Flag2D::LayerHidden(o) | Flag2D::LayerLocked(o) | Flag2D::LayerRepeat(o) => {
+            let Some(l) = layer_entry(data, o) else {
+                return false;
+            };
+            let v = match flag {
+                Flag2D::LayerHidden(_) => &mut l.hidden,
+                Flag2D::LayerLocked(_) => &mut l.locked,
+                _ => &mut l.repeat_x,
+            };
+            *v = !*v;
+            return true;
+        }
         Flag2D::ColliderOneWay => {
             let Some(c) = &mut data.collider_2d else {
                 return false;
@@ -400,7 +461,11 @@ pub fn toggle(data: &mut EntityData, flag: Flag2D) -> bool {
             Some(Shape2D::Polyline { closed, .. }) => Some(closed),
             _ => None,
         },
-        Flag2D::ColliderOneWay | Flag2D::TileOneWay(_) => None,
+        Flag2D::ColliderOneWay
+        | Flag2D::TileOneWay(_)
+        | Flag2D::LayerHidden(_)
+        | Flag2D::LayerLocked(_)
+        | Flag2D::LayerRepeat(_) => None,
     };
     match slot {
         Some(b) => {
@@ -614,6 +679,10 @@ pub enum Edit2D {
     AddAutoTile,
     /// Removes auto-tile `n`; its cells are emptied, later ones renumbered.
     RemoveAutoTile(usize),
+    /// Adds a rule tile reading the rule file at this path.
+    AddRuleTile(String),
+    /// Auto-tile `n`'s rule file (\"\" makes it a 16-tile auto-tile again).
+    AutoRules(usize, String),
     /// Empties every cell.
     ClearTiles,
     /// The entity the 2D camera follows, by name.
@@ -678,7 +747,12 @@ impl Edit2D {
                     _ => {}
                 }
             }
-            Self::Tileset(_) | Self::AddAutoTile | Self::RemoveAutoTile(_) | Self::ClearTiles => {
+            Self::Tileset(_)
+            | Self::AddAutoTile
+            | Self::RemoveAutoTile(_)
+            | Self::ClearTiles
+            | Self::AddRuleTile(_)
+            | Self::AutoRules(..) => {
                 let Some(m) = &mut data.tilemap else {
                     return false;
                 };
@@ -686,10 +760,8 @@ impl Edit2D {
                     Self::Tileset(path) => m.tileset = path.replace('\\', "/"),
                     Self::AddAutoTile => {
                         let n = m.autotiles.len() + 1;
-                        m.autotiles.push(automata_scene::AutoTile {
-                            name: format!("auto{n}"),
-                            first: 0,
-                        });
+                        m.autotiles
+                            .push(automata_scene::AutoTile::new(&format!("auto{n}"), 0));
                     }
                     Self::RemoveAutoTile(n) => {
                         if *n >= m.autotiles.len() {
@@ -708,6 +780,27 @@ impl Edit2D {
                         }
                     }
                     Self::ClearTiles => m.clear(),
+                    Self::AddRuleTile(path) => {
+                        let path = path.replace('\\', "/");
+                        let file = path.rsplit('/').next().unwrap_or_default().to_string();
+                        let stem = file
+                            .strip_suffix(automata_scene::RULES_EXT)
+                            .unwrap_or(&file)
+                            .to_string();
+                        let name = if stem.is_empty() {
+                            "rules".to_string()
+                        } else {
+                            stem
+                        };
+                        m.autotiles
+                            .push(automata_scene::AutoTile::with_rules(&name, &path));
+                    }
+                    Self::AutoRules(n, path) => {
+                        let Some(a) = m.autotiles.get_mut(*n) else {
+                            return false;
+                        };
+                        a.rules = path.replace('\\', "/");
+                    }
                     _ => {}
                 }
             }
@@ -941,5 +1034,40 @@ mod tests {
         let m = d.tilemap.as_ref().unwrap();
         assert_eq!((m.get(0, 0), m.get(1, 0), m.get(2, 0)), (0, -1, 3));
         assert_eq!(m.autotiles.len(), 1);
+    }
+
+    #[test]
+    fn rule_tiles_are_added_by_file_and_switch_back_to_16_tiles() {
+        let mut d = EntityData::default();
+        ComponentKind::Tilemap.add_to(&mut d);
+        assert!(Edit2D::AddRuleTile("sprites\\grass.rules.ron".into()).apply(&mut d));
+        let a = d.tilemap.as_ref().unwrap().autotiles[0].clone();
+        assert_eq!(
+            (a.name.as_str(), a.rules.as_str()),
+            ("grass", "sprites/grass.rules.ron")
+        );
+        assert!(Edit2D::AutoRules(0, String::new()).apply(&mut d));
+        assert_eq!(d.tilemap.as_ref().unwrap().autotiles[0].rules, "");
+        assert!(!Edit2D::AutoRules(3, "x.rules.ron".into()).apply(&mut d));
+    }
+
+    #[test]
+    fn layer_fields_make_an_entry_for_a_layer_in_use() {
+        let mut d = EntityData {
+            layers_2d: Some(automata_scene::Layers2D::default()),
+            ..EntityData::default()
+        };
+        assert_eq!(get(&d, Field2D::LayerOpacity(2)), None);
+        assert!(set(&mut d, Field2D::LayerParallax(2, 0), 0.25));
+        assert_eq!(get(&d, Field2D::LayerParallax(2, 0)), Some(0.25));
+        assert_eq!(get(&d, Field2D::LayerOpacity(2)), Some(1.0));
+        assert!(toggle(&mut d, Flag2D::LayerRepeat(2)));
+        assert_eq!(get_flag(&d, Flag2D::LayerRepeat(2)), Some(true));
+        assert_eq!(d.layers_2d.as_ref().unwrap().layers[0].name, "Layer 2");
+        assert!(!set(
+            &mut EntityData::default(),
+            Field2D::LayerOpacity(0),
+            0.5
+        ));
     }
 }

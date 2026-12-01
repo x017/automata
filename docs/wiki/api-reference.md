@@ -91,7 +91,19 @@ at.SpriteClip(name, first=0, last=None, fps=10.0, looping=True)   # last None: =
 at.Sprite(image="", size=(1, 1), color=(1, 1, 1, 1), flip_x=False, flip_y=False,
           pixelated=True, layer=0, columns=1, rows=1, frame=0, clips=[], play="")
 
-at.AutoTile(name, first=0)         # 16 tiles from `first`, picked by neighbours
+at.AutoTile(name, first=0, rules="")   # 16 tiles from `first`, picked by neighbours;
+                                       # rules: a .rules.ron file (a rule tile)
+at.TileRule(pattern, tiles, weights=[], fps=0.0, turns=False, mirror=False)
+                                   # pattern: 3 rows of 3, top first: # same, . not, ? either
+at.TileRules(name, rules=[], fallback=None, edges_join=False)   # first match wins
+at.TileRules.blob47(name, first=0) / .blob47_masks() -> [int]   # the 47-tile blob set
+at.TileRules.random(name, tiles, weights=[]) / .animated(name, tiles, fps=6.0)
+at.TileRules.load(path) / rules.save(path) / rules.tiles()
+rules.resolve(neighbours, at=(0, 0), time=0.0) -> (tile, flip_x, flip_y, rotate) | None
+                                   # neighbours: 8 bools, top row, middle left/right, bottom row
+at.Layer2D(name, order=0, opacity=1.0, parallax=(1, 1), origin=(0, 0), repeat_x=False,
+           hidden=False, locked=False)   # draw layer `order`; hidden/locked: editor only
+at.Layers2D(layers=[]); layers.get(name) -> Layer2D | None; len(layers)
 at.Tilemap(width=16, height=9, tileset="", columns=1, rows=1, tile_size=1.0,
            autotiles=[], color=(1, 1, 1, 1), pixelated=True, layer=0, collide=True)
 at.Tilemap.from_rows(rows_text, legend, **same options)   # top row first

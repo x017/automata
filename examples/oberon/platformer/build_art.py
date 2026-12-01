@@ -16,6 +16,18 @@ example needs no outside assets and anyone can change the look in code.
 * ``slime.png``: 2 frames of a slime squashing as it hops.
 * ``flag.png``: 2 frames of the goal flag waving.
 * ``sky.png``: the backdrop: a dusk gradient, clouds and two rows of hills.
+
+Level 2 (the cave):
+
+* ``cave.png``: 8 x 8 tiles of 16 px. Tiles 0-46 are the 47-tile blob set
+  for the ``Rock`` rule tile (tile ``i`` is for the ``i``-th of
+  ``blob47_masks()``, so outer edges, corners and inner corners all have
+  their own piece); 47 and 48 are cracked and gem-studded fill for
+  variety; 49-52 the water's surface and 53-54 deep water (animated); 55
+  a dripping stalactite, 56 a mushroom, 57-59 crystals in three colours.
+* ``cave_far.png``: the far cave wall (repeats side to side).
+* ``cave_pillars.png``: dark rock columns between it and the level
+  (repeats side to side, see-through between them).
 """
 
 import math
@@ -59,6 +71,17 @@ WHITE = hexc("f4f4f4")
 SLIME = hexc("6fd6c8")
 SLIME_DARK = hexc("2f9a9a")
 PINK = hexc("ff8fb0")
+# The cave.
+ROCK_INK = hexc("15111f")
+ROCK_DARK = hexc("2a2440")
+ROCK = hexc("3d3657")
+ROCK_LIGHT = hexc("5a5078")
+MOSS_DARK = hexc("23705e")
+MOSS = hexc("3fae8a")
+MOSS_LIGHT = hexc("8fe8b8")
+WATER = hexc("2f6fd1", 210)
+WATER_DEEP = hexc("1f4a9a", 225)
+WATER_LIGHT = hexc("8fc4ff", 230)
 
 
 class Image:
@@ -231,6 +254,219 @@ def tileset():
     for i, t in enumerate(tiles):
         sheet.paste(t, (i % 8) * 16, (i // 8) * 16)
     return sheet
+
+
+# ----------------------------------------------------------------- cave
+
+
+def blob47_masks():
+    """The blob set's 47 neighbour masks, in tile order (the same list as
+    ``at.TileRules.blob47_masks()``). Bits: N 1, NE 2, E 4, SE 8, S 16,
+    SW 32, W 64, NW 128; a corner only counts when both its sides do."""
+    masks = []
+    for m in range(256):
+        ok = True
+        for corner in (1, 3, 5, 7):
+            sides = (1 << (corner - 1)) | (1 << ((corner + 1) % 8))
+            if m & (1 << corner) and m & sides != sides:
+                ok = False
+        if ok:
+            masks.append(m)
+    return masks
+
+
+def rock_speckle(t, seed):
+    for y in range(16):
+        for x in range(16):
+            n = noise(x, y, seed)
+            if n > 0.88:
+                t.set(x, y, ROCK_DARK)
+            elif n < 0.07:
+                t.set(x, y, ROCK_LIGHT)
+
+
+def rock_tile(mask):
+    """One blob piece: rock, glowing moss where nothing is above, a dark
+    rim on open sides, rounded outer corners and notched inner ones."""
+    n, ne, e, se, s, sw, w, nw = ((mask >> i) & 1 for i in range(8))
+    t = Image(16, 16, ROCK)
+    rock_speckle(t, 100 + mask)
+    if not w:
+        t.rect(0, 0, 2, 16, ROCK_DARK)
+        t.rect(0, 0, 1, 16, ROCK_INK)
+    if not e:
+        t.rect(14, 0, 2, 16, ROCK_DARK)
+        t.rect(15, 0, 1, 16, ROCK_INK)
+    if not s:
+        t.rect(0, 14, 16, 2, ROCK_DARK)
+        t.rect(0, 15, 16, 1, ROCK_INK)
+        for x in range(1, 15, 4):  # little drips under ledges
+            if noise(x, 15, mask) > 0.5:
+                t.set(x, 15, ROCK_DARK)
+    if not n:
+        t.rect(0, 0, 16, 3, MOSS)
+        t.rect(0, 0, 16, 1, MOSS_LIGHT)
+        for x in range(16):
+            if noise(x, 3, mask) > 0.45:
+                t.set(x, 3, MOSS_DARK)
+            if x % 4 == 1:
+                t.set(x, 1, MOSS_LIGHT)
+    # Inner corners: both sides are rock but the diagonal isn't.
+    for on, cx, cy, dx, dy in ((n and e and not ne, 15, 0, -1, 1), (n and w and not nw, 0, 0, 1, 1),
+                               (s and e and not se, 15, 15, -1, -1), (s and w and not sw, 0, 15, 1, -1)):
+        if on:
+            t.set(cx, cy, ROCK_INK)
+            t.set(cx + dx, cy, ROCK_DARK)
+            t.set(cx, cy + dy, ROCK_DARK)
+            if cy == 0:
+                t.set(cx + dx * 2, cy, MOSS)
+    # Outer corners: round them off.
+    for on, cx, cy, dx, dy in ((not n and not w, 0, 0, 1, 1), (not n and not e, 15, 0, -1, 1),
+                               (not s and not w, 0, 15, 1, -1), (not s and not e, 15, 15, -1, -1)):
+        if on:
+            t.px[cy * 16 + cx] = CLEAR  # set() skips clear pixels
+            t.set(cx + dx, cy, ROCK_INK if cy else MOSS_DARK)
+            t.set(cx, cy + dy, ROCK_INK)
+    return t
+
+
+def rock_fill_cracked():
+    t = Image(16, 16, ROCK)
+    rock_speckle(t, 300)
+    for i, (x, y) in enumerate(((3, 4), (4, 5), (5, 5), (6, 6), (7, 8), (8, 8), (9, 9), (9, 10), (11, 11))):
+        t.set(x, y, ROCK_INK)
+        if i % 2:
+            t.set(x, y + 1, ROCK_DARK)
+    return t
+
+
+def rock_fill_gems():
+    t = Image(16, 16, ROCK)
+    rock_speckle(t, 301)
+    for gx, gy, c in ((4, 5, PINK), (10, 9, SLIME), (6, 12, GOLD)):
+        t.set(gx, gy, c)
+        t.set(gx + 1, gy, WHITE)
+        t.set(gx, gy + 1, ROCK_DARK)
+    return t
+
+
+def water_surface(frame):
+    """The top of the water: a wave that moves 4 px a frame."""
+    t = Image(16, 16)
+    for x in range(16):
+        top = 3 + round(1.5 * math.sin((x + frame * 4) * math.pi / 8))
+        t.rect(x, top, 1, 16 - top, WATER)
+        t.set(x, top, WATER_LIGHT)
+        if (x + frame * 4) % 16 in (3, 4):
+            t.set(x, top - 1, WATER_LIGHT)
+    return t
+
+
+def water_deep(frame):
+    t = Image(16, 16, WATER_DEEP)
+    for i, (x, y) in enumerate(((3, 4), (11, 7), (6, 12), (13, 14), (1, 10))):
+        t.set((x + frame * 2) % 16, (y - frame * 3) % 16, WATER if i % 2 else WATER_LIGHT)
+    return t
+
+
+def stalactite_tile():
+    t = Image(16, 16)
+    for y in range(11):
+        half = max(0, 4 - y // 3)
+        t.rect(8 - half, y, half * 2 + 1, 1, ROCK_LIGHT if y < 2 else ROCK)
+        t.set(8 - half, y, ROCK_DARK)
+    t.set(8, 12, WATER_LIGHT)
+    t.set(8, 14, WATER_LIGHT)
+    return t
+
+
+def mushroom_tile():
+    t = Image(16, 16)
+    t.rect(7, 9, 2, 7, WHITE)
+    t.rect(8, 9, 1, 7, STONE_LIGHT)
+    for y in range(4, 10):
+        for x in range(2, 14):
+            if ((x - 7.5) / 6) ** 2 + ((y - 9) / 5) ** 2 <= 1:
+                t.set(x, y, RED if y > 5 else hexc("ff6f5f"))
+    for x, y in ((5, 6), (9, 5), (11, 8)):
+        t.set(x, y, WHITE)
+    t.rect(2, 9, 12, 1, RED_DARK)
+    return t
+
+
+def crystal_tile(light, mid, dark):
+    t = Image(16, 16)
+    for cx, h, wdt in ((5, 7, 2), (9, 11, 3), (12, 5, 2)):
+        for y in range(h):
+            half = wdt if y < h - 2 else wdt - (y - h + 3)
+            for x in range(cx - half, cx + half + 1):
+                c = light if x < cx else (mid if x == cx else dark)
+                t.set(x, 15 - y, c)
+    return t
+
+
+def cave_tileset():
+    sheet = Image(16 * 8, 16 * 8)
+    tiles = [rock_tile(m) for m in blob47_masks()]
+    tiles += [rock_fill_cracked(), rock_fill_gems()]
+    tiles += [water_surface(f) for f in range(4)] + [water_deep(f) for f in range(2)]
+    tiles += [
+        stalactite_tile(),
+        mushroom_tile(),
+        crystal_tile(hexc("ffd0e0"), PINK, hexc("c0507a")),
+        crystal_tile(hexc("c8fff6"), SLIME, SLIME_DARK),
+        crystal_tile(GOLD_LIGHT, GOLD, GOLD_DARK),
+    ]
+    for i, t in enumerate(tiles):
+        sheet.paste(t, (i % 8) * 16, (i // 8) * 16)
+    return sheet
+
+
+def cave_far():
+    """The far wall, 16 x 16 cells; its left and right edges meet."""
+    w, h = 256, 256
+    img = Image(w, h)
+    top, low = hexc("1b1630"), hexc("2f2550")
+    for y in range(h):
+        k = y / (h - 1)
+        c = tuple(int(top[i] + (low[i] - top[i]) * k) for i in range(3)) + (255,)
+        for x in range(w):
+            img.set(x, y, c)
+    # Rock strata, waving with a period that divides the width.
+    for band in range(6):
+        base = 30 + band * 40
+        for x in range(w):
+            y = int(base + 6 * math.sin(2 * math.pi * x / 128 + band) + 3 * math.sin(2 * math.pi * x / 64))
+            img.rect(x, y, 1, 3, hexc("251d3f") if band % 2 else hexc("33295a"))
+    # Glowing specks.
+    for i in range(70):
+        x, y = int(noise(i, 1, 9) * w), int(noise(i, 2, 9) * h)
+        img.set(x, y, hexc("8fe8b8") if i % 3 else hexc("ff8fb0"))
+    return img
+
+
+def cave_pillars():
+    """Rock columns, 24 x 16 cells, see-through between them; the edges
+    meet so it repeats."""
+    w, h = 384, 256
+    img = Image(w, h)
+    for cx, wdt in ((48, 22), (170, 34), (300, 18)):
+        for y in range(h):
+            waist = wdt * (0.55 + 0.45 * abs(math.cos(math.pi * y / h)))
+            wobble = 3 * math.sin(y / 11 + cx)
+            for x in range(int(cx - waist + wobble), int(cx + waist + wobble) + 1):
+                edge = x > cx + waist + wobble - 4
+                img.set(x % w, y, hexc("191428") if edge else hexc("221c38"))
+    # Stalagmites along the bottom and stalactites along the top.
+    for i in range(16):
+        x = i * 24 + 8
+        tall = 18 + int(noise(i, 5, 3) * 30)
+        for y in range(tall):
+            half = int((tall - y) / tall * 6)
+            img.rect(x - half, h - 1 - y, half * 2 + 1, 1, hexc("1d1730"))
+            if i % 2:
+                img.rect(x - half, y, half * 2 + 1, 1, hexc("1d1730"))
+    return img
 
 
 # ----------------------------------------------------------------- hero
@@ -421,6 +657,9 @@ def main():
         "slime.png": slime_sheet(),
         "flag.png": flag_sheet(),
         "sky.png": sky(),
+        "cave.png": cave_tileset(),
+        "cave_far.png": cave_far(),
+        "cave_pillars.png": cave_pillars(),
     }
     for name, img in images.items():
         img.save(os.path.join(OUT, name))

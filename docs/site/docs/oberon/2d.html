@@ -36,7 +36,8 @@
 <p>AUTOMATA makes side-on and top-down 2D games with the same editor, scripts
 and physics as 3D ones. A 2D scene is built from five parts:</p>
 <ul><li><strong>Sprites</strong> are images, or sprite sheets with named animation clips.</li><li><strong>Tilemaps</strong> are grids painted with tiles from one tileset image. They
-can be solid, and their auto-tiles pick their own edge pieces.</li><li>A <strong>Camera 2D</strong> shows a flat, scaled view with no perspective.</li><li><strong>Camera Follow 2D</strong> makes that camera trail the player.</li><li><strong>2D colliders</strong> and <strong>character controllers</strong> use 2D physics, which is
+can be solid, and their auto-tiles and rule tiles pick their own edge
+pieces.</li><li>A <strong>Camera 2D</strong> shows a flat, scaled view with no perspective.</li><li><strong>Camera Follow 2D</strong> makes that camera trail the player.</li><li><strong>2D colliders</strong> and <strong>character controllers</strong> use 2D physics, which is
 its own world, separate from 3D.</li></ul>
 <p><img src="../../../assets/oberon/platformer.png" alt="Pixel Peaks, the 2D example: a painted tilemap with auto-tiled ground, bricks, crates, coins, slimes and the goal flag over a parallax sky" loading="lazy" decoding="async"></p>
 <p>The picture is the whole level of <em>Pixel Peaks</em>
@@ -121,6 +122,63 @@ neighbours painted with the same auto-tile:</p>
 <p>A lone cell uses tile <code>First + 0</code>. A cell with neighbours on every side uses
 <code>First + 15</code>. A cell on a flat top, with neighbours left, right and below,
 uses <code>First + 14</code>. Draw your 16 tiles in that order.</p>
+<h3 id="rule-tiles">Rule tiles<a class="anchor" href="#rule-tiles" aria-label="Link to this section">#</a></h3>
+<p>A rule tile does what an auto-tile does, but its rules are yours. They live
+in a <code>.rules.ron</code> file, so you can share them between maps and edit them as
+text. Each rule is a pattern over a cell's 8 neighbours and the tiles it
+shows. The first rule that matches wins.</p>
+<p>In the tilemap's Inspector, <strong>+ Rule Tile</strong> writes a new rule file next to
+the tileset and adds it to the palette with an <strong>R</strong> badge. If the tileset
+has 47 tiles or more, the file is the <strong>blob set</strong> (below). Otherwise it's a
+short commented starter. <strong>Edit</strong> opens the file in the code editor, and
+Oberon reloads it whenever it changes on disk. The menu on a rule tile's row
+picks another rule file or turns it back into a 16-tile auto-tile.</p>
+<div class="codeblock" data-lang="ron"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-t">TileRules</span>(
+    name: <span class="tok-s">&quot;Ground&quot;</span>,
+    rules: [
+        <span class="tok-c">// Nothing above: the grassy top, sometimes with flowers.</span>
+        <span class="tok-t">TileRule</span>(pattern: [<span class="tok-s">&quot;?.?&quot;</span>, <span class="tok-s">&quot;#*#&quot;</span>, <span class="tok-s">&quot;???&quot;</span>], tiles: [<span class="tok-n">0</span>, <span class="tok-n">8</span>, <span class="tok-n">9</span>], weights: [<span class="tok-n">6.0</span>, <span class="tok-n">1.0</span>, <span class="tok-n">1.0</span>]),
+        <span class="tok-c">// An end of a ledge, on either side.</span>
+        <span class="tok-t">TileRule</span>(pattern: [<span class="tok-s">&quot;?.?&quot;</span>, <span class="tok-s">&quot;.*#&quot;</span>, <span class="tok-s">&quot;???&quot;</span>], tiles: [<span class="tok-n">1</span>], mirror: <span class="tok-k">true</span>),
+        <span class="tok-c">// Water all round: animated.</span>
+        <span class="tok-t">TileRule</span>(pattern: [<span class="tok-s">&quot;???&quot;</span>, <span class="tok-s">&quot;?*?&quot;</span>, <span class="tok-s">&quot;???&quot;</span>], tiles: [<span class="tok-n">4</span>, <span class="tok-n">5</span>, <span class="tok-n">6</span>, <span class="tok-n">7</span>], fps: <span class="tok-n">6.0</span>),
+    ],
+    fallback: <span class="tok-k">Some</span>(<span class="tok-n">2</span>),
+)</code></pre></div>
+<div class="table"><table><thead><tr><th>Field</th><th>What it does</th></tr></thead><tbody><tr><td><code>pattern</code></td><td>Three rows, top row first. <code>#</code> means that neighbour holds the same rule tile, <code>.</code> means it doesn't, and <code>?</code> means either. The middle character is the cell itself and is ignored.</td></tr><tr><td><code>tiles</code></td><td>Tileset tiles, counting from 0. One is picked per cell.</td></tr><tr><td><code>weights</code></td><td>How likely each tile is (missing weights count as 1). The pick is stable: a cell keeps its tile every frame and every time you open the map.</td></tr><tr><td><code>fps</code></td><td>Above 0, the tiles play in order as an animation instead of one being picked at random.</td></tr><tr><td><code>turns</code></td><td>Also matches the pattern turned a quarter, a half and three quarters clockwise. The tile is drawn turned the same way, so one rule covers all four sides.</td></tr><tr><td><code>mirror</code></td><td>Also matches the pattern mirrored left to right, drawing the tile mirrored.</td></tr><tr><td><code>fallback</code></td><td>The tile when no rule matches. Without one, the cell shows nothing.</td></tr><tr><td><code>edges_join</code></td><td>Neighbours outside the map count as the same tile, so ground that reaches the map's edge has no border there.</td></tr></tbody></table></div>
+<p><strong>The blob set</strong> has 47 pieces, enough for every outer edge, corner and
+inner corner. A cell's neighbours make a mask: N 1, NE 2, E 4, SE 8, S 16,
+SW 32, W 64, NW 128. A corner only counts when both of its sides are set,
+which leaves 47 masks, from 0 (alone) to 255 (surrounded). Draw tile <code>i</code> for
+the <code>i</code>-th of them in ascending order. <code>at.TileRules.blob47_masks()</code> lists
+them, and <code>at.TileRules.blob47(name, first)</code> writes the rules.</p>
+<p>The 16-tile auto-tiles keep working as they are, and maps can mix both. If a
+rule file can't be read, its cells show the rule tile's first tile and the
+console says why.</p>
+<h2 id="layers">Layers<a class="anchor" href="#layers" aria-label="Link to this section">#</a></h2>
+<p>Every sprite and tilemap has a draw <strong>layer</strong>, a number; higher layers draw
+over lower ones. The <strong>Layers</strong> tab in the right dock (next to Inspector and
+Graphics) gives those numbers names and settings. <strong>Set Up N Layers</strong> adds an
+entity named <strong>Layers</strong> with one row for each layer in use.</p>
+<p>Each row has:</p>
+<ul><li>an <strong>eye</strong>, which hides the layer in the editor</li><li>a <strong>lock</strong>, which keeps it from being picked or painted</li><li>its name (click it to open the layer, click again to rename it)</li><li>how many sprites and tilemaps are on it</li><li>up and down arrows, which swap it with its neighbour</li></ul>
+<p>Click a name to see the layer's settings in the Inspector:</p>
+<div class="table"><table><thead><tr><th>Setting</th><th>What it does</th></tr></thead><tbody><tr><td><strong>Opacity</strong></td><td>Multiplies the alpha of everything on the layer.</td></tr><tr><td><strong>Parallax</strong></td><td>How much of the camera's movement the layer follows, across and up. 1 moves with the level, 0 stays put on screen (a far sky), and above 1 passes faster (a near foreground).</td></tr><tr><td><strong>Origin</strong></td><td>Where the camera sees the layer exactly as it is placed.</td></tr><tr><td><strong>Repeat X</strong></td><td>Each sprite and tilemap on the layer repeats side by side to fill the view, for endless backgrounds.</td></tr></tbody></table></div>
+<p>Hide and lock are only for editing; the game draws every layer. Parallax and
+repeats only apply in the game (and in Play), so in the editor everything
+shows where it really is. Parallax moves only what's drawn: colliders stay
+where they are, so keep solid things on layers with parallax 1. Collision
+layers (who collides with whom) are a different thing; see
+<a href="../guides/physics.html">Physics</a>.</p>
+<p>From Python:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>scene.add(at.Entity(<span class="tok-s">&quot;Layers&quot;</span>).add(at.Layers2D([
+    at.Layer2D(<span class="tok-s">&quot;Far Wall&quot;</span>, -<span class="tok-n">20</span>, parallax=(<span class="tok-n">0.3</span>, <span class="tok-n">0.6</span>), origin=(<span class="tok-n">0.0</span>, <span class="tok-n">8.0</span>), repeat_x=<span class="tok-b">True</span>),
+    at.Layer2D(<span class="tok-s">&quot;Rock&quot;</span>, <span class="tok-n">0</span>),
+    at.Layer2D(<span class="tok-s">&quot;Water&quot;</span>, <span class="tok-n">3</span>, opacity=<span class="tok-n">0.8</span>),
+])))</code></pre></div>
+<p><em>Pixel Peaks</em>' second level, <code>level2.ron</code>, is painted only with rule tiles
+and layers: blob-set rock with weighted fill variants, animated water,
+random crystals and two parallax backdrops.</p>
 <h3 id="from-python">From Python<a class="anchor" href="#from-python" aria-label="Link to this section">#</a></h3>
 <div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>ground = at.Tilemap.from_rows(
     [<span class="tok-s">&quot;....##..&quot;</span>, <span class="tok-s">&quot;########&quot;</span>],          <span class="tok-c"># top row first</span>
@@ -128,7 +186,11 @@ uses <code>First + 14</code>. Draw your 16 tiles in that order.</p>
     tileset=<span class="tok-s">&quot;sprites/tiles.png&quot;</span>, columns=<span class="tok-n">8</span>, rows=<span class="tok-n">4</span>,
     autotiles=[at.AutoTile(<span class="tok-s">&quot;Ground&quot;</span>, first=<span class="tok-n">0</span>)],
 )
-ground = ground.<span class="tok-b">set</span>(<span class="tok-n">0</span>, <span class="tok-n">1</span>, <span class="tok-n">17</span>)          <span class="tok-c"># tile 16; edits return a changed copy</span></code></pre></div>
+ground = ground.<span class="tok-b">set</span>(<span class="tok-n">0</span>, <span class="tok-n">1</span>, <span class="tok-n">17</span>)          <span class="tok-c"># tile 16; edits return a changed copy</span>
+
+rock = at.AutoTile(<span class="tok-s">&quot;Rock&quot;</span>, rules=<span class="tok-s">&quot;sprites/cave.rules.ron&quot;</span>)   <span class="tok-c"># a rule tile</span>
+rules = at.TileRules.load(<span class="tok-s">&quot;sprites/cave.rules.ron&quot;</span>)
+rules.resolve([<span class="tok-b">True</span>] * <span class="tok-n">8</span>, at=(<span class="tok-n">3</span>, <span class="tok-n">4</span>))   <span class="tok-c"># (tile, flip_x, flip_y, rotate) or None</span></code></pre></div>
 <p>In a cell, <code>0</code> is empty, <code>n</code> is tileset tile <code>n - 1</code> and <code>-n</code> is auto-tile
 <code>n - 1</code>. <code>get(x, y)</code> returns a cell's value, <code>tile_at(x, y)</code> returns the tile
 it shows (with auto-tiles worked out), and <code>cell_at(x, y)</code> returns the cell
@@ -205,7 +267,7 @@ distance fading.</li></ul>
     <footer class="pager"><a class="prev" href="ai.html"><small>Previous</small>AI</a><a class="next" href="terrain.html"><small>Next</small>Terrain</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/oberon/2d.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#units-and-the-2d-view">Units and the 2D view</a></li><li class="l2"><a href="#starting-out">Starting out</a></li><li class="l2"><a href="#sprites">Sprites</a></li><li class="l2"><a href="#tilemaps">Tilemaps</a></li><li class="l3"><a href="#painting">Painting</a></li><li class="l3"><a href="#tile-tools">Tile tools</a></li><li class="l3"><a href="#auto-tiles">Auto-tiles</a></li><li class="l3"><a href="#from-python">From Python</a></li><li class="l2"><a href="#cameras">Cameras</a></li><li class="l2"><a href="#physics">Physics</a></li><li class="l3"><a href="#collider-shapes">Collider shapes</a></li><li class="l2"><a href="#limits">Limits</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#units-and-the-2d-view">Units and the 2D view</a></li><li class="l2"><a href="#starting-out">Starting out</a></li><li class="l2"><a href="#sprites">Sprites</a></li><li class="l2"><a href="#tilemaps">Tilemaps</a></li><li class="l3"><a href="#painting">Painting</a></li><li class="l3"><a href="#tile-tools">Tile tools</a></li><li class="l3"><a href="#auto-tiles">Auto-tiles</a></li><li class="l3"><a href="#rule-tiles">Rule tiles</a></li><li class="l2"><a href="#layers">Layers</a></li><li class="l3"><a href="#from-python">From Python</a></li><li class="l2"><a href="#cameras">Cameras</a></li><li class="l2"><a href="#physics">Physics</a></li><li class="l3"><a href="#collider-shapes">Collider shapes</a></li><li class="l2"><a href="#limits">Limits</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

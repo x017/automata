@@ -445,6 +445,15 @@ impl ViewportRenderer {
                 .map(|(n, s)| (n.0.clone(), s.clone()))
                 .collect();
             self.entities = file.apply_to_world(self.scene.world_mut());
+            // Hidden 2D layers drop out of the scene view, and parallax
+            // waits for play mode.
+            for layers in self
+                .scene
+                .world_mut()
+                .query_mut::<&mut automata_scene::Layers2D>()
+            {
+                layers.editing = true;
+            }
             self.previewed = None;
             if !live.is_empty() {
                 let world = self.scene.world_mut();

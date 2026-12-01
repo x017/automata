@@ -209,6 +209,20 @@ Full guide: [Graphics](graphics.md).
 
 ![The Graphics tab](../../assets/oberon/graphics.png)
 
+## Layers
+
+The third tab in the right dock, for 2D levels. It lists the scene's draw
+layers, top first, and lets you:
+- hide or lock a layer while editing (eye and lock)
+- rename it (click an open layer's name again)
+- move it up or down
+- click its name to set its opacity, parallax and repeat in the Inspector
+
+**Set Up N Layers** adds a **Layers** entity with a row for each draw layer
+in use; **+ Layer** adds one on top. Locked and hidden layers can't be picked
+in the 2D view or painted with the brush. Full guide:
+[2D games](2d.md#layers).
+
 ## Console
 
 The bottom dock collects `print()` output from your scripts, Oberon

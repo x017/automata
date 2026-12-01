@@ -113,8 +113,10 @@ impl TileOrientation {
         !self.flip_x && !self.flip_y && !self.rotate
     }
 
-    /// The turn as a matrix on cell offsets: rotate · flip Y · flip X.
-    const fn matrix(self) -> M2 {
+    /// The turn as a matrix on cell offsets: rotate · flip Y · flip X
+    /// (`[a, b, c, d]`: `(x, y)` → `(a·x + b·y, c·x + d·y)`, Y up).
+    #[must_use]
+    pub const fn matrix(self) -> [i32; 4] {
         let fx: M2 = if self.flip_x {
             [-1, 0, 0, 1]
         } else {

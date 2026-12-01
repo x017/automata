@@ -39,6 +39,7 @@ pub mod dialogs;
 pub mod file_browser;
 pub mod graphics;
 mod layers_ui;
+mod level_layers;
 pub mod material_editor;
 pub mod menus;
 mod motion_ui;
@@ -284,6 +285,12 @@ pub enum Intent {
     },
     /// Select exactly these entities (the last one primary).
     SelectMany(Vec<u64>),
+    /// A 2D layer edit across the scene (the Layers panel): add, rename,
+    /// reorder, put entities on a layer.
+    EditLevelLayers(crate::level_layers::LevelLayerEdit),
+    /// Write a new rule file next to the tilemap's tileset and add a rule
+    /// tile that uses it.
+    NewRuleTile(u64),
     /// Copy an entity `count` times along a line (one undo step).
     DuplicateAlong {
         /// The entity to copy.
@@ -984,6 +991,8 @@ enum EditTarget {
     /// A collision layer's name in Physics Settings (its place in the
     /// list after Default).
     LayerName(u8),
+    /// A 2D layer's name in the Layers panel (its draw layer).
+    LevelLayerName(i32),
 }
 
 #[derive(Debug, Clone)]
@@ -1087,6 +1096,12 @@ enum Icon {
     Gear,
     Search,
     Plus,
+    Eye,
+    EyeShut,
+    Lock,
+    Unlock,
+    Up,
+    Down,
 }
 
 /// The editor UI state.
@@ -1200,6 +1215,8 @@ pub struct Ui {
     collapsed: HashSet<&'static str>,
     inspector_scroll: f32,
     hierarchy_scroll: f32,
+    /// The Layers panel's open layer (its draw layer).
+    layer_open: Option<i32>,
     /// The project's string tables (`lang/*.csv`).
     pub strings: ProjectStrings,
     hover_axis: Option<usize>,
@@ -1327,6 +1344,7 @@ impl Ui {
             collapsed: HashSet::new(),
             inspector_scroll: 0.0,
             hierarchy_scroll: 0.0,
+            layer_open: None,
             strings: ProjectStrings::default(),
             hover_axis: None,
             cursor: CursorHint::Default,
@@ -1572,6 +1590,9 @@ impl Ui {
                 id: edit.id,
                 edit: crate::layers::LayerEdit::Rename(usize::from(n), edit.buffer.clone()),
             }),
+            EditTarget::LevelLayerName(order) => Some(Intent::EditLevelLayers(
+                crate::level_layers::LevelLayerEdit::Rename(order, edit.buffer.clone()),
+            )),
             EditTarget::FileRename => self.commit_file_rename(&edit.buffer),
             EditTarget::UiProp(prop) => {
                 self.commit_ui_prop(prop, &edit.buffer);
@@ -2835,6 +2856,7 @@ impl Ui {
             _ if self.right_tab == RightTab::Graphics => {
                 self.graphics_body(canvas, doc, x, start, w)
             }
+            _ if self.right_tab == RightTab::Layers => self.layers_body(canvas, doc, x, start, w),
             Some(idx) => self.inspector_body(canvas, doc, &doc.entities[idx], x, start, w),
             None => {
                 canvas.text(
@@ -6752,6 +6774,55 @@ fn draw_icon(canvas: &mut Canvas, icon: Icon, cx: f32, cy: f32, c: Color) {
             canvas.line(cx - 5.0, cy, cx + 5.0, cy, c, 1.5);
             canvas.line(cx, cy - 5.0, cx, cy + 5.0, c, 1.5);
         }
+        Icon::Eye | Icon::EyeShut => {
+            // An almond outline with a pupil; shut, a closed lid.
+            let lid = |s: f32| -> Vec<(f32, f32)> {
+                (0..=8)
+                    .map(|i| {
+                        let t = i as f32 / 8.0;
+                        let px = cx - 7.0 + 14.0 * t;
+                        (px, cy + s * 4.5 * (std::f32::consts::PI * t).sin())
+                    })
+                    .collect()
+            };
+            if icon == Icon::Eye {
+                canvas.polyline(&lid(-1.0), c, 1.3);
+                canvas.polyline(&lid(1.0), c, 1.3);
+                canvas.fill_circle(cx, cy, 2.2, c);
+            } else {
+                canvas.polyline(&lid(1.0), c, 1.3);
+                for dx in [-4.0, 0.0, 4.0] {
+                    canvas.line(cx + dx, cy + 4.0, cx + dx * 1.3, cy + 6.5, c, 1.1);
+                }
+            }
+        }
+        Icon::Lock | Icon::Unlock => {
+            canvas.fill_rounded(cx - 5.0, cy - 1.0, 10.0, 7.5, 1.5, c);
+            // The shackle: closed over the body, or swung open to the right.
+            let open = if icon == Icon::Unlock { 4.0 } else { 0.0 };
+            canvas.polyline(
+                &[
+                    (cx - 3.0 + open, cy - 1.0),
+                    (cx - 3.0 + open, cy - 4.0),
+                    (cx - 1.5 + open, cy - 6.0),
+                    (cx + 1.5 + open, cy - 6.0),
+                    (cx + 3.0 + open, cy - 4.0),
+                    (cx + 3.0 + open, cy - 1.0 - open * 0.5),
+                ],
+                c,
+                1.4,
+            );
+        }
+        Icon::Up => canvas.polyline(
+            &[(cx - 4.5, cy + 2.5), (cx, cy - 2.5), (cx + 4.5, cy + 2.5)],
+            c,
+            1.6,
+        ),
+        Icon::Down => canvas.polyline(
+            &[(cx - 4.5, cy - 2.5), (cx, cy + 2.5), (cx + 4.5, cy - 2.5)],
+            c,
+            1.6,
+        ),
     }
 }
 
@@ -8216,7 +8287,7 @@ mod tests {
         // "Add Collider" adds a fitted collider.
         let insp = lay().inspector;
         let mut found = None;
-        for y in (insp.y as i32..(insp.y + insp.h) as i32).step_by(4) {
+        for y in ((insp.y + layout::TITLEBAR_H) as i32..(insp.y + insp.h) as i32).step_by(4) {
             let x = insp.x + insp.w - 40.0;
             let out = click(&mut ui, &mut c, &doc, x, y as f32);
             if out.contains(&Intent::AddComponent(id, ComponentKind::Collider)) {
@@ -8243,7 +8314,7 @@ mod tests {
         let value_x = insp.x + layout::PAD + layout::LABEL_W;
         // Find the Follow menu: it offers the robot.
         let mut follow_y = None;
-        for y in (insp.y as i32..(insp.y + insp.h) as i32).step_by(4) {
+        for y in ((insp.y + layout::TITLEBAR_H) as i32..(insp.y + insp.h) as i32).step_by(4) {
             ui.menu = None;
             click(&mut ui, &mut c, &doc, value_x + 40.0, y as f32);
             let robot = ui
@@ -8333,7 +8404,10 @@ mod tests {
         };
         ui.frame(&mut c, &doc, wheel, None);
         let mut button_y = None;
-        for y in (insp.y as i32..(insp.y + insp.h) as i32).rev().step_by(5) {
+        for y in ((insp.y + layout::TITLEBAR_H) as i32..(insp.y + insp.h) as i32)
+            .rev()
+            .step_by(5)
+        {
             ui.menu = None;
             click(&mut ui, &mut c, &doc, value_x + 9.0, y as f32);
             if ui.anim_preview.is_some_and(|p| p.playing && p.id == id) {
@@ -8406,7 +8480,7 @@ mod tests {
         let value_x = insp.x + layout::PAD + layout::LABEL_W + 40.0;
         let mut menu = None;
         'scroll: for _ in 0..30 {
-            for y in (insp.y as i32..(insp.y + insp.h) as i32).step_by(6) {
+            for y in ((insp.y + layout::TITLEBAR_H) as i32..(insp.y + insp.h) as i32).step_by(6) {
                 ui.menu = None;
                 click(&mut ui, &mut c, &doc, value_x, y as f32);
                 if let Some(m) = ui
@@ -8455,7 +8529,7 @@ mod tests {
     ) -> (Option<menus::Menu>, Option<Intent>) {
         let insp = lay().inspector;
         for _ in 0..30 {
-            for y in (insp.y as i32..(insp.y + insp.h) as i32).step_by(6) {
+            for y in ((insp.y + layout::TITLEBAR_H) as i32..(insp.y + insp.h) as i32).step_by(6) {
                 ui.menu = None;
                 let out = click(ui, c, doc, x, y as f32);
                 if let Some(i) = out.into_iter().find(|i| hit(i)) {
@@ -8632,7 +8706,7 @@ mod tests {
         let insp = lay().inspector;
         let mut saved = Vec::new();
         for x in [insp.x + insp.w - 30.0, insp.x + insp.w * 0.62] {
-            for y in (insp.y as i32..(insp.y + insp.h) as i32).step_by(4) {
+            for y in ((insp.y + layout::TITLEBAR_H) as i32..(insp.y + insp.h) as i32).step_by(4) {
                 for intent in click(&mut ui, &mut c, &doc, x, y as f32) {
                     if let Intent::SetImport { model: m, settings } = intent {
                         assert_eq!(m, model);

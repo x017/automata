@@ -2030,12 +2030,41 @@ Done:
   tileset in the section. Every action is one undo step, and a pattern
   stroke is one step too.
 
-#### I1b. Layers and rule tiles ⬜ L
+#### I1b. Layers and rule tiles ✅ L
 A **Layers** panel for a 2D level: tilemap and object layers with show,
 lock, opacity, order and parallax (backgrounds). **Rule tiles**: pattern
 rules beyond the 16-tile auto-tile (the 47-tile blob set, random variants,
 animated tiles). Example: Pixel Peaks gets a second level painted only
 with these tools.
+
+Done:
+- `Layers2D` (on one entity named "Layers"): a `Layer2D` per draw layer
+  with a name, opacity, parallax (across and up) about an origin, Repeat X
+  for endless backgrounds, and editor-only hidden and locked. Opacity
+  applies everywhere. Parallax and repeats apply in the game (they follow
+  the 2D camera) and are off in the editor so things show where they are.
+  Parallax moves only what's drawn; colliders stay put.
+- Rule tiles: `TileRules` in `.rules.ron` files, named by an `AutoTile`'s
+  `rules`. A rule is an 8-neighbour pattern (`#` same, `.` other, `?`
+  any) with tiles, weights (a stable per-cell hash), `fps` (animation),
+  `turns` and `mirror`; the first match wins, with an optional fallback
+  and `edges_join`. `TileRules::blob47` writes the 47-tile blob set.
+  Files are cached and reloaded when they change; an unreadable one shows
+  the first tile. The 16-tile auto-tile is unchanged.
+- Python: `TileRule`, `TileRules` (`blob47`, `random`, `animated`,
+  `load`/`save`, `resolve`), `AutoTile(rules=)`, `Layer2D`, `Layers2D`.
+- Oberon: a **Layers** tab in the right dock (eye, lock, rename, count,
+  up and down, + Layer, Set Up N Layers). Clicking a name shows the
+  layer's opacity, parallax, origin and repeat in the Inspector. Hidden
+  and locked layers can't be picked or painted. The tilemap section's
+  **+ Rule Tile** writes a blob set (47+ tiles) or a commented starter
+  next to the tileset. Each rule tile has a file menu, **Edit** (the code
+  editor) and ✕, and the palette marks rule tiles with an R.
+- Example: Pixel Peaks' `level2.ron`, a cave painted with three rule
+  tiles (blob-set rock with weighted fill, animated water, random
+  crystals) and seven layers, two of them parallax backdrops. `main.py
+  --level 2` plays it. Moving from level 1 to level 2 in-game is still to
+  come: behaviour scripts can't load another scene yet.
 
 ### I2. 3D level building ⬜ L
 
@@ -2167,7 +2196,7 @@ Reorder any time by telling me.
 | 55 | H3a Deterministic physics and snapshots | L | ✅ |
 | 56 | H3b Replays | M | ✅ |
 | 57 | I1a Tile tools | M | ✅ |
-| 58 | I1b Layers and rule tiles | L | ⬜ |
+| 58 | I1b Layers and rule tiles | L | ✅ |
 | 59 | I2a Blockout shapes | L | ⬜ |
 | 60 | I2b Prefab brush and scatter | M | ⬜ |
 | 61 | I2c Modular snapping | M | ⬜ |

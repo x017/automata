@@ -283,6 +283,9 @@ impl PyEntity {
                         Py::new(py, crate::sprite2d::PyCameraFollow2D { inner: v.clone() })?
                             .into_any()
                     }
+                    StagedComponent::Layers2D(v) => {
+                        Py::new(py, crate::sprite2d::PyLayers2D { inner: v.clone() })?.into_any()
+                    }
                 })
             })
             .collect()
@@ -582,6 +585,7 @@ fn spawn_staged(scene: &mut Scene, staged: &StagedEntity) -> EntityId {
             StagedComponent::CameraFollow2D(c) => {
                 let _ = scene.world_mut().insert_one(id, c.clone());
             }
+            StagedComponent::Layers2D(c) => drop(scene.world_mut().insert_one(id, c.clone())),
         }
     }
     if !staged.attributes.is_empty() {

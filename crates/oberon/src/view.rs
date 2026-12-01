@@ -393,8 +393,10 @@ pub fn ray_box(origin: Vec3, dir: Vec3, model: Mat4, half: Vec3) -> Option<f32> 
 pub fn pick_box(doc: &Document, proj: &Projector, a: (f32, f32), b: (f32, f32)) -> Vec<u64> {
     let (x0, x1) = (a.0.min(b.0), a.0.max(b.0));
     let (y0, y1) = (a.1.min(b.1), a.1.max(b.1));
+    let layers = doc.level_layers();
     doc.entities
         .iter()
+        .filter(|e| !off_limits(layers, &e.data))
         .filter(|e| {
             let Some(model) = doc.world_matrix(e) else {
                 return false;
@@ -448,12 +450,22 @@ pub fn tile_hit(doc: &Document, id: u64, origin: Vec3, dir: Vec3) -> Option<Tile
     Some(((model.transform_point3(centre), normal), cell, (cx, cy)))
 }
 
+/// Whether the scene view leaves an entity alone: it's on a 2D layer
+/// that's hidden or locked.
+fn off_limits(layers: Option<&automata_scene::Layers2D>, data: &EntityData) -> bool {
+    crate::level_layers::locked(layers, data) || crate::level_layers::hidden(layers, data)
+}
+
 /// Picks the nearest entity under screen point `(sx, sy)`.
 #[must_use]
 pub fn pick(doc: &Document, proj: &Projector, sx: f32, sy: f32) -> Option<u64> {
     let (origin, dir) = proj.ray(sx, sy);
     let mut best: Option<(f32, u64)> = None;
+    let layers = doc.level_layers();
     for entity in &doc.entities {
+        if off_limits(layers, &entity.data) {
+            continue;
+        }
         let Some(world) = doc.world_matrix(entity) else {
             continue;
         };

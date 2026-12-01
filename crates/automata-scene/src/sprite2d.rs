@@ -12,7 +12,7 @@ use glam::{EulerRot, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
 use crate::scene::{Name, SceneWorld};
-use crate::tilemap::{frame_uv, Tilemap};
+use crate::tilemap::{frame_uv, TileClock, Tilemap};
 use crate::transform::{GlobalTransform, Transform};
 
 /// A named run of frames in a sprite sheet: `first..=last`, played at
@@ -464,7 +464,13 @@ struct Pending {
     layer: i32,
     z: f32,
     sprite: Sprite,
+    /// Where it repeats from and how far apart the copies are, in a layer
+    /// that repeats: the sprite's own centre and width, or the whole map's.
+    repeat: (f32, f32),
 }
+
+/// The most copies a repeating layer draws of one sprite or map.
+const MAX_REPEATS: i32 = 64;
 
 /// Records sprites and tilemaps, sorted by layer then Z (called by
 /// [`crate::record_draw_list`]).
@@ -477,20 +483,34 @@ pub(crate) fn record_sprites(world: &SceneWorld, draw: &mut DrawList) {
         let (z_rotation, _, _) = rotation.to_euler(EulerRot::ZYX);
         let tex = &texture.texture;
         let uv = inset(sprite.uv(), tex.size(), texels_for(sprite.pixelated));
+        let size = Vec2::from(sprite.size) * scale.truncate();
         pending.push(Pending {
             layer: sprite.layer,
             z: translation.z,
             sprite: Sprite::new(tex.clone())
                 .position(translation.truncate())
-                .size(Vec2::from(sprite.size) * scale.truncate())
+                .size(size)
                 .rotation(z_rotation)
                 .color(sprite.color)
                 .uv(uv),
+            repeat: (translation.x, size.x.abs()),
         });
     }
-    for (map, global, texture) in &mut world.query::<(&Tilemap, &GlobalTransform, &SpriteTexture)>()
-    {
-        record_tilemap(map, global, &texture.texture, &mut pending);
+    for (map, global, texture, clock) in &mut world.query::<(
+        &Tilemap,
+        &GlobalTransform,
+        &SpriteTexture,
+        Option<&TileClock>,
+    )>() {
+        let time = clock.map_or(0.0, |c| c.0);
+        record_tilemap(map, global, &texture.texture, time, &mut pending);
+    }
+    let layers = (&mut world.query::<&crate::Layers2D>())
+        .into_iter()
+        .next()
+        .cloned();
+    if let Some(layers) = layers {
+        pending = apply_layers(pending, &layers, scene_camera_2d(world));
     }
     pending.sort_by(|a, b| a.layer.cmp(&b.layer).then(a.z.total_cmp(&b.z)));
     for p in pending {
@@ -498,16 +518,100 @@ pub(crate) fn record_sprites(world: &SceneWorld, draw: &mut DrawList) {
     }
 }
 
-fn record_tilemap(map: &Tilemap, global: &GlobalTransform, tex: &Texture, out: &mut Vec<Pending>) {
+/// Where copies of one sprite on `layer` are drawn, as offsets from where
+/// it is: none when the layer is hidden in the editor, one (parallax
+/// moved) normally, or a row of them in a repeating layer. `repeat` is the
+/// sprite's centre X and the copies' spacing (see [`Pending`]).
+fn layer_offsets(
+    layer: &crate::Layer2D,
+    editing: bool,
+    camera: Option<Camera2D>,
+    repeat: (f32, f32),
+) -> Vec<Vec2> {
+    if editing && layer.hidden {
+        return Vec::new();
+    }
+    let Some(camera) = camera.filter(|_| !editing) else {
+        return vec![Vec2::ZERO];
+    };
+    let offset = layer.offset(camera.center);
+    let (base, period) = (repeat.0 + offset.x, repeat.1);
+    if !layer.repeat_x || period <= 1e-3 {
+        return vec![offset];
+    }
+    // Enough copies to cover the widest screens (4 : 1) around the camera.
+    let reach = camera.half_height.abs() * 4.0 + period;
+    #[allow(clippy::cast_possible_truncation)] // clamped to ±64
+    let k = |x: f32| ((x / period).floor() as i32).clamp(-MAX_REPEATS, MAX_REPEATS);
+    let (k0, k1) = (
+        k(camera.center.x - reach - base),
+        k(camera.center.x + reach - base) + 1,
+    );
+    #[allow(clippy::cast_precision_loss)] // |i| ≤ 65
+    (k0..=k1)
+        .map(|i| offset + Vec2::new(period * i as f32, 0.0))
+        .collect()
+}
+
+/// Draws each sprite as its layer says: hidden layers left out in the
+/// editor, opacity, and in the game parallax and repeats (which follow
+/// the scene's 2D camera).
+fn apply_layers(
+    pending: Vec<Pending>,
+    layers: &crate::Layers2D,
+    camera: Option<Camera2D>,
+) -> Vec<Pending> {
+    let mut out = Vec::with_capacity(pending.len());
+    for mut p in pending {
+        let Some(layer) = layers.get(p.layer) else {
+            out.push(p);
+            continue;
+        };
+        p.sprite.color[3] *= layer.opacity.clamp(0.0, 1.0);
+        let offsets = layer_offsets(layer, layers.editing, camera, p.repeat);
+        if let [only] = offsets.as_slice() {
+            p.sprite.position += *only;
+            out.push(p);
+            continue;
+        }
+        for offset in offsets {
+            let mut sprite = Sprite {
+                texture: p.sprite.texture.clone(),
+                ..p.sprite
+            };
+            sprite.position += offset;
+            out.push(Pending {
+                layer: p.layer,
+                z: p.z,
+                sprite,
+                repeat: p.repeat,
+            });
+        }
+    }
+    out
+}
+
+fn record_tilemap(
+    map: &Tilemap,
+    global: &GlobalTransform,
+    tex: &Texture,
+    time: f32,
+    out: &mut Vec<Pending>,
+) {
     let m = global.matrix();
     let (scale, rotation, translation) = m.to_scale_rotation_translation();
     let (z_rotation, _, _) = rotation.to_euler(EulerRot::ZYX);
     // A hair larger than the cell so neighbours never show a crack.
     let size = Vec2::splat(map.tile_size) * scale.truncate() * 1.002;
     let texels = texels_for(map.pixelated);
+    let rules = map.rule_sets();
+    // A repeating layer repeats the whole map, a map's width apart.
+    let extent = Vec2::from(map.extent()) * scale.truncate();
+    let middle = m.transform_point3(Vec3::new(map.extent()[0] * 0.5, 0.0, 0.0));
+    let repeat = (middle.x, extent.x.abs());
     for y in 0..map.height {
         for x in 0..map.width {
-            let Some(tile) = map.tile_at(i64::from(x), i64::from(y)) else {
+            let Some((tile, turn)) = map.resolve(i64::from(x), i64::from(y), &rules, time) else {
                 continue;
             };
             #[allow(clippy::cast_precision_loss)] // ≤ 1024
@@ -519,7 +623,6 @@ fn record_tilemap(map: &Tilemap, global: &GlobalTransform, tex: &Texture, out: &
             let centre = m.transform_point3(local);
             // Flips swap the texture window; a quarter turn turns the quad
             // (its sides swap, so a stretched map still lines up).
-            let turn = map.orientation_at(i64::from(x), i64::from(y));
             let (uv, extra) = turn.draw(inset(map.tile_uv(tile), tex.size(), texels));
             let size = if turn.rotate {
                 Vec2::new(size.y, size.x)
@@ -535,6 +638,7 @@ fn record_tilemap(map: &Tilemap, global: &GlobalTransform, tex: &Texture, out: &
                     .rotation(z_rotation + extra)
                     .color(map.color)
                     .uv(uv),
+                repeat,
             });
         }
     }
@@ -566,10 +670,23 @@ pub fn ortho_camera_for(camera: &Camera2D) -> automata_renderer::Camera3D {
     }
 }
 
-/// Plays every sprite's clip forward by `dt` seconds.
+/// Plays every sprite's clip, and every map's animated rule tiles,
+/// forward by `dt` seconds.
 pub fn animate_sprites(world: &mut SceneWorld, dt: f32) {
     for sprite in world.query_mut::<&mut Sprite2D>() {
         sprite.advance(dt);
+    }
+    let mut fresh = Vec::new();
+    for (entity, _, clock) in world.query_mut::<(hecs::Entity, &Tilemap, Option<&mut TileClock>)>()
+    {
+        match clock {
+            // Wrapped well before f32 loses the frame (an hour of play).
+            Some(c) => c.0 = (c.0 + dt.max(0.0)) % 3600.0,
+            None => fresh.push(entity),
+        }
+    }
+    for entity in fresh {
+        let _ = world.insert_one(entity, TileClock(dt.max(0.0)));
     }
 }
 
@@ -627,6 +744,49 @@ pub fn follow_cameras_2d(world: &mut SceneWorld, dt: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn layers_hide_in_the_editor_and_move_and_repeat_in_the_game() {
+        let mut sky = crate::Layer2D::new("Sky", -10);
+        let camera = Some(Camera2D::new(Vec2::new(40.0, 2.0), 5.0));
+        // A plain layer draws where it is, editing or not.
+        assert_eq!(
+            layer_offsets(&sky, false, camera, (0.0, 10.0)),
+            [Vec2::ZERO]
+        );
+        sky.hidden = true;
+        assert_eq!(
+            layer_offsets(&sky, true, camera, (0.0, 10.0)),
+            Vec::<Vec2>::new()
+        );
+        assert_eq!(
+            layer_offsets(&sky, false, camera, (0.0, 10.0)),
+            [Vec2::ZERO],
+            "game"
+        );
+        sky.hidden = false;
+        // Parallax: a quarter of the camera's movement across, none up.
+        sky.parallax = [0.25, 1.0];
+        let moved = layer_offsets(&sky, false, camera, (0.0, 10.0));
+        assert_eq!(moved, [Vec2::new(30.0, 0.0)]);
+        assert_eq!(
+            layer_offsets(&sky, true, camera, (0.0, 10.0)),
+            [Vec2::ZERO],
+            "editor"
+        );
+        // Repeating: copies 10 apart cover the view (±20 wide) around x = 40.
+        sky.repeat_x = true;
+        let copies = layer_offsets(&sky, false, camera, (0.0, 10.0));
+        let xs: Vec<f32> = copies.iter().map(|o| o.x).collect();
+        assert!(
+            xs.windows(2).all(|w| (w[1] - w[0] - 10.0).abs() < 1e-4),
+            "{xs:?}"
+        );
+        assert!(xs[0] <= 40.0 - 20.0 - 5.0 && xs[xs.len() - 1] >= 40.0 + 20.0 + 5.0);
+        assert!(copies.len() < 20);
+        // Without a camera there's nothing to follow.
+        assert_eq!(layer_offsets(&sky, false, None, (0.0, 10.0)), [Vec2::ZERO]);
+    }
 
     #[test]
     fn clips_loop_or_hold_their_last_frame() {

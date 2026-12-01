@@ -108,6 +108,9 @@ pub struct EntityData {
     /// A grid of 2D tiles from a tileset image.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tilemap: Option<automata_scene::Tilemap>,
+    /// The scene's 2D layers: names, opacity, parallax, show and lock.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layers_2d: Option<automata_scene::Layers2D>,
     /// Primitive mesh visual.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mesh_visual: Option<MeshVisualData>,
@@ -395,6 +398,10 @@ fn capture_2d(world: &SceneWorld, entity: Entity, data: &mut EntityData) {
         .get::<&automata_scene::Tilemap>(entity)
         .ok()
         .map(|t| (*t).clone());
+    data.layers_2d = world
+        .get::<&automata_scene::Layers2D>(entity)
+        .ok()
+        .map(|l| (*l).clone());
     data.camera_follow_2d = world
         .get::<&automata_scene::CameraFollow2D>(entity)
         .ok()
@@ -628,6 +635,9 @@ pub fn spawn_entity(world: &mut SceneWorld, data: &EntityData) -> Entity {
     }
     if let Some(map) = &data.tilemap {
         let _ = world.insert_one(entity, map.clone());
+    }
+    if let Some(layers) = &data.layers_2d {
+        let _ = world.insert_one(entity, layers.clone());
     }
     if let Some(follow) = &data.camera_follow_2d {
         let _ = world.insert_one(entity, follow.clone());

@@ -126,6 +126,10 @@ from ._core import (
     TerrainLayer,
     Tilemap,
     AutoTile,
+    TileRule,
+    TileRules,
+    Layer2D,
+    Layers2D,
     CameraFollow2D,
     Touch,
     Transform,
@@ -183,6 +187,7 @@ Component = Union[
     Sprite,
     Tilemap,
     CameraFollow2D,
+    Layers2D,
 ]
 
 #: A per-frame update callback.
@@ -327,6 +332,10 @@ __all__ = [
     "TerrainLayer",
     "Tilemap",
     "AutoTile",
+    "TileRule",
+    "TileRules",
+    "Layer2D",
+    "Layers2D",
     "CameraFollow2D",
     "Touch",
     "Transform",

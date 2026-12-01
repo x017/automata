@@ -2169,6 +2169,7 @@ pub enum StagedComponent {
     Tilemap(automata_scene::Tilemap),
     /// Moves the entity's 2D camera after another entity.
     CameraFollow2D(automata_scene::CameraFollow2D),
+    Layers2D(automata_scene::Layers2D),
 }
 
 /// An `AudioSource`, `VideoPlayer`, `NetworkObject` or `PhysicsSettings`.
@@ -2288,13 +2289,16 @@ pub fn extract_component(obj: &Bound<'_, PyAny>) -> PyResult<StagedComponent> {
     if let Ok(f) = obj.cast::<crate::sprite2d::PyCameraFollow2D>() {
         return Ok(StagedComponent::CameraFollow2D(f.get().inner.clone()));
     }
+    if let Ok(l) = obj.cast::<crate::sprite2d::PyLayers2D>() {
+        return Ok(StagedComponent::Layers2D(l.get().inner.clone()));
+    }
     let typename = obj.get_type().name()?.to_string();
     Err(PyTypeError::new_err(format!(
         "unsupported component type {typename}; expected Transform, Camera3D, Camera2D, \
          RigidBody, Collider3D, Collider2D, CharacterController, CharacterVelocity, \
          MeshRenderer, DirectionalLight, PointLight, SpotLight, Environment, PostShader, Water, \
          AudioSource, VideoPlayer, NetworkObject, ParticleEmitter, Animation, Grass, Scatter, Terrain, Joint, ForceZone, Vehicle, \
-         Attach, NavAgent, Navigation, NavLink, Ragdoll, Sprite, Tilemap, or CameraFollow2D"
+         Attach, NavAgent, Navigation, NavLink, Ragdoll, Sprite, Tilemap, CameraFollow2D, or Layers2D"
     )))
 }
 

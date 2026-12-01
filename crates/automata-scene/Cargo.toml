@@ -18,9 +18,9 @@ base64 = "0.21.7"
 glam.workspace = true
 hecs.workspace = true
 image.workspace = true
+ron.workspace = true
 serde.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
 pollster.workspace = true
-ron.workspace = true

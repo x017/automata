@@ -84,6 +84,13 @@ impl Ui {
             return None;
         }
         let e = &doc.entities[doc.selected_index()?];
+        // Locked and hidden 2D layers can't be painted.
+        let layers = doc.level_layers();
+        if crate::level_layers::locked(layers, &e.data)
+            || crate::level_layers::hidden(layers, &e.data)
+        {
+            return None;
+        }
         paintable(e, tool).then_some(e.id)
     }
 

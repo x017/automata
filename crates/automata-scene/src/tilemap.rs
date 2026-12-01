@@ -9,7 +9,9 @@
 //!   bottom;
 //! - `n < 0`: auto-tile `-n - 1` ([`AutoTile`]): the tile is picked from
 //!   which neighbours hold the same auto-tile, so painted ground gets its
-//!   edges and corners by itself.
+//!   edges and corners by itself. An auto-tile with a `rules` file is a
+//!   rule tile ([`crate::rule_tiles`]): 8-neighbour patterns, random
+//!   variants and animation.
 //!
 //! A tile cell may also be flipped and turned: three high bits, see
 //! [`crate::tile_pattern`]. Saved, those read `5x`, `5y`, `5r` (and
@@ -17,6 +19,9 @@
 
 use serde::{Deserialize, Serialize};
 
+use std::sync::Arc;
+
+use crate::rule_tiles::{load_rules, TileRules};
 use crate::tile_pattern::{cell_text, parse_cell, tile_value, TileOrientation, TilePattern};
 
 /// The most cells a tilemap side may have.
@@ -29,12 +34,41 @@ pub const MAX_TILEMAP_SIDE: u32 = 1024;
 /// the neighbour mask `up·1 + right·2 + down·4 + left·8`: tile `first + 0`
 /// stands alone, `first + 5` is a vertical middle (up and down), `first +
 /// 14` a top edge (right, down and left), `first + 15` all surrounded.
+///
+/// With `rules` set it's a rule tile instead: its tiles come from that
+/// `.rules.ron` file (see [`crate::rule_tiles`]) and `first` is unused.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AutoTile {
     /// Shown on the painter's brush.
     pub name: String,
     /// The tileset index of the first of the 16 tiles.
     pub first: u32,
+    /// A rule file (relative to the scene, like the tileset); empty for
+    /// the 16-tile auto-tile.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub rules: String,
+}
+
+impl AutoTile {
+    /// A 16-tile auto-tile from tileset tile `first`.
+    #[must_use]
+    pub fn new(name: &str, first: u32) -> Self {
+        Self {
+            name: name.into(),
+            first,
+            rules: String::new(),
+        }
+    }
+
+    /// A rule tile reading its rules from the file at `rules`.
+    #[must_use]
+    pub fn with_rules(name: &str, rules: &str) -> Self {
+        Self {
+            name: name.into(),
+            first: 0,
+            rules: rules.replace('\\', "/"),
+        }
+    }
 }
 
 /// A grid of tiles from one tileset image (see the module docs).
@@ -74,6 +108,11 @@ pub struct Tilemap {
     /// first auto-tile, as in `cells`.
     pub one_way: Vec<i32>,
 }
+
+/// How long a map has played, for animated rule tiles: kept next to the
+/// [`Tilemap`] at run time (see [`crate::animate_sprites`]), never saved.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct TileClock(pub f32);
 
 impl Default for Tilemap {
     fn default() -> Self {
@@ -281,18 +320,66 @@ impl Tilemap {
         self.cells = cells;
     }
 
-    /// The tileset tile cell `(x, y)` shows (auto-tiles resolved), if any.
+    /// The tileset tile cell `(x, y)` shows (auto-tiles and rule tiles
+    /// resolved), if any.
     #[must_use]
     pub fn tile_at(&self, x: i64, y: i64) -> Option<u32> {
+        self.resolve(x, y, &self.rule_sets(), 0.0)
+            .map(|(tile, _)| tile)
+    }
+
+    /// Each auto-tile's rules (`None` for 16-tile auto-tiles and rule files
+    /// that don't load), for [`resolve`](Self::resolve).
+    #[must_use]
+    pub fn rule_sets(&self) -> Vec<Option<Arc<TileRules>>> {
+        self.autotiles
+            .iter()
+            .map(|a| (!a.rules.trim().is_empty()).then(|| load_rules(&a.rules).ok())?)
+            .collect()
+    }
+
+    /// The tileset tile cell `(x, y)` shows and how it's turned: a tile
+    /// cell as painted, an auto-tile by its neighbours, a rule tile by its
+    /// `rules` (from [`rule_sets`](Self::rule_sets)), animated ones at
+    /// `time` seconds.
+    #[must_use]
+    #[allow(clippy::many_single_char_names)] // cell, value, size
+    pub fn resolve(
+        &self,
+        x: i64,
+        y: i64,
+        rules: &[Option<Arc<TileRules>>],
+        time: f32,
+    ) -> Option<(u32, TileOrientation)> {
         let v = self.get(x, y);
         match v {
             0 => None,
-            v if v > 0 => Some(tile_value(v).unsigned_abs().max(1) - 1),
+            v if v > 0 => Some((
+                tile_value(v).unsigned_abs().max(1) - 1,
+                TileOrientation::of(v),
+            )),
             v => {
-                let auto = self.autotiles.get((v.unsigned_abs() - 1) as usize)?;
+                let k = (v.unsigned_abs() - 1) as usize;
+                let auto = self.autotiles.get(k)?;
+                if let Some(Some(set)) = rules.get(k) {
+                    let (w, h) = (i64::from(self.width), i64::from(self.height));
+                    let same = |dx: i64, dy: i64| {
+                        let (nx, ny) = (x + dx, y + dy);
+                        if nx < 0 || ny < 0 || nx >= w || ny >= h {
+                            set.edges_join
+                        } else {
+                            self.get(nx, ny) == v
+                        }
+                    };
+                    return set.resolve(x, y, same, time);
+                }
+                if !auto.rules.trim().is_empty() {
+                    // A rule file that didn't load: its first tile shows.
+                    return Some((auto.first, TileOrientation::NONE));
+                }
                 let same = |dx: i64, dy: i64| u32::from(self.get(x + dx, y + dy) == v);
                 let mask = same(0, 1) | same(1, 0) << 1 | same(0, -1) << 2 | same(-1, 0) << 3;
-                Some(auto.first + mask)
+                Some((auto.first + mask, TileOrientation::NONE))
             }
         }
     }
@@ -556,12 +643,41 @@ mod tests {
     use super::*;
 
     #[test]
+    fn rule_tiles_resolve_from_their_file_and_old_auto_tiles_keep_working() {
+        let dir = std::env::temp_dir().join(format!("tilemap_rules_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("ground.rules.ron");
+        let mut rules = crate::TileRules::blob47("Ground", 100);
+        rules.edges_join = true;
+        std::fs::write(&path, rules.to_ron().unwrap()).unwrap();
+        let mut map = Tilemap::from_rows(&["##.", "###"], &[('#', -1)]);
+        map.autotiles = vec![AutoTile::with_rules("Ground", &path.to_string_lossy())];
+        let masks = crate::TileRules::blob47_masks();
+        let tile =
+            |m: u8| Some(100 + u32::try_from(masks.iter().position(|&x| x == m).unwrap()).unwrap());
+        // Bottom-left: the map's edges count as ground, so it's surrounded.
+        assert_eq!(map.tile_at(0, 0), tile(255));
+        // Top-right ground cell: the outside above joins, the empty cell to
+        // its right doesn't (so neither corner on that side counts).
+        assert_eq!(map.tile_at(1, 1), tile(1 | 16 | 32 | 64 | 128));
+        assert_eq!(
+            map.resolve(0, 0, &map.rule_sets(), 0.0).unwrap().1,
+            TileOrientation::NONE
+        );
+        // A rule file that won't load shows its auto-tile's first tile.
+        map.autotiles[0] = AutoTile::with_rules("Broken", "missing.rules.ron");
+        map.autotiles[0].first = 7;
+        assert_eq!(map.tile_at(0, 0), Some(7));
+        // And the 16-tile auto-tile is as before.
+        map.autotiles[0] = AutoTile::new("Ground", 16);
+        assert_eq!(map.tile_at(0, 0), Some(16 + 1 + 2));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn auto_tiles_pick_their_edges_from_the_neighbours() {
         let mut map = Tilemap::from_rows(&["....", ".##.", "####"], &[('#', -1)]);
-        map.autotiles.push(AutoTile {
-            name: "Ground".into(),
-            first: 16,
-        });
+        map.autotiles.push(AutoTile::new("Ground", 16));
         // Bottom-left: right and up neighbours (up=1, right=2).
         assert_eq!(map.tile_at(0, 0), Some(16 + 2));
         // (1, 0): up, right, left → 1 + 2 + 8.

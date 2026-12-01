@@ -242,10 +242,144 @@ pub fn save_stamp(
     Ok(path)
 }
 
+/// The starter rules for a small tileset: a top edge and the fill, with
+/// comments explaining the format. `{name}`, `{top}` and `{fill}` are
+/// filled in.
+const RULES_STARTER: &str = r#"// Rule tile for {tileset}. Rules are tried top to bottom; the first whose
+// pattern matches a cell's 8 neighbours picks the cell's tile.
+//   #  that neighbour holds this rule tile
+//   .  it doesn't
+//   ?  either
+// The pattern's middle (*) is the cell itself. Tiles count from 0, left to
+// right, top to bottom.
+//   weights: [3, 1]   how likely each tile is (random, but fixed per cell)
+//   fps: 6            play the tiles as an animation instead
+//   turns: true       also match the pattern turned (the tile turns too)
+//   mirror: true      also match it mirrored left to right
+// Saving this file updates the scene view.
+TileRules(
+    name: "{name}",
+    rules: [
+        // The top edge: nothing above.
+        TileRule(pattern: ["?.?", "?*?", "???"], tiles: [{top}]),
+        // Everything else.
+        TileRule(pattern: ["???", "?*?", "???"], tiles: [{fill}]),
+    ],
+)
+"#;
+
+/// Writes a new rule file next to `tileset` (relative to `scene_dir`, as
+/// a map holds it): the 47-tile blob set when the tileset has that many
+/// tiles, else a commented starter. Returns its path relative to
+/// `scene_dir`.
+///
+/// # Errors
+/// When the file can't be written.
+pub fn new_rule_file(scene_dir: &Path, tileset: &str, tiles: u32) -> std::io::Result<String> {
+    let tileset_path = Path::new(tileset);
+    let rel_dir = tileset_path.parent().unwrap_or_else(|| Path::new(""));
+    let base = tileset_path
+        .file_stem()
+        .map_or_else(|| "tiles".to_string(), |s| s.to_string_lossy().into_owned());
+    let dir = scene_dir.join(rel_dir);
+    std::fs::create_dir_all(&dir)?;
+    let ext = automata_scene::RULES_EXT;
+    let stem = std::iter::once(base.clone())
+        .chain((2..=999).map(|n| format!("{base}-{n}")))
+        .find(|n| !dir.join(format!("{n}{ext}")).exists())
+        .unwrap_or_else(|| base.clone());
+    let file = format!("{stem}{ext}");
+    let mut name: String = base.replace(['-', '_'], " ");
+    if let Some(first) = name.get_mut(0..1) {
+        first.make_ascii_uppercase();
+    }
+    let text = if tiles >= 47 {
+        automata_scene::TileRules::blob47(&name, 0)
+            .to_ron()
+            .map_err(std::io::Error::other)?
+            + "\n"
+    } else {
+        RULES_STARTER
+            .replace("{tileset}", tileset)
+            .replace("{name}", &name)
+            .replace("{top}", "0")
+            .replace("{fill}", &tiles.saturating_sub(1).min(1).to_string())
+    };
+    std::fs::write(dir.join(&file), text)?;
+    let rel = rel_dir.join(&file);
+    Ok(rel.to_string_lossy().replace('\\', "/"))
+}
+
+/// The project's rule files (relative to `scene_dir` where they're inside
+/// it), sorted.
+#[must_use]
+pub fn project_rule_files(root: &Path, scene_dir: &Path) -> Vec<String> {
+    fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with('.') || matches!(name.as_str(), "target" | "dist" | "build") {
+                continue;
+            }
+            if path.is_dir() {
+                if depth < 6 {
+                    walk(&path, depth + 1, out);
+                }
+            } else if name.ends_with(automata_scene::RULES_EXT) {
+                out.push(path);
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(root, 0, &mut found);
+    let mut out: Vec<String> = found
+        .iter()
+        .map(|p| {
+            p.strip_prefix(scene_dir)
+                .unwrap_or(p)
+                .to_string_lossy()
+                .replace('\\', "/")
+        })
+        .collect();
+    out.sort();
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use automata_scene::TileOrientation;
+
+    #[test]
+    fn new_rule_files_are_the_blob_set_or_a_starter_and_load() {
+        let dir = std::env::temp_dir().join(format!("oberon_rules_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let big = new_rule_file(&dir, "sprites/ground.png", 48).unwrap();
+        assert_eq!(big, "sprites/ground.rules.ron");
+        let text = std::fs::read_to_string(dir.join(&big)).unwrap();
+        let rules = automata_scene::TileRules::from_ron(&text).unwrap();
+        assert_eq!((rules.name.as_str(), rules.rules.len()), ("Ground", 47));
+        let small = new_rule_file(&dir, "sprites/ground.png", 8).unwrap();
+        assert_eq!(small, "sprites/ground-2.rules.ron");
+        let text = std::fs::read_to_string(dir.join(&small)).unwrap();
+        assert!(text.contains("// Rule tile for sprites/ground.png"));
+        let rules = automata_scene::TileRules::from_ron(&text).unwrap();
+        assert_eq!(rules.rules.len(), 2);
+        assert_eq!(
+            rules.resolve(0, 0, |_, dy| dy < 1, 0.0).unwrap().0,
+            0,
+            "top"
+        );
+        assert_eq!(rules.resolve(0, 0, |_, _| true, 0.0).unwrap().0, 1, "fill");
+        assert_eq!(
+            project_rule_files(&dir, &dir),
+            ["sprites/ground-2.rules.ron", "sprites/ground.rules.ron"]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn lines_step_through_neighbouring_cells() {

@@ -26,6 +26,8 @@ pub enum RightTab {
     Inspector,
     /// Scene-wide rendering: quality, sun, environment, camera, tests.
     Graphics,
+    /// A 2D level's layers (see [`crate::level_layers`]).
+    Layers,
 }
 
 /// Frame statistics the app reports for the Graphics panel.
@@ -71,6 +73,7 @@ impl Ui {
         for (tab, label) in [
             (RightTab::Inspector, "Inspector"),
             (RightTab::Graphics, "Graphics"),
+            (RightTab::Layers, "Layers"),
         ] {
             let tw = canvas.measure_text(layout::TITLE_SIZE, label) + 22.0;
             let r = Rect::new(x, rect.y, tw, layout::TITLEBAR_H);

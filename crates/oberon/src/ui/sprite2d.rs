@@ -157,6 +157,28 @@ impl Ui {
         w: f32,
         e: &EntityEntry,
     ) -> f32 {
+        if let Some(layers) = &e.data.layers_2d {
+            let (ny, open) = self.section(canvas, x, y, w, "2D Layers", e.id, None, false);
+            y = ny;
+            if open {
+                let names: Vec<&str> = layers.layers.iter().map(|l| l.name.as_str()).collect();
+                let note = if names.is_empty() {
+                    "No layers yet.".to_string()
+                } else {
+                    format!("{} layers: {}.", names.len(), names.join(", "))
+                };
+                y = self.gfx_note(canvas, x, y, w, &note);
+                let r = Rect::new(x, y, w, 24.0);
+                if self.row_visible(r) {
+                    self.tip(r, "Show, lock, order, opacity and parallax of each layer");
+                    if self.button(canvas, r, "Open the Layers Panel", ButtonStyle::Normal) {
+                        self.right_tab = super::RightTab::Layers;
+                        self.inspector_scroll = 0.0;
+                    }
+                }
+                y += 32.0;
+            }
+        }
         if e.data.sprite.is_some() {
             let kind = ComponentKind::Sprite;
             let (ny, open) = self.section(canvas, x, y, w, kind.label(), e.id, Some(kind), true);
@@ -887,18 +909,37 @@ impl Ui {
                 format!("Tile {t}"),
             ));
         }
+        let rule_sets = rule_sets(doc, &m);
         for (k, a) in m.autotiles.iter().enumerate() {
-            // An auto-tile's middle piece: neighbours on every side.
-            slots.push((
-                BrushTool::Tile(-i32::try_from(k).unwrap_or(0) - 1),
-                Some(a.first + 15),
-                format!(
-                    "Auto-tile \"{}\": picks tiles {}..{} by its neighbours",
-                    a.name,
-                    a.first,
-                    a.first + 15
-                ),
-            ));
+            let tool = BrushTool::Tile(-i32::try_from(k).unwrap_or(0) - 1);
+            if a.rules.trim().is_empty() {
+                // An auto-tile's middle piece: neighbours on every side.
+                slots.push((
+                    tool,
+                    Some(a.first + 15),
+                    format!(
+                        "Auto-tile \"{}\": picks tiles {}..{} by its neighbours",
+                        a.name,
+                        a.first,
+                        a.first + 15
+                    ),
+                ));
+            } else {
+                let (icon, hint) = match rule_sets.get(k).and_then(Option::as_ref) {
+                    Some(Ok(r)) => (
+                        r.icon(),
+                        format!(
+                            "Rule tile \"{}\": {} rules from {}",
+                            a.name,
+                            r.rules.len(),
+                            a.rules
+                        ),
+                    ),
+                    Some(Err(e)) => (None, format!("Rule tile \"{}\": {e}", a.name)),
+                    None => (None, String::new()),
+                };
+                slots.push((tool, icon, hint));
+            }
         }
         for (i, (tool, tile, hint)) in slots.iter().enumerate() {
             let (col, row) = (i % per_row, i / per_row);
@@ -943,12 +984,22 @@ impl Ui {
             }
             if let BrushTool::Tile(v) = tool {
                 if *v < 0 {
+                    let k = usize::try_from(-*v - 1).unwrap_or(0);
+                    let rule = m
+                        .autotiles
+                        .get(k)
+                        .is_some_and(|a| !a.rules.trim().is_empty());
+                    let broken = matches!(rule_sets.get(k).and_then(Option::as_ref), Some(Err(_)));
                     canvas.text(
                         r.x + 3.0,
                         r.y + 1.0,
                         layout::SMALL_SIZE,
-                        "A",
-                        color::accent(),
+                        if rule { "R" } else { "A" },
+                        if broken {
+                            color::danger()
+                        } else {
+                            color::accent()
+                        },
                     );
                 }
             }
@@ -994,11 +1045,29 @@ impl Ui {
         }
         let rows_used = slots.len().div_ceil(per_row);
         y += rows_used as f32 * (cell + 4.0) + 4.0;
+        let layers = doc.level_layers();
+        if crate::level_layers::locked(layers, &e.data)
+            || crate::level_layers::hidden(layers, &e.data)
+        {
+            let name = layers
+                .and_then(|l| l.get(m.layer))
+                .map_or_else(|| format!("Layer {}", m.layer), |l| l.name.clone());
+            y = self.gfx_note(
+                canvas,
+                x,
+                y,
+                w,
+                &format!(
+                    "\"{name}\" is locked or hidden in the Layers panel, so it can't be painted."
+                ),
+            );
+        }
         y = self.tile_tool_rows(canvas, doc, x, y, w, e);
         y = self.tile_size_row(canvas, x, y, w);
-        let half = (w - 6.0) * 0.5;
-        let auto = Rect::new(x, y, half, 24.0);
-        let clear = Rect::new(x + half + 6.0, y, half, 24.0);
+        let third = (w - 12.0) / 3.0;
+        let auto = Rect::new(x, y, third, 24.0);
+        let rule = Rect::new(x + third + 6.0, y, third, 24.0);
+        let clear = Rect::new(x + 2.0 * (third + 6.0), y, third, 24.0);
         if self.row_visible(auto) {
             let style = self.editable_style(ButtonStyle::Normal);
             self.tip(
@@ -1011,6 +1080,14 @@ impl Ui {
                     edit: Edit2D::AddAutoTile,
                 });
             }
+            self.tip(
+                rule,
+                "A rule tile picks tiles by rules in a .rules.ron file: all 8 neighbours, the \
+                 47-tile blob set, random variants, animation. Makes a new file next to the tileset",
+            );
+            if self.button(canvas, rule, "+ Rule Tile", style) && editing {
+                self.out.push(Intent::NewRuleTile(id));
+            }
             self.tip(clear, "Empty every cell");
             if self.button(canvas, clear, "Clear All", style) && editing {
                 self.out.push(Intent::Edit2D {
@@ -1020,7 +1097,83 @@ impl Ui {
             }
         }
         y += 30.0;
+        let scene_dir = doc.base_dir();
         for (k, a) in m.autotiles.iter().enumerate().take(16) {
+            let r = Rect::new(x, y, w, layout::FIELD_H);
+            // Which rules it follows: the 16-tile layout or a rule file.
+            let missing = matches!(rule_sets.get(k).and_then(Option::as_ref), Some(Err(_)));
+            let text = if a.rules.trim().is_empty() {
+                "16 tiles by neighbours".to_string()
+            } else if missing {
+                format!("{} (can't read)", a.rules)
+            } else {
+                a.rules.clone()
+            };
+            let current = a.rules.clone();
+            let root = self.project_root.clone();
+            let dir = scene_dir.clone();
+            let edit_w = if current.is_empty() { 0.0 } else { 76.0 };
+            y = self.menu_row(
+                canvas,
+                x,
+                y,
+                w - edit_w,
+                &a.name.clone(),
+                (&text, missing),
+                || {
+                    let item = |label: String, path: String| super::menus::MenuItem {
+                        label: if path == current {
+                            format!("✓ {label}")
+                        } else {
+                            format!("   {label}")
+                        },
+                        shortcut: "",
+                        action: Some(super::menus::Action::Intent(Intent::Edit2D {
+                            id,
+                            edit: Edit2D::AutoRules(k, path),
+                        })),
+                        enabled: true,
+                    };
+                    let mut items = vec![item("16 tiles by neighbours".into(), String::new())];
+                    let files = crate::tiles::project_rule_files(&root, &dir);
+                    if files.is_empty() {
+                        items.push(super::menus::MenuItem {
+                            label: "   (no .rules.ron files: use + Rule Tile)".into(),
+                            shortcut: "",
+                            action: None,
+                            enabled: false,
+                        });
+                    } else {
+                        items.push(super::menus::MenuItem::separator());
+                    }
+                    items.extend(files.into_iter().map(|p| item(p.clone(), p)));
+                    items
+                },
+            );
+            if !a.rules.trim().is_empty() {
+                let er = Rect::new(x + w - 72.0, r.y, 42.0, layout::FIELD_H);
+                if self.row_visible(er) {
+                    self.tip(
+                        er,
+                        "Open the rule file in the code editor (saving updates the scene)",
+                    );
+                    if self.button(canvas, er, "Edit", ButtonStyle::Normal) {
+                        self.out.push(Intent::OpenScript(doc.resolve(&a.rules)));
+                    }
+                }
+                let rm = Rect::new(x + w - 24.0, r.y, 24.0, layout::FIELD_H);
+                if self.row_visible(rm) {
+                    let style = self.editable_style(ButtonStyle::Danger);
+                    self.tip(rm, "Remove this rule tile (its cells are emptied)");
+                    if self.button(canvas, rm, "✕", style) && editing {
+                        self.out.push(Intent::Edit2D {
+                            id,
+                            edit: Edit2D::RemoveAutoTile(k),
+                        });
+                    }
+                }
+                continue;
+            }
             let label = format!("{} First", a.name);
             let r = Rect::new(x, y, w, layout::FIELD_H);
             if self.row_visible(r) {
@@ -1390,6 +1543,21 @@ pub(super) fn draw_tile_grid(
             canvas.line(a.0, a.1, b.0, b.1, c, 1.0);
         }
     }
+}
+
+/// Each auto-tile's rules, read from its file (`None` for 16-tile
+/// auto-tiles).
+fn rule_sets(
+    doc: &Document,
+    m: &automata_scene::Tilemap,
+) -> Vec<Option<Result<std::sync::Arc<automata_scene::TileRules>, String>>> {
+    m.autotiles
+        .iter()
+        .map(|a| {
+            (!a.rules.trim().is_empty())
+                .then(|| automata_scene::load_rules(&doc.resolve(&a.rules).to_string_lossy()))
+        })
+        .collect()
 }
 
 /// A short label for how a tile is turned: `↻` rotated, `⇆` and `⇅`
