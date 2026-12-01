@@ -969,6 +969,12 @@ class Input:
     modifiers: Modifiers
     gamepads: Gamepads
     touches: list[Touch]
+    keys_down: list[str]
+    keys_just_pressed: list[str]
+    keys_just_released: list[str]
+    buttons_down: list[str]
+    buttons_just_pressed: list[str]
+    buttons_just_released: list[str]
     def pressed(self, key: str) -> bool: ...
     def just_pressed(self, key: str) -> bool: ...
     def just_released(self, key: str) -> bool: ...
@@ -1211,7 +1217,29 @@ class FrameContext:
     audio: Audio
     screen: Screen
     video: Video
+    run: RunControl
     def quit(self) -> None: ...
+
+class RunControl:
+    """``ctx.run``: the frame's exact clock and controls, and the levers a
+    replay pulls (games use ``ctx.replay``)."""
+
+    @property
+    def delta_ns(self) -> int: ...
+    @property
+    def drive(self) -> tuple[float, float, float] | None: ...
+    @property
+    def skipped(self) -> bool: ...
+    @property
+    def windowed(self) -> bool: ...
+    def feed(
+        self,
+        delta_ns: int | None = None,
+        drive: tuple[float, float, float] | None = None,
+        feed_drive: bool = False,
+    ) -> None: ...
+    def skip_video(self, skip: bool | None) -> None: ...
+    def restart(self) -> None: ...
 
 class AudioSource:
     """A sound attached to an entity (Oberon's Audio Source component)."""

@@ -444,6 +444,22 @@ impl Ui {
                         ));
                     }
                 }
+                let replays = super::replay_bar::replay_files(&self.project_root, &doc.base_dir());
+                if !replays.is_empty() {
+                    items.push(MenuItem::separator());
+                    for path in replays.iter().take(8) {
+                        let name = path.file_name().map_or_else(
+                            || path.display().to_string(),
+                            |n| n.to_string_lossy().into(),
+                        );
+                        items.push(MenuItem::intent(
+                            format!("Replay: {name}"),
+                            "",
+                            Intent::PlayReplay(path.clone()),
+                            true,
+                        ));
+                    }
+                }
                 items.push(MenuItem::separator());
                 items.push(MenuItem::intent("Quit", "Ctrl+Q", Intent::Quit, true));
                 items
@@ -522,6 +538,22 @@ impl Ui {
                     true,
                 ),
                 MenuItem::intent("Pause", "", Intent::Pause, !editing),
+                MenuItem::intent(
+                    if self.replay.recording() {
+                        "✓ Record Replay"
+                    } else {
+                        "   Record Replay"
+                    },
+                    "",
+                    Intent::RecordReplay,
+                    true,
+                ),
+                MenuItem::intent(
+                    "Save Replay Now",
+                    "",
+                    Intent::SaveReplay,
+                    !editing && self.replay.status.is_some(),
+                ),
                 MenuItem::separator(),
                 MenuItem::ui(
                     "Command Palette…",

@@ -93,6 +93,7 @@ pub fn init_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<context::PyModifiers>()?;
     m.add_class::<context::PyTouch>()?;
     m.add_class::<context::PyResources>()?;
+    m.add_class::<context::RunControl>()?;
     m.add_class::<events::PyEvents>()?;
     m.add_class::<audio::PyAudio>()?;
     m.add_class::<video::PyVideo>()?;

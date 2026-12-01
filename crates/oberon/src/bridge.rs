@@ -270,6 +270,90 @@ pub struct FrameInput {
     pub physics: Option<(u64, u64)>,
     /// The steps the last reply's snapshots were taken at: `(token, step)`.
     pub snapshots_taken: Vec<(i64, u64)>,
+    /// Play's own values for this frame (its time step and the built-in
+    /// controller's input), when it steps in time with the scripts: the
+    /// reply sends back the ones to step with (a replay's while one plays).
+    pub run: Option<RunTick>,
+    /// A command for the runner's replays (`{"do": "play", "path": ...}`,
+    /// `record`, `unrecord`, `save`, `stop`), from the Replay bar.
+    pub replay: Option<Json>,
+}
+
+/// One Play frame's own values, as replays keep them: the time step, and
+/// the built-in character controller's input.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct RunTick {
+    /// The frame's time step in nanoseconds.
+    pub dt_ns: u64,
+    /// The controller's input (see [`crate::play::PlayInput::controls`]).
+    pub controls: [f32; 5],
+}
+
+impl RunTick {
+    /// A frame of `dt` seconds with `controls`.
+    #[must_use]
+    pub fn new(dt: f32, controls: [f32; 5]) -> Self {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let dt_ns = (f64::from(dt.max(0.0)) * 1e9).round() as u64;
+        Self { dt_ns, controls }
+    }
+
+    /// The time step in seconds, the same on every machine.
+    #[must_use]
+    pub fn dt(&self) -> f32 {
+        #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+        let secs = (self.dt_ns / 1_000_000_000) as f64 + (self.dt_ns % 1_000_000_000) as f64 / 1e9;
+        #[allow(clippy::cast_possible_truncation)]
+        let dt = secs as f32;
+        dt
+    }
+
+    fn json(&self) -> Json {
+        #[allow(clippy::cast_possible_wrap)]
+        let dt = self.dt_ns as i64;
+        Json::obj([("dt", Json::Int(dt)), ("c", Json::floats(&self.controls))])
+    }
+
+    fn parse(v: &Json) -> Option<Self> {
+        Some(Self {
+            dt_ns: u64::try_from(v.get("dt")?.as_i64()?).ok()?,
+            controls: v.get("c").and_then(Json::as_floats).unwrap_or_default(),
+        })
+    }
+}
+
+/// Where the runner's replays stand, from each in-step reply (for the
+/// Replay bar).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReplayStatus {
+    /// Frames into the run (or the replay playing).
+    pub frame: u64,
+    /// Where the run is saved when Play stops (project-relative), while
+    /// recording.
+    pub recording: Option<String>,
+    /// The replay playing (its path) and its length in frames.
+    pub playing: Option<(String, u64)>,
+    /// The frame the replay playing drifted from its recording at.
+    pub drift: Option<u64>,
+}
+
+impl ReplayStatus {
+    fn parse(v: &Json) -> Self {
+        let uint = |key: &str| {
+            v.get(key)
+                .and_then(Json::as_i64)
+                .and_then(|n| u64::try_from(n).ok())
+        };
+        Self {
+            frame: uint("frame").unwrap_or(0),
+            recording: v.get("rec").and_then(Json::as_str).map(str::to_string),
+            playing: v
+                .get("path")
+                .and_then(Json::as_str)
+                .map(|p| (p.to_string(), uint("len").unwrap_or(0))),
+            drift: uint("drift"),
+        }
+    }
 }
 
 /// Play's colliders as scripts' shape queries see them in one frame
@@ -505,6 +589,14 @@ pub struct FrameReply {
     /// `ctx.physics.snapshot()` / `restore()` requests (boxed: rarely
     /// any).
     pub snapshots: Box<SnapshotOps>,
+    /// The values to step this frame with (the frame's own, or a replay's),
+    /// when the frame carried [`FrameInput::run`].
+    pub run: Option<RunTick>,
+    /// Start Play over (a replay begins): nothing else in the reply
+    /// applies, and the simulation doesn't step this frame.
+    pub restart: bool,
+    /// Where the replays stand (boxed: only in-step frames carry it).
+    pub replay: Option<Box<ReplayStatus>>,
 }
 
 /// A frame's physics snapshot requests, applied in this order where the
@@ -813,6 +905,7 @@ impl ScriptBridge {
             .env("PYTHONDONTWRITEBYTECODE", "1")
             .env("PYTHONIOENCODING", "utf-8")
             .env(TOUCH_CONTROLS_ENV, touch)
+            .env("OBERON_VERSION", env!("CARGO_PKG_VERSION"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -891,6 +984,22 @@ impl ScriptBridge {
             .write_all(line.as_bytes())
             .and_then(|()| stdin.flush())
             .is_ok()
+    }
+
+    /// Names the scene Play runs (replays name it) and a fingerprint of it
+    /// as edited: a replay plays back only on the same scene, unsaved
+    /// edits and all. Send it before the first frame.
+    pub fn set_scene(&mut self, path: &Path, fingerprint: &str) -> bool {
+        self.send(&Json::obj([
+            ("op", Json::from("scene")),
+            ("path", Json::from(path.to_string_lossy().as_ref())),
+            ("doc", Json::from(fingerprint)),
+        ]))
+    }
+
+    /// Numbers frames from 1 again (Play started over for a replay).
+    pub fn restart_frames(&mut self) {
+        self.frame = 0;
     }
 
     /// Sends a frame unless the previous one is still being processed.
@@ -1194,6 +1303,12 @@ fn frame_input_json(msg: &mut Json, input: &FrameInput) {
             "pads",
             Json::Arr(input.pads.iter().map(|p| Json::from(p.as_str())).collect()),
         );
+    }
+    if let Some(run) = &input.run {
+        msg.set("run", run.json());
+    }
+    if let Some(cmd) = &input.replay {
+        msg.set("replay", cmd.clone());
     }
     msg.set(
         "screen",
@@ -2148,6 +2263,9 @@ pub fn parse_msg(line: &str) -> Option<BridgeMsg> {
                     .collect(),
                 physics_debug: v.get("physics_debug").and_then(Json::as_bool),
                 snapshots: Box::new(parse_snapshot_ops(v.get("snap"))),
+                run: v.get("run").and_then(RunTick::parse),
+                restart: v.get("restart").and_then(Json::as_bool).unwrap_or(false),
+                replay: v.get("replay").map(|r| Box::new(ReplayStatus::parse(r))),
             })
         }
         "bye" => BridgeMsg::Bye,

@@ -903,13 +903,18 @@ Run before everything else left on the roadmap.
 | **H2a** ✅ | Moving platforms that carry, surface speed, Force Zones. | M |
 | **H2b** ✅ | Vehicles (3D ray-cast, 2D top-down) and a kart example. | L |
 | **H3a** ✅ | Enhanced determinism, cross-platform hash checks, snapshots. | L |
-| **H3b** | Input replays and Oberon's replay view. | M |
+| **H3b** ✅ | Input replays and Oberon's replay view. | M |
 
 ### Decided along the way
 
 - Enhanced determinism is always on: it slowed the Lagoon, FPS and
   1000/5000-body benchmarks by no more than the noise (about 2 % at
   most), far under the 10 % that would have made it a project setting.
+- Replays play back through the same runner that recorded them (Oberon's
+  Play, `run_scene` or an exported game), so Play now steps in lockstep
+  with the script runner. Scrubbing starts the run over and runs ahead
+  rather than restoring physics snapshots, because only that brings back
+  the scripts' own state as well.
 
 ### Still open
 

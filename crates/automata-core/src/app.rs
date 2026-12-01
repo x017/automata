@@ -87,6 +87,33 @@ pub struct WorldState {
     nav_ready: bool,
     /// Whether colliders are drawn over the frame (`ctx.physics.debug`).
     physics_debug: bool,
+    /// What a replay feeds the next frame (see [`FrameFeed`]).
+    feed: Option<FrameFeed>,
+    /// The default vehicle controls the last frame used (see
+    /// [`WorldState::last_drive`]).
+    last_drive: Option<[f32; 3]>,
+}
+
+/// What a replay feeds the next frame in place of the measured clock and
+/// the live controls, so a recorded run plays back exactly
+/// ([`WorldState::feed_next_frame`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct FrameFeed {
+    /// The frame's time step, instead of the measured (or fixed) one.
+    pub delta: Option<Duration>,
+    /// What drives vehicles' default controls this frame.
+    pub drive: DriveFeed,
+}
+
+/// What drives vehicles' default controls in a frame (see [`FrameFeed`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub enum DriveFeed {
+    /// The keyboard and gamepads (headless runs: nothing).
+    #[default]
+    Live,
+    /// A replay's controls, `[throttle, steer, brake]`, or none (no
+    /// vehicle was driven).
+    Fed(Option<[f32; 3]>),
 }
 
 impl WorldState {
@@ -226,12 +253,16 @@ impl WorldState {
     /// every [`automata_physics::Vehicle`] whose `controls` are on — until
     /// a script sets one of its inputs. Called by the frame loops before
     /// the physics steps.
+    /// A replay's `fed` controls (see [`FrameFeed::drive`]) take the live
+    /// input's place.
     pub(crate) fn drive_vehicles(
         &mut self,
         input: &InputState,
         gamepads: &automata_input::Gamepads,
+        fed: DriveFeed,
     ) {
         use automata_input::{GamepadAxis, GamepadButton, KeyCode};
+        self.last_drive = None;
         let world = self.scene.world_mut();
         if world
             .query_mut::<&automata_physics::Vehicle>()
@@ -239,6 +270,13 @@ impl WorldState {
             .next()
             .is_none()
         {
+            return;
+        }
+        if let DriveFeed::Fed(fed) = fed {
+            if let Some([throttle, steer, brake]) = fed {
+                automata_physics::default_inputs(world, throttle, steer, brake);
+                self.last_drive = Some([throttle, steer, brake]);
+            }
             return;
         }
         let key = |keys: &[KeyCode]| f32::from(u8::from(keys.iter().any(|k| input.pressed(*k))));
@@ -260,12 +298,62 @@ impl WorldState {
             - key(&[KeyCode::KeyA, KeyCode::ArrowLeft])
             + stick(GamepadAxis::LeftStickX);
         let brake = key(&[KeyCode::Space]).max(pad(GamepadButton::South));
-        automata_physics::default_inputs(
-            world,
-            throttle.clamp(-1.0, 1.0),
-            steer.clamp(-1.0, 1.0),
-            brake,
-        );
+        let (throttle, steer) = (throttle.clamp(-1.0, 1.0), steer.clamp(-1.0, 1.0));
+        automata_physics::default_inputs(world, throttle, steer, brake);
+        self.last_drive = Some([throttle, steer, brake]);
+    }
+
+    /// Headless runs have no live controls: only a replay's drive vehicles.
+    fn drive_fed_vehicles(&mut self, fed: DriveFeed) {
+        self.last_drive = None;
+        if let DriveFeed::Fed(Some([throttle, steer, brake])) = fed {
+            let world = self.scene.world_mut();
+            if world
+                .query_mut::<&automata_physics::Vehicle>()
+                .into_iter()
+                .next()
+                .is_some()
+            {
+                automata_physics::default_inputs(world, throttle, steer, brake);
+                self.last_drive = Some([throttle, steer, brake]);
+            }
+        }
+    }
+
+    /// Replays: the next frame takes its time step and default vehicle
+    /// controls from `feed` instead of the clock and the live input. Only
+    /// the next frame: feed every frame to keep control.
+    pub fn feed_next_frame(&mut self, feed: FrameFeed) {
+        self.feed = Some(feed);
+    }
+
+    /// Takes what was fed for this frame (nothing: an empty feed).
+    pub(crate) fn take_feed(&mut self) -> FrameFeed {
+        self.feed.take().unwrap_or_default()
+    }
+
+    /// The default vehicle controls `[throttle, steer, brake]` this frame
+    /// drove vehicles with (before its physics steps), or `None` when it
+    /// drove none: what a replay records.
+    #[must_use]
+    pub fn last_drive(&self) -> Option<[f32; 3]> {
+        self.last_drive
+    }
+
+    /// Starts the simulation over for a replay: fresh physics worlds (step
+    /// 0, no bodies until the next step builds them from the scene), no
+    /// carried-over time, smoothing, navigation mesh or queued events.
+    /// The scene itself, the audio engine, the cursor lock and the
+    /// graphics settings stay: load the scene again first.
+    pub fn reset_simulation(&mut self) {
+        self.physics3d = automata_physics::PhysicsWorld3D::default();
+        self.physics2d = automata_physics::PhysicsWorld2D::default();
+        self.physics_accumulator = 0.0;
+        self.smoothing = automata_physics::MotionSmoothing::default();
+        self.nav = None;
+        self.nav_ready = false;
+        self.events = Events::default();
+        self.last_drive = None;
     }
 
     /// The scene's navigation mesh, if it has one (ready from the first
@@ -839,7 +927,11 @@ impl Application {
             PhysicsClock::RealTime { smooth: false }
         };
         while !self.quit_requested {
-            let delta = fixed.unwrap_or_else(|| frame_start.elapsed());
+            let feed = self.world.take_feed();
+            let delta = feed
+                .delta
+                .or(fixed)
+                .unwrap_or_else(|| frame_start.elapsed());
             frame_start = Instant::now();
             self.time.advance(delta);
             self.world.events.update();
@@ -850,6 +942,7 @@ impl Application {
                 self.world.events.send(event);
             }
             if let Some(timestep) = self.config.physics_timestep {
+                self.world.drive_fed_vehicles(feed.drive);
                 self.world
                     .step_physics(delta.as_secs_f32(), timestep, headless_clock);
             }

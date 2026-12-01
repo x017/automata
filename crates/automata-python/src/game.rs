@@ -8,7 +8,9 @@ use std::rc::Rc;
 use automata_core::{AppContext, Application, EngineConfig, WindowConfig, WindowMode};
 use pyo3::prelude::*;
 
-use crate::context::{FrameContext, FrameTime, PyInput, PyResources, ResourceStore};
+use crate::context::{
+    FrameContext, FrameTime, PyInput, PyResources, ResourceStore, RunControl, RunQueue,
+};
 use crate::error::{core_error, AutomataError};
 use crate::events::{EventOutbox, PyEvents};
 use crate::scene::{apply_writes, load_staged, FrameWrites, PyScene, SceneView, WriteQueue};
@@ -158,7 +160,13 @@ impl PyGame {
             ));
         }
         crate::components::default_asset_root(py);
-        let run = RunQueues::new(&this.resources, update.clone().unbind(), max_frames);
+        let windowed = !matches!(this.app.config().window_mode, WindowMode::Headless);
+        let run = RunQueues::new(
+            &this.resources,
+            update.clone().unbind(),
+            max_frames,
+            windowed,
+        );
         if crate::stepped::driver().is_some()
             && !matches!(this.app.config().window_mode, WindowMode::Headless)
         {
@@ -297,6 +305,12 @@ struct RunQueues {
     finish_hooks: Vec<Py<PyAny>>,
     /// Replication, once scripts host or join a game.
     net: RefCell<Option<NetRun>>,
+    /// What a replay asks of the run (`ctx.run`).
+    run_requests: RunQueue,
+    /// Whether the last frame skipped a video (`ctx.run.skipped`).
+    last_skip: Cell<bool>,
+    /// Whether the run has a window.
+    windowed: bool,
 }
 
 /// A network game the scene is replicated over.
@@ -306,7 +320,12 @@ struct NetRun {
 }
 
 impl RunQueues {
-    fn new(resources: &ResourceStore, update: Py<PyAny>, max_frames: Option<u64>) -> Self {
+    fn new(
+        resources: &ResourceStore,
+        update: Py<PyAny>,
+        max_frames: Option<u64>,
+        windowed: bool,
+    ) -> Self {
         Self {
             update,
             max_frames,
@@ -320,6 +339,9 @@ impl RunQueues {
             video_commands: Rc::default(),
             finish_hooks: Vec::new(),
             net: RefCell::new(None),
+            run_requests: Rc::default(),
+            last_skip: Cell::new(false),
+            windowed,
         }
     }
 
@@ -345,6 +367,9 @@ impl RunQueues {
             audio_commands: &self.audio_commands,
             video_commands: &self.video_commands,
             net: &mut net,
+            run: &self.run_requests,
+            last_skip: &self.last_skip,
+            windowed: self.windowed,
         };
         run_python_frame(
             ctx,
@@ -376,6 +401,9 @@ struct FrameExtras<'a> {
     audio_commands: &'a crate::audio::AudioCommands,
     video_commands: &'a crate::video::VideoCommands,
     net: &'a mut Option<NetRun>,
+    run: &'a RunQueue,
+    last_skip: &'a Cell<bool>,
+    windowed: bool,
 }
 
 /// Applies the frame's queued physics changes (and raycasts), and Show
@@ -402,25 +430,7 @@ fn run_python_frame(
     extras: &mut FrameExtras<'_>,
     update_error: &mut Option<PyErr>,
 ) {
-    let (physics, physics2d) = {
-        let world = ctx.world_state();
-        let scene_world = world.scene().world();
-        (
-            crate::physics::PyPhysics::snapshot(
-                world.physics3d_ref(),
-                scene_world,
-                Rc::clone(physics_queue),
-            )
-            .with_nav(world.nav().cloned())
-            .with_2d(world.physics2d_ref())
-            .with_debug(world.physics_debug()),
-            crate::physics::PyPhysics2D::snapshot(
-                world.physics2d_ref(),
-                scene_world,
-                Rc::clone(physics_queue),
-            ),
-        )
-    };
+    let (physics, physics2d) = frame_physics(ctx, physics_queue);
     let gamepad_events = crate::gamepads::PyGamepadEvent::convert_all(
         ctx.events().read::<automata_input::GamepadEvent>().cloned(),
     );
@@ -466,6 +476,13 @@ fn run_python_frame(
     .with_video(crate::video::PyVideo::for_frame(
         extras.videos,
         Rc::clone(extras.video_commands),
+    ))
+    .with_run(RunControl::new(
+        u64::try_from(ctx.time().delta().as_nanos()).unwrap_or(u64::MAX),
+        ctx.world_state().last_drive(),
+        extras.last_skip.get(),
+        extras.windowed,
+        Rc::clone(extras.run),
     ));
 
     let call_result = update.call1((frame,));
@@ -480,12 +497,12 @@ fn run_python_frame(
         });
     }
     apply_writes(ctx.scene(), writes);
-    apply_physics(ctx, physics_queue);
+    let skip = apply_run_requests(ctx, extras, physics_queue, resources);
     replicate(ctx, extras.net.as_mut());
     PyEvents::flush(ctx.events(), outbox);
 
     run_audio_sources(ctx, extras, root.as_deref());
-    run_videos(ctx, extras, root.as_deref());
+    run_videos(ctx, extras, root.as_deref(), skip);
     // The screen: cursor lock and this frame's HUD.
     let frame = std::mem::take(&mut *extras.screen.borrow_mut());
     if let Some(locked) = frame.lock {
@@ -508,6 +525,72 @@ fn run_python_frame(
         tracing::error!(error = %err, "python update callback raised");
         *update_error = Some(err);
     }
+}
+
+/// The frame's `ctx.physics` and `ctx.physics2d`.
+fn frame_physics(
+    ctx: &AppContext<'_>,
+    physics_queue: &crate::physics::PhysicsQueue,
+) -> (crate::physics::PyPhysics, crate::physics::PyPhysics2D) {
+    let world = ctx.world_state();
+    let scene_world = world.scene().world();
+    (
+        crate::physics::PyPhysics::snapshot(
+            world.physics3d_ref(),
+            scene_world,
+            Rc::clone(physics_queue),
+        )
+        .with_nav(world.nav().cloned())
+        .with_2d(world.physics2d_ref())
+        .with_debug(world.physics_debug()),
+        crate::physics::PyPhysics2D::snapshot(
+            world.physics2d_ref(),
+            scene_world,
+            Rc::clone(physics_queue),
+        ),
+    )
+}
+
+/// What the frame's `ctx.run` asked (a replay playing): start over, or
+/// the frame's physics changes as usual; then the next frame's feed.
+/// Returns the video skip it asked for.
+fn apply_run_requests(
+    ctx: &mut AppContext<'_>,
+    extras: &mut FrameExtras<'_>,
+    physics_queue: &crate::physics::PhysicsQueue,
+    resources: &ResourceStore,
+) -> Option<bool> {
+    let requests = std::mem::take(&mut *extras.run.borrow_mut());
+    if requests.restart {
+        restart_simulation(ctx, extras, physics_queue, resources);
+    } else {
+        apply_physics(ctx, physics_queue);
+    }
+    if let Some((delta, drive)) = requests.feed {
+        ctx.world_state_mut()
+            .feed_next_frame(automata_core::FrameFeed {
+                delta: delta.map(std::time::Duration::from_nanos),
+                drive,
+            });
+    }
+    requests.skip
+}
+
+/// A replay starts the run over (`ctx.run.restart()`): fresh physics, no
+/// queued physics changes, sounds and videos stopped, resources emptied.
+fn restart_simulation(
+    ctx: &mut AppContext<'_>,
+    extras: &mut FrameExtras<'_>,
+    physics_queue: &crate::physics::PhysicsQueue,
+    resources: &ResourceStore,
+) {
+    ctx.world_state_mut().reset_simulation();
+    *physics_queue.borrow_mut() = crate::physics::PhysicsFrame::default();
+    resources.borrow_mut().clear();
+    let audio = ctx.audio();
+    let mut audio = audio.borrow_mut();
+    extras.sources.stop_all(&mut audio);
+    extras.videos.stop_all(&mut audio);
 }
 
 /// Keeps the scene's network objects in step with the other players'.
@@ -554,15 +637,19 @@ fn run_videos(
     ctx: &mut AppContext<'_>,
     extras: &mut FrameExtras<'_>,
     root: Option<&std::path::Path>,
+    fed_skip: Option<bool>,
 ) {
     let commands = std::mem::take(&mut *extras.video_commands.borrow_mut());
     let dt = ctx.time().delta().as_secs_f64();
-    let skip = automata_core::video::skip_pressed(
-        ctx.input(),
-        ctx.world_state()
-            .events()
-            .read::<automata_input::GamepadEvent>(),
-    );
+    let skip = fed_skip.unwrap_or_else(|| {
+        automata_core::video::skip_pressed(
+            ctx.input(),
+            ctx.world_state()
+                .events()
+                .read::<automata_input::GamepadEvent>(),
+        )
+    });
+    extras.last_skip.set(skip);
     let update = {
         let audio = ctx.audio();
         let mut audio = audio.borrow_mut();

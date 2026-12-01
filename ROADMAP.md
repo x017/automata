@@ -1918,7 +1918,7 @@ controls; 2D top-down cars as a simpler mode. Example: a kart track.
   Interface pages.
 - Not yet: tracked vehicles (tanks) and bikes.
 
-### H3. The same on every machine ⬜ L
+### H3. The same on every machine ✅ L
 
 #### H3a. Deterministic physics and snapshots ✅ L
 Rapier's **enhanced determinism** so the same inputs give bit-identical
@@ -1954,11 +1954,41 @@ Done:
 - Docs: [Physics → Deterministic physics and snapshots](docs/wiki/guides/physics.md#deterministic-physics-and-snapshots)
   and the API reference.
 
-#### H3b. Replays ⬜ M
+#### H3b. Replays ✅ M
 Record a run's inputs per physics tick to a small `.replay` file and play
 it back exactly (`ctx.replay.record/play/stop`), with a scrubbing
 playback view in Oberon; replays from an older build of the game are
 refused with a clear message.
+
+Done:
+- `.replay`: gzip JSON with the build (`automata.build_hash`, every game
+  file in the project except `replays/`, caches and hidden folders), the
+  runner and its version, the scene, the run's random seed and the saves
+  and settings it started with, delta-encoded per-frame input (keys,
+  mouse, touches, pads, screen, the runner's exact time step in ns and
+  its controls) and a physics fingerprint every 60 frames. Replays of
+  another build, runner or scene are refused with `ReplayError`; playback
+  that stops matching reports the frame (`ctx.replay.drift`,
+  `replay:drifted`).
+- Scripts: `ctx.replay.record/save/play/stop`, `replay:ended`,
+  `automata.replay_info`; `ctx.random` and `random` are seeded per run.
+  `run_scene(record=, replay=)` and `AUTOMATA_RECORD`/`AUTOMATA_REPLAY`.
+  The engine side is `ctx.run`: the exact `delta_ns`, `feed()` (the next
+  frame's step and vehicle controls) and `restart()` (fresh physics
+  worlds).
+- Oberon: Play runs in lockstep with the script runner (the simulation
+  steps with the values the runner answers with, the player's or the
+  replay's). The toolbar's Record button, Edit → Record Replay / Save
+  Replay Now, `.replay` files in the Project panel and File menu, and the
+  Replay bar: restart, play/pause, step, scrub (start over and run ahead,
+  exact, without drawing) and Take Over. Exports leave out `replays/`.
+- Tests: `test_replays.py` (record/play identity, refusals, saves from
+  the replay, drift, `ctx.run` also in stepped runs), Oberon's
+  record-and-play-back test through the real runner,
+  `tests/script_conformance/replays`.
+- Docs: [Physics → Replays](docs/wiki/guides/physics.md#replays),
+  [Oberon → Replays](docs/wiki/oberon/scripting.md#replays) and the API
+  reference.
 
 ---
 
@@ -2113,7 +2143,7 @@ Reorder any time by telling me.
 | 53 | H2a Moving platforms, conveyors, currents | M | ✅ |
 | 54 | H2b Vehicles | L | ✅ |
 | 55 | H3a Deterministic physics and snapshots | L | ✅ |
-| 56 | H3b Replays | M | ⬜ |
+| 56 | H3b Replays | M | ✅ |
 | 57 | I1a Tile tools | M | ⬜ |
 | 58 | I1b Layers and rule tiles | L | ⬜ |
 | 59 | I2a Blockout shapes | L | ⬜ |

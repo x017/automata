@@ -624,6 +624,38 @@ completes keys with their text in the first language. The UI editor's
 the keys each language lacks. It stops with an error if a language's
 <code>@font</code> is missing, isn't a font, or won't ship, or if <code>lang/</code> is excluded
 from the build.</p>
+<h2 id="replays">Replays<a class="anchor" href="#replays" aria-label="Link to this section">#</a></h2>
+<p>A run in Play can be kept and watched again, exactly: a <code>.replay</code> file
+holds the run's input (keys, mouse, pads, the Player's controls, each
+frame's time step), not its state, so it's small. The physics is
+deterministic, so feeding that input back to the same scene and scripts
+gives the same run, frame for frame.</p>
+<ul><li><strong>Record.</strong> The toolbar's <strong>●</strong> button (next to Stop) starts Play and
+records the run. While playing, it turns saving on or off. A run is kept
+from its first frame either way, so you can decide to keep it after the
+interesting part happened. Stop saves it to <code>replays/&lt;scene&gt;-&lt;date&gt;-&lt;time&gt;.replay</code>
+in the project. <strong>Edit → Record Replay</strong> does the same, and <strong>Edit → Save
+Replay Now</strong> writes the run so far without stopping.</li><li><strong>Play one back.</strong> Double-click a <code>.replay</code> file in the Project panel,
+or pick one from the replays at the bottom of the <strong>File</strong> menu (the
+newest eight). Play starts over and the replay drives it. Your input is
+ignored until it ends.</li><li><strong>The Replay bar</strong> along the bottom of the scene view has <strong>Restart</strong>,
+<strong>Play/Pause</strong>, <strong>Step</strong> (one frame on, paused) and a timeline. Drag the
+knob and drop it anywhere: Play starts the run over and runs ahead to that
+frame without drawing, so the scripts' own state is exact too, not just
+the physics. <strong>Take Over</strong> stops the replay where it is and gives you the
+controls: handy to reach a hard spot, then play on from there.</li><li><strong>Scripts</strong> have the same controls in <code>ctx.replay</code> (<code>record</code>, <code>save</code>,
+<code>play</code>, <code>stop</code>, <code>recording</code>, <code>playing</code>, <code>frame</code>, <code>length</code>, <code>drift</code>). See
+<a href="../guides/physics.html#replays">Physics → Replays</a>.</li></ul>
+<p>A replay only plays on the build that made it. Change a scene, a script or
+an asset and older replays are refused with a message that says so. They
+are refused the same way if they were made in another runner (<code>run_scene</code>,
+an exported game) or of another scene. <code>replays/</code> is kept out of the build
+fingerprint and out of exports.</p>
+<p>To keep a game replayable, use <code>ctx.random</code> (or <code>random</code>, which each run
+seeds) for chance, and <code>ctx.time</code> for time, never the wall clock. If
+playback stops matching the recording, the Console says at which frame,
+and the Replay bar marks it. Editing a script mid-run (hot reload) means
+that run's replay may not play back the same.</p>
 <h2 id="hot-reload">Hot reload<a class="anchor" href="#hot-reload" aria-label="Link to this section">#</a></h2>
 <p>Save a script (Ctrl+S in the code editor, or from any external editor)
 while the scene is playing. Oberon reloads it within half a second, and the
@@ -669,7 +701,7 @@ scenes through both runners in CI.</p>
     <footer class="pager"><a class="prev" href="command-line.html"><small>Previous</small>The oberon command</a><a class="next" href="cameras.html"><small>Next</small>Cameras</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/oberon/scripting.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#types-and-completion">Types and completion</a></li><li class="l2"><a href="#attach-a-script">Attach a script</a></li><li class="l2"><a href="#the-frame-model">The frame model</a></li><li class="l2"><a href="#entity">entity</a></li><li class="l2"><a href="#ctx">ctx</a></li><li class="l3"><a href="#fonts">Fonts</a></li><li class="l2"><a href="#game-ui">Game UI</a></li><li class="l3"><a href="#layouts">Layouts</a></li><li class="l3"><a href="#scaling-to-any-screen">Scaling to any screen</a></li><li class="l3"><a href="#screens">Screens</a></li><li class="l3"><a href="#keyboard-and-gamepad-focus">Keyboard and gamepad focus</a></li><li class="l3"><a href="#ui-documents">UI documents</a></li><li class="l2"><a href="#keys">Keys</a></li><li class="l2"><a href="#channels">Channels</a></li><li class="l2"><a href="#tweens-and-timers">Tweens and timers</a></li><li class="l2"><a href="#save-games">Save games</a></li><li class="l2"><a href="#player-settings">Player settings</a></li><li class="l3"><a href="#button-prompts">Button prompts</a></li><li class="l2"><a href="#languages">Languages</a></li><li class="l2"><a href="#hot-reload">Hot reload</a></li><li class="l2"><a href="#errors">Errors</a></li><li class="l2"><a href="#testing-scripts-headless">Testing scripts headless</a></li><li class="l2"><a href="#which-python">Which Python?</a></li><li class="l2"><a href="#same-scripts-real-engine">Same scripts, real engine</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#types-and-completion">Types and completion</a></li><li class="l2"><a href="#attach-a-script">Attach a script</a></li><li class="l2"><a href="#the-frame-model">The frame model</a></li><li class="l2"><a href="#entity">entity</a></li><li class="l2"><a href="#ctx">ctx</a></li><li class="l3"><a href="#fonts">Fonts</a></li><li class="l2"><a href="#game-ui">Game UI</a></li><li class="l3"><a href="#layouts">Layouts</a></li><li class="l3"><a href="#scaling-to-any-screen">Scaling to any screen</a></li><li class="l3"><a href="#screens">Screens</a></li><li class="l3"><a href="#keyboard-and-gamepad-focus">Keyboard and gamepad focus</a></li><li class="l3"><a href="#ui-documents">UI documents</a></li><li class="l2"><a href="#keys">Keys</a></li><li class="l2"><a href="#channels">Channels</a></li><li class="l2"><a href="#tweens-and-timers">Tweens and timers</a></li><li class="l2"><a href="#save-games">Save games</a></li><li class="l2"><a href="#player-settings">Player settings</a></li><li class="l3"><a href="#button-prompts">Button prompts</a></li><li class="l2"><a href="#languages">Languages</a></li><li class="l2"><a href="#replays">Replays</a></li><li class="l2"><a href="#hot-reload">Hot reload</a></li><li class="l2"><a href="#errors">Errors</a></li><li class="l2"><a href="#testing-scripts-headless">Testing scripts headless</a></li><li class="l2"><a href="#which-python">Which Python?</a></li><li class="l2"><a href="#same-scripts-real-engine">Same scripts, real engine</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

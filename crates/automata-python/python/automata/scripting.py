@@ -187,6 +187,16 @@ class _EngineKeys:
         found = (pads.get(i) for i in pads.ids())
         return [p.name for p in found if p is not None]
 
+    def sample_keys(self) -> tuple:
+        """Held, pressed and released keys (gamepad ``pad_*`` keys among
+        them), then mouse buttons, as lists: what a replay records."""
+        raw, pads, prev = self.raw, self._pads, self._pad_prev
+        return (list(raw.keys_down) + sorted(pads),
+                list(raw.keys_just_pressed) + sorted(pads - prev),
+                list(raw.keys_just_released) + sorted(prev - pads),
+                list(raw.buttons_down), list(raw.buttons_just_pressed),
+                list(raw.buttons_just_released))
+
 
 class _ViewRecord:
     """One entity's start-of-frame values, read lazily from its view."""
@@ -650,6 +660,13 @@ class _EngineBackend(api.Backend):
         return _unwrapping(getattr(getattr(ctx, owner), name))
 
 
+def _runner_name() -> str:
+    """The runner replays are stamped with: run_scene and the engine's version."""
+    from . import __version__
+
+    return f"run_scene {__version__}"
+
+
 class SceneScripts:
     """The behaviour scripts of one running scene, advanced frame by frame.
 
@@ -657,35 +674,108 @@ class SceneScripts:
     every update callback, and `stop()` once the game ends. `save_dir` is
     where `ctx.save` and `ctx.settings` are kept; without one they last
     only while it runs.
+
+    `scene` is the scene file (what a replay starts over from: without
+    one, `ctx.replay.play` can't restart the run); `replay_dir` is where
+    replays go by default (`replays` next to the scene); `windowed` says
+    whether the game has a window (replays note it).
     """
 
     def __init__(self, base_dir: str, save_dir: Optional[str] = None,
-                 touch_controls: Optional[dict] = None) -> None:
+                 touch_controls: Optional[dict] = None, scene: Optional[str] = None,
+                 replay_dir: Optional[str] = None, windowed: Optional[bool] = None) -> None:
         self.backend = _EngineBackend(base_dir)
-        self.host = api.ScriptHost(self.backend, self.backend.keys, on_error="raise",
-                                   save_dir=save_dir, touch_controls=touch_controls)
+        self.base = os.path.abspath(base_dir)
+        self.scene_path = None if scene is None else os.path.abspath(scene)
+        self._save_dir = save_dir
+        self._touch = touch_controls
+        root = api.project_root(self.base)
+        rel = os.path.relpath(self.scene_path, root) if self.scene_path else "scene"
+        self.replays = api.Replays(self.backend, _runner_name(), self.base, rel,
+                                   folder=replay_dir, save_dir=save_dir, windowed=windowed)
+        self._frame = 0
+        self._elapsed_ns = 0
+        self.host = self._new_host(None)
+
+    def _new_host(self, playback: Optional[dict]) -> Any:
+        """A fresh script host for a run (over, for `playback`)."""
+        store = self.replays.new_run(playback)
+        host = api.ScriptHost(self.backend, self.backend.keys, on_error="raise",
+                              save_dir=self._save_dir, touch_controls=self._touch, store=store)
+        self.replays.attach(host)
+        self._frame = 0
+        self._elapsed_ns = 0
+        return host
 
     def tick(self, ctx: Any) -> None:
         """Runs every script for this frame and queues what they changed."""
         records = self.backend.begin(ctx)
+        run = getattr(ctx, "run", None)
+        if self.replays.pending is not None and run is not None:
+            self._restart(ctx, run)  # run_scene(replay=...): before any script runs
+            return
+        if run is not None:
+            live = {"dt": int(run.delta_ns), "x": None if run.drive is None else list(run.drive),
+                    "w": bool(run.skipped)}
+        else:
+            live = {"dt": int(round(ctx.time.delta * 1e9)), "x": None, "w": False}
+        tick = self.replays.begin_frame(live, ctx.screen.size)
+        ns = int(tick.get("dt") or 0)
+        self._frame += 1
+        self._elapsed_ns += ns
         self.host.ctx.time.raw = ctx.time
         out = self.host.frame(
             records,
-            delta=ctx.time.delta,
-            elapsed=ctx.time.elapsed,
-            frame=ctx.time.frame,
-            screen=ctx.screen.size,
+            delta=api._ns_seconds(ns),
+            elapsed=api._ns_seconds(self._elapsed_ns),
+            frame=self._frame,
+            screen=self.replays.screen(ctx.screen.size),
         )
+        if self.replays.pending is not None and run is not None:
+            self._restart(ctx, run)  # ctx.replay.play: this frame's writes are dropped
+            return
         self.backend.apply(out, records)
+        if run is not None and self.replays.playing is not None:
+            nxt = self.replays.next_tick()
+            if nxt is not None:
+                self._feed(run, nxt)
+            run.skip_video(bool(nxt.get("w")) if nxt is not None else False)
+
+    @staticmethod
+    def _feed(run: Any, tick: dict) -> None:
+        """Gives the next frame a replay's time step and vehicle controls."""
+        x = tick.get("x")
+        run.feed(int(tick.get("dt") or 0), None if x is None else tuple(x), True)
+
+    def _restart(self, ctx: Any, run: Any) -> None:
+        """Starts the run over to play the pending replay."""
+        data = self.replays.pending
+        self.replays.pending = None
+        if self.scene_path is None:
+            raise RuntimeError("this run can't start over for a replay (no scene file)")
+        self.host.on_error = "report"
+        try:
+            self.host.stop()
+        finally:
+            self.backend.close_net()
+        ctx.scene.load(_core.Scene.load(self.scene_path))
+        run.restart()
+        api.forget_project_modules(api.project_root(self.base))
+        self.host = self._new_host(data)
+        first = self.replays.first_tick()
+        if first is not None:
+            self._feed(run, first)
 
     def stop(self) -> None:
-        """Calls every started script's `stop`. Their writes have nowhere to
-        go, and one failing script doesn't skip the others."""
+        """Calls every started script's `stop`, then writes the replay being
+        recorded. Their writes have nowhere to go, and one failing script
+        doesn't skip the others."""
         self.host.on_error = "report"
         try:
             self.host.stop()
         finally:
             self.backend.close_net()  # a goodbye, so others don't wait to time out
+            self.replays.end_run()
 
 
 class _FrameStats:
@@ -748,6 +838,8 @@ def run_scene(
     update: Optional[Callable[[Any], None]] = None,
     save_dir: "str | bool | None" = None,
     touch_controls: Optional[dict] = None,
+    record: "str | bool | None" = None,
+    replay: Optional[str] = None,
     **game_options: Any,
 ) -> int:
     """Loads an Oberon scene file and runs it with its behaviour scripts.
@@ -769,6 +861,13 @@ def run_scene(
     `touch_controls` sets up the on-screen thumbsticks and buttons, as a
     dict of `ctx.input.touch_controls.set`'s arguments (`sticks`,
     `buttons`, `look`, `show`); exported games pass their `build.ron`'s.
+
+    `record` saves the run as a replay when it ends: a path, or `True`
+    for `replays/<scene>-<date>-<time>.replay` (see `ctx.replay`).
+    `replay` plays one back from the start instead of the player's input
+    (refused with `ReplayError` if it's from another build of the game).
+    The environment variables `AUTOMATA_RECORD` and `AUTOMATA_REPLAY` do
+    the same, for exported games.
     """
     scene = _core.Scene.load(path)
 
@@ -782,8 +881,19 @@ def run_scene(
         save_dir = not game_options.get("headless")
     if save_dir is True:
         save_dir = api.dev_save_dir(base)
+    explicit_dir = isinstance(save_dir, str) and save_dir != api.dev_save_dir(base)
     scripts = SceneScripts(base, save_dir=save_dir if isinstance(save_dir, str) else None,
-                           touch_controls=touch_controls)
+                           touch_controls=touch_controls, scene=path,
+                           replay_dir=os.path.join(save_dir, "replays") if explicit_dir else None,
+                           windowed=not game_options.get("headless"))
+    if record is None and os.environ.get("AUTOMATA_RECORD"):
+        record = os.environ["AUTOMATA_RECORD"]
+    if replay is None and os.environ.get("AUTOMATA_REPLAY"):
+        replay = os.environ["AUTOMATA_REPLAY"]
+    if replay is not None:
+        scripts.replays.play(replay)
+    if record:
+        scripts.replays.record(None if record is True or record == "1" else record)
     stats = _FrameStats.from_env()
 
     def tick(ctx: Any) -> None:

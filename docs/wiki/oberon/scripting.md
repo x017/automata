@@ -997,6 +997,46 @@ the keys each language lacks. It stops with an error if a language's
 `@font` is missing, isn't a font, or won't ship, or if `lang/` is excluded
 from the build.
 
+## Replays
+
+A run in Play can be kept and watched again, exactly: a `.replay` file
+holds the run's input (keys, mouse, pads, the Player's controls, each
+frame's time step), not its state, so it's small. The physics is
+deterministic, so feeding that input back to the same scene and scripts
+gives the same run, frame for frame.
+
+- **Record.** The toolbar's **●** button (next to Stop) starts Play and
+  records the run. While playing, it turns saving on or off. A run is kept
+  from its first frame either way, so you can decide to keep it after the
+  interesting part happened. Stop saves it to `replays/<scene>-<date>-<time>.replay`
+  in the project. **Edit → Record Replay** does the same, and **Edit → Save
+  Replay Now** writes the run so far without stopping.
+- **Play one back.** Double-click a `.replay` file in the Project panel,
+  or pick one from the replays at the bottom of the **File** menu (the
+  newest eight). Play starts over and the replay drives it. Your input is
+  ignored until it ends.
+- **The Replay bar** along the bottom of the scene view has **Restart**,
+  **Play/Pause**, **Step** (one frame on, paused) and a timeline. Drag the
+  knob and drop it anywhere: Play starts the run over and runs ahead to that
+  frame without drawing, so the scripts' own state is exact too, not just
+  the physics. **Take Over** stops the replay where it is and gives you the
+  controls: handy to reach a hard spot, then play on from there.
+- **Scripts** have the same controls in `ctx.replay` (`record`, `save`,
+  `play`, `stop`, `recording`, `playing`, `frame`, `length`, `drift`). See
+  [Physics → Replays](../guides/physics.md#replays).
+
+A replay only plays on the build that made it. Change a scene, a script or
+an asset and older replays are refused with a message that says so. They
+are refused the same way if they were made in another runner (`run_scene`,
+an exported game) or of another scene. `replays/` is kept out of the build
+fingerprint and out of exports.
+
+To keep a game replayable, use `ctx.random` (or `random`, which each run
+seeds) for chance, and `ctx.time` for time, never the wall clock. If
+playback stops matching the recording, the Console says at which frame,
+and the Replay bar marks it. Editing a script mid-run (hot reload) means
+that run's replay may not play back the same.
+
 ## Hot reload
 
 Save a script (Ctrl+S in the code editor, or from any external editor)

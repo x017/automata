@@ -33,6 +33,7 @@ use winit::window::{CursorGrabMode, CursorIcon, Window, WindowId};
 use automata_audio::AudioEngine;
 use automata_renderer::Renderer;
 
+use crate::bridge::RunTick;
 use crate::bridge::{self, BridgeMsg, ScriptBridge};
 use crate::canvas::Canvas;
 use crate::code;
@@ -42,6 +43,7 @@ use crate::lsp::{self, LspAction, LspClient};
 use crate::play::{PlayInput, PlaySession};
 use crate::project::{self, Prefs};
 use crate::render::ViewportRenderer;
+use crate::replay::{PlayReplay, Seek};
 use crate::ui::{CursorHint, DialogKind, EditKey, Intent, LogLevel, PlayState, Pointer, Ui};
 use crate::view::{GizmoMode, ViewCamera};
 
@@ -214,6 +216,9 @@ struct EditorApp {
     /// Gamepads for scripts (`"pad_*"` keys), opened when Play first sends
     /// a frame.
     gamepads: Pads,
+    /// Play in step with the scripts, and its replays (see
+    /// [`crate::replay`]).
+    replay: PlayReplay,
     /// The editor camera to restore when play mode ends.
     edit_camera: Option<ViewCamera>,
     last_frame: Instant,
@@ -287,6 +292,7 @@ impl EditorApp {
             bridge_slow_warned: false,
             last_script_ms: 0.0,
             gamepads: Pads::NotOpened,
+            replay: PlayReplay::default(),
             edit_camera: None,
             last_frame: Instant::now(),
             last_title: String::new(),
@@ -723,6 +729,23 @@ impl EditorApp {
                 PlayState::Editing => {}
             },
             Intent::Stop => self.stop(),
+            Intent::RecordReplay => self.record_replay(),
+            Intent::SaveReplay => {
+                if self.bridge.is_some() {
+                    self.replay.queue("save", None);
+                }
+            }
+            Intent::PlayReplay(path) => self.play_replay(&path),
+            Intent::ReplaySeek { frame, resume } => self.seek_replay(frame, resume),
+            Intent::ReplayTakeOver => {
+                self.replay.seek = None;
+                self.ui.replay.seeking = None;
+                self.replay.queue("stop", None);
+                self.ui.log(
+                    LogLevel::Info,
+                    "Took over from the replay: the controls are yours.",
+                );
+            }
             Intent::Build(target) => {
                 self.start_build(target);
             }
@@ -2194,8 +2217,16 @@ impl EditorApp {
     }
 
     fn play(&mut self) {
+        self.start_play(false);
+    }
+
+    /// Enters play mode (or resumes it). `runner` starts the script runner
+    /// even for a scene without scripts (to record or play a replay).
+    fn start_play(&mut self, runner: bool) {
         match self.ui.play {
             PlayState::Editing => {
+                self.replay = PlayReplay::default();
+                self.ui.replay = crate::ui::replay_bar::ReplayBar::default();
                 self.doc.end_gesture();
                 let mut session = PlaySession::start(&self.doc);
                 // The view draws every frame: show bodies between steps.
@@ -2216,7 +2247,7 @@ impl EditorApp {
                 self.play = Some(session);
                 self.ui.play = PlayState::Playing;
                 self.input.held.clear();
-                if scripts > 0 {
+                if scripts > 0 || runner {
                     self.start_bridge(scripts);
                 }
                 if characters > 0 {
@@ -2298,14 +2329,25 @@ impl EditorApp {
         let cwd = self.doc.base_dir();
         self.bridge_slow_warned = false;
         match ScriptBridge::start(&python, &runtime, &cwd) {
-            Ok(b) => {
+            Ok(mut b) => {
+                // Replays name the scene and carry it as edited.
+                let scene = self
+                    .doc
+                    .path
+                    .clone()
+                    .unwrap_or_else(|| cwd.join("untitled.ron"));
+                b.set_scene(&scene, &crate::play::doc_fingerprint(&self.doc));
                 self.bridge = Some(b);
                 self.ui.log(
                     LogLevel::Info,
-                    format!(
-                        "Running {scripts} script{} with {python}…",
-                        if scripts == 1 { "" } else { "s" }
-                    ),
+                    if scripts == 0 {
+                        format!("Starting the script runner for replays with {python}…")
+                    } else {
+                        format!(
+                            "Running {scripts} script{} with {python}…",
+                            if scripts == 1 { "" } else { "s" }
+                        )
+                    },
                 );
             }
             Err(err) => self.ui.log(
@@ -2366,6 +2408,13 @@ impl EditorApp {
             }
             BridgeMsg::Reloaded(_) | BridgeMsg::Bye => {}
             BridgeMsg::Frame(reply) => {
+                if let Some(status) = reply.replay.as_deref() {
+                    self.ui.replay.status = Some(status.clone());
+                }
+                if reply.restart {
+                    self.restart_play();
+                    return;
+                }
                 if let Some(ms) = reply.script_ms {
                     self.last_script_ms = ms;
                 }
@@ -2375,6 +2424,12 @@ impl EditorApp {
                     play.apply_frame(&reply);
                     lock = play.lock_request.take();
                     warnings = std::mem::take(&mut play.net.warnings);
+                }
+                // The simulation steps with the answer's values (a
+                // replay's while one plays).
+                self.replay.due = reply.run.or(self.replay.sent);
+                if self.ui.replay.playing().is_some() || self.replay.seek.is_some() {
+                    lock = None; // a replay doesn't take the mouse
                 }
                 for w in warnings {
                     self.ui.log(LogLevel::Warn, w);
@@ -2403,8 +2458,10 @@ impl EditorApp {
         }
     }
 
-    /// Exchanges one frame with the script runner: applies its replies,
-    /// then sends the current state (when the previous frame is answered).
+    /// Exchanges frames with the script runner, in step: applies its
+    /// answers and steps the simulation with each, then sends the next
+    /// frame and waits (a little) for its answer. While a seek runs, it
+    /// runs the replay ahead instead.
     fn tick_scripts(&mut self, dt: f32) {
         let Some(bridge) = &mut self.bridge else {
             return;
@@ -2417,24 +2474,137 @@ impl EditorApp {
         for msg in msgs {
             self.handle_bridge_msg(msg);
         }
+        self.step_answered();
         if gone {
             self.bridge = None;
+            self.replay.seek = None;
+            self.ui.replay = crate::ui::replay_bar::ReplayBar::default();
             return;
         }
         if slow && !self.bridge_slow_warned {
             self.bridge_slow_warned = true;
             self.ui.log(
                 LogLevel::Warn,
-                "A script has not finished its frame for 2 s (an endless loop?). Stop to \
-                 restart the scripts.",
+                "A script has not finished its frame for 2 s (an endless loop?). Play waits \
+                 for it; Stop to restart the scripts.",
             );
         }
-        let cursor_in_view = !self.lock_active && self.pointer_in_view() && self.ui.scene_visible();
-        let (Some(play), Some(bridge)) = (&mut self.play, &mut self.bridge) else {
+        if self.play.as_ref().is_some_and(|p| !p.paused) {
+            self.replay.debt += dt;
+        }
+        if self.replay.seek.is_some() {
+            self.run_seek();
+            return;
+        }
+        if self.send_play_frame() {
+            self.await_answer(crate::replay::STEP_WAIT);
+            self.step_answered();
+        }
+    }
+
+    /// Waits up to `wait` for the frame in flight to be answered, handling
+    /// what the runner says meanwhile. Returns whether it was answered.
+    fn await_answer(&mut self, wait: Duration) -> bool {
+        let deadline = Instant::now() + wait;
+        loop {
+            let Some(bridge) = self.bridge.as_mut() else {
+                return false;
+            };
+            if !bridge.busy() {
+                return true;
+            }
+            if bridge.exited() {
+                return false;
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return false;
+            }
+            for msg in bridge.wait(left) {
+                self.handle_bridge_msg(msg);
+            }
+        }
+    }
+
+    /// Steps the simulation for an answered frame, with the answer's time
+    /// step and controller input. A pause doesn't swallow it: the frame
+    /// was sent, so it happens (replays stay exact).
+    fn step_answered(&mut self) {
+        let Some(tick) = self.replay.due.take() else {
             return;
         };
+        if let Some(play) = &mut self.play {
+            let t = Instant::now();
+            let paused = play.paused;
+            play.paused = false;
+            play.input = PlayInput::from_controls(tick.controls);
+            play.update(tick.dt());
+            play.paused = paused;
+            self.replay.physics_ms += t.elapsed().as_secs_f32() * 1000.0;
+        }
+    }
+
+    /// The player's controller input right now (camera-relative, pads
+    /// included).
+    fn live_play_input(&self) -> Option<PlayInput> {
+        let play = self.play.as_ref()?;
+        let scene_cam = play.scene_camera();
+        let yaw = scene_cam.map_or(self.ui.camera.yaw, |c| ViewCamera::from_camera3d(&c).yaw);
+        let mut input = self.input.play_input(yaw);
+        if let Pads::Open(pads) = &self.gamepads {
+            add_pad(&mut input, pads);
+        }
+        Some(input)
+    }
+
+    /// Runs the replay ahead toward the seek's frame (it started over first
+    /// when the frame was behind), for at most [`crate::replay::SEEK_BUDGET`]
+    /// per editor frame; pauses there (or plays on) once it arrives.
+    fn run_seek(&mut self) {
+        let started = Instant::now();
+        loop {
+            let Some(seek) = self.replay.seek else {
+                return;
+            };
+            let frame = self.ui.replay.status.as_ref().map_or(0, |s| s.frame);
+            let playing = self.ui.replay.playing().is_some();
+            if !self.replay.awaiting_restart && (frame >= seek.frame || !playing) {
+                self.replay.seek = None;
+                self.ui.replay.seeking = None;
+                self.set_paused(!seek.resume);
+                return;
+            }
+            if started.elapsed() > crate::replay::SEEK_BUDGET || self.bridge.is_none() {
+                return;
+            }
+            if let Some(play) = &mut self.play {
+                play.paused = false;
+            }
+            let busy = self.bridge.as_ref().is_some_and(ScriptBridge::busy);
+            if !busy && !self.send_play_frame() {
+                return;
+            }
+            if !self.await_answer(crate::replay::SEEK_WAIT) {
+                return;
+            }
+            self.step_answered();
+            if let Some(play) = &mut self.play {
+                play.drop_one_shots();
+                play.lock_request = None;
+            }
+        }
+    }
+
+    /// Sends Play's current state to the scripts as the next frame, with
+    /// Play's own values and any replay command. Returns whether it went.
+    fn send_play_frame(&mut self) -> bool {
+        let cursor_in_view = !self.lock_active && self.pointer_in_view() && self.ui.scene_visible();
+        let live = self.live_play_input();
+        let (Some(play), Some(bridge)) = (&mut self.play, &mut self.bridge) else {
+            return false;
+        };
         if play.paused || bridge.busy() {
-            return;
+            return false;
         }
         let doc = &self.doc;
         let states = play.script_states(|rel| doc.resolve(rel));
@@ -2491,9 +2661,121 @@ impl EditorApp {
                 (view.h * s).round().max(1.0) as u32,
             ];
         }
-        if bridge.send_frame_with(dt, play.elapsed, &keys, &states, &frame) {
+        let tick = RunTick::new(
+            self.replay.next_step(),
+            live.unwrap_or(play.input).controls(),
+        );
+        frame.run = Some(tick);
+        frame.replay = self.replay.command.take();
+        let sent = bridge.send_frame_with(tick.dt(), play.elapsed, &keys, &states, &frame);
+        if sent {
             self.input.mouse_delta = (0.0, 0.0);
+            self.replay.debt = 0.0;
+            self.replay.sent = Some(tick);
+        } else {
+            self.replay.command = frame.replay.take();
         }
+        sent
+    }
+
+    /// Starts Play over for a replay (the runner asked): a fresh
+    /// simulation of the scene, the scripts' frames counted from 1 again.
+    fn restart_play(&mut self) {
+        if let Some(mut old) = self.play.take() {
+            old.net.stop();
+            if let Some(audio) = &mut self.audio {
+                old.stop_audio(audio);
+            }
+        }
+        let mut session = PlaySession::start(&self.doc);
+        session.set_smoothing(true);
+        self.play = Some(session);
+        if let Some(bridge) = &mut self.bridge {
+            bridge.restart_frames();
+        }
+        self.replay.due = None;
+        self.replay.sent = None;
+        self.replay.debt = 0.0;
+        self.replay.awaiting_restart = false;
+        self.lock_wanted = false;
+        self.set_cursor_lock(false);
+        self.viewport.clear_hud_cache();
+        self.ui.play = PlayState::Playing;
+    }
+
+    /// The Record button: from Editing, plays and records; while playing,
+    /// turns saving the run at Stop on or off.
+    fn record_replay(&mut self) {
+        if self.ui.play == PlayState::Editing {
+            if self.ui.prefs.editor.save_before_play && self.ui.code.dirty_count() > 0 {
+                self.ui.code.save_all();
+            }
+            self.start_play(true);
+            if self.bridge.is_some() {
+                self.replay.queue("record", None);
+            }
+            return;
+        }
+        if self.bridge.is_none() {
+            self.ui.log(
+                LogLevel::Warn,
+                "This run can't be recorded: it started without the script runner. Stop, then \
+                 press Record to play and record from the start.",
+            );
+            return;
+        }
+        if self.ui.replay.recording() {
+            self.replay.queue("unrecord", None);
+            self.ui
+                .log(LogLevel::Info, "This run won't be saved as a replay.");
+        } else {
+            self.replay.queue("record", None);
+        }
+    }
+
+    /// Plays a replay: Play starts (or starts over) and shows it.
+    fn play_replay(&mut self, path: &std::path::Path) {
+        if self.ui.play == PlayState::Editing {
+            self.start_play(true);
+        }
+        if self.bridge.is_none() {
+            self.ui.log(
+                LogLevel::Error,
+                "Replays play through the script runner, and it isn't running. Stop and try \
+                 again (check the Python setting if it doesn't start).",
+            );
+            return;
+        }
+        self.replay.seek = None;
+        self.ui.replay.seeking = None;
+        self.replay.queue("play", Some(path));
+        self.set_paused(false);
+        self.ui.log(
+            LogLevel::Info,
+            format!(
+                "Playing the replay {}. Drag the timeline to scrub; Take Over to play on.",
+                path.file_name().map_or_else(
+                    || path.display().to_string(),
+                    |n| n.to_string_lossy().into_owned()
+                )
+            ),
+        );
+    }
+
+    /// Runs the replay to `frame`: from the start when it's behind.
+    fn seek_replay(&mut self, frame: u64, resume: bool) {
+        let Some((path, length)) = self.ui.replay.playing().map(|(p, n)| (PathBuf::from(p), n))
+        else {
+            return;
+        };
+        let frame = frame.min(length);
+        let current = self.ui.replay.status.as_ref().map_or(0, |s| s.frame);
+        if frame <= current {
+            self.replay.queue("play", Some(&path));
+        }
+        self.replay.seek = Some(Seek { frame, resume });
+        self.ui.replay.seeking = Some(frame);
+        self.set_paused(false);
     }
 
     fn stop(&mut self) {
@@ -2502,6 +2784,8 @@ impl EditorApp {
                 self.handle_bridge_msg(msg);
             }
         }
+        self.replay = PlayReplay::default();
+        self.ui.replay = crate::ui::replay_bar::ReplayBar::default();
         if let Some(mut play) = self.play.take() {
             play.net.stop();
             if let Some(audio) = &mut self.audio {
@@ -2988,18 +3272,20 @@ impl EditorApp {
             }
         }
         self.ui.profiler.since("Graphics settings", t);
-        if let Some(play) = &mut self.play {
+        physics_ms += std::mem::take(&mut self.replay.physics_ms);
+        // With the script runner up, the simulation stepped in step with
+        // the scripts (`tick_scripts`); without it, it steps here.
+        if self.bridge.is_none() {
             // With a scene camera, movement is relative to it and scripts
             // drive the view; otherwise the editor camera follows the player.
-            let scene_cam = play.scene_camera();
-            let yaw = scene_cam.map_or(self.ui.camera.yaw, |c| ViewCamera::from_camera3d(&c).yaw);
-            play.input = self.input.play_input(yaw);
-            if let Pads::Open(pads) = &self.gamepads {
-                add_pad(&mut play.input, pads);
+            if let Some(input) = self.live_play_input() {
+                if let Some(play) = &mut self.play {
+                    play.input = input;
+                    let t = Instant::now();
+                    play.update(dt);
+                    physics_ms = t.elapsed().as_secs_f32() * 1000.0;
+                }
             }
-            let t = Instant::now();
-            play.update(dt);
-            physics_ms = t.elapsed().as_secs_f32() * 1000.0;
         }
         if self.play.is_some() {
             let root = self.doc.base_dir();

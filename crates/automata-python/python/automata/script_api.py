@@ -61,10 +61,13 @@ from __future__ import annotations
 import csv
 import difflib
 import fnmatch
+import gzip
 import importlib.util
+import hashlib
 import json
 import math
 import os
+import random
 import sys
 import time
 import traceback
@@ -116,6 +119,12 @@ __all__ = [
     "FieldRef",
     "KeySource",
     "KeyStore",
+    "Replay",
+    "ReplayError",
+    "Replays",
+    "build_hash",
+    "read_replay",
+    "replay_info",
     "Message",
     "Net",
     "NetDriver",
@@ -1631,6 +1640,12 @@ class KeySource:
 
     def gamepad_names(self):
         return self.pads
+
+    def sample_keys(self):
+        """Held, pressed and released keys, then the same for mouse
+        buttons, as sorted lists (what a replay records)."""
+        d, p, b, pb = self.down, self.prev, self.buttons, self.prev_buttons
+        return (sorted(d), sorted(d - p), sorted(p - d), sorted(b), sorted(b - pb), sorted(pb - b))
 
     def touches(self):
         """The left mouse button as finger 0 (there's no touch screen)."""
@@ -7502,6 +7517,10 @@ class _Store:
             os.remove(path)
             _stored(path)
 
+    def has(self, rel):
+        path = self.path(rel)
+        return path is not None and os.path.isfile(path)
+
     def names(self, sub, suffix):
         path = self.path(sub)
         if path is None or not os.path.isdir(path):
@@ -7679,23 +7698,21 @@ class SaveData:
         name = self._slot if slot is None else _slot_name(slot)
         if name == self._slot and self._data is not None and (self._data or self._touched):
             return True
-        if self._store.folder is None:
-            return False
-        path = self._store.path(self._rel(name))
-        return path is not None and os.path.isfile(path)
+        return self._store.has(self._rel(name))
 
     def slots(self) -> list[SaveSlot]:
         """Every saved slot, by name."""
         self._flush()
         out = []
-        for name in self._store.names("saves", ".json"):
+        names = self._store.names("saves", ".json")
+        for name in names:
             if name == self._slot and self._data is not None:
                 out.append(SaveSlot(name, self._saved_at, len(self._data)))
                 continue
             raw = self._store.read(self._rel(name))
             if isinstance(raw, dict) and isinstance(raw.get("data"), dict):
                 out.append(SaveSlot(name, raw.get("saved_at"), len(raw["data"])))
-        if self._store.folder is None and self._data:
+        if self._slot not in names and self._data:
             out.append(SaveSlot(self._slot, self._saved_at, len(self._data)))
         return out
 
@@ -8327,6 +8344,732 @@ class Settings:
                 f"keys={self.bindings()!r}, values={self._values!r})")
 
 
+# --------------------------------------------------------------------------
+# Replays
+# --------------------------------------------------------------------------
+
+#: The ``.replay`` format version written and read here.
+REPLAY_FORMAT = 1
+#: Every this many frames a replay notes the physics fingerprint, so
+#: playback can tell the frame it drifted at.
+REPLAY_CHECK_EVERY = 60
+
+#: What a build hash leaves out: tools, caches, saves, replays, output.
+_BUILD_SKIP_DIRS = frozenset({"__pycache__", "replays", "build", "dist", "target",
+                              "node_modules", "venv"})
+_BUILD_SKIP_EXT = (".replay", ".pyc", ".pyo", ".log", ".tmp")
+_build_file_cache: dict = {}  # path -> (size, mtime_ns, digest)
+
+#: Tick fields that hold until they change (the rest are this frame's only).
+_STICKY = ("k", "b", "p", "l", "n", "s", "dt", "x", "w", "c")
+_PER_FRAME = {"kp": (), "kr": (), "bp": (), "br": (), "m": (0.0, 0.0), "t": ()}
+_MOUSE_BUTTONS = ("left", "right", "middle", "back", "forward")
+
+
+class ReplayError(ValueError):
+    """A replay that can't play here: made by another build of the game,
+    for another scene or runner, or not a replay at all. The message says
+    which."""
+
+
+def project_root(folder: str) -> str:
+    """The project a scene folder belongs to: the nearest folder at or
+    above it (up to 4 levels, not past a ``.git`` folder) holding a
+    ``build.ron`` or an exported game's ``game.json``; else ``folder``."""
+    here = os.path.abspath(folder)
+    probe = here
+    for _ in range(5):
+        if any(os.path.isfile(os.path.join(probe, n)) for n in ("build.ron", "game.json")):
+            return probe
+        parent = os.path.dirname(probe)
+        if parent == probe or os.path.isdir(os.path.join(probe, ".git")):
+            break
+        probe = parent
+    return here
+
+
+def build_hash(folder: str) -> str:
+    """The game's build, as 16 hex digits: a fingerprint of every file in
+    the project ``folder`` (scenes, scripts, prefabs, assets), leaving out
+    hidden folders (``.oberon``, ``.venv``, ``.git``), ``replays``,
+    caches and build output. A replay carries the build that made it and
+    only plays on that build."""
+    root = os.path.abspath(folder)
+    total = hashlib.blake2b(digest_size=8)
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames
+                             if not d.startswith(".") and d not in _BUILD_SKIP_DIRS)
+        for name in sorted(filenames):
+            if name.startswith(".") or name.endswith(_BUILD_SKIP_EXT):
+                continue
+            path = os.path.join(dirpath, name)
+            try:
+                st = os.stat(path)
+            except OSError:
+                continue
+            cached = _build_file_cache.get(path)
+            if cached is not None and cached[0] == st.st_size and cached[1] == st.st_mtime_ns:
+                digest = cached[2]
+            else:
+                h = hashlib.blake2b(digest_size=16)
+                try:
+                    with open(path, "rb") as f:
+                        for chunk in iter(lambda: f.read(1 << 20), b""):
+                            h.update(chunk)
+                except OSError:
+                    continue
+                digest = h.digest()
+                # A file changed in the last moments may change again
+                # within its timestamp's resolution: read it again next time.
+                if time.time_ns() - st.st_mtime_ns > 2_000_000_000:
+                    _build_file_cache[path] = (st.st_size, st.st_mtime_ns, digest)
+            rel = os.path.relpath(path, root).replace(os.sep, "/")
+            total.update(rel.encode("utf-8") + b"\0" + digest)
+    return total.hexdigest()
+
+
+def read_replay(path: str) -> dict:
+    """Reads a ``.replay`` file (gzip-compressed JSON). Raises
+    ``FileNotFoundError``, or :class:`ReplayError` for a file that isn't a
+    replay this version can read."""
+    path = os.fspath(path)
+    if not os.path.isfile(path):
+        raise FileNotFoundError(f"no replay file {path!r}")
+    try:
+        with gzip.open(path, "rt", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError, EOFError) as exc:
+        raise ReplayError(f"{os.path.basename(path)} isn't a replay file ({exc})") from None
+    if not isinstance(data, dict) or "automata_replay" not in data:
+        raise ReplayError(f"{os.path.basename(path)} isn't a replay file")
+    version = data.get("automata_replay")
+    if version != REPLAY_FORMAT:
+        raise ReplayError(f"{os.path.basename(path)} is a version {version} replay; this engine "
+                          f"reads version {REPLAY_FORMAT}")
+    for key, kind in (("ticks", list), ("checks", list), ("seed", int), ("frames", int),
+                      ("build", str), ("runner", str), ("scene", str)):
+        if not isinstance(data.get(key), kind):
+            raise ReplayError(f"{os.path.basename(path)} is damaged (no {key!r})")
+    if not isinstance(data.get("store"), dict):
+        data["store"] = {}
+    return data
+
+
+def replay_info(path: str) -> dict:
+    """What a replay holds, without playing it: ``frames``, ``seconds``
+    (as recorded), ``scene``, ``build``, ``runner``, ``made`` (UTC, ISO
+    8601) and ``windowed``."""
+    data = read_replay(path)
+    seconds = 0.0
+    for tick in _decode_ticks(data["ticks"]):
+        dt = tick.get("dt", 0)
+        seconds += dt / 1e9 if isinstance(dt, int) else float(dt or 0.0)
+    return {"frames": data["frames"], "seconds": seconds, "scene": data["scene"],
+            "build": data["build"], "runner": data["runner"], "made": data.get("made"),
+            "windowed": data.get("windowed")}
+
+
+def _ns_seconds(ns):
+    """Nanoseconds as seconds, exactly as the engine turns a duration into
+    a float (whole seconds, plus the rest over 1e9)."""
+    return float(ns // 1_000_000_000) + float(ns % 1_000_000_000) / 1e9
+
+
+def _plain_tick(value):
+    """Tuples to lists (what JSON gives back), recursively."""
+    if isinstance(value, (list, tuple)):
+        return [_plain_tick(v) for v in value]
+    return value
+
+
+def _encode_tick(state, prev):
+    """One frame's state as the changes from the frame before."""
+    out = {}
+    for key in _STICKY:
+        if key in state and state[key] != prev.get(key):
+            out[key] = state[key]
+    for key, empty in _PER_FRAME.items():
+        value = state.get(key)
+        if value and list(value) != list(empty):
+            out[key] = value
+    return out
+
+
+def _decode_ticks(ticks):
+    """Every frame's full state from the stored changes."""
+    state = {}
+    for item in ticks:
+        if isinstance(item, int):
+            frame = {k: v for k, v in state.items() if k in _STICKY}
+            for _ in range(item):
+                yield dict(frame)
+            state = frame
+            continue
+        frame = {k: v for k, v in state.items() if k in _STICKY}
+        frame.update(item)
+        state = frame
+        yield dict(frame)
+
+
+def _sample_input(src):
+    """What ``src`` (a key source) says this frame, as a tick's input
+    fields: held keys and buttons (plus any pressed and released within
+    the frame), mouse movement, position and capture, touches and pads."""
+    sample = getattr(src, "sample_keys", None)
+    if sample is not None:
+        down, jp, jr, bdown, bjp, bjr = sample()
+    else:
+        down = [k for k in KEY_NAMES if src.key_down(k)]
+        jp = [k for k in KEY_NAMES if src.key_pressed(k)]
+        jr = [k for k in KEY_NAMES if src.key_released(k)]
+        bdown = [b for b in _MOUSE_BUTTONS if src.button_down(b)]
+        bjp = [b for b in _MOUSE_BUTTONS if src.button_pressed(b)]
+        bjr = [b for b in _MOUSE_BUTTONS if src.button_released(b)]
+    touches = getattr(src, "touches", None)
+    names = getattr(src, "gamepad_names", None)
+    pos = src.mouse_position()
+    dx, dy = src.mouse_delta()
+    return {
+        "k": sorted(down), "jp": sorted(jp), "jr": sorted(jr),
+        "b": sorted(bdown), "bjp": sorted(bjp), "bjr": sorted(bjr),
+        "m": [float(dx), float(dy)],
+        "p": None if pos is None else [float(pos[0]), float(pos[1])],
+        "l": bool(src.mouse_locked()),
+        "t": _plain_tick(list(touches())) if touches is not None else [],
+        "n": [str(n) for n in names()] if names is not None else [],
+    }
+
+
+def _taps(state, prev):
+    """Presses and releases within the frame that the held keys don't show
+    (a key tapped between two frames): the tick's ``kp``/``kr``/``bp``/``br``."""
+    pk, pb = set(prev.get("k") or ()), set(prev.get("b") or ())
+    k, b = set(state["k"]), set(state["b"])
+    state["kp"] = [x for x in state.pop("jp") if not (x in k and x not in pk)]
+    state["kr"] = [x for x in state.pop("jr") if not (x in pk and x not in k)]
+    state["bp"] = [x for x in state.pop("bjp") if not (x in b and x not in pb)]
+    state["br"] = [x for x in state.pop("bjr") if not (x in pb and x not in b)]
+
+
+def forget_project_modules(root: str) -> None:
+    """Drops the modules imported from a project's own files (helpers its
+    scripts import) so a run started over imports them fresh, with fresh
+    globals. Hidden folders (``.venv``, ``.oberon``) are left alone."""
+    root = os.path.abspath(root) + os.sep
+    for name, module in list(sys.modules.items()):
+        path = getattr(module, "__file__", None)
+        if not path:
+            continue
+        path = os.path.abspath(path)
+        if not path.startswith(root):
+            continue
+        parts = path[len(root):].split(os.sep)
+        if any(p.startswith(".") or p == "site-packages" for p in parts[:-1]):
+            continue
+        del sys.modules[name]
+
+
+class _ReplaySource:
+    """A key source that plays back a replay's frames."""
+
+    def __init__(self, live):
+        #: Touches from the left mouse button, like the live source.
+        self.touch_from_mouse = bool(getattr(live, "touch_from_mouse", False))
+        self.raw = getattr(live, "raw", None)
+        self._now: dict = {}
+        self._prev: dict = {}
+
+    def set(self, tick):
+        self._prev, self._now = self._now, tick
+
+    def sample_keys(self):
+        n, p = self._now, self._prev
+        k, pk, b, pb = (set(n.get("k") or ()), set(p.get("k") or ()), set(n.get("b") or ()),
+                        set(p.get("b") or ()))
+        return (sorted(k), sorted((k - pk) | set(n.get("kp") or ())),
+                sorted((pk - k) | set(n.get("kr") or ())), sorted(b),
+                sorted((b - pb) | set(n.get("bp") or ())), sorted((pb - b) | set(n.get("br") or ())))
+
+    def key_down(self, k):
+        return k in (self._now.get("k") or ())
+
+    def key_pressed(self, k):
+        return ((k in (self._now.get("k") or ()) and k not in (self._prev.get("k") or ()))
+                or k in (self._now.get("kp") or ()))
+
+    def key_released(self, k):
+        return ((k in (self._prev.get("k") or ()) and k not in (self._now.get("k") or ()))
+                or k in (self._now.get("kr") or ()))
+
+    def button_down(self, b):
+        return b in (self._now.get("b") or ())
+
+    def button_pressed(self, b):
+        return ((b in (self._now.get("b") or ()) and b not in (self._prev.get("b") or ()))
+                or b in (self._now.get("bp") or ()))
+
+    def button_released(self, b):
+        return ((b in (self._prev.get("b") or ()) and b not in (self._now.get("b") or ()))
+                or b in (self._now.get("br") or ()))
+
+    def mouse_delta(self):
+        m = self._now.get("m") or (0.0, 0.0)
+        return (float(m[0]), float(m[1]))
+
+    def mouse_locked(self):
+        return bool(self._now.get("l"))
+
+    def mouse_position(self):
+        p = self._now.get("p")
+        return None if p is None else (float(p[0]), float(p[1]))
+
+    def touches(self):
+        return [tuple(t) for t in self._now.get("t") or ()]
+
+    def gamepad_names(self):
+        return list(self._now.get("n") or ())
+
+
+class _MemoryStore(_Store):
+    """Saves and settings kept in memory, starting from a replay's copy of
+    them: a replay plays back with the saves it was recorded with, and
+    never writes the player's."""
+
+    def __init__(self, files, log):
+        super().__init__(None, log)
+        self.files = {str(k).replace("\\", "/"): v for k, v in dict(files or {}).items()}
+
+    @staticmethod
+    def _key(rel):
+        return str(rel).replace(os.sep, "/")
+
+    def read(self, rel):
+        data = self.files.get(self._key(rel))
+        return None if data is None else json.loads(json.dumps(data))
+
+    def write(self, rel, data):
+        self.files[self._key(rel)] = json.loads(json.dumps(data))
+
+    def remove(self, rel):
+        self.files.pop(self._key(rel), None)
+
+    def has(self, rel):
+        return self._key(rel) in self.files
+
+    def names(self, sub, suffix):
+        prefix = self._key(sub).rstrip("/") + "/"
+        return sorted(k[len(prefix):-len(suffix)] for k in self.files
+                      if k.startswith(prefix) and k.endswith(suffix) and "/" not in k[len(prefix):])
+
+
+def _store_files(folder):
+    """Every save and settings file under ``folder``, by relative path
+    (what a replay keeps, so it plays back with the same saves)."""
+    out = {}
+    if not folder or not os.path.isdir(folder):
+        return out
+    for dirpath, dirnames, filenames in os.walk(folder):
+        dirnames[:] = sorted(d for d in dirnames if d != "replays" and not d.startswith("."))
+        for name in sorted(filenames):
+            if not name.endswith(".json"):
+                continue
+            path = os.path.join(dirpath, name)
+            try:
+                with open(path, encoding="utf-8") as f:
+                    out[os.path.relpath(path, folder).replace(os.sep, "/")] = json.load(f)
+            except (OSError, ValueError):
+                continue
+    return out
+
+
+class Replays:
+    """The runner's side of ``ctx.replay``: it keeps every run's input from
+    its first frame (so a run can be saved at any time), saves ``.replay``
+    files, and plays them back.
+
+    A replay holds **input, not state**: per frame the keys, mouse buttons,
+    mouse movement and position, touches, connected pads and screen size
+    scripts saw, plus the runner's own values (the time step in
+    nanoseconds and its controls, passed to :meth:`begin_frame`); and the
+    run's random seed and the saves and settings it started with. Playing
+    it starts the run over and feeds all of that back, so a deterministic
+    game (H3a's physics, ``ctx.random``) plays out exactly as recorded. Every :data:`REPLAY_CHECK_EVERY` frames
+    it notes the physics fingerprint, so playback says where it drifted.
+
+    ``runner`` names the runner and its version (a replay only plays on
+    the runner that made it); ``base`` is where relative paths start;
+    ``folder`` where replays go by default; ``scene`` the scene's path
+    relative to the project; ``save_dir`` where the run's saves are read
+    from.
+    """
+
+    def __init__(self, backend, runner, base, scene, folder=None, save_dir=None, windowed=None):
+        self.backend = backend
+        self.runner = str(runner)
+        self.base = os.path.abspath(base)
+        self.root = project_root(self.base)
+        self.scene = str(scene).replace(os.sep, "/")
+        self.folder = folder or os.path.join(self.base, "replays")
+        self.save_dir = save_dir
+        self.windowed = windowed
+        self.host = None
+        self.seed = 0
+        self.store_files: dict = {}
+        self.ticks: list = []
+        self.checks: list = []
+        self.frames = 0
+        self.record_path = None
+        self.playing = None  # the replay being played (its data), or None
+        self.length = None
+        self.path = None
+        self.drift = None
+        self.reloaded = False
+        self.pending = None  # a replay to play once this frame ends
+        self._prev: dict = {}
+        self._frames_iter = None
+        self._next = None
+        self._checks: dict = {}
+        self._live_src = None
+        self._source = None
+        self._ended = False
+        self._drift_news = None
+        #: Whether the runner feeds the replay's time step back, so a live
+        #: one that differs means playback went wrong (Oberon's Play steps
+        #: with the replay's itself, so it turns this off).
+        self.check_clock = True
+        #: Mixed into the build hash: what the runner plays besides the
+        #: project's files (Oberon's Play: the scene as edited, saved or not).
+        self.salt = ""
+
+    def build(self):
+        """This build's fingerprint (:func:`build_hash`, with :attr:`salt`)."""
+        build = build_hash(self.root)
+        if not self.salt:
+            return build
+        return hashlib.blake2b(f"{build}:{self.salt}".encode(), digest_size=8).hexdigest()
+
+    # --- the runner's calls ----------------------------------------------
+
+    def new_run(self, playback=None):
+        """Starts a run (the first, or over for ``playback``, a replay's
+        data): picks the random seed and the saves it starts with. Returns
+        the store the new host's ``ctx.save``/``ctx.settings`` use (None:
+        the save folder as usual)."""
+        self.ticks, self.checks, self.frames, self._prev = [], [], 0, {}
+        self.drift, self.reloaded, self._ended, self._drift_news = None, False, False, None
+        self.playing, self.length, self._frames_iter, self._next = None, None, None, None
+        store = None
+        if playback is not None:
+            self.playing = playback
+            self.length = int(playback["frames"])
+            self.seed = int(playback["seed"])
+            self.store_files = dict(playback.get("store") or {})
+            self._frames_iter = _decode_ticks(playback["ticks"])
+            self._next = next(self._frames_iter, None)
+            self._checks = {int(c[0]): str(c[1]) for c in playback["checks"] if len(c) >= 2}
+            store = _MemoryStore(self.store_files, self.backend.log)
+            self.path = playback.get("_path")
+        else:
+            self.path = None
+            self.seed = int.from_bytes(os.urandom(4), "little") & 0x7FFFFFFF
+            self.store_files = _store_files(self.save_dir)
+        random.seed(self.seed)
+        return store
+
+    def attach(self, host):
+        """Joins a run's host: ``ctx.random`` gets the run's seed."""
+        self.host = host
+        host.replays = self
+        host.ctx.random = random.Random(self.seed)
+        self._live_src = host.ctx.input._src
+        self._source = _ReplaySource(self._live_src) if self.playing is not None else None
+        if self._source is not None:
+            host.ctx.input._src = self._source
+
+    def first_tick(self):
+        """The first frame to play, before the run starts over (or None)."""
+        return self._next
+
+    def begin_frame(self, live, screen=None):
+        """Starts a frame: picks this frame's input (the replay's, or the
+        player's) and returns the runner's tick values to use (``live``,
+        or the replay's), logging them for the run."""
+        host = self.host
+        self.frames += 1
+        frame = self.frames
+        state = None
+        if self.playing is not None:
+            state, self._next = self._next, next(self._frames_iter, None)
+            if state is None:
+                self._finish_playback()
+        if state is not None:
+            self._source.set(state)
+            if frame in self._checks and self.drift is None:
+                now = self.backend.physics_hash()
+                if now != self._checks[frame]:
+                    self._drifted(frame, f"physics {now} where the recording had "
+                                         f"{self._checks[frame]}")
+            ldt = live.get("dt")
+            if (self.check_clock and self.drift is None and isinstance(ldt, int)
+                    and isinstance(state.get("dt"), int) and ldt != state["dt"]):
+                self._drifted(frame, "the frame's time step differs")
+            log = dict(state)
+        else:
+            src = host.ctx.input._src
+            log = _sample_input(src)
+            _taps(log, self._prev)
+            log.update({k: _plain_tick(v) for k, v in live.items()})
+            if screen:
+                log["s"] = [int(screen[0]), int(screen[1])]
+        enc = _encode_tick(log, self._prev)
+        if enc or not self.ticks or not isinstance(self.ticks[-1], int):
+            self.ticks.append(enc if enc else 1)
+        else:
+            self.ticks[-1] += 1
+        self._prev = {k: v for k, v in log.items() if k in _STICKY}
+        if frame % REPLAY_CHECK_EVERY == 0:
+            self.checks.append([frame, self.backend.physics_hash()])
+        if state is None:
+            return dict(live)
+        return {k: state.get(k) for k in live}
+
+    def screen(self, live):
+        """The screen size scripts see: the recorded one while playing."""
+        if self.playing is not None and self._source is not None:
+            s = self._source._now.get("s")
+            if s:
+                return (int(s[0]), int(s[1]))
+        return live
+
+    def publish_news(self):
+        """Tells scripts what happened as the frame began (``replay:ended``,
+        ``replay:drifted``), once the frame's entities are in."""
+        if self._ended:
+            self._ended = False
+            self.host.publish(Message("replay:ended", self.path))
+        if self._drift_news is not None:
+            frame, self._drift_news = self._drift_news, None
+            self.host.publish(Message("replay:drifted", frame))
+
+    def next_tick(self):
+        """The frame after this one in the replay (None: not playing, or
+        this was the last)."""
+        return self._next if self.playing is not None else None
+
+    def end_run(self):
+        """The run is over: writes the replay being recorded. Returns its
+        path, or None when none was being recorded."""
+        if self.record_path is None:
+            return None
+        try:
+            return self.save(self.record_path)
+        finally:
+            self.record_path = None
+
+    # --- ctx.replay ------------------------------------------------------
+
+    def _resolve(self, path):
+        path = os.fspath(path)
+        return path if os.path.isabs(path) else os.path.join(self.base, path)
+
+    def default_path(self):
+        stem = os.path.splitext(os.path.basename(self.scene))[0] or "run"
+        stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime())
+        path = os.path.join(self.folder, f"{stem}-{stamp}.replay")
+        n = 2
+        while os.path.exists(path):
+            path = os.path.join(self.folder, f"{stem}-{stamp}-{n}.replay")
+            n += 1
+        return path
+
+    def record(self, path=None):
+        path = self._resolve(path) if path is not None else self.default_path()
+        self.record_path = path
+        return path
+
+    def save(self, path=None):
+        """Writes the run so far; returns the file's path."""
+        path = self._resolve(path) if path is not None else self.default_path()
+        if self.reloaded:
+            self.backend.log("warn", "scripts were reloaded during this run, so its replay "
+                                     "may not play back the same")
+        data = {
+            "automata_replay": REPLAY_FORMAT,
+            "build": self.build(),
+            "runner": self.runner,
+            "scene": self.scene,
+            "windowed": self.windowed,
+            "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "seed": self.seed,
+            "frames": self.frames,
+            "store": self.store_files,
+            "checks": self.checks,
+            "ticks": self.ticks,
+        }
+        folder = os.path.dirname(os.path.abspath(path))
+        os.makedirs(folder, exist_ok=True)
+        tmp = f"{path}.{os.getpid()}.tmp"
+        with open(tmp, "wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", mtime=0) as f:
+            f.write(json.dumps(data, separators=(",", ":")).encode("utf-8"))
+        os.replace(tmp, path)
+        self.path = path
+        return path
+
+    def check(self, data, name):
+        """Raises :class:`ReplayError` unless ``data`` can play here."""
+        if data["runner"].split(" ")[0] != self.runner.split(" ")[0]:
+            raise ReplayError(f"{name} was recorded in {data['runner']}; it plays back there "
+                              f"only (this is {self.runner})")
+        if data["scene"] != self.scene:
+            raise ReplayError(f"{name} is a replay of {data['scene']}, not {self.scene}")
+        build = self.build()
+        if data["build"] != build or data["runner"] != self.runner:
+            raise ReplayError(
+                f"{name} was recorded with another build of the game ({data['build']} on "
+                f"{data['runner']}; this is {build} on {self.runner}). A replay holds input, "
+                "not the game itself, so it only plays on the build that made it")
+        if (self.windowed is not None and data.get("windowed") is not None
+                and data["windowed"] != self.windowed):
+            where = "in a window" if data["windowed"] else "headless"
+            self.backend.log("warn", f"{name} was recorded {where}; it may drift here")
+
+    def play(self, path):
+        full = self._resolve(path)
+        data = read_replay(full)
+        self.check(data, os.path.basename(full))
+        data["_path"] = full
+        self.pending = data
+        return full
+
+    def stop(self):
+        """Ends recording (writing the file) and playback; returns the
+        written path or None."""
+        written = None
+        if self.record_path is not None:
+            written = self.save(self.record_path)
+            self.record_path = None
+        if self.playing is not None:
+            self._finish_playback(announce=False)
+        self.pending = None
+        return written
+
+    # --- inside ----------------------------------------------------------
+
+    def _finish_playback(self, announce=True):
+        self.playing = None
+        self._frames_iter = None
+        self._next = None
+        if self.host is not None and self._live_src is not None:
+            self.host.ctx.input._src = self._live_src
+        self._source = None
+        self._ended = announce
+
+    def _drifted(self, frame, why):
+        self.drift = frame
+        self.backend.log("warn", f"the replay drifted from the recording at frame {frame} "
+                                 f"({why}): the game isn't deterministic there")
+        self._drift_news = frame
+
+
+class Replay:
+    """``ctx.replay``: record a run's input to a ``.replay`` file and play
+    it back exactly::
+
+        def update(entity, ctx):
+            if ctx.input.just_pressed("f5"):
+                ctx.replay.save()                  # this run, from its start
+            if ctx.input.just_pressed("f9"):
+                ctx.replay.play("replays/best.replay")
+
+    A replay always starts where the run started (the scene's first
+    frame): it holds input, not state, so ``record`` and ``save`` can be
+    called at any time and still keep everything since then. ``play``
+    starts the run over and feeds the recorded input back; the player's
+    own input returns when it ends (``replay:ended`` is published) or on
+    ``stop()``. Replays from another build of the game (any changed scene,
+    script or asset) are refused with :class:`ReplayError`.
+
+    Plays back exactly when the game is deterministic: physics is (H3a);
+    use ``ctx.random`` (or ``random``, which is seeded per run) for chance,
+    not the clock or ``time.time()``, and iterate lists or dicts rather
+    than sets of strings.
+    """
+
+    def __init__(self, host):
+        self._host = host
+
+    def _replays(self):
+        r = getattr(self._host, "replays", None)
+        if r is None:
+            raise RuntimeError("replays need a runner (run_scene or Oberon's Play)")
+        return r
+
+    def record(self, path: str | None = None) -> str:
+        """Saves this run when it ends, or on :meth:`stop`: everything from
+        its first frame. ``path`` is relative to the scene's folder; by
+        default ``replays/<scene>-<date>-<time>.replay`` (in an exported
+        game, in the player's save folder). Returns the path."""
+        return self._replays().record(path)
+
+    def save(self, path: str | None = None) -> str:
+        """Writes the run so far to a replay now (and keeps going).
+        Returns the path."""
+        return self._replays().save(path)
+
+    def play(self, path: str) -> str:
+        """Plays a replay: once this frame ends the run starts over and the
+        recorded input drives it. Raises ``FileNotFoundError``, or
+        :class:`ReplayError` for a replay of another build, scene or
+        runner."""
+        return self._replays().play(path)
+
+    def stop(self) -> str | None:
+        """Ends recording (writing the file, whose path it returns) and
+        playback (the player's input takes over where the replay is)."""
+        return self._replays().stop()
+
+    @property
+    def recording(self) -> bool:
+        """Whether this run will be saved when it ends (see :meth:`record`)."""
+        r = getattr(self._host, "replays", None)
+        return r is not None and r.record_path is not None
+
+    @property
+    def playing(self) -> bool:
+        """Whether a replay drives the run."""
+        r = getattr(self._host, "replays", None)
+        return r is not None and r.playing is not None
+
+    @property
+    def frame(self) -> int:
+        """This frame's number in the run (and the replay), from 1."""
+        r = getattr(self._host, "replays", None)
+        return 0 if r is None else r.frames
+
+    @property
+    def length(self) -> int | None:
+        """How many frames the replay being played has (None when none is)."""
+        r = getattr(self._host, "replays", None)
+        return None if r is None else r.length
+
+    @property
+    def path(self) -> str | None:
+        """The replay last played or written."""
+        r = getattr(self._host, "replays", None)
+        return None if r is None else r.path
+
+    @property
+    def drift(self) -> int | None:
+        """The frame where playback stopped matching the recording (its
+        physics fingerprint differs), or None."""
+        r = getattr(self._host, "replays", None)
+        return None if r is None else r.drift
+
+    def __repr__(self):
+        state = "playing" if self.playing else "recording" if self.recording else "idle"
+        return f"Replay({state}, frame={self.frame})"
+
+
 class Context:
     """The ``ctx`` every script function receives."""
 
@@ -8349,7 +9092,12 @@ class Context:
         self.hud = Hud()
         #: Buttons, toggles, sliders, progress bars, panels (see :class:`Ui`).
         self.ui = Ui(host, self.hud, self.input)
-        store = _Store(host.save_dir, host.backend.log)
+        store = getattr(host, "_store_override", None) or _Store(host.save_dir, host.backend.log)
+        #: Record and play back runs (see :class:`Replay`).
+        self.replay = Replay(host)
+        #: Chance for scripts: a ``random.Random`` seeded per run, so replays
+        #: play back the same rolls.
+        self.random = random.Random()
         #: The current save slot (see :class:`SaveData`).
         self.save = SaveData(store)
         #: The player's settings (see :class:`Settings`).
@@ -9263,7 +10011,7 @@ class ScriptHost:
 
     def __init__(self, backend, input_source=None, on_error="raise", hot_reload=False,
                  module_prefix="automata_script_", internal_files=(), save_dir=None,
-                 touch_controls=None):
+                 touch_controls=None, store=None):
         self.backend = backend
         #: Where ``ctx.save`` and ``ctx.settings`` live (None: in memory).
         self.save_dir = None if save_dir is None else os.path.abspath(save_dir)
@@ -9277,6 +10025,9 @@ class ScriptHost:
         self._name_count = {}
         self.scripts = {}
         self.started = set()
+        #: The runner's :class:`Replays` (``ctx.replay``), once it attaches.
+        self.replays = None
+        self._store_override = store
         self.ctx = Context(self, input_source if input_source is not None else KeySource())
         if touch_controls:
             # A game's build.ron settings (game.json): "sticks", "buttons",
@@ -9309,6 +10060,8 @@ class ScriptHost:
         self.ctx.input._begin_touch()
         self.ctx.input._begin_device()
         self._sync(records)
+        if self.replays is not None:
+            self.replays.publish_news()
         if self.hot_reload and (elapsed - self._last_check > 0.4 or elapsed < self._last_check):
             self._last_check = elapsed
             self.reload_changed()
@@ -9785,6 +10538,8 @@ class ScriptHost:
             if m is not None and m != s.mtime:
                 try:
                     s.load()
+                    if self.replays is not None:
+                        self.replays.reloaded = True
                     self.backend.log("info", f"Reloaded {os.path.basename(s.path)}")
                     reloaded = getattr(self.backend, "reloaded", None)
                     if reloaded is not None:

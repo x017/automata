@@ -676,31 +676,123 @@ class BridgeBackend(api.Backend):
         send({"op": "reloaded", "file": path})
 
 
+def _runner_name():
+    """What replays made in Play are stamped with: Oberon and its version
+    (a replay plays back only where it was made)."""
+    return f"oberon {os.environ.get('OBERON_VERSION', '?')}"
+
+
 class Runner:
-    """Turns frame messages into script calls, and the results into replies."""
+    """Turns frame messages into script calls, and the results into replies.
+
+    It also keeps Play's replays (``ctx.replay``, Oberon's Replay bar):
+    Play runs in step with the scripts, so every frame's input and time
+    step are logged from the first, and Oberon's ``run`` values (the time
+    step in nanoseconds and the built-in controller's input) come back in
+    each reply to step the simulation with: the player's, or a replay's.
+    """
 
     def __init__(self):
         self.backend = BridgeBackend()
         self.keys = api.KeySource()
-        self.host = api.ScriptHost(
+        # This file lives in the project's .oberon/: saves go next to it,
+        # in .oberon/save, where run_scene keeps them too.
+        self.save_dir = os.environ.get("AUTOMATA_SAVE_DIR") or os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "save"
+        )
+        base = os.getcwd()
+        self.replays = api.Replays(self.backend, _runner_name(), base, "scene",
+                                   save_dir=self.save_dir, windowed=True)
+        self.replays.check_clock = False  # Play steps with the replay's own
+        self.host = self._new_host(None)
+
+    def _new_host(self, playback):
+        """A fresh script host for a run (started over, for ``playback``)."""
+        store = self.replays.new_run(playback)
+        host = api.ScriptHost(
             self.backend,
             self.keys,
             on_error="report",
             hot_reload=True,
             module_prefix="oberon_script_",
             internal_files=[__file__],
-            # This file lives in the project's .oberon/: saves go next to it,
-            # in .oberon/save, where run_scene keeps them too.
-            save_dir=os.environ.get("AUTOMATA_SAVE_DIR")
-            or os.path.join(os.path.dirname(os.path.abspath(__file__)), "save"),
+            save_dir=self.save_dir,
+            store=store,
         )
         # build.ron's touch controls, which Oberon passes in.
         touch = os.environ.get("OBERON_TOUCH_CONTROLS")
         if touch:
             try:
-                self.host.ctx.input.touch_controls.set(**json.loads(touch))
+                host.ctx.input.touch_controls.set(**json.loads(touch))
             except (ValueError, TypeError) as exc:
                 self.backend.log("warn", f"build.ron touch_controls: {exc}")
+        self.replays.attach(host)
+        return host
+
+    def set_scene(self, path, doc=""):
+        """The scene Play runs (replays name it, relative to the project),
+        and a fingerprint of it as edited (``doc``: unsaved changes are
+        part of the build a replay plays on)."""
+        self.replays.salt = str(doc or "")
+        root = self.replays.root
+        rel = os.path.relpath(os.path.abspath(path), root)
+        self.replays.scene = rel.replace(os.sep, "/")
+
+    def _replay_command(self, cmd):
+        """Oberon's Replay bar and menu: play, record, save or stop."""
+        what = cmd.get("do")
+        try:
+            if what == "play":
+                self.replays.play(cmd["path"])
+            elif what == "record":
+                path = self.replays.record(cmd.get("path"))
+                self.backend.log("info", f"Recording: the replay is saved to "
+                                         f"{self._shown(path)} when Play stops")
+            elif what == "unrecord":
+                self.replays.record_path = None
+            elif what == "save":
+                path = self.replays.save(cmd.get("path"))
+                self.backend.log("info", f"Saved the replay to {self._shown(path)}")
+            elif what == "stop":
+                self.replays.stop()
+        except (api.ReplayError, OSError, KeyError) as exc:
+            self.backend.log("error", f"Replay: {exc}")
+
+    def _shown(self, path):
+        try:
+            return os.path.relpath(path, self.replays.root)
+        except ValueError:
+            return path
+
+    def _restart(self):
+        """Starts the run over to play the pending replay: the scripts stop
+        and load afresh (with the project's own modules), and Oberon is
+        told to start Play over."""
+        data, self.replays.pending = self.replays.pending, None
+        self.host.on_error = "report"
+        self.host.stop()
+        api.forget_project_modules(self.replays.root)
+        b = self.backend
+        b.snap_steps, b.snap_take, b.snap_restore, b.snap_forget = {}, [], None, []
+        b.spawned, b.splashes, b.bursts, b.emits, b.debug_change = [], [], [], [], None
+        self.keys = api.KeySource()
+        self.host = self._new_host(data)
+        sys.stdout.flush()
+        send({"op": "frame", "frame": 0, "writes": [], "restart": True,
+              "replay": self.replay_status()})
+
+    def replay_status(self):
+        """The reply's ``"replay"`` record, for Oberon's Replay bar."""
+        r = self.replays
+        out = {"frame": r.frames}
+        if r.record_path is not None:
+            out["rec"] = self._shown(r.record_path)
+        if r.playing is not None:
+            out["len"] = r.length
+            out["path"] = r.path
+        if r.drift is not None:
+            out["drift"] = r.drift
+        return out
 
     @property
     def ctx(self):
@@ -711,6 +803,12 @@ class Runner:
         return self.host.entities
 
     def frame(self, msg):
+        cmd = msg.get("replay")
+        if cmd:
+            self._replay_command(cmd)
+        if self.replays.pending is not None:
+            self._restart()
+            return
         mouse = msg.get("mouse") or {}
         self.keys.update(
             msg.get("keys", []),
@@ -744,14 +842,23 @@ class Runner:
             if token in self.backend.snap_steps:
                 self.backend.snap_steps[token] = step
         started = time.perf_counter()
+        # Oberon's run values ({"dt": ns, "c": the controller's input});
+        # without them (tools running frames themselves) the frame's dt.
+        run = msg.get("run")
+        live = dict(run) if run else {"dt": int(round(float(msg.get("dt", 0.0)) * 1e9))}
+        tick = self.replays.begin_frame(live, msg.get("screen"))
+        delta = api._ns_seconds(int(tick.get("dt") or 0)) if run else msg.get("dt", 0.0)
         out = self.host.frame(
             msg.get("entities", []),
-            delta=msg.get("dt", 0.0),
+            delta=delta,
             elapsed=msg.get("time", 0.0),
             frame=msg.get("frame", 0),
-            screen=msg.get("screen"),
+            screen=self.replays.screen(msg.get("screen")),
         )
         sys.stdout.flush()
+        if self.replays.pending is not None:
+            self._restart()  # ctx.replay.play: this frame's writes are dropped
+            return
         reply = {
             "op": "frame",
             "frame": self.host.ctx.time.frame,
@@ -759,6 +866,9 @@ class Runner:
             # Time spent in scripts (ms), for profiling the frame.
             "ms": round((time.perf_counter() - started) * 1000.0, 3),
         }
+        if run:
+            reply["run"] = tick
+            reply["replay"] = self.replay_status()
         if out.spawns:
             reply["spawns"] = out.spawns
         if out.net:
@@ -791,6 +901,13 @@ class Runner:
     def stop(self):
         self.host.stop()
         sys.stdout.flush()
+        try:
+            path = self.replays.end_run()
+        except OSError as exc:
+            self.backend.log("error", f"Replay: could not save it ({exc})")
+        else:
+            if path:
+                self.backend.log("info", f"Saved the replay to {self._shown(path)}")
 
 
 def main():
@@ -812,6 +929,8 @@ def main():
         op = msg.get("op")
         if op == "frame":
             runner.frame(msg)
+        elif op == "scene":
+            runner.set_scene(msg.get("path", "scene"), msg.get("doc", ""))
         elif op == "stop":
             runner.stop()
             break

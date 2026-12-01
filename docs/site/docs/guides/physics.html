@@ -587,6 +587,57 @@ for that).</p>
 <code>restore_state(&amp;state, &amp;mut scene)</code>; <code>automata_physics::determinism::run</code>
 is the check CI runs, and <code>automata.determinism_check()</code> runs it from
 Python on any platform.</p>
+<h2 id="replays">Replays<a class="anchor" href="#replays" aria-label="Link to this section">#</a></h2>
+<p>Because the physics is deterministic, a run can be kept as just its
+<strong>input</strong> and played again exactly. <code>ctx.replay</code> records every frame's
+keys, mouse, touches, pads and screen size, plus the runner's own time
+step and controls, to a small <code>.replay</code> file (frames that repeat the one
+before take almost no room), and plays it back:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">def</span> <span class="tok-f">update</span>(entity, ctx):
+    <span class="tok-k">if</span> ctx.input.just_pressed(<span class="tok-s">&quot;f5&quot;</span>):
+        ctx.replay.save(<span class="tok-s">&quot;replays/best.replay&quot;</span>)   <span class="tok-c"># this run, from its first frame</span>
+    <span class="tok-k">if</span> ctx.input.just_pressed(<span class="tok-s">&quot;f9&quot;</span>):
+        ctx.replay.play(<span class="tok-s">&quot;replays/best.replay&quot;</span>)   <span class="tok-c"># starts the run over and replays it</span></code></pre></div>
+<div class="table"><table><thead><tr><th></th><th></th></tr></thead><tbody><tr><td><code>ctx.replay.record(path=None)</code></td><td>Save this run when it ends (or on <code>stop()</code>). A run is always kept from its first frame, so this can be called at any time. Returns the path</td></tr><tr><td><code>ctx.replay.save(path=None)</code></td><td>Write the run so far now, and keep going</td></tr><tr><td><code>ctx.replay.play(path)</code></td><td>Once this frame ends, start the run over and drive it with the replay's input. The player's input comes back when the replay ends (<code>&quot;replay:ended&quot;</code> is published with its path) or on <code>stop()</code></td></tr><tr><td><code>ctx.replay.stop()</code></td><td>End recording (writing the file) and playback (the player takes over where the replay is)</td></tr><tr><td><code>recording</code>, <code>playing</code>, <code>frame</code>, <code>length</code>, <code>path</code>, <code>drift</code></td><td>Where things stand. <code>frame</code> counts from 1 in the run and the replay alike</td></tr><tr><td><code>automata.replay_info(path)</code></td><td>What a file holds without playing it: <code>frames</code>, <code>seconds</code>, <code>scene</code>, <code>build</code>, <code>runner</code>, <code>made</code>, <code>windowed</code></td></tr></tbody></table></div>
+<p>Paths are relative to the scene's folder. Without one, a replay is
+<code>replays/&lt;scene&gt;-&lt;date&gt;-&lt;time&gt;.replay</code>. The <code>replays/</code> folder isn't part
+of the game, so it never changes the build and is never exported.</p>
+<p><strong>What a replay holds.</strong> It holds the input, not the state. It also keeps
+the run's random seed and the saves and settings the run started with.
+Playback reads those, not the player's current saves, and doesn't write
+any. Every 60 frames it stores the physics fingerprint
+(<code>ctx.physics.hash()</code>). If playback stops matching, <code>ctx.replay.drift</code> gives
+the frame where it went wrong, <code>&quot;replay:drifted&quot;</code> is published and a warning
+explains why.</p>
+<p><strong>Only on the build that made it.</strong> A replay stores the game's build: a
+fingerprint of every scene, script, prefab and asset in the project
+(<code>automata.build_hash(folder)</code>). Change any of them and old replays are
+refused with a <code>ReplayError</code> that explains it: <em>"best.replay was recorded
+with another build of the game (…). A replay holds input, not the game
+itself, so it only plays on the build that made it"</em>. They're refused the
+same way when made in another runner (Oberon's Play, <code>run_scene</code>, an
+exported game) or of another scene.</p>
+<p><strong>Keeping a game replayable.</strong> The physics already is. In scripts:</p>
+<ul><li>Use <code>ctx.random</code> (or the <code>random</code> module, which each run seeds from the
+replay) for anything left to chance. Don't use the clock, <code>time.time()</code>
+or <code>os.urandom</code>.</li><li>Use <code>ctx.time.delta</code> and <code>ctx.time.elapsed</code> for time. They come from the
+replay as recorded.</li><li>Iterate lists and dicts, not sets of strings: string hashing changes
+from one Python process to the next.</li></ul>
+<p>A script edited and hot-reloaded in the middle of a run gives a replay that
+may not play back the same, and saving one warns about it.</p>
+<p><strong>Running replays outside a script.</strong>
+<code>run_scene(path, record=&quot;run.replay&quot;)</code> saves a run, and <code>replay=&quot;run.replay&quot;</code>
+plays one from the start (<code>True</code> for <code>record</code> picks the default name). The
+<code>AUTOMATA_RECORD</code> and <code>AUTOMATA_REPLAY</code> environment variables do the same
+for exported games, which is handy for bug reports. For runners, <code>ctx.run</code>
+is the engine's side: the frame's exact time step (<code>delta_ns</code>), <code>feed()</code> to
+supply the next frame's step and vehicle controls, and <code>restart()</code> to start
+the simulation over.</p>
+<p><strong>In Oberon,</strong> the toolbar's <strong>●</strong> button plays and records. The <strong>Replay
+bar</strong> plays replays back and scrubs through them: drop the knob anywhere and
+the run starts over and runs ahead to that frame, exactly as recorded,
+scripts included. <strong>Take Over</strong> gives you the controls from that point. See
+<a href="../oberon/scripting.html#replays">Replays in Play</a>.</p>
 <h2 id="the-character-controller">The character controller<a class="anchor" href="#the-character-controller" aria-label="Link to this section">#</a></h2>
 <p>The platformer recipe — tight movement that still collides and climbs
 slopes:</p>
@@ -641,7 +692,7 @@ try <code>friction(0.2)</code> on the wall or clamp velocity yourself.</li></ul>
     <footer class="pager"><a class="prev" href="touch-controls.html"><small>Previous</small>Touch controls</a><a class="next" href="events-and-resources.html"><small>Next</small>Events &amp; resources</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/guides/physics.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#bodies">Bodies</a></li><li class="l3"><a href="#body-settings">Body settings</a></li><li class="l2"><a href="#colliders">Colliders</a></li><li class="l3"><a href="#colliders-from-models">Colliders from models</a></li><li class="l2"><a href="#physics-rate-and-smooth-motion">Physics rate and smooth motion</a></li><li class="l2"><a href="#collision-layers">Collision layers</a></li><li class="l2"><a href="#one-way-platforms">One-way platforms</a></li><li class="l2"><a href="#2d-shapes">2D shapes</a></li><li class="l2"><a href="#the-per-frame-toolbox">The per-frame toolbox</a></li><li class="l2"><a href="#asking-about-shapes">Asking about shapes</a></li><li class="l2"><a href="#show-colliders">Show Colliders</a></li><li class="l2"><a href="#water">Water</a></li><li class="l3"><a href="#ripples-and-wakes">Ripples and wakes</a></li><li class="l3"><a href="#splashes-and-spray">Splashes and spray</a></li><li class="l2"><a href="#joints">Joints</a></li><li class="l3"><a href="#joints-in-scripts">Joints in scripts</a></li><li class="l3"><a href="#joints-in-oberon">Joints in Oberon</a></li><li class="l2"><a href="#moving-platforms-conveyors-and-force-zones">Moving platforms, conveyors and Force Zones</a></li><li class="l3"><a href="#force-zones-in-scripts">Force Zones in scripts</a></li><li class="l3"><a href="#force-zones-in-oberon">Force Zones in Oberon</a></li><li class="l2"><a href="#vehicles">Vehicles</a></li><li class="l3"><a href="#vehicles-in-scripts">Vehicles in scripts</a></li><li class="l3"><a href="#vehicles-in-oberon">Vehicles in Oberon</a></li><li class="l2"><a href="#deterministic-physics-and-snapshots">Deterministic physics and snapshots</a></li><li class="l2"><a href="#the-character-controller">The character controller</a></li><li class="l2"><a href="#common-pitfalls">Common pitfalls</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#bodies">Bodies</a></li><li class="l3"><a href="#body-settings">Body settings</a></li><li class="l2"><a href="#colliders">Colliders</a></li><li class="l3"><a href="#colliders-from-models">Colliders from models</a></li><li class="l2"><a href="#physics-rate-and-smooth-motion">Physics rate and smooth motion</a></li><li class="l2"><a href="#collision-layers">Collision layers</a></li><li class="l2"><a href="#one-way-platforms">One-way platforms</a></li><li class="l2"><a href="#2d-shapes">2D shapes</a></li><li class="l2"><a href="#the-per-frame-toolbox">The per-frame toolbox</a></li><li class="l2"><a href="#asking-about-shapes">Asking about shapes</a></li><li class="l2"><a href="#show-colliders">Show Colliders</a></li><li class="l2"><a href="#water">Water</a></li><li class="l3"><a href="#ripples-and-wakes">Ripples and wakes</a></li><li class="l3"><a href="#splashes-and-spray">Splashes and spray</a></li><li class="l2"><a href="#joints">Joints</a></li><li class="l3"><a href="#joints-in-scripts">Joints in scripts</a></li><li class="l3"><a href="#joints-in-oberon">Joints in Oberon</a></li><li class="l2"><a href="#moving-platforms-conveyors-and-force-zones">Moving platforms, conveyors and Force Zones</a></li><li class="l3"><a href="#force-zones-in-scripts">Force Zones in scripts</a></li><li class="l3"><a href="#force-zones-in-oberon">Force Zones in Oberon</a></li><li class="l2"><a href="#vehicles">Vehicles</a></li><li class="l3"><a href="#vehicles-in-scripts">Vehicles in scripts</a></li><li class="l3"><a href="#vehicles-in-oberon">Vehicles in Oberon</a></li><li class="l2"><a href="#deterministic-physics-and-snapshots">Deterministic physics and snapshots</a></li><li class="l2"><a href="#replays">Replays</a></li><li class="l2"><a href="#the-character-controller">The character controller</a></li><li class="l2"><a href="#common-pitfalls">Common pitfalls</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

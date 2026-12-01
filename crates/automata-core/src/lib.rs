@@ -28,7 +28,7 @@ pub mod window;
 #[cfg(not(any(target_os = "android", target_os = "emscripten")))]
 pub mod winit_input;
 
-pub use app::{AppContext, AppState, Application, SharedAudio, WorldState};
+pub use app::{AppContext, AppState, Application, DriveFeed, FrameFeed, SharedAudio, WorldState};
 pub use audio_source::{AudioCommand, AudioSource, AudioSourcePlayer};
 pub use config::EngineConfig;
 pub use error::{Error, Result};

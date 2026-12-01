@@ -206,6 +206,13 @@ impl PyInput {
     }
 }
 
+/// Sorted names, for the key-set getters.
+fn sorted(set: &HashSet<&'static str>) -> Vec<&'static str> {
+    let mut names: Vec<&'static str> = set.iter().copied().collect();
+    names.sort_unstable();
+    names
+}
+
 impl PyInput {
     /// Whether a key is held, by name. Internal: action-map evaluation.
     pub(crate) fn has_key_pressed(&self, name: &str) -> bool {
@@ -260,6 +267,42 @@ fn check_button(name: &str) -> PyResult<()> {
 
 #[pymethods]
 impl PyInput {
+    /// The names of the keys held, sorted (what a replay records).
+    #[getter]
+    fn keys_down(&self) -> Vec<&'static str> {
+        sorted(&self.pressed)
+    }
+
+    /// The keys that went down this frame, sorted.
+    #[getter]
+    fn keys_just_pressed(&self) -> Vec<&'static str> {
+        sorted(&self.just_pressed)
+    }
+
+    /// The keys that came up this frame, sorted.
+    #[getter]
+    fn keys_just_released(&self) -> Vec<&'static str> {
+        sorted(&self.just_released)
+    }
+
+    /// The mouse buttons held, sorted.
+    #[getter]
+    fn buttons_down(&self) -> Vec<&'static str> {
+        sorted(&self.buttons_pressed)
+    }
+
+    /// The mouse buttons that went down this frame, sorted.
+    #[getter]
+    fn buttons_just_pressed(&self) -> Vec<&'static str> {
+        sorted(&self.buttons_just_pressed)
+    }
+
+    /// The mouse buttons that came up this frame, sorted.
+    #[getter]
+    fn buttons_just_released(&self) -> Vec<&'static str> {
+        sorted(&self.buttons_just_released)
+    }
+
     /// Whether the key is currently held.
     fn pressed(&self, key: &str) -> PyResult<bool> {
         check_key(key)?;
@@ -361,6 +404,95 @@ impl PyResources {
 /// Shared quit flag between the context and the game loop.
 pub type QuitFlag = Rc<Cell<bool>>;
 
+/// What a replay asked of the run during a frame (see [`RunControl`]).
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct RunRequests {
+    /// The next frame's time step (nanoseconds) and what drives the
+    /// default vehicle controls.
+    pub feed: Option<(Option<u64>, automata_core::DriveFeed)>,
+    /// Whether this frame skips a skippable video, instead of the live
+    /// input deciding.
+    pub skip: Option<bool>,
+    /// Start the simulation over after this frame.
+    pub restart: bool,
+}
+
+/// Shared replay requests between the context and the game loop.
+pub type RunQueue = Rc<RefCell<RunRequests>>;
+
+/// `ctx.run`: the frame's exact clock and controls, and the levers a replay
+/// pulls (see `automata.script_api.Replay`). Games use `ctx.replay`
+/// instead.
+#[pyclass(name = "RunControl", unsendable, module = "automata._core")]
+#[derive(Debug, Clone)]
+pub struct RunControl {
+    /// This frame's time step in nanoseconds (`ctx.time.delta`, exactly).
+    #[pyo3(get)]
+    pub delta_ns: u64,
+    /// The default vehicle controls `(throttle, steer, brake)` this frame
+    /// drove vehicles with, or None.
+    #[pyo3(get)]
+    pub drive: Option<(f32, f32, f32)>,
+    /// Whether the last frame skipped a skippable video.
+    #[pyo3(get)]
+    pub skipped: bool,
+    /// Whether the run has a window (False: headless).
+    #[pyo3(get)]
+    pub windowed: bool,
+    requests: RunQueue,
+}
+
+impl RunControl {
+    /// The frame's run control.
+    #[must_use]
+    pub fn new(
+        delta_ns: u64,
+        drive: Option<[f32; 3]>,
+        skipped: bool,
+        windowed: bool,
+        requests: RunQueue,
+    ) -> Self {
+        Self {
+            delta_ns,
+            drive: drive.map(|[t, s, b]| (t, s, b)),
+            skipped,
+            windowed,
+            requests,
+        }
+    }
+}
+
+#[pymethods]
+impl RunControl {
+    /// Feeds the next frame: its time step in nanoseconds (None: the
+    /// clock's) and, with `feed_drive`, the default vehicle controls
+    /// (`drive` None: drive none).
+    #[pyo3(signature = (delta_ns=None, drive=None, feed_drive=false))]
+    fn feed(&self, delta_ns: Option<u64>, drive: Option<(f32, f32, f32)>, feed_drive: bool) {
+        let drive = if feed_drive {
+            automata_core::DriveFeed::Fed(drive.map(|(t, s, b)| [t, s, b]))
+        } else {
+            automata_core::DriveFeed::Live
+        };
+        self.requests.borrow_mut().feed = Some((delta_ns, drive));
+    }
+
+    /// Whether this frame skips a skippable full-screen video (instead of
+    /// the live input deciding); None gives it back to the input.
+    #[pyo3(signature = (skip=None))]
+    fn skip_video(&self, skip: Option<bool>) {
+        self.requests.borrow_mut().skip = skip;
+    }
+
+    /// Starts the simulation over once this frame's writes are applied:
+    /// fresh physics worlds, no carried-over time, sounds and videos
+    /// stopped, `ctx.resources` emptied. Load the scene again in the same
+    /// frame (`ctx.scene.load`).
+    fn restart(&self) {
+        self.requests.borrow_mut().restart = true;
+    }
+}
+
 /// The per-frame update context: timing, input, scene, events, resources,
 /// and quit control.
 ///
@@ -399,6 +531,9 @@ pub struct FrameContext {
     /// Named Python-object storage.
     #[pyo3(get)]
     pub resources: PyResources,
+    /// The exact clock and the replay levers (see [`RunControl`]).
+    #[pyo3(get)]
+    pub run: Option<RunControl>,
     quit: QuitFlag,
 }
 
@@ -428,8 +563,16 @@ impl FrameContext {
             screen,
             video: crate::video::PyVideo::empty(),
             resources,
+            run: None,
             quit,
         }
+    }
+
+    /// Gives the frame its `ctx.run`.
+    #[must_use]
+    pub fn with_run(mut self, run: RunControl) -> Self {
+        self.run = Some(run);
+        self
     }
 
     /// Gives the frame its `ctx.video`.

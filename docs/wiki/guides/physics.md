@@ -791,6 +791,80 @@ From Rust, both worlds have `steps()`, `state_hash()`, `save_state()` and
 is the check CI runs, and `automata.determinism_check()` runs it from
 Python on any platform.
 
+## Replays
+
+Because the physics is deterministic, a run can be kept as just its
+**input** and played again exactly. `ctx.replay` records every frame's
+keys, mouse, touches, pads and screen size, plus the runner's own time
+step and controls, to a small `.replay` file (frames that repeat the one
+before take almost no room), and plays it back:
+
+```python
+def update(entity, ctx):
+    if ctx.input.just_pressed("f5"):
+        ctx.replay.save("replays/best.replay")   # this run, from its first frame
+    if ctx.input.just_pressed("f9"):
+        ctx.replay.play("replays/best.replay")   # starts the run over and replays it
+```
+
+| | |
+|---|---|
+| `ctx.replay.record(path=None)` | Save this run when it ends (or on `stop()`). A run is always kept from its first frame, so this can be called at any time. Returns the path |
+| `ctx.replay.save(path=None)` | Write the run so far now, and keep going |
+| `ctx.replay.play(path)` | Once this frame ends, start the run over and drive it with the replay's input. The player's input comes back when the replay ends (`"replay:ended"` is published with its path) or on `stop()` |
+| `ctx.replay.stop()` | End recording (writing the file) and playback (the player takes over where the replay is) |
+| `recording`, `playing`, `frame`, `length`, `path`, `drift` | Where things stand. `frame` counts from 1 in the run and the replay alike |
+| `automata.replay_info(path)` | What a file holds without playing it: `frames`, `seconds`, `scene`, `build`, `runner`, `made`, `windowed` |
+
+Paths are relative to the scene's folder. Without one, a replay is
+`replays/<scene>-<date>-<time>.replay`. The `replays/` folder isn't part
+of the game, so it never changes the build and is never exported.
+
+**What a replay holds.** It holds the input, not the state. It also keeps
+the run's random seed and the saves and settings the run started with.
+Playback reads those, not the player's current saves, and doesn't write
+any. Every 60 frames it stores the physics fingerprint
+(`ctx.physics.hash()`). If playback stops matching, `ctx.replay.drift` gives
+the frame where it went wrong, `"replay:drifted"` is published and a warning
+explains why.
+
+**Only on the build that made it.** A replay stores the game's build: a
+fingerprint of every scene, script, prefab and asset in the project
+(`automata.build_hash(folder)`). Change any of them and old replays are
+refused with a `ReplayError` that explains it: *"best.replay was recorded
+with another build of the game (…). A replay holds input, not the game
+itself, so it only plays on the build that made it"*. They're refused the
+same way when made in another runner (Oberon's Play, `run_scene`, an
+exported game) or of another scene.
+
+**Keeping a game replayable.** The physics already is. In scripts:
+
+- Use `ctx.random` (or the `random` module, which each run seeds from the
+  replay) for anything left to chance. Don't use the clock, `time.time()`
+  or `os.urandom`.
+- Use `ctx.time.delta` and `ctx.time.elapsed` for time. They come from the
+  replay as recorded.
+- Iterate lists and dicts, not sets of strings: string hashing changes
+  from one Python process to the next.
+
+A script edited and hot-reloaded in the middle of a run gives a replay that
+may not play back the same, and saving one warns about it.
+
+**Running replays outside a script.**
+`run_scene(path, record="run.replay")` saves a run, and `replay="run.replay"`
+plays one from the start (`True` for `record` picks the default name). The
+`AUTOMATA_RECORD` and `AUTOMATA_REPLAY` environment variables do the same
+for exported games, which is handy for bug reports. For runners, `ctx.run`
+is the engine's side: the frame's exact time step (`delta_ns`), `feed()` to
+supply the next frame's step and vehicle controls, and `restart()` to start
+the simulation over.
+
+**In Oberon,** the toolbar's **●** button plays and records. The **Replay
+bar** plays replays back and scrubs through them: drop the knob anywhere and
+the run starts over and runs ahead to that frame, exactly as recorded,
+scripts included. **Take Over** gives you the controls from that point. See
+[Replays in Play](../oberon/scripting.md#replays).
+
 ## The character controller
 
 The platformer recipe — tight movement that still collides and climbs

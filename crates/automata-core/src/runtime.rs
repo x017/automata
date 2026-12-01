@@ -157,11 +157,13 @@ impl<'a, F: FnMut(&mut AppContext<'_>)> Runtime<'a, F> {
     /// state and record the draw list.
     pub(crate) fn run_frame(&mut self) -> FrameStep {
         let now = Instant::now();
-        let delta = self
-            .state
-            .last_frame_start
-            .map_or(Duration::ZERO, |start| now.saturating_duration_since(start))
-            .min(MAX_FRAME_DELTA);
+        let feed = self.world.take_feed();
+        let delta = feed.delta.unwrap_or_else(|| {
+            self.state
+                .last_frame_start
+                .map_or(Duration::ZERO, |start| now.saturating_duration_since(start))
+                .min(MAX_FRAME_DELTA)
+        });
         self.state.last_frame_start = Some(now);
         self.time.advance(delta);
         self.world.events_mut().update();
@@ -173,7 +175,7 @@ impl<'a, F: FnMut(&mut AppContext<'_>)> Runtime<'a, F> {
         }
         if let Some(timestep) = self.config.physics_timestep {
             self.world
-                .drive_vehicles(&self.state.input, &self.state.gamepads);
+                .drive_vehicles(&self.state.input, &self.state.gamepads, feed.drive);
             self.world.step_physics(
                 delta.as_secs_f32(),
                 timestep,

@@ -64,6 +64,44 @@ pub struct PlayInput {
     pub camera_yaw: f32,
 }
 
+impl PlayInput {
+    /// As a replay keeps it: forward, right, jump, sprint, camera yaw.
+    #[must_use]
+    pub fn controls(&self) -> [f32; 5] {
+        [
+            self.forward,
+            self.right,
+            if self.jump { 1.0 } else { 0.0 },
+            if self.sprint { 1.0 } else { 0.0 },
+            self.camera_yaw,
+        ]
+    }
+
+    /// Back from [`Self::controls`].
+    #[must_use]
+    pub fn from_controls(c: [f32; 5]) -> Self {
+        Self {
+            forward: c[0],
+            right: c[1],
+            jump: c[2] > 0.5,
+            sprint: c[3] > 0.5,
+            camera_yaw: c[4],
+        }
+    }
+}
+
+/// A fingerprint of the document as Play runs it (16 hex digits), unsaved
+/// edits and all: replays made in Play carry it in their build.
+#[must_use]
+pub fn doc_fingerprint(doc: &Document) -> String {
+    let text = doc.to_ron().unwrap_or_default();
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in text.bytes() {
+        h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{h:016x}")
+}
+
 /// A script's video request as a [`automata_core::VideoCommand`].
 fn video_command(entity: Entity, op: crate::bridge::VideoWrite) -> automata_core::VideoCommand {
     use crate::bridge::VideoWrite;
@@ -717,6 +755,13 @@ impl PlaySession {
             .update(self.scene.world(), engine, Some(root), dt, skip, commands);
         messages.extend(videos.messages);
         messages
+    }
+
+    /// Drops the one-shot sounds scripts asked for since the audio last
+    /// ran (a replay running ahead to a frame doesn't play them all).
+    pub fn drop_one_shots(&mut self) {
+        self.audio_commands
+            .retain(|c| !matches!(c, AudioCommand::OneShot { .. }));
     }
 
     /// Asks to skip the full-screen video (a key or click in the view);

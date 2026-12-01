@@ -47,6 +47,7 @@ pub mod picker;
 pub mod prefab_panel;
 pub mod profiler;
 pub mod project_panel;
+pub mod replay_bar;
 pub mod settings;
 pub mod shape2d;
 pub mod springs;
@@ -404,6 +405,24 @@ pub enum Intent {
     Pause,
     /// Leave play mode, restoring the edit-time scene.
     Stop,
+    /// Record the run: from Editing, play and save a replay at Stop;
+    /// while playing, turn saving it at Stop on or off (the run is kept
+    /// from its first frame either way).
+    RecordReplay,
+    /// Save the run so far as a replay, now.
+    SaveReplay,
+    /// Play a `.replay` file (Play starts, or starts over, to show it).
+    PlayReplay(PathBuf),
+    /// Run the replay to `frame` (starting over when it's behind), then
+    /// pause there, or carry on playing it with `resume`.
+    ReplaySeek {
+        /// The frame to reach.
+        frame: u64,
+        /// Play on from there instead of pausing.
+        resume: bool,
+    },
+    /// Stop the replay where it is and give the controls to the player.
+    ReplayTakeOver,
     /// Set a color property (picker / hex entry). Gestures coalesce.
     SetColor {
         /// Entity id.
@@ -831,6 +850,11 @@ impl Intent {
                 | Self::Play
                 | Self::Pause
                 | Self::Stop
+                | Self::RecordReplay
+                | Self::SaveReplay
+                | Self::PlayReplay(_)
+                | Self::ReplaySeek { .. }
+                | Self::ReplayTakeOver
                 | Self::Quit
                 | Self::RestartLanguageServer
                 | Self::Build(_)
@@ -1045,6 +1069,8 @@ pub struct Ui {
     pub gizmo: GizmoMode,
     /// Edit / play state (set by the app).
     pub play: PlayState,
+    /// The Replay bar's state (set by the app from the script runner).
+    pub replay: replay_bar::ReplayBar,
     /// The running export / template download, for the status bar (set by
     /// the app).
     pub build_status: Option<String>,
@@ -1212,6 +1238,7 @@ impl Ui {
             camera: ViewCamera::default(),
             gizmo: GizmoMode::Move,
             play: PlayState::Editing,
+            replay: replay_bar::ReplayBar::default(),
             console: Vec::new(),
             drag: Drag::None,
             right_last: None,
@@ -2267,7 +2294,7 @@ impl Ui {
 
         // Play controls, centred on the window.
         let bw = 34.0;
-        let group = bw * 3.0 + 4.0;
+        let group = bw * 4.0 + 4.0;
         let px = rect.w / 2.0 - group / 2.0;
         let editing = self.play == PlayState::Editing;
         canvas.fill_rounded(px, by, group, bh, layout::RADIUS + 1.0, color::raised());
@@ -2308,6 +2335,32 @@ impl Ui {
             self.out.push(Intent::Stop);
         }
         self.tip(stop_r, "Stop and restore the scene");
+        let recording = self.replay.recording();
+        let rec_r = Rect::new(px + 3.0 * bw + 2.0, by + 2.0, bw - 2.0, bh - 4.0);
+        let rec_style = if recording {
+            ButtonStyle::Active
+        } else {
+            ButtonStyle::Ghost
+        };
+        if self.button(canvas, rec_r, "", rec_style) {
+            self.out.push(Intent::RecordReplay);
+        }
+        let dot = if recording || self.hot(rec_r) {
+            color::danger()
+        } else {
+            color::text_dim()
+        };
+        canvas.fill_circle(rec_r.x + rec_r.w / 2.0, rec_r.y + rec_r.h / 2.0, 5.0, dot);
+        self.tip(
+            rec_r,
+            if editing {
+                "Play and record a replay (saved in replays/ when you stop)"
+            } else if recording {
+                "Recording: the replay is saved when you stop. Click to not save it"
+            } else {
+                "Save a replay of this run when you stop (it's kept from the start)"
+            },
+        );
         // While playing, a plain-text state next to the controls.
         let state = match self.play {
             PlayState::Editing => None,
@@ -5748,10 +5801,14 @@ impl Ui {
         let raw = self.raw;
         let editing = self.play == PlayState::Editing;
         // The floating tool switch owns its corner of the view.
-        let over_tools = editing
+        let over_tools = (editing
             && (Self::tool_group_rect(canvas, rect).contains(p.x, p.y)
                 || Self::snap_group_rect(canvas, rect).contains(p.x, p.y)
-                || Self::view_2d_rect(canvas, rect).contains(p.x, p.y));
+                || Self::view_2d_rect(canvas, rect).contains(p.x, p.y)))
+            || (!editing
+                && self
+                    .replay_bar_rect(rect)
+                    .is_some_and(|r| r.contains(p.x, p.y)));
         let inside = rect.contains(p.x, p.y) && !over_tools;
         let selected = doc.selected_index().map(|i| &doc.entities[i]);
         // The foliage brush takes the left button while it's on.
@@ -6139,6 +6196,8 @@ impl Ui {
         if editing {
             self.tool_group(canvas, rect);
             self.draw_camera_preview(canvas, selected, rect);
+        } else {
+            self.replay_bar(canvas, rect);
         }
         if editing {
             canvas.stroke_rect(rect.x, rect.y, rect.w, rect.h, color::border(), 1.0);

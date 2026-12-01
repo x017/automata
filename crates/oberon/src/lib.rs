@@ -59,6 +59,7 @@ pub mod present;
 pub mod project;
 pub mod pyenv;
 pub mod render;
+pub mod replay;
 pub mod sounds;
 pub mod text;
 pub mod theme;

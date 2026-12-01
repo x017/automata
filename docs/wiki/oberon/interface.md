@@ -229,6 +229,10 @@ Press **▶** (Ctrl+P). Oberon copies the scene and starts simulating:
   editor view follows the player.
 - **❚❚** pauses. **■** (Ctrl+P again) stops and restores the scene
   exactly as it was before Play.
+- **●** plays and records a [replay](scripting.md#replays). A `.replay`
+  file (double-click it in the Project panel) plays back with the **Replay
+  bar** along the bottom of the view, where you can scrub through it and
+  take over.
 
 Edits are locked during Play, so you can't lose work to a scene that gets
 thrown away on Stop.

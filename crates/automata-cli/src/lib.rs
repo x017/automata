@@ -2182,6 +2182,9 @@ impl Skip {
                     | ".mypy_cache"
                     | ".ruff_cache"
                     | "node_modules"
+                    // Replays made while developing (they play back only
+                    // where they were recorded).
+                    | "replays"
                     // Installed packages (automata's own source among
                     // them), wherever a Python environment lives.
                     | "site-packages"
@@ -2356,6 +2359,8 @@ mod tests {
         .unwrap();
         std::fs::write(dir.join("scripts/__pycache__/coin.pyc"), "x").unwrap();
         std::fs::write(dir.join(".oberon/autosave.ron"), "x").unwrap();
+        std::fs::create_dir_all(dir.join("replays")).unwrap();
+        std::fs::write(dir.join("replays/level-1.replay"), "x").unwrap();
         let scene = automata_core::scene_file::SceneFile {
             version: 1,
             entities: Vec::new(),
@@ -2472,6 +2477,7 @@ mod tests {
         assert!(out.join("level.ron").is_file());
         assert!(!out.join(".oberon").exists());
         assert!(!out.join("scripts/__pycache__").exists());
+        assert!(!out.join("replays").exists());
         let manifest = std::fs::read_to_string(out.join("game.json")).unwrap();
         assert!(manifest.contains("\"name\": \"Coin Run\""));
         assert!(manifest.contains("\"start_scene\": \"level.ron\""));

@@ -123,6 +123,10 @@ def scenes():
     s.add(plain("Lamp").add(at.NetworkObject(attributes=["lit"])))
     yield "net_objects", s
 
+    s = at.Scene()
+    s.add(scripted("Recorder", "recorder.py"))
+    yield "replays", s
+
 
 def prefabs():
     """The prefab files scenarios spawn: (scenario, path, entities)."""

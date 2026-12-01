@@ -659,6 +659,7 @@ after the callback.
 | `ctx.physics2d` | 2D physics queries |
 | `ctx.audio` | `Audio`: play and control sounds (below) |
 | `ctx.video` | `Video`: control entities' Video Players (below) |
+| `ctx.run` | `RunControl`: the engine's side of [replays](guides/physics.md#replays) (below) |
 | `ctx.quit()` | ends the loop |
 
 ### SceneView / EntityView
@@ -780,6 +781,24 @@ automata.determinism_check(steps=600) -> str   # the cross-platform check's hash
 
 See [Deterministic physics and snapshots](guides/physics.md#deterministic-physics-and-snapshots).
 
+### Run control (ctx.run)
+
+What a runner needs to record and replay a run exactly
+([Replays](guides/physics.md#replays)):
+
+```text
+ctx.run.delta_ns -> int        # this frame's time step, exactly (ctx.time.delta is it in seconds)
+ctx.run.drive -> (throttle, steer, brake) | None   # the controls vehicles were driven with
+ctx.run.windowed -> bool       # a window (live input) or headless
+ctx.run.skipped -> bool        # whether the last frame skipped a skippable video
+ctx.run.feed(delta_ns=None, drive=None, feed_drive=False)
+    # the next frame's time step (None: the clock's); with feed_drive, the
+    # controls that drive the vehicles (None: none) instead of the keyboard
+ctx.run.skip_video(skip)       # whether a skippable video is skipped (None: the input decides)
+ctx.run.restart()              # once this frame ends: the simulation starts over
+                               # (load the scene again in the same frame)
+```
+
 `ctx.physics2d`: `apply_impulse(entity, (x, y))`, `grounded(entity)`,
 `body_count()`. Entities are `EntityView`s or integer ids.
 
@@ -883,8 +902,17 @@ All are `str` enums — members work anywhere the plain string does.
 ## Behaviour scripts (`automata.run_scene`)
 
 ```python
-at.run_scene(path, *, max_frames=None, update=None, **game_options) -> int
+at.run_scene(path, *, max_frames=None, update=None, save_dir=None, record=None,
+             replay=None, **game_options) -> int
+at.replay_info(path) -> dict   # frames, seconds, scene, build, runner, made, windowed
+at.build_hash(folder) -> str   # the build a replay must match (16 hex digits)
 ```
+
+`record` saves the run as a [replay](guides/physics.md#replays) when it
+ends (a path, or `True` for `replays/<scene>-<date>-<time>.replay`).
+`replay` plays one back from the start, and raises `at.ReplayError` if it
+comes from another build. `AUTOMATA_RECORD` and `AUTOMATA_REPLAY` in the
+environment do the same.
 
 Plays an Oberon scene file with its behaviour scripts:
 `start(entity, ctx)`, `update(entity, ctx)`, `stop(entity, ctx)`, and
@@ -922,6 +950,8 @@ the number of frames run.
 | `physics` | `grounded`, `raycast(origin, direction, max_distance=100.0, ignore=None, layers=None)` (`layers`: only those [collision layers](guides/physics.md#collision-layers)), [shape questions](guides/physics.md#asking-about-shapes) `cast_sphere(origin, radius, direction, max_distance=100.0, ignore=None, layers=None)`, `cast_box(origin, size, direction, ..., rotation=None)`, `cast_circle(...)` (each a `Hit` or None), `overlap_sphere(center, radius, ignore=None, layers=None)`, `overlap_box(center, size, ..., rotation=None)`, `overlap_circle(...)`, `point(point, ignore=None, layers=None)` (lists of entities, nearest first), `debug` ([Show Colliders](guides/physics.md#show-colliders)), `step`, `hash()`, `snapshot()`, `restore(snap)` ([determinism](guides/physics.md#deterministic-physics-and-snapshots)), `water_height(x, z)`; the rest of the engine's physics, which also accepts script entities |
 | `nav` | `ready`, `path(start, end, partial=False)` (corner points, or `None`), `path_length(start, end)`, `nearest(point, max_distance=5.0)`, `reachable(start, end)`; points may be entities ([Navigation](oberon/navigation.md#paths-from-scripts)) |
 | `ai` | State machines (`state_machine(states, initial)`), behaviour-tree nodes (`sequence`, `selector`, `parallel`, `action`, `condition`, `wait`, `invert`, `succeed`, `repeat`, `cooldown`; `SUCCESS`, `FAILURE`, `RUNNING`), sight (`can_see(viewer, target, fov=120, distance=20, eye=1.6, aim=1.0, forward=(0, 0, -1), walls=True)`, `visible(viewer, targets=None, ...)`) and hearing (`noise(position_or_entity, radius=10, kind="noise")`, `hear(listener, hearing=1.0, kinds=None)`, `noises`). See [AI helpers](#ai-helpers-ctxai-automataai) |
+| `replay` | Record and play [replays](guides/physics.md#replays): `record(path=None)`, `save(path=None)`, `play(path)`, `stop()`, `recording`, `playing`, `frame`, `length`, `path`, `drift`. Refusals raise `ReplayError` |
+| `random` | A `random.Random` seeded per run (and from the replay), for chance a replay can repeat |
 | `water` | `height(x, z)` (same as `physics.water_height`), `splash(position_or_entity, strength=1.0)`: rings and foam at that point (strength 0–10; 1 is about a crate dropped from a couple of metres) |
 | `particles` | `burst(effect, position_or_entity, direction=None, count=None, **fields)`: a one-off effect (a preset name or `at.ParticleEmitter`, with fields changed) that cleans up after itself; `emit(entity, count)`: extra particles from the entity's own emitter |
 | `audio`, `hud` | One-shot sounds; HUD images (`"builtin:circle"` and `"builtin:ring"` are built in), rectangles and text (`hud.text(text, x, y, size=24, color, align, shadow, outline)`) |

@@ -196,6 +196,13 @@ pub fn asset_kind(path: &Path, dir: bool) -> AssetKind {
 /// The intent that "opening" an asset performs, if any.
 #[must_use]
 pub fn open_intent(path: &Path, dir: bool) -> Option<Intent> {
+    if !dir
+        && path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("replay"))
+    {
+        return Some(Intent::PlayReplay(path.to_path_buf()));
+    }
     match asset_kind(path, dir) {
         AssetKind::Scene => Some(Intent::Open(path.to_path_buf())),
         AssetKind::Prefab => Some(Intent::InstantiatePrefab(path.to_path_buf())),

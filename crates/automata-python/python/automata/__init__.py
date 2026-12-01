@@ -545,3 +545,8 @@ from . import steam as _steam  # noqa: E402
 
 # Behaviour scripts (Oberon's Inspector → Script) in the real runtime.
 from .scripting import ScriptContext, ScriptEntity, run_scene  # noqa: E402
+
+# Replays (ctx.replay): what's refused, a build's fingerprint, a file's summary.
+from .script_api import ReplayError, build_hash, replay_info  # noqa: E402
+
+__all__ += ["ReplayError", "build_hash", "replay_info"]
