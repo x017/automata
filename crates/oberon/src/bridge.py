@@ -518,6 +518,16 @@ class BridgeBackend(api.Backend):
         self.layer_of = {}  # entity id -> layer bit, for colliders not on Default
         self.skips = {}  # layer mask -> the shape ids a ray on those layers skips
         self.debug_change = None  # ctx.physics.debug set this frame, for Oberon
+        # Physics determinism (H3a): the step number and fingerprint as the
+        # frame starts, and snapshot requests sent back in the reply. Play
+        # keeps the saved worlds; scripts hold token numbers.
+        self.phys_step = 0
+        self.phys_hash = "0" * 16
+        self.snap_next = 1
+        self.snap_steps = {}  # token -> the step it holds (None until taken)
+        self.snap_take = []
+        self.snap_restore = None
+        self.snap_forget = []
 
     def networking(self):
         return True  # Oberon runs the session; requests go back in the reply
@@ -575,6 +585,46 @@ class BridgeBackend(api.Backend):
     def point(self, point, ignore_id, layers=None):
         return ask({"q": "point", "at": list(point), "ignore": ignore_id,
                     "layers": layers}) or []
+
+    def physics_step(self):
+        return self.phys_step
+
+    def physics_hash(self):
+        return self.phys_hash
+
+    def physics_snapshot(self):
+        token = self.snap_next
+        self.snap_next += 1
+        self.snap_steps[token] = None
+        self.snap_take.append(token)
+        return token
+
+    def physics_snapshot_step(self, token):
+        return self.snap_steps.get(token)
+
+    def physics_restore(self, token):
+        if token not in self.snap_steps:
+            raise ValueError("that snapshot is from another Play session")
+        self.snap_restore = token
+
+    def physics_forget(self, token):
+        if self.snap_steps.pop(token, 0) != 0:
+            self.snap_forget.append(token)
+
+    def take_snapshot_ops(self):
+        """The reply's ``"snap"`` record (or None): snapshots to take,
+        then the one to restore, then tokens Play may drop."""
+        if not (self.snap_take or self.snap_forget or self.snap_restore is not None):
+            return None
+        ops = {}
+        if self.snap_take:
+            ops["take"] = self.snap_take
+        if self.snap_restore is not None:
+            ops["restore"] = self.snap_restore
+        if self.snap_forget:
+            ops["forget"] = self.snap_forget
+        self.snap_take, self.snap_restore, self.snap_forget = [], None, []
+        return ops
 
     def set_physics_debug(self, on):
         on = bool(on)
@@ -685,6 +735,14 @@ class Runner:
         self.backend.net = msg.get("net")
         self.backend.water = msg.get("water", [])
         self.backend.gfx = msg.get("gfx")
+        # [step, "hash"] as the frame starts, and the steps the last reply's
+        # snapshots were taken at.
+        phys = msg.get("phys")
+        if phys:
+            self.backend.phys_step, self.backend.phys_hash = int(phys[0]), str(phys[1])
+        for token, step in msg.get("snaps", []):
+            if token in self.backend.snap_steps:
+                self.backend.snap_steps[token] = step
         started = time.perf_counter()
         out = self.host.frame(
             msg.get("entities", []),
@@ -725,6 +783,9 @@ class Runner:
         if self.backend.debug_change is not None:
             reply["physics_debug"] = self.backend.debug_change
             self.backend.debug_change = None
+        snap = self.backend.take_snapshot_ops()
+        if snap:
+            reply["snap"] = snap
         send(reply)
 
     def stop(self):

@@ -69,6 +69,19 @@ if (inputChecks && stats && stats.phase === "running") {
   checks = await runInputChecks(page);
   stats = await page.evaluate(() => window.automata);
 }
+// Deterministic physics: the browser's engine must give the committed
+// fingerprint, like every other platform.
+const wantHash = fs
+  .readFileSync(new URL("../../tests/determinism/expected.txt", import.meta.url), "utf8")
+  .split("\n")
+  .map((l) => l.trim())
+  .find((l) => l && !l.startsWith("#"));
+let gotHash = null;
+try {
+  gotHash = await page.evaluate(() => (window.automataDeterminism ? window.automataDeterminism() : null));
+} catch (e) {
+  consoleLines.push(`[smoke] determinism check failed: ${e.message}`);
+}
 const webgl = await page.evaluate(() => {
   const gl = document.createElement("canvas").getContext("webgl2");
   if (!gl) return "no WebGL2";
@@ -97,12 +110,14 @@ const total = sizes.reduce((s, f) => s + f.bytes, 0);
 const totalGz = sizes.reduce((s, f) => s + f.gzip, 0);
 
 const checksOk = checks.every((c) => c.ok || c.soft);
-const ok = Boolean(stats && stats.frames >= Math.min(wantFrames, 60) && !stats.error && checksOk);
+const hashOk = gotHash === wantHash;
+const ok = Boolean(stats && stats.frames >= Math.min(wantFrames, 60) && !stats.error && checksOk && hashOk);
 const report = [
   `result: ${ok ? "ok" : "FAILED"}`,
   `phase: ${stats?.phase}   frames: ${stats?.frames}   fps (SwiftShader): ${fps}`,
   `error: ${stats?.error ?? "none"}`,
   `WebGL renderer: ${webgl}`,
+  `determinism check: ${gotHash} (expected ${wantHash}): ${hashOk ? "ok" : "MISMATCH"}`,
   `timings (ms since navigation): ${JSON.stringify(stats?.timings ?? {})}`,
   `wall clock to the end of the check: ${Date.now() - started} ms`,
   "",
@@ -121,7 +136,7 @@ const report = [
   ...consoleLines.slice(-150),
 ].join("\n");
 fs.writeFileSync(path.join(out, "console.txt"), consoleLines.join("\n"));
-fs.writeFileSync(path.join(out, "stats.json"), JSON.stringify({ ok, stats, fps, checks, webgl, sizes, total, totalGz, fetched: Object.fromEntries(fetched) }, null, 2));
+fs.writeFileSync(path.join(out, "stats.json"), JSON.stringify({ ok, stats, fps, checks, webgl, determinism: { got: gotHash, want: wantHash }, sizes, total, totalGz, fetched: Object.fromEntries(fetched) }, null, 2));
 fs.writeFileSync(path.join(out, "report.txt"), report);
 console.log(report);
 process.exit(ok ? 0 : 1);

@@ -2,7 +2,7 @@
 //! X/Y plane. Hinges always turn around Z (the axis is ignored) and a
 //! ball joint is a free pivot; sliders use the axis's X/Y direction.
 
-use std::collections::HashSet;
+use crate::det::Set;
 
 use automata_scene::{Entity, Name, SceneWorld};
 use glam::Vec2;
@@ -67,24 +67,24 @@ impl PhysicsWorld2D {
             .filter(|(e, _)| scene.get::<&crate::components::Collider2D>(*e).is_ok())
             .map(|(e, j)| (e, j.clone()))
             .collect();
-        let present: HashSet<Entity> = specs.iter().map(|(e, _)| *e).collect();
+        let present: Set<Entity> = specs.iter().map(|(e, _)| *e).collect();
         let gone: Vec<Entity> = self
             .joints
             .keys()
-            .filter(|e| !present.contains(e))
+            .filter(|e| !present.contains(*e))
             .copied()
             .collect();
         for entity in gone {
-            if let Some(slot) = self.joints.remove(&entity) {
+            if let Some(slot) = self.joints.swap_remove(&entity) {
                 if let Some(handle) = slot.handle {
                     self.impulse_joints.remove(handle, true);
                 }
             }
-            self.joint_warned.remove(&entity);
+            self.joint_warned.swap_remove(&entity);
         }
 
         for (entity, spec) in specs {
-            let Some(mut slot) = self.joints.remove(&entity) else {
+            let Some(mut slot) = self.joints.swap_remove(&entity) else {
                 let slot = self.build_joint(scene, entity, spec, false);
                 self.joints.insert(entity, slot);
                 continue;
@@ -247,7 +247,7 @@ impl PhysicsWorld2D {
         slot.body2 = Some(body2);
         slot.pending = false;
         slot.ever_attached = true;
-        self.joint_warned.remove(&entity);
+        self.joint_warned.swap_remove(&entity);
         slot
     }
 

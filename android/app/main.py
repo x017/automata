@@ -48,6 +48,10 @@ if missing:
 else:
     print(f"automata-spike stdlib ok ({len(STDLIB)} modules)")
 
+# Deterministic physics: CI compares this with tests/determinism/expected.txt
+# (every platform must print the same).
+print(f"automata-spike determinism {at.determinism_check()}")
+
 game = at.Game(title="AUTOMATA", target_fps=60, clear_color=(0.10, 0.12, 0.18, 1.0))
 game.load_scene(
     at.Scene()

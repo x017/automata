@@ -3,7 +3,7 @@
 //! sideways sliding, and the car turns in proportion to its speed. The
 //! shared rules are in [`crate::vehicle`].
 
-use std::collections::HashMap;
+use crate::det::Map;
 
 use automata_scene::{Entity, SceneWorld};
 use glam::Vec2;
@@ -28,7 +28,7 @@ impl PhysicsWorld2D {
     /// Reads the scene's vehicles (bodies in this world). Called from
     /// `sync_from_scene`.
     pub(super) fn sync_vehicles(&mut self, scene: &SceneWorld) {
-        let mut live: HashMap<Entity, Vehicle> = HashMap::new();
+        let mut live: Map<Entity, Vehicle> = Map::new();
         for (entity, vehicle) in &mut scene.query::<(Entity, &Vehicle)>() {
             if self.entity_bodies.contains_key(&entity) {
                 live.insert(entity, vehicle.clone());
@@ -63,7 +63,7 @@ impl PhysicsWorld2D {
             // Seen from above: no gravity.
             rb.set_gravity_scale(0.0, false);
             let angle = rb.rotation().angle();
-            let forward = Vec2::new(-angle.sin(), angle.cos());
+            let forward = Vec2::new(-crate::det::sin(angle), crate::det::cos(angle));
             let right = Vec2::new(forward.y, -forward.x);
             let v = rb.linvel();
             let (mut speed, mut side) = (v.dot(forward), v.dot(right));
@@ -90,7 +90,7 @@ impl PhysicsWorld2D {
                 2.0
             };
             // Right (positive steer) turns clockwise: a negative spin.
-            let target = -speed * (car.steering * car.settings.max_steer()).tan() / base;
+            let target = -speed * crate::det::tan(car.steering * car.settings.max_steer()) / base;
             let spin = rb.angvel();
             rb.set_angvel(spin + (target - spin) * (TURN_FOLLOW * dt).min(1.0), false);
             if throttle != 0.0 || brake_in > 0.0 || steer != 0.0 || speed.abs() > 1e-3 {
@@ -120,7 +120,7 @@ impl PhysicsWorld2D {
         let car = self.cars.get(&entity)?;
         let rb = self.bodies.get(car.body)?;
         let angle = rb.rotation().angle();
-        let forward = Vec2::new(-angle.sin(), angle.cos());
+        let forward = Vec2::new(-crate::det::sin(angle), crate::det::cos(angle));
         Some(VehicleState {
             speed: rb.linvel().dot(forward),
             grounded: true,

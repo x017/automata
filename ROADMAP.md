@@ -1920,12 +1920,39 @@ controls; 2D top-down cars as a simpler mode. Example: a kart track.
 
 ### H3. The same on every machine ⬜ L
 
-#### H3a. Deterministic physics and snapshots ⬜ L
+#### H3a. Deterministic physics and snapshots ✅ L
 Rapier's **enhanced determinism** so the same inputs give bit-identical
 results on Windows, Linux, macOS, Android and the web (checked in CI by
 hashing a long run on each). **Snapshots**: save and restore the whole
 physics world in memory (`ctx.physics.snapshot()` / `restore()`), the base
 for rollback in F1i and for replays.
+
+Done:
+- Enhanced determinism always on, 3D and 2D: the slowdown measured on the
+  Lagoon, FPS and 1000/5000-body benchmarks is within noise (at most
+  about 2 %), so it isn't a project setting. The physics wrapper's maps
+  walk in insertion order and its trigonometry (and the water's waves)
+  uses `libm`, so no platform library or hash seed changes the result.
+- The check: `automata_physics::determinism` plays a long scene (stacks,
+  thrown bodies, a chain, buoyancy, a fan, a kart, a walking and jumping
+  character, a 2D stack, joints, spawns, despawns and impulses on set
+  steps) and fingerprints it; `tests/determinism/expected.txt` holds the
+  hash. CI compares it on Linux (ci.yml), Windows, macOS arm64 and Intel
+  (each export template's shipped engine, export.yml), Android (the
+  emulator smoke test) and the web (headless Chromium):
+  `scripts/check_determinism.py`, `automata.determinism_check()`.
+- Numbered steps: `steps()` on both worlds, `ctx.physics.step` and
+  `ctx.physics.hash()`. A frame's physics changes land at one point,
+  after its scripts and before the next step: snapshots, then a restore,
+  then impulses and velocity changes — in `run_scene` and Oberon's Play.
+- Snapshots: `save_state()` / `restore_state()` on both worlds (bodies,
+  colliders, joints, contacts, characters, vehicles, zones, ripples;
+  shared, copied on write), restoring bit for bit. Scripts:
+  `ctx.physics.snapshot()` / `restore()`, also through Oberon's bridge
+  (the reply's `snap`; Play keeps the worlds under the runner's tokens);
+  `tests/script_conformance/snapshots`.
+- Docs: [Physics → Deterministic physics and snapshots](docs/wiki/guides/physics.md#deterministic-physics-and-snapshots)
+  and the API reference.
 
 #### H3b. Replays ⬜ M
 Record a run's inputs per physics tick to a small `.replay` file and play
@@ -2085,7 +2112,7 @@ Reorder any time by telling me.
 | 52 | H1e Seeing and asking physics | M | ✅ |
 | 53 | H2a Moving platforms, conveyors, currents | M | ✅ |
 | 54 | H2b Vehicles | L | ✅ |
-| 55 | H3a Deterministic physics and snapshots | L | ⬜ |
+| 55 | H3a Deterministic physics and snapshots | L | ✅ |
 | 56 | H3b Replays | M | ⬜ |
 | 57 | I1a Tile tools | M | ⬜ |
 | 58 | I1b Layers and rule tiles | L | ⬜ |

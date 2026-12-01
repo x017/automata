@@ -132,7 +132,7 @@ impl PhysicsWorld3D {
     }
 
     fn remove_terrain(&mut self, entity: Entity) {
-        if let Some(old) = self.terrains.remove(&entity) {
+        if let Some(old) = self.terrains.swap_remove(&entity) {
             self.bodies.remove(
                 old.body,
                 &mut self.islands,

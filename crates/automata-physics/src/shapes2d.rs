@@ -524,7 +524,7 @@ mod tests {
             .map(|i| {
                 let a = std::f32::consts::TAU * i as f32 / 10.0;
                 let r = if i % 2 == 0 { 2.0 } else { 0.8 };
-                v(a.cos() * r, a.sin() * r)
+                v(crate::det::cos(a) * r, crate::det::sin(a) * r)
             })
             .collect();
         let parts = convex_parts(&star);

@@ -31,7 +31,7 @@ use crate::world::{entity_to_user_data, RayFilter};
 const RAGDOLL_GROUP: Group = Group::GROUP_32;
 
 /// One limp entity's bodies.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct RagdollBodies {
     layout: Arc<RagdollLayout>,
     /// One body per layout body.
@@ -272,7 +272,7 @@ impl PhysicsWorld3D {
     /// Takes `entity`'s ragdoll bodies away: the entity stands where the
     /// hips came down, and the animation blends back from the last pose.
     fn release_ragdoll(&mut self, scene: &mut SceneWorld, entity: Entity) {
-        let Some(built) = self.ragdolls.remove(&entity) else {
+        let Some(built) = self.ragdolls.swap_remove(&entity) else {
             return;
         };
         let hips = built
@@ -430,7 +430,7 @@ impl PhysicsWorld3D {
                 let spin = child_rb.angvel() - parent_rb.angvel();
                 let inertia = built.inertia[i];
                 // The strongest pull that stays stable at this step.
-                let k = built.stiffness * inertia * (0.4 / dt).powi(2);
+                let k = built.stiffness * inertia * (0.4 / dt) * (0.4 / dt);
                 let damping = 2.0 * inertia + 1.4 * (k * inertia).sqrt();
                 let want = rp * built.held[i];
                 let mut error = (want * rc.inverse()).normalize();

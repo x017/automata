@@ -902,14 +902,17 @@ Run before everything else left on the roadmap.
 | **H1e** ✅ | Show Colliders everywhere; shape casts and overlaps for scripts. | M |
 | **H2a** ✅ | Moving platforms that carry, surface speed, Force Zones. | M |
 | **H2b** ✅ | Vehicles (3D ray-cast, 2D top-down) and a kart example. | L |
-| **H3a** | Enhanced determinism, cross-platform hash checks, snapshots. | L |
+| **H3a** ✅ | Enhanced determinism, cross-platform hash checks, snapshots. | L |
 | **H3b** | Input replays and Oberon's replay view. | M |
+
+### Decided along the way
+
+- Enhanced determinism is always on: it slowed the Lagoon, FPS and
+  1000/5000-body benchmarks by no more than the noise (about 2 % at
+  most), far under the 10 % that would have made it a project setting.
 
 ### Still open
 
-- How much enhanced determinism slows the Lagoon and FPS benchmarks. If
-  it's more than about 10 %, it becomes a project setting (a second
-  template build) instead of always on.
 - Whether vehicles should also support tracked vehicles (tanks) and
   bikes. H2b ships wheeled vehicles with any number of wheels; tanks
   and bikes wait for a game that needs them.

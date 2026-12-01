@@ -1,6 +1,6 @@
 //! 3D physics world implementation (`Rapier3D`).
 
-use std::collections::HashMap;
+use crate::det::{Map, Set};
 
 use automata_scene::{CharacterMotion, Entity, SceneWorld, Transform};
 use glam::{Quat, Vec3};
@@ -48,6 +48,10 @@ mod zone_world;
 #[path = "vehicle3d.rs"]
 mod vehicles;
 
+#[path = "state3d.rs"]
+mod state;
+pub use state::PhysicsState3D;
+
 use crate::components::{
     BodyType, CharacterController, CharacterVelocity, Collider3D, RigidBody, Shape3D,
 };
@@ -76,21 +80,21 @@ pub struct PhysicsWorld3D {
     multibody_joints: MultibodyJointSet,
     ccd: CCDSolver,
     soft_bodies: r3::dynamics::SoftBodySet,
-    body_entities: HashMap<r3::dynamics::RigidBodyHandle, Entity>,
-    entity_bodies: HashMap<Entity, r3::dynamics::RigidBodyHandle>,
-    entity_colliders: HashMap<Entity, ColliderHandle>,
+    body_entities: Map<r3::dynamics::RigidBodyHandle, Entity>,
+    entity_bodies: Map<Entity, r3::dynamics::RigidBodyHandle>,
+    entity_colliders: Map<Entity, ColliderHandle>,
     /// Entities with a collider but no [`RigidBody`]: simulated as fixed
     /// bodies that follow their [`Transform`] (scripts may move them).
-    static_colliders: HashMap<Entity, Transform>,
-    controllers: HashMap<Entity, KinematicCharacterController>,
+    static_colliders: Map<Entity, Transform>,
+    controllers: Map<Entity, KinematicCharacterController>,
     /// Bodies made kinematic for a [`crate::Remote`] marker, to give their
     /// own type back when it goes.
-    remote: std::collections::HashSet<Entity>,
-    grounded: HashMap<Entity, bool>,
+    remote: Set<Entity>,
+    grounded: Map<Entity, bool>,
     last_dt: f32,
     /// Built mesh / convex-hull shapes, shared by every collider that uses
     /// the same model at the same scale.
-    model_shapes: HashMap<ModelShapeKey, r3::geometry::SharedShape>,
+    model_shapes: Map<ModelShapeKey, r3::geometry::SharedShape>,
     /// Simulated time (sum of steps): the clock the water's waves run on.
     sim_time: f64,
     /// The scene's water surfaces at `sim_time` (see `water.rs`).
@@ -98,7 +102,7 @@ pub struct PhysicsWorld3D {
     /// Ripples around the camera (see `ripples.rs`).
     ripples: crate::ripples::RippleField,
     /// Each body's dent in the ripples, as last dug.
-    dents: HashMap<r3::dynamics::RigidBodyHandle, crate::ripples::Dent>,
+    dents: Map<r3::dynamics::RigidBodyHandle, crate::ripples::Dent>,
     /// Each water surface's wind: strength 0..1 and the direction it
     /// blows (radians around +Y, as `Water::wave_direction`).
     winds: Vec<(f32, f32)>,
@@ -111,31 +115,33 @@ pub struct PhysicsWorld3D {
     water_particles: bool,
     /// Each character's last move straight down (m/s): characters are
     /// teleported, so their bodies carry no velocity for the water.
-    character_sinking: HashMap<r3::dynamics::RigidBodyHandle, f32>,
+    character_sinking: Map<r3::dynamics::RigidBodyHandle, f32>,
     /// Every entity's [`crate::Joint`] as built (see `joints3d.rs`).
-    joints: HashMap<Entity, joints::JointSlot>,
+    joints: Map<Entity, joints::JointSlot>,
     /// The fixed body joints to the world hang from.
     ground: Option<r3::dynamics::RigidBodyHandle>,
     /// Joints already warned about (no body, no such partner).
-    joint_warned: std::collections::HashSet<Entity>,
+    joint_warned: Set<Entity>,
     /// Each colliding terrain's heightfield body.
-    terrains: HashMap<Entity, terrain::TerrainBody>,
+    terrains: Map<Entity, terrain::TerrainBody>,
     /// Each limp entity's ragdoll bodies (see `ragdoll3d.rs`).
-    ragdolls: HashMap<Entity, ragdoll::RagdollBodies>,
+    ragdolls: Map<Entity, ragdoll::RagdollBodies>,
     /// Ragdoll layouts by model (`None`: the model can't have one).
-    ragdoll_layouts: HashMap<usize, Option<std::sync::Arc<automata_scene::RagdollLayout>>>,
+    ragdoll_layouts: Map<usize, Option<std::sync::Arc<automata_scene::RagdollLayout>>>,
     /// The scene's collision layers (from its Physics Settings).
     layers: CollisionLayers,
     /// One-way colliders and their solid side, in local axes (H1c).
-    one_way: HashMap<ColliderHandle, Vector>,
+    one_way: Map<ColliderHandle, Vector>,
     /// Entities dropping through one-way colliders, and the seconds left.
-    drops: HashMap<Entity, f32>,
+    drops: Map<Entity, f32>,
     /// Bodies with a max speed (m/s).
-    max_speeds: HashMap<r3::dynamics::RigidBodyHandle, f32>,
+    max_speeds: Map<r3::dynamics::RigidBodyHandle, f32>,
     /// Force Zones, surface speeds and what characters stand on (H2a).
     zones: zone_world::ZoneState,
     /// Each vehicle's ray-cast controller (H2b).
-    vehicles: HashMap<Entity, vehicles::VehicleSlot>,
+    vehicles: Map<Entity, vehicles::VehicleSlot>,
+    /// Steps taken (H3a: the step order scripts' changes land in).
+    steps: u64,
 }
 
 /// What a built model shape depends on: the loaded model (by identity, so
@@ -198,37 +204,38 @@ impl PhysicsWorld3D {
             multibody_joints: MultibodyJointSet::new(),
             ccd: CCDSolver::new(),
             soft_bodies: r3::dynamics::SoftBodySet::new(),
-            body_entities: HashMap::new(),
-            entity_bodies: HashMap::new(),
-            entity_colliders: HashMap::new(),
-            static_colliders: HashMap::new(),
-            controllers: HashMap::new(),
-            remote: std::collections::HashSet::new(),
-            grounded: HashMap::new(),
+            body_entities: Map::new(),
+            entity_bodies: Map::new(),
+            entity_colliders: Map::new(),
+            static_colliders: Map::new(),
+            controllers: Map::new(),
+            remote: Set::new(),
+            grounded: Map::new(),
             last_dt: 1.0 / 60.0,
-            model_shapes: HashMap::new(),
+            model_shapes: Map::new(),
             sim_time: 0.0,
             water: Vec::new(),
             ripples: crate::ripples::RippleField::new(),
-            dents: HashMap::new(),
+            dents: Map::new(),
             winds: Vec::new(),
             splashes: Vec::new(),
             spray_carry: 0.0,
             spray_rng: 0x9e37_79b9_7f4a_7c15,
             water_particles: true,
-            character_sinking: HashMap::new(),
-            joints: HashMap::new(),
+            character_sinking: Map::new(),
+            joints: Map::new(),
             ground: None,
-            joint_warned: std::collections::HashSet::new(),
-            terrains: HashMap::new(),
-            ragdolls: HashMap::new(),
-            ragdoll_layouts: HashMap::new(),
+            joint_warned: Set::new(),
+            terrains: Map::new(),
+            ragdolls: Map::new(),
+            ragdoll_layouts: Map::new(),
             layers: CollisionLayers::default(),
-            one_way: HashMap::new(),
-            drops: HashMap::new(),
-            max_speeds: HashMap::new(),
+            one_way: Map::new(),
+            drops: Map::new(),
+            max_speeds: Map::new(),
             zones: zone_world::ZoneState::default(),
-            vehicles: HashMap::new(),
+            vehicles: Map::new(),
+            steps: 0,
         }
     }
 
@@ -546,7 +553,7 @@ impl PhysicsWorld3D {
             let switch = if remote {
                 body.body_type = BodyType::KinematicPosition;
                 self.remote.insert(entity).then_some(body.body_type)
-            } else if self.remote.remove(&entity) {
+            } else if self.remote.swap_remove(&entity) {
                 Some(body.body_type)
             } else {
                 None
@@ -608,8 +615,8 @@ impl PhysicsWorld3D {
     }
 
     fn remove_entity(&mut self, entity: Entity) {
-        if let Some(body) = self.entity_bodies.remove(&entity) {
-            self.body_entities.remove(&body);
+        if let Some(body) = self.entity_bodies.swap_remove(&entity) {
+            self.body_entities.swap_remove(&body);
             self.bodies.remove(
                 body,
                 &mut self.islands,
@@ -620,12 +627,12 @@ impl PhysicsWorld3D {
                 true,
             );
         }
-        self.entity_colliders.remove(&entity);
-        self.static_colliders.remove(&entity);
-        self.controllers.remove(&entity);
-        self.grounded.remove(&entity);
+        self.entity_colliders.swap_remove(&entity);
+        self.static_colliders.swap_remove(&entity);
+        self.controllers.swap_remove(&entity);
+        self.grounded.swap_remove(&entity);
         self.zones.forget(entity);
-        self.vehicles.remove(&entity);
+        self.vehicles.swap_remove(&entity);
         trace!(?entity, "physics: removed 3D body");
     }
 
@@ -829,6 +836,7 @@ impl PhysicsWorld3D {
             &hooks,
             &events,
         );
+        self.steps += 1;
         self.limit_speeds();
         self.carry_characters(scene, carry, dt);
         self.tick_drops(dt);

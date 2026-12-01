@@ -734,6 +734,63 @@ it's driven. In Play the keys and a gamepad drive cars with Default
 Controls on. `automata check` warns about a vehicle without a dynamic body
 or collider, or a 3D one with no wheels or none driven.
 
+## Deterministic physics and snapshots
+
+The physics is **deterministic**: the same scene fed the same inputs ends
+in bit-for-bit the same state on every platform the engine runs on —
+Windows, Linux, macOS (Intel and Apple Silicon), Android and the web.
+Rapier's enhanced-determinism mode is always on, the engine's own physics
+code avoids the platform's maths library and hash-map ordering, and every
+CI run plays the same long scene (a crate pyramid, thrown balls, a chain,
+floating crates, a fan, a kart, a walking character and a 2D stack, with
+bodies spawned and despawned along the way) on each platform and checks the
+fingerprint against the committed one (`tests/determinism/expected.txt`).
+It costs nothing you can measure (within 2 % on the Lagoon, FPS and
+1000/5000-body benchmarks), so there is no switch for it.
+
+What scripts get, on `ctx.physics`:
+
+| | |
+|---|---|
+| `ctx.physics.step` | The physics step number: how many fixed steps the world has taken. A restore rewinds it. |
+| `ctx.physics.hash()` | A 16-hex-digit fingerprint of the world as the frame starts: the step number and every body's pose and velocity, bit for bit. Two machines (or a replay and the run it recorded) that agree on it are in the same state. |
+| `ctx.physics.snapshot()` | Saves the whole physics world in memory — bodies, colliders, joints, contacts, characters, vehicles, water ripples — 3D and 2D. |
+| `ctx.physics.restore(snap)` | Rewinds the physics world to a snapshot. |
+
+```python
+def update(entity, ctx):
+    s = entity.state
+    if ctx.input.pressed("f5"):
+        s["save"] = ctx.physics.snapshot()        # opaque, in memory
+    if ctx.input.pressed("f9") and "save" in s:
+        ctx.physics.restore(s["save"])            # everything jumps back
+    ctx.hud.text(f"step {ctx.physics.step}  {ctx.physics.hash()}", (10, 10))
+```
+
+**Step order.** Everything a frame's scripts change in the physics lands
+at one point: after the scripts run and before the next step. Snapshots
+are taken there first, then a restore, then the frame's impulses, forces
+and velocity changes — so a snapshot taken this frame doesn't contain this
+frame's changes, and changes made in the same frame as a restore apply to
+the restored world. `snap.step` is the step a snapshot holds; it reads
+`None` until the end of the frame that took it.
+
+**What a restore doesn't touch.** A snapshot is the physics world, not the
+game: your scripts' variables, a character's own velocity
+(`character_velocity`), animation and particles carry on — save what you
+need next to the snapshot. Entities despawned since the snapshot stay gone;
+ones spawned since stay and keep their bodies where they are now. Colliders
+without a body (walls, the floor) don't move by themselves, so they go
+back where the scene has them. Snapshots live in memory only and only for
+the run that made them (they're the base for rollback netcode and
+replays, not a save-game format; use [save games](../oberon/scripting.md#save-games)
+for that).
+
+From Rust, both worlds have `steps()`, `state_hash()`, `save_state()` and
+`restore_state(&state, &mut scene)`; `automata_physics::determinism::run`
+is the check CI runs, and `automata.determinism_check()` runs it from
+Python on any platform.
+
 ## The character controller
 
 The platformer recipe — tight movement that still collides and climbs
@@ -798,6 +855,10 @@ def on_update(self, ctx):
   `density`, or lower the heavy one's.
 - **A joined pair pushes itself apart:** they overlap and you turned on
   `collide_connected`; leave it off.
+- **Two runs drift apart:** something outside the physics differs — a
+  random number without a fixed seed, real time (`time.time()`) in game
+  logic, or input read at a different frame. Compare
+  `ctx.physics.hash()` frame by frame to find the first step that differs.
 - **Dynamic body jitters against a wall:** that's restitution/friction;
   try `friction(0.2)` on the wall or clamp velocity yourself.
 

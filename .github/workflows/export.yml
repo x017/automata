@@ -19,6 +19,8 @@ on:
       - "scripts/bundle_oberon.py"
       - "scripts/check_completions.py"
       - "scripts/sign_macos.sh"
+      - "scripts/check_determinism.py"
+      - "tests/determinism/**"
       - "scripts/macos.entitlements"
       - "examples/oberon/coin_run/**"
 
@@ -125,6 +127,12 @@ jobs:
 
       - name: Smoke test the runtime
         run: template/${{ matrix.python }} -c "import automata; print('automata', automata.__file__)"
+
+      # Deterministic physics: this platform's shipped engine must give the
+      # committed fingerprint for the long check run (as ci.yml, web.yml and
+      # android.yml do on theirs).
+      - name: Physics determinism
+        run: template/${{ matrix.python }} scripts/check_determinism.py
 
       # In an .app the interpreter lives in Contents/MacOS, so macOS treats
       # the running game as the app (name, icon, Dock). Point that copy at

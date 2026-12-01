@@ -108,7 +108,7 @@ impl Dent {
 }
 
 /// The ripple simulation around the camera.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct RippleField {
     /// Height (m) per cell, rows along +Z.
     height: Vec<f32>,
@@ -144,6 +144,20 @@ impl Default for RippleField {
 }
 
 impl RippleField {
+    /// Becomes a copy of `saved` (a physics restore), with a version
+    /// newer than any handed out so far so the renderer uploads it.
+    pub(crate) fn restore_from(&mut self, saved: &Self) {
+        let version = self.version.max(saved.version) + 1;
+        *self = saved.clone();
+        self.version = version;
+        self.snapshot = None;
+    }
+
+    /// Whether the field is flat and still (nothing to save).
+    pub(crate) fn is_calm(&self) -> bool {
+        !self.active && self.pending.is_empty()
+    }
+
     /// Texels per side.
     pub const SIZE: usize = RIPPLE_FIELD_SIZE as usize;
 
@@ -276,7 +290,7 @@ impl RippleField {
         for _ in 0..substeps {
             self.integrate(h);
         }
-        let fade = (-FOAM_FADE * dt).exp();
+        let fade = crate::det::exp(-FOAM_FADE * dt);
         let mut peak = 0.0_f32;
         for ((foam, height), speed) in self.foam.iter_mut().zip(&self.height).zip(&self.speed) {
             *foam *= fade;
@@ -424,7 +438,7 @@ impl RippleField {
                     #[allow(clippy::cast_precision_loss)]
                     let d = Vec2::new(x as f32 - local.x, z as f32 - local.y).length() / r;
                     if d < 1.0 {
-                        let weight = 0.5 + 0.5 * (std::f32::consts::PI * d).cos();
+                        let weight = 0.5 + 0.5 * crate::det::cos(std::f32::consts::PI * d);
                         self.next[z * n + x] += depth * weight;
                     }
                 }
@@ -567,8 +581,8 @@ mod tests {
         // Behind the boat, the wake's arms spread at the Mach angle
         // asin(c / v) ≈ 18.7° each side; ahead it's calm.
         let behind = 8.0;
-        let angle = (SPEED / speed).asin();
-        let arm = behind * angle.tan();
+        let angle = crate::det::asin(SPEED / speed);
+        let arm = behind * crate::det::tan(angle);
         let energy = |dz: f32| {
             (-4..=4)
                 .map(|i| {

@@ -1,7 +1,7 @@
 //! H2b in the 3D world: [`Vehicle`]s on Rapier's ray-cast vehicle. The
 //! shared rules are in [`crate::vehicle`].
 
-use std::collections::HashMap;
+use crate::det::Map;
 
 use automata_scene::{Entity, SceneWorld};
 use glam::Vec3;
@@ -15,6 +15,7 @@ use crate::vehicle::{steer_toward, Vehicle, VehicleState, WheelState};
 
 /// One vehicle as built: Rapier's controller for its chassis, the
 /// settings it was built from, and its inputs this step.
+#[derive(Clone)]
 pub(super) struct VehicleSlot {
     body: RigidBodyHandle,
     controller: DynamicRayCastVehicleController,
@@ -72,7 +73,7 @@ impl PhysicsWorld3D {
     /// (or one whose wheels changed) and takes their settings and inputs.
     /// Called from `sync_from_scene`.
     pub(super) fn sync_vehicles(&mut self, scene: &SceneWorld) {
-        let mut live: HashMap<Entity, Vehicle> = HashMap::new();
+        let mut live: Map<Entity, Vehicle> = Map::new();
         for (entity, vehicle) in &mut scene.query::<(Entity, &Vehicle)>() {
             if self.entity_bodies.contains_key(&entity) {
                 live.insert(entity, vehicle.clone());

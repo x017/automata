@@ -176,7 +176,9 @@ fn wave_constants(w: &Water, model: Mat4, time: f32) -> ([[f32; 4]; WAVES], [[f3
         let omega = (9.81 * k).sqrt();
         // Wrap the phase so large times keep f32 precision.
         let phase = (omega * t).rem_euclid(std::f32::consts::TAU);
-        wave_k[i] = [angle.cos() * k, angle.sin() * k, phase, k];
+        // libm, not std: physics floats bodies on these waves, and the
+        // platform's own sin/cos differ in the last bit.
+        wave_k[i] = [libm::cosf(angle) * k, libm::sinf(angle) * k, phase, k];
         // Steepness: sharp crests without loops.
         let steep = |amp: f32| {
             if amp > 0.0 {

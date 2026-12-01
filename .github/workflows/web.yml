@@ -23,6 +23,7 @@ on:
       - "game.zip"
       - "scripts/game_zip.sh"
       - "examples/oberon/coin_run/**"
+      - "tests/determinism/**"
       - ".github/workflows/web.yml"
 
 env:

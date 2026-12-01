@@ -108,6 +108,7 @@ __all__ = [
     "RUNNING",
     "FrameOutput",
     "Hit",
+    "PhysicsSnapshot",
     "Hud",
     "Input",
     "Touch",
@@ -2392,6 +2393,37 @@ class Hit:
         return f"Hit({getattr(self.entity, 'name', None)!r}, distance={self.distance:.2f})"
 
 
+class PhysicsSnapshot:
+    """A saved physics world from ``ctx.physics.snapshot()``: hand it to
+    ``ctx.physics.restore`` to rewind. Opaque, in memory only, and good
+    only for the run it came from.
+
+    It's taken where the frame's physics changes land (just before them),
+    so ``step`` is None until the frame ends; then it's the physics step
+    number it holds."""
+
+    __slots__ = ("_backend", "_token", "__weakref__")
+
+    def __init__(self, backend, token):
+        self._backend = backend
+        self._token = token
+
+    @property
+    def step(self) -> int | None:
+        """The physics step number it was taken at (None until the end
+        of the frame that took it)."""
+        return self._backend.physics_snapshot_step(self._token)
+
+    def __repr__(self):
+        return f"PhysicsSnapshot(step={self.step})"
+
+    def __del__(self):
+        try:
+            self._backend.physics_forget(self._token)
+        except Exception:  # noqa: BLE001 - shutting down
+            pass
+
+
 def _query_point(p, what):
     """A query position: ``(x, y, z)`` or ``(x, y)`` (z = 0), or anything
     with a position (an Entity)."""
@@ -2442,8 +2474,9 @@ def _query_box(size, rotation):
 class Physics:
     """``ctx.physics``: ``grounded``, ``raycast``, shape casts
     (``cast_sphere``/``cast_box``/``cast_circle``), overlaps
-    (``overlap_sphere``/``overlap_box``/``overlap_circle``), ``point`` and
-    ``debug`` (plus the engine's full physics API under ``run_scene``).
+    (``overlap_sphere``/``overlap_box``/``overlap_circle``), ``point``,
+    ``debug``, and determinism: ``step``, ``hash()``, ``snapshot()`` and
+    ``restore()`` (plus the engine's full physics API under ``run_scene``).
 
     Every question sees the colliders as they were at the start of the
     frame; sensors are skipped; ``ignore`` skips one entity (usually the
@@ -2592,6 +2625,39 @@ class Physics:
         p = _query_point(point, "point")
         ids = self._host.backend.point(p, self._ignore(ignore), self._layers(layers))
         return self._entities(ids)
+
+    @property
+    def step(self) -> int:
+        """The physics step number: how many fixed steps the world has
+        taken (a restore rewinds it). Physics changes a frame makes land
+        between this step and the next."""
+        return int(self._host.backend.physics_step())
+
+    def hash(self) -> str:
+        """A fingerprint of the physics world at the start of the frame
+        (16 hex digits): the step number and every body's pose and
+        velocity, bit for bit. Physics is deterministic: two machines (or
+        a replay and the run it recorded) fed the same inputs agree on it,
+        on every platform."""
+        return str(self._host.backend.physics_hash())
+
+    def snapshot(self) -> PhysicsSnapshot:
+        """Saves the whole physics world (bodies, colliders, joints,
+        contacts, characters, vehicles, water) in memory, as it is where
+        this frame's physics changes land. ``restore`` it to rewind. Scene
+        state (script variables, a character's own velocity) is yours to
+        save alongside."""
+        return PhysicsSnapshot(self._host.backend, self._host.backend.physics_snapshot())
+
+    def restore(self, snapshot: PhysicsSnapshot) -> None:
+        """Rewinds the physics world to ``snapshot`` where this frame's
+        physics changes land: bodies go back to where they were (their
+        transforms too), and impulses and velocity changes made this frame
+        apply on top. Entities made since keep existing and get fresh
+        bodies; despawned ones stay gone."""
+        if not isinstance(snapshot, PhysicsSnapshot):
+            raise TypeError("restore() takes what ctx.physics.snapshot() returned")
+        self._host.backend.physics_restore(snapshot._token)
 
     @property
     def debug(self) -> bool:
@@ -9036,6 +9102,30 @@ class Backend:
 
     def grounded(self, entity):
         return False
+
+    def physics_step(self):
+        """The physics step number (``ctx.physics.step``)."""
+        return 0
+
+    def physics_hash(self):
+        """The physics fingerprint as 16 hex digits (``ctx.physics.hash()``)."""
+        return "0" * 16
+
+    def physics_snapshot(self):
+        """Asks for a snapshot where the frame's physics changes land;
+        returns the driver's token for it."""
+        raise RuntimeError("physics snapshots need the engine (run_scene) or Oberon's Play")
+
+    def physics_snapshot_step(self, token):
+        """The step a snapshot holds, or None until it's taken."""
+        return None
+
+    def physics_restore(self, token):
+        """Asks for a restore where the frame's physics changes land."""
+        raise RuntimeError("physics snapshots need the engine (run_scene) or Oberon's Play")
+
+    def physics_forget(self, token):
+        """A snapshot's last reference went: the driver may free it."""
 
     def water_height(self, x, z):
         """The water's surface height at ``(x, z)``, or None."""

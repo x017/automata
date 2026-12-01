@@ -545,6 +545,48 @@ what's missing (a dynamic body, a collider, wheels, a driven wheel) or how
 it's driven. In Play the keys and a gamepad drive cars with Default
 Controls on. <code>automata check</code> warns about a vehicle without a dynamic body
 or collider, or a 3D one with no wheels or none driven.</p>
+<h2 id="deterministic-physics-and-snapshots">Deterministic physics and snapshots<a class="anchor" href="#deterministic-physics-and-snapshots" aria-label="Link to this section">#</a></h2>
+<p>The physics is <strong>deterministic</strong>: the same scene fed the same inputs ends
+in bit-for-bit the same state on every platform the engine runs on —
+Windows, Linux, macOS (Intel and Apple Silicon), Android and the web.
+Rapier's enhanced-determinism mode is always on, the engine's own physics
+code avoids the platform's maths library and hash-map ordering, and every
+CI run plays the same long scene (a crate pyramid, thrown balls, a chain,
+floating crates, a fan, a kart, a walking character and a 2D stack, with
+bodies spawned and despawned along the way) on each platform and checks the
+fingerprint against the committed one (<code>tests/determinism/expected.txt</code>).
+It costs nothing you can measure (within 2 % on the Lagoon, FPS and
+1000/5000-body benchmarks), so there is no switch for it.</p>
+<p>What scripts get, on <code>ctx.physics</code>:</p>
+<div class="table"><table><thead><tr><th></th><th></th></tr></thead><tbody><tr><td><code>ctx.physics.step</code></td><td>The physics step number: how many fixed steps the world has taken. A restore rewinds it.</td></tr><tr><td><code>ctx.physics.hash()</code></td><td>A 16-hex-digit fingerprint of the world as the frame starts: the step number and every body's pose and velocity, bit for bit. Two machines (or a replay and the run it recorded) that agree on it are in the same state.</td></tr><tr><td><code>ctx.physics.snapshot()</code></td><td>Saves the whole physics world in memory — bodies, colliders, joints, contacts, characters, vehicles, water ripples — 3D and 2D.</td></tr><tr><td><code>ctx.physics.restore(snap)</code></td><td>Rewinds the physics world to a snapshot.</td></tr></tbody></table></div>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">def</span> <span class="tok-f">update</span>(entity, ctx):
+    s = entity.state
+    <span class="tok-k">if</span> ctx.input.pressed(<span class="tok-s">&quot;f5&quot;</span>):
+        s[<span class="tok-s">&quot;save&quot;</span>] = ctx.physics.snapshot()        <span class="tok-c"># opaque, in memory</span>
+    <span class="tok-k">if</span> ctx.input.pressed(<span class="tok-s">&quot;f9&quot;</span>) <span class="tok-k">and</span> <span class="tok-s">&quot;save&quot;</span> <span class="tok-k">in</span> s:
+        ctx.physics.restore(s[<span class="tok-s">&quot;save&quot;</span>])            <span class="tok-c"># everything jumps back</span>
+    ctx.hud.text(<span class="tok-s">f&quot;step {ctx.physics.step}  {ctx.physics.hash()}&quot;</span>, (<span class="tok-n">10</span>, <span class="tok-n">10</span>))</code></pre></div>
+<p><strong>Step order.</strong> Everything a frame's scripts change in the physics lands
+at one point: after the scripts run and before the next step. Snapshots
+are taken there first, then a restore, then the frame's impulses, forces
+and velocity changes — so a snapshot taken this frame doesn't contain this
+frame's changes, and changes made in the same frame as a restore apply to
+the restored world. <code>snap.step</code> is the step a snapshot holds; it reads
+<code>None</code> until the end of the frame that took it.</p>
+<p><strong>What a restore doesn't touch.</strong> A snapshot is the physics world, not the
+game: your scripts' variables, a character's own velocity
+(<code>character_velocity</code>), animation and particles carry on — save what you
+need next to the snapshot. Entities despawned since the snapshot stay gone;
+ones spawned since stay and keep their bodies where they are now. Colliders
+without a body (walls, the floor) don't move by themselves, so they go
+back where the scene has them. Snapshots live in memory only and only for
+the run that made them (they're the base for rollback netcode and
+replays, not a save-game format; use <a href="../oberon/scripting.html#save-games">save games</a>
+for that).</p>
+<p>From Rust, both worlds have <code>steps()</code>, <code>state_hash()</code>, <code>save_state()</code> and
+<code>restore_state(&amp;state, &amp;mut scene)</code>; <code>automata_physics::determinism::run</code>
+is the check CI runs, and <code>automata.determinism_check()</code> runs it from
+Python on any platform.</p>
 <h2 id="the-character-controller">The character controller<a class="anchor" href="#the-character-controller" aria-label="Link to this section">#</a></h2>
 <p>The platformer recipe — tight movement that still collides and climbs
 slopes:</p>
@@ -588,7 +630,10 @@ Trigger), its layers must reach what it should push, and characters only
 feel it through <code>entity.zone_force</code> / <code>entity.launched</code> in their script.</li><li><strong>A joint drifts apart or explodes:</strong> the bodies are very different in
 mass (a 1 kg link holding a 1000 kg ball). Raise the light ones' collider
 <code>density</code>, or lower the heavy one's.</li><li><strong>A joined pair pushes itself apart:</strong> they overlap and you turned on
-<code>collide_connected</code>; leave it off.</li><li><strong>Dynamic body jitters against a wall:</strong> that's restitution/friction;
+<code>collide_connected</code>; leave it off.</li><li><strong>Two runs drift apart:</strong> something outside the physics differs — a
+random number without a fixed seed, real time (<code>time.time()</code>) in game
+logic, or input read at a different frame. Compare
+<code>ctx.physics.hash()</code> frame by frame to find the first step that differs.</li><li><strong>Dynamic body jitters against a wall:</strong> that's restitution/friction;
 try <code>friction(0.2)</code> on the wall or clamp velocity yourself.</li></ul>
 <h2 id="see-also">See also<a class="anchor" href="#see-also" aria-label="Link to this section">#</a></h2>
 <ul><li><a href="scenes-and-entities.html">Scenes &amp; Entities</a> — component basics</li><li><a href="../cookbook.html#movement">Cookbook</a> — coyote time, jump buffering</li><li><a href="../api-reference.html#physics-ctxphysics">API Reference</a></li></ul>
@@ -596,7 +641,7 @@ try <code>friction(0.2)</code> on the wall or clamp velocity yourself.</li></ul>
     <footer class="pager"><a class="prev" href="touch-controls.html"><small>Previous</small>Touch controls</a><a class="next" href="events-and-resources.html"><small>Next</small>Events &amp; resources</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/guides/physics.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#bodies">Bodies</a></li><li class="l3"><a href="#body-settings">Body settings</a></li><li class="l2"><a href="#colliders">Colliders</a></li><li class="l3"><a href="#colliders-from-models">Colliders from models</a></li><li class="l2"><a href="#physics-rate-and-smooth-motion">Physics rate and smooth motion</a></li><li class="l2"><a href="#collision-layers">Collision layers</a></li><li class="l2"><a href="#one-way-platforms">One-way platforms</a></li><li class="l2"><a href="#2d-shapes">2D shapes</a></li><li class="l2"><a href="#the-per-frame-toolbox">The per-frame toolbox</a></li><li class="l2"><a href="#asking-about-shapes">Asking about shapes</a></li><li class="l2"><a href="#show-colliders">Show Colliders</a></li><li class="l2"><a href="#water">Water</a></li><li class="l3"><a href="#ripples-and-wakes">Ripples and wakes</a></li><li class="l3"><a href="#splashes-and-spray">Splashes and spray</a></li><li class="l2"><a href="#joints">Joints</a></li><li class="l3"><a href="#joints-in-scripts">Joints in scripts</a></li><li class="l3"><a href="#joints-in-oberon">Joints in Oberon</a></li><li class="l2"><a href="#moving-platforms-conveyors-and-force-zones">Moving platforms, conveyors and Force Zones</a></li><li class="l3"><a href="#force-zones-in-scripts">Force Zones in scripts</a></li><li class="l3"><a href="#force-zones-in-oberon">Force Zones in Oberon</a></li><li class="l2"><a href="#vehicles">Vehicles</a></li><li class="l3"><a href="#vehicles-in-scripts">Vehicles in scripts</a></li><li class="l3"><a href="#vehicles-in-oberon">Vehicles in Oberon</a></li><li class="l2"><a href="#the-character-controller">The character controller</a></li><li class="l2"><a href="#common-pitfalls">Common pitfalls</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#bodies">Bodies</a></li><li class="l3"><a href="#body-settings">Body settings</a></li><li class="l2"><a href="#colliders">Colliders</a></li><li class="l3"><a href="#colliders-from-models">Colliders from models</a></li><li class="l2"><a href="#physics-rate-and-smooth-motion">Physics rate and smooth motion</a></li><li class="l2"><a href="#collision-layers">Collision layers</a></li><li class="l2"><a href="#one-way-platforms">One-way platforms</a></li><li class="l2"><a href="#2d-shapes">2D shapes</a></li><li class="l2"><a href="#the-per-frame-toolbox">The per-frame toolbox</a></li><li class="l2"><a href="#asking-about-shapes">Asking about shapes</a></li><li class="l2"><a href="#show-colliders">Show Colliders</a></li><li class="l2"><a href="#water">Water</a></li><li class="l3"><a href="#ripples-and-wakes">Ripples and wakes</a></li><li class="l3"><a href="#splashes-and-spray">Splashes and spray</a></li><li class="l2"><a href="#joints">Joints</a></li><li class="l3"><a href="#joints-in-scripts">Joints in scripts</a></li><li class="l3"><a href="#joints-in-oberon">Joints in Oberon</a></li><li class="l2"><a href="#moving-platforms-conveyors-and-force-zones">Moving platforms, conveyors and Force Zones</a></li><li class="l3"><a href="#force-zones-in-scripts">Force Zones in scripts</a></li><li class="l3"><a href="#force-zones-in-oberon">Force Zones in Oberon</a></li><li class="l2"><a href="#vehicles">Vehicles</a></li><li class="l3"><a href="#vehicles-in-scripts">Vehicles in scripts</a></li><li class="l3"><a href="#vehicles-in-oberon">Vehicles in Oberon</a></li><li class="l2"><a href="#deterministic-physics-and-snapshots">Deterministic physics and snapshots</a></li><li class="l2"><a href="#the-character-controller">The character controller</a></li><li class="l2"><a href="#common-pitfalls">Common pitfalls</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

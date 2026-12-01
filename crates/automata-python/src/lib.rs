@@ -108,6 +108,8 @@ pub fn init_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<actions::PyAxisBinding>()?;
     m.add_class::<physics::PyPhysics>()?;
     m.add_class::<physics::PyPhysics2D>()?;
+    m.add_class::<physics::PyPhysicsSnapshot>()?;
+    m.add_function(wrap_pyfunction!(physics::determinism_check, m)?)?;
     m.add_class::<physics_components::PyRigidBody>()?;
     m.add_class::<physics_components::PyCollider3D>()?;
     m.add_class::<physics_components::PyCollider2D>()?;

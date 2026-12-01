@@ -1838,8 +1838,33 @@ class Screen:
         self, text: str, size: float = 24.0, font: Optional[str] = None
     ) -> tuple[float, float]: ...
 
+class PhysicsSnapshot:
+    """A saved physics world (``ctx.physics.snapshot()``); give it to
+    ``ctx.physics.restore`` to rewind."""
+
+    @property
+    def step(self) -> Optional[int]:
+        """The physics step it holds (None until the end of the frame that
+        took it)."""
+        ...
+
 class Physics:
     """3D physics queries for the current frame (ctx.physics)."""
+
+    @property
+    def step(self) -> int:
+        """The physics step number (a restore rewinds it)."""
+        ...
+    def hash(self) -> str:
+        """Both worlds' fingerprint as the frame starts (16 hex digits)."""
+        ...
+    def snapshot(self) -> PhysicsSnapshot:
+        """Saves both worlds where this frame's physics changes land."""
+        ...
+    def restore(self, snapshot: PhysicsSnapshot) -> None:
+        """Rewinds both worlds to ``snapshot`` where this frame's physics
+        changes land (they then apply on top)."""
+        ...
 
     @property
     def nav_ready(self) -> bool: ...
@@ -2437,6 +2462,12 @@ def set_asset_root(path: str | None) -> None:
 def check_shader(path: str) -> str | None:
     """Checks a ``.wgsl`` shader by the engine's rules (no GPU needed):
     ``None`` when fine, else ``"file:line:col: message"``."""
+    ...
+
+def determinism_check(steps: int = 600) -> str:
+    """Runs the built-in physics determinism scene for ``steps`` fixed steps
+    and returns its fingerprint (16 hex digits): the same on every platform
+    the engine runs on."""
     ...
 
 def check_video(path: str) -> str | None:

@@ -68,6 +68,11 @@ pyo3 = "0.30"
 kira = { version = "0.12", default-features = false, features = ["wav", "ogg", "vorbis", "mp3", "flac", "pcm"] }
 rapier2d = "0.36"
 rapier3d = "0.36"
+# Insertion-ordered maps: the physics wrapper iterates them in the same
+# order on every platform (H3a determinism).
+indexmap = "2"
+# Platform-independent sin/cos/exp for physics (H3a determinism).
+libm = "0.2"
 gilrs = "0.11"
 
 [workspace.lints.rust]

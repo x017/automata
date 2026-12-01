@@ -90,6 +90,13 @@ def scenes():
     yield "vehicles", s
 
     s = at.Scene()
+    s.add(plain("Ground", (0.0, -0.5, 0.0)).add(at.Collider3D.cuboid(20.0, 1.0, 20.0)))
+    s.add(plain("Ball", (0.0, 10.0, 0.0)).add(at.RigidBody.dynamic())
+          .add(at.Collider3D.ball(0.5)))
+    s.add(scripted("Keeper", "keeper.py"))
+    yield "snapshots", s
+
+    s = at.Scene()
     s.add(scripted("Doomed", "doomed.py", (2.0, 0.0, 0.0)))
     s.add(scripted("Watcher", "watcher.py"))
     yield "scene", s

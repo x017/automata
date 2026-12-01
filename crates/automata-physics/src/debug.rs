@@ -151,7 +151,7 @@ fn line_sprite(white: &Texture, a: Vec2, b: Vec2, color: [f32; 4], width: f32) -
         Sprite::new(white.clone())
             .position((a + b) * 0.5)
             .size(Vec2::new(len + width * 0.5, width))
-            .rotation(d.y.atan2(d.x))
+            .rotation(crate::det::atan2(d.y, d.x))
             .color(color),
     )
 }

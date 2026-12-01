@@ -2,7 +2,7 @@
 //! colliders and dropping through them. The shared rules are in
 //! [`crate::one_way`].
 
-use std::collections::{HashMap, HashSet};
+use crate::det::{Map, Set};
 
 use automata_scene::{Entity, SceneWorld};
 use r3::dynamics::{LockedAxes, RigidBodyHandle};
@@ -44,11 +44,11 @@ pub(super) fn unlocked(axes: LockedAxes, velocity: glam::Vec3) -> glam::Vec3 {
 /// The contact hook for one-way colliders and moving surfaces.
 pub(super) struct OneWayHooks<'a> {
     /// Each one-way collider's solid side, in its local axes.
-    pub dirs: &'a HashMap<ColliderHandle, Vector>,
+    pub dirs: &'a Map<ColliderHandle, Vector>,
     /// Colliders of entities dropping through right now.
-    pub dropping: &'a HashSet<ColliderHandle>,
+    pub dropping: &'a Set<ColliderHandle>,
     /// Each moving surface's speed, in its local axes (H2a).
-    pub surfaces: &'a HashMap<ColliderHandle, Vector>,
+    pub surfaces: &'a Map<ColliderHandle, Vector>,
 }
 
 impl PhysicsHooks for OneWayHooks<'_> {
@@ -150,7 +150,7 @@ impl PhysicsWorld3D {
     /// Keeps the one-way table and hooks in step with the colliders, and
     /// takes drop-through requests off their entities.
     pub(super) fn sync_motion(&mut self, scene: &mut SceneWorld) {
-        let mut wanted: HashMap<ColliderHandle, Vector> = HashMap::new();
+        let mut wanted: Map<ColliderHandle, Vector> = Map::new();
         for (entity, collider) in &mut scene.query::<(Entity, &Collider3D)>() {
             if let (Some(&handle), Some(d)) = (
                 self.entity_colliders.get(&entity),
@@ -160,14 +160,14 @@ impl PhysicsWorld3D {
             }
         }
         // The hook runs for one-way colliders and moving surfaces alike.
-        let before: HashSet<ColliderHandle> = self
+        let before: Set<ColliderHandle> = self
             .one_way
             .keys()
             .chain(self.zones.surfaces.keys())
             .copied()
             .collect();
         self.sync_zones(scene);
-        let hooked: HashSet<ColliderHandle> = wanted
+        let hooked: Set<ColliderHandle> = wanted
             .keys()
             .chain(self.zones.surfaces.keys())
             .copied()
@@ -223,7 +223,7 @@ impl PhysicsWorld3D {
     }
 
     /// The colliders of entities dropping through, for the contact hook.
-    pub(super) fn dropping_colliders(&self) -> HashSet<ColliderHandle> {
+    pub(super) fn dropping_colliders(&self) -> Set<ColliderHandle> {
         self.drops
             .keys()
             .filter_map(|e| self.entity_colliders.get(e).copied())
@@ -252,7 +252,7 @@ impl PhysicsWorld3D {
         entity: Entity,
         character: ColliderHandle,
         at: &Pose,
-    ) -> HashSet<ColliderHandle> {
+    ) -> Set<ColliderHandle> {
         let dropping = self.dropping(entity);
         self.one_way
             .iter()

@@ -3,7 +3,7 @@
 //! Positions use X/Y; rotation is the angle around Z. Everything else
 //! mirrors the 3D world.
 
-use std::collections::HashMap;
+use crate::det::{Map, Set};
 
 use automata_scene::{Entity, SceneWorld, Transform};
 use glam::{Quat, Vec3};
@@ -37,6 +37,10 @@ mod zone_world;
 
 #[path = "vehicle2d.rs"]
 mod cars;
+
+#[path = "state2d.rs"]
+mod state;
+pub use state::PhysicsState2D;
 
 use crate::components::{
     BodyType, CharacterController, CharacterVelocity, Collider2D, RigidBody, Shape2D,
@@ -143,41 +147,43 @@ pub struct PhysicsWorld2D {
     multibody_joints: MultibodyJointSet,
     ccd: CCDSolver,
     soft_bodies: r2::dynamics::SoftBodySet,
-    body_entities: HashMap<r2::dynamics::RigidBodyHandle, Entity>,
-    entity_bodies: HashMap<Entity, r2::dynamics::RigidBodyHandle>,
-    entity_colliders: HashMap<Entity, ColliderHandle>,
-    controllers: HashMap<Entity, KinematicCharacterController>,
+    body_entities: Map<r2::dynamics::RigidBodyHandle, Entity>,
+    entity_bodies: Map<Entity, r2::dynamics::RigidBodyHandle>,
+    entity_colliders: Map<Entity, ColliderHandle>,
+    controllers: Map<Entity, KinematicCharacterController>,
     /// Bodies made kinematic for a [`crate::Remote`] marker, to give their
     /// own type back when it goes.
-    remote: std::collections::HashSet<Entity>,
-    grounded: HashMap<Entity, bool>,
+    remote: Set<Entity>,
+    grounded: Map<Entity, bool>,
     last_dt: f32,
     /// Every entity's [`crate::Joint`] as built (see `joints2d.rs`).
-    joints: HashMap<Entity, joints::JointSlot>,
+    joints: Map<Entity, joints::JointSlot>,
     /// The fixed body joints to the world hang from.
     ground: Option<r2::dynamics::RigidBodyHandle>,
     /// Joints already warned about (no body, no such partner).
-    joint_warned: std::collections::HashSet<Entity>,
+    joint_warned: Set<Entity>,
     /// Colliders without a rigid body (fixed in place) and the transform
     /// they were placed at.
-    statics: HashMap<Entity, Transform>,
+    statics: Map<Entity, Transform>,
     /// Solid tilemaps and what their colliders were built from (see
     /// [`tilemap_key`]).
-    tilemaps: HashMap<Entity, u64>,
+    tilemaps: Map<Entity, u64>,
     /// The scene's collision layers (from its Physics Settings).
     layers: CollisionLayers,
     /// One-way colliders and their solid side, in local axes (H1c).
-    one_way: HashMap<ColliderHandle, Vector>,
+    one_way: Map<ColliderHandle, Vector>,
     /// The colliders of one-way tilemap cells.
-    tile_one_way: std::collections::HashSet<ColliderHandle>,
+    tile_one_way: Set<ColliderHandle>,
     /// Entities dropping through one-way colliders, and the seconds left.
-    drops: HashMap<Entity, f32>,
+    drops: Map<Entity, f32>,
     /// Bodies with a max speed (m/s).
-    max_speeds: HashMap<r2::dynamics::RigidBodyHandle, f32>,
+    max_speeds: Map<r2::dynamics::RigidBodyHandle, f32>,
     /// Force Zones, surface speeds and what characters stand on (H2a).
     zones: zone_world::ZoneState,
     /// Top-down cars (H2b).
-    cars: HashMap<Entity, cars::CarSlot>,
+    cars: Map<Entity, cars::CarSlot>,
+    /// Steps taken (H3a: the step order scripts' changes land in).
+    steps: u64,
 }
 
 impl std::fmt::Debug for PhysicsWorld2D {
@@ -218,25 +224,26 @@ impl PhysicsWorld2D {
             multibody_joints: MultibodyJointSet::new(),
             ccd: CCDSolver::new(),
             soft_bodies: r2::dynamics::SoftBodySet::new(),
-            body_entities: HashMap::new(),
-            entity_bodies: HashMap::new(),
-            entity_colliders: HashMap::new(),
-            controllers: HashMap::new(),
-            remote: std::collections::HashSet::new(),
-            grounded: HashMap::new(),
+            body_entities: Map::new(),
+            entity_bodies: Map::new(),
+            entity_colliders: Map::new(),
+            controllers: Map::new(),
+            remote: Set::new(),
+            grounded: Map::new(),
             last_dt: 1.0 / 60.0,
-            joints: HashMap::new(),
+            joints: Map::new(),
             ground: None,
-            joint_warned: std::collections::HashSet::new(),
-            statics: HashMap::new(),
-            tilemaps: HashMap::new(),
+            joint_warned: Set::new(),
+            statics: Map::new(),
+            tilemaps: Map::new(),
             layers: CollisionLayers::default(),
-            one_way: HashMap::new(),
-            tile_one_way: std::collections::HashSet::new(),
-            drops: HashMap::new(),
-            max_speeds: HashMap::new(),
+            one_way: Map::new(),
+            tile_one_way: Set::new(),
+            drops: Map::new(),
+            max_speeds: Map::new(),
             zones: zone_world::ZoneState::default(),
-            cars: HashMap::new(),
+            cars: Map::new(),
+            steps: 0,
         }
     }
 
@@ -436,7 +443,7 @@ impl PhysicsWorld2D {
             let switch = if remote {
                 body.body_type = BodyType::KinematicPosition;
                 self.remote.insert(entity).then_some(body.body_type)
-            } else if self.remote.remove(&entity) {
+            } else if self.remote.swap_remove(&entity) {
                 Some(body.body_type)
             } else {
                 None
@@ -504,7 +511,7 @@ impl PhysicsWorld2D {
             .copied()
             .collect();
         for entity in gone {
-            self.statics.remove(&entity);
+            self.statics.swap_remove(&entity);
             self.remove_entity(entity);
         }
         for (entity, collider, t) in wanted {
@@ -554,7 +561,7 @@ impl PhysicsWorld2D {
             .map(|(e, _)| *e)
             .collect();
         for entity in stale {
-            self.tilemaps.remove(&entity);
+            self.tilemaps.swap_remove(&entity);
             self.remove_entity(entity);
         }
         for (entity, key, t) in wanted {
@@ -622,8 +629,8 @@ impl PhysicsWorld2D {
     }
 
     fn remove_entity(&mut self, entity: Entity) {
-        if let Some(body) = self.entity_bodies.remove(&entity) {
-            self.body_entities.remove(&body);
+        if let Some(body) = self.entity_bodies.swap_remove(&entity) {
+            self.body_entities.swap_remove(&body);
             self.bodies.remove(
                 body,
                 &mut self.islands,
@@ -634,11 +641,11 @@ impl PhysicsWorld2D {
                 true,
             );
         }
-        self.entity_colliders.remove(&entity);
-        self.controllers.remove(&entity);
-        self.grounded.remove(&entity);
+        self.entity_colliders.swap_remove(&entity);
+        self.controllers.swap_remove(&entity);
+        self.grounded.swap_remove(&entity);
         self.zones.forget(entity);
-        self.cars.remove(&entity);
+        self.cars.swap_remove(&entity);
         trace!(?entity, "physics: removed 2D body");
     }
 
@@ -813,6 +820,7 @@ impl PhysicsWorld2D {
             &hooks,
             &events,
         );
+        self.steps += 1;
         self.limit_speeds();
         self.carry_characters(scene, carry, dt);
         self.tick_drops(dt);

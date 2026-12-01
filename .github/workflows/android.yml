@@ -21,6 +21,7 @@ on:
       - "Cargo.toml"
       - "game.zip"
       - "examples/oberon/coin_run/**"
+      - "tests/determinism/**"
       - ".github/workflows/android.yml"
 
 env:

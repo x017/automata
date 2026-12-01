@@ -460,6 +460,9 @@ async function start() {
   mark("engine");
 
   const core = pyodide.pyimport("automata._core");
+  // For CI: the physics determinism check's fingerprint in this browser
+  // (web/ci/smoke.mjs compares it with tests/determinism/expected.txt).
+  window.automataDeterminism = () => String(core.determinism_check());
   const audioReady = startAudio(core.web_sample_rate());
 
   await mountStorage(pyodide);

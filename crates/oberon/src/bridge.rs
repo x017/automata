@@ -19,6 +19,12 @@
 //!   once (`answer` on stdin) from the colliders the frame was sent with
 //!   ([`PlayQueries`]), so scripts get the same answers as in the game.
 //!
+//! Physics snapshots (`ctx.physics.snapshot()` / `restore`) ride the frame
+//! reply (`snap`: tokens to take, one to restore, tokens to drop). Play
+//! keeps the saved worlds under the runner's tokens and tells the next
+//! frame which step each was taken at (`snaps`); every frame carries the
+//! physics step and fingerprint (`phys`).
+//!
 //! Frames are pipelined, never awaited: Oberon sends the next frame only
 //! after the previous reply arrived and applies replies as they come, so a
 //! slow script lowers the script tick rate instead of freezing the editor.
@@ -259,6 +265,11 @@ pub struct FrameInput {
     pub net: Option<Json>,
     /// The colliders scripts' shape queries ask this frame.
     pub queries: Option<Arc<PlayQueries>>,
+    /// The physics step number and both worlds' fingerprint
+    /// (`ctx.physics.step`, `ctx.physics.hash()`); `None` outside Play.
+    pub physics: Option<(u64, u64)>,
+    /// The steps the last reply's snapshots were taken at: `(token, step)`.
+    pub snapshots_taken: Vec<(i64, u64)>,
 }
 
 /// Play's colliders as scripts' shape queries see them in one frame
@@ -491,6 +502,48 @@ pub struct FrameReply {
     pub net: Vec<crate::net::NetOp>,
     /// `ctx.physics.debug` turned Show Colliders on or off.
     pub physics_debug: Option<bool>,
+    /// `ctx.physics.snapshot()` / `restore()` requests (boxed: rarely
+    /// any).
+    pub snapshots: Box<SnapshotOps>,
+}
+
+/// A frame's physics snapshot requests, applied in this order where the
+/// frame's physics changes land: take, restore, forget.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SnapshotOps {
+    /// Tokens to save both physics worlds under.
+    pub take: Vec<i64>,
+    /// The token to rewind both physics worlds to.
+    pub restore: Option<i64>,
+    /// Tokens the scripts no longer hold.
+    pub forget: Vec<i64>,
+}
+
+impl SnapshotOps {
+    /// Whether the reply asks for nothing.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.take.is_empty() && self.restore.is_none() && self.forget.is_empty()
+    }
+}
+
+fn parse_snapshot_ops(v: Option<&Json>) -> SnapshotOps {
+    let Some(v) = v else {
+        return SnapshotOps::default();
+    };
+    let ints = |key: &str| {
+        v.get(key)
+            .and_then(Json::as_arr)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(Json::as_i64)
+            .collect()
+    };
+    SnapshotOps {
+        take: ints("take"),
+        restore: v.get("restore").and_then(Json::as_i64),
+        forget: ints("forget"),
+    }
 }
 
 /// Player settings a script changed (or that were loaded from the
@@ -1192,6 +1245,33 @@ fn frame_input_json(msg: &mut Json, input: &FrameInput) {
     }
     if let Some(net) = &input.net {
         msg.set("net", net.clone());
+    }
+    if let Some((step, hash)) = input.physics {
+        #[allow(clippy::cast_possible_wrap)] // steps fit in i64
+        let step = Json::Int(step as i64);
+        msg.set(
+            "phys",
+            Json::Arr(vec![
+                step,
+                Json::from(automata_physics::hash_hex(hash).as_str()),
+            ]),
+        );
+    }
+    if !input.snapshots_taken.is_empty() {
+        msg.set(
+            "snaps",
+            Json::Arr(
+                input
+                    .snapshots_taken
+                    .iter()
+                    .map(|&(token, step)| {
+                        #[allow(clippy::cast_possible_wrap)] // steps fit in i64
+                        let step = Json::Int(step as i64);
+                        Json::Arr(vec![Json::Int(token), step])
+                    })
+                    .collect(),
+            ),
+        );
     }
     if !input.spawned.is_empty() {
         msg.set(
@@ -2067,6 +2147,7 @@ pub fn parse_msg(line: &str) -> Option<BridgeMsg> {
                     .filter_map(crate::net::parse_op)
                     .collect(),
                 physics_debug: v.get("physics_debug").and_then(Json::as_bool),
+                snapshots: Box::new(parse_snapshot_ops(v.get("snap"))),
             })
         }
         "bye" => BridgeMsg::Bye,
@@ -2209,6 +2290,41 @@ mod tests {
         };
         // Strength is clamped to 0..10; malformed entries are skipped.
         assert_eq!(splashes, vec![([1.0, 0.5, -2.0], 2.0), ([0.0; 3], 10.0)]);
+    }
+
+    #[test]
+    fn the_physics_step_and_snapshots_cross_the_bridge() {
+        let mut msg = Json::obj::<&str>([]);
+        frame_input_json(&mut msg, &FrameInput::default());
+        assert!(msg.get("phys").is_none() && msg.get("snaps").is_none());
+        let input = FrameInput {
+            physics: Some((42, 0x00ab_cdef_0123_4567)),
+            snapshots_taken: vec![(3, 40), (4, 40)],
+            ..FrameInput::default()
+        };
+        frame_input_json(&mut msg, &input);
+        assert_eq!(
+            msg.get("phys"),
+            Some(&Json::Arr(vec![
+                Json::Int(42),
+                Json::from("00abcdef01234567")
+            ]))
+        );
+        assert_eq!(
+            msg.get("snaps").map(Json::dump).as_deref(),
+            Some("[[3,40],[4,40]]")
+        );
+        let msg = parse_msg(r#"{"op":"frame","writes":[],"snap":{"take":["x",5],"restore":null}}"#);
+        let Some(BridgeMsg::Frame(FrameReply { snapshots, .. })) = msg else {
+            panic!("{msg:?}");
+        };
+        assert_eq!(snapshots.take, vec![5]);
+        assert!(snapshots.restore.is_none() && snapshots.forget.is_empty());
+        let msg = parse_msg(r#"{"op":"frame","writes":[]}"#);
+        let Some(BridgeMsg::Frame(FrameReply { snapshots, .. })) = msg else {
+            panic!("{msg:?}");
+        };
+        assert!(snapshots.is_empty());
     }
 
     #[test]

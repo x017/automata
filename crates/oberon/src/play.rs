@@ -174,6 +174,19 @@ pub struct PlaySession {
     spawned: Vec<(i64, Result<u64, String>)>,
     /// The game's network session (`ctx.net`).
     pub net: crate::net::PlayNet,
+    /// Physics worlds scripts saved (`ctx.physics.snapshot()`), by the
+    /// runner's token.
+    snapshots: HashMap<i64, PlaySnapshot>,
+    /// The steps the last reply's snapshots were taken at, for the next
+    /// frame's [`FrameInput::snapshots_taken`].
+    snapshots_taken: Vec<(i64, u64)>,
+}
+
+/// Both physics worlds as a script saved them.
+#[derive(Clone)]
+struct PlaySnapshot {
+    world3d: automata_physics::PhysicsState3D,
+    world2d: automata_physics::PhysicsState2D,
 }
 
 /// Network games make and remove copies of other machines' objects here.
@@ -321,6 +334,8 @@ impl PlaySession {
             nav,
             nav_warning,
             spawned: Vec::new(),
+            snapshots: HashMap::new(),
+            snapshots_taken: Vec::new(),
             net: crate::net::PlayNet::default(),
         }
     }
@@ -539,6 +554,11 @@ impl PlaySession {
             nav: self.nav.clone(),
             spawned: self.spawned.clone(),
             queries: Some(std::sync::Arc::new(queries)),
+            physics: Some((
+                self.physics.steps(),
+                automata_physics::world_hash(&self.physics, &self.physics2d),
+            )),
+            snapshots_taken: self.snapshots_taken.clone(),
             ..FrameInput::default()
         }
     }
@@ -568,9 +588,10 @@ impl PlaySession {
         }
     }
 
-    /// Applies a whole runner reply: spawns, entity writes, sounds,
-    /// splashes, HUD, cursor.
+    /// Applies a whole runner reply: physics snapshots, spawns, entity
+    /// writes, sounds, splashes, HUD, cursor.
     pub fn apply_frame(&mut self, reply: &FrameReply) {
+        self.apply_snapshots(&reply.snapshots);
         self.spawned = reply
             .spawns
             .iter()
@@ -627,6 +648,40 @@ impl PlaySession {
         }
         if reply.settings.graphics.is_some() {
             self.graphics = reply.settings.graphics;
+        }
+    }
+
+    /// Takes, restores and drops physics snapshots, before the reply's
+    /// other changes (so they land on the restored world).
+    fn apply_snapshots(&mut self, ops: &crate::bridge::SnapshotOps) {
+        self.snapshots_taken.clear();
+        if ops.is_empty() {
+            return;
+        }
+        if !ops.take.is_empty() {
+            let saved = PlaySnapshot {
+                world3d: self.physics.save_state(),
+                world2d: self.physics2d.save_state(),
+            };
+            let step = self.physics.steps();
+            for &token in &ops.take {
+                self.snapshots.insert(token, saved.clone());
+                self.snapshots_taken.push((token, step));
+            }
+        }
+        if let Some(saved) = ops.restore.and_then(|t| self.snapshots.get(&t)).cloned() {
+            // Put the stepped poses back first: smoothing would otherwise
+            // write its old ones over the restored ones next frame.
+            self.smoothing.restore(self.scene.world_mut());
+            self.smoothing.clear();
+            self.physics
+                .restore_state(&saved.world3d, self.scene.world_mut());
+            self.physics2d
+                .restore_state(&saved.world2d, self.scene.world_mut());
+            self.write_back();
+        }
+        for token in &ops.forget {
+            self.snapshots.remove(token);
         }
     }
 
@@ -2611,6 +2666,79 @@ pub(crate) mod tests {
             panic!("a frame reply");
         };
         assert_eq!(reply.physics_debug, Some(false));
+    }
+
+    /// Physics snapshots in Play (H3a): a reply's `snap` saves both worlds
+    /// under the runner's tokens (the next frame says at which step), a
+    /// later restore rewinds the step counter, the bodies and the shown
+    /// document, and each frame carries the step and fingerprint.
+    #[test]
+    fn play_takes_and_restores_physics_snapshots() {
+        use crate::bridge::{BridgeMsg, SnapshotOps};
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/script_conformance/snapshots");
+        let doc = Document::load(&dir.join("scene.ron")).unwrap();
+        let ball = doc
+            .entities
+            .iter()
+            .position(|e| e.name() == "Ball")
+            .unwrap();
+        let height =
+            |play: &PlaySession| play.doc.entities[ball].data.transform.unwrap().position[1];
+        let mut play = PlaySession::start(&doc);
+        for _ in 0..3 {
+            play.step_once();
+        }
+        play.write_back();
+        let (step, hash) = play.frame_input().physics.unwrap();
+        let reply = |ops: SnapshotOps| FrameReply {
+            snapshots: Box::new(ops),
+            ..FrameReply::default()
+        };
+        play.apply_frame(&reply(SnapshotOps {
+            take: vec![7],
+            ..SnapshotOps::default()
+        }));
+        assert_eq!(play.frame_input().snapshots_taken, vec![(7, step)]);
+        let saved_height = height(&play);
+        for _ in 0..30 {
+            play.step_once();
+        }
+        play.write_back();
+        assert!(height(&play) < saved_height - 1.0);
+        play.apply_frame(&reply(SnapshotOps {
+            restore: Some(7),
+            ..SnapshotOps::default()
+        }));
+        assert_eq!(play.frame_input().snapshots_taken, Vec::new());
+        assert_eq!(play.frame_input().physics, Some((step, hash)));
+        assert!((height(&play) - saved_height).abs() < 1e-6);
+        // Dropped tokens restore nothing.
+        play.apply_frame(&reply(SnapshotOps {
+            forget: vec![7],
+            ..SnapshotOps::default()
+        }));
+        play.step_once();
+        let after = play.frame_input().physics.unwrap();
+        play.apply_frame(&reply(SnapshotOps {
+            restore: Some(7),
+            ..SnapshotOps::default()
+        }));
+        assert_eq!(play.frame_input().physics, Some(after));
+        // The reply's `snap` record parses from the runner's JSON.
+        let Some(BridgeMsg::Frame(reply)) = crate::bridge::parse_msg(
+            r#"{"op":"frame","writes":[],"snap":{"take":[3,4],"restore":2,"forget":[1]}}"#,
+        ) else {
+            panic!("a frame reply");
+        };
+        assert_eq!(
+            *reply.snapshots,
+            SnapshotOps {
+                take: vec![3, 4],
+                restore: Some(2),
+                forget: vec![1],
+            }
+        );
     }
 
     /// Net Courtyard replicates from Play (F1c): Play hosts through the

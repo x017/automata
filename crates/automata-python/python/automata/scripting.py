@@ -575,6 +575,24 @@ class _EngineBackend(api.Backend):
     def splash(self, position: Any, strength: float) -> None:
         self.ctx.physics.splash(tuple(position), strength)
 
+    # --- determinism (H3a) ------------------------------------------------
+
+    def physics_step(self) -> int:
+        return int(self.ctx.physics.step)
+
+    def physics_hash(self) -> str:
+        return str(self.ctx.physics.hash())
+
+    def physics_snapshot(self) -> Any:
+        # The engine's own snapshot object (filled after the callback).
+        return self.ctx.physics.snapshot()
+
+    def physics_snapshot_step(self, token: Any) -> Any:
+        return token.step
+
+    def physics_restore(self, token: Any) -> None:
+        self.ctx.physics.restore(token)
+
     def burst(self, preset: Any, fields: Any, position: Any, direction: Any, count: Any) -> None:
         if preset:
             emitter = _core.ParticleEmitter.preset(preset, **fields)

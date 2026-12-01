@@ -21,7 +21,9 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use automata_physics::{PhysicsWorld2D, PhysicsWorld3D, QueryShape, RayFilter};
+use automata_physics::{
+    PhysicsState2D, PhysicsState3D, PhysicsWorld2D, PhysicsWorld3D, QueryShape, RayFilter,
+};
 use automata_scene::{Entity as EntityId, SceneWorld};
 use glam::Vec3;
 use pyo3::exceptions::PyTypeError;
@@ -118,21 +120,94 @@ pub struct PhysicsFrame {
     pub next_key: u64,
     /// Show Colliders turned on or off this frame (`ctx.physics.debug`).
     pub debug: Option<bool>,
+    /// Snapshots asked for this frame, filled after the callback.
+    pub snapshots: Vec<SnapshotCell>,
+    /// The snapshot to rewind to after the callback (the last asked).
+    pub restore: Option<SnapshotCell>,
+}
+
+/// Both physics worlds as saved by `ctx.physics.snapshot()`.
+#[derive(Debug, Clone)]
+pub struct SavedWorlds {
+    /// The 3D world.
+    pub world3d: PhysicsState3D,
+    /// The 2D world.
+    pub world2d: PhysicsState2D,
+}
+
+/// Where a snapshot lands once it's taken (empty until then).
+pub type SnapshotCell = Rc<RefCell<Option<SavedWorlds>>>;
+
+/// A saved physics world (`ctx.physics.snapshot()`): give it to
+/// `ctx.physics.restore` to rewind. Taken where the frame's physics changes
+/// land, so `step` is `None` until the frame ends.
+#[pyclass(name = "PhysicsSnapshot", module = "automata._core", unsendable)]
+#[derive(Clone)]
+pub struct PyPhysicsSnapshot {
+    cell: SnapshotCell,
+}
+
+impl std::fmt::Debug for PyPhysicsSnapshot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PhysicsSnapshot")
+            .field("step", &self.step())
+            .finish()
+    }
+}
+
+#[pymethods]
+impl PyPhysicsSnapshot {
+    /// The physics step number it holds (`None` until the end of the
+    /// frame that took it).
+    #[getter]
+    fn step(&self) -> Option<u64> {
+        self.cell.borrow().as_ref().map(|s| s.world3d.step())
+    }
+
+    fn __repr__(&self) -> String {
+        match self.step() {
+            Some(step) => format!("PhysicsSnapshot(step={step})"),
+            None => "PhysicsSnapshot(step=None)".to_string(),
+        }
+    }
 }
 
 /// Shared frame state between the physics views and the game loop.
 pub type PhysicsQueue = Rc<RefCell<PhysicsFrame>>;
 
-/// Applies queued mutations and resolves queued raycasts.
+/// Applies queued mutations and resolves queued raycasts. Snapshots are
+/// taken first, then a restore, then the mutations (which land on the
+/// restored world): the step order every runner follows.
 pub fn apply_physics_ops(
     world3d: &mut PhysicsWorld3D,
     world2d: &mut PhysicsWorld2D,
+    scene: &mut SceneWorld,
     queue: &PhysicsQueue,
 ) {
-    let (ops, rays) = {
+    let (ops, rays, snapshots, restore) = {
         let mut q = queue.borrow_mut();
-        (std::mem::take(&mut q.ops), std::mem::take(&mut q.rays))
+        (
+            std::mem::take(&mut q.ops),
+            std::mem::take(&mut q.rays),
+            std::mem::take(&mut q.snapshots),
+            q.restore.take(),
+        )
     };
+    if !snapshots.is_empty() {
+        let saved = SavedWorlds {
+            world3d: world3d.save_state(),
+            world2d: world2d.save_state(),
+        };
+        for cell in snapshots {
+            *cell.borrow_mut() = Some(saved.clone());
+        }
+    }
+    if let Some(cell) = restore {
+        if let Some(saved) = cell.borrow().as_ref() {
+            world3d.restore_state(&saved.world3d, scene);
+            world2d.restore_state(&saved.world2d, scene);
+        }
+    }
     for op in ops {
         match op {
             PhysicsOp::Impulse3D { entity, impulse } => world3d.apply_impulse(entity, impulse),
@@ -238,6 +313,10 @@ pub struct PyPhysics {
     /// Whether colliders are shown (as of this frame's start, or as set
     /// since).
     debug: bool,
+    /// The physics step number as the frame starts.
+    step: u64,
+    /// The 3D and 2D worlds' fingerprints as the frame starts.
+    hashes: (u64, u64),
 }
 
 impl std::fmt::Debug for PyPhysics {
@@ -284,12 +363,15 @@ impl PyPhysics {
             nav: None,
             queue,
             debug: false,
+            step: world.steps(),
+            hashes: (world.state_hash(), 0),
         }
     }
 
     /// Adds the 2D world's colliders, for the 2D shape queries.
     pub(crate) fn with_2d(mut self, world: &PhysicsWorld2D) -> Self {
         self.colliders2d = Rc::new(world.collider_snapshot());
+        self.hashes.1 = world.state_hash();
         self
     }
 
@@ -332,6 +414,41 @@ impl PyPhysics {
 
 #[pymethods]
 impl PyPhysics {
+    /// The physics step number: how many fixed steps the world has taken
+    /// (a restore rewinds it). This frame's physics changes land between
+    /// this step and the next.
+    #[getter]
+    fn step(&self) -> u64 {
+        self.step
+    }
+
+    /// A fingerprint of both physics worlds as the frame starts, as 16 hex
+    /// digits: the step number and every body's pose and velocity, bit for
+    /// bit. The same inputs give the same hash on every platform.
+    fn hash(&self) -> String {
+        automata_physics::hash_hex(automata_physics::combine_hashes(
+            self.hashes.0,
+            self.hashes.1,
+        ))
+    }
+
+    /// Saves both physics worlds where this frame's physics changes land
+    /// (after the callback, before them). Returns the snapshot at once;
+    /// its `step` reads `None` until the frame ends.
+    #[pyo3(name = "snapshot")]
+    fn take_snapshot(&self) -> PyPhysicsSnapshot {
+        let cell: SnapshotCell = Rc::default();
+        self.queue.borrow_mut().snapshots.push(Rc::clone(&cell));
+        PyPhysicsSnapshot { cell }
+    }
+
+    /// Rewinds both physics worlds to `snapshot` where this frame's
+    /// physics changes land (they then apply on top). A snapshot taken
+    /// this same frame is taken first, so restoring it changes nothing.
+    fn restore(&self, snapshot: &PyPhysicsSnapshot) {
+        self.queue.borrow_mut().restore = Some(Rc::clone(&snapshot.cell));
+    }
+
     /// Whether the scene has a navigation mesh (it has once a
     /// `Navigation` or a `NavAgent` is in it and the level has floor).
     #[getter]
@@ -736,4 +853,13 @@ impl PyPhysics2D {
     fn body_count(&self) -> usize {
         self.body_count
     }
+}
+
+/// Runs the cross-platform physics determinism check for `steps` fixed
+/// steps and returns its fingerprint as 16 hex digits. Every platform the
+/// engine runs on prints the same (CI compares them).
+#[pyfunction]
+#[pyo3(signature = (steps = automata_physics::determinism::DEFAULT_STEPS))]
+pub fn determinism_check(steps: u32) -> String {
+    automata_physics::hash_hex(automata_physics::determinism::run(steps).hash)
 }

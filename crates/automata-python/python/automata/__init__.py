@@ -110,6 +110,7 @@ from ._core import (
     ParticleEmitter,
     Physics,
     Physics2D,
+    PhysicsSnapshot,
     PointLight,
     Prefab,
     Ragdoll,
@@ -140,6 +141,7 @@ from ._core import (
     asset_root,
     check_shader,
     check_video,
+    determinism_check,
     set_asset_root,
 )
 
@@ -308,6 +310,7 @@ __all__ = [
     "ParticleEmitter",
     "Physics",
     "Physics2D",
+    "PhysicsSnapshot",
     "Ragdoll",
     "PointLight",
     "Prefab",
@@ -338,6 +341,7 @@ __all__ = [
     "__version__",
     "asset_root",
     "check_shader",
+    "determinism_check",
     "check_video",
     "set_asset_root",
 ]

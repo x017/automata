@@ -48,6 +48,8 @@
 
 pub mod components;
 pub mod debug;
+pub mod det;
+pub mod determinism;
 pub mod events;
 pub mod grass;
 pub mod joint;
@@ -61,6 +63,7 @@ pub mod vehicle;
 pub mod world;
 pub mod world2d_impl;
 pub mod world3d_impl;
+pub mod world_state;
 pub mod zones;
 
 pub use components::{
@@ -82,8 +85,9 @@ pub use world::{
     CharacterMove, PhysicsTick, QueryShape, QueryShape2D, QueryShape3D, RayFilter, RayHit,
     WaterSplash,
 };
-pub use world2d_impl::{ColliderSnapshot2D, PhysicsWorld2D};
-pub use world3d_impl::{ColliderSnapshot, PhysicsWorld3D, WorldShape};
+pub use world2d_impl::{ColliderSnapshot2D, PhysicsState2D, PhysicsWorld2D};
+pub use world3d_impl::{ColliderSnapshot, PhysicsState3D, PhysicsWorld3D, WorldShape};
+pub use world_state::{combine_hashes, hash_hex, world_hash};
 pub use zones::{Falloff, ForceZone, ZoneEdit, ZoneKind};
 
 /// Everything you need to use physics: `use automata_physics::prelude::*`.

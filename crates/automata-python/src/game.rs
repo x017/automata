@@ -381,8 +381,8 @@ struct FrameExtras<'a> {
 /// Applies the frame's queued physics changes (and raycasts), and Show
 /// Colliders if a script switched it.
 fn apply_physics(ctx: &mut AppContext<'_>, physics_queue: &crate::physics::PhysicsQueue) {
-    let (w3, w2, _) = ctx.world_state_mut().physics_parts();
-    crate::physics::apply_physics_ops(w3, w2, physics_queue);
+    let (w3, w2, scene) = ctx.world_state_mut().physics_parts();
+    crate::physics::apply_physics_ops(w3, w2, scene.world_mut(), physics_queue);
     let debug = physics_queue.borrow_mut().debug.take();
     if let Some(on) = debug {
         ctx.world_state_mut().set_physics_debug(on);

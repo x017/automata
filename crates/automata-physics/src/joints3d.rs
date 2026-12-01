@@ -2,7 +2,7 @@
 //! components, keeping them in step with edits, measuring them and
 //! snapping the ones pushed past their break force.
 
-use std::collections::HashSet;
+use crate::det::Set;
 
 use automata_scene::{Entity, Name, SceneWorld};
 use glam::{Quat, Vec3};
@@ -67,24 +67,24 @@ impl PhysicsWorld3D {
             .filter(|(e, _)| scene.get::<&crate::components::Collider2D>(*e).is_err())
             .map(|(e, j)| (e, j.clone()))
             .collect();
-        let present: HashSet<Entity> = specs.iter().map(|(e, _)| *e).collect();
+        let present: Set<Entity> = specs.iter().map(|(e, _)| *e).collect();
         let gone: Vec<Entity> = self
             .joints
             .keys()
-            .filter(|e| !present.contains(e))
+            .filter(|e| !present.contains(*e))
             .copied()
             .collect();
         for entity in gone {
-            if let Some(slot) = self.joints.remove(&entity) {
+            if let Some(slot) = self.joints.swap_remove(&entity) {
                 if let Some(handle) = slot.handle {
                     self.impulse_joints.remove(handle, true);
                 }
             }
-            self.joint_warned.remove(&entity);
+            self.joint_warned.swap_remove(&entity);
         }
 
         for (entity, spec) in specs {
-            let Some(mut slot) = self.joints.remove(&entity) else {
+            let Some(mut slot) = self.joints.swap_remove(&entity) else {
                 let slot = self.build_joint(scene, entity, spec, false);
                 self.joints.insert(entity, slot);
                 continue;
@@ -242,7 +242,7 @@ impl PhysicsWorld3D {
         slot.body2 = Some(body2);
         slot.pending = false;
         slot.ever_attached = true;
-        self.joint_warned.remove(&entity);
+        self.joint_warned.swap_remove(&entity);
         slot
     }
 
@@ -335,7 +335,7 @@ fn measure(kind: JointKind, world1: Pose, world2: Pose) -> f32 {
         JointKind::Hinge => {
             let q = world1.rotation.inverse() * world2.rotation;
             let q = if q.w < 0.0 { -q } else { q };
-            2.0 * q.x.atan2(q.w)
+            2.0 * crate::det::atan2(q.x, q.w)
         }
         JointKind::Slider => {
             let axis = world1.rotation * Vec3::X;

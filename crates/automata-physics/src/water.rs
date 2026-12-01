@@ -293,13 +293,13 @@ impl PhysicsWorld3D {
         for (handle, dent, sinking, level) in dents {
             let old = match dent {
                 Some(dent) => self.dents.insert(handle, dent),
-                None => self.dents.remove(&handle),
+                None => self.dents.swap_remove(&handle),
             };
             // Hitting the water hard splashes, on top of the water pushed
             // aside: harder and bigger, bigger splash.
             if let (None, Some(dent)) = (old, dent) {
                 if sinking > SPLASH_SPEED {
-                    let size = (dent.radius / 0.7).powi(2);
+                    let size = (dent.radius / 0.7) * (dent.radius / 0.7);
                     let strength = (sinking - SPLASH_SPEED) * 0.3 * size;
                     let at = Vec3::new(dent.center.x, 0.0, dent.center.y);
                     self.ripples.splash(at, strength.min(10.0));
@@ -370,7 +370,7 @@ impl PhysicsWorld3D {
             let strength = (wind - SPRAY_WIND) / (1.0 - SPRAY_WIND);
             self.spray_carry += SPRAY_RATE * strength * dt;
             let crest = surface.level() + (surface.max_height() - surface.level()) * 0.4;
-            let (dz, dx) = direction.sin_cos();
+            let (dz, dx) = crate::det::sin_cos(direction);
             let downwind = Vec3::new(dx, 0.0, dz);
             while self.spray_carry >= 1.0 {
                 self.spray_carry -= 1.0;
@@ -378,7 +378,10 @@ impl PhysicsWorld3D {
                 for _ in 0..6 {
                     let angle = spray_random(&mut self.spray_rng) * std::f32::consts::TAU;
                     let r = SPRAY_REACH * spray_random(&mut self.spray_rng).sqrt();
-                    let (x, z) = (center.x + angle.cos() * r, center.y + angle.sin() * r);
+                    let (x, z) = (
+                        center.x + crate::det::cos(angle) * r,
+                        center.y + crate::det::sin(angle) * r,
+                    );
                     if !surface.contains(x, z) {
                         continue;
                     }

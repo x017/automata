@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Emulator smoke test for the SDL spike APK (android/app):
 #
-# 1. it starts and draws frames (screenshot 1-running.png),
+# 1. it starts, gives the committed physics determinism hash
+#    (tests/determinism/expected.txt) and draws frames (1-running.png),
 # 2. a tap reaches the game as a touch,
 # 3. Home sends it to the background: the engine lets go of the surface,
 # 4. coming back attaches a new surface and frames run again
@@ -32,6 +33,14 @@ wait_for "automata-spike stdlib (ok|missing)" 60
 if log | grep -q "automata-spike stdlib missing"; then
   log | grep "automata-spike stdlib missing"
   echo "::error::standard library modules are missing from the APK"
+  exit 1
+fi
+wait_for "automata-spike determinism [0-9a-f]+" 60
+want=$(grep -v '^#' "$(dirname "$0")/../../tests/determinism/expected.txt" | grep -m1 .)
+got=$(log | grep -oE "automata-spike determinism [0-9a-f]+" | head -1 | awk '{ print $3 }')
+echo "determinism check: $got (expected $want)"
+if [ "$got" != "$want" ]; then
+  echo "::error title=Physics determinism::Android's physics gave $got, not the committed $want"
   exit 1
 fi
 wait_for "GPU adapter selected" 60

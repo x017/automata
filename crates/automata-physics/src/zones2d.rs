@@ -2,7 +2,7 @@
 //! that carry the characters standing on them. The shared rules are in
 //! [`crate::zones`]; the 3D twin is `zones3d.rs`.
 
-use std::collections::{HashMap, HashSet};
+use crate::det::{Map, Set};
 
 use automata_scene::{Entity, SceneWorld, Transform};
 use glam::{Vec2, Vec3};
@@ -29,19 +29,19 @@ struct ZoneSlot {
 }
 
 /// The zones' and surfaces' state between steps.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(super) struct ZoneState {
     zones: Vec<ZoneSlot>,
     /// Colliders with a surface speed, in their local axes.
-    pub(super) surfaces: HashMap<ColliderHandle, Vector>,
+    pub(super) surfaces: Map<ColliderHandle, Vector>,
     /// What was inside each zone last step: (zone entity, body).
-    inside: HashSet<(Entity, RigidBodyHandle)>,
+    inside: Set<(Entity, RigidBodyHandle)>,
     /// Each character's acceleration from the zones it's in this step.
-    forces: HashMap<Entity, Vec3>,
+    forces: Map<Entity, Vec3>,
     /// Characters launched by an impulse zone this frame.
-    launches: HashMap<Entity, Vec3>,
+    launches: Map<Entity, Vec3>,
     /// What each character stood on after its last move, and its up.
-    standing: HashMap<Entity, (ColliderHandle, Vec2)>,
+    standing: Map<Entity, (ColliderHandle, Vec2)>,
 }
 
 /// A character to carry this step: its ground and where that started.
@@ -55,9 +55,9 @@ pub(super) struct CarryStart {
 impl ZoneState {
     /// Forgets an entity (despawned or its body removed).
     pub(super) fn forget(&mut self, entity: Entity) {
-        self.forces.remove(&entity);
-        self.launches.remove(&entity);
-        self.standing.remove(&entity);
+        self.forces.swap_remove(&entity);
+        self.launches.swap_remove(&entity);
+        self.standing.swap_remove(&entity);
         self.zones.retain(|z| z.entity != entity);
         self.inside.retain(|(z, _)| *z != entity);
     }
@@ -75,7 +75,7 @@ impl PhysicsWorld2D {
     /// `sync_motion`, which turns the contact hook on for the surfaces.
     pub(super) fn sync_zones(&mut self, scene: &SceneWorld) {
         let mut zones = Vec::new();
-        let mut surfaces = HashMap::new();
+        let mut surfaces = Map::new();
         for (entity, collider, zone) in
             &mut scene.query::<(Entity, &Collider2D, Option<&ForceZone>)>()
         {
@@ -96,7 +96,7 @@ impl PhysicsWorld2D {
         }
         self.zones.zones = zones;
         self.zones.surfaces = surfaces;
-        let live: HashSet<Entity> = self.zones.zones.iter().map(|z| z.entity).collect();
+        let live: Set<Entity> = self.zones.zones.iter().map(|z| z.entity).collect();
         self.zones.inside.retain(|(z, _)| live.contains(z));
     }
 
@@ -139,7 +139,7 @@ impl PhysicsWorld2D {
             self.zones.inside.clear();
             return;
         }
-        let mut inside = HashSet::new();
+        let mut inside = Set::new();
         let mut pushes: Vec<(RigidBodyHandle, Option<Entity>, Vec3, Vec3)> = Vec::new();
         for slot in &self.zones.zones {
             let Some(zc) = self.colliders.get(slot.collider) else {
@@ -164,7 +164,7 @@ impl PhysicsWorld2D {
                     .exclude_collider(slot.collider)
                     .groups(zc.collision_groups()),
             );
-            let mut seen = HashSet::new();
+            let mut seen = Set::new();
             for (_, c) in query.intersect_shape(pose, zc.shape()) {
                 let Some(body) = c.parent().filter(|b| Some(*b) != own_body) else {
                     continue;
@@ -229,7 +229,7 @@ impl PhysicsWorld2D {
         shape: &dyn r2::parry::shape::Shape,
         at: &Pose,
         up: Vec2,
-        skip: &HashSet<ColliderHandle>,
+        skip: &Set<ColliderHandle>,
     ) {
         let Some(groups) = self
             .entity_colliders
@@ -264,7 +264,7 @@ impl PhysicsWorld2D {
                 self.zones.standing.insert(entity, (ground, up));
             }
             None => {
-                self.zones.standing.remove(&entity);
+                self.zones.standing.swap_remove(&entity);
             }
         }
     }
