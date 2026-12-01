@@ -98,6 +98,11 @@ at.Tilemap.from_rows(rows_text, legend, **same options)   # top row first
 tm.get(x, y) -> int                # 0 empty, n tile n-1, -n auto-tile n-1
 tm.tile_at(x, y) -> int | None     # the tile shown, auto-tiles resolved
 tm.set(x, y, value) / tm.fill((x0, y0), (x1, y1), value) / tm.resize(w, h)
+# set/fill(..., flip_x=False, flip_y=False, rotate=False): a turned tile
+# (flips, then a quarter turn clockwise; auto-tiles aren't turned)
+tm.orientation_at(x, y) -> (flip_x, flip_y, rotate)
+tm.region((x0, y0), (x1, y1)) -> [[int]]   # rows, top first; turns kept
+tm.stamp((x, y), rows)             # bottom-left at (x, y); 0 leaves a cell
 # Tilemap(..., one_way=[1, -1]): cell values whose tiles are one-way from
 # above (n tile n-1, -n auto-tile n-1; ValueError for 0);
 # tm.one_way (sorted), tm.with_one_way([...])

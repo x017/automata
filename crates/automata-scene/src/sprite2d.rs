@@ -517,15 +517,24 @@ fn record_tilemap(map: &Tilemap, global: &GlobalTransform, tex: &Texture, out: &
                 0.0,
             );
             let centre = m.transform_point3(local);
+            // Flips swap the texture window; a quarter turn turns the quad
+            // (its sides swap, so a stretched map still lines up).
+            let turn = map.orientation_at(i64::from(x), i64::from(y));
+            let (uv, extra) = turn.draw(inset(map.tile_uv(tile), tex.size(), texels));
+            let size = if turn.rotate {
+                Vec2::new(size.y, size.x)
+            } else {
+                size
+            };
             out.push(Pending {
                 layer: map.layer,
                 z: translation.z,
                 sprite: Sprite::new(tex.clone())
                     .position(centre.truncate())
                     .size(size)
-                    .rotation(z_rotation)
+                    .rotation(z_rotation + extra)
                     .color(map.color)
-                    .uv(inset(map.tile_uv(tile), tex.size(), texels)),
+                    .uv(uv),
             });
         }
     }

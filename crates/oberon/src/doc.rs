@@ -1752,6 +1752,16 @@ impl Document {
         })
     }
 
+    /// Applies a tile tool's edit to entity `id`'s Tilemap: one undo step,
+    /// or (with `gesture`, a pattern brush's dabs) one per stroke.
+    pub fn edit_tiles(&mut self, id: u64, edit: &crate::tiles::TileEdit, gesture: bool) -> bool {
+        self.modify(id, gesture, |d| {
+            if let Some(map) = &mut d.tilemap {
+                edit.apply(map);
+            }
+        })
+    }
+
     /// Paints entity `id`'s Terrain by its shape: sand along the scene's
     /// water (its first Water's height, else y = 0) up to `beach` metres
     /// above it, rock on slopes over `cliff` degrees, dirt below those,

@@ -412,12 +412,16 @@ pub fn pick_box(doc: &Document, proj: &Projector, a: (f32, f32), b: (f32, f32)) 
         .collect()
 }
 
+/// A tile hit: the point and the plane's normal, a cell's world size and
+/// the cell.
+pub type TileHit = ((Vec3, Vec3), f32, (i64, i64));
+
 /// Where the world ray `origin` + t·`dir` meets entity `id`'s Tilemap
 /// plane, snapped to the middle of the cell there: the point, the plane's
-/// normal, and a cell's world size. `None` without a tilemap or when the
-/// ray runs along the plane.
+/// normal, a cell's world size and the cell (which may be off the map).
+/// `None` without a tilemap or when the ray runs along the plane.
 #[must_use]
-pub fn tile_hit(doc: &Document, id: u64, origin: Vec3, dir: Vec3) -> Option<((Vec3, Vec3), f32)> {
+pub fn tile_hit(doc: &Document, id: u64, origin: Vec3, dir: Vec3) -> Option<TileHit> {
     let e = &doc.entities[doc.index_of(id)?];
     let map = e.data.tilemap.as_ref()?;
     let model = doc.world_matrix(e).unwrap_or(Mat4::IDENTITY);
@@ -441,7 +445,7 @@ pub fn tile_hit(doc: &Document, id: u64, origin: Vec3, dir: Vec3) -> Option<((Ve
     let centre = Vec3::new((cx as f32 + 0.5) * size, (cy as f32 + 0.5) * size, 0.0);
     let normal = model.transform_vector3(Vec3::Z).normalize_or_zero();
     let cell = (model.transform_vector3(Vec3::X).length() * size).max(1e-4);
-    Some(((model.transform_point3(centre), normal), cell))
+    Some(((model.transform_point3(centre), normal), cell, (cx, cy)))
 }
 
 /// Picks the nearest entity under screen point `(sx, sy)`.

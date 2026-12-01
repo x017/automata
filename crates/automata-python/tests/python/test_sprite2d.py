@@ -81,6 +81,29 @@ def test_tilemaps_paint_and_pick_auto_tiles():
     assert m.cell_at(1.5, 0.2) == (1, 0)
 
 
+def test_tiles_flip_and_turn_and_regions_copy_and_stamp():
+    m = at.Tilemap(4, 3).set(1, 0, 5, flip_x=True, rotate=True)
+    # A turned tile reads as its tile; orientation_at says how it lies.
+    assert m.get(1, 0) == 5 and m.tile_at(1, 0) == 4
+    assert m.orientation_at(1, 0) == (True, False, True)
+    assert m.orientation_at(0, 0) == (False, False, False)
+    m = m.fill((0, 1), (1, 1), 2, flip_y=True)
+    assert m.orientation_at(1, 1) == (False, True, False)
+    rows = m.region((0, 0), (1, 1))
+    assert len(rows) == 2 and len(rows[0]) == 2
+    # Stamped elsewhere, the cells keep their turn (0 leaves a cell be).
+    s = m.stamp((2, 1), rows)
+    assert s.get(3, 1) == 5 and s.orientation_at(3, 1) == (True, False, True)
+    assert s.get(2, 2) == 2 and s.orientation_at(2, 2) == (False, True, False)
+    assert s.filled == m.filled + 3
+    # A rotated tile saves readably and loads back the same.
+    text = at.Scene().add(at.Entity("Map").add(at.Transform()).add(s)).to_ron()
+    assert "5xr" in text
+    loaded = at.Scene.from_ron(text)
+    maps = [c for e in loaded.entities() for c in e.components() if isinstance(c, at.Tilemap)]
+    assert maps[0].orientation_at(3, 1) == (True, False, True)
+
+
 def test_2d_components_are_saved_and_loaded():
     text = level().to_ron()
     for key in ("sprite:", "tilemap:", "camera_follow_2d:", 'cells:'):

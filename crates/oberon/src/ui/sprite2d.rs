@@ -962,6 +962,27 @@ impl Ui {
                     color::accent(),
                     2.0,
                 );
+                // How the picked tile is turned when painted.
+                let turn = self.tiles.turn;
+                if matches!(tool, BrushTool::Tile(v) if *v > 0) && !turn.is_none() {
+                    let badge = turn_badge(turn);
+                    let bw = canvas.measure_text(layout::SMALL_SIZE, &badge) + 6.0;
+                    canvas.fill_rounded(
+                        r.x + r.w - bw,
+                        r.y + r.h - 14.0,
+                        bw,
+                        14.0,
+                        3.0,
+                        color::accent(),
+                    );
+                    canvas.text(
+                        r.x + r.w - bw + 3.0,
+                        r.y + r.h - 14.0,
+                        layout::SMALL_SIZE,
+                        &badge,
+                        color::on_accent(),
+                    );
+                }
             }
             self.tip(r, hint);
             if self.hot(r) {
@@ -973,6 +994,7 @@ impl Ui {
         }
         let rows_used = slots.len().div_ceil(per_row);
         y += rows_used as f32 * (cell + 4.0) + 4.0;
+        y = self.tile_tool_rows(canvas, doc, x, y, w, e);
         y = self.tile_size_row(canvas, x, y, w);
         let half = (w - 6.0) * 0.5;
         let auto = Rect::new(x, y, half, 24.0);
@@ -1110,6 +1132,10 @@ impl Ui {
 
     /// Picks a tile brush (or switches the brush off if it's picked).
     pub(super) fn pick_tile(&mut self, tool: BrushTool) {
+        // A picked tile replaces a stamp the Brush held.
+        if self.tiles.pattern.take().is_some() && self.brush.tool == Some(tool) {
+            return;
+        }
         if self.brush.tool == Some(tool) {
             self.brush.tool = None;
             return;
@@ -1364,6 +1390,22 @@ pub(super) fn draw_tile_grid(
             canvas.line(a.0, a.1, b.0, b.1, c, 1.0);
         }
     }
+}
+
+/// A short label for how a tile is turned: `↻` rotated, `⇆` and `⇅`
+/// flipped.
+fn turn_badge(turn: automata_scene::TileOrientation) -> String {
+    let mut s = String::new();
+    if turn.flip_x {
+        s.push('⇆');
+    }
+    if turn.flip_y {
+        s.push('⇅');
+    }
+    if turn.rotate {
+        s.push('↻');
+    }
+    s
 }
 
 #[cfg(test)]

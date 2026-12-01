@@ -52,6 +52,7 @@ pub mod settings;
 pub mod shape2d;
 pub mod springs;
 pub mod sprite2d;
+pub mod tile_tools;
 pub mod ui_editor;
 mod vehicle;
 
@@ -328,6 +329,22 @@ pub enum Intent {
         strength: f32,
         /// Where the stroke began (world space; what Flatten levels to).
         anchor: [f32; 3],
+    },
+    /// A tile tool's edit on a map: a rectangle, line, fill, paste,
+    /// clear or move (one undo step), or a pattern brush's dab (`gesture`:
+    /// one step per stroke).
+    EditTiles {
+        /// The map's entity.
+        id: u64,
+        /// What it does.
+        edit: crate::tiles::TileEdit,
+        /// Part of a stroke (ended by [`Intent::EndGesture`]).
+        gesture: bool,
+    },
+    /// Save the tile selection on map `id` as a stamp in the project.
+    SaveStamp {
+        /// The map's entity.
+        id: u64,
     },
     /// Create a new entity.
     Create(CreateKind),
@@ -850,6 +867,7 @@ impl Intent {
                 | Self::Play
                 | Self::Pause
                 | Self::Stop
+                | Self::SaveStamp { .. }
                 | Self::RecordReplay
                 | Self::SaveReplay
                 | Self::PlayReplay(_)
@@ -1007,6 +1025,16 @@ enum Drag {
     Brush {
         id: u64,
     },
+    /// A tile tool's press on a map (see [`tile_tools`]).
+    Tiles,
+    /// An Alt-press on a map while tiling: a click picks the tile under
+    /// it, a drag moves the view as Alt-drag does.
+    TilePick {
+        id: u64,
+        start: (f32, f32),
+        last: (f32, f32),
+        moved: bool,
+    },
     /// Dragging point `index` of entity `id`'s 2D collider (polygon,
     /// segment or polyline) in the 2D view; `None` holds a press on an edge
     /// so it doesn't select through.
@@ -1136,6 +1164,11 @@ pub struct Ui {
     pub show_colliders: bool,
     /// The foliage brush (Grass and Scatter painting).
     pub brush: brush::Brush,
+    /// The tile tools (rectangle, line, fill, select, stamps; I1a).
+    pub tiles: tile_tools::TileTools,
+    /// Whether the view's floating toolbar shows the tile tools (set each
+    /// frame).
+    tile_toolbar: bool,
     /// Pictures of sprite frames and tiles for the Inspector.
     thumbs_2d: sprite2d::Thumbs2D,
     /// The animation preview's time bar is being dragged.
@@ -1274,6 +1307,8 @@ impl Ui {
             show_nav: true,
             show_colliders: false,
             brush: brush::Brush::default(),
+            tiles: tile_tools::TileTools::default(),
+            tile_toolbar: false,
             thumbs_2d: sprite2d::Thumbs2D::default(),
             anim_scrub: false,
             menu_fresh: false,
@@ -2426,7 +2461,11 @@ impl Ui {
 
     /// The Move / Rotate / Scale switch floating in the scene view's
     /// top-left corner.
-    fn tool_group_rect(canvas: &mut Canvas, view: Rect) -> Rect {
+    fn tool_group_rect(&self, canvas: &mut Canvas, view: Rect) -> Rect {
+        if self.tile_toolbar {
+            let w = Self::tile_tool_group_width(canvas);
+            return Rect::new(view.x + 10.0, view.y + 10.0, w, 30.0);
+        }
         let w: f32 = GizmoMode::ALL
             .iter()
             .map(|m| canvas.measure_text(layout::FONT_SIZE, m.label()) + 24.0)
@@ -2435,8 +2474,14 @@ impl Ui {
     }
 
     fn tool_group(&mut self, canvas: &mut Canvas, view: Rect) {
-        let g = Self::tool_group_rect(canvas, view);
+        let g = self.tool_group_rect(canvas, view);
         canvas.fill_rounded(g.x, g.y, g.w, g.h, layout::RADIUS + 1.0, color::surface());
+        if self.tile_toolbar {
+            self.tile_tool_group(canvas, g);
+            self.snap_group(canvas, view);
+            self.view_2d_toggle(canvas, view);
+            return;
+        }
         let mut x = g.x + 2.0;
         for (mode, tip) in [
             (GizmoMode::Move, "Move  (W)"),
@@ -2484,14 +2529,14 @@ impl Ui {
     }
 
     /// The 2D/3D view switch, right of the snap controls.
-    fn view_2d_rect(canvas: &mut Canvas, view: Rect) -> Rect {
-        let snap = Self::snap_group_rect(canvas, view);
+    fn view_2d_rect(&self, canvas: &mut Canvas, view: Rect) -> Rect {
+        let snap = self.snap_group_rect(canvas, view);
         let w = canvas.measure_text(layout::FONT_SIZE, "2D") + 28.0;
         Rect::new(snap.x + snap.w + 6.0, snap.y, w, snap.h)
     }
 
     fn view_2d_toggle(&mut self, canvas: &mut Canvas, view: Rect) {
-        let g = Self::view_2d_rect(canvas, view);
+        let g = self.view_2d_rect(canvas, view);
         canvas.fill_rounded(g.x, g.y, g.w, g.h, layout::RADIUS + 1.0, color::surface());
         let r = Rect::new(g.x + 2.0, g.y + 2.0, g.w - 4.0, g.h - 4.0);
         let on = self.camera.two_d;
@@ -2522,8 +2567,8 @@ impl Ui {
     /// The snapping controls, right of the tool group: an on/off toggle
     /// and the current tool's step (click for the next, Shift for the
     /// previous).
-    fn snap_group_rect(canvas: &mut Canvas, view: Rect) -> Rect {
-        let tools = Self::tool_group_rect(canvas, view);
+    fn snap_group_rect(&self, canvas: &mut Canvas, view: Rect) -> Rect {
+        let tools = self.tool_group_rect(canvas, view);
         let w = canvas.measure_text(layout::FONT_SIZE, "Snap")
             + canvas.measure_text(layout::FONT_SIZE, "0.25 m")
             + 52.0;
@@ -2531,7 +2576,7 @@ impl Ui {
     }
 
     fn snap_group(&mut self, canvas: &mut Canvas, view: Rect) {
-        let g = Self::snap_group_rect(canvas, view);
+        let g = self.snap_group_rect(canvas, view);
         canvas.fill_rounded(g.x, g.y, g.w, g.h, layout::RADIUS + 1.0, color::surface());
         let on = self.prefs.snap.enabled;
         let sw = canvas.measure_text(layout::FONT_SIZE, "Snap") + 24.0;
@@ -5800,11 +5845,14 @@ impl Ui {
         let p = self.p;
         let raw = self.raw;
         let editing = self.play == PlayState::Editing;
+        // The tile tools take the floating toolbar while they're on.
+        let tiling = self.tile_target(doc);
+        self.tile_toolbar = tiling.is_some();
         // The floating tool switch owns its corner of the view.
         let over_tools = (editing
-            && (Self::tool_group_rect(canvas, rect).contains(p.x, p.y)
-                || Self::snap_group_rect(canvas, rect).contains(p.x, p.y)
-                || Self::view_2d_rect(canvas, rect).contains(p.x, p.y)))
+            && (self.tool_group_rect(canvas, rect).contains(p.x, p.y)
+                || self.snap_group_rect(canvas, rect).contains(p.x, p.y)
+                || self.view_2d_rect(canvas, rect).contains(p.x, p.y)))
             || (!editing
                 && self
                     .replay_bar_rect(rect)
@@ -6024,6 +6072,40 @@ impl Ui {
                     self.brush_end();
                 }
             }
+            Drag::Tiles => {
+                if raw.down {
+                    self.tile_hold();
+                } else {
+                    self.drag = Drag::None;
+                    self.tile_release(doc);
+                }
+            }
+            Drag::TilePick {
+                id,
+                start,
+                last,
+                moved,
+            } => {
+                let dist = ((raw.x - start.0).powi(2) + (raw.y - start.1).powi(2)).sqrt();
+                let moved = moved || dist > 4.0;
+                if raw.down {
+                    if moved {
+                        self.camera.orbit(raw.x - last.0, raw.y - last.1);
+                        self.cursor = CursorHint::Move;
+                    }
+                    self.drag = Drag::TilePick {
+                        id,
+                        start,
+                        last: (raw.x, raw.y),
+                        moved,
+                    };
+                } else {
+                    self.drag = Drag::None;
+                    if let (false, Some(cell)) = (moved, self.brush.tile_cell) {
+                        self.pick_tile_from(doc, id, cell);
+                    }
+                }
+            }
             Drag::ShapePoint { id, index, moved } => {
                 let entry = doc.index_of(id).map(|i| &doc.entities[i]);
                 let held = entry.and_then(|e| Some((e, doc.world_transform(e)?)));
@@ -6086,6 +6168,24 @@ impl Ui {
                         index,
                         moved: index.is_some(),
                     };
+                }
+            }
+            Drag::None
+                if inside && p.pressed && tiling.is_some() && (p.alt || self.tile_drag_owns()) =>
+            {
+                if let Some(id) = tiling {
+                    if p.alt {
+                        // The picker (on release, unless it's a view drag).
+                        self.drag = Drag::TilePick {
+                            id,
+                            start: (p.x, p.y),
+                            last: (p.x, p.y),
+                            moved: false,
+                        };
+                    } else {
+                        self.drag = Drag::Tiles;
+                        self.tile_press(doc, id);
+                    }
                 }
             }
             Drag::None if inside && p.pressed && !p.alt && brushing.is_some() => {
@@ -6187,7 +6287,10 @@ impl Ui {
             if let Some(g) = &gizmo {
                 draw_gizmo(canvas, g, self.hover_axis);
             }
-            if brushing.is_some() && inside {
+            if let Some(id) = tiling {
+                self.draw_tile_overlay(canvas, &proj, doc, id, inside);
+            }
+            if brushing.is_some() && inside && !(tiling.is_some() && self.tile_drag_owns()) {
                 self.draw_brush(canvas, &proj);
             }
             self.draw_axes_widget(canvas, rect);
@@ -7554,6 +7657,64 @@ mod tests {
             None,
         );
         assert!(out.contains(&Intent::EndGesture));
+    }
+
+    #[test]
+    fn tile_tools_take_the_toolbar_and_drag_out_rectangles_and_alt_click_picks() {
+        let mut c = canvas();
+        let mut doc = Document::new();
+        let id = doc.create(CreateKind::Tilemap);
+        doc.select(Some(id));
+        let mut ui = Ui::new();
+        ui.camera.set_two_d(true);
+        ui.camera.target = [0.0, 0.0, 0.0];
+        ui.pick_tile(BrushTool::Tile(3));
+        ui.set_tile_tool(tile_tools::TileTool::Rect);
+        let view = lay().viewport;
+        let proj = Projector::new(&ui.camera, view);
+        // The map's corner is at (-8, -2): cell (cx, cy) is around here.
+        let at = |cx: f32, cy: f32| proj.project(Vec3::new(cx - 7.5, cy - 1.5, 0.0)).unwrap();
+        let mut frame = |ui: &mut Ui, (x, y): (f32, f32), down: bool, pressed: bool, alt: bool| {
+            let (origin, dir) = proj.ray(x, y);
+            ui.brush.tile_cell = view::tile_hit(&doc, id, origin, dir).map(|h| h.2);
+            let p = Pointer {
+                x,
+                y,
+                down,
+                pressed,
+                alt,
+                ..Pointer::default()
+            };
+            ui.frame(&mut c, &doc, p, None)
+        };
+        frame(&mut ui, at(2.0, 2.0), false, false, false);
+        assert!(ui.tile_toolbar, "the toolbar shows the tile tools");
+        frame(&mut ui, at(2.0, 2.0), true, true, false);
+        frame(&mut ui, at(4.0, 3.0), true, false, false);
+        let out = frame(&mut ui, at(4.0, 3.0), false, false, false);
+        let edit = out.iter().find_map(|i| match i {
+            Intent::EditTiles {
+                id: target,
+                edit: crate::tiles::TileEdit::Paint { cells, .. },
+                gesture: false,
+            } if *target == id => Some(cells.len()),
+            _ => None,
+        });
+        assert_eq!(edit, Some(6), "a 3 × 2 rectangle, one edit");
+        // Alt-click on the floor picks its tile; an Alt-drag doesn't.
+        ui.brush.tool = Some(BrushTool::Tile(0));
+        frame(&mut ui, at(1.0, 0.0), true, true, true);
+        frame(&mut ui, at(1.0, 0.0), false, false, true);
+        assert_eq!(ui.brush.tool, Some(BrushTool::Tile(1)), "the floor's tile");
+        ui.brush.tool = Some(BrushTool::Tile(0));
+        frame(&mut ui, at(1.0, 0.0), true, true, true);
+        frame(&mut ui, at(6.0, 4.0), true, false, true);
+        frame(&mut ui, at(6.0, 4.0), false, false, true);
+        assert_eq!(
+            ui.brush.tool,
+            Some(BrushTool::Tile(0)),
+            "a drag moves the view"
+        );
     }
 
     #[test]
@@ -9073,7 +9234,7 @@ mod tests {
         let mut ui = Ui::new();
         // The scene view's Snap toggle and step.
         ui.frame(&mut c, &doc, Pointer::default(), None);
-        let g = Ui::snap_group_rect(&mut c, lay().viewport);
+        let g = Ui::new().snap_group_rect(&mut c, lay().viewport);
         click(&mut ui, &mut c, &doc, g.x + 12.0, g.y + g.h / 2.0);
         assert!(ui.prefs.snap.enabled);
         click(&mut ui, &mut c, &doc, g.x + g.w - 12.0, g.y + g.h / 2.0);

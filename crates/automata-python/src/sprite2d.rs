@@ -7,7 +7,10 @@
 //!                  play="idle")
 //! ```
 
-use automata_scene::{AutoTile, CameraFollow2D, Sprite2D, SpriteClip, Tilemap, MAX_TILEMAP_SIDE};
+use automata_scene::{
+    tile_value, AutoTile, CameraFollow2D, Sprite2D, SpriteClip, TileOrientation, TilePattern,
+    Tilemap, MAX_TILEMAP_SIDE,
+};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
@@ -484,9 +487,10 @@ impl PyTilemap {
         Ok(Self { inner })
     }
 
-    /// The cell at ``(x, y)`` (0 outside the map).
+    /// The cell at ``(x, y)`` (0 outside the map); a flipped or turned
+    /// tile reads as its tile (``orientation_at`` says how it's turned).
     fn get(&self, x: i64, y: i64) -> i32 {
-        self.inner.get(x, y)
+        tile_value(self.inner.get(x, y))
     }
 
     /// The tileset tile cell ``(x, y)`` shows, auto-tiles worked out
@@ -495,17 +499,61 @@ impl PyTilemap {
         self.inner.tile_at(x, y)
     }
 
-    /// A copy with cell ``(x, y)`` set to ``value``.
-    fn set(&self, x: i64, y: i64, value: i32) -> Self {
+    /// A copy with cell ``(x, y)`` set to ``value``: a tile mirrored with
+    /// ``flip_x`` / ``flip_y`` and then turned a quarter turn clockwise
+    /// with ``rotate`` (auto-tiles aren't turned).
+    #[pyo3(signature = (x, y, value, flip_x=false, flip_y=false, rotate=false))]
+    #[allow(clippy::fn_params_excessive_bools)] // the Python keywords
+    fn set(&self, x: i64, y: i64, value: i32, flip_x: bool, flip_y: bool, rotate: bool) -> Self {
+        let value = TileOrientation::new(flip_x, flip_y, rotate).apply(tile_value(value));
         self.edited(|m| {
             m.set(x, y, value);
         })
     }
 
-    /// A copy with every cell from ``start`` to ``end`` (inclusive) set.
-    fn fill(&self, start: (i64, i64), end: (i64, i64), value: i32) -> Self {
+    /// A copy with every cell from ``start`` to ``end`` (inclusive) set
+    /// (turned like :meth:`set`).
+    #[pyo3(signature = (start, end, value, flip_x=false, flip_y=false, rotate=false))]
+    #[allow(clippy::fn_params_excessive_bools)]
+    fn fill(
+        &self,
+        start: (i64, i64),
+        end: (i64, i64),
+        value: i32,
+        flip_x: bool,
+        flip_y: bool,
+        rotate: bool,
+    ) -> Self {
+        let value = TileOrientation::new(flip_x, flip_y, rotate).apply(tile_value(value));
         self.edited(|m| {
             m.fill(start, end, value);
+        })
+    }
+
+    /// How cell ``(x, y)``'s tile lies: ``(flip_x, flip_y, rotate)``.
+    fn orientation_at(&self, x: i64, y: i64) -> (bool, bool, bool) {
+        let o = self.inner.orientation_at(x, y);
+        (o.flip_x, o.flip_y, o.rotate)
+    }
+
+    /// The cells from ``start`` to ``end`` (inclusive) as rows, top row
+    /// first, for :meth:`stamp` (turned tiles keep their bits).
+    fn region(&self, start: (i64, i64), end: (i64, i64)) -> Vec<Vec<i32>> {
+        let p = self.inner.region(start, end);
+        (0..i64::from(p.height))
+            .rev()
+            .map(|y| (0..i64::from(p.width)).map(|x| p.get(x, y)).collect())
+            .collect()
+    }
+
+    /// A copy with ``rows`` (top row first, as :meth:`region` gives them)
+    /// painted with their bottom-left cell at ``at``; ``0`` leaves a cell
+    /// as it is.
+    #[allow(clippy::needless_pass_by_value)] // a Python list
+    fn stamp(&self, at: (i64, i64), rows: Vec<Vec<i32>>) -> Self {
+        let pattern = TilePattern::from_rows(&rows);
+        self.edited(|m| {
+            m.stamp(at, &pattern);
         })
     }
 

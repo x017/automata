@@ -952,7 +952,7 @@ after physics.
 
 | Phase | What | Size |
 |---|---|---|
-| **I1a** | Tile tools, stamps, flipped and rotated tiles. | M |
+| **I1a** ✅ | Tile tools, stamps, flipped and rotated tiles. | M |
 | **I1b** | Layers panel, parallax, rule tiles; a second Pixel Peaks level. | L |
 | **I2a** | Blocks: shapes, face handles, world UVs, subtraction, baking. | L |
 | **I2b** | Prefab brush and scatter. | M |

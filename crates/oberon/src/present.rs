@@ -565,6 +565,9 @@ impl EditorApp {
             } => {
                 doc.brush(id, tool, point, normal, radius, strength, anchor);
             }
+            Intent::EditTiles { id, edit, gesture } => {
+                doc.edit_tiles(id, &edit, gesture);
+            }
             Intent::Select(id) => {
                 doc.select(id);
                 if let Some(play) = &mut self.play {
@@ -730,6 +733,7 @@ impl EditorApp {
             },
             Intent::Stop => self.stop(),
             Intent::RecordReplay => self.record_replay(),
+            Intent::SaveStamp { id } => self.save_stamp(id),
             Intent::SaveReplay => {
                 if self.bridge.is_some() {
                     self.replay.queue("save", None);
@@ -2733,6 +2737,51 @@ impl EditorApp {
         }
     }
 
+    /// Saves the tile selection on map `id` as a stamp in the project's
+    /// `stamps/` (named after the tileset); the Brush then paints with it.
+    fn save_stamp(&mut self, id: u64) {
+        let Some(sel) = self.ui.tiles.selection.filter(|s| s.id == id) else {
+            return;
+        };
+        let Some(map) = self
+            .doc
+            .index_of(id)
+            .and_then(|i| self.doc.entities[i].data.tilemap.as_ref())
+        else {
+            return;
+        };
+        let pattern = map.region(sel.lo, sel.hi);
+        if pattern.is_empty() {
+            self.ui.log(
+                LogLevel::Warn,
+                "The selection is empty: paint some tiles in it first.",
+            );
+            return;
+        }
+        let root = self.ui.project_root.clone();
+        let tileset = crate::tiles::project_tileset(&root, &self.doc.base_dir(), &map.tileset);
+        match crate::tiles::save_stamp(&root, &tileset, &pattern, None) {
+            Ok(path) => {
+                let name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let name = name.trim_end_matches(crate::tiles::STAMP_EXT).to_string();
+                self.ui.log(
+                    LogLevel::Info,
+                    format!("Saved the stamp \"{name}\" (stamps/ in the project): paint with it from the Tilemap section"),
+                );
+                self.ui.tiles.reread_stamps();
+                self.ui.tiles.pattern = Some(crate::ui::tile_tools::PatternBrush { name, pattern });
+                self.ui
+                    .set_tile_tool(crate::ui::tile_tools::TileTool::Brush);
+            }
+            Err(e) => self
+                .ui
+                .log(LogLevel::Error, format!("Couldn't save the stamp: {e}")),
+        }
+    }
+
     /// Plays a replay: Play starts (or starts over) and shows it.
     fn play_replay(&mut self, path: &std::path::Path) {
         if self.ui.play == PlayState::Editing {
@@ -3014,6 +3063,44 @@ impl EditorApp {
         }
         if event.repeat {
             return;
+        }
+        // The tile tools' keys while a tile is picked for the selected map
+        // (B, R, L, F and S switch tools; Z, X and Y turn the tile; Ctrl+C,
+        // X and V copy, cut and paste cells; Delete empties the selection).
+        if let Some(id) = self
+            .ui
+            .tile_target(&self.doc)
+            .filter(|_| !self.ui.is_editing_text() && !alt)
+        {
+            use crate::ui::tile_tools::{TileKey, TileTool};
+            use automata_scene::TileOrientation;
+            let has_selection = self.ui.tiles.selection.is_some_and(|s| s.id == id);
+            let key = match (code, ctrl) {
+                (KeyCode::KeyB, false) if !shift => Some(TileKey::Tool(TileTool::Brush)),
+                (KeyCode::KeyR, false) if !shift => Some(TileKey::Tool(TileTool::Rect)),
+                (KeyCode::KeyL, false) if !shift => Some(TileKey::Tool(TileTool::Line)),
+                (KeyCode::KeyF, false) if !shift => Some(TileKey::Tool(TileTool::Fill)),
+                (KeyCode::KeyS, false) if !shift => Some(TileKey::Tool(TileTool::Select)),
+                (KeyCode::KeyZ, false) => Some(TileKey::Turn(TileOrientation::ROTATE_CW)),
+                (KeyCode::KeyX, false) => Some(TileKey::Turn(TileOrientation::FLIP_X)),
+                (KeyCode::KeyY, false) => Some(TileKey::Turn(TileOrientation::FLIP_Y)),
+                (KeyCode::KeyC, true) if has_selection && !shift => Some(TileKey::Copy),
+                (KeyCode::KeyX, true) if has_selection && !shift => Some(TileKey::Cut),
+                (KeyCode::KeyV, true) if self.ui.tiles.clipboard.is_some() && !shift => {
+                    Some(TileKey::Paste)
+                }
+                (KeyCode::Delete | KeyCode::Backspace, false) if has_selection => {
+                    Some(TileKey::Delete)
+                }
+                (KeyCode::Escape, false) => Some(TileKey::Escape),
+                _ => None,
+            };
+            if let Some(key) = key {
+                if let Some(intent) = self.ui.tile_key(&self.doc, id, key) {
+                    self.apply(intent);
+                }
+                return;
+            }
         }
         let intent = match (code, ctrl) {
             (KeyCode::KeyP, true) if shift => {
@@ -3403,12 +3490,14 @@ impl EditorApp {
                         doc.set_attach_frames(frames);
                     }
                     // The foliage brush paints on what's under the cursor.
+                    ui.brush.tile_cell = None;
                     let hit = ui.brush_target(doc).and_then(|id| {
                         let proj = crate::view::Projector::new(&ui.camera, view);
                         let (origin, dir) = proj.ray(pointer.x, pointer.y);
                         // Tiles paint in the map's own plane.
-                        if let Some((hit, cell)) = crate::view::tile_hit(doc, id, origin, dir) {
+                        if let Some((hit, cell, at)) = crate::view::tile_hit(doc, id, origin, dir) {
                             ui.brush.cell = cell;
+                            ui.brush.tile_cell = Some(at);
                             return Some(hit);
                         }
                         viewport.surface_under(origin, dir)

@@ -42,6 +42,9 @@ pub struct Brush {
     anchor: Option<Vec3>,
     /// A tile brush's cell: its world size (set with the hit).
     pub cell: f32,
+    /// The map cell under the cursor while a tile is picked (set with the
+    /// hit).
+    pub tile_cell: Option<(i64, i64)>,
 }
 
 impl Default for Brush {
@@ -54,6 +57,7 @@ impl Default for Brush {
             last: None,
             anchor: None,
             cell: 1.0,
+            tile_cell: None,
         }
     }
 }
@@ -387,6 +391,11 @@ impl Ui {
             return;
         }
         self.brush.last = Some(point);
+        // A picked tile paints turned as the tile tools say.
+        let tool = match tool {
+            BrushTool::Tile(_) => BrushTool::Tile(self.tile_value()),
+            other => other,
+        };
         self.out.push(Intent::Brush {
             id,
             tool,

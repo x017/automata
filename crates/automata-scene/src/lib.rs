@@ -41,6 +41,7 @@ mod scene;
 mod springs;
 mod sprite2d;
 pub mod terrain;
+pub mod tile_pattern;
 pub mod tilemap;
 mod transform;
 
@@ -82,6 +83,10 @@ pub use sprite2d::{
 pub use terrain::{
     default_layers as default_terrain_layers, Sculpt, Terrain, TerrainLayer,
     MAX_TERRAIN_RESOLUTION, MAX_TERRAIN_SIZE, MIN_TERRAIN_RESOLUTION, TERRAIN_LAYERS,
+};
+pub use tile_pattern::{
+    tile_value, TileOrientation, TilePattern, TileStamp, TILE_FLIP_X, TILE_FLIP_Y,
+    TILE_ORIENTATION, TILE_ROTATE,
 };
 pub use tilemap::{frame_uv, AutoTile, Tilemap, MAX_TILEMAP_SIDE};
 pub use transform::{propagate_transforms, GlobalTransform, Parent, Transform};

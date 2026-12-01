@@ -10,8 +10,14 @@
 //! - `n < 0`: auto-tile `-n - 1` ([`AutoTile`]): the tile is picked from
 //!   which neighbours hold the same auto-tile, so painted ground gets its
 //!   edges and corners by itself.
+//!
+//! A tile cell may also be flipped and turned: three high bits, see
+//! [`crate::tile_pattern`]. Saved, those read `5x`, `5y`, `5r` (and
+//! combinations).
 
 use serde::{Deserialize, Serialize};
+
+use crate::tile_pattern::{cell_text, parse_cell, tile_value, TileOrientation, TilePattern};
 
 /// The most cells a tilemap side may have.
 pub const MAX_TILEMAP_SIDE: u32 = 1024;
@@ -102,10 +108,11 @@ impl Tilemap {
         }
     }
 
-    /// Whether a cell value is a one-way platform.
+    /// Whether a cell value is a one-way platform (however the tile is
+    /// turned: a one-way tile is solid from above).
     #[must_use]
     pub fn is_one_way(&self, cell: i32) -> bool {
-        cell != 0 && self.one_way.contains(&cell)
+        cell != 0 && self.one_way.contains(&tile_value(cell))
     }
 
     /// Tiles in the tileset (`columns × rows`).
@@ -148,12 +155,95 @@ impl Tilemap {
     /// order); returns how many changed.
     pub fn fill(&mut self, from: (i64, i64), to: (i64, i64), value: i32) -> usize {
         let mut changed = 0;
-        for y in from.1.min(to.1)..=from.1.max(to.1) {
-            for x in from.0.min(to.0)..=from.0.max(to.0) {
+        let ((x0, y0), (x1, y1)) = self.clamp_region(from, to);
+        for y in y0..=y1 {
+            for x in x0..=x1 {
                 changed += usize::from(self.set(x, y, value));
             }
         }
         changed
+    }
+
+    /// `from`..=`to` (either order) cut to the map: the bottom-left and
+    /// top-right cells (an empty range when it misses the map).
+    fn clamp_region(&self, from: (i64, i64), to: (i64, i64)) -> ((i64, i64), (i64, i64)) {
+        let (w, h) = (i64::from(self.width), i64::from(self.height));
+        (
+            (from.0.min(to.0).max(0), from.1.min(to.1).max(0)),
+            (from.0.max(to.0).min(w - 1), from.1.max(to.1).min(h - 1)),
+        )
+    }
+
+    /// The cells from `from` to `to` (inclusive, either order) as a
+    /// pattern; cells outside the map are empty.
+    #[must_use]
+    pub fn region(&self, from: (i64, i64), to: (i64, i64)) -> TilePattern {
+        let (x0, y0) = (from.0.min(to.0), from.1.min(to.1));
+        let (x1, y1) = (from.0.max(to.0), from.1.max(to.1));
+        let side = i64::from(MAX_TILEMAP_SIDE);
+        let (w, h) = ((x1 - x0 + 1).min(side), (y1 - y0 + 1).min(side));
+        let mut cells = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                cells.push(self.get(x0 + x, y0 + y));
+            }
+        }
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // 1..=1024
+        TilePattern {
+            width: w as u32,
+            height: h as u32,
+            cells,
+        }
+    }
+
+    /// Paints `pattern` with its bottom-left cell at `at`; its empty cells
+    /// leave the map's as they are. Returns how many cells changed.
+    pub fn stamp(&mut self, at: (i64, i64), pattern: &TilePattern) -> usize {
+        let mut changed = 0;
+        for y in 0..i64::from(pattern.height) {
+            for x in 0..i64::from(pattern.width) {
+                let c = pattern.get(x, y);
+                if c != 0 {
+                    changed += usize::from(self.set(at.0 + x, at.1 + y, c));
+                }
+            }
+        }
+        changed
+    }
+
+    /// The cells joined to `at` (sharing a side) that hold the same value,
+    /// turn included: what a fill there covers. Empty outside the map.
+    #[must_use]
+    pub fn flood_region(&self, at: (i64, i64)) -> Vec<(i64, i64)> {
+        if self.index(at.0, at.1).is_none() {
+            return Vec::new();
+        }
+        let target = self.get(at.0, at.1);
+        let w = i64::from(self.width);
+        let mut seen = vec![false; self.len()];
+        let mut stack = vec![at];
+        let mut out = Vec::new();
+        while let Some((x, y)) = stack.pop() {
+            let Some(i) = self.index(x, y) else { continue };
+            if seen[i] || self.cells.get(i).copied().unwrap_or(0) != target {
+                continue;
+            }
+            seen[i] = true;
+            out.push((x, y));
+            for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let (nx, ny) = (x + dx, y + dy);
+                if nx >= 0 && ny >= 0 && nx < w && ny < i64::from(self.height) {
+                    stack.push((nx, ny));
+                }
+            }
+        }
+        out
+    }
+
+    /// How cell `(x, y)`'s tile is flipped and turned.
+    #[must_use]
+    pub fn orientation_at(&self, x: i64, y: i64) -> TileOrientation {
+        TileOrientation::of(self.get(x, y))
     }
 
     /// Empties every cell.
@@ -197,7 +287,7 @@ impl Tilemap {
         let v = self.get(x, y);
         match v {
             0 => None,
-            v if v > 0 => Some(v.unsigned_abs() - 1),
+            v if v > 0 => Some(tile_value(v).unsigned_abs().max(1) - 1),
             v => {
                 let auto = self.autotiles.get((v.unsigned_abs() - 1) as usize)?;
                 let same = |dx: i64, dy: i64| u32::from(self.get(x + dx, y + dy) == v);
@@ -399,7 +489,12 @@ impl From<Tilemap> for TilemapFile {
         let mut rows: Vec<String> = m
             .cells
             .chunks(width)
-            .map(|row| row.iter().map(i32::to_string).collect::<Vec<_>>().join(" "))
+            .map(|row| {
+                row.iter()
+                    .map(|&c| cell_text(c))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
             .collect();
         rows.reverse();
         Self {
@@ -430,7 +525,7 @@ impl From<TilemapFile> for Tilemap {
                 .rev()
                 .flat_map(|row| {
                     row.split_whitespace()
-                        .map(|n| n.parse::<i32>().unwrap_or(0))
+                        .map(|n| parse_cell(n).unwrap_or(0))
                         .collect::<Vec<_>>()
                 })
                 .collect(),
@@ -504,6 +599,50 @@ mod tests {
         assert_eq!(back, map);
         let flat: Tilemap = ron::from_str("(width: 2, height: 1, cells: [4, 0])").expect("flat");
         assert_eq!(flat.get(0, 0), 4);
+    }
+
+    #[test]
+    fn flipped_tiles_draw_their_tile_save_readably_and_stay_one_way() {
+        let turned = TileOrientation::new(true, false, true).apply(5);
+        let mut map = Tilemap::new(3, 1);
+        map.set(0, 0, turned);
+        map.set(1, 0, 5);
+        map.one_way.push(5);
+        assert_eq!(map.tile_at(0, 0), Some(4), "the same tile, turned");
+        assert_eq!(
+            map.orientation_at(0, 0),
+            TileOrientation::new(true, false, true)
+        );
+        assert!(map.is_one_way(turned));
+        assert_eq!(map.one_way_boxes(), vec![[0, 0, 2, 1]]);
+        let text = ron::to_string(&map).expect("saves");
+        assert!(text.contains(r#"cells:["5xr 5 0"]"#), "{text}");
+        let back: Tilemap = ron::from_str(&text).expect("loads");
+        assert_eq!(back, map);
+    }
+
+    #[test]
+    fn regions_copy_and_stamp_and_fills_follow_matching_neighbours() {
+        let mut map = Tilemap::from_rows(&["#..#", "#..#", "####"], &[('#', 2)]);
+        let inside = map.flood_region((1, 1));
+        assert_eq!(inside.len(), 4, "the empty pocket");
+        assert_eq!(map.flood_region((0, 0)).len(), 8, "the whole U");
+        assert_eq!(map.flood_region((9, 9)), Vec::new());
+        let corner = map.region((0, 0), (1, 1));
+        assert_eq!((corner.width, corner.height), (2, 2));
+        assert_eq!(corner.cells, vec![2, 2, 2, 0]);
+        // Empty cells of a pattern leave the map alone; out of the map
+        // is cut off.
+        let changed = map.stamp((2, 1), &corner);
+        assert_eq!(changed, 2);
+        assert_eq!(map.get(2, 1), 2);
+        assert_eq!(map.get(3, 2), 2, "kept: the pattern's empty corner");
+        assert_eq!(
+            map.stamp((3, 2), &corner),
+            0,
+            "only (3, 2) is in the map, already 2"
+        );
+        assert_eq!(map.fill((-5, -5), (100, 0), 0), 4, "clamped to the map");
     }
 
     #[test]

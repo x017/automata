@@ -64,6 +64,7 @@ pub mod sounds;
 pub mod text;
 pub mod theme;
 pub mod thumbs;
+pub mod tiles;
 pub mod ui;
 pub mod uidoc;
 pub mod videos;

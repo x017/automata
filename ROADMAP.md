@@ -2002,11 +2002,33 @@ building tools on top. The decisions are in
 
 ### I1. 2D level painting ⬜ L
 
-#### I1a. Tile tools ⬜ M
+#### I1a. Tile tools ✅ M
 Rectangle, line and **fill** tools, a tile picker (Alt-click), select,
 move, copy and paste a region, **stamps** (a saved selection painted as
 one), and flipped and rotated tiles (stored in the cell, drawn and
 collided correctly). One undo step per stroke.
+
+Done:
+- Cells: bits 28–30 of a positive cell are flip X, flip Y and a clockwise
+  quarter turn (`TILE_FLIP_X/Y`, `TILE_ROTATE`, `TileOrientation`, which
+  composes turns). Scene files write them as letters (`"5xr"`); plain
+  numbers load as before. The tile is drawn turned, and one-way and solid
+  tests use the tile itself, so a turned one-way tile stays one-way.
+  Auto-tiles aren't turned.
+- `Tilemap::region`, `stamp` (a `TilePattern`, where 0 leaves a cell),
+  `flood_region` and `orientation_at`; `fill` is clamped. From Python:
+  `set`/`fill(flip_x=, flip_y=, rotate=)`, `orientation_at`, `region`,
+  `stamp`. `get` returns the cell without its turn.
+- Oberon: while a tile is picked for the selected map, the toolbar holds
+  Brush, Rect, Line, Fill and Select (B, R, L, F, S, also in the Tilemap
+  section's **Tool** row), with outline previews. Alt-click picks a tile
+  as it lies (Alt-drag still moves the view). Z, X and Y turn the tile or
+  the whole pattern, and the palette marks a turned tile. Select copies,
+  cuts and clears (Ctrl+C/X, Delete), drags to move, and Ctrl+V gives the
+  Brush the copied cells as a seamless repeating pattern. **Stamp** saves
+  a selection as `stamps/<tileset>-N.stamp.ron` (`TileStamp`), listed per
+  tileset in the section. Every action is one undo step, and a pattern
+  stroke is one step too.
 
 #### I1b. Layers and rule tiles ⬜ L
 A **Layers** panel for a 2D level: tilemap and object layers with show,
@@ -2144,7 +2166,7 @@ Reorder any time by telling me.
 | 54 | H2b Vehicles | L | ✅ |
 | 55 | H3a Deterministic physics and snapshots | L | ✅ |
 | 56 | H3b Replays | M | ✅ |
-| 57 | I1a Tile tools | M | ⬜ |
+| 57 | I1a Tile tools | M | ✅ |
 | 58 | I1b Layers and rule tiles | L | ⬜ |
 | 59 | I2a Blockout shapes | L | ⬜ |
 | 60 | I2b Prefab brush and scatter | M | ⬜ |

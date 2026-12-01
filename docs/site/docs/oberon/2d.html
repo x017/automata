@@ -84,6 +84,34 @@ also pick an auto-tile, or <strong>Erase</strong>. While a tile is picked, dragg
 the viewport paints cells; picking it again stops painting. Each stroke is
 one undo step. <strong>Clear All</strong> empties the grid. If you make the grid smaller,
 cells outside it are dropped; if you make it bigger, what's painted stays.</p>
+<h3 id="tile-tools">Tile tools<a class="anchor" href="#tile-tools" aria-label="Link to this section">#</a></h3>
+<p>While a tile is picked, the viewport's floating toolbar shows the tile tools
+instead of Move, Rotate and Scale. They're also in the Tilemap section's
+<strong>Tool</strong> row. Each action is one undo step.</p>
+<div class="table"><table><thead><tr><th>Tool</th><th>Key</th><th>What it does</th></tr></thead><tbody><tr><td><strong>Brush</strong></td><td>B</td><td>Paints where you drag (the <strong>Brush</strong> row sets its size)</td></tr><tr><td><strong>Rect</strong></td><td>R</td><td>Drag out a rectangle; it's filled when you let go</td></tr><tr><td><strong>Line</strong></td><td>L</td><td>Drag a straight line of cells</td></tr><tr><td><strong>Fill</strong></td><td>F</td><td>Click a cell: it and the cells joined to it that hold the same tile are filled (an empty area fills up to the painted cells around it)</td></tr><tr><td><strong>Select</strong></td><td>S</td><td>Drag out a region (below)</td></tr><tr><td>Picker</td><td>Alt-click</td><td>Picks the tile under the cursor, turned as it lies there. Alt-drag still moves the view</td></tr></tbody></table></div>
+<p>While tiling, B, R, L, F and S switch these tools, so they don't do their
+usual jobs (R isn't Scale and F isn't Focus). Pick the tile again, or press
+Escape, to get them back.</p>
+<p><strong>Flipped and turned tiles.</strong> <strong>Z</strong> turns the picked tile a quarter turn
+clockwise, <strong>X</strong> mirrors it left to right, and <strong>Y</strong> mirrors it top to
+bottom. The <strong>Turn</strong> row has the same buttons, and the palette marks the
+picked tile with ⇆, ⇅ and ↻ while it's turned. The tile is drawn turned
+where you paint it, and a turned one-way tile stays one-way. Collision uses
+whole cells, so turning a tile doesn't change its shape. Auto-tiles pick
+their own pieces, so they aren't turned.</p>
+<p><strong>Selections.</strong> With <strong>Select</strong>, drag out a region:</p>
+<ul><li><strong>Ctrl+C</strong> copies it, <strong>Ctrl+X</strong> cuts it and <strong>Delete</strong> empties it. The
+same actions are buttons on the selection's row in the Inspector.</li><li>Drag inside it to move what's painted there.</li><li><strong>Ctrl+V</strong> gives the Brush what you copied: click or drag to paint it, as
+often as you like. Escape goes back to one tile.</li></ul>
+<p>These copy and paste cells while a tile is picked. Otherwise Ctrl+C and
+Ctrl+V copy and paste entities as usual.</p>
+<p><strong>Stamps.</strong> <strong>Stamp</strong> on the selection's row saves the selected cells in the
+project as <code>stamps/&lt;tileset&gt;-1.stamp.ron</code>. The Tilemap section lists the
+stamps cut from its tileset; click one to paint with it. A stamp paints as a
+whole and is held by its middle. Z, X and Y turn the whole stamp. Its empty
+cells leave the map's cells alone, so a stamp can have any outline. Dragging
+a stamp repeats it seamlessly, like a pattern brush. Stamps are plain text,
+so you can rename, copy or delete them in the Files panel.</p>
 <h3 id="auto-tiles">Auto-tiles<a class="anchor" href="#auto-tiles" aria-label="Link to this section">#</a></h3>
 <p>An auto-tile paints ground, walls or water with the right edge on every
 side, without picking edge pieces by hand. It uses 16 tiles in a row of the
@@ -105,6 +133,17 @@ ground = ground.<span class="tok-b">set</span>(<span class="tok-n">0</span>, <sp
 <code>n - 1</code>. <code>get(x, y)</code> returns a cell's value, <code>tile_at(x, y)</code> returns the tile
 it shows (with auto-tiles worked out), and <code>cell_at(x, y)</code> returns the cell
 under a point.</p>
+<p><code>set</code> and <code>fill</code> take <code>flip_x=</code>, <code>flip_y=</code> and <code>rotate=</code> (a quarter turn
+clockwise, after the flips). <code>orientation_at(x, y)</code> returns a cell's
+<code>(flip_x, flip_y, rotate)</code>. <code>region(start, end)</code> copies cells as rows, top
+row first, and <code>stamp(at, rows)</code> paints them with their bottom-left cell at
+<code>at</code>. In a stamp, <code>0</code> leaves the cell as it is.</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>ground = ground.<span class="tok-b">set</span>(<span class="tok-n">3</span>, <span class="tok-n">1</span>, <span class="tok-n">9</span>, flip_x=<span class="tok-b">True</span>)  <span class="tok-c"># tile 8, mirrored</span>
+rows = ground.region((<span class="tok-n">0</span>, <span class="tok-n">0</span>), (<span class="tok-n">3</span>, <span class="tok-n">1</span>))       <span class="tok-c"># turned tiles keep their turn</span>
+ground = ground.stamp((<span class="tok-n">8</span>, <span class="tok-n">0</span>), rows)</code></pre></div>
+<p>In the scene file, a turned cell has letters after its number: <code>x</code> for flip
+X, <code>y</code> for flip Y and <code>r</code> for rotate (for example <code>&quot;5 5xr 0&quot;</code>). Maps saved
+before tiles could turn load as they were.</p>
 <h2 id="cameras">Cameras<a class="anchor" href="#cameras" aria-label="Link to this section">#</a></h2>
 <p>A <strong>Camera 2D</strong> sees <strong>Half Height</strong> world units above and below its
 centre. Its width follows the window's shape. It looks at its entity's
@@ -166,7 +205,7 @@ distance fading.</li></ul>
     <footer class="pager"><a class="prev" href="ai.html"><small>Previous</small>AI</a><a class="next" href="terrain.html"><small>Next</small>Terrain</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/oberon/2d.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#units-and-the-2d-view">Units and the 2D view</a></li><li class="l2"><a href="#starting-out">Starting out</a></li><li class="l2"><a href="#sprites">Sprites</a></li><li class="l2"><a href="#tilemaps">Tilemaps</a></li><li class="l3"><a href="#painting">Painting</a></li><li class="l3"><a href="#auto-tiles">Auto-tiles</a></li><li class="l3"><a href="#from-python">From Python</a></li><li class="l2"><a href="#cameras">Cameras</a></li><li class="l2"><a href="#physics">Physics</a></li><li class="l3"><a href="#collider-shapes">Collider shapes</a></li><li class="l2"><a href="#limits">Limits</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#units-and-the-2d-view">Units and the 2D view</a></li><li class="l2"><a href="#starting-out">Starting out</a></li><li class="l2"><a href="#sprites">Sprites</a></li><li class="l2"><a href="#tilemaps">Tilemaps</a></li><li class="l3"><a href="#painting">Painting</a></li><li class="l3"><a href="#tile-tools">Tile tools</a></li><li class="l3"><a href="#auto-tiles">Auto-tiles</a></li><li class="l3"><a href="#from-python">From Python</a></li><li class="l2"><a href="#cameras">Cameras</a></li><li class="l2"><a href="#physics">Physics</a></li><li class="l3"><a href="#collider-shapes">Collider shapes</a></li><li class="l2"><a href="#limits">Limits</a></li></ul></nav></aside>
 </div>
 </body>
 </html>
