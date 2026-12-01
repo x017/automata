@@ -208,10 +208,12 @@ jobs:
             --pattern automata-template-android.apk --output "$RUNNER_TEMP/published.apk" || true
           # The budget: what one processor type may add to a game. The goal was
           # "well under +20 MB". It was 16.5 MB at first, 17.3 MB (arm64) /
-          # 18.1 MB (x86_64) after F3 custom shaders, and is 17.9 / 18.8 MB
-          # since F2 video's AV1 decoder (rav1d), so 19.5 MB catches regressions.
+          # 18.1 MB (x86_64) after F3 custom shaders, 17.9 / 18.8 MB after F2
+          # video's AV1 decoder (rav1d), and is 18.6 / 19.65 MB since H3a's
+          # deterministic physics (Rapier's scalar, platform-independent maths
+          # instead of SIMD, plus snapshots), so 20 MB catches regressions.
           s=0
-          python3 android/ci/apk_size.py dist/automata-template-android.apk --budget 19.5 \
+          python3 android/ci/apk_size.py dist/automata-template-android.apk --budget 20 \
             --before "$RUNNER_TEMP/published.apk" > size.txt || s=1
           cat size.txt
           { echo '### Android template size'; echo '```'; cat size.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
