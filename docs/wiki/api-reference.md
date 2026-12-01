@@ -580,6 +580,18 @@ at.ForceZone.impulse(direction=(0, 1, 0), strength=10.0, *, falloff="none",
 # falloff: "none" | "linear" | "smooth". Getters: kind, direction, strength,
 # falloff, enabled. See guides/physics.md#moving-platforms-conveyors-and-force-zones.
 
+at.Wheel(position=(0, 0, 0), radius=0.35, *, suspension=0.3, travel=0.2,
+         stiffness=40.0, damping=4.0, grip=2.0, steers=False, drives=True,
+         node="")            # one wheel of a 3D Vehicle; position: chassis axes
+at.Vehicle(wheels=[], *, acceleration=12.0, braking=25.0, top_speed=20.0,
+           reverse_speed=6.0, steer_angle=30.0, grip=30.0, wheelbase=2.0,
+           controls=True)    # drives the dynamic body like a car
+at.Vehicle.four_wheels(track=1.6, length=2.6, drop=0.3, radius=0.35, **settings)
+# Front pair (toward -Z) steers, rear pair drives; nodes wheel_fl/fr/rl/rr.
+# 2D cars need no wheels (grip, wheelbase). Negative or non-finite numbers
+# raise ValueError. Getters for every setting. Saved as vehicle in scene
+# files. See guides/physics.md#vehicles.
+
 at.CharacterController(mode="normal", max_slope_climb_angle=0.7853982,
                        min_slope_slide_angle=0.5235988, autostep=None,
                        snap_to_ground=None, offset=0.05, slide=True)
@@ -617,6 +629,9 @@ at.PhysicsSettings(rate=60, smooth=True, layers=[], ignore=[])
 
 view.zone_state -> dict | None     # {"kind", "dir", "str", "fall", "on"}
 view.zone_edit(on=, strength=, direction=)   # applied after the callback
+view.vehicle_state -> dict | None  # {"t", "s", "b", "ctl", "n", "speed", "gnd",
+                                   #  "steering", "wheels": [{"on", "spin", "steer", "susp"}]}
+view.vehicle_edit(throttle=, steer=, brake=, controls=)   # an input turns controls off
 ctx.physics.zone_force(entity) / ctx.physics2d.zone_force(entity) -> (x, y, z)
 ctx.physics.launch(entity) -> (x, y, z) | None   # a jump pad's, this frame
 ctx.physics.ground(entity) -> int | None         # id of what it stands on
@@ -882,6 +897,7 @@ the number of frames run.
 | `joint` | `kind`, `connected` (settable), `value`, `angle`, `attached`, `broken`, `force`, and settable `enabled`, `motor_speed`, `motor_target`, `limits`, `break_force`; or `None` without a Joint ([Physics → Joints](guides/physics.md#joints)) |
 | `zone` | A Force Zone's `kind`, `falloff`, and settable `enabled`, `strength`, `direction`; or `None` without one ([Physics → Force Zones](guides/physics.md#moving-platforms-conveyors-and-force-zones)) |
 | `zone_force` | The push (m/s²) Force Zones give this character now; `(0, 0, 0)` outside them |
+| `vehicle` | The Vehicle (`EntityVehicle`): settable `throttle`, `steer`, `brake`, `controls`; `drive(throttle, steer, brake)`; `speed`, `grounded`, `steering`, `wheels` (`VehicleWheel`: `grounded`, `spin`, `steer`, `suspension`); or `None` without one ([Physics → Vehicles](guides/physics.md#vehicles)) |
 | `launched` | The take-off velocity a jump pad gave this character this frame, or `None` |
 | `ground` | The entity a character stands on (a lift, a conveyor), or `None` in the air |
 | `camera_3d` | The camera as a `Camera3D` (get/set) |

@@ -148,13 +148,14 @@ Shows the selected entity.
 - **Name** at the top.
 - **Components**: Transform, Mesh Renderer, Directional Light, Point
   Light, Spot Light, Camera, Environment, Rigidbody, Collider, Joint, Force Zone,
-  Character Controller, Physics Settings (the scene's physics rate,
+  Vehicle, Character Controller, Physics Settings (the scene's physics rate,
   Smooth Motion and collision layers), Script. Colliders, solid tilemaps
   and solid terrain have a **Layer** row. Rigidbodies have **Lock Move**,
   **Lock Turn**, **Fast** and **Max Speed**; colliders a **One-Way** box,
   **Solid Side** and **Surface Speed** ([Body settings](../guides/physics.md#body-settings),
   [One-way platforms](../guides/physics.md#one-way-platforms),
-  [Force Zones](../guides/physics.md#moving-platforms-conveyors-and-force-zones)). Each
+  [Force Zones](../guides/physics.md#moving-platforms-conveyors-and-force-zones),
+  [Vehicles](../guides/physics.md#vehicles)). Each
   section folds open and closed. The **⋮** menu has Reset, Copy/Paste
   Component, and Remove.
 - **Fields**: drag the label to scrub a number, or click the field and

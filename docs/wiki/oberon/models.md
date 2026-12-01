@@ -271,13 +271,14 @@ don't also set its position from a script every frame, or the two fight.
 Models from different tools and stores rarely agree on size, facing or
 origin. Instead of fixing every entity that uses a model, fix the model
 once. Its **Import** block in the Inspector (under the Mesh Renderer) holds
-three settings:
+these settings:
 
 | Setting | What it does | Quick buttons |
 |---|---|---|
 | **Scale** | Multiplies the model's size. Use it for kits authored in centimetres or at toy scale. | **×0.01**, **×10** |
 | **Rotation** | Turns the model, in degrees about X, Y and Z, before the entity's own rotation. | **+90°** about Y |
 | **Pivot** | Where the entity's position sits on the model: **File** (the file's own origin), **Bottom** (centre of the base, so it stands on the ground) or **Centre**. | |
+| **Movable Nodes** | Keeps the file's parts (its nodes) apart, as in an animated file, so they can move on their own while the game runs: a [vehicle's](../guides/physics.md#vehicles) wheels, doors, turrets. Animated files have it anyway. A static file is otherwise merged into one mesh, which draws faster; Movable Nodes gives up its levels of detail. | checkbox |
 
 Type a value or use a quick button, and every entity using that file
 updates at once, along with its thumbnail. **Reset** goes back to the file

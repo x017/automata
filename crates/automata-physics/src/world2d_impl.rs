@@ -35,6 +35,9 @@ mod motion;
 #[path = "zones2d.rs"]
 mod zone_world;
 
+#[path = "vehicle2d.rs"]
+mod cars;
+
 use crate::components::{
     BodyType, CharacterController, CharacterVelocity, Collider2D, RigidBody, Shape2D,
 };
@@ -173,6 +176,8 @@ pub struct PhysicsWorld2D {
     max_speeds: HashMap<r2::dynamics::RigidBodyHandle, f32>,
     /// Force Zones, surface speeds and what characters stand on (H2a).
     zones: zone_world::ZoneState,
+    /// Top-down cars (H2b).
+    cars: HashMap<Entity, cars::CarSlot>,
 }
 
 impl std::fmt::Debug for PhysicsWorld2D {
@@ -231,6 +236,7 @@ impl PhysicsWorld2D {
             drops: HashMap::new(),
             max_speeds: HashMap::new(),
             zones: zone_world::ZoneState::default(),
+            cars: HashMap::new(),
         }
     }
 
@@ -324,6 +330,7 @@ impl PhysicsWorld2D {
         self.sync_joints(scene);
         self.sync_layers(scene);
         self.sync_motion(scene);
+        self.sync_vehicles(scene);
     }
 
     fn spawn_missing(&mut self, scene: &mut SceneWorld) {
@@ -631,6 +638,7 @@ impl PhysicsWorld2D {
         self.controllers.remove(&entity);
         self.grounded.remove(&entity);
         self.zones.forget(entity);
+        self.cars.remove(&entity);
         trace!(?entity, "physics: removed 2D body");
     }
 
@@ -782,6 +790,7 @@ impl PhysicsWorld2D {
         self.limit_speeds();
         let dropping = self.dropping_colliders();
         self.apply_zones(dt);
+        self.drive_cars(dt);
         let carry = self.carry_starts();
         let hooks = motion::OneWayHooks {
             dirs: &self.one_way,
@@ -848,6 +857,7 @@ impl PhysicsWorld2D {
 
         tick.broken_joints = self.update_joints(scene, dt);
         self.write_back_transforms(scene);
+        self.report_cars(scene);
         tick
     }
 

@@ -52,6 +52,7 @@ pub mod shape2d;
 pub mod springs;
 pub mod sprite2d;
 pub mod ui_editor;
+mod vehicle;
 
 use dialogs::Dialog;
 pub use graphics::{FrameStats, RightTab};
@@ -443,6 +444,14 @@ pub enum Intent {
     /// Bake the scene's navigation mesh from its static colliders and
     /// save it next to the scene (the Navigation component's Bake).
     BakeNav(u64),
+    /// Add a wheel to an entity's Vehicle (mirrored from its last), or
+    /// remove its last.
+    EditWheels {
+        /// Entity id.
+        id: u64,
+        /// Add (true) or remove (false).
+        add: bool,
+    },
     /// Paint an entity's Terrain by its shape (sand by the water, rock on
     /// cliffs).
     AutoPaintTerrain(u64),
@@ -736,6 +745,7 @@ impl Intent {
             | Self::EditLayers { id, .. }
             | Self::SetAttach { id, .. }
             | Self::SetNavLink { id, .. }
+            | Self::EditWheels { id, .. }
             | Self::PasteComponent { id, .. }
             | Self::SetAttribute { id, .. }
             | Self::RemoveAttribute { id, .. }
@@ -777,6 +787,7 @@ impl Intent {
             | Self::EditLayers { id, .. }
             | Self::SetAttach { id, .. }
             | Self::SetNavLink { id, .. }
+            | Self::EditWheels { id, .. }
             | Self::PasteComponent { id, .. }
             | Self::SetAttribute { id, .. }
             | Self::RemoveAttribute { id, .. }
@@ -3233,6 +3244,16 @@ impl Ui {
             }
         }
 
+        if d.vehicle.is_some() {
+            let kind = ComponentKind::Vehicle;
+            let (ny, open) = self.section(canvas, x, y, w, kind.label(), id, Some(kind), false);
+            y = ny;
+            if open {
+                y = self.vehicle_rows(canvas, x, y, w, e);
+                y += 6.0;
+            }
+        }
+
         if d.attach.is_some() {
             let kind = ComponentKind::Attach;
             let (ny, open) = self.section(canvas, x, y, w, kind.label(), id, Some(kind), false);
@@ -5162,6 +5183,26 @@ impl Ui {
                         settings: s,
                     });
                 }
+            }
+        }
+        y += layout::ROW_STEP;
+        // Movable Nodes: keep a static file's parts apart so scripts and
+        // vehicles can turn them (wheels, doors, turrets).
+        if self.row_visible(Rect::new(x, y, w, layout::FIELD_H)) {
+            self.row_label(canvas, x, y, "Movable Nodes");
+            let b = Rect::new(fx, y + (layout::FIELD_H - 18.0) * 0.5, 18.0, 18.0);
+            self.tip(
+                b,
+                "Keep the model's parts separate so they can move on their own: \
+                 a vehicle's wheels, doors, turrets",
+            );
+            if self.checkbox(canvas, b, settings.movable_nodes) && editing {
+                let mut s = settings.clone();
+                s.movable_nodes = !s.movable_nodes;
+                self.out.push(Intent::SetImport {
+                    model: file.to_path_buf(),
+                    settings: s,
+                });
             }
         }
         y + layout::ROW_STEP + 4.0

@@ -45,6 +45,9 @@ mod motion;
 #[path = "zones3d.rs"]
 mod zone_world;
 
+#[path = "vehicle3d.rs"]
+mod vehicles;
+
 use crate::components::{
     BodyType, CharacterController, CharacterVelocity, Collider3D, RigidBody, Shape3D,
 };
@@ -131,6 +134,8 @@ pub struct PhysicsWorld3D {
     max_speeds: HashMap<r3::dynamics::RigidBodyHandle, f32>,
     /// Force Zones, surface speeds and what characters stand on (H2a).
     zones: zone_world::ZoneState,
+    /// Each vehicle's ray-cast controller (H2b).
+    vehicles: HashMap<Entity, vehicles::VehicleSlot>,
 }
 
 /// What a built model shape depends on: the loaded model (by identity, so
@@ -223,6 +228,7 @@ impl PhysicsWorld3D {
             drops: HashMap::new(),
             max_speeds: HashMap::new(),
             zones: zone_world::ZoneState::default(),
+            vehicles: HashMap::new(),
         }
     }
 
@@ -319,6 +325,7 @@ impl PhysicsWorld3D {
         self.sync_ragdolls(scene);
         self.sync_layers(scene);
         self.sync_motion(scene);
+        self.sync_vehicles(scene);
     }
 
     fn spawn_missing(&mut self, scene: &mut SceneWorld) {
@@ -618,6 +625,7 @@ impl PhysicsWorld3D {
         self.controllers.remove(&entity);
         self.grounded.remove(&entity);
         self.zones.forget(entity);
+        self.vehicles.remove(&entity);
         trace!(?entity, "physics: removed 3D body");
     }
 
@@ -798,6 +806,7 @@ impl PhysicsWorld3D {
         self.limit_speeds();
         let dropping = self.dropping_colliders();
         self.apply_zones(dt);
+        self.drive_vehicles(dt);
         let carry = self.carry_starts();
         let hooks = motion::OneWayHooks {
             dirs: &self.one_way,
@@ -872,6 +881,7 @@ impl PhysicsWorld3D {
         tick.broken_joints = self.update_joints(scene, dt);
         self.write_back_transforms(scene);
         self.report_ragdolls(scene);
+        self.report_vehicles(scene);
         tick
     }
 

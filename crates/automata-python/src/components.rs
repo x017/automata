@@ -2151,6 +2151,8 @@ pub enum StagedComponent {
     Joint(automata_physics::Joint),
     /// Pushes what's inside the entity's sensor collider.
     ForceZone(automata_physics::ForceZone),
+    /// Drives the entity's body like a car.
+    Vehicle(automata_physics::Vehicle),
     /// Follows a bone of another entity (the transform is its offset).
     Attach(automata_core::scene_file::AttachData),
     /// Finds its own way around the navigation mesh.
@@ -2256,6 +2258,9 @@ pub fn extract_component(obj: &Bound<'_, PyAny>) -> PyResult<StagedComponent> {
     if let Ok(z) = obj.cast::<crate::zones::PyForceZone>() {
         return Ok(StagedComponent::ForceZone(z.get().inner()));
     }
+    if let Ok(v) = obj.cast::<crate::vehicles::PyVehicle>() {
+        return Ok(StagedComponent::Vehicle(v.get().inner()));
+    }
     if let Ok(a) = obj.cast::<crate::animation::PyAttach>() {
         return Ok(StagedComponent::Attach(a.get().inner.clone()));
     }
@@ -2288,7 +2293,7 @@ pub fn extract_component(obj: &Bound<'_, PyAny>) -> PyResult<StagedComponent> {
         "unsupported component type {typename}; expected Transform, Camera3D, Camera2D, \
          RigidBody, Collider3D, Collider2D, CharacterController, CharacterVelocity, \
          MeshRenderer, DirectionalLight, PointLight, SpotLight, Environment, PostShader, Water, \
-         AudioSource, VideoPlayer, NetworkObject, ParticleEmitter, Animation, Grass, Scatter, Terrain, Joint, ForceZone, \
+         AudioSource, VideoPlayer, NetworkObject, ParticleEmitter, Animation, Grass, Scatter, Terrain, Joint, ForceZone, Vehicle, \
          Attach, NavAgent, Navigation, NavLink, Ragdoll, Sprite, Tilemap, or CameraFollow2D"
     )))
 }

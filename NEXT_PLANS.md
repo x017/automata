@@ -901,7 +901,7 @@ Run before everything else left on the roadmap.
 | **H1d** ✅ | 2D polygons, segments, polylines, merged tilemap outlines, Outline From Sprite. | M |
 | **H1e** ✅ | Show Colliders everywhere; shape casts and overlaps for scripts. | M |
 | **H2a** ✅ | Moving platforms that carry, surface speed, Force Zones. | M |
-| **H2b** | Vehicles (3D ray-cast, 2D top-down) and a kart example. | L |
+| **H2b** ✅ | Vehicles (3D ray-cast, 2D top-down) and a kart example. | L |
 | **H3a** | Enhanced determinism, cross-platform hash checks, snapshots. | L |
 | **H3b** | Input replays and Oberon's replay view. | M |
 
@@ -911,7 +911,8 @@ Run before everything else left on the roadmap.
   it's more than about 10 %, it becomes a project setting (a second
   template build) instead of always on.
 - Whether vehicles should also support tracked vehicles (tanks) and
-  bikes, or only four-wheelers at first.
+  bikes. H2b ships wheeled vehicles with any number of wheels; tanks
+  and bikes wait for a game that needs them.
 
 ## 11. Level editor 🟢 decided
 

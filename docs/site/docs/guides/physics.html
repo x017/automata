@@ -467,6 +467,84 @@ adds one if it has none) with an updraft. The Force Zone section picks the
 <strong>Enabled</strong>, with a line saying what the strength means. Colliders (3D and
 2D) have a <strong>Surface Speed</strong> row for conveyors. <code>automata check</code> warns about
 a zone without a collider, or whose collider isn't a trigger.</p>
+<h2 id="vehicles">Vehicles<a class="anchor" href="#vehicles" aria-label="Link to this section">#</a></h2>
+<p>A <strong>Vehicle</strong> drives the entity's dynamic Rigidbody like a car. Its
+collider is the chassis (its size and density give the weight). Every
+physics step the Vehicle turns three inputs into forces: <code>throttle</code>
+(-1 to 1, negative brakes and then reverses), <code>steer</code> (-1 to 1, positive
+turns right) and <code>brake</code> (0 to 1).</p>
+<ul><li><strong>In 3D</strong> it rides on its <strong>wheels</strong>. Each wheel casts a ray down from
+its place on the chassis. A spring and damper hold the chassis up, and
+the tyre's grip drives, brakes and corners. The chassis faces -Z with
++Y up, as cameras and nav agents do.</li><li><strong>In 2D</strong> it's a top-down car with no wheels to simulate. The engine
+pushes along the body's +Y (the top of its sprite), <strong>grip</strong> stops
+sideways sliding (lower grip drifts), and it turns faster the faster it
+goes (a shorter <strong>wheelbase</strong> turns tighter). Seen from above, the car
+ignores gravity.</li></ul>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>kart = (
+    at.Entity(<span class="tok-s">&quot;Kart&quot;</span>)
+    .add(at.Transform(position=(<span class="tok-n">0</span>, <span class="tok-n">0.6</span>, <span class="tok-n">0</span>)))
+    .add(at.MeshRenderer.model(<span class="tok-s">&quot;models/kart.glb&quot;</span>))
+    .add(at.RigidBody.dynamic())
+    .add(at.Collider3D.cuboid(<span class="tok-n">1.2</span>, <span class="tok-n">0.4</span>, <span class="tok-n">2.0</span>))
+    <span class="tok-c"># Four wheels at the corners of a 1.3 x 1.6 m rectangle, their centres</span>
+    <span class="tok-c"># 0.25 m below the chassis&#x27; centre: the front pair steers, the rear drives.</span>
+    .add(at.Vehicle.four_wheels(track=<span class="tok-n">1.3</span>, length=<span class="tok-n">1.6</span>, drop=<span class="tok-n">0.25</span>, radius=<span class="tok-n">0.3</span>,
+                                acceleration=<span class="tok-n">11</span>, top_speed=<span class="tok-n">17</span>))
+)
+car = at.Entity(<span class="tok-s">&quot;Car&quot;</span>).add(at.RigidBody.dynamic()).add(at.Collider2D.cuboid(<span class="tok-n">1</span>, <span class="tok-n">2</span>)) \
+    .add(at.Vehicle(top_speed=<span class="tok-n">10</span>, grip=<span class="tok-n">20</span>))   <span class="tok-c"># a top-down 2D car</span></code></pre></div>
+<div class="table"><table><thead><tr><th>Setting</th><th>Means</th></tr></thead><tbody><tr><td><code>acceleration</code></td><td>The engine's pull at full throttle (m/s²). Accelerations don't depend on weight, so a light kart and a heavy truck with the same settings drive alike</td></tr><tr><td><code>braking</code></td><td>Full brakes (m/s²), as far as the tyres grip</td></tr><tr><td><code>top_speed</code>, <code>reverse_speed</code></td><td>Fastest forward and backward (m/s; 0 means no limit, or no reverse)</td></tr><tr><td><code>steer_angle</code></td><td>How far the steering wheels turn at full lock (degrees). Steering eases toward its input instead of snapping</td></tr><tr><td><code>grip</code>, <code>wheelbase</code></td><td>2D only: how quickly sideways sliding stops, and the distance between the axles</td></tr><tr><td><code>controls</code></td><td>Whether the default keys and gamepad drive it (below)</td></tr></tbody></table></div>
+<p>Each <code>Wheel(position, radius, ...)</code> hangs from <code>position</code> (the top of its
+suspension, in the chassis' axes) by <code>suspension</code> metres at rest, moving
+<code>travel</code> either way. <code>stiffness</code> and <code>damping</code> are the spring and damper
+(per unit of chassis mass, so they suit any weight), <code>grip</code> is the tyre's
+friction, and <code>steers</code> / <code>drives</code> say whether it turns with the steering
+and whether the engine turns it. Use as many wheels as you like: three
+for a trike, six for a truck. Tanks and bikes aren't covered yet.</p>
+<p><strong>Wheels you can see.</strong> A wheel's <code>node</code> names what it turns. That's
+either a node of the chassis' own model (<code>four_wheels</code> names them
+<code>wheel_fl</code>, <code>wheel_fr</code>, <code>wheel_rl</code> and <code>wheel_rr</code>), or another entity with
+that name that's <a href="../oberon/attachments-and-ik.html">attached</a> to the chassis
+or is its child. Wheels spin as they roll, turn as they steer and ride up
+and down with the suspension. A static model needs <strong>Movable Nodes</strong> in its
+<a href="../oberon/models.html#import-settings">import settings</a> to keep its wheels
+apart; animated models have it anyway.</p>
+<p><strong>Default controls.</strong> With <code>controls</code> on (the default), the game's keys
+and gamepad drive the car: W/S or ↑/↓ (the right and left triggers, or the
+left stick) for the throttle, A/D or ←/→ (the stick) to steer, Space (the
+south button) to brake. Every Vehicle with controls on listens, so turn
+them off on cars a script drives. A script setting any input takes the car
+over: its controls switch off until it sets <code>controls = True</code>.</p>
+<h3 id="vehicles-in-scripts">Vehicles in scripts<a class="anchor" href="#vehicles-in-scripts" aria-label="Link to this section">#</a></h3>
+<p><code>entity.vehicle</code> is the car while the game runs:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">def</span> <span class="tok-f">update</span>(entity, ctx):
+    car = entity.vehicle
+    car.throttle = <span class="tok-n">1.0</span>                   <span class="tok-c"># stays as set until changed</span>
+    car.steer = -<span class="tok-n">0.5</span>                     <span class="tok-c"># left</span>
+    <span class="tok-k">if</span> car.speed &gt; <span class="tok-n">15</span>:                   <span class="tok-c"># m/s along its forward</span>
+        car.drive(throttle=<span class="tok-n">0.0</span>, steer=-<span class="tok-n">0.5</span>, brake=<span class="tok-n">0.6</span>)   <span class="tok-c"># all three at once</span>
+    <span class="tok-k">if</span> <span class="tok-k">not</span> car.grounded:                 <span class="tok-c"># every wheel off the ground</span>
+        ...
+    <span class="tok-k">for</span> wheel <span class="tok-k">in</span> car.wheels:             <span class="tok-c"># .grounded, .spin, .steer (degrees), .suspension</span>
+        ...</code></pre></div>
+<p><code>car.steering</code> is where the steering is now (-1 to 1), easing toward
+<code>steer</code>. Inputs are clamped to their ranges. The
+<a href="https://github.com/x017/automata/blob/main/examples/oberon/kart_track/README.md" rel="noopener">Kart Track</a> example's
+rival is a racing line followed this way.</p>
+<h3 id="vehicles-in-oberon">Vehicles in Oberon<a class="anchor" href="#vehicles-in-oberon" aria-label="Link to this section">#</a></h3>
+<p><strong>Add Component → Vehicle</strong> gives the entity a dynamic Rigidbody and a
+collider if it lacks them, and in 3D four wheels under a 1.6 × 2.6 m
+chassis. The Vehicle section edits the engine, brakes, speeds and steering
+(and grip and wheelbase for 2D cars), <strong>Default Controls</strong>, and each
+wheel's <strong>Position</strong>, <strong>Radius</strong>, <strong>Suspension</strong>, <strong>Travel</strong>,
+<strong>Stiffness</strong>, <strong>Damping</strong>, <strong>Grip</strong>, <strong>Steers</strong> and <strong>Drives</strong>. <strong>Add
+Wheel</strong> copies the last wheel mirrored across the chassis, for quick
+pairs; <strong>Remove Wheel</strong> drops the last. A line under the settings says
+what's missing (a dynamic body, a collider, wheels, a driven wheel) or how
+it's driven. In Play the keys and a gamepad drive cars with Default
+Controls on. <code>automata check</code> warns about a vehicle without a dynamic body
+or collider, or a 3D one with no wheels or none driven.</p>
 <h2 id="the-character-controller">The character controller<a class="anchor" href="#the-character-controller" aria-label="Link to this section">#</a></h2>
 <p>The platformer recipe — tight movement that still collides and climbs
 slopes:</p>
@@ -518,7 +596,7 @@ try <code>friction(0.2)</code> on the wall or clamp velocity yourself.</li></ul>
     <footer class="pager"><a class="prev" href="touch-controls.html"><small>Previous</small>Touch controls</a><a class="next" href="events-and-resources.html"><small>Next</small>Events &amp; resources</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/guides/physics.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#bodies">Bodies</a></li><li class="l3"><a href="#body-settings">Body settings</a></li><li class="l2"><a href="#colliders">Colliders</a></li><li class="l3"><a href="#colliders-from-models">Colliders from models</a></li><li class="l2"><a href="#physics-rate-and-smooth-motion">Physics rate and smooth motion</a></li><li class="l2"><a href="#collision-layers">Collision layers</a></li><li class="l2"><a href="#one-way-platforms">One-way platforms</a></li><li class="l2"><a href="#2d-shapes">2D shapes</a></li><li class="l2"><a href="#the-per-frame-toolbox">The per-frame toolbox</a></li><li class="l2"><a href="#asking-about-shapes">Asking about shapes</a></li><li class="l2"><a href="#show-colliders">Show Colliders</a></li><li class="l2"><a href="#water">Water</a></li><li class="l3"><a href="#ripples-and-wakes">Ripples and wakes</a></li><li class="l3"><a href="#splashes-and-spray">Splashes and spray</a></li><li class="l2"><a href="#joints">Joints</a></li><li class="l3"><a href="#joints-in-scripts">Joints in scripts</a></li><li class="l3"><a href="#joints-in-oberon">Joints in Oberon</a></li><li class="l2"><a href="#moving-platforms-conveyors-and-force-zones">Moving platforms, conveyors and Force Zones</a></li><li class="l3"><a href="#force-zones-in-scripts">Force Zones in scripts</a></li><li class="l3"><a href="#force-zones-in-oberon">Force Zones in Oberon</a></li><li class="l2"><a href="#the-character-controller">The character controller</a></li><li class="l2"><a href="#common-pitfalls">Common pitfalls</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#bodies">Bodies</a></li><li class="l3"><a href="#body-settings">Body settings</a></li><li class="l2"><a href="#colliders">Colliders</a></li><li class="l3"><a href="#colliders-from-models">Colliders from models</a></li><li class="l2"><a href="#physics-rate-and-smooth-motion">Physics rate and smooth motion</a></li><li class="l2"><a href="#collision-layers">Collision layers</a></li><li class="l2"><a href="#one-way-platforms">One-way platforms</a></li><li class="l2"><a href="#2d-shapes">2D shapes</a></li><li class="l2"><a href="#the-per-frame-toolbox">The per-frame toolbox</a></li><li class="l2"><a href="#asking-about-shapes">Asking about shapes</a></li><li class="l2"><a href="#show-colliders">Show Colliders</a></li><li class="l2"><a href="#water">Water</a></li><li class="l3"><a href="#ripples-and-wakes">Ripples and wakes</a></li><li class="l3"><a href="#splashes-and-spray">Splashes and spray</a></li><li class="l2"><a href="#joints">Joints</a></li><li class="l3"><a href="#joints-in-scripts">Joints in scripts</a></li><li class="l3"><a href="#joints-in-oberon">Joints in Oberon</a></li><li class="l2"><a href="#moving-platforms-conveyors-and-force-zones">Moving platforms, conveyors and Force Zones</a></li><li class="l3"><a href="#force-zones-in-scripts">Force Zones in scripts</a></li><li class="l3"><a href="#force-zones-in-oberon">Force Zones in Oberon</a></li><li class="l2"><a href="#vehicles">Vehicles</a></li><li class="l3"><a href="#vehicles-in-scripts">Vehicles in scripts</a></li><li class="l3"><a href="#vehicles-in-oberon">Vehicles in Oberon</a></li><li class="l2"><a href="#the-character-controller">The character controller</a></li><li class="l2"><a href="#common-pitfalls">Common pitfalls</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

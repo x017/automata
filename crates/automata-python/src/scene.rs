@@ -255,6 +255,9 @@ impl PyEntity {
                     StagedComponent::ForceZone(v) => {
                         Py::new(py, crate::zones::PyForceZone::from_inner(v.clone()))?.into_any()
                     }
+                    StagedComponent::Vehicle(v) => {
+                        Py::new(py, crate::vehicles::PyVehicle::from_inner(v.clone()))?.into_any()
+                    }
                     StagedComponent::Attach(v) => {
                         Py::new(py, crate::animation::PyAttach { inner: v.clone() })?.into_any()
                     }
@@ -547,6 +550,9 @@ fn spawn_staged(scene: &mut Scene, staged: &StagedEntity) -> EntityId {
             StagedComponent::ForceZone(c) => {
                 let _ = scene.world_mut().insert_one(id, c.clone());
             }
+            StagedComponent::Vehicle(c) => {
+                let _ = scene.world_mut().insert_one(id, c.clone());
+            }
             StagedComponent::Attach(a) => {
                 let offset = staged
                     .components
@@ -638,6 +644,8 @@ pub struct FrameWrites {
     pub joints: Vec<(u64, automata_physics::JointEdit)>,
     /// Changes to entities' Force Zones, in call order.
     pub zones: Vec<(u64, automata_physics::ZoneEdit)>,
+    /// Vehicle inputs set by scripts, in call order.
+    pub vehicles: Vec<(u64, automata_physics::VehicleEdit)>,
     /// Attaching entities to bones (`None` detaches), in call order.
     pub attachments: Vec<(u64, Option<automata_scene::Attachment>)>,
     /// Changes to nav agents (targets, speeds), in call order.
@@ -733,6 +741,16 @@ pub fn apply_writes(scene: &mut Scene, writes: &WriteQueue) {
                 .get::<&mut automata_physics::ForceZone>(entity)
             {
                 edit.apply(&mut zone);
+            }
+        }
+    }
+    for (bits, edit) in drained.vehicles {
+        if let Some(entity) = EntityId::from_bits(bits) {
+            if let Ok(mut vehicle) = scene
+                .world_mut()
+                .get::<&mut automata_physics::Vehicle>(entity)
+            {
+                edit.apply(&mut vehicle);
             }
         }
     }
@@ -835,6 +853,7 @@ struct EntitySnapshot {
     animation: Option<automata_scene::AnimationState>,
     joint: Option<(automata_physics::Joint, automata_physics::JointState)>,
     zone: Option<automata_physics::ForceZone>,
+    vehicle: Option<(automata_physics::Vehicle, automata_physics::VehicleState)>,
     attached: Option<(String, String)>,
     nav_agent: Option<automata_nav::NavAgent>,
     ragdoll: Option<automata_scene::RagdollStatus>,
@@ -907,6 +926,15 @@ impl SceneView {
                             .get::<&automata_physics::ForceZone>(id)
                             .ok()
                             .map(|z| (*z).clone()),
+                        vehicle: world.get::<&automata_physics::Vehicle>(id).ok().map(|v| {
+                            let state = world
+                                .get::<&automata_physics::VehicleState>(id)
+                                .map_or_else(
+                                    |_| automata_physics::VehicleState::resting(&v),
+                                    |s| (*s).clone(),
+                                );
+                            ((*v).clone(), state)
+                        }),
                         attached: world
                             .get::<&automata_scene::Attachment>(id)
                             .ok()
@@ -1121,6 +1149,7 @@ pub struct EntityView {
     animation: Option<automata_scene::AnimationState>,
     joint: Option<(automata_physics::Joint, automata_physics::JointState)>,
     zone: Option<automata_physics::ForceZone>,
+    vehicle: Option<(automata_physics::Vehicle, automata_physics::VehicleState)>,
     attached: Option<(String, String)>,
     nav_agent: Option<automata_nav::NavAgent>,
     ragdoll: Option<automata_scene::RagdollStatus>,
@@ -1145,6 +1174,7 @@ impl EntityView {
             animation: snapshot.animation.clone(),
             joint: snapshot.joint.clone(),
             zone: snapshot.zone.clone(),
+            vehicle: snapshot.vehicle.clone(),
             attached: snapshot.attached.clone(),
             nav_agent: snapshot.nav_agent.clone(),
             ragdoll: snapshot.ragdoll.clone(),
@@ -1466,6 +1496,62 @@ impl EntityView {
             edit.apply(zone);
         }
         self.writes.borrow_mut().zones.push((self.id, edit));
+        Ok(())
+    }
+
+    /// The vehicle as `{"t", "s", "b"}` (its inputs), `"speed"`, `"gnd"`
+    /// (a wheel on the ground), `"steering"`, `"ctl"` (default controls
+    /// on), `"n"` (how many wheels) and `"wheels"` (`{"on", "spin",
+    /// "steer", "susp"}` each), or `None` without a `Vehicle`. Behaviour
+    /// scripts read it through `entity.vehicle`.
+    #[getter]
+    fn vehicle_state<'py>(
+        &self,
+        py: Python<'py>,
+    ) -> PyResult<Option<Bound<'py, pyo3::types::PyDict>>> {
+        self.vehicle
+            .as_ref()
+            .map(|(v, s)| crate::vehicles::vehicle_dict(py, v, Some(s)))
+            .transpose()
+    }
+
+    /// Sets the vehicle's inputs (applied after the callback returns):
+    /// `throttle` (-1..1), `steer` (-1..1, positive right), `brake` (0..1),
+    /// and `controls` to hand it to the default keys and gamepad or take
+    /// it back. Setting an input hands the vehicle to the script.
+    /// Behaviour scripts use `entity.vehicle.throttle = 1` and the like.
+    #[pyo3(signature = (**changes))]
+    fn vehicle_edit(&mut self, changes: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<()> {
+        let mut edit = automata_physics::VehicleEdit::default();
+        if let Some(changes) = changes {
+            for (key, value) in changes.iter() {
+                let number = |v: &Bound<'_, PyAny>| -> PyResult<f32> {
+                    let x: f32 = v.extract()?;
+                    if x.is_finite() {
+                        Ok(x)
+                    } else {
+                        Err(pyo3::exceptions::PyValueError::new_err(
+                            "vehicle inputs must be numbers",
+                        ))
+                    }
+                };
+                match key.extract::<String>()?.as_str() {
+                    "throttle" => edit.throttle = Some(number(&value)?),
+                    "steer" => edit.steer = Some(number(&value)?),
+                    "brake" => edit.brake = Some(number(&value)?),
+                    "controls" => edit.controls = Some(value.extract()?),
+                    other => {
+                        return Err(pyo3::exceptions::PyTypeError::new_err(format!(
+                            "vehicle_edit() got an unexpected keyword {other:?}"
+                        )))
+                    }
+                }
+            }
+        }
+        if let Some((vehicle, _)) = &mut self.vehicle {
+            edit.apply(vehicle);
+        }
+        self.writes.borrow_mut().vehicles.push((self.id, edit));
         Ok(())
     }
 

@@ -950,6 +950,18 @@ impl PlaySession {
                         .get::<&automata_physics::ForceZone>(entity)
                         .ok()
                         .map(|z| (*z).clone()),
+                    vehicle: world
+                        .get::<&automata_physics::Vehicle>(entity)
+                        .ok()
+                        .map(|v| {
+                            let state = world
+                                .get::<&automata_physics::VehicleState>(entity)
+                                .map_or_else(
+                                    |_| automata_physics::VehicleState::resting(&v),
+                                    |s| (*s).clone(),
+                                );
+                            ((*v).clone(), state)
+                        }),
                     push: if character {
                         (self.physics.zone_force(entity) + self.physics2d.zone_force(entity))
                             .to_array()
@@ -1065,6 +1077,11 @@ impl PlaySession {
                     .and_then(|slot| slot.data.force_zone.as_mut())
                 {
                     edit.apply(z);
+                }
+            }
+            if let Some(edit) = &w.vehicle {
+                if let Ok(mut vehicle) = world.get::<&mut automata_physics::Vehicle>(entity) {
+                    edit.apply(&mut vehicle);
                 }
             }
             match &w.attach {
@@ -1268,6 +1285,8 @@ impl PlaySession {
                 self.scene.world_mut(),
                 steps as f32 * self.timestep,
             );
+            // Vehicles' wheels spin, steer and ride their suspension.
+            automata_physics::pose_wheels(self.scene.world_mut());
             // The models moved: what's attached to them follows.
             automata_scene::attach_to_bones(self.scene.world_mut());
         }
@@ -1313,6 +1332,15 @@ impl PlaySession {
     fn physics_step(&mut self) {
         let timestep = self.timestep;
         let world = self.scene.world_mut();
+        // The default vehicle controls: the same keys as walking, Space
+        // brakes.
+        let input = self.input;
+        automata_physics::default_inputs(
+            world,
+            input.forward.clamp(-1.0, 1.0),
+            input.right.clamp(-1.0, 1.0),
+            f32::from(u8::from(input.jump)),
+        );
         self.physics.sync_from_scene(world);
         self.drive_characters();
         let world = self.scene.world_mut();
@@ -2411,6 +2439,73 @@ pub(crate) mod tests {
     /// end as its `expect.json` says. The engine's runner is held to the
     /// same files by `crates/automata-python/tests/test_script_conformance.py`
     /// (skipped without python3).
+    /// Kart Track in Play: the default controls drive the red kart (W
+    /// forward, D steers right), its model's wheel nodes turn, and the
+    /// script-driven rival waits without its script.
+    #[test]
+    fn the_kart_track_drives_with_the_default_controls() {
+        let game = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/oberon/kart_track");
+        let doc = Document::load(&game.join("level.ron")).unwrap();
+        let mut play = PlaySession::start(&doc);
+        let find = |play: &PlaySession, name: &str| {
+            play.scene
+                .world()
+                .query::<(Entity, &automata_scene::Name)>()
+                .iter()
+                .find(|(_, n)| n.0 == name)
+                .map(|(e, _)| e)
+                .unwrap()
+        };
+        let (kart, rival) = (find(&play, "Kart"), find(&play, "Rival"));
+        let at = |play: &PlaySession, e: Entity| {
+            play.scene.world().get::<&Transform>(e).unwrap().position
+        };
+        let start = at(&play, kart);
+        for _ in 0..60 {
+            play.update(TIMESTEP);
+        }
+        let settled = at(&play, kart);
+        assert!(
+            (settled - start).length() < 0.5,
+            "waits on the grid: {start} -> {settled}"
+        );
+        play.input.forward = 1.0;
+        for _ in 0..60 {
+            play.update(TIMESTEP);
+        }
+        let ran = at(&play, kart);
+        assert!(
+            ran.x > settled.x + 4.0,
+            "drove forward (+X): {settled} -> {ran}"
+        );
+        play.input.right = 1.0;
+        for _ in 0..60 {
+            play.update(TIMESTEP);
+        }
+        let turned = at(&play, kart);
+        assert!(
+            turned.z > ran.z + 1.0,
+            "turned right (+Z): {ran} -> {turned}"
+        );
+        let world = play.scene.world();
+        let state = world.get::<&automata_physics::VehicleState>(kart).unwrap();
+        assert!(state.grounded && state.speed > 3.0, "{state:?}");
+        assert!(
+            state.wheels[0].steer > 0.3 && state.wheels[2].spin > 10.0,
+            "{state:?}"
+        );
+        // Movable Nodes kept the model's wheels as nodes to turn (the
+        // renderer, absent here, draws them posed).
+        let rig = world
+            .get::<&automata_scene::MeshVisual>(kart)
+            .ok()
+            .and_then(|v| v.model.as_ref().and_then(|m| m.rig.clone()));
+        assert!(rig.is_some_and(|r| r.node("wheel_rl").is_some()));
+        let still = (at(&play, rival) - Vec3::new(-3.0, 0.6, 12.5)).length();
+        assert!(still < 0.5, "the rival's controls are off: {still}");
+    }
+
     #[test]
     fn script_conformance_scenarios_match_expectations() {
         let python = crate::bridge::default_python();

@@ -263,6 +263,8 @@ class _ViewRecord:
             }
         if key == "zone":
             return v.zone_state
+        if key == "veh":
+            return v.vehicle_state
         if key in ("push", "launch", "gnd"):
             return self._backend.zone_feel(v, key)
         if key == "att":
@@ -417,6 +419,10 @@ class _EngineBackend(api.Backend):
                 if "size" in spr:
                     spr = {**spr, "size": tuple(spr["size"])}
                 view.sprite_edit(**spr)
+            veh = w.get("veh")
+            if veh:
+                names = {"t": "throttle", "s": "steer", "b": "brake", "ctl": "controls"}
+                view.vehicle_edit(**{names[k]: val for k, val in veh.items() if k in names})
             zone = w.get("zone")
             if zone:
                 changes = {}

@@ -1883,11 +1883,40 @@ Shipped:
 - Docs: [Physics → Moving platforms, conveyors and Force Zones](docs/wiki/guides/physics.md#moving-platforms-conveyors-and-force-zones),
   the API reference and Oberon's Scripting and Interface pages.
 
-#### H2b. Vehicles ⬜ L
+#### H2b. Vehicles ✅ L
 A **Vehicle** component on Rapier's ray-cast vehicle: wheels (bound to
 model nodes, so they spin and steer visibly), suspension, grip, engine,
 brakes and steering, driven by `entity.vehicle` or the default
 controls; 2D top-down cars as a simpler mode. Example: a kart track.
+
+- `Vehicle` and `Wheel` (`automata-physics`): any number of wheels, each
+  with suspension (rest length, travel, stiffness, damping per unit of
+  mass), tyre grip, and whether it steers and drives;
+  `Vehicle::four_wheels`. Accelerations in m/s², so settings suit any
+  weight. Steering eases toward its input; top and reverse speeds; letting
+  go coasts to a stop. A `VehicleState` after each step: speed, grounded,
+  steering, and each wheel's contact, spin, steer and suspension.
+- 2D top-down cars: thrust along the body's +Y, grip removes sideways
+  sliding, turning follows speed and wheelbase; no gravity.
+- Wheels you see: a wheel's `node` is a node of the chassis' model (the
+  new **Movable Nodes** import setting keeps a static file's nodes apart)
+  or an entity attached to the chassis (or its child). They spin, steer
+  and ride the suspension, in Oberon's Play and the engine.
+- Default controls (W/S, A/D, Space; triggers, left stick, south button)
+  until a script sets an input. Scripts: `entity.vehicle` with
+  `throttle` / `steer` / `brake` / `controls`, `drive()`, `speed`,
+  `grounded`, `steering`, `wheels` — the same through Oberon's bridge
+  (`tests/script_conformance/vehicles`).
+- Python `at.Vehicle` / `at.Wheel` (`four_wheels`), scenes save
+  `vehicle`; Oberon's Add Component → Vehicle, an Inspector section with
+  every wheel and Add/Remove Wheel, the Movable Nodes checkbox;
+  `automata check` warns about vehicles that can't drive.
+- Example: [Kart Track](examples/oberon/kart_track/README.md), a
+  generated kart model with wheel nodes, a scripted rival and lap timing.
+- Docs: [Physics → Vehicles](docs/wiki/guides/physics.md#vehicles),
+  Models → Import settings, the API reference and Oberon's Scripting and
+  Interface pages.
+- Not yet: tracked vehicles (tanks) and bikes.
 
 ### H3. The same on every machine ⬜ L
 
@@ -2055,7 +2084,7 @@ Reorder any time by telling me.
 | 51 | H1d More 2D shapes | M | ✅ |
 | 52 | H1e Seeing and asking physics | M | ✅ |
 | 53 | H2a Moving platforms, conveyors, currents | M | ✅ |
-| 54 | H2b Vehicles | L | ⬜ |
+| 54 | H2b Vehicles | L | ✅ |
 | 55 | H3a Deterministic physics and snapshots | L | ⬜ |
 | 56 | H3b Replays | M | ⬜ |
 | 57 | I1a Tile tools | M | ⬜ |

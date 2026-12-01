@@ -40,6 +40,7 @@ mod serialize;
 mod sprite2d;
 mod stepped;
 mod terrain;
+mod vehicles;
 mod video;
 mod zones;
 
@@ -114,6 +115,8 @@ pub fn init_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<physics_components::PyCharacterVelocity>()?;
     m.add_class::<joints::PyJoint>()?;
     m.add_class::<zones::PyForceZone>()?;
+    m.add_class::<vehicles::PyVehicle>()?;
+    m.add_class::<vehicles::PyWheel>()?;
     m.add_class::<animation::PyAttach>()?;
     m.add_class::<joints::PyJointMotor>()?;
     m.add_class::<joints::PyJointRef>()?;

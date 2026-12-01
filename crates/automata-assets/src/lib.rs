@@ -498,8 +498,9 @@ fn load_uncached(path: &Path) -> Result<(Model, Vec<PathBuf>), ModelError> {
         path: shown.clone(),
         source,
     })?;
+    let settings = import::read_settings(path);
     let loaded = match ext.as_str() {
-        "glb" | "gltf" => gltf::load(path, &bytes),
+        "glb" | "gltf" => gltf::load_with(path, &bytes, settings.movable_nodes),
         "obj" => obj::load(path, &bytes),
         _ => return Err(ModelError::Unsupported(shown)),
     }
@@ -509,7 +510,6 @@ fn load_uncached(path: &Path) -> Result<(Model, Vec<PathBuf>), ModelError> {
     })?;
     let mut parts = loaded.parts;
     let mut rig = loaded.rig;
-    let settings = import::read_settings(path);
     let import = settings.apply(&mut parts);
     // Clip files are watched even when they fail to load.
     let clip_files: Vec<PathBuf> = settings.clips.iter().map(|c| c.path(path)).collect();

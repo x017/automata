@@ -1,0 +1,13 @@
+{
+  "frames": 41,
+  "entities": {
+    "Kart": {
+      "attributes": {
+        "controls_before": true, "wheels": 4, "controls_after": false, "brake_back": 1.0,
+        "throttle": 1.0, "steer": 0.25, "brake": 0.0, "controls": false,
+        "moving": true, "grounded": true, "all_wheels_down": true,
+        "front_turned_right": true, "steering_right": true, "went_forward": true
+      }
+    }
+  }
+}

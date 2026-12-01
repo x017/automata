@@ -141,6 +141,28 @@ impl Input {
     }
 }
 
+/// Adds a gamepad to the player controls: the left stick walks and
+/// steers, the right and left triggers drive a vehicle forward and back,
+/// the south button jumps (and brakes).
+fn add_pad(input: &mut PlayInput, pads: &automata_input::Gamepads) {
+    use automata_input::{GamepadAxis, GamepadButton};
+    let stick = |a: GamepadAxis| {
+        let v = pads.axis_any(a);
+        if v.abs() > 0.15 {
+            v
+        } else {
+            0.0
+        }
+    };
+    let button = |b: GamepadButton| f32::from(u8::from(pads.pressed_any(b)));
+    input.forward =
+        (input.forward + stick(GamepadAxis::LeftStickY) + button(GamepadButton::RightTrigger2)
+            - button(GamepadButton::LeftTrigger2))
+        .clamp(-1.0, 1.0);
+    input.right = (input.right + stick(GamepadAxis::LeftStickX)).clamp(-1.0, 1.0);
+    input.jump |= pads.pressed_any(GamepadButton::South);
+}
+
 /// Keys the player uses in play mode (never treated as editor shortcuts
 /// while simulating).
 fn is_game_key(code: KeyCode) -> bool {
@@ -792,6 +814,15 @@ impl EditorApp {
                         format!("Couldn't import {}: {e}", path.display()),
                     ),
                 }
+            }
+            Intent::EditWheels { id, add } => {
+                doc.modify(id, false, |d| {
+                    if add {
+                        crate::fields_vehicle::add_wheel(d);
+                    } else {
+                        crate::fields_vehicle::remove_wheel(d);
+                    }
+                });
             }
             Intent::BakeNav(id) => match PlaySession::bake_nav_to_file(doc, id) {
                 Ok((path, mesh)) => {
@@ -2963,6 +2994,9 @@ impl EditorApp {
             let scene_cam = play.scene_camera();
             let yaw = scene_cam.map_or(self.ui.camera.yaw, |c| ViewCamera::from_camera3d(&c).yaw);
             play.input = self.input.play_input(yaw);
+            if let Pads::Open(pads) = &self.gamepads {
+                add_pad(&mut play.input, pads);
+            }
             let t = Instant::now();
             play.update(dt);
             physics_ms = t.elapsed().as_secs_f32() * 1000.0;

@@ -338,6 +338,8 @@ pub enum Field {
     TwoD(crate::fields2d::Field2D),
     /// A Force Zone's number, or a collider's Surface Speed.
     Zone(crate::fields_zone::ZoneField),
+    /// A Vehicle's number, or one of its wheels'.
+    Vehicle(crate::fields_vehicle::VehicleField),
 }
 
 /// A Nav Agent's numbers.
@@ -537,6 +539,8 @@ pub enum Flag {
     TwoD(crate::fields2d::Flag2D),
     /// The Force Zone pushes.
     ZoneEnabled,
+    /// A Vehicle's checkbox.
+    Vehicle(crate::fields_vehicle::VehicleFlag),
 }
 
 /// An enumerated property of an entity (cycled by a dropdown-style button).
@@ -834,6 +838,7 @@ pub fn get(data: &EntityData, field: Field) -> Option<f32> {
         F::Nav(_) | F::NavBake(_) => return nav_get(data, field),
         F::TwoD(f) => return crate::fields2d::get(data, f),
         F::Zone(f) => return crate::fields_zone::get(data, f),
+        F::Vehicle(f) => return crate::fields_vehicle::get(data, f),
         F::JointAnchor(_)
         | F::JointAxis(_)
         | F::JointLimitMin
@@ -998,6 +1003,7 @@ pub fn range(field: Field) -> (f32, f32) {
     match field {
         F::TwoD(f) => crate::fields2d::range(f),
         F::Zone(f) => crate::fields_zone::range(f),
+        F::Vehicle(f) => crate::fields_vehicle::range(f),
         F::ParticleColor(_)
         | F::RagdollStiffness
         | F::ParticleEndColor(_)
@@ -1142,6 +1148,7 @@ pub fn scrub_step(field: Field) -> f32 {
     match field {
         F::TwoD(f) => crate::fields2d::scrub_step(f),
         F::Zone(f) => crate::fields_zone::scrub_step(f),
+        F::Vehicle(f) => crate::fields_vehicle::scrub_step(f),
         F::Rotation(_)
         | F::CameraFov
         | F::CharacterSlope
@@ -1667,6 +1674,7 @@ pub fn set(data: &mut EntityData, field: Field, value: f32) -> bool {
         F::Nav(_) | F::NavBake(_) => return nav_set(data, field, v),
         F::TwoD(f) => return crate::fields2d::set(data, f, v),
         F::Zone(f) => return crate::fields_zone::set(data, f, v),
+        F::Vehicle(f) => return crate::fields_vehicle::set(data, f, v),
     }
     true
 }
@@ -1730,6 +1738,7 @@ pub fn get_flag(data: &EntityData, flag: Flag) -> Option<bool> {
         Flag::RagdollActive => data.ragdoll.as_ref()?.active,
         Flag::TwoD(f) => return crate::fields2d::get_flag(data, f),
         Flag::ZoneEnabled => data.force_zone.as_ref()?.enabled,
+        Flag::Vehicle(f) => return crate::fields_vehicle::get_flag(data, f),
     })
 }
 
@@ -1890,6 +1899,7 @@ pub fn toggle(data: &mut EntityData, flag: Flag) -> bool {
             None => return false,
         },
         Flag::TwoD(f) => return crate::fields2d::toggle(data, f),
+        Flag::Vehicle(f) => return crate::fields_vehicle::toggle(data, f),
         Flag::ZoneEnabled => match &mut data.force_zone {
             Some(z) => z.enabled = !z.enabled,
             None => return false,

@@ -956,8 +956,15 @@ fn read_skin(
     ))
 }
 
-#[allow(clippy::too_many_lines)]
 pub(crate) fn load(path: &Path, bytes: &[u8]) -> Result<Loaded, String> {
+    load_with(path, bytes, false)
+}
+
+/// [`load`], keeping the nodes of a static file movable when
+/// `movable_nodes` (its import settings ask for it): a rig is kept as for
+/// an animated file.
+#[allow(clippy::too_many_lines)]
+pub(crate) fn load_with(path: &Path, bytes: &[u8], movable_nodes: bool) -> Result<Loaded, String> {
     let mut doc = Doc::new(path, bytes)?;
     let nodes = arr(&doc.json, "nodes").to_vec();
     let meshes = arr(&doc.json, "meshes").to_vec();
@@ -967,9 +974,11 @@ pub(crate) fn load(path: &Path, bytes: &[u8]) -> Result<Loaded, String> {
     let tree_of = |index: usize| tree.iter().position(|n| n.index == index);
 
     // Animated or skinned files keep a rig: the geometry stays in bind
-    // space and follows joints. Others are baked into model space.
+    // space and follows joints. So do files whose import settings keep
+    // their nodes movable (a car's wheels). Others are baked into model
+    // space.
     let clips = read_clips(&doc, &tree_of);
-    let rigged = !clips.is_empty() || !skins.is_empty();
+    let rigged = !clips.is_empty() || !skins.is_empty() || movable_nodes;
     let mut joints: Vec<(usize, Mat4)> = Vec::new();
     let mut skin_palettes: Vec<Option<Vec<u16>>> = vec![None; skins.len()];
 
@@ -1614,6 +1623,16 @@ pub(crate) mod tests {
         let loaded = load(Path::new("quad.glb"), &quad_glb(&[[0.0; 3]], true)).unwrap();
         assert!(loaded.rig.is_none());
         assert!(loaded.parts.iter().all(|p| p.skin.is_none()));
+    }
+
+    #[test]
+    fn movable_nodes_keep_a_static_file_rigged() {
+        let glb = quad_glb(&[[0.0; 3]], true);
+        let loaded = load_with(Path::new("quad.glb"), &glb, true).unwrap();
+        let rig = loaded.rig.expect("movable nodes keep a rig");
+        assert_eq!(rig.clips.len(), 0);
+        assert!(!rig.nodes.is_empty() && !rig.joints.is_empty());
+        assert!(loaded.parts.iter().all(|p| p.skin.is_some()));
     }
 
     #[test]

@@ -630,6 +630,110 @@ adds one if it has none) with an updraft. The Force Zone section picks the
 2D) have a **Surface Speed** row for conveyors. `automata check` warns about
 a zone without a collider, or whose collider isn't a trigger.
 
+## Vehicles
+
+A **Vehicle** drives the entity's dynamic Rigidbody like a car. Its
+collider is the chassis (its size and density give the weight). Every
+physics step the Vehicle turns three inputs into forces: `throttle`
+(-1 to 1, negative brakes and then reverses), `steer` (-1 to 1, positive
+turns right) and `brake` (0 to 1).
+
+- **In 3D** it rides on its **wheels**. Each wheel casts a ray down from
+  its place on the chassis. A spring and damper hold the chassis up, and
+  the tyre's grip drives, brakes and corners. The chassis faces -Z with
+  +Y up, as cameras and nav agents do.
+- **In 2D** it's a top-down car with no wheels to simulate. The engine
+  pushes along the body's +Y (the top of its sprite), **grip** stops
+  sideways sliding (lower grip drifts), and it turns faster the faster it
+  goes (a shorter **wheelbase** turns tighter). Seen from above, the car
+  ignores gravity.
+
+```python
+kart = (
+    at.Entity("Kart")
+    .add(at.Transform(position=(0, 0.6, 0)))
+    .add(at.MeshRenderer.model("models/kart.glb"))
+    .add(at.RigidBody.dynamic())
+    .add(at.Collider3D.cuboid(1.2, 0.4, 2.0))
+    # Four wheels at the corners of a 1.3 x 1.6 m rectangle, their centres
+    # 0.25 m below the chassis' centre: the front pair steers, the rear drives.
+    .add(at.Vehicle.four_wheels(track=1.3, length=1.6, drop=0.25, radius=0.3,
+                                acceleration=11, top_speed=17))
+)
+car = at.Entity("Car").add(at.RigidBody.dynamic()).add(at.Collider2D.cuboid(1, 2)) \
+    .add(at.Vehicle(top_speed=10, grip=20))   # a top-down 2D car
+```
+
+| Setting | Means |
+|---|---|
+| `acceleration` | The engine's pull at full throttle (m/s²). Accelerations don't depend on weight, so a light kart and a heavy truck with the same settings drive alike |
+| `braking` | Full brakes (m/s²), as far as the tyres grip |
+| `top_speed`, `reverse_speed` | Fastest forward and backward (m/s; 0 means no limit, or no reverse) |
+| `steer_angle` | How far the steering wheels turn at full lock (degrees). Steering eases toward its input instead of snapping |
+| `grip`, `wheelbase` | 2D only: how quickly sideways sliding stops, and the distance between the axles |
+| `controls` | Whether the default keys and gamepad drive it (below) |
+
+Each `Wheel(position, radius, ...)` hangs from `position` (the top of its
+suspension, in the chassis' axes) by `suspension` metres at rest, moving
+`travel` either way. `stiffness` and `damping` are the spring and damper
+(per unit of chassis mass, so they suit any weight), `grip` is the tyre's
+friction, and `steers` / `drives` say whether it turns with the steering
+and whether the engine turns it. Use as many wheels as you like: three
+for a trike, six for a truck. Tanks and bikes aren't covered yet.
+
+**Wheels you can see.** A wheel's `node` names what it turns. That's
+either a node of the chassis' own model (`four_wheels` names them
+`wheel_fl`, `wheel_fr`, `wheel_rl` and `wheel_rr`), or another entity with
+that name that's [attached](../oberon/attachments-and-ik.md) to the chassis
+or is its child. Wheels spin as they roll, turn as they steer and ride up
+and down with the suspension. A static model needs **Movable Nodes** in its
+[import settings](../oberon/models.md#import-settings) to keep its wheels
+apart; animated models have it anyway.
+
+**Default controls.** With `controls` on (the default), the game's keys
+and gamepad drive the car: W/S or ↑/↓ (the right and left triggers, or the
+left stick) for the throttle, A/D or ←/→ (the stick) to steer, Space (the
+south button) to brake. Every Vehicle with controls on listens, so turn
+them off on cars a script drives. A script setting any input takes the car
+over: its controls switch off until it sets `controls = True`.
+
+### Vehicles in scripts
+
+`entity.vehicle` is the car while the game runs:
+
+```python
+def update(entity, ctx):
+    car = entity.vehicle
+    car.throttle = 1.0                   # stays as set until changed
+    car.steer = -0.5                     # left
+    if car.speed > 15:                   # m/s along its forward
+        car.drive(throttle=0.0, steer=-0.5, brake=0.6)   # all three at once
+    if not car.grounded:                 # every wheel off the ground
+        ...
+    for wheel in car.wheels:             # .grounded, .spin, .steer (degrees), .suspension
+        ...
+```
+
+`car.steering` is where the steering is now (-1 to 1), easing toward
+`steer`. Inputs are clamped to their ranges. The
+[Kart Track](../../../examples/oberon/kart_track/README.md) example's
+rival is a racing line followed this way.
+
+### Vehicles in Oberon
+
+**Add Component → Vehicle** gives the entity a dynamic Rigidbody and a
+collider if it lacks them, and in 3D four wheels under a 1.6 × 2.6 m
+chassis. The Vehicle section edits the engine, brakes, speeds and steering
+(and grip and wheelbase for 2D cars), **Default Controls**, and each
+wheel's **Position**, **Radius**, **Suspension**, **Travel**,
+**Stiffness**, **Damping**, **Grip**, **Steers** and **Drives**. **Add
+Wheel** copies the last wheel mirrored across the chassis, for quick
+pairs; **Remove Wheel** drops the last. A line under the settings says
+what's missing (a dynamic body, a collider, wheels, a driven wheel) or how
+it's driven. In Play the keys and a gamepad drive cars with Default
+Controls on. `automata check` warns about a vehicle without a dynamic body
+or collider, or a 3D one with no wheels or none driven.
+
 ## The character controller
 
 The platformer recipe — tight movement that still collides and climbs

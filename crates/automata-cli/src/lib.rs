@@ -850,6 +850,9 @@ fn check_entity(
     if entity.force_zone.is_some() {
         check_zone(entity, out);
     }
+    if let Some(vehicle) = &entity.vehicle {
+        check_vehicle(entity, vehicle, out);
+    }
 }
 
 /// Checks the fonts scripts name: every string literal ending in `.ttf` or
@@ -1175,6 +1178,37 @@ fn check_zone(entity: &automata_core::scene_file::EntityData, out: &mut Vec<Mess
             "{who}: its Force Zone's collider isn't a trigger, so nothing gets inside"
         ))),
         Some(true) => {}
+    }
+}
+
+/// Warns about a Vehicle that can't drive: no dynamic body to be its
+/// chassis, no collider to weigh it, or (3D) no wheels, or none driven.
+fn check_vehicle(
+    entity: &automata_core::scene_file::EntityData,
+    vehicle: &automata_physics::Vehicle,
+    out: &mut Vec<Message>,
+) {
+    let who = entity.name.as_deref().unwrap_or("an entity");
+    let dynamic = entity
+        .rigid_body
+        .as_ref()
+        .is_some_and(|b| b.body_type == automata_physics::BodyType::Dynamic);
+    let flat = entity.collider_3d.is_none() && entity.collider_2d.is_some();
+    let problem = if !dynamic {
+        Some("its Vehicle needs a dynamic rigid body: that's the chassis")
+    } else if entity.collider_3d.is_none() && entity.collider_2d.is_none() {
+        Some("its Vehicle needs a collider to give the chassis its shape and weight")
+    } else if flat {
+        None
+    } else if vehicle.wheels.is_empty() {
+        Some("its Vehicle has no wheels, so it can't drive (3D vehicles ride on them)")
+    } else if !vehicle.wheels.iter().any(|w| w.drives) {
+        Some("none of its Vehicle's wheels drives, so the engine can't move it")
+    } else {
+        None
+    };
+    if let Some(problem) = problem {
+        out.push(Message::warn(format!("{who}: {problem}")));
     }
 }
 
@@ -3242,6 +3276,62 @@ mod tests {
         assert!(has(Level::Error, "Ghost: model models/ghost.glb not found"));
         assert!(has(Level::Error, "is outside the project folder"));
         let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    #[test]
+    fn validation_warns_about_vehicles_that_cant_drive() {
+        use automata_core::scene_file::{EntityData, SceneFile};
+        let dir = project("vehicles");
+        let car = |name: &str, body: bool, vehicle: automata_physics::Vehicle| EntityData {
+            name: Some(name.into()),
+            rigid_body: body.then(automata_physics::RigidBody::dynamic),
+            collider_3d: Some(automata_physics::Collider3D::cuboid(1.0, 0.5, 2.0)),
+            vehicle: Some(vehicle),
+            ..Default::default()
+        };
+        let mut idle = automata_physics::Vehicle::four_wheels(1.6, 2.6, 0.3, 0.35);
+        for w in &mut idle.wheels {
+            w.drives = false;
+        }
+        let cars = SceneFile {
+            version: 1,
+            entities: vec![
+                car(
+                    "Kart",
+                    true,
+                    automata_physics::Vehicle::four_wheels(1.6, 2.6, 0.3, 0.35),
+                ),
+                car(
+                    "Statue",
+                    false,
+                    automata_physics::Vehicle::four_wheels(1.6, 2.6, 0.3, 0.35),
+                ),
+                car("Sled", true, automata_physics::Vehicle::new()),
+                car("Glider", true, idle),
+                EntityData {
+                    name: Some("TopDown".into()),
+                    rigid_body: Some(automata_physics::RigidBody::dynamic()),
+                    collider_2d: Some(automata_physics::Collider2D::cuboid(1.0, 2.0)),
+                    vehicle: Some(automata_physics::Vehicle::new()),
+                    ..Default::default()
+                },
+            ],
+        };
+        std::fs::write(dir.join("v.ron"), cars.to_ron().unwrap()).unwrap();
+        let car_cfg = BuildConfig {
+            start_scene: Some("v.ron".into()),
+            ..BuildConfig::default()
+        };
+        let car_texts: Vec<String> = validate(&dir, &car_cfg)
+            .into_iter()
+            .filter(|m| m.level == Level::Warning)
+            .map(|m| m.text)
+            .collect();
+        assert_eq!(car_texts.len(), 3, "{car_texts:?}");
+        assert!(car_texts[0].starts_with("Statue:") && car_texts[0].contains("dynamic"));
+        assert!(car_texts[1].starts_with("Sled:") && car_texts[1].contains("no wheels"));
+        assert!(car_texts[2].starts_with("Glider:") && car_texts[2].contains("drives"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

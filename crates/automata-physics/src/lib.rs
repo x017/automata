@@ -57,6 +57,7 @@ pub mod one_way;
 pub mod ripples;
 pub mod shapes2d;
 pub mod smoothing;
+pub mod vehicle;
 pub mod world;
 pub mod world2d_impl;
 pub mod world3d_impl;
@@ -74,6 +75,9 @@ pub use layers::{CollisionLayers, DEFAULT_LAYER, MAX_LAYERS};
 pub use model_shape::{auto_model_shape, box_fill, collider_problem};
 pub use one_way::DropThrough;
 pub use smoothing::{MotionSmoothing, PhysicsSettings};
+pub use vehicle::{
+    default_inputs, pose_wheels, Vehicle, VehicleEdit, VehicleState, Wheel, WheelState,
+};
 pub use world::{
     CharacterMove, PhysicsTick, QueryShape, QueryShape2D, QueryShape3D, RayFilter, RayHit,
     WaterSplash,
@@ -92,6 +96,7 @@ pub mod prelude {
     pub use crate::joint::{Joint, JointEdit, JointKind, JointMotor, JointState};
     pub use crate::layers::CollisionLayers;
     pub use crate::smoothing::{MotionSmoothing, PhysicsSettings};
+    pub use crate::vehicle::{Vehicle, VehicleState, Wheel};
     pub use crate::world::{
         CharacterMove, PhysicsTick, QueryShape, QueryShape2D, QueryShape3D, RayFilter, RayHit,
         WaterSplash,

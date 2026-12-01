@@ -814,6 +814,12 @@ const ENTITY: &[Member] = &[
         None,
     ),
     prop(
+        "vehicle",
+        "Vehicle | None",
+        "This entity's Vehicle: throttle, steer, brake, controls (settable), drive(t, s, b); speed, grounded, steering, wheels.",
+        None,
+    ),
+    prop(
         "zone_force",
         "(x, y, z)",
         "The push (m/s²) Force Zones give this character now; add zone_force * dt to its velocity.",
@@ -1528,6 +1534,7 @@ mod tests {
             ("ctx.input.", "mouse_over_ui"),
             ("entity.", "joint"),
             ("entity.", "zone_force"),
+            ("entity.", "vehicle"),
             ("ctx.steam.", "unlock"),
             ("ctx.steam.", "open_overlay"),
             ("ctx.input.", "prompt"),

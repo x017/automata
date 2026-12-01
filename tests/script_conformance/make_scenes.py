@@ -82,6 +82,14 @@ def scenes():
     yield "force_zones", s
 
     s = at.Scene()
+    s.add(plain("Ground", (0.0, -0.5, 0.0)).add(at.Collider3D.cuboid(100.0, 1.0, 100.0)))
+    s.add(scripted("Kart", "driver.py", (0.0, 0.7, 0.0))
+          .add(at.RigidBody.dynamic())
+          .add(at.Collider3D.cuboid(1.2, 0.4, 2.0))
+          .add(at.Vehicle.four_wheels(track=1.2, length=1.8, drop=0.3, radius=0.3)))
+    yield "vehicles", s
+
+    s = at.Scene()
     s.add(scripted("Doomed", "doomed.py", (2.0, 0.0, 0.0)))
     s.add(scripted("Watcher", "watcher.py"))
     yield "scene", s

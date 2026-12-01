@@ -42,6 +42,7 @@ pub fn staged_to_entity_data(entity: &StagedEntity) -> EntityData {
             StagedComponent::Terrain(t) => data.terrain = Some(t.clone()),
             StagedComponent::Joint(j) => data.joint = Some(j.clone()),
             StagedComponent::ForceZone(z) => data.force_zone = Some(z.clone()),
+            StagedComponent::Vehicle(v) => data.vehicle = Some(v.clone()),
             StagedComponent::Attach(a) => data.attach = Some(a.clone()),
             StagedComponent::NavAgent(a) => data.nav_agent = Some(a.clone()),
             StagedComponent::Navigation(n) => data.navigation = Some(n.clone()),
@@ -97,6 +98,7 @@ pub fn entity_data_to_staged(data: &EntityData) -> StagedEntity {
     components.extend(data.terrain.clone().map(StagedComponent::Terrain));
     components.extend(data.joint.clone().map(StagedComponent::Joint));
     components.extend(data.force_zone.clone().map(StagedComponent::ForceZone));
+    components.extend(data.vehicle.clone().map(StagedComponent::Vehicle));
     components.extend(data.attach.clone().map(StagedComponent::Attach));
     components.extend(data.nav_agent.clone().map(StagedComponent::NavAgent));
     components.extend(data.navigation.clone().map(StagedComponent::Navigation));

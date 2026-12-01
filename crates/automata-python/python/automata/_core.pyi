@@ -1131,6 +1131,12 @@ class EntityView:
         """The Force Zone as ``{"kind", "dir", "str", "fall", "on"}``, or None."""
     def zone_edit(self, **changes: Any) -> None:
         """Change the Force Zone: ``on``, ``strength``, ``direction``."""
+    @property
+    def vehicle_state(self) -> Optional[dict[str, Any]]:
+        """The Vehicle's inputs and state (``t``, ``s``, ``b``, ``speed``,
+        ``gnd``, ``wheels`` ...), or None."""
+    def vehicle_edit(self, **changes: Any) -> None:
+        """Set the Vehicle's ``throttle``, ``steer``, ``brake`` or ``controls``."""
     def drop_through(self, seconds: float = 0.3) -> None: ...
     @property
     def sprite_state(self) -> Optional[dict[str, Any]]: ...
@@ -2182,6 +2188,95 @@ class ForceZone:
     def falloff(self) -> str: ...
     @property
     def enabled(self) -> bool: ...
+
+class Wheel:
+    """One wheel of a 3D ``Vehicle``: where its suspension hangs from (the
+    chassis' own axes, forward is -Z), radius, spring, grip, whether it
+    steers or is driven, and the ``node`` it turns (a node of the chassis'
+    model, or the name of an entity attached to the chassis)."""
+
+    def __init__(
+        self,
+        position: tuple[float, float, float] = (0.0, 0.0, 0.0),
+        radius: float = 0.35,
+        *,
+        suspension: float = 0.3,
+        travel: float = 0.2,
+        stiffness: float = 40.0,
+        damping: float = 4.0,
+        grip: float = 2.0,
+        steers: bool = False,
+        drives: bool = True,
+        node: str = "",
+    ) -> None: ...
+    @property
+    def position(self) -> tuple[float, float, float]: ...
+    @property
+    def radius(self) -> float: ...
+    @property
+    def suspension(self) -> float: ...
+    @property
+    def travel(self) -> float: ...
+    @property
+    def stiffness(self) -> float: ...
+    @property
+    def damping(self) -> float: ...
+    @property
+    def grip(self) -> float: ...
+    @property
+    def steers(self) -> bool: ...
+    @property
+    def drives(self) -> bool: ...
+    @property
+    def node(self) -> str: ...
+
+class Vehicle:
+    """Drives the entity's dynamic body like a car: on its ``wheels`` in 3D
+    (suspension, grip, engine, brakes, steering), as a top-down car in 2D.
+    Scripts drive it with ``entity.vehicle.throttle`` / ``steer`` /
+    ``brake``; with ``controls`` on, the default keys and gamepad do until
+    then."""
+
+    def __init__(
+        self,
+        wheels: list[Wheel] = ...,
+        *,
+        acceleration: float = 12.0,
+        braking: float = 25.0,
+        top_speed: float = 20.0,
+        reverse_speed: float = 6.0,
+        steer_angle: float = 30.0,
+        grip: float = 30.0,
+        wheelbase: float = 2.0,
+        controls: bool = True,
+    ) -> None: ...
+    @classmethod
+    def four_wheels(
+        cls,
+        track: float = 1.6,
+        length: float = 2.6,
+        drop: float = 0.3,
+        radius: float = 0.35,
+        **settings: Any,
+    ) -> Vehicle: ...
+    @property
+    def wheels(self) -> list[Wheel]: ...
+    @property
+    def acceleration(self) -> float: ...
+    @property
+    def braking(self) -> float: ...
+    @property
+    def top_speed(self) -> float: ...
+    @property
+    def reverse_speed(self) -> float: ...
+    @property
+    def steer_angle(self) -> float: ...
+    @property
+    def grip(self) -> float: ...
+    @property
+    def wheelbase(self) -> float: ...
+    @property
+    def controls(self) -> bool: ...
 
 class Joint:
     """Holds this entity's body to another entity's (``connected``, by

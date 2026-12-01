@@ -83,6 +83,8 @@ __all__ = [
     "EntityAnimation",
     "EntityAudio",
     "EntityJoint",
+    "EntityVehicle",
+    "VehicleWheel",
     "EntityNav",
     "EntityRagdoll",
     "Nav",
@@ -946,6 +948,121 @@ class EntityZone:
         return f"ForceZone({self._e.name!r}, {self.kind}, strength={self.strength:g})"
 
 
+class VehicleWheel:
+    """One wheel of ``entity.vehicle`` as the last physics step left it."""
+
+    __slots__ = ("grounded", "spin", "steer", "suspension")
+
+    def __init__(self, rec: dict) -> None:
+        #: Whether it touches the ground.
+        self.grounded = bool(rec.get("on", False))
+        #: How far it has rolled (radians; grows driving forward).
+        self.spin = float(rec.get("spin", 0.0))
+        #: How far it's turned (degrees, positive right).
+        self.steer = float(rec.get("steer", 0.0))
+        #: The suspension's length now (m): shorter when compressed.
+        self.suspension = float(rec.get("susp", 0.0))
+
+    def __repr__(self):
+        return (f"VehicleWheel(grounded={self.grounded}, steer={self.steer:.1f}, "
+                f"suspension={self.suspension:.3f})")
+
+
+def _input(value: Any, low: float, what: str) -> float:
+    v = float(value)
+    if v != v or v in (float("inf"), float("-inf")):
+        raise ValueError(f"{what} must be a number")
+    return max(low, min(1.0, v))
+
+
+class EntityVehicle:
+    """An entity's Vehicle as a script sees it (``entity.vehicle``).
+
+    Set the inputs every frame you drive it; they stay as set::
+
+        car.vehicle.throttle = 1.0       # -1..1: negative brakes, then reverses
+        car.vehicle.steer = -0.5         # -1..1: positive turns right
+        car.vehicle.brake = 1.0          # 0..1
+        if car.vehicle.speed > 15: ...   # m/s along its forward
+
+    Setting an input hands the vehicle to the script: the default keys
+    and gamepad stop driving it (``controls = True`` gives it back).
+    """
+
+    __slots__ = ("_e",)
+
+    def __init__(self, entity):
+        self._e = entity
+
+    def _st(self):
+        return self._e._vehicle_state() or {}
+
+    @property
+    def throttle(self) -> float:
+        """The engine input, -1..1 (negative: brake, then reverse)."""
+        return float(self._st().get("t", 0.0))
+
+    @throttle.setter
+    def throttle(self, value: float) -> None:
+        self._e._vehicle_set("t", _input(value, -1.0, "throttle"))
+
+    @property
+    def steer(self) -> float:
+        """The steering input, -1..1 (positive turns right)."""
+        return float(self._st().get("s", 0.0))
+
+    @steer.setter
+    def steer(self, value: float) -> None:
+        self._e._vehicle_set("s", _input(value, -1.0, "steer"))
+
+    @property
+    def brake(self) -> float:
+        """The brake input, 0..1."""
+        return float(self._st().get("b", 0.0))
+
+    @brake.setter
+    def brake(self, value: float) -> None:
+        self._e._vehicle_set("b", _input(value, 0.0, "brake"))
+
+    @property
+    def controls(self) -> bool:
+        """Whether the default keys and gamepad drive it."""
+        return bool(self._st().get("ctl", True))
+
+    @controls.setter
+    def controls(self, on: bool) -> None:
+        self._e._vehicle_set("ctl", bool(on))
+
+    @property
+    def speed(self) -> float:
+        """Speed along its forward (m/s; negative reversing)."""
+        return float(self._st().get("speed", 0.0))
+
+    @property
+    def grounded(self) -> bool:
+        """Whether any wheel touches the ground (2D cars: always)."""
+        return bool(self._st().get("gnd", False))
+
+    @property
+    def steering(self) -> float:
+        """The steering as it is now, -1..1: it eases toward ``steer``."""
+        return float(self._st().get("steering", 0.0))
+
+    @property
+    def wheels(self) -> list[VehicleWheel]:
+        """Each wheel (3D) as the last physics step left it."""
+        return [VehicleWheel(w) for w in self._st().get("wheels") or ()]
+
+    def drive(self, throttle: float = 0.0, steer: float = 0.0, brake: float = 0.0) -> None:
+        """Sets all three inputs at once."""
+        self.throttle = throttle
+        self.steer = steer
+        self.brake = brake
+
+    def __repr__(self):
+        return f"Vehicle({self._e.name!r}, speed={self.speed:.2f})"
+
+
 class EntityJoint:
     """``entity.joint``: the entity's Joint and how it's holding up.
 
@@ -1098,6 +1215,9 @@ class Entity:
         self._zone_st: dict[str, Any] | None = None
         self._zone_read = False
         self._zone_w: dict[str, Any] | None = None
+        self._veh_st: dict[str, Any] | None = None
+        self._veh_read = False
+        self._veh_w: dict[str, Any] | None = None
         self._nav_w: dict[str, Any] | None = None
         self._rag_w: dict[str, Any] | None = None
         self._spr_w: dict[str, Any] | None = None
@@ -1119,6 +1239,9 @@ class Entity:
         self._zone_st = None
         self._zone_read = False
         self._zone_w = None
+        self._veh_st = None
+        self._veh_read = False
+        self._veh_w = None
         self._nav_w = None
         self._rag_w = None
         self._spr_w = None
@@ -1217,6 +1340,32 @@ class Entity:
             self._zone_w = {}
         self._zone_w[key] = value
         self._dirty.add("zone")
+
+    @property
+    def vehicle(self) -> EntityVehicle | None:
+        """The entity's Vehicle (``throttle``, ``steer``, ``brake`` to drive;
+        ``speed``, ``grounded``, ``wheels`` to read), or None without one."""
+        return EntityVehicle(self) if self._vehicle_state() is not None else None
+
+    def _vehicle_state(self) -> dict[str, Any] | None:
+        """This frame's vehicle (a dict our own writes update), or None."""
+        if not self._veh_read:
+            self._veh_read = True
+            rec = self._record.get("veh")
+            self._veh_st = None if rec is None else dict(rec)
+        return self._veh_st
+
+    def _vehicle_set(self, key, value):
+        st = self._vehicle_state()
+        if st is None:
+            raise AttributeError(f"{self.name!r} has no Vehicle")
+        st[key] = value
+        if key != "ctl":
+            st["ctl"] = False  # the script drives it now
+        if self._veh_w is None:
+            self._veh_w = {}
+        self._veh_w[key] = value
+        self._dirty.add("veh")
 
     @property
     def attributes(self) -> Attributes:
@@ -1412,6 +1561,8 @@ class Entity:
             w["joint"] = dict(self._joint_w)
         if self._zone_w:
             w["zone"] = dict(self._zone_w)
+        if self._veh_w:
+            w["veh"] = dict(self._veh_w)
         if self._nav_w:
             w["nav"] = dict(self._nav_w)
         if self._rag_w:
@@ -6278,12 +6429,22 @@ _ZONE_FIELDS = {
     "strength": (lambda z: z.strength, lambda z, v: _set_attr(z, "strength", v)),
     "direction": (lambda z: z.direction, lambda z, v: _set_attr(z, "direction", v)),
 }
+_VEHICLE_FIELDS = {
+    "throttle": (lambda v: v.throttle, lambda v, x: _set_attr(v, "throttle", x)),
+    "steer": (lambda v: v.steer, lambda v, x: _set_attr(v, "steer", x)),
+    "brake": (lambda v: v.brake, lambda v, x: _set_attr(v, "brake", x)),
+    "controls": (lambda v: v.controls, lambda v, x: _set_attr(v, "controls", x)),
+    "speed": (lambda v: v.speed, None),
+    "grounded": (lambda v: v.grounded, None),
+    "steering": (lambda v: v.steering, None),
+}
 COMPONENTS = {
     "animation": (lambda e: e.animation, "no Animation (or its model isn't animated)",
                   _ANIMATION_FIELDS),
     "transform": (lambda e: e.transform, "no Transform", _TRANSFORM_FIELDS),
     "joint": (lambda e: e.joint, "no Joint", _JOINT_FIELDS),
     "zone": (lambda e: e.zone, "no ForceZone", _ZONE_FIELDS),
+    "vehicle": (lambda e: e.vehicle, "no Vehicle", _VEHICLE_FIELDS),
     "attr": (lambda e: e.attributes, "no attributes", None),  # fields: its attributes
 }
 

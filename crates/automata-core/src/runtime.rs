@@ -172,6 +172,8 @@ impl<'a, F: FnMut(&mut AppContext<'_>)> Runtime<'a, F> {
             self.world.events_mut().send(event);
         }
         if let Some(timestep) = self.config.physics_timestep {
+            self.world
+                .drive_vehicles(&self.state.input, &self.state.gamepads);
             self.world.step_physics(
                 delta.as_secs_f32(),
                 timestep,

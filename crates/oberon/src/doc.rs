@@ -318,6 +318,9 @@ pub enum ComponentKind {
     /// Pushes what's inside the entity's sensor collider: wind, currents,
     /// gravity wells, jump pads.
     ForceZone,
+    /// Drives the entity's body like a car: on wheels in 3D, top-down
+    /// in 2D.
+    Vehicle,
     /// A sound the entity plays.
     AudioSource,
     /// A video the entity plays, full screen or on its mesh.
@@ -350,7 +353,7 @@ pub enum ComponentKind {
 
 impl ComponentKind {
     /// Every addable component, in menu order.
-    pub const ALL: [Self; 32] = [
+    pub const ALL: [Self; 33] = [
         Self::Mesh,
         Self::Animation,
         Self::Light,
@@ -369,6 +372,7 @@ impl ComponentKind {
         Self::Character,
         Self::Joint,
         Self::ForceZone,
+        Self::Vehicle,
         Self::AudioSource,
         Self::VideoPlayer,
         Self::Network,
@@ -407,6 +411,7 @@ impl ComponentKind {
             Self::Character => "Character Controller",
             Self::Joint => "Joint",
             Self::ForceZone => "Force Zone",
+            Self::Vehicle => "Vehicle",
             Self::AudioSource => "Audio Source",
             Self::VideoPlayer => "Video Player",
             Self::Network => "Network Object",
@@ -446,6 +451,7 @@ impl ComponentKind {
             Self::Character => data.character_controller.is_some(),
             Self::Joint => data.joint.is_some(),
             Self::ForceZone => data.force_zone.is_some(),
+            Self::Vehicle => data.vehicle.is_some(),
             Self::AudioSource => data.audio_source.is_some(),
             Self::VideoPlayer => data.video_player.is_some(),
             Self::Network => data.network_object.is_some(),
@@ -584,6 +590,26 @@ impl ComponentKind {
                     automata_physics::ForceZone::directional(glam::Vec3::Y, 10.0)
                 });
             }
+            Self::Vehicle => {
+                // A car is a dynamic body with a collider; in 3D it gets
+                // four wheels under a 1.6 x 2.6 m chassis.
+                if data.rigid_body.is_none() {
+                    data.rigid_body = Some(automata_physics::RigidBody::dynamic());
+                }
+                let flat = is_2d(data);
+                if flat {
+                    Self::Collider2D.add_to(data);
+                } else {
+                    Self::Collider.add_to(data);
+                }
+                data.vehicle.get_or_insert_with(|| {
+                    if flat {
+                        automata_physics::Vehicle::new()
+                    } else {
+                        automata_physics::Vehicle::four_wheels(1.6, 2.6, 0.3, 0.35)
+                    }
+                });
+            }
             Self::AudioSource => {
                 data.audio_source
                     .get_or_insert_with(automata_core::AudioSource::default);
@@ -677,6 +703,7 @@ impl ComponentKind {
             }
             Self::Joint => dst.joint.clone_from(&src.joint),
             Self::ForceZone => dst.force_zone.clone_from(&src.force_zone),
+            Self::Vehicle => dst.vehicle.clone_from(&src.vehicle),
             Self::AudioSource => dst.audio_source.clone_from(&src.audio_source),
             Self::VideoPlayer => dst.video_player.clone_from(&src.video_player),
             Self::Network => dst.network_object.clone_from(&src.network_object),
@@ -718,6 +745,7 @@ impl ComponentKind {
             }
             Self::Joint => data.joint = None,
             Self::ForceZone => data.force_zone = None,
+            Self::Vehicle => data.vehicle = None,
             Self::AudioSource => data.audio_source = None,
             Self::VideoPlayer => data.video_player = None,
             Self::Network => data.network_object = None,

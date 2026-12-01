@@ -99,6 +99,9 @@ pub struct EntityState {
     pub joint: Option<(automata_physics::Joint, automata_physics::JointState)>,
     /// The entity's Force Zone, if it has one.
     pub zone: Option<automata_physics::ForceZone>,
+    /// The entity's vehicle (settings and inputs) and what it did in the
+    /// last physics step, if it's one.
+    pub vehicle: Option<(automata_physics::Vehicle, automata_physics::VehicleState)>,
     /// A character's push from Force Zones (m/s²; zero outside them).
     pub push: [f32; 3],
     /// A jump pad's launch velocity for a character this frame.
@@ -593,6 +596,8 @@ pub struct EntityWrite {
     pub joint: Option<automata_physics::JointEdit>,
     /// Changes to the entity's Force Zone.
     pub zone: Option<automata_physics::ZoneEdit>,
+    /// The vehicle inputs a script set.
+    pub vehicle: Option<automata_physics::VehicleEdit>,
     /// Attach the entity to a bone, or detach it.
     pub attach: Option<AttachWrite>,
     /// Changes to the entity's Nav Agent (`entity.nav.go`, `speed`).
@@ -1276,6 +1281,9 @@ fn state_json(e: &EntityState) -> Json {
             ]),
         );
     }
+    if let Some((v, st)) = &e.vehicle {
+        obj.set("veh", vehicle_json(v, st));
+    }
     if e.push.iter().any(|v| v.abs() > 0.0) {
         obj.set("push", Json::floats(&e.push));
     }
@@ -1609,6 +1617,54 @@ fn parse_joint(v: &Json) -> Option<automata_physics::JointEdit> {
     (!edit.is_empty()).then_some(edit)
 }
 
+/// `{"t", "s", "b", "ctl", "n", "speed", "gnd", "steering", "wheels":
+/// [{"on", "spin", "steer" (degrees), "susp"}]}`: a vehicle as scripts
+/// see it (`entity.vehicle`).
+fn vehicle_json(v: &automata_physics::Vehicle, st: &automata_physics::VehicleState) -> Json {
+    let (t, s, b) = v.inputs();
+    let f = |x: f32| Json::Float(f64::from(x));
+    Json::obj([
+        ("t", f(t)),
+        ("s", f(s)),
+        ("b", f(b)),
+        ("ctl", Json::Bool(v.controls)),
+        ("n", Json::Int(i64::try_from(v.wheels.len()).unwrap_or(0))),
+        ("speed", f(st.speed)),
+        ("gnd", Json::Bool(st.grounded)),
+        ("steering", f(st.steering)),
+        (
+            "wheels",
+            Json::Arr(
+                st.wheels
+                    .iter()
+                    .map(|w| {
+                        Json::obj([
+                            ("on", Json::Bool(w.contact)),
+                            ("spin", f(w.spin)),
+                            ("steer", f(w.steer.to_degrees())),
+                            ("susp", f(w.suspension)),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ),
+    ])
+}
+
+/// One `entity.vehicle` write: only the inputs a script set (`"t"`,
+/// `"s"`, `"b"`) and `"ctl"`.
+fn parse_vehicle(v: &Json) -> Option<automata_physics::VehicleEdit> {
+    v.as_obj()?;
+    let input = |k: &str| v.get(k).and_then(num).filter(|x| x.is_finite());
+    let edit = automata_physics::VehicleEdit {
+        throttle: input("t"),
+        steer: input("s"),
+        brake: input("b"),
+        controls: v.get("ctl").and_then(Json::as_bool),
+    };
+    (!edit.is_empty()).then_some(edit)
+}
+
 /// One `entity.zone` write: only the keys a script set (`"on"`, `"str"`,
 /// `"dir"`: 3 numbers).
 fn parse_zone(v: &Json) -> Option<automata_physics::ZoneEdit> {
@@ -1822,6 +1878,7 @@ fn parse_write(w: &Json) -> Option<EntityWrite> {
             .collect(),
         joint: w.get("joint").and_then(parse_joint),
         zone: w.get("zone").and_then(parse_zone),
+        vehicle: w.get("veh").and_then(parse_vehicle),
         attach: w.get("att").and_then(parse_attach),
         nav: w.get("nav").and_then(parse_nav),
         rag: w.get("rag").and_then(parse_rag),

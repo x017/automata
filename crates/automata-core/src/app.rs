@@ -202,6 +202,7 @@ impl WorldState {
         automata_scene::follow_cameras_2d(world, dt);
         if self.physics3d.collider_count() == 0 {
             automata_scene::animate(world, dt);
+            automata_physics::pose_wheels(world);
             return;
         }
         let physics = &self.physics3d;
@@ -216,6 +217,55 @@ impl WorldState {
                 .map(|hit| (hit.point, hit.normal))
         };
         automata_scene::animate_on(world, dt, Some(&ground));
+        automata_physics::pose_wheels(world);
+    }
+
+    /// The default vehicle controls: W/S or ↑/↓ (the right and left
+    /// triggers, or the left stick) for the throttle, A/D or ←/→ (the left
+    /// stick) to steer, Space (the south button) to brake. They drive
+    /// every [`automata_physics::Vehicle`] whose `controls` are on — until
+    /// a script sets one of its inputs. Called by the frame loops before
+    /// the physics steps.
+    pub(crate) fn drive_vehicles(
+        &mut self,
+        input: &InputState,
+        gamepads: &automata_input::Gamepads,
+    ) {
+        use automata_input::{GamepadAxis, GamepadButton, KeyCode};
+        let world = self.scene.world_mut();
+        if world
+            .query_mut::<&automata_physics::Vehicle>()
+            .into_iter()
+            .next()
+            .is_none()
+        {
+            return;
+        }
+        let key = |keys: &[KeyCode]| f32::from(u8::from(keys.iter().any(|k| input.pressed(*k))));
+        let pad = |b: GamepadButton| f32::from(u8::from(gamepads.pressed_any(b)));
+        let stick = |a: GamepadAxis| {
+            let v = gamepads.axis_any(a);
+            if v.abs() > 0.15 {
+                v
+            } else {
+                0.0
+            }
+        };
+        let throttle = key(&[KeyCode::KeyW, KeyCode::ArrowUp])
+            - key(&[KeyCode::KeyS, KeyCode::ArrowDown])
+            + pad(GamepadButton::RightTrigger2)
+            - pad(GamepadButton::LeftTrigger2)
+            + stick(GamepadAxis::LeftStickY);
+        let steer = key(&[KeyCode::KeyD, KeyCode::ArrowRight])
+            - key(&[KeyCode::KeyA, KeyCode::ArrowLeft])
+            + stick(GamepadAxis::LeftStickX);
+        let brake = key(&[KeyCode::Space]).max(pad(GamepadButton::South));
+        automata_physics::default_inputs(
+            world,
+            throttle.clamp(-1.0, 1.0),
+            steer.clamp(-1.0, 1.0),
+            brake,
+        );
     }
 
     /// The scene's navigation mesh, if it has one (ready from the first

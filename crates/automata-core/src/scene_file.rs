@@ -140,6 +140,10 @@ pub struct EntityData {
     /// well, a jump pad).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub force_zone: Option<automata_physics::ForceZone>,
+    /// Drives this entity's body like a car: wheels, engine, brakes and
+    /// steering (3D), or a top-down car (2D).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vehicle: Option<automata_physics::Vehicle>,
     /// Follows a bone of another entity's model (a sword in a hand); the
     /// entity's `transform` is then its offset in the bone's space.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -478,6 +482,15 @@ impl SceneFile {
             data.force_zone = eref
                 .get::<&automata_physics::ForceZone>()
                 .map(|z| (*z).clone());
+            data.vehicle = eref.get::<&automata_physics::Vehicle>().map(|v| {
+                // The settings only: the inputs are the game's.
+                automata_physics::Vehicle {
+                    throttle: 0.0,
+                    steer: 0.0,
+                    brake: 0.0,
+                    ..(*v).clone()
+                }
+            });
             if let Some(n) = eref.get::<&automata_nav::Navigation>() {
                 data.navigation = Some((*n).clone());
             }
@@ -685,6 +698,9 @@ fn insert_gameplay(world: &mut SceneWorld, entity: Entity, data: &EntityData) {
     }
     if let Some(zone) = &data.force_zone {
         let _ = world.insert_one(entity, zone.clone());
+    }
+    if let Some(vehicle) = &data.vehicle {
+        let _ = world.insert_one(entity, vehicle.clone());
     }
     if let Some(n) = &data.navigation {
         let _ = world.insert_one(entity, n.clone());
@@ -1183,6 +1199,32 @@ mod tests {
         .unwrap();
         let well = short.entities[0].force_zone.clone().unwrap();
         assert!(well.enabled && well.strength < 0.0 && well.falloff == Falloff::None);
+    }
+
+    #[test]
+    fn vehicles_round_trip_without_their_inputs() {
+        use automata_physics::Vehicle;
+        let mut world = SceneWorld::new();
+        let mut kart = Vehicle::four_wheels(1.2, 1.6, 0.2, 0.3);
+        kart.top_speed = 15.0;
+        kart.controls = false;
+        let mut driving = kart.clone();
+        driving.throttle = 1.0;
+        world.spawn((Name::new("Kart"), driving));
+        let file = SceneFile::from_world(&world);
+        let text = file.to_ron().unwrap();
+        assert!(
+            text.contains("vehicle") && text.contains("wheel_fl"),
+            "{text}"
+        );
+        let back = SceneFile::from_ron(&text).unwrap();
+        assert_eq!(back, file);
+        let mut loaded = SceneWorld::new();
+        back.apply_to_world(&mut loaded);
+        assert_eq!(loaded.query::<&Vehicle>().iter().next(), Some(&kart));
+        let car = SceneFile::from_ron("(version: 1, entities: [(vehicle: Some(()))])").unwrap();
+        let car = car.entities[0].vehicle.clone().unwrap();
+        assert!(car.wheels.is_empty() && car.controls);
     }
 
     #[test]

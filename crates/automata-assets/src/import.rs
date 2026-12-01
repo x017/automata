@@ -75,6 +75,12 @@ pub struct ImportSettings {
     /// [`crate::Model::lod_distances`]).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub lod_distances: Vec<f32>,
+    /// Keep the file's nodes movable, as in an animated file, so they can
+    /// be turned while it runs: a car's wheels spin and steer (see the
+    /// vehicle's wheel `node`). Animated files have it anyway. Costs the
+    /// file's levels of detail.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub movable_nodes: bool,
 }
 
 /// An animation event: when `clip` passes `time` seconds, scripts hear
@@ -157,6 +163,7 @@ impl Default for ImportSettings {
             clips: Vec::new(),
             events: Vec::new(),
             lod_distances: Vec::new(),
+            movable_nodes: false,
         }
     }
 }
@@ -170,6 +177,7 @@ impl ImportSettings {
             && self.clips.is_empty()
             && self.events.is_empty()
             && self.lod_distances.is_empty()
+            && !self.movable_nodes
     }
 
     /// Whether the scale, rotation and pivot leave the geometry as it is.
@@ -416,6 +424,7 @@ mod tests {
             clips: vec![ClipFile::new("anims/run.glb")],
             events: vec![EventMark::new("Run", 0.3, "footstep")],
             lod_distances: vec![30.0, 80.0],
+            movable_nodes: true,
         };
         write_settings(&model, &s).unwrap();
         assert_eq!(read_settings(&model), s);
