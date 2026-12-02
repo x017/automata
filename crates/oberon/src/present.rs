@@ -2929,6 +2929,17 @@ impl EditorApp {
     /// Starts Play over for a replay (the runner asked): a fresh
     /// simulation of the scene, the scripts' frames counted from 1 again.
     fn restart_play(&mut self) {
+        // The network game ends with the old run, so its other players'
+        // windows close too: a replay is one player's run.
+        if let Some(mut extra) = self.extra_players.take() {
+            if extra.running() > 0 {
+                self.ui.log(
+                    LogLevel::Info,
+                    "Closed the other players' windows: a replay restarts as one player.",
+                );
+            }
+            extra.stop();
+        }
         if let Some(mut old) = self.play.take() {
             old.net.stop();
             if let Some(audio) = &mut self.audio {
