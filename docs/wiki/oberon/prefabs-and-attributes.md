@@ -46,7 +46,9 @@ prefab file and every copy follows.
 
 - **Save:** right-click an entity → **Save as Prefab…**, or **File → Save
   Selection as Prefab…**. The entity's components, attributes, and
-  attached script all go into the file, and the entity becomes the
+  attached script all go into the file, along with everything riding on
+  it (entities attached to it with no bone, such as a lamp's bulb or a
+  kit piece's [snap points](modular-snapping.md)). The entity becomes the
   prefab's first instance.
 - **Use:** **File → Instantiate Prefab…** (or double-click a `.prefab` in
   the Files panel) drops a linked copy on the ground at the point the view

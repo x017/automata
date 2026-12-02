@@ -1856,6 +1856,16 @@ class PrefabBrush:
     @property
     def max_slope(self) -> float: ...
 
+class SnapPoint:
+    """Where modular kit pieces join: Oberon snaps dragged pieces' points
+    onto other pieces' points within half a metre. Points join when their
+    kinds match (ignoring case) or either is empty."""
+
+    def __init__(self, kind: str = "") -> None: ...
+    @property
+    def kind(self) -> str: ...
+    def joins(self, other: SnapPoint) -> bool: ...
+
 class Navigation:
     """The scene's navigation mesh settings and where it's baked to."""
 

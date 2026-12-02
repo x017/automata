@@ -476,6 +476,30 @@ raises `TypeError`; empty paths, weights ≤ 0 and out-of-range settings
 raise `ValueError`.
 Guide: [Prefab brush](oberon/prefab-brush.md).
 
+### SnapPoint
+
+```python
+at.SnapPoint(kind="")
+point.kind              # "door", "wall", … ("" joins anything)
+point.joins(other)      # True when the kinds match (ignoring case) or either is ""
+```
+
+A spot on a modular kit piece where other pieces join, such as a wall's
+end or a doorway's edge. Put it on an entity attached to the piece (no
+bone) so it rides on it, and save the piece as a prefab: the prefab keeps
+its riders. In Oberon, a dragged piece snaps so its point meets the
+closest compatible point within half a metre. `kind` is trimmed. A
+running game ignores snap points.
+
+```python
+end = (at.Entity("Wall End")
+       .add(at.Transform(position=(2.0, -1.5, 0.0)))
+       .add(at.SnapPoint("wall"))
+       .add(at.Attach("Wall")))
+```
+
+Guide: [Modular snapping](oberon/modular-snapping.md).
+
 ### ParticleEmitter
 
 ```python

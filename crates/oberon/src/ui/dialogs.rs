@@ -32,56 +32,80 @@ pub enum Dialog {
         /// Body lines.
         lines: Vec<String>,
     },
-    /// Duplicate Along a Line: how many copies, how far apart, how turned.
+    /// Array: how many copies, how far apart, how turned, in how many
+    /// rows.
     DuplicateAlong(DuplicateAlong),
 }
 
-/// The Duplicate Along dialog's settings.
+/// The Array dialog's settings.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DuplicateAlong {
     /// The entity to copy.
     pub id: u64,
-    /// How many copies.
+    /// How many copies along the line.
     pub count: usize,
     /// Offset from one copy to the next (metres, world space).
     pub step: [f32; 3],
     /// Turn from one copy to the next about Y (degrees).
     pub turn: f32,
+    /// Rows, counting the first (1: a line).
+    pub rows: usize,
+    /// Offset from one row to the next (metres, world space).
+    pub row_step: [f32; 3],
 }
 
 impl DuplicateAlong {
     /// Most copies one go makes.
     pub const MAX_COUNT: usize = 500;
 
-    /// Settings for copying `e`: five copies in a row along X, each its
-    /// own width (rounded up to a quarter metre) plus half a metre apart.
+    /// Settings for copying `e`: five copies in a line along X, each its
+    /// own width (rounded up to a quarter metre) plus half a metre apart,
+    /// in one row; more rows go along Z, as far apart as it's deep.
     #[must_use]
     pub fn for_entity(e: &crate::doc::EntityEntry) -> Self {
-        let width = e.data.transform.map_or(1.0, |t| {
-            if e.data.mesh_visual.is_some() {
+        let size = e.data.transform.map_or(glam::Vec3::ONE, |t| {
+            if crate::view::has_visual(&e.data) {
                 let half =
                     crate::view::local_half_extents(&e.data) * glam::Vec3::from(t.scale).abs();
-                (2.0 * half.x / 0.25).ceil() * 0.25 + 0.5
+                (2.0 * half / 0.25).ceil() * 0.25 + 0.5
             } else {
-                1.0
+                glam::Vec3::ONE
             }
         });
         Self {
             id: e.id,
             count: 5,
-            step: [width, 0.0, 0.0],
+            step: [size.x, 0.0, 0.0],
             turn: 0.0,
+            rows: 1,
+            row_step: [0.0, 0.0, size.z],
+        }
+    }
+
+    /// How many copies it makes.
+    #[must_use]
+    pub fn copies(&self) -> usize {
+        self.spec().copies()
+    }
+
+    /// The array it describes.
+    #[must_use]
+    pub fn spec(&self) -> crate::doc::ArraySpec {
+        crate::doc::ArraySpec {
+            count: self.count,
+            step: self.step,
+            turn_y: self.turn.to_radians(),
+            rows: self.rows.max(1),
+            row_step: self.row_step,
         }
     }
 
     /// The intent that makes the copies.
     #[must_use]
     pub fn intent(&self) -> Intent {
-        Intent::DuplicateAlong {
+        Intent::Array {
             id: self.id,
-            count: self.count,
-            step: self.step,
-            turn_y: self.turn.to_radians(),
+            spec: self.spec(),
         }
     }
 }
@@ -99,6 +123,8 @@ pub fn shortcut_lines() -> Vec<String> {
         "  Ctrl+D duplicate · Del delete · F2 rename · Esc deselect",
         "  Ctrl+click add/remove · Shift+click range · Shift+drag box select (edits apply to all)",
         "  Snap (scene view toolbar) grid / angle / scale steps · hold Ctrl while dragging to flip",
+        "  Moving a kit piece snaps its snap points together (hold Shift: don't) · hold V: corners",
+        "  End drop to floor · Ctrl+Shift+D array (a line or grid of copies)",
         "  Inspector numbers: drag to scrub (Shift fine, Ctrl coarse), click to type",
         "  Number fields accept math: 2*pi, 90/4, 1.5+2",
         "Files",
@@ -190,7 +216,7 @@ impl Ui {
         self.close_dialog();
     }
 
-    /// Opens Duplicate Along for entity `id`.
+    /// Opens the Array dialog for entity `id`.
     pub fn open_duplicate_along(&mut self, doc: &Document, id: u64) {
         let Some(i) = doc.index_of(id) else {
             return;
@@ -232,7 +258,7 @@ impl Ui {
             Dialog::ConfirmDelete(_) => (480.0, 160.0),
             Dialog::Settings(_) => (820.0, 840.0),
             Dialog::Message { lines, .. } => (640.0, 90.0 + lines.len() as f32 * 19.0),
-            Dialog::DuplicateAlong(_) => (420.0, 292.0),
+            Dialog::DuplicateAlong(_) => (420.0, 412.0),
         };
         let dw = dw.min(w - 20.0);
         let dh = dh.min(h - 20.0);
@@ -349,39 +375,26 @@ impl Ui {
 }
 
 impl Ui {
-    /// Duplicate Along: a stepper per setting (Shift for bigger steps).
+    /// Array: a stepper per setting (Shift for bigger steps).
     fn draw_duplicate_along(&mut self, canvas: &mut Canvas, r: Rect, mut d: DuplicateAlong) {
-        canvas.text(
-            r.x + 18.0,
-            r.y + 16.0,
-            15.0,
-            "Duplicate Along a Line",
-            color::accent_soft(),
-        );
+        canvas.text(r.x + 18.0, r.y + 16.0, 15.0, "Array", color::accent_soft());
         let big = self.p.shift;
         let fmt = crate::fields::format_value;
-        let rows: [(&str, String, f32); 5] = [
+        let metres = if big { 1.0 } else { 0.25 };
+        let rows: [(&str, String, f32); 9] = [
             ("Copies", d.count.to_string(), if big { 5.0 } else { 1.0 }),
-            (
-                "Offset X",
-                format!("{} m", fmt(d.step[0])),
-                if big { 1.0 } else { 0.25 },
-            ),
-            (
-                "Offset Y",
-                format!("{} m", fmt(d.step[1])),
-                if big { 1.0 } else { 0.25 },
-            ),
-            (
-                "Offset Z",
-                format!("{} m", fmt(d.step[2])),
-                if big { 1.0 } else { 0.25 },
-            ),
+            ("Offset X", format!("{} m", fmt(d.step[0])), metres),
+            ("Offset Y", format!("{} m", fmt(d.step[1])), metres),
+            ("Offset Z", format!("{} m", fmt(d.step[2])), metres),
             (
                 "Turn",
                 format!("{}°", fmt(d.turn)),
                 if big { 45.0 } else { 15.0 },
             ),
+            ("Rows", d.rows.to_string(), if big { 5.0 } else { 1.0 }),
+            ("Row Offset X", format!("{} m", fmt(d.row_step[0])), metres),
+            ("Row Offset Y", format!("{} m", fmt(d.row_step[1])), metres),
+            ("Row Offset Z", format!("{} m", fmt(d.row_step[2])), metres),
         ];
         let mut y = r.y + 50.0;
         for (i, (label, value, step)) in rows.iter().enumerate() {
@@ -419,28 +432,35 @@ impl Ui {
                 delta = *step;
             }
             if delta != 0.0 {
+                let snap = |v: f32| (v / step).round() * step;
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                let count = |n: usize, lo: f32| (n as f32 + delta).round().max(lo) as usize;
                 match i {
-                    0 => {
-                        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                        let n = (d.count as f32 + delta).round().max(1.0) as usize;
-                        d.count = n.min(DuplicateAlong::MAX_COUNT);
-                    }
-                    1..=3 => d.step[i - 1] = ((d.step[i - 1] + delta) / step).round() * step,
-                    _ => d.turn = ((d.turn + delta) / step).round() * step,
+                    0 => d.count = count(d.count, 0.0).min(DuplicateAlong::MAX_COUNT),
+                    1..=3 => d.step[i - 1] = snap(d.step[i - 1] + delta),
+                    4 => d.turn = snap(d.turn + delta),
+                    5 => d.rows = count(d.rows, 1.0).min(DuplicateAlong::MAX_COUNT),
+                    _ => d.row_step[i - 6] = snap(d.row_step[i - 6] + delta),
+                }
+                // Keep the whole grid within the limit.
+                while d.copies() > DuplicateAlong::MAX_COUNT && d.rows > 1 {
+                    d.rows -= 1;
                 }
             }
             y += 30.0;
         }
         #[allow(clippy::cast_precision_loss)]
         let reach = glam::Vec3::from(d.step).length() * d.count as f32;
+        let copies = d.copies();
         canvas.text_clipped(
             r.x + 18.0,
             y + 4.0,
             layout::SMALL_SIZE,
             &format!(
-                "{} cop{} reaching {} m · Shift for bigger steps",
-                d.count,
-                if d.count == 1 { "y" } else { "ies" },
+                "{copies} cop{} ({} × {}), each line {} m · Shift for bigger steps",
+                if copies == 1 { "y" } else { "ies" },
+                d.count + 1,
+                d.rows.max(1),
                 fmt(reach)
             ),
             color::text_faint(),
@@ -459,7 +479,7 @@ impl Ui {
         if self.button(
             canvas,
             Rect::new(r.x + r.w - 128.0, by, 110.0, 28.0),
-            "Duplicate",
+            "Make Copies",
             ButtonStyle::Accent,
         ) {
             self.dialog = None;

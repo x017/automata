@@ -51,23 +51,27 @@ Hold **Ctrl** during a drag to do the opposite for that drag: snap with
 Snap off, or move freely with it on. Snap and its steps are saved with your
 preferences. Edit ▸ Snap toggles it too.
 
-## Duplicate Along a Line
+## Array
 
-**Edit ▸ Duplicate Along…** (**Ctrl+Shift+D**, or right-click an object)
-copies the selected object several times in a row: fence panels, columns,
-street lamps, a staircase.
+**Edit ▸ Array…** (**Ctrl+Shift+D**, or right-click an object) copies the
+selected object several times in a row or a grid: fence panels, columns,
+street lamps, a staircase, a field of crates. Things riding on the object
+come along with each copy.
 
 | Setting | |
 |---|---|
-| Copies | How many (up to 500). |
+| Copies | How many along the line, besides the original (up to 500). |
 | Offset X / Y / Z | The step from one copy to the next, in metres. It starts at the object's own width plus half a metre, along X. |
 | Turn | How far each copy turns about Y from the previous one, in degrees. Use it for a spiral staircase or a ring of pillars. |
+| Rows | How many lines, counting the first (1 makes a line). |
+| Row Offset X / Y / Z | The step from one row to the next. It starts at the object's own depth plus half a metre, along Z. |
 
 **−** and **+** change a value; hold **Shift** for bigger steps. The
-summary line shows how far the row will reach. **Duplicate** (or Enter)
-makes the copies as one undo step and selects the whole row (the original
-too), ready to be moved as one. Copies of a prefab instance stay linked to
-the prefab.
+summary line shows how many copies it will make. **Make Copies** (or
+Enter) makes the copies as one undo step and selects them all (the
+original too), ready to be moved as one. Copies of a prefab instance stay
+linked to the prefab. For kit pieces that snap together, see
+[Modular snapping](modular-snapping.md).
 
 ## Profiler
 

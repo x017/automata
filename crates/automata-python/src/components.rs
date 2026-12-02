@@ -2173,6 +2173,7 @@ pub enum StagedComponent {
     /// A blockout shape.
     Block(automata_scene::Block),
     PrefabBrush(automata_scene::PrefabBrush),
+    SnapPoint(automata_scene::SnapPoint),
 }
 
 /// An `AudioSource`, `VideoPlayer`, `NetworkObject` or `PhysicsSettings`.
@@ -2301,13 +2302,16 @@ pub fn extract_component(obj: &Bound<'_, PyAny>) -> PyResult<StagedComponent> {
     if let Ok(b) = obj.cast::<crate::prefab_brush::PyPrefabBrush>() {
         return Ok(StagedComponent::PrefabBrush(b.get().inner.clone()));
     }
+    if let Ok(p) = obj.cast::<crate::snap::PySnapPoint>() {
+        return Ok(StagedComponent::SnapPoint(p.get().inner.clone()));
+    }
     let typename = obj.get_type().name()?.to_string();
     Err(PyTypeError::new_err(format!(
         "unsupported component type {typename}; expected Transform, Camera3D, Camera2D, \
          RigidBody, Collider3D, Collider2D, CharacterController, CharacterVelocity, \
          MeshRenderer, DirectionalLight, PointLight, SpotLight, Environment, PostShader, Water, \
          AudioSource, VideoPlayer, NetworkObject, ParticleEmitter, Animation, Grass, Scatter, Terrain, Joint, ForceZone, Vehicle, \
-         Attach, NavAgent, Navigation, NavLink, Ragdoll, Sprite, Tilemap, CameraFollow2D, Layers2D, Block, or PrefabBrush"
+         Attach, NavAgent, Navigation, NavLink, Ragdoll, Sprite, Tilemap, CameraFollow2D, Layers2D, Block, PrefabBrush, or SnapPoint"
     )))
 }
 

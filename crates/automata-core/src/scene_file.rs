@@ -123,6 +123,9 @@ pub struct EntityData {
     /// one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prefab_brush: Option<automata_scene::PrefabBrush>,
+    /// A spot where modular kit pieces join (an editor snaps them).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snap_point: Option<automata_scene::SnapPoint>,
     /// Which clip an animated model plays (the model is the mesh's).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub animation: Option<Animation>,
@@ -481,6 +484,9 @@ impl SceneFile {
             data.prefab_brush = eref
                 .get::<&automata_scene::PrefabBrush>()
                 .map(|b| (*b).clone());
+            data.snap_point = eref
+                .get::<&automata_scene::SnapPoint>()
+                .map(|p| (*p).clone());
             if let Some(visual) = eref.get::<&MeshVisual>() {
                 let mut mesh = MeshVisualData::from(&*visual);
                 if data.block.is_some() {
@@ -697,6 +703,9 @@ pub fn spawn_entity(world: &mut SceneWorld, data: &EntityData) -> Entity {
     }
     if let Some(brush) = &data.prefab_brush {
         let _ = world.insert_one(entity, brush.clone());
+    }
+    if let Some(point) = &data.snap_point {
+        let _ = world.insert_one(entity, point.clone());
     }
     if let Some(animation) = &data.animation {
         let _ = world.insert_one(entity, animation.clone());

@@ -956,7 +956,7 @@ after physics.
 | **I1b** ✅ | Layers panel, parallax, rule tiles; a second Pixel Peaks level. | L |
 | **I2a** ✅ | Blocks: shapes, face handles, world UVs, subtraction, baking. | L |
 | **I2b** ✅ | Prefab brush and scatter. | M |
-| **I2c** | Snap points, vertex and surface snapping, Array; a 3D level built in Oberon. | M |
+| **I2c** ✅ | Snap points, vertex and surface snapping, Array; a 3D level built in Oberon. | M |
 
 ### Settled
 

@@ -41,7 +41,10 @@ means ⌘.
 | Ctrl+Z / Ctrl+Y | Undo / Redo |
 | Ctrl+C / Ctrl+V | Copy / Paste the selection |
 | Ctrl+D | Duplicate the selection |
-| Ctrl+Shift+D | Duplicate Along a Line… |
+| Ctrl+Shift+D | Array… (a line or grid of copies) |
+| End | Drop to Floor |
+| Shift while moving a kit piece | Don't snap to snap points |
+| V while moving | Snap a corner onto the nearest corner |
 | Del | Delete |
 | F2 | Rename |
 | Esc | Deselect |

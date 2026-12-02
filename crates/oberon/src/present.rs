@@ -756,6 +756,14 @@ impl EditorApp {
             Intent::EditBrushPalette { id, edit } => {
                 self.doc.edit_brush_palette(id, &edit);
             }
+            Intent::SetSnapKind { id, kind } => {
+                self.doc.modify(id, false, |d| {
+                    if let Some(point) = &mut d.snap_point {
+                        *point = automata_scene::SnapPoint::new(kind);
+                    }
+                });
+            }
+            Intent::DropToFloor => self.drop_to_floor(),
             Intent::SaveReplay => {
                 if self.bridge.is_some() {
                     self.replay.queue("save", None);
@@ -1047,16 +1055,12 @@ impl EditorApp {
                 }
             }
             Intent::Open(path) => self.open_scene(&path),
-            Intent::DuplicateAlong {
-                id,
-                count,
-                step,
-                turn_y,
-            } => {
-                let ids = doc.duplicate_along(id, count, step, turn_y);
+            Intent::Array { id, spec } => {
+                let ids = doc.array(id, spec);
+                let shape = if spec.rows > 1 { "a grid" } else { "a line" };
                 self.ui.log(
                     LogLevel::Info,
-                    format!("Placed {} copies along a line", ids.len()),
+                    format!("Placed {} copies in {shape}", ids.len()),
                 );
             }
             Intent::ApplyPrefab(id) => match doc.apply_to_prefab(id) {
@@ -1306,9 +1310,9 @@ impl EditorApp {
         });
         match result {
             Ok(()) => {
-                // The entity becomes its first instance.
+                // The entity (with its riders) becomes its first instance.
                 let rel = self.doc.relative(path);
-                self.doc.link_prefab(id, &rel);
+                self.doc.link_prefab_parts(id, &rel);
                 self.ui
                     .log(LogLevel::Info, format!("Saved prefab {}", path.display()));
             }
@@ -1652,6 +1656,36 @@ impl EditorApp {
             .unwrap_or_default();
         self.ui
             .log(LogLevel::Info, format!("Added {name} ({summary})"));
+    }
+
+    /// Drop to Floor: each selected thing moves straight down (or up, when
+    /// sunk in) until it rests on the highest surface under its footprint.
+    fn drop_to_floor(&mut self) {
+        let plans = self.doc.drop_plans();
+        let moves: Vec<(u64, f32)> = plans
+            .iter()
+            .filter_map(|p| {
+                let hits: Vec<Option<f32>> = p
+                    .footprint
+                    .iter()
+                    .map(|&(x, z)| {
+                        let origin = glam::Vec3::new(x, p.top + 0.05, z);
+                        self.viewport
+                            .surface_within(origin, glam::Vec3::NEG_Y, 10_000.0, &p.skip)
+                            .map(|(hit, _)| hit.y)
+                            .filter(|y| *y <= origin.y + 1e-3)
+                    })
+                    .collect();
+                automata_scene::snap::rest_offset(p.bottom, &hits).map(|dy| (p.id, dy))
+            })
+            .collect();
+        let moved = self.doc.lift_entities(&moves);
+        let text = match (plans.len(), moved) {
+            (0, _) => String::from("Drop to Floor: select something first"),
+            (_, 0) => String::from("Already resting on the floor"),
+            (_, n) => format!("Dropped {n} to the floor"),
+        };
+        self.ui.log(LogLevel::Info, text);
     }
 
     fn instantiate_prefab(&mut self, path: &std::path::Path) {
@@ -3261,6 +3295,9 @@ impl EditorApp {
                 Intent::Stop
             }),
             (KeyCode::Delete | KeyCode::Backspace, false) => selected.map(Intent::Delete),
+            (KeyCode::End, false) if self.ui.play == PlayState::Editing => {
+                selected.map(|_| Intent::DropToFloor)
+            }
             (KeyCode::Escape, false) => Some(Intent::Select(None)),
             (KeyCode::KeyF, false) => {
                 self.focus_selected();
@@ -3694,6 +3731,11 @@ impl EditorApp {
             shift: i.modifiers.shift_key(),
             ctrl: i.ctrl(),
             alt: i.modifiers.alt_key(),
+            vertex_snap: i.held.contains(&KeyCode::KeyV)
+                && !i.ctrl()
+                && self.play.is_none()
+                && !self.ui.is_editing_text()
+                && !self.ui.code_has_focus(),
         }
     }
 

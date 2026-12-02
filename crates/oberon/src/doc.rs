@@ -14,7 +14,9 @@ use std::path::{Path, PathBuf};
 use automata_core::prefab::{self, PrefabLink};
 use automata_core::{EntityData, MeshVisualData, PrimitiveData, SceneFile, TransformData};
 
+mod modular;
 mod prefab_paint;
+pub use modular::{local_corners, ArraySpec, DropPlan};
 pub use prefab_paint::SurfaceProbe;
 
 /// The maximum number of undo snapshots retained.
@@ -250,6 +252,8 @@ pub enum CreateKind {
     Terrain,
     /// A group to paint copies of prefabs into (a Prefab Brush).
     PrefabBrush,
+    /// A spot where kit pieces join, riding on the selected entity.
+    SnapPoint,
     /// A particle emitter (a campfire's flames to start with).
     Particles,
     /// A cube with a dynamic rigid body and a box collider.
@@ -272,7 +276,7 @@ pub enum CreateKind {
 
 impl CreateKind {
     /// Every kind, in menu order.
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 27] = [
         Self::Empty,
         Self::Cube,
         Self::Sphere,
@@ -292,6 +296,7 @@ impl CreateKind {
         Self::Grass,
         Self::Terrain,
         Self::PrefabBrush,
+        Self::SnapPoint,
         Self::Particles,
         Self::PhysicsCube,
         Self::Player,
@@ -324,6 +329,7 @@ impl CreateKind {
             Self::Grass => "Grass",
             Self::Terrain => "Terrain",
             Self::PrefabBrush => "Prefab Brush",
+            Self::SnapPoint => "Snap Point",
             Self::Particles => "Particles",
             Self::PhysicsCube => "Physics Cube",
             Self::Player => "Player",
@@ -364,6 +370,8 @@ pub enum ComponentKind {
     Scatter,
     /// Paints copies of prefabs (real entities) onto terrain and meshes.
     PrefabBrush,
+    /// Where kit pieces join (dragged pieces snap their points together).
+    SnapPoint,
     /// A heightmap ground, sculpted and painted with brushes.
     Terrain,
     /// Particle emitter: fire, smoke, sparks, dust …
@@ -414,7 +422,7 @@ pub enum ComponentKind {
 
 impl ComponentKind {
     /// Every addable component, in menu order.
-    pub const ALL: [Self; 35] = [
+    pub const ALL: [Self; 36] = [
         Self::Mesh,
         Self::Block,
         Self::Animation,
@@ -428,6 +436,7 @@ impl ComponentKind {
         Self::Grass,
         Self::Scatter,
         Self::PrefabBrush,
+        Self::SnapPoint,
         Self::Terrain,
         Self::Particles,
         Self::RigidBody,
@@ -469,6 +478,7 @@ impl ComponentKind {
             Self::Grass => "Grass",
             Self::Scatter => "Scatter",
             Self::PrefabBrush => "Prefab Brush",
+            Self::SnapPoint => "Snap Point",
             Self::Terrain => "Terrain",
             Self::Particles => "Particle Emitter",
             Self::RigidBody => "Rigidbody",
@@ -510,6 +520,7 @@ impl ComponentKind {
             Self::Grass => data.grass.is_some(),
             Self::Scatter => data.scatter.is_some(),
             Self::PrefabBrush => data.prefab_brush.is_some(),
+            Self::SnapPoint => data.snap_point.is_some(),
             Self::Terrain => data.terrain.is_some(),
             Self::Particles => data.particle_emitter.is_some(),
             Self::RigidBody => data.rigid_body.is_some(),
@@ -597,6 +608,10 @@ impl ComponentKind {
             Self::PrefabBrush => {
                 data.prefab_brush
                     .get_or_insert_with(automata_scene::PrefabBrush::default);
+            }
+            Self::SnapPoint => {
+                data.snap_point
+                    .get_or_insert_with(automata_scene::SnapPoint::default);
             }
             Self::Terrain => {
                 data.terrain
@@ -772,6 +787,7 @@ impl ComponentKind {
             Self::Grass => dst.grass.clone_from(&src.grass),
             Self::Scatter => dst.scatter.clone_from(&src.scatter),
             Self::PrefabBrush => dst.prefab_brush.clone_from(&src.prefab_brush),
+            Self::SnapPoint => dst.snap_point.clone_from(&src.snap_point),
             Self::Terrain => dst.terrain.clone_from(&src.terrain),
             Self::Particles => dst.particle_emitter.clone_from(&src.particle_emitter),
             Self::RigidBody => dst.rigid_body.clone_from(&src.rigid_body),
@@ -817,6 +833,7 @@ impl ComponentKind {
             Self::Grass => data.grass = None,
             Self::Scatter => data.scatter = None,
             Self::PrefabBrush => data.prefab_brush = None,
+            Self::SnapPoint => data.snap_point = None,
             Self::Terrain => data.terrain = None,
             Self::Particles => data.particle_emitter = None,
             Self::RigidBody => data.rigid_body = None,
@@ -2327,6 +2344,17 @@ impl Document {
             CreateKind::PrefabBrush => {
                 data.prefab_brush = Some(automata_scene::PrefabBrush::default());
             }
+            CreateKind::SnapPoint => {
+                data.snap_point = Some(automata_scene::SnapPoint::default());
+                // It rides on the selection, at its origin, to be moved
+                // to where pieces join.
+                if let Some(i) = self.selected_index() {
+                    data.attach = Some(automata_core::scene_file::AttachData {
+                        to: self.entities[i].name().to_string(),
+                        bone: String::new(),
+                    });
+                }
+            }
             CreateKind::Sphere => {
                 if let Some(t) = &mut data.transform {
                     t.position = [0.0, 0.5, 0.0];
@@ -2789,34 +2817,81 @@ impl Document {
         }
         self.push_undo();
         let mut ids = Vec::with_capacity(entities.len());
+        // Parts that ride on another pasted entity follow its new name and
+        // keep their offset from it (it's the one that moves).
+        let mut renamed: HashMap<String, String> = HashMap::new();
+        let mut added = Vec::with_capacity(entities.len());
         for data in entities {
             let mut data = data.clone();
             let base = data.name.clone().unwrap_or_else(|| "Entity".to_string());
-            data.name = Some(self.unique_name(&base));
-            if let Some(t) = &mut data.transform {
-                for (axis, d) in t.position.iter_mut().zip(offset) {
-                    *axis += d;
-                }
+            let name = self.unique_name(&base);
+            if let Some(old) = &data.name {
+                renamed.entry(old.clone()).or_insert_with(|| name.clone());
             }
+            data.name = Some(name);
             let id = self.alloc_id();
             self.entities.push(EntityEntry { id, data });
+            added.push(self.entities.len() - 1);
             ids.push(id);
+        }
+        for i in added {
+            let data = &mut self.entities[i].data;
+            let inside = data.attach.as_mut().and_then(|a| {
+                let to = renamed.get(&a.to)?;
+                a.to.clone_from(to);
+                Some(())
+            });
+            if inside.is_none() {
+                if let Some(t) = &mut data.transform {
+                    for (axis, d) in t.position.iter_mut().zip(offset) {
+                        *axis += d;
+                    }
+                }
+            }
         }
         self.select(ids.last().copied());
         self.touch();
         ids
     }
 
-    /// The prefab file for entity `id`: a one-entity scene file.
+    /// The prefab file for entity `id`: it, then everything riding on it
+    /// (a kit piece's snap points, a lamp's bulb), which keep their
+    /// offsets from it.
     #[must_use]
     pub fn prefab_of(&self, id: u64) -> Option<SceneFile> {
         let idx = self.index_of(id)?;
-        let mut data = self.entities[idx].data.clone();
-        data.prefab = None; // a new prefab of its own
+        let entities = std::iter::once(idx)
+            .chain(self.riders(id))
+            .map(|i| {
+                let mut data = self.entities[i].data.clone();
+                data.prefab = None; // a new prefab of its own
+                data
+            })
+            .collect();
         Some(SceneFile {
             version: automata_core::SCENE_FILE_VERSION,
-            entities: vec![data],
+            entities,
         })
+    }
+
+    /// Links entity `id` and its riders (the parts [`Self::prefab_of`]
+    /// saved) to prefab file `rel`, each to its entity there.
+    pub fn link_prefab_parts(&mut self, id: u64, rel: &str) -> bool {
+        let Some(idx) = self.index_of(id) else {
+            return false;
+        };
+        let parts: Vec<usize> = std::iter::once(idx).chain(self.riders(id)).collect();
+        self.push_undo();
+        for (n, i) in parts.into_iter().enumerate() {
+            let link = PrefabLink {
+                index: u32::try_from(n).unwrap_or(0),
+                ..PrefabLink::new(rel)
+            };
+            self.load_prefab_base(&link);
+            self.entities[i].data.prefab = Some(link);
+        }
+        self.touch();
+        true
     }
 
     /// Instantiates a prefab file's entities with their first entity placed
@@ -2860,8 +2935,9 @@ impl Document {
 
     /// Copies entity `id` `count` times along a line: copy *k* sits at
     /// `k × step` from the original, turned `k × turn_y` radians about Y.
-    /// One undo step; the whole row (original and copies) is selected, so
-    /// it moves as one. Returns the copies' ids.
+    /// Its parts (what rides on it) come along. One undo step; the whole
+    /// row (original and copies) is selected, so it moves as one. Returns
+    /// the copies' ids. See [`Self::array`] for grids.
     pub fn duplicate_along(
         &mut self,
         id: u64,
@@ -2869,37 +2945,11 @@ impl Document {
         step: [f32; 3],
         turn_y: f32,
     ) -> Vec<u64> {
-        let Some(idx) = self.index_of(id) else {
-            return Vec::new();
+        let spec = ArraySpec {
+            turn_y,
+            ..ArraySpec::line(count, step)
         };
-        if count == 0 {
-            return Vec::new();
-        }
-        self.push_undo();
-        let source = self.entities[idx].data.clone();
-        let base = source.name.clone().unwrap_or_else(|| "Entity".to_string());
-        let mut ids = Vec::with_capacity(count);
-        for k in 1..=count {
-            let mut data = source.clone();
-            data.name = Some(self.unique_name(&base));
-            if let Some(t) = &mut data.transform {
-                #[allow(clippy::cast_precision_loss)] // copy counts are small
-                let kf = k as f32;
-                for (p, d) in t.position.iter_mut().zip(step) {
-                    *p += d * kf;
-                }
-                t.rotation_euler = turn_about_y(t, turn_y * kf);
-            }
-            let new_id = self.alloc_id();
-            self.entities
-                .insert(idx + k, EntityEntry { id: new_id, data });
-            ids.push(new_id);
-        }
-        let mut all = vec![id];
-        all.extend(&ids);
-        self.select_many(&all);
-        self.touch();
-        ids
+        self.array(id, spec)
     }
 
     // ----- prefab links ----------------------------------------------------

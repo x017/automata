@@ -39,6 +39,7 @@ mod ragdoll;
 mod scene;
 mod screen;
 mod serialize;
+mod snap;
 mod sprite2d;
 mod stepped;
 mod terrain;
@@ -155,6 +156,7 @@ pub fn init_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<blocks::PyBlock>()?;
     m.add_class::<blocks::PyBlockFace>()?;
     m.add_class::<prefab_brush::PyPrefabBrush>()?;
+    m.add_class::<snap::PySnapPoint>()?;
     m.add_class::<nav::PyNavigation>()?;
     m.add_class::<nav::PyNavLink>()?;
     m.add_class::<animation::PyAnimationRef>()?;

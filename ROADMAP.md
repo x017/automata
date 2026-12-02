@@ -2125,12 +2125,41 @@ prefabs; painted copies draw instanced.
   copies.
 - Docs: a Prefab brush page, API reference.
 
-#### I2c. Modular snapping ⬜ M
+#### I2c. Modular snapping ✅ M
 **Snap points** on prefabs (doorways, wall ends); a dragged piece snaps
 its point to the nearest one. Vertex and surface snapping (drop to the
 floor), rotation steps, and **Array** (repeat along a line or grid).
 Example: a 3D level built only in Oberon from blocks, a modular kit and
 the scatter brush.
+
+- automata-scene: `SnapPoint { kind }` (kinds match ignoring case; an
+  empty kind joins anything) and the `snap` maths. `snap_offset` finds the
+  closest compatible pair within `SNAP_RADIUS` (0.5 m).
+  `nearest_vertex_offset` puts the corner nearest the cursor on the
+  nearest other corner on screen. `rest_offset` turns the hits under a
+  footprint into a drop, and `footprint` gives the centre and corners.
+- A snap point is an entity attached to its piece with no bone (a
+  "rider"). Saving a prefab now saves the entity with its riders, linked
+  part by part. Pasting and instancing keep riders on their own copy:
+  renamed attach targets, offsets kept. Running games ignore snap points.
+- Python: `at.SnapPoint(kind)` with `joins`, saved and loaded.
+- Oberon:
+  - GameObject → Snap Point attaches the new point to the selection.
+    Diamonds in the scene view show the points. The Inspector has Kind
+    and notes on what it joins and what it rides on.
+  - Moving a piece with the gizmo snaps its points onto others; Shift
+    skips this, and holding V snaps corner to corner instead.
+  - Edit → Drop to Floor (End) raycasts down under each selected
+    object's footprint, skipping its own riders, as one undo step.
+  - Duplicate Along became Array: rows and a row offset make grids, and
+    copies bring their riders.
+- Example: [Modular Keep](examples/oberon/modular_keep/README.md),
+  recorded edit by edit in `crates/oberon/tests/modular_keep.rs`. It uses
+  blocks, a wall/doorway/pillar kit snapped round a courtyard, Array,
+  crates landed with Drop to Floor, and rocks and bushes from the Prefab
+  Brush. Python tests check the kit stays joined and the crates rest
+  under physics.
+- Docs: a Modular snapping page, API reference, shortcuts.
 
 ## Track J: AI game-making (MCP)
 
@@ -2244,7 +2273,7 @@ Reorder any time by telling me.
 | 58 | I1b Layers and rule tiles | L | ✅ |
 | 59 | I2a Blockout shapes | L | ✅ |
 | 60 | I2b Prefab brush and scatter | M | ✅ |
-| 61 | I2c Modular snapping | M | ⬜ |
+| 61 | I2c Modular snapping | M | ✅ |
 | 62 | F1d Oberon and a co-op example | M | ⬜ |
 | 63 | F1e LAN and dedicated servers | M | ⬜ |
 | 64 | F1f Browser players | M | ⬜ |

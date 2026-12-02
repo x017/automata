@@ -289,6 +289,9 @@ impl PyEntity {
                     StagedComponent::Block(v) => {
                         Py::new(py, crate::blocks::PyBlock { inner: v.clone() })?.into_any()
                     }
+                    StagedComponent::SnapPoint(v) => {
+                        Py::new(py, crate::snap::PySnapPoint { inner: v.clone() })?.into_any()
+                    }
                     StagedComponent::PrefabBrush(v) => {
                         Py::new(py, crate::prefab_brush::PyPrefabBrush { inner: v.clone() })?
                             .into_any()
@@ -606,6 +609,7 @@ fn spawn_staged(scene: &mut Scene, staged: &StagedEntity) -> EntityId {
                     .remove_one::<automata_scene::BakedBlock>(id);
             }
             StagedComponent::PrefabBrush(c) => drop(scene.world_mut().insert_one(id, c.clone())),
+            StagedComponent::SnapPoint(c) => drop(scene.world_mut().insert_one(id, c.clone())),
         }
     }
     if !staged.attributes.is_empty() {

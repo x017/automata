@@ -48,13 +48,14 @@ this and `oberon run`, `test`, `export` and `doctor`.
 | [Ragdolls](ragdolls.md) | Characters that go limp when hit: bodies and joints from the skeleton, pushes, standing back up with a blend |
 | [Navigation](navigation.md) | Bake a navigation mesh from the level, Nav Agents that chase and follow, jump links, `ctx.nav.path` |
 | [Blockout](blockout.md) | Boxes, ramps, stairs, pillars and arches: face handles, grid snapping, per-face materials, subtract blocks for doors, Convert to Mesh |
+| [Modular snapping](modular-snapping.md) | Snap points on kit pieces, vertex snapping, Drop to Floor, Array in lines and grids |
 | [Prefab brush](prefab-brush.md) | Paint prefab copies onto terrain and meshes: a weighted palette, density, spacing, random turn and size, slope rules, erase; copies are real linked entities in one group |
 | [Terrain](terrain.md) | Sculpt hills, cliffs and beaches with brushes, paint four ground layers, Auto Paint, heightmaps |
 | [AI](ai.md) | State machines, behaviour trees, sight cones with line of sight, and hearing (`ctx.ai`) |
 | [Audio](audio.md) | Sound files, Audio Sources, previews, playing sounds from scripts |
 | [Video](video.md) | Intro videos and cutscenes full screen, videos on a mesh (a TV), skipping, `entity.video` |
 | [Prefabs & attributes](prefabs-and-attributes.md) | Reusable objects that stay linked: overrides, Apply / Revert, variants; custom per-entity data |
-| [Editor workflow](editor-workflow.md) | Editing many objects at once, snapping, Duplicate Along a Line, the Profiler |
+| [Editor workflow](editor-workflow.md) | Editing many objects at once, snapping, Array, the Profiler |
 | [Exporting your game](exporting.md) | Building standalone Windows, Linux, macOS, Android and web games (Ctrl+Shift+B) |
 | [Steam](steam.md) | Achievements, stats, the overlay, Steam Cloud saves, Steam Deck and controller button labels (`ctx.steam`) |
 

@@ -144,7 +144,7 @@ pub enum UiAction {
     Toggle2D,
     /// Show (or hide) every collider's outline in the scene view.
     ToggleColliders,
-    /// Open Duplicate Along for an entity.
+    /// Open the Array dialog for an entity.
     DuplicateAlong(u64),
     /// Show the Files panel in the left sidebar.
     ShowFiles,
@@ -479,11 +479,12 @@ impl Ui {
                 ),
                 MenuItem::intent("Duplicate", "Ctrl+D", Intent::Duplicate(sel), has_sel),
                 MenuItem::ui(
-                    "Duplicate Along…",
+                    "Array…",
                     "Ctrl+Shift+D",
                     UiAction::DuplicateAlong(sel),
                     has_sel,
                 ),
+                MenuItem::intent("Drop to Floor", "End", Intent::DropToFloor, has_sel),
                 MenuItem::intent("Delete", "Del", Intent::Delete(sel), has_sel),
                 MenuItem::ui("Rename", "F2", UiAction::Rename(sel), has_sel),
                 MenuItem::separator(),
@@ -758,11 +759,12 @@ impl Ui {
             MenuItem::ui("Rename", "F2", UiAction::Rename(id), editing),
             MenuItem::intent("Duplicate", "Ctrl+D", Intent::Duplicate(id), editing),
             MenuItem::ui(
-                "Duplicate Along…",
+                "Array…",
                 "Ctrl+Shift+D",
                 UiAction::DuplicateAlong(id),
                 editing,
             ),
+            MenuItem::intent("Drop to Floor", "End", Intent::DropToFloor, editing),
             MenuItem::ui("Copy", "Ctrl+C", UiAction::CopyEntity(id), true),
             MenuItem::intent(
                 "Paste",

@@ -20,6 +20,7 @@
 //!   painted onto the ground.
 //! - [`Terrain`] — a heightmap ground, sculpted and painted with brushes.
 //! - [`PrefabBrush`] — paints copies of prefabs onto terrain and meshes.
+//! - [`SnapPoint`] — where modular kit pieces join, and snapping maths.
 //! - [`Ragdoll`] — animated models going limp and blending back.
 //! - [`Sprite2D`], [`Tilemap`] and [`CameraFollow2D`] — 2D games.
 //!
@@ -44,6 +45,7 @@ mod render;
 mod resources;
 pub mod rule_tiles;
 mod scene;
+pub mod snap;
 mod springs;
 mod sprite2d;
 pub mod terrain;
@@ -89,6 +91,7 @@ pub use rule_tiles::{
     load_rules, refresh_rule_tiles, NeighbourMatch, TileRule, TileRules, RULES_EXT,
 };
 pub use scene::{EntityId, Name, Scene, SceneWorld};
+pub use snap::{SnapMatch, SnapPoint, SNAP_RADIUS};
 pub use springs::SpringSim;
 pub use sprite2d::{
     animate_sprites, follow_cameras_2d, ortho_camera_for, scene_camera_2d, CameraFollow2D,

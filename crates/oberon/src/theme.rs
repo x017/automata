@@ -45,6 +45,7 @@ pub mod color {
     c!(gizmo_hot, 255, 220, 96);
     c!(light_icon, 255, 214, 120);
     c!(camera_icon, 140, 220, 170);
+    c!(snap_point, 110, 196, 232);
     c!(entity_icon, 200, 197, 190);
     // Text drawn on an accent (paper-white) fill.
     c!(on_accent, 8, 8, 8);

@@ -53,6 +53,7 @@ pub mod project_panel;
 pub mod replay_bar;
 pub mod settings;
 pub mod shape2d;
+mod snapping_ui;
 pub mod springs;
 pub mod sprite2d;
 pub mod tile_tools;
@@ -110,6 +111,8 @@ pub struct Pointer {
     pub ctrl: bool,
     /// Alt held (Alt+drag orbits, Unity-style).
     pub alt: bool,
+    /// V held: a dragged piece snaps its corners onto other corners.
+    pub vertex_snap: bool,
 }
 
 /// An axis-aligned rectangle in logical pixels.
@@ -293,16 +296,13 @@ pub enum Intent {
     /// Write a new rule file next to the tilemap's tileset and add a rule
     /// tile that uses it.
     NewRuleTile(u64),
-    /// Copy an entity `count` times along a line (one undo step).
-    DuplicateAlong {
+    /// Repeat an entity, with what rides on it, along a line or a grid
+    /// (one undo step).
+    Array {
         /// The entity to copy.
         id: u64,
-        /// How many copies.
-        count: usize,
-        /// The offset from one copy to the next (metres, world space).
-        step: [f32; 3],
-        /// The turn from one copy to the next about Y (radians).
-        turn_y: f32,
+        /// How many, how far apart, how turned.
+        spec: crate::doc::ArraySpec,
     },
     /// Write an instance's overrides into its prefab file; every instance
     /// follows.
@@ -350,6 +350,15 @@ pub enum Intent {
         /// Part of a stroke (ended by [`Intent::EndGesture`]).
         gesture: bool,
     },
+    /// Set Snap Point `id`'s kind (what joins there; "" joins anything).
+    SetSnapKind {
+        /// The snap point's entity.
+        id: u64,
+        /// The kind.
+        kind: String,
+    },
+    /// Drop the selection onto whatever is under it (one undo step).
+    DropToFloor,
     /// Add a prefab to (or take one off) brush group `id`'s palette.
     EditBrushPalette {
         /// The brush group's entity.
@@ -1027,6 +1036,8 @@ enum EditTarget {
     LayerName(u8),
     /// A 2D layer's name in the Layers panel (its draw layer).
     LevelLayerName(i32),
+    /// A Snap Point's kind.
+    SnapKind,
 }
 
 #[derive(Debug, Clone)]
@@ -1171,6 +1182,8 @@ pub struct Ui {
     build_cfg: Option<(PathBuf, crate::build::BuildConfig)>,
     console: Vec<LogLine>,
     drag: Drag,
+    /// Where a dragged piece snapped this frame (shown in the scene view).
+    snapped: Option<automata_scene::SnapMatch>,
     right_last: Option<(f32, f32)>,
     middle_last: Option<(f32, f32)>,
     edit: Option<TextEdit>,
@@ -1341,6 +1354,7 @@ impl Ui {
             replay: replay_bar::ReplayBar::default(),
             console: Vec::new(),
             drag: Drag::None,
+            snapped: None,
             right_last: None,
             middle_last: None,
             edit: None,
@@ -1637,6 +1651,10 @@ impl Ui {
             }
             EditTarget::DialogName => self.submit_dialog(&edit.buffer),
             EditTarget::Text2D(which) => Self::commit_text_2d(edit.id, which, &edit.buffer),
+            EditTarget::SnapKind => Some(Intent::SetSnapKind {
+                id: edit.id,
+                kind: edit.buffer.trim().to_string(),
+            }),
             EditTarget::LayerName(n) => Some(Intent::EditLayers {
                 id: edit.id,
                 edit: crate::layers::LayerEdit::Rename(usize::from(n), edit.buffer.clone()),
@@ -3274,6 +3292,14 @@ impl Ui {
                 y = self.float_row(canvas, x, y, w, e, "Seed", Field::ScatterSeed);
                 y = self.foliage_note(canvas, x, y, w, e, false);
                 y += 6.0;
+            }
+        }
+        if d.snap_point.is_some() {
+            let kind = ComponentKind::SnapPoint;
+            let (ny, open) = self.section(canvas, x, y, w, kind.label(), id, Some(kind), false);
+            y = ny;
+            if open {
+                y = self.snap_point_rows(canvas, (x, y, w), e);
             }
         }
         if d.prefab_brush.is_some() {
@@ -6105,11 +6131,15 @@ impl Ui {
                         }
                         // Holding Ctrl flips snapping for this drag.
                         let snapping = self.prefs.snap.enabled != raw.ctrl;
-                        let transform = if snapping {
+                        let mut transform = if snapping {
                             self.prefs.snap.apply(self.gizmo, axis, &start, &free)
                         } else {
                             free
                         };
+                        // Kit pieces snap together (Shift: not this time).
+                        if self.gizmo == GizmoMode::Move {
+                            transform = self.snap_piece(doc, id, transform, &proj);
+                        }
                         let transform = doc.local_from_world(entry, transform);
                         if transform != t {
                             self.out.push(Intent::SetTransform { id, transform });
@@ -6125,6 +6155,7 @@ impl Ui {
                     self.cursor = CursorHint::Grabbing;
                 } else {
                     self.drag = Drag::None;
+                    self.snapped = None;
                     self.out.push(Intent::EndGesture);
                 }
             }
@@ -6468,6 +6499,7 @@ impl Ui {
                 sprite2d::draw_tile_grid(canvas, doc, id, &proj);
             }
             draw_markers(canvas, doc, &proj, rect);
+            self.draw_snap_points(canvas, doc, &proj);
             block::draw_cutters(canvas, doc, &proj);
             draw_camera_frustums(canvas, doc, &proj, selected.map(|e| e.id));
             sprite2d::draw_camera_2d_frames(canvas, doc, &proj);
@@ -7147,8 +7179,13 @@ fn draw_markers(canvas: &mut Canvas, doc: &Document, proj: &Projector, rect: Rec
         {
             continue;
         }
-        // A camera's marker sits at its eye, which is where its frustum starts.
-        let at = match (e.data.camera_3d, e.data.transform) {
+        // Snap points draw as small diamonds of their own.
+        if e.data.snap_point.is_some() {
+            continue;
+        }
+        // A camera's marker sits at its eye, which is where its frustum
+        // starts; an attached entity's where it rides.
+        let at = match (e.data.camera_3d, doc.world_transform(e)) {
             (Some(cam), _) => cam.position,
             (None, Some(t)) => Vec3::from(t.position),
             (None, None) => continue,
@@ -9497,11 +9534,9 @@ mod tests {
         assert!(Intent::ApplyPrefab(1).edits_document());
         assert!(Intent::RevertPrefab { id: 1, paths: None }.edits_document());
         assert!(Intent::UnlinkPrefab(1).edits_document());
-        assert!(Intent::DuplicateAlong {
+        assert!(Intent::Array {
             id: 1,
-            count: 2,
-            step: [1.0, 0.0, 0.0],
-            turn_y: 0.0
+            spec: crate::doc::ArraySpec::line(2, [1.0, 0.0, 0.0]),
         }
         .edits_document());
     }
@@ -9608,7 +9643,7 @@ mod tests {
             "{out:?}"
         );
         let menu = ui.menu.as_ref().expect("context menu");
-        assert!(menu.items.iter().any(|i| i.label == "Duplicate Along…"));
+        assert!(menu.items.iter().any(|i| i.label == "Array…"));
         // In the scene view, Ctrl+click on the cube adds it.
         ui.menu = None;
         doc.select(Some(ids[0]));
@@ -9684,6 +9719,160 @@ mod tests {
         );
         assert_eq!(moved.position[0], t.position[0]);
         ui.frame(&mut c, &doc, at(90.0, false, false), None);
+    }
+
+    /// A 4 m wall block at `x` with a snap point at each end, made with
+    /// Create Snap Point (which rides on the selection).
+    fn kit_wall(doc: &mut Document, x: f32) -> u64 {
+        let wall = doc.create(CreateKind::Block);
+        doc.modify(wall, false, |d| {
+            d.block.as_mut().unwrap().size = glam::Vec3::new(4.0, 3.0, 0.5);
+            d.transform.as_mut().unwrap().position = [x, 1.5, 0.0];
+        });
+        for end in [-2.0, 2.0] {
+            doc.select(Some(wall));
+            let p = doc.create(CreateKind::SnapPoint);
+            doc.modify(p, false, |d| {
+                d.transform.as_mut().unwrap().position = [end, -1.5, 0.0];
+            });
+        }
+        wall
+    }
+
+    #[test]
+    fn dragging_a_kit_piece_snaps_its_end_onto_the_next_piece() {
+        let mut c = canvas();
+        let mut doc = Document::new();
+        let a = kit_wall(&mut doc, 0.0);
+        let b = kit_wall(&mut doc, 4.8);
+        assert_eq!(doc.riders(a).len(), 2, "Create Snap Point rode on the wall");
+        doc.select(Some(b));
+        let mut ui = Ui::new();
+        ui.frame(&mut c, &doc, Pointer::default(), None);
+        let proj = Projector::new(&ui.camera, lay().viewport);
+        let t = doc
+            .world_transform(&doc.entities[doc.index_of(b).unwrap()])
+            .unwrap();
+        let gz = Gizmo::build(GizmoMode::Move, &t, &proj).unwrap();
+        let tip = gz.tips[0].unwrap();
+        let grab = (
+            f32::midpoint(gz.origin.0, tip.0),
+            f32::midpoint(gz.origin.1, tip.1),
+        );
+        // Along the X arrow's screen direction, back toward A.
+        let (dx, dy) = (tip.0 - gz.origin.0, tip.1 - gz.origin.1);
+        let len = (dx * dx + dy * dy).sqrt();
+        let at = |px: f32, down: bool, pressed: bool, shift: bool| Pointer {
+            x: grab.0 - dx / len * px,
+            y: grab.1 - dy / len * px,
+            down,
+            pressed,
+            shift,
+            ..Pointer::default()
+        };
+        ui.frame(&mut c, &doc, at(0.0, true, true, false), None);
+        let mut snapped_at = None;
+        for px in (2..400).step_by(2) {
+            #[allow(clippy::cast_precision_loss)]
+            let px = px as f32;
+            let out = ui.frame(&mut c, &doc, at(px, true, false, false), None);
+            let x = out.iter().find_map(|i| match i {
+                Intent::SetTransform { id, transform } if *id == b => Some(transform.position[0]),
+                _ => None,
+            });
+            if x.is_some_and(|x| (x - 4.0).abs() < 1e-4) {
+                assert!(ui.snapped.is_some(), "the snap shows");
+                snapped_at = Some(px);
+                break;
+            }
+        }
+        let px = snapped_at.expect("B's end met A's end");
+        // Shift: the same spot, no snap.
+        let out = ui.frame(&mut c, &doc, at(px, true, false, true), None);
+        let x = out.iter().find_map(|i| match i {
+            Intent::SetTransform { id, transform } if *id == b => Some(transform.position[0]),
+            _ => None,
+        });
+        assert!(x.is_some_and(|x| (x - 4.0).abs() > 1e-3), "{x:?}");
+        assert!(ui.snapped.is_none());
+        ui.frame(&mut c, &doc, at(px, false, false, false), None);
+    }
+
+    #[test]
+    fn a_snap_points_kind_is_typed_in_the_inspector() {
+        let mut c = canvas();
+        let mut doc = Document::new();
+        let wall = kit_wall(&mut doc, 0.0);
+        let point = doc.entities[doc.riders(wall)[0]].id;
+        doc.select(Some(point));
+        let mut ui = Ui::new();
+        ui.frame(&mut c, &doc, Pointer::default(), None);
+        let insp = lay().inspector;
+        let x = insp.x + layout::PAD + layout::LABEL_W + 30.0;
+        let mut found = false;
+        for y in ((insp.y + layout::TITLEBAR_H) as i32..(insp.y + insp.h) as i32).step_by(4) {
+            click(&mut ui, &mut c, &doc, x, y as f32);
+            if ui
+                .edit
+                .as_ref()
+                .is_some_and(|e| e.target == EditTarget::SnapKind)
+            {
+                found = true;
+                break;
+            }
+            ui.edit = None;
+        }
+        assert!(found, "the Kind field");
+        ui.type_text(" door ");
+        assert_eq!(
+            ui.edit_key(EditKey::Enter),
+            Some(Intent::SetSnapKind {
+                id: point,
+                kind: "door".into()
+            })
+        );
+    }
+
+    #[test]
+    fn the_array_dialog_makes_a_grid() {
+        let mut c = canvas();
+        let mut doc = Document::new();
+        let wall = kit_wall(&mut doc, 0.0);
+        let mut ui = Ui::new();
+        ui.open_duplicate_along(&doc, wall);
+        ui.frame(&mut c, &doc, Pointer::default(), None);
+        let r = ui.dialog_rect(1600.0, 950.0).unwrap();
+        // Rows "+" (the sixth row), then Make Copies.
+        let plus = (
+            r.x + 150.0 + 32.0 + 130.0 + 4.0 + 14.0,
+            r.y + 50.0 + 5.0 * 30.0 + 12.0,
+        );
+        click(&mut ui, &mut c, &doc, plus.0, plus.1);
+        let out = click(
+            &mut ui,
+            &mut c,
+            &doc,
+            r.x + r.w - 128.0 + 55.0,
+            r.y + r.h - 42.0 + 14.0,
+        );
+        let spec = out
+            .iter()
+            .find_map(|i| match i {
+                Intent::Array { id, spec } if *id == wall => Some(*spec),
+                _ => None,
+            })
+            .expect("the array");
+        assert_eq!((spec.count, spec.rows), (5, 2));
+        assert!(
+            (spec.step[0] - 4.5).abs() < 1e-4,
+            "its width and half a metre"
+        );
+        assert!(
+            (spec.row_step[2] - 1.0).abs() < 1e-4,
+            "its depth, rounded up, and half a metre"
+        );
+        assert_eq!(spec.copies(), 11);
+        assert!(!ui.dialog_open());
     }
 
     #[test]

@@ -74,6 +74,7 @@ NAV: list[tuple[str, list[tuple[str, str]]]] = [
         ("wiki/oberon/ai.md", "AI"),
         ("wiki/oberon/2d.md", "2D games"),
         ("wiki/oberon/blockout.md", "Blockout"),
+        ("wiki/oberon/modular-snapping.md", "Modular snapping"),
         ("wiki/oberon/terrain.md", "Terrain"),
         ("wiki/oberon/foliage.md", "Grass & foliage"),
         ("wiki/oberon/prefab-brush.md", "Prefab brush"),
