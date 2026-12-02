@@ -13,6 +13,12 @@ covered pad, and counts: when every player's pad has a crate on it, the
 gate sinks. ``needed``, ``covered``, ``solved`` and ``solve_time`` are the
 Game's synced attributes, so everyone's HUD shows the same.
 
+It also runs as a **dedicated server** (``automata-cli build --target
+server``, ROADMAP F1e): a server that isn't a player gets no
+``net:player_joined`` for itself, so lanes go only to those who join. It
+logs who comes and goes, and when the last player leaves it closes the gate
+and starts the round over for the next group.
+
 For tests: ``COOP_REPORT=<file>`` writes what this machine saw as JSON when
 the scene stops.
 """
@@ -38,10 +44,15 @@ def start(entity, ctx):
     st["lanes"] = {}  # player id -> lane
     st["seen_solved"] = None
     st["most_covered"] = 0
+    st["rounds"] = 0
+    gate = ctx.scene.find("Gate")
+    st["gate_y"] = gate.transform.position[1] if gate is not None else 0.0
 
     def joined(m):
         if ctx.net.server:
             add_player(entity, ctx, m.data["player"])
+        if ctx.net.dedicated:
+            ctx.log(f"{m.data['name']} joined ({len(ctx.net.players)} playing)")
 
     def left(m):
         if not ctx.net.server:
@@ -50,11 +61,30 @@ def start(entity, ctx):
         crate = ctx.scene.find(f"Crate {lane + 1}") if lane is not None else None
         if crate is not None:
             crate.despawn()  # their avatar goes by itself
+        if ctx.net.dedicated:
+            ctx.log(f"{m.data['name']} left ({m.data['reason']}; {len(ctx.net.players)} playing)")
+            if not st["lanes"]:
+                new_round(entity, ctx)
 
     ctx.subscribe("net:player_joined", joined)
     ctx.subscribe("net:player_left", left)
     if ctx.net.offline:
         add_player(entity, ctx, None)  # playing alone: one lane, no network
+
+
+def new_round(entity, ctx):
+    """Everyone left the dedicated server: close the gate for the next
+    group."""
+    a, st = entity.attributes, entity.state
+    st["rounds"] += 1
+    a["solved"] = False
+    a["solve_time"] = 0.0
+    a["covered"] = 0
+    gate = ctx.scene.find("Gate")
+    if gate is not None:
+        gx, _, gz = gate.transform.position
+        gate.transform.position = (gx, st["gate_y"], gz)
+    ctx.log(f"everyone left: round {st['rounds'] + 1} is ready")
 
 
 def add_player(entity, ctx, player):
@@ -138,7 +168,9 @@ def update(entity, ctx):
 
 def draw_hud(entity, ctx):
     net, hud, a = ctx.net, ctx.hud, entity.attributes
-    if net.hosting:
+    if net.dedicated:
+        who = f"Dedicated server · {len(net.players)} playing"
+    elif net.hosting:
         who = f"Hosting · {len(net.players)} player{'s' if len(net.players) != 1 else ''}"
     elif net.connecting:
         who = "Joining..."
@@ -172,7 +204,7 @@ def stop(entity, ctx):
         return
     report = {
         "me": ctx.net.me, "mode": ctx.net.mode, "players": len(ctx.net.players),
-        "rtt": ctx.net.rtt,
+        "rtt": ctx.net.rtt, "dedicated": ctx.net.dedicated, "rounds": entity.state["rounds"],
         "game": dict(entity.attributes.items()),
         "seen_solved": entity.state["seen_solved"],
         "most_covered": entity.state["most_covered"],

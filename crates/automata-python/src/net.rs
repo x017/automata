@@ -105,8 +105,11 @@ impl PyNetSession {
     /// Starts hosting on UDP `port` (0 picks a free one; see `port`), or on
     /// the in-process network when `memory` is true. Players must have the
     /// same `game` and `version`. Failure (a port in use) arrives as a
-    /// `"disconnected"` event.
-    #[pyo3(signature = (port=7777, max_players=4, name="", game="", version="", memory=false))]
+    /// `"disconnected"` event. `dedicated`: the server isn't a player (a
+    /// dedicated server): it isn't in `players`, gets no `"player_joined"`
+    /// for itself, and `max_players` counts only those who join.
+    #[pyo3(signature = (port=7777, max_players=4, name="", game="", version="", memory=false, dedicated=false))]
+    #[allow(clippy::too_many_arguments)]
     fn host(
         &mut self,
         port: u16,
@@ -115,10 +118,63 @@ impl PyNetSession {
         game: &str,
         version: &str,
         memory: bool,
+        dedicated: bool,
     ) -> PyResult<()> {
-        self.session()
-            .host_on(port, memory, identity(name, game, version), max_players)
+        let mut s = self.session();
+        s.set_dedicated(dedicated);
+        s.host_on(port, memory, identity(name, game, version), max_players)
             .map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
+    /// Starts (or with `on=False`, stops) looking for `game`'s servers on
+    /// the local network: hosts on ports 7777 to 7786, here and on the
+    /// LAN (`memory`: the in-process network). Each `update` advances it;
+    /// `lan_games` lists what it found. Hosting or joining stops it.
+    #[pyo3(signature = (on=true, game="", version="", memory=false))]
+    fn search_lan(&mut self, on: bool, game: &str, version: &str, memory: bool) -> PyResult<()> {
+        if on {
+            self.session()
+                .search_lan(game, version, memory)
+                .map_err(|e| pyo3::exceptions::PyOSError::new_err(e.to_string()))
+        } else {
+            self.session().stop_lan_search();
+            Ok(())
+        }
+    }
+
+    /// Whether a LAN search is running.
+    #[getter]
+    fn searching_lan(&self) -> bool {
+        self.session().searching_lan()
+    }
+
+    /// The games a LAN search found: `(address, name, players,
+    /// max_players, dedicated, compatible, ping)` tuples, those you can
+    /// join first. `compatible` is False for another version of the game.
+    #[getter]
+    #[allow(clippy::type_complexity)]
+    fn lan_games(&self) -> Vec<(String, String, u16, u16, bool, bool, f64)> {
+        self.session()
+            .lan_games()
+            .into_iter()
+            .map(|g| {
+                (
+                    g.address.to_string(),
+                    g.name,
+                    g.players,
+                    g.max_players,
+                    g.dedicated,
+                    g.compatible,
+                    g.ping,
+                )
+            })
+            .collect()
+    }
+
+    /// Whether this session hosts as a dedicated server.
+    #[getter]
+    fn dedicated(&self) -> bool {
+        self.session().dedicated()
     }
 
     /// Joins the game at `address`: `"192.168.1.20:7777"`, a host name

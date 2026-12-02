@@ -732,7 +732,7 @@ sizes.
 | **F1b** ✅ | **Connections:** `automata-net` (renet, UDP, in-memory transport, link conditioner), plus `ctx.net.host/join/leave`, players, `net:player_joined` / `player_left` / `disconnected` events and `ctx.net.send`. Two headless processes talk in CI. | M |
 | **F1c** ✅ | **Replication:** the `NetworkObject` component (scene file, Python, Inspector), with Server or Owner authority, snapshots with delta compression, interpolation, network spawn and despawn, ownership, synced attributes, and late joiners getting the full state. | L |
 | **F1d** ✅ | **Oberon and an example:** Play with 2–4 players (extra client windows), network simulation, the Profiler's network view, and a small co-op example (e.g. 2–4 players pushing crates onto pads), with headless tests that play it with latency and loss. | M |
-| **F1e** | **LAN and dedicated servers:** LAN discovery, joining by address, and a **dedicated server** build target (headless Linux, `automata-cli build --target server`). | M |
+| **F1e** ✅ | **LAN and dedicated servers:** LAN discovery, joining by address, and a **dedicated server** build target (headless Linux, `automata-cli build --target server`). | M |
 | **F1f** | **Browser players:** the WebSocket transport (the page's JavaScript and the server), a guide to `wss://` for itch.io, and CI with a headless Chromium client joining a native server. | M |
 | **F1g** | **Join-code relay:** `automata-cli relay` (UDP and WebSocket), short join codes, `relay:` in `build.ron`, `ctx.net.host(relay=True)` / `ctx.net.join("ABCD-12")`, and CI with host and players behind the relay. | M |
 | **F1h** | **Steam:** lobbies (create, list, join, invite through the overlay) and the Steam networking transport (peer-to-peer through Steam's relay, encrypted). Tested against a fake `steam_api` library, as E4 is, until a Steamworks account is available. | M |
@@ -780,6 +780,10 @@ are independent of each other, and F1i needs only F1a–F1d.
   and a gate that opens when every player's pad is covered.
 - Encrypted UDP with connect tokens (renet's secure mode) needs a backend
   to issue tokens; the relay could become that backend later.
+- LAN search covers ports 7777–7786 on one broadcast domain (decided in
+  F1e). Games hosted on other ports are joined by address. Testing a phone
+  against a desktop host stays manual; the Android emulator's NAT can't
+  receive broadcasts from the runner.
 
 ---
 

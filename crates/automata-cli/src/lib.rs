@@ -18,6 +18,8 @@
 //! for any supported platform.
 //!
 //! Android builds work the same way with a template APK: see [`android`].
+//! A dedicated server (`--target server`) is the Linux build run headless
+//! as a server: see [`server`].
 //!
 //! Project settings live in `build.ron` next to the project's scenes
 //! ([`BuildConfig`]).
@@ -27,6 +29,7 @@ pub mod archive;
 pub mod cli;
 pub mod macos;
 pub mod serve;
+pub mod server;
 pub mod steam;
 pub mod web;
 
@@ -65,6 +68,10 @@ pub enum Target {
     /// Desktop and phone browsers (WebGL2), as a folder for any static web
     /// host plus a zip for itch.io.
     Web,
+    /// A dedicated server for 64-bit Linux: the game run headless, hosting
+    /// for players who join (see [`server`]). Built from the Linux
+    /// template; not part of [`Target::ALL`].
+    Server,
 }
 
 impl Target {
@@ -89,6 +96,7 @@ impl Target {
             Target::MacOS => "macos",
             Target::Android => "android",
             Target::Web => "web",
+            Target::Server => "server",
         }
     }
 
@@ -101,6 +109,7 @@ impl Target {
             Target::MacOS => "macOS",
             Target::Android => "Android",
             Target::Web => "Web",
+            Target::Server => "Dedicated server",
         }
     }
 
@@ -113,6 +122,17 @@ impl Target {
             Target::MacOS => "macos-universal",
             Target::Android => "android",
             Target::Web => "web",
+            Target::Server => "server-linux-x86_64",
+        }
+    }
+
+    /// The target whose template a build of this one uses (a server uses
+    /// Linux's).
+    #[must_use]
+    pub fn template_target(self) -> Target {
+        match self {
+            Target::Server => Target::Linux,
+            t => t,
         }
     }
 
@@ -121,7 +141,7 @@ impl Target {
     #[must_use]
     pub fn player_file(self) -> &'static str {
         match self {
-            Target::Linux | Target::MacOS => "automata-player",
+            Target::Linux | Target::MacOS | Target::Server => "automata-player",
             Target::Windows => "automata-player.exe",
             Target::Android => android::TEMPLATE_FILE,
             Target::Web => web::PAGE,
@@ -132,7 +152,7 @@ impl Target {
     #[must_use]
     pub fn exe_suffix(self) -> &'static str {
         match self {
-            Target::Linux | Target::MacOS => "",
+            Target::Linux | Target::MacOS | Target::Server => "",
             Target::Windows => ".exe",
             Target::Android => ".apk",
             Target::Web => ".html",
@@ -144,7 +164,7 @@ impl Target {
     #[must_use]
     pub fn archive_ext(self) -> &'static str {
         match self {
-            Target::Linux => "tar.gz",
+            Target::Linux | Target::Server => "tar.gz",
             Target::Windows | Target::MacOS | Target::Web => "zip",
             Target::Android => "apk",
         }
@@ -175,6 +195,9 @@ impl Target {
         if is(&["browser", "html5", "html"]) {
             return Some(Target::Web);
         }
+        if is(&["server", "dedicated", "dedicated-server"]) {
+            return Some(Target::Server);
+        }
         Target::ALL
             .into_iter()
             .find(|t| t.name().eq_ignore_ascii_case(s.trim()))
@@ -184,9 +207,9 @@ impl Target {
     /// `automata-template-android.apk`).
     #[must_use]
     pub fn template_archive(self) -> String {
-        match self {
+        match self.template_target() {
             Target::Android => "automata-template-android.apk".into(),
-            _ => format!("automata-template-{}.tar.gz", self.triple()),
+            t => format!("automata-template-{}.tar.gz", t.triple()),
         }
     }
 }
@@ -231,6 +254,8 @@ pub struct BuildConfig {
     pub macos: MacOsConfig,
     /// Steam: the app id and the Steamworks SDK (desktop builds).
     pub steam: steam::SteamConfig,
+    /// How a dedicated server build hosts (`--target server`).
+    pub server: server::ServerConfig,
 }
 
 /// macOS app settings (`build.ron`'s `macos`).
@@ -537,6 +562,7 @@ impl Default for BuildConfig {
             android: AndroidConfig::default(),
             macos: MacOsConfig::default(),
             steam: steam::SteamConfig::default(),
+            server: server::ServerConfig::default(),
         }
     }
 }
@@ -1656,6 +1682,7 @@ pub fn templates_dir() -> PathBuf {
 #[must_use]
 pub fn find_template(target: Target) -> Option<PathBuf> {
     // (The Android template's "player" is the template APK.)
+    let target = target.template_target();
     let dir = templates_dir().join(target.triple());
     dir.join(target.player_file()).is_file().then_some(dir)
 }
@@ -1677,6 +1704,7 @@ pub fn template_has_runtime(dir: &Path) -> bool {
 ///
 /// When the archive can't be extracted or holds no player.
 pub fn install_template(archive_path: &Path, target: Target) -> Result<PathBuf, String> {
+    let target = target.template_target();
     let dest = templates_dir().join(target.triple());
     let staging = dest.with_extension("installing");
     let _ = std::fs::remove_dir_all(&staging);
@@ -1879,6 +1907,7 @@ pub fn pack_template(dir: &Path, target: Target, dest: &Path) -> Result<(), Stri
 ///
 /// When the player can't be copied.
 pub fn install_dev_template(player: &Path, target: Target) -> Result<PathBuf, String> {
+    let target = target.template_target();
     match target {
         Target::Android => {
             return Err("Android has no development template: install the template APK".into())
@@ -1886,7 +1915,7 @@ pub fn install_dev_template(player: &Path, target: Target) -> Result<PathBuf, St
         Target::Web => {
             return Err("the web has no development template: install the web template".into())
         }
-        Target::Linux | Target::Windows | Target::MacOS => {}
+        Target::Linux | Target::Windows | Target::MacOS | Target::Server => {}
     }
     let dest = templates_dir().join(target.triple());
     let _ = std::fs::remove_dir_all(&dest);
@@ -1950,6 +1979,7 @@ pub fn export(
         Target::Android => return android::export(project, cfg, template, progress),
         Target::MacOS => return macos::export(project, cfg, template, progress),
         Target::Web => return web::export(project, cfg, template, progress),
+        Target::Server => return server::export(project, cfg, template, progress),
         Target::Linux | Target::Windows => {}
     }
     let player = template.join(target.player_file());
@@ -2130,6 +2160,17 @@ pub fn zip_staged(folder: &Path, dest: &Path) -> Result<usize, String> {
 
 /// Replaces `dest` with the project's shipped files and `game.json`.
 pub(crate) fn copy_game(project: &Path, cfg: &BuildConfig, dest: &Path) -> Result<usize, String> {
+    copy_game_as(project, cfg, dest, None)
+}
+
+/// [`copy_game`], with `game.json` saying the game runs as a dedicated
+/// server with `server`'s settings.
+pub(crate) fn copy_game_as(
+    project: &Path,
+    cfg: &BuildConfig,
+    dest: &Path,
+    server: Option<&server::ServerConfig>,
+) -> Result<usize, String> {
     if dest.exists() {
         std::fs::remove_dir_all(dest)
             .map_err(|e| format!("could not clear {}: {e}", dest.display()))?;
@@ -2137,7 +2178,7 @@ pub(crate) fn copy_game(project: &Path, cfg: &BuildConfig, dest: &Path) -> Resul
     std::fs::create_dir_all(dest).map_err(|e| format!("{}: {e}", dest.display()))?;
     let skip = Skip::new(project, cfg);
     let n = copy_tree(project, dest, &|rel| !skip.excluded(rel))?;
-    write_manifest(&dest.join("game.json"), cfg).map_err(|e| e.to_string())?;
+    write_manifest(&dest.join("game.json"), cfg, server).map_err(|e| e.to_string())?;
     Ok(n)
 }
 
@@ -2279,7 +2320,11 @@ pub(crate) fn json_string(s: &str) -> String {
     out
 }
 
-fn write_manifest(path: &Path, cfg: &BuildConfig) -> std::io::Result<()> {
+fn write_manifest(
+    path: &Path,
+    cfg: &BuildConfig,
+    server: Option<&server::ServerConfig>,
+) -> std::io::Result<()> {
     let opt = |v: &Option<String>| v.as_deref().map_or_else(|| "null".to_string(), json_string);
     let touch = cfg
         .touch_controls
@@ -2290,6 +2335,11 @@ fn write_manifest(path: &Path, cfg: &BuildConfig) -> std::io::Result<()> {
         .steam
         .to_json()
         .map_or_else(String::new, |s| format!("  \"steam\": {s},\n"));
+    // Only server builds say so.
+    let steam = match server {
+        Some(s) => format!("{steam}  \"server\": {},\n", s.to_json(&cfg.name)),
+        None => steam,
+    };
     let text = format!(
         "{{\n  \"name\": {},\n  \"version\": {},\n  \"start_scene\": {},\n  \"main\": {},\n  \"resolution\": [{}, {}],\n  \"touch_controls\": {},\n{steam}  \"engine\": {}\n}}\n",
         json_string(&cfg.name),
@@ -2461,6 +2511,86 @@ mod tests {
         assert!(errors
             .iter()
             .any(|m| m.level == Level::Error && m.text.contains("up to 6 fit")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn builds_a_dedicated_server_from_the_linux_template() {
+        assert_eq!(Target::parse("server"), Some(Target::Server));
+        assert_eq!(Target::parse("Dedicated"), Some(Target::Server));
+        assert!(
+            !Target::ALL.contains(&Target::Server),
+            "`all` leaves it out"
+        );
+        assert_eq!(Target::Server.template_target(), Target::Linux);
+        assert_eq!(
+            Target::Server.template_archive(),
+            "automata-template-linux-x86_64.tar.gz"
+        );
+
+        let dir = project("server");
+        let mut cfg = BuildConfig::for_project(&dir, Some(&dir.join("level.ron")));
+        cfg.name = "Co-op Crates".into();
+        cfg.version = "0.2.0".into();
+        cfg.server = server::ServerConfig {
+            port: 7790,
+            max_players: 12,
+            name: String::new(),
+        };
+        // build.ron names it like any target, and keeps its settings.
+        let text = ron::ser::to_string(&cfg).unwrap();
+        assert!(text.contains("server:(port:7790,max_players:12"), "{text}");
+        assert_eq!(ron::from_str::<BuildConfig>(&text).unwrap(), cfg);
+        let plain: BuildConfig = ron::from_str("(targets: [Linux, Server])").unwrap();
+        assert_eq!(plain.targets, [Target::Linux, Target::Server]);
+        assert_eq!(plain.server, server::ServerConfig::default());
+
+        let tpl = template("server", Target::Linux, true);
+        let out = export(&dir, &cfg, Target::Server, &tpl, &mut |_| {}).unwrap();
+        let folder = dir.join("build/server/Co-op Crates");
+        assert_eq!(out.folder, folder);
+        assert_eq!(out.executable, folder.join("co-op-crates-server"));
+        assert!(out.standalone);
+        assert!(folder.join("runtime/bin/python3").is_file());
+        assert!(folder.join("game/scripts/coin.py").is_file());
+        let manifest = std::fs::read_to_string(folder.join("game/game.json")).unwrap();
+        assert!(
+            manifest.contains(
+                r#""server": {"port": 7790, "max_players": 12, "name": "Co-op Crates server"},"#
+            ),
+            "{manifest}"
+        );
+        let docker = std::fs::read_to_string(folder.join("Dockerfile")).unwrap();
+        assert!(docker.contains("EXPOSE 7790/udp"));
+        assert!(docker.contains(r#"ENTRYPOINT ["/srv/game/co-op-crates-server"]"#));
+        let unit = std::fs::read_to_string(folder.join("co-op-crates-server.service")).unwrap();
+        assert!(unit.contains("ExecStart=/opt/co-op-crates-server/co-op-crates-server"));
+        let readme = std::fs::read_to_string(folder.join("README.txt")).unwrap();
+        assert!(readme.contains("UDP port 7790 for up to 12 players"));
+        let archive = out.archive.unwrap();
+        assert!(archive.ends_with("Co-op Crates-0.2.0-server-linux-x86_64.tar.gz"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&out.executable)
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o111, 0o111, "the server can be run");
+        }
+
+        // Other builds' game.json don't say "server".
+        let linux = export(&dir, &cfg, Target::Linux, &tpl, &mut |_| {}).unwrap();
+        let manifest = std::fs::read_to_string(linux.folder.join("game/game.json")).unwrap();
+        assert!(!manifest.contains("\"server\""));
+
+        // Wrong settings stop the build.
+        cfg.server.max_players = 0;
+        let mut said = Vec::new();
+        let err = export(&dir, &cfg, Target::Server, &tpl, &mut |m| said.push(m.text)).unwrap_err();
+        assert!(err.contains("server settings"), "{err}");
+        assert!(said.iter().any(|t| t.contains("server.max_players")));
+        let _ = std::fs::remove_dir_all(&tpl);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2968,6 +3098,7 @@ mod tests {
         // Without Steam: no library, no "steam" in game.json.
         let plain = BuildConfig {
             steam: steam::SteamConfig::default(),
+            server: server::ServerConfig::default(),
             ..cfg.clone()
         };
         let out = export(&dir, &plain, Target::Linux, &tpl, &mut |_| {}).unwrap();

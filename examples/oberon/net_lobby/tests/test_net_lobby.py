@@ -130,3 +130,33 @@ def test_two_processes_play_over_udp(tmp_path):
     # The guest's game ended first, and it said goodbye.
     assert "Bo left (left)" in h["chat"]
     assert h["players"] == [[1, "Ann"]]
+
+
+def free_lan_port():
+    """The first free port a LAN search asks (7777 to 7786)."""
+    for port in range(7777, 7787):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            try:
+                s.bind(("0.0.0.0", port))
+            except OSError:
+                continue
+            return port
+    raise RuntimeError("no free LAN game port")
+
+
+def test_a_guest_finds_the_host_on_the_network_and_joins(tmp_path):
+    port = free_lan_port()
+    host = play(480, {"LOBBY_HOST": str(port), "LOBBY_NAME": "Ann"}, tmp_path / "host.json")
+    time.sleep(1.0)
+    guest = play(300, {"LOBBY_FIND": "1", "LOBBY_NAME": "Bo"}, tmp_path / "guest.json")
+    out_guest = guest.communicate(timeout=120)[0]
+    out_host = host.communicate(timeout=120)[0]
+    assert guest.returncode == 0, out_guest
+    assert host.returncode == 0, out_host
+    g = json.loads((tmp_path / "guest.json").read_text())
+    h = json.loads((tmp_path / "host.json").read_text())
+    # Found by name, at the host's port, with one player in it then.
+    name, address, players = g["found"]
+    assert name == "Ann" and address.endswith(f":{port}") and players == 1
+    assert g["players"] == [[1, "Ann"], [2, "Bo"]] and g["me"] == 2
+    assert h["seen"] == ["Ann", "Bo"]

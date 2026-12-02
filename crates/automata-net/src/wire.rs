@@ -13,11 +13,17 @@
 //! | `DATA` | a renet packet | both |
 //! | `KEEPALIVE` | nothing | both |
 //! | `DISCONNECT` | reason `u8` | both |
+//! | `DISCOVER` | magic, protocol `u16`, game `u64`, version `u64`, nonce `u64`, zero padding to [`DISCOVER_SIZE`] | a LAN search |
+//! | `INFO` | nonce `u64`, protocol `u16`, game `u64`, version `u64`, instance `u64`, players `u16`, max players `u16`, flags `u8` (1: dedicated), name (`u8` length + UTF-8) | server |
 //!
 //! A request is padded to be bigger than the challenge it gets, so a
 //! spoofed source address can't turn the server into an amplifier, and the
 //! cookie (a keyed hash of the address and nonce) proves the client can
 //! receive at the address it claims before the server keeps any state.
+//! A LAN search's `DISCOVER` is likewise padded past the biggest `INFO`.
+//! Servers only answer searches for their own game; `instance` is random
+//! per hosted game, so a search that reaches one server by two addresses
+//! (its LAN address and the loopback) lists it once.
 
 use crate::session::Target;
 
@@ -35,6 +41,13 @@ pub(crate) const DENY: u8 = 5;
 pub(crate) const DATA: u8 = 6;
 pub(crate) const KEEPALIVE: u8 = 7;
 pub(crate) const DISCONNECT: u8 = 8;
+pub(crate) const DISCOVER: u8 = 9;
+pub(crate) const INFO: u8 = 10;
+/// The padded size of a LAN search's question: more than the largest
+/// answer (`INFO` with a 32-byte name is 73 bytes).
+pub(crate) const DISCOVER_SIZE: usize = 96;
+/// `INFO` flag: the server isn't a player (a dedicated server).
+pub(crate) const INFO_DEDICATED: u8 = 1;
 
 /// Why a connection ended or was refused, as it travels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

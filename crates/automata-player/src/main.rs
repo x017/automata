@@ -30,6 +30,13 @@
 //! started from Finder (no terminal) the launcher *becomes* the interpreter
 //! (`exec`), writing straight to the log, so there is one process; from a
 //! terminal it runs it as a child and copies its output to the log too.
+//!
+//! A dedicated server (`game.json` with `"server"`, from `automata-cli build
+//! --target server`, or the `--server` option) on Linux and macOS *becomes*
+//! the interpreter too, keeping the terminal: `docker stop`, systemd and
+//! `kill` send their SIGTERM straight to the game, which says goodbye to
+//! its players, and its output goes where the service manager collects it
+//! (`docker logs`, `journalctl`) rather than to the log file.
 
 // No console window behind a released Windows game.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
@@ -225,6 +232,36 @@ fn become_python(cmd: &mut Command, log: Option<std::fs::File>, log_path: &Path)
     3
 }
 
+/// Whether this run is a dedicated server: `game.json` has a `"server"`
+/// (as `automata-cli` writes it), or the `--server` option was given.
+#[cfg(unix)]
+fn is_server(game: &Path) -> bool {
+    std::env::args_os().skip(1).any(|a| a == "--server")
+        || std::fs::read_to_string(game.join("game.json"))
+            .is_ok_and(|text| text.contains("\"server\": {"))
+}
+
+/// Replaces this process with the dedicated server `cmd` runs, keeping the
+/// terminal, so signals reach the game. Returns only when the interpreter
+/// can't start.
+#[cfg(unix)]
+fn become_server(cmd: &mut Command, mut log: Option<std::fs::File>) -> u8 {
+    if let Some(f) = &mut log {
+        let _ = writeln!(
+            f,
+            "automata-player: a dedicated server; its output goes to the terminal"
+        );
+    }
+    drop(log);
+    cmd.stderr(Stdio::inherit());
+    let err = std::os::unix::process::CommandExt::exec(cmd);
+    eprintln!(
+        "automata-player: could not start {}: {err}",
+        Path::new(cmd.get_program()).display()
+    );
+    3
+}
+
 /// Copies `from` to our stderr and the log until it closes.
 fn tee(mut from: impl Read, mut log: Option<&mut std::fs::File>) {
     let mut chunk = [0u8; 4096];
@@ -303,6 +340,11 @@ fn launch(layout: &Layout) -> u8 {
     #[cfg(unix)]
     if layout.bundle && !std::io::IsTerminal::is_terminal(&std::io::stderr()) {
         return become_python(&mut cmd, log.take(), &layout.log);
+    }
+    // A server: signals go to the game, output to the terminal.
+    #[cfg(unix)]
+    if is_server(&game) {
+        return become_server(&mut cmd, log.take());
     }
     #[cfg(windows)]
     {

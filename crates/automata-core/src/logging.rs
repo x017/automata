@@ -35,8 +35,11 @@ pub fn init(filter: &str) {
 
         // `try_init` fails only when a global subscriber already exists; in
         // that case the existing subscriber wins and we carry on.
+        // Colors only on a terminal: a dedicated server's log goes to
+        // `docker logs` or the journal, where escape codes are noise.
         let _ = tracing_subscriber::fmt()
             .with_env_filter(env_filter)
+            .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stdout()))
             .try_init();
     });
 }

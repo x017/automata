@@ -119,6 +119,13 @@ Things the emulator taught us, each handled in `java/` or
 - **Focus.** Losing window focus pauses frames too. Android takes the focus
   first when the app is leaving, and also when the notification shade comes
   down.
+- **Network.** python-for-android's manifest asks for no permissions of
+  its own, so `build_apk.sh` adds `INTERNET` (multiplayer's sockets) and
+  `CHANGE_WIFI_MULTICAST_STATE`. Many phones drop incoming broadcast
+  packets to save power, so a game hosted on the phone wouldn't hear LAN
+  searches; `AutomataActivity` holds a Wi-Fi multicast lock while the game
+  is in front (released in `onPause`). Searching from the phone works
+  without it, since the hosts' replies come straight back.
 - **Gamepads.** gilrs has no Android backend yet, so the engine uses gilrs'
   dummy context: no gamepads, no crash. SDL's gamepad support is the
   likely way to add them later.

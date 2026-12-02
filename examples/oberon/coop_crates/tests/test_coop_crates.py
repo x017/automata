@@ -157,3 +157,93 @@ def test_three_players_over_a_bad_connection_solve_it_together(tmp_path):
             assert got["lights"][f"Light {i}"]["position"][1] > 1.0, got["lights"]
         assert got["lights"]["Light 4"]["position"][1] < 0.3
         assert got["gate"]["position"][1] < 0.0, got["gate"]
+
+
+def test_two_players_on_a_dedicated_server(tmp_path):
+    port = free_udp_port()
+    server = play(900, {"AUTOMATA_NET_HOST": str(port), "AUTOMATA_NET_DEDICATED": "1",
+                        "AUTOMATA_NET_MAX_PLAYERS": "2"}, tmp_path / "server.json")
+    time.sleep(1.0)
+    guests = [
+        play(480, {"AUTOMATA_NET_JOIN": f"127.0.0.1:{port}", "AUTOMATA_PLAYER_NAME": f"Player {n}"},
+             tmp_path / f"guest{n}.json")
+        for n in (1, 2)
+    ]
+    outs = [g.communicate(timeout=180)[0] for g in guests]
+    out_server = server.communicate(timeout=180)[0]
+    for g, out in zip(guests, outs):
+        assert g.returncode == 0, out
+    assert server.returncode == 0, out_server
+    s = json.loads((tmp_path / "server.json").read_text())
+    assert s["mode"] == "hosting" and s["dedicated"] and s["me"] == 1
+    # Two lanes for the two who joined; none for the server.
+    assert s["most_covered"] == 2 and s["seen_solved"] is not None, out_server
+    for got, out in zip((json.loads((tmp_path / f"guest{n}.json").read_text()) for n in (1, 2)),
+                        outs):
+        assert got["mode"] == "client" and got["players"] == 2, out
+        assert sorted(got["avatars"]) == ["Avatar 2", "Avatar 3"], out
+        assert sorted(got["crates"]) == ["Crate 1", "Crate 2"], out
+        assert got["game"]["solved"] and got["game"]["needed"] == 2, got["game"]
+    # Once both left, the server started the round over.
+    assert "Player 1 joined" in out_server and "Player 2 joined" in out_server
+    assert "round 2 is ready" in out_server, out_server
+    assert s["rounds"] == 1 and s["players"] == 0 and not s["game"]["solved"], s["game"]
+    assert s["gate"]["position"][1] > 0.0, s["gate"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="SIGTERM is how Linux stops servers")
+def test_the_server_build_runs_until_sigterm_and_says_goodbye(tmp_path):
+    """The game folder of `automata-cli build --target server`: game.json's
+    "server" makes the player a headless dedicated server; docker stop's
+    SIGTERM ends it, and its players hear it closed."""
+    import shutil
+    import signal
+
+    game = tmp_path / "game"
+    shutil.copytree(GAME, game, ignore=shutil.ignore_patterns("tests", "__pycache__"))
+    port = free_udp_port()
+    (game / "game.json").write_text(json.dumps({
+        "name": "Co-op Crates", "version": "0.1.0", "start_scene": "level.ron",
+        "server": {"port": port, "max_players": 2, "name": "Crates box"},
+    }))
+    env = {k: v for k, v in os.environ.items() if not k.startswith("AUTOMATA_NET_")}
+    server = subprocess.Popen([sys.executable, "-X", "utf8", "-m", "automata.player", str(game)],
+                              env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              text=True)
+    try:
+        first = server.stdout.readline()
+        assert f"Crates box: Co-op Crates 0.1.0, dedicated server on UDP port {port}" in first
+        assert "up to 2 players" in first
+        guest = at.NetSession()
+        guest.join(f"127.0.0.1:{port}", name="Bo", game="Co-op Crates", version="0.1.0")
+        events, deadline = [], time.monotonic() + 30
+        while guest.mode != "client" and time.monotonic() < deadline:
+            events += guest.update(1 / 60)
+            guest.flush()
+            time.sleep(1 / 60)
+        assert guest.mode == "client", events
+        assert guest.players == [(2, "Bo")], "the server isn't a player"
+        # A second for the server's scripts to see Bo (and log it).
+        until = time.monotonic() + 1.0
+        while time.monotonic() < until:
+            events += guest.update(1 / 60)
+            guest.flush()
+            time.sleep(1 / 60)
+        server.send_signal(signal.SIGTERM)
+        gone, deadline = None, time.monotonic() + 10
+        while gone is None and time.monotonic() < deadline:
+            for e in guest.update(1 / 60):
+                if e[0] == "disconnected":
+                    gone = e
+            guest.flush()
+            time.sleep(1 / 60)
+        out = first + server.communicate(timeout=30)[0]
+    finally:
+        if server.poll() is None:
+            server.kill()
+    assert server.returncode == 0, out
+    assert "Bo joined (1 playing)" in out, out
+    assert "server stopped" in out, out
+    assert "KeyboardInterrupt" not in out and "\x1b[" not in out, "a clean, plain log"
+    # Told at once, rather than timing out seconds later.
+    assert gone is not None and "closed" in gone[1], (gone, out)

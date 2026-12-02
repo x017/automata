@@ -607,3 +607,228 @@ fn system_messages_go_between_server_and_clients_only() {
     offline.send_system(b"x", Target::All, true).unwrap();
     assert_eq!(offline.drain_system(), Vec::new());
 }
+
+// --- F1e: finding games, dedicated servers ------------------------------
+
+fn host_as(net: &MemoryNetwork, port: u16, max: u16, who: Identity, dedicated: bool) -> Session {
+    let mut s = Session::new();
+    s.set_dedicated(dedicated);
+    s.host(Box::new(net.bind(port).unwrap()), who, max).unwrap();
+    s
+}
+
+fn search_step(search: &mut LanSearch, sessions: &mut [&mut Session]) {
+    step(sessions);
+    search.update(FRAME);
+}
+
+#[test]
+fn a_lan_search_finds_this_games_servers_only() {
+    let net = MemoryNetwork::new();
+    let mut ann = host_as(&net, DEFAULT_PORT, 4, id("Ann"), false);
+    let mut other = host_as(
+        &net,
+        DEFAULT_PORT + 1,
+        4,
+        Identity {
+            game: "Another Game".into(),
+            ..id("Zed")
+        },
+        false,
+    );
+    let mut old = host_as(
+        &net,
+        DEFAULT_PORT + 2,
+        4,
+        Identity {
+            version: "0.9".into(),
+            ..id("Old")
+        },
+        false,
+    );
+    let mut boxed = host_as(&net, DEFAULT_PORT + LAN_PORTS - 1, 8, id("Box"), true);
+    // Off the searched ports: joined by address only.
+    let mut far = host_as(&net, DEFAULT_PORT + LAN_PORTS, 4, id("Far"), false);
+    let mut search = LanSearch::memory(&net, "Test Game", "1.0").unwrap();
+    for _ in 0..5 {
+        search_step(
+            &mut search,
+            &mut [&mut ann, &mut other, &mut old, &mut boxed, &mut far],
+        );
+    }
+    let games = search.games();
+    let seen: Vec<(&str, Addr, u16, u16, bool, bool)> = games
+        .iter()
+        .map(|g| {
+            (
+                g.name.as_str(),
+                g.address,
+                g.players,
+                g.max_players,
+                g.dedicated,
+                g.compatible,
+            )
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        vec![
+            ("Ann", Addr::Memory(DEFAULT_PORT), 1, 4, false, true),
+            ("Box", Addr::Memory(DEFAULT_PORT + 9), 0, 8, true, true),
+            ("Old", Addr::Memory(DEFAULT_PORT + 2), 1, 4, false, false),
+        ]
+    );
+    assert!(games.iter().all(|g| g.open() && g.ping < 0.1));
+
+    // A player joins Ann's game: the next answer says so.
+    let mut bo = join_to(&net, DEFAULT_PORT, "Bo");
+    for _ in 0..80 {
+        search_step(&mut search, &mut [&mut ann, &mut bo, &mut boxed, &mut old]);
+    }
+    let ann_game = search
+        .games()
+        .into_iter()
+        .find(|g| g.name == "Ann")
+        .unwrap();
+    assert_eq!(ann_game.players, 2);
+
+    // Ann stops hosting: her game drops off the list after a while.
+    ann.leave();
+    for _ in 0..30 {
+        search_step(&mut search, &mut [&mut boxed, &mut old]);
+    }
+    assert!(
+        search.games().iter().any(|g| g.name == "Ann"),
+        "not at once"
+    );
+    for _ in 0..260 {
+        search_step(&mut search, &mut [&mut boxed, &mut old]);
+    }
+    let names: Vec<String> = search.games().into_iter().map(|g| g.name).collect();
+    assert_eq!(names, ["Box", "Old"]);
+}
+
+#[test]
+fn a_dedicated_server_is_not_a_player() {
+    let net = MemoryNetwork::new();
+    let mut server = host_as(&net, 7, 2, id("Box"), true);
+    assert!(server.dedicated());
+    assert_eq!(server.me(), HOST_ID);
+    assert_eq!(server.drain_events(), vec![NetEvent::Connected { me: 1 }]);
+    assert_eq!(server.players().len(), 0);
+
+    let mut ann = join_to(&net, 7, "Ann");
+    let mut bo = join_to(&net, 7, "Bo");
+    run(&mut [&mut server, &mut ann, &mut bo], 10);
+    let both = vec![(2, "Ann".to_string()), (3, "Bo".to_string())];
+    assert_eq!(names(&server), both);
+    assert_eq!(names(&ann), both);
+    assert_eq!(names(&bo), both);
+    let joined: Vec<u64> = server
+        .drain_events()
+        .into_iter()
+        .filter_map(|e| match e {
+            NetEvent::PlayerJoined { id, .. } => Some(id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(joined, [2, 3]);
+
+    // max_players counts the players only: a third is refused.
+    let mut cy = join_to(&net, 7, "Cy");
+    run(&mut [&mut server, &mut ann, &mut bo, &mut cy], 10);
+    assert!(cy.drain_events().contains(&NetEvent::Disconnected {
+        reason: "full".into()
+    }));
+
+    // Messages go to and from the server as before.
+    ann.drain_events();
+    bo.drain_events();
+    ann.send("ready", b"", Target::Server, true).unwrap();
+    server.send("go", b"", Target::All, true).unwrap();
+    run(&mut [&mut server, &mut ann, &mut bo], 10);
+    // (Its own message loops back at once; Ann's comes over the network.)
+    assert_eq!(
+        messages(&mut server),
+        vec![(1, "go".into(), vec![]), (2, "ready".into(), vec![])]
+    );
+    assert_eq!(messages(&mut bo), vec![(1, "go".into(), vec![])]);
+
+    // The setting applies at the next host; a game keeps what it was.
+    server.set_dedicated(false);
+    assert!(server.dedicated());
+    server
+        .host(Box::new(net.bind(8).unwrap()), id("Box"), 2)
+        .unwrap();
+    assert!(!server.dedicated());
+    assert_eq!(names(&server), vec![(1, "Box".to_string())]);
+}
+
+#[test]
+fn a_session_searches_while_offline_and_stops_when_it_joins() {
+    let mut host = Session::new();
+    host.host_on(DEFAULT_PORT, true, id("Ann"), 4).unwrap();
+    let mut guest = Session::new();
+    assert!(!guest.searching_lan());
+    assert_eq!(guest.lan_games().len(), 0);
+    guest.search_lan("Test Game", "1.0", true).unwrap();
+    guest.search_lan("Test Game", "1.0", false).unwrap(); // another search
+    guest.search_lan("Test Game", "1.0", true).unwrap(); // starts over
+    guest.search_lan("Test Game", "1.0", true).unwrap(); // carries on
+    run(&mut [&mut host, &mut guest], 4);
+    let found = guest.lan_games();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].address, Addr::Memory(DEFAULT_PORT));
+    guest.join_address(&found[0].address.to_string(), id("Bo"));
+    assert!(!guest.searching_lan());
+    run(&mut [&mut host, &mut guest], 10);
+    assert_eq!(guest.mode(), Mode::Client);
+    host.leave();
+}
+
+#[test]
+fn a_lan_search_finds_a_server_over_real_udp() {
+    // The first free searched port (another program may hold 7777).
+    let mut host = Session::new();
+    let port = (DEFAULT_PORT..DEFAULT_PORT + LAN_PORTS)
+        .find(|p| {
+            host.host_on(*p, false, id("Ann"), 4).unwrap();
+            host.mode() == Mode::Hosting
+        })
+        .expect("a free game port");
+    let mut search = LanSearch::udp("Test Game", "1.0").unwrap();
+    let mut found = Vec::new();
+    for _ in 0..300 {
+        host.update(FRAME);
+        host.flush();
+        search.update(FRAME);
+        found = search.games();
+        if !found.is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(
+        found.len(),
+        1,
+        "found once, by whichever address answered first"
+    );
+    let Addr::Udp(at) = found[0].address else {
+        panic!("a UDP address")
+    };
+    assert_eq!(at.port(), port);
+    assert_eq!(found[0].name, "Ann");
+    // Joining by what the search found works.
+    let mut guest = Session::new();
+    guest.join_address(&found[0].address.to_string(), id("Bo"));
+    let mut ok = false;
+    for _ in 0..300 {
+        step(&mut [&mut host, &mut guest]);
+        if guest.mode() == Mode::Client {
+            ok = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(ok, "joined the found game");
+}

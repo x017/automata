@@ -160,6 +160,7 @@ automata-cli check my_game                  # validate without building
 automata-cli stage my_game --out staged/    # just the game folder
 automata-cli stage my_game --zip game.zip   # …and zipped, for the web player
 automata-cli build my_game --target all     # or linux / windows / macos / android / web
+automata-cli build my_game --target server  # a headless dedicated server (Linux)
 automata-cli serve my_game                  # play the web build in your browser
 ```
 
@@ -421,6 +422,16 @@ console.
 **What doesn't work yet.** Python packages beyond the standard library
 and the engine (`pip install`ed ones) aren't included, and native
 extension modules can't load in a browser.
+
+## Dedicated server
+
+`automata-cli build --target server` builds the game as a headless
+dedicated server for x86-64 Linux, from the Linux template, with a
+`Dockerfile`, a systemd unit and a `README.txt` for whoever runs it. Its
+port, player limit and name come from `build.ron`'s `server: (port: 7777,
+max_players: 8, name: "")`. It isn't part of `--target all`; list `Server`
+in `targets` to build it every time. See
+[Multiplayer: Dedicated servers](multiplayer.md#dedicated-servers).
 
 ## Steam
 

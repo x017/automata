@@ -145,6 +145,7 @@ automata-cli check my_game                  # validate without building
 automata-cli stage my_game --out staged/    # just the game folder
 automata-cli stage my_game --zip game.zip   # …and zipped, for the web player
 automata-cli build my_game --target all     # or linux / windows / macos / android / web
+automata-cli build my_game --target server  # a headless dedicated server (Linux)
 automata-cli serve my_game                  # play the web build in your browser</code></pre></div>
 <p>A code-first game, written in Python with <code>at.Game</code> and no scene file,
 starts from a script instead of a scene:</p>
@@ -337,6 +338,14 @@ console.</p>
 <p><strong>What doesn't work yet.</strong> Python packages beyond the standard library
 and the engine (<code>pip install</code>ed ones) aren't included, and native
 extension modules can't load in a browser.</p>
+<h2 id="dedicated-server">Dedicated server<a class="anchor" href="#dedicated-server" aria-label="Link to this section">#</a></h2>
+<p><code>automata-cli build --target server</code> builds the game as a headless
+dedicated server for x86-64 Linux, from the Linux template, with a
+<code>Dockerfile</code>, a systemd unit and a <code>README.txt</code> for whoever runs it. Its
+port, player limit and name come from <code>build.ron</code>'s `server: (port: 7777,
+max_players: 8, name: "")<code>. It isn&#x27;t part of</code>--target all<code>; list</code>Server`
+in <code>targets</code> to build it every time. See
+<a href="multiplayer.html#dedicated-servers">Multiplayer: Dedicated servers</a>.</p>
 <h2 id="steam">Steam<a class="anchor" href="#steam" aria-label="Link to this section">#</a></h2>
 <p>With a <strong>Steam app ID</strong> and the <strong>Steamworks SDK</strong> set, Windows, Linux and
 macOS builds ship Valve's <code>steam_api</code> library next to the game's files,
@@ -396,7 +405,7 @@ the same <code>automata.player</code> the other platforms use. More in
     <footer class="pager"><a class="prev" href="editor-workflow.html"><small>Previous</small>Editor workflow</a><a class="next" href="steam.html"><small>Next</small>Steam</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/oberon/exporting.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#build-from-oberon">Build from Oberon</a></li><li class="l2"><a href="#export-templates">Export templates</a></li><li class="l2"><a href="#build-from-the-command-line">Build from the command line</a></li><li class="l2"><a href="#macos">macOS</a></li><li class="l3"><a href="#signing-and-notarisation">Signing and notarisation</a></li><li class="l2"><a href="#android">Android</a></li><li class="l3"><a href="#signing">Signing</a></li><li class="l2"><a href="#web">Web</a></li><li class="l2"><a href="#steam">Steam</a></li><li class="l2"><a href="#running-an-exported-game">Running an exported game</a></li><li class="l2"><a href="#how-it-works">How it works</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#build-from-oberon">Build from Oberon</a></li><li class="l2"><a href="#export-templates">Export templates</a></li><li class="l2"><a href="#build-from-the-command-line">Build from the command line</a></li><li class="l2"><a href="#macos">macOS</a></li><li class="l3"><a href="#signing-and-notarisation">Signing and notarisation</a></li><li class="l2"><a href="#android">Android</a></li><li class="l3"><a href="#signing">Signing</a></li><li class="l2"><a href="#web">Web</a></li><li class="l2"><a href="#dedicated-server">Dedicated server</a></li><li class="l2"><a href="#steam">Steam</a></li><li class="l2"><a href="#running-an-exported-game">Running an exported game</a></li><li class="l2"><a href="#how-it-works">How it works</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

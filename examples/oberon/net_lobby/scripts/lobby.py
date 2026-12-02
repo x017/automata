@@ -2,6 +2,8 @@
 
 Keys: **H** hosts on the ``port`` attribute, **J** joins the game at
 ``address``, **L** leaves, **1** / **2** / **3** wave, cheer or laugh.
+Offline, the lobby lists the games hosted on your network
+(``ctx.net.lan_games``, ROADMAP F1e), and **1** / **2** / **3** join one.
 
 Everything here runs on every machine. Each one raises a seat per player
 in ``ctx.net.players`` (the host is player 1, so everyone agrees on the
@@ -12,8 +14,9 @@ that called ``ctx.net.host``.
 For tests and headless hosts: ``auto_host`` / ``auto_join`` (or the
 ``LOBBY_HOST=<port>`` and ``LOBBY_JOIN=<address>`` environment variables)
 start the game by themselves, ``auto_wave`` (``LOBBY_WAVE=1``) waves once
-someone else is there, and ``LOBBY_REPORT=<file>`` writes what happened as
-JSON when the scene stops.
+someone else is there, ``LOBBY_FIND=1`` joins the first game found on the
+network, and ``LOBBY_REPORT=<file>`` writes what happened as JSON when the
+scene stops.
 """
 
 import json
@@ -75,6 +78,9 @@ def start(entity, ctx):
         ctx.net.host(port=int(host_port), max_players=4, name=name or "Host", memory=memory)
     elif join_at:
         ctx.net.join(join_at, name=name)
+    elif memory:
+        ctx.net.search_lan(memory=True)  # this process's games (tests)
+    st["found"] = None  # the game LOBBY_FIND joined
 
 
 def update(entity, ctx):
@@ -87,6 +93,14 @@ def update(entity, ctx):
         net.join(a.get("address", "127.0.0.1:7777"), name=a.get("player_name") or None)
     if not net.offline and keys.just_pressed("l"):
         net.leave()
+    games = net.lan_games if net.offline else ()  # reading it keeps looking
+    for i, game in enumerate(games[:3]):
+        if keys.just_pressed(str(i + 1)) and game.compatible:
+            net.join(game, name=a.get("player_name") or None)
+    if games and os.environ.get("LOBBY_FIND") == "1" and st["found"] is None:
+        st["found"] = [games[0].name, games[0].address, games[0].players]
+        say(entity, f"found {games[0].name} at {games[0].address}")
+        net.join(games[0], name=os.environ.get("LOBBY_NAME") or None)
     for key, kind in EMOTES.items():
         if net.connected and keys.just_pressed(key):
             net.send("emote", {"kind": kind})
@@ -107,10 +121,10 @@ def update(entity, ctx):
         moving = st.get(f"tween{i}")
         if abs(seat.transform.position[1] - want) > 0.01 and (moving is None or moving.done):
             st[f"tween{i}"] = ctx.tween(seat, "position", (x, want, 0.0), 0.35, ease="out_back")
-    draw_hud(ctx, st)
+    draw_hud(ctx, st, games)
 
 
-def draw_hud(ctx, st):
+def draw_hud(ctx, st, games=()):
     net, hud = ctx.net, ctx.hud
     status = {"offline": "Offline: H to host, J to join",
               "hosting": f"Hosting on port {net.port}: L to leave",
@@ -124,6 +138,16 @@ def draw_hud(ctx, st):
         hud.text(f"{i + 1}. {p.name}{tag}{host}{ping}", 24, 70 + 28 * i, size=22, shadow=True)
     if net.connected:
         hud.text("1 wave   2 cheer   3 laugh", 24, hud.size[1] - 40, size=22, shadow=True)
+    elif net.offline:
+        hud.text("Games on your network:" if games else "Looking for games on your network...",
+                 24, 80, size=22, shadow=True)
+        for i, g in enumerate(games[:3]):
+            what = "another version" if not g.compatible else (
+                "full" if g.full else f"{g.players}/{g.max_players} players")
+            kind = ", dedicated" if g.dedicated else ""
+            hud.text(f"{i + 1}. {g.name} ({what}{kind})  {g.ping * 1000:.0f} ms", 40,
+                     112 + 28 * i, size=20, shadow=True,
+                     color=(1, 1, 1, 1) if g.compatible and not g.full else (1, 1, 1, 0.5))
     for i, line in enumerate(reversed(st["chat"])):
         hud.text(line, hud.size[0] - 24, hud.size[1] - 40 - 26 * i, size=20, align="right",
                  color=(1, 1, 1, max(0.25, 1.0 - 0.12 * i)), shadow=True)
@@ -134,7 +158,7 @@ def stop(entity, ctx):
     if not path:
         return
     st = entity.state
-    report = {"me": ctx.net.me, "mode": ctx.net.mode, "seen": st["seen"],
+    report = {"me": ctx.net.me, "mode": ctx.net.mode, "seen": st["seen"], "found": st["found"],
               "emotes": st["emotes"], "chat": st["chat"],
               "players": [[p.id, p.name] for p in ctx.net.players]}
     with open(path, "w", encoding="utf-8") as f:

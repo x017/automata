@@ -9317,6 +9317,20 @@ NET_HOST_ENV = "AUTOMATA_NET_HOST"
 NET_JOIN_ENV = "AUTOMATA_NET_JOIN"
 NET_MAX_PLAYERS_ENV = "AUTOMATA_NET_MAX_PLAYERS"
 NET_SIMULATE_ENV = "AUTOMATA_NET_SIMULATE"
+#: With :data:`NET_HOST_ENV`: host as a dedicated server (``"1"``), which
+#: isn't a player, named :data:`NET_SERVER_NAME_ENV` in LAN searches.
+NET_DEDICATED_ENV = "AUTOMATA_NET_DEDICATED"
+NET_SERVER_NAME_ENV = "AUTOMATA_NET_SERVER_NAME"
+#: How many game ports, from :data:`NET_DEFAULT_PORT` up, a LAN search
+#: asks (games hosted on them can be found).
+NET_LAN_PORTS = 10
+#: A LAN search started by reading :attr:`Net.lan_games` stops after this
+#: many frames without a read.
+NET_LAN_IDLE_FRAMES = 180
+
+
+def _env_flag(value):
+    return str(value or "").strip().lower() in ("1", "true", "yes", "on")
 
 
 def parse_net_simulate(text):
@@ -9346,6 +9360,43 @@ def parse_net_simulate(text):
         except ValueError:
             raise ValueError(f"{key} needs a number, not {value!r}") from None
     return out
+
+
+class LanGame(tuple):
+    """A game found on the local network (``ctx.net.lan_games``):
+    ``address`` (pass it, or the LanGame, to :meth:`Net.join`), ``name``
+    (the host's player name, or a dedicated server's name), ``players``,
+    ``max_players``, ``dedicated`` (the server isn't a player),
+    ``compatible`` (the same version as yours; joining another is refused)
+    and ``ping`` (seconds it took to answer). ``full`` says there's no
+    room."""
+
+    __slots__ = ()
+    _fields = ("address", "name", "players", "max_players", "dedicated", "compatible", "ping")
+
+    def __new__(cls, address, name, players, max_players, dedicated=False, compatible=True,
+                ping=0.0):
+        return tuple.__new__(cls, (str(address), str(name), int(players), int(max_players),
+                                   bool(dedicated), bool(compatible), float(ping)))
+
+    address = property(lambda self: self[0])
+    name = property(lambda self: self[1])
+    players = property(lambda self: self[2])
+    max_players = property(lambda self: self[3])
+    dedicated = property(lambda self: self[4])
+    compatible = property(lambda self: self[5])
+    ping = property(lambda self: self[6])
+
+    @property
+    def full(self) -> bool:
+        """No room for another player."""
+        return self.players >= self.max_players
+
+    def __repr__(self):
+        kind = ", dedicated" if self.dedicated else ""
+        version = "" if self.compatible else ", another version"
+        return (f"LanGame({self.name!r} at {self.address}, {self.players}/{self.max_players} "
+                f"players{kind}{version})")
 
 
 class NetPlayer:
@@ -9496,6 +9547,10 @@ class Net:
         #: How the environment started the game ("host"/"join"), "" if it
         #: didn't, None before the first frame looked.
         self._auto = None
+        #: The LAN search: None (off), "auto" (started by reading
+        #: lan_games; stops when they go unread) or "asked" (search_lan).
+        self._lan = None
+        self._lan_idle = 0
 
     # --- state ------------------------------------------------------------
 
@@ -9573,6 +9628,58 @@ class Net:
         return float(bw[0]), float(bw[1])
 
     @property
+    def dedicated(self) -> bool:
+        """Whether this machine hosts as a **dedicated server**: the server
+        of the game but not a player in it (see :meth:`host`). It's not
+        among :attr:`players` and gets no ``net:player_joined`` for itself,
+        so a game that spawns an avatar per joining player gives it none."""
+        return bool(self._state.get("dedicated"))
+
+    @property
+    def lan_games(self) -> tuple["LanGame", ...]:
+        """Games of this game hosted on the local network, as
+        :class:`LanGame` entries (``name``, ``address``, ``players``,
+        ``max_players``, ``dedicated``, ``compatible``, ``ping``), those
+        you can join first::
+
+            for i, game in enumerate(ctx.net.lan_games[:9]):
+                ctx.hud.text(f"{i + 1}: {game.name} ({game.players}/{game.max_players})",
+                             (40, 80 + 30 * i))
+                if ctx.input.just_pressed(str(i + 1)):
+                    ctx.net.join(game)
+
+        Reading it while offline starts looking (the list fills within a
+        second and keeps up to date); it stops a few seconds after you
+        stop reading it, and when you host or join. Games hosted on ports
+        7777 to 7786 can be found (``host()``'s default is 7777); others
+        are joined by address. Empty when the game can't network."""
+        if self._host.backend.networking() and self.offline and self._lan is None:
+            self.search_lan()
+            self._lan = "auto"
+        self._lan_idle = 0
+        return tuple(LanGame(*g) for g in self._state.get("lan") or ())
+
+    def search_lan(self, memory: bool = False) -> None:
+        """Starts looking for games on the local network, until
+        :meth:`stop_lan_search`, hosting or joining (reading
+        :attr:`lan_games` does this for you). ``memory=True`` looks in this
+        process only (games hosted with ``memory=True``), for tests."""
+        self._need_driver("search_lan")
+        game, version = self.game
+        self._ops.append(["lan", {"on": True, "game": game, "version": version,
+                                  "memory": bool(memory)}])
+        self._lan = "asked"
+        self._lan_idle = 0
+
+    def stop_lan_search(self) -> None:
+        """Stops looking for games on the local network."""
+        if self._lan is None:
+            return
+        self._ops.append(["lan", {"on": False}])
+        self._lan = None
+        self._state = {**self._state, "lan": []}
+
+    @property
     def game(self) -> tuple[str, str]:
         """``(name, version)``: what players must match to join (from
         ``build.ron``)."""
@@ -9639,7 +9746,10 @@ class Net:
                 memory = host.lower().startswith("memory:")
                 port = int(host.split(":", 1)[1] if memory else host)
                 players = int(str(env.get(NET_MAX_PLAYERS_ENV, "") or 4))
-                self.host(port, max_players=players, memory=memory)
+                dedicated = _env_flag(env.get(NET_DEDICATED_ENV))
+                name = str(env.get(NET_SERVER_NAME_ENV, "") or "").strip() or None
+                self.host(port, max_players=players, memory=memory, dedicated=dedicated,
+                          name=name)
                 self._auto = "host"
             else:
                 self.join(join)
@@ -9648,7 +9758,7 @@ class Net:
             log("warn", f"couldn't start the network game from the environment: {exc}")
 
     def host(self, port: int = NET_DEFAULT_PORT, max_players: int = 4, name: str | None = None,
-             *, memory: bool = False) -> None:
+             *, memory: bool = False, dedicated: bool = False) -> None:
         """Starts hosting: others can join on ``port`` (UDP; ``0`` picks a
         free one, see :attr:`port`), up to ``max_players`` with you. You
         get ``net:connected`` and your own ``net:player_joined`` next frame;
@@ -9656,7 +9766,14 @@ class Net:
         your player name (default: the ``AUTOMATA_PLAYER_NAME`` environment
         variable, else ``"Player 1"``). ``memory=True`` hosts inside this
         process only (``memory:<port>``), for tests. Leaves any game you're
-        in first (unless the game was :attr:`started_for_you`)."""
+        in first (unless the game was :attr:`started_for_you`).
+
+        ``dedicated=True`` hosts as a **dedicated server** (what a server
+        build does, see ``automata-cli build --target server``): this
+        machine runs the game for the others but doesn't play, so it isn't
+        among :attr:`players`, gets no ``net:player_joined`` for itself and
+        ``max_players`` counts only those who join; ``name`` is what LAN
+        searches show (default: the game's name and ``"server"``)."""
         self._need_driver("host")
         if self._already_started("host"):
             return
@@ -9666,28 +9783,36 @@ class Net:
         if not 1 <= max_players <= 64:
             raise ValueError(f"max_players must be 1 to 64, not {max_players}")
         game, version = self.game
+        if dedicated and name is None:
+            name = f"{game} server"
         self._ops.append(["host", {"port": port, "max_players": max_players,
                                    "name": self._name(name), "game": game, "version": version,
-                                   "memory": bool(memory)}])
-        self._state = {**self._state, "mode": "hosting", "me": 1, "players": [], "port": port}
+                                   "memory": bool(memory), "dedicated": bool(dedicated)}])
+        self._state = {**self._state, "mode": "hosting", "me": 1, "players": [], "port": port,
+                       "dedicated": bool(dedicated), "lan": []}
+        self._lan = None
 
-    def join(self, address: str, name: str | None = None) -> None:
+    def join(self, address: "str | LanGame", name: str | None = None) -> None:
         """Joins the game at ``address``: ``"192.168.1.20:7777"``, a host
-        name (``"game.example.com"``, port 7777 unless given) or
-        ``"memory:<port>"``. You're :attr:`connecting` until the host
-        answers: then ``net:connected`` and a ``net:player_joined`` for
+        name (``"game.example.com"``, port 7777 unless given),
+        ``"memory:<port>"``, or a :attr:`lan_games` entry. You're
+        :attr:`connecting` until the host answers: then ``net:connected`` and a ``net:player_joined`` for
         everyone there, or ``net:disconnected`` with the reason. Leaves any
         game you're in first (unless the game was :attr:`started_for_you`)."""
         self._need_driver("join")
         if self._already_started("join"):
             return
+        if isinstance(address, LanGame):
+            address = address.address
         address = str(address).strip()
         if not address:
             raise ValueError("join needs an address, like \"192.168.1.20:7777\"")
         game, version = self.game
         self._ops.append(["join", {"address": address, "name": self._name(name), "game": game,
                                    "version": version}])
-        self._state = {**self._state, "mode": "connecting", "me": 0, "players": []}
+        self._state = {**self._state, "mode": "connecting", "me": 0, "players": [], "lan": [],
+                       "dedicated": False}
+        self._lan = None
 
     def leave(self) -> None:
         """Leaves the game (the host's leaving ends it for everyone);
@@ -9695,7 +9820,8 @@ class Net:
         if self.offline:
             return
         self._ops.append(["leave"])
-        self._state = {**self._state, "mode": "offline", "me": 1, "players": [], "port": None}
+        self._state = {**self._state, "mode": "offline", "me": 1, "players": [], "port": None,
+                       "dedicated": False}
 
     def kick(self, player: int | NetPlayer) -> None:
         """The host removes a player (they get ``net:disconnected``,
@@ -9781,6 +9907,10 @@ class Net:
         state, events = update
         if state:
             self._state = dict(state)
+        if self._lan == "auto":
+            self._lan_idle += 1
+            if self._lan_idle > NET_LAN_IDLE_FRAMES or not self.offline:
+                self.stop_lan_search()
         for ev in events or ():
             kind = ev[0]
             if kind == "connected":
@@ -9825,7 +9955,8 @@ class NetDriver:
         hosting = s.mode == "hosting"
         players = [[pid, name, s.rtt(pid) if hosting else 0.0] for pid, name in s.players]
         return {"mode": s.mode, "me": s.me, "players": players,
-                "rtt": 0.0 if hosting else s.rtt(), "port": s.port, "bw": list(s.bandwidth)}
+                "rtt": 0.0 if hosting else s.rtt(), "port": s.port, "bw": list(s.bandwidth),
+                "dedicated": s.dedicated, "lan": [list(g) for g in s.lan_games]}
 
     def apply(self, ops, log=None):
         """Runs a frame's requests, then sends what they queued."""
@@ -9836,7 +9967,7 @@ class NetDriver:
                 if kind == "host":
                     a = op[1]
                     s.host(a["port"], a["max_players"], a["name"], a["game"], a["version"],
-                           a.get("memory", False))
+                           a.get("memory", False), a.get("dedicated", False))
                 elif kind == "join":
                     a = op[1]
                     s.join(a["address"], a["name"], a["game"], a["version"])
@@ -9849,6 +9980,13 @@ class NetDriver:
                 elif kind == "simulate":
                     a = op[1]
                     s.simulate(a["latency"], a["jitter"], a["loss"], a["duplicate"])
+                elif kind == "lan":
+                    a = op[1]
+                    s.search_lan(bool(a.get("on")), a.get("game", ""), a.get("version", ""),
+                                 bool(a.get("memory", False)))
+            except OSError as exc:
+                if log is not None:
+                    log("warn", f"ctx.net: couldn't look for LAN games: {exc}")
             except (ValueError, TypeError, KeyError) as exc:
                 if log is not None:
                     log("warn", f"ctx.net: {exc}")
@@ -9886,8 +10024,11 @@ class FrameOutput:
     {"address", "name", "game", "version"}]``, ``["leave"]``, ``["kick",
     id]``, ``["send", name, data as JSON text, to, reliable]`` (``to`` is
     ``"all"``, ``"others"``, ``"server"`` or a player id) and
-    ``["simulate", {"latency", "jitter", "loss", "duplicate"}]``. The
-    driver answers in :meth:`Backend.take_net`; :class:`NetDriver` does
+    ``["simulate", {"latency", "jitter", "loss", "duplicate"}]`` and
+    ``["lan", {"on", "game", "version", "memory"}]`` (a LAN search on
+    or off); ``host`` may carry ``"dedicated"``. The driver answers in
+    :meth:`Backend.take_net` (its state may carry ``"dedicated"`` and
+    ``"lan"``, the games found as :class:`LanGame` fields); :class:`NetDriver` does
     both for a session in process.
     """
 

@@ -447,3 +447,172 @@ def test_spawn_takes_an_owner(tmp_path):
     assert [r.get("owner") for r in requests] == [2, None]
     assert host.entities[1].state["refused"] == [0, -3, True, "2"]
     assert host.entities[1].state["net"].mine, "offline, everything is yours"
+
+
+# --- F1e: finding games on the LAN, dedicated servers ------------------------
+
+
+def test_sessions_find_lan_games_and_dedicated_servers():
+    ann, box, guest = at.NetSession(), at.NetSession(), at.NetSession()
+    ann.host(7777, 4, "Ann", "G", "1", memory=True)
+    box.host(7780, 8, "Box", "G", "1", memory=True, dedicated=True)
+    assert box.dedicated and not ann.dedicated
+    assert not guest.searching_lan and guest.lan_games == []
+    guest.search_lan(game="G", version="1", memory=True)
+    assert guest.searching_lan
+    run(ann, box, guest, frames=4)
+    found = guest.lan_games
+    assert [g[:6] for g in found] == [("memory:7777", "Ann", 1, 4, False, True),
+                                      ("memory:7780", "Box", 0, 8, True, True)]
+    assert all(0 < g[6] < 0.1 for g in found)
+    # Joining the dedicated server: it isn't a player.
+    guest.join(found[1][0], name="Bo", game="G", version="1")
+    assert not guest.searching_lan
+    _, b, g = run(ann, box, guest)
+    assert b == [("player_joined", 2, "Bo")]
+    assert guest.players == [(2, "Bo")] and box.players == [(2, "Bo")]
+    guest.search_lan(False)
+    for s in (guest, ann, box):
+        s.leave()
+
+
+DEDICATED = """
+def start(entity, ctx):
+    entity.state["log"] = log = []
+    ctx.subscribe("net:player_joined", lambda m: log.append(m.data["name"]))
+"""
+
+
+def test_ctx_net_finds_lan_games_and_hosts_a_dedicated_server(tmp_path):
+    a, ra = make_host(tmp_path, "a")
+    b, rb = make_host(tmp_path, "b")
+    (tmp_path / "a" / "lobby.py").write_text(DEDICATED)
+    (tmp_path / "b" / "lobby.py").write_text(DEDICATED)
+    frame((a, ra), (b, rb))
+    na, nb = a.ctx.net, b.ctx.net
+    na.host(port=7782, max_players=2, memory=True, dedicated=True)
+    assert na.hosting and na.dedicated and na.players == ()
+    assert nb.lan_games == ()
+    nb.search_lan(memory=True)
+    for _ in range(4):
+        frame((a, ra), (b, rb))
+    games = nb.lan_games
+    assert len(games) == 1
+    game = games[0]
+    assert isinstance(game, api.LanGame) and isinstance(game, tuple)
+    assert (game.address, game.name, game.players, game.max_players, game.dedicated,
+            game.compatible, game.full) == ("memory:7782", "Lobby Test server", 0, 2, True,
+                                            True, False)
+    assert "dedicated" in repr(game)
+    nb.join(game, name="Bo")
+    assert nb.connecting and nb.lan_games == ()
+    for _ in range(10):
+        frame((a, ra), (b, rb))
+    assert nb.mode == "client" and nb.me == 2 and not nb.dedicated
+    assert [(p.id, p.name) for p in na.players] == [(2, "Bo")]
+    assert [(p.id, p.name) for p in nb.players] == [(2, "Bo")]
+    assert log(a) == ["Bo"], "no net:player_joined for the server itself"
+    assert na.dedicated and na.server and na.me == 1
+    nb.leave()
+    for _ in range(3):
+        frame((a, ra), (b, rb))
+    assert na.players == ()
+    a.backend.net.close()
+
+
+def test_reading_lan_games_searches_until_they_go_unread(tmp_path, monkeypatch):
+    monkeypatch.setattr(api, "NET_LAN_IDLE_FRAMES", 3)
+    a, ra = make_host(tmp_path, "a")
+    frame((a, ra))
+    net = a.ctx.net
+    assert net.lan_games == ()
+    out = a.frame(ra, delta=1 / 60)
+    lan = [op for op in out.net if op[0] == "lan"]
+    assert lan == [["lan", {"on": True, "game": "Lobby Test", "version": "2.1",
+                            "memory": False}]]
+    a.backend.net.apply(out.net, a.backend.log)
+    assert a.backend.net.session.searching_lan
+    net.lan_games  # still wanted: nothing more to ask
+    assert not [op for op in a.frame(ra, delta=1 / 60).net if op[0] == "lan"]
+    stops = []
+    for _ in range(6):
+        out = a.frame(ra, delta=1 / 60)
+        a.backend.net.apply(out.net, a.backend.log)
+        stops += [op for op in out.net if op[0] == "lan"]
+    assert stops == [["lan", {"on": False}]]
+    assert not a.backend.net.session.searching_lan
+    # Hosting stops a search the scripts started themselves too.
+    net.search_lan(memory=True)
+    net.host(port=7783, memory=True)
+    out = a.frame(ra, delta=1 / 60)
+    a.backend.net.apply(out.net, a.backend.log)
+    assert not a.backend.net.session.searching_lan
+    a.backend.net.close()
+
+
+def test_the_environment_starts_a_dedicated_server(tmp_path, monkeypatch):
+    a, ra = make_host(tmp_path, "a")
+    (tmp_path / "a" / "lobby.py").write_text(DEDICATED)
+    monkeypatch.setenv("AUTOMATA_NET_HOST", "memory:7784")
+    monkeypatch.setenv("AUTOMATA_NET_DEDICATED", "1")
+    monkeypatch.setenv("AUTOMATA_NET_SERVER_NAME", "Box")
+    out = a.frame(ra, delta=1 / 60)
+    host = out.net[0][1]
+    assert out.net[0][0] == "host" and host["dedicated"] is True and host["name"] == "Box"
+    a.backend.net.apply(out.net, a.backend.log)
+    for _ in range(2):
+        frame((a, ra))
+    assert a.ctx.net.dedicated and a.ctx.net.started_for_you and log(a) == []
+    monkeypatch.setenv("AUTOMATA_NET_SERVER_NAME", "")
+    b, rb = make_host(tmp_path, "b")
+    monkeypatch.setenv("AUTOMATA_NET_HOST", "memory:7785")
+    out = b.frame(rb, delta=1 / 60)
+    assert out.net[0][1]["name"] == "Lobby Test server", "the game's name by default"
+    a.backend.net.close()
+    b.backend.net.close()
+
+
+SERVER_ENV = ("AUTOMATA_NET_HOST", "AUTOMATA_NET_MAX_PLAYERS", "AUTOMATA_NET_SERVER_NAME",
+              "AUTOMATA_NET_DEDICATED")
+
+
+def clean_server_env(monkeypatch):
+    for k in SERVER_ENV:
+        monkeypatch.setenv(k, "x")  # restored (removed) after the test
+        monkeypatch.delenv(k)
+
+
+def test_the_player_runs_dedicated_servers(monkeypatch):
+    import os
+
+    from automata import player
+
+    # --port and friends are a server's: a main script gets them otherwise.
+    opts = player._options(["--port", "9", "--headless"])
+    assert opts["port"] is None and opts["rest"] == ["--port", "9"] and opts["headless"]
+    opts = player._options(["--server", "--port", "9", "--max-players=3", "--name", "Box"])
+    assert (opts["server"], opts["port"], opts["max_players"], opts["name"]) == (
+        True, 9, 3, "Box")
+    assert player._options(["--port", "9"], server=True)["port"] == 9
+
+    clean_server_env(monkeypatch)
+    manifest = {"name": "Crates", "version": "1.0"}
+    assert player._server_settings(manifest, player._options([])) is None
+    assert "AUTOMATA_NET_HOST" not in os.environ
+
+    # game.json's "server", the options over it, the environment over both.
+    manifest["server"] = {"port": 7790, "max_players": 12, "name": "Crates server"}
+    got = player._server_settings(manifest, player._options([], server=True))
+    assert got == {"port": "7790", "max_players": "12", "name": "Crates server"}
+    assert os.environ["AUTOMATA_NET_DEDICATED"] == "1"
+    clean_server_env(monkeypatch)
+    got = player._server_settings(manifest, player._options(["--port", "7791"], server=True))
+    assert got["port"] == "7791" and got["max_players"] == "12"
+    clean_server_env(monkeypatch)
+    monkeypatch.setenv("AUTOMATA_NET_HOST", "7000")
+    got = player._server_settings(manifest, player._options(["--port", "7791"], server=True))
+    assert got["port"] == "7000"
+    # --server on a build without settings: the defaults.
+    clean_server_env(monkeypatch)
+    got = player._server_settings({"name": "Crates"}, player._options(["--server"]))
+    assert got == {"port": "7777", "max_players": "8", "name": "Crates server"}

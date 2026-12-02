@@ -522,7 +522,11 @@ fn run_python_frame(
     }
 
     if let Err(err) = call_result {
-        tracing::error!(error = %err, "python update callback raised");
+        // Ctrl+C (or a dedicated server's SIGTERM) is how a run is stopped,
+        // not an error; the caller still sees it.
+        if !err.is_instance_of::<pyo3::exceptions::PyKeyboardInterrupt>(update.py()) {
+            tracing::error!(error = %err, "python update callback raised");
+        }
         *update_error = Some(err);
     }
 }

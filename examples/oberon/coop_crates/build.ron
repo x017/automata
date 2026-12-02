@@ -9,6 +9,7 @@ BuildConfig(
     targets: [
         Linux,
         Windows,
+        Server,
     ],
     output: "build",
     archive: true,
@@ -16,4 +17,10 @@ BuildConfig(
         "tests/",
         "build_level.py",
     ],
+    // The dedicated server (`automata-cli build --target server`).
+    server: (
+        port: 7777,
+        max_players: 4,
+        name: "",
+    ),
 )

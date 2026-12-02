@@ -43,6 +43,20 @@ AUTOMATA_NET_HOST=7777 python -c "import automata as at; at.run_scene('examples/
 AUTOMATA_NET_JOIN=127.0.0.1:7777 python -c "import automata as at; at.run_scene('examples/oberon/coop_crates/level.ron')"
 ```
 
+## On a dedicated server
+
+```
+automata-cli build examples/oberon/coop_crates --target server
+"examples/oberon/coop_crates/build/server/Co-op Crates/co-op-crates-server"
+```
+
+The server hosts on UDP port 7777 for up to 4 players (`build.ron`'s
+`server` section) and doesn't play itself: lanes go only to those who
+join, by address or from the Net Lobby-style LAN list. It logs who comes
+and goes, and once everyone has left it closes the gate and resets the
+score for the next group (ROADMAP F1e). Any desktop build does the same
+with `--server`.
+
 ## Tests
 
 ```
@@ -53,6 +67,9 @@ They check the committed files match `build_level.py`, solve it alone and
 hosting alone, then play it as three processes over UDP, every one sending
 through a simulated bad connection (100 ms each way, 2 % loss): each walks
 up their lane, the server pushes the crates, and everyone sees the pads
-covered and the gate open. Oberon's own test
+covered and the gate open. Two more play it on a dedicated server: two
+players solve it and leave, and the server starts the round over; and the
+server build's game folder runs under `python -m automata.player` until a
+`SIGTERM`, after which its player hears "server closed" at once. Oberon's own test
 (`three_players_solve_coop_crates_over_a_bad_connection`) hosts it from
 Play with the Players setting and joins with two of the engine's sessions.

@@ -15,10 +15,12 @@ use std::time::Duration;
 use renet::{ConnectionConfig, RenetClient, RenetServer};
 
 use crate::conditioner::{Conditioned, LinkConditions};
+use crate::lan::{LanGame, LanSearch};
 use crate::transport::{resolve, Addr, MemoryNetwork, Transport, UdpTransport, MAX_PACKET};
 use crate::wire::{
-    stable_hash, App, Reader, Reason, Writer, ACCEPT, CHALLENGE, DATA, DENY, DISCONNECT, KEEPALIVE,
-    MAGIC, PROTOCOL, REQUEST, REQUEST_SIZE, RESPONSE,
+    stable_hash, App, Reader, Reason, Writer, ACCEPT, CHALLENGE, DATA, DENY, DISCONNECT, DISCOVER,
+    DISCOVER_SIZE, INFO, INFO_DEDICATED, KEEPALIVE, MAGIC, PROTOCOL, REQUEST, REQUEST_SIZE,
+    RESPONSE,
 };
 
 /// The port games host on unless they say otherwise.
@@ -193,6 +195,11 @@ struct Host {
     max_players: u16,
     game: u64,
     version: u64,
+    /// Random per hosted game: a LAN search that reaches this server by
+    /// two addresses lists it once.
+    instance: u64,
+    /// Not a player: a dedicated server.
+    dedicated: bool,
 }
 
 struct Client {
@@ -226,6 +233,11 @@ pub struct Session {
     players: BTreeMap<u64, String>,
     me: u64,
     welcomed: bool,
+    /// Host as a dedicated server (see [`Session::set_dedicated`]).
+    dedicated: bool,
+    lan: Option<LanSearch>,
+    /// What the LAN search looks for: in memory, game, version.
+    lan_for: (bool, String, String),
 }
 
 impl Default for Session {
@@ -277,6 +289,9 @@ impl Session {
             players: BTreeMap::new(),
             me: HOST_ID,
             welcomed: false,
+            dedicated: false,
+            lan: None,
+            lan_for: (false, String::new(), String::new()),
         }
     }
 
@@ -303,7 +318,24 @@ impl Session {
         }
     }
 
-    /// Everyone in the game, by id (empty offline).
+    /// Whether this session hosts as a dedicated server: the server isn't
+    /// a player, so [`Session::players`] are those who joined, it gets no
+    /// [`NetEvent::PlayerJoined`] for itself, and `max_players` counts
+    /// only them. It's still the server, with id [`HOST_ID`] (what it
+    /// sends comes from 1).
+    #[must_use]
+    pub fn dedicated(&self) -> bool {
+        matches!(&self.role, Role::Host(h) if h.dedicated)
+    }
+
+    /// Makes the next [`Session::host`] a dedicated server (or a player's
+    /// game again, with `false`). A game being hosted keeps what it was.
+    pub fn set_dedicated(&mut self, on: bool) {
+        self.dedicated = on;
+    }
+
+    /// Everyone in the game, by id (empty offline). A dedicated server
+    /// isn't among them.
     #[must_use]
     pub fn players(&self) -> Vec<Player> {
         self.players
@@ -397,6 +429,50 @@ impl Session {
         self.system.drain(..).collect()
     }
 
+    // --- finding games -------------------------------------------------
+
+    /// Starts looking for `game`'s servers on the local network (see
+    /// [`LanSearch`]), or the in-process network with `memory`; each
+    /// [`Session::update`] advances it, and [`Session::lan_games`] lists
+    /// what it found. Hosting or joining stops it. Already searching for
+    /// the same, it carries on; for something else, it starts over.
+    ///
+    /// # Errors
+    ///
+    /// The socket error.
+    pub fn search_lan(&mut self, game: &str, version: &str, memory: bool) -> std::io::Result<()> {
+        let wanted = (memory, game.to_owned(), version.to_owned());
+        if self.lan_for != wanted {
+            self.lan = None;
+            self.lan_for = wanted;
+        }
+        if self.lan.is_none() {
+            self.lan = Some(if memory {
+                LanSearch::memory(&MemoryNetwork::global(), game, version)?
+            } else {
+                LanSearch::udp(game, version)?
+            });
+        }
+        Ok(())
+    }
+
+    /// Stops a LAN search (and forgets what it found).
+    pub fn stop_lan_search(&mut self) {
+        self.lan = None;
+    }
+
+    /// Whether a LAN search is running.
+    #[must_use]
+    pub fn searching_lan(&self) -> bool {
+        self.lan.is_some()
+    }
+
+    /// The games a LAN search found (empty when not searching).
+    #[must_use]
+    pub fn lan_games(&self) -> Vec<LanGame> {
+        self.lan.as_ref().map_or_else(Vec::new, LanSearch::games)
+    }
+
     // --- starting and stopping -----------------------------------------
 
     fn wrap(&self, transport: Box<dyn Transport>, seed: u64) -> Conditioned {
@@ -425,28 +501,35 @@ impl Session {
             )));
         }
         self.end_quietly();
+        self.lan = None;
         let me_name = clean_name(&identity.name, HOST_ID);
+        let keys = RandomState::new();
+        let instance = keys.hash_one(("instance", transport.port()));
         let host = Host {
             link: self.wrap(transport, 0x5EED_0001),
             server: RenetServer::new(config()),
-            keys: RandomState::new(),
+            keys,
             peers: HashMap::new(),
             addr_of: HashMap::new(),
             next_id: HOST_ID + 1,
             max_players,
             game: stable_hash(&identity.game),
             version: stable_hash(&identity.version),
+            instance,
+            dedicated: self.dedicated,
         };
         self.identity = identity;
         self.role = Role::Host(Box::new(host));
         self.me = HOST_ID;
         self.welcomed = true;
-        self.players.insert(HOST_ID, me_name.clone());
         self.events.push_back(NetEvent::Connected { me: HOST_ID });
-        self.events.push_back(NetEvent::PlayerJoined {
-            id: HOST_ID,
-            name: me_name,
-        });
+        if !self.dedicated {
+            self.players.insert(HOST_ID, me_name.clone());
+            self.events.push_back(NetEvent::PlayerJoined {
+                id: HOST_ID,
+                name: me_name,
+            });
+        }
         Ok(())
     }
 
@@ -456,6 +539,7 @@ impl Session {
     /// if it refuses or never answers.
     pub fn join(&mut self, transport: Box<dyn Transport>, server: Addr, identity: Identity) {
         self.end_quietly();
+        self.lan = None;
         let keys = RandomState::new();
         let nonce = keys.hash_one((server, self.now, transport.port())) | 1;
         let mut client = Client {
@@ -725,6 +809,9 @@ impl Session {
     /// resulting events. Call once at the start of each frame.
     pub fn update(&mut self, dt: Duration) {
         self.now += dt;
+        if let Some(lan) = &mut self.lan {
+            lan.update(dt);
+        }
         match &self.role {
             Role::Offline => {}
             Role::Host(_) => self.update_host(dt),
@@ -846,6 +933,33 @@ impl Session {
                         h.link
                             .send(from, &Writer::kind(CHALLENGE).u64(nonce).u64(cookie).0);
                     }
+                }
+                Some(DISCOVER) => {
+                    if packet.len() < DISCOVER_SIZE || r.take(4) != Some(MAGIC.as_slice()) {
+                        continue;
+                    }
+                    let (Some(_proto), Some(game), Some(_version), Some(nonce)) =
+                        (r.u16(), r.u64(), r.u64(), r.u64())
+                    else {
+                        continue;
+                    };
+                    if game != h.game {
+                        continue; // another game's search
+                    }
+                    let players = u16::try_from(self.players.len()).unwrap_or(u16::MAX);
+                    let flags = if h.dedicated { INFO_DEDICATED } else { 0 };
+                    let info = Writer::kind(INFO)
+                        .u64(nonce)
+                        .u16(PROTOCOL)
+                        .u64(h.game)
+                        .u64(h.version)
+                        .u64(h.instance)
+                        .u16(players)
+                        .u16(h.max_players)
+                        .u8(flags)
+                        .str8(&cut_name(&self.identity.name))
+                        .0;
+                    h.link.send(from, &info);
                 }
                 Some(RESPONSE) => {
                     let (Some(game), Some(version), Some(nonce), Some(cookie), Some(name)) =

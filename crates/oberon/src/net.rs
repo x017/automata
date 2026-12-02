@@ -25,6 +25,8 @@ pub enum NetOp {
         identity: Identity,
         /// Host on the in-process network.
         memory: bool,
+        /// Host as a dedicated server (not a player).
+        dedicated: bool,
     },
     /// `ctx.net.join(...)`.
     Join {
@@ -50,6 +52,17 @@ pub enum NetOp {
     },
     /// `ctx.net.simulate(...)`.
     Simulate(LinkConditions),
+    /// A LAN search on or off (`ctx.net.lan_games`, `search_lan`).
+    Lan {
+        /// Search (or stop).
+        on: bool,
+        /// The game to look for.
+        game: String,
+        /// Its version (others are listed as not compatible).
+        version: String,
+        /// Look on the in-process network.
+        memory: bool,
+    },
 }
 
 fn identity(a: &Json) -> Identity {
@@ -92,6 +105,7 @@ pub fn parse_op(v: &Json) -> Option<NetOp> {
                 max_players: u16::try_from(o.get("max_players")?.as_i64()?).ok()?,
                 identity: identity(o),
                 memory: o.get("memory").and_then(Json::as_bool).unwrap_or(false),
+                dedicated: o.get("dedicated").and_then(Json::as_bool).unwrap_or(false),
             }
         }
         "join" => {
@@ -109,6 +123,21 @@ pub fn parse_op(v: &Json) -> Option<NetOp> {
             to: target(a.get(3)?)?,
             reliable: a.get(4).and_then(Json::as_bool).unwrap_or(true),
         },
+        "lan" => {
+            let o = a.get(1)?;
+            let text = |k: &str| {
+                o.get(k)
+                    .and_then(Json::as_str)
+                    .unwrap_or_default()
+                    .to_string()
+            };
+            NetOp::Lan {
+                on: o.get("on").and_then(Json::as_bool).unwrap_or(false),
+                game: text("game"),
+                version: text("version"),
+                memory: o.get("memory").and_then(Json::as_bool).unwrap_or(false),
+            }
+        }
         "simulate" => {
             let o = a.get(1)?;
             NetOp::Simulate(LinkConditions {
@@ -231,7 +260,24 @@ impl PlayNet {
             })
             .collect();
         let (sent, received) = s.bandwidth();
+        let lan = s
+            .lan_games()
+            .into_iter()
+            .map(|g| {
+                Json::Arr(vec![
+                    g.address.to_string().into(),
+                    g.name.into(),
+                    Json::Int(i64::from(g.players)),
+                    Json::Int(i64::from(g.max_players)),
+                    Json::Bool(g.dedicated),
+                    Json::Bool(g.compatible),
+                    g.ping.into(),
+                ])
+            })
+            .collect();
         Json::obj([
+            ("dedicated", Json::Bool(s.dedicated())),
+            ("lan", Json::Arr(lan)),
             ("mode", s.mode().name().into()),
             ("me", id(s.me())),
             ("players", Json::Arr(players)),
@@ -258,9 +304,27 @@ impl PlayNet {
                     max_players,
                     identity,
                     memory,
+                    dedicated,
+                } => {
+                    self.session.set_dedicated(*dedicated);
+                    self.session
+                        .host_on(*port, *memory, identity.clone(), *max_players)
+                }
+                NetOp::Lan {
+                    on: true,
+                    game,
+                    version,
+                    memory,
                 } => self
                     .session
-                    .host_on(*port, *memory, identity.clone(), *max_players),
+                    .search_lan(game, version, *memory)
+                    .map_err(|e| {
+                        automata_net::NetError::Invalid(format!("couldn't look for LAN games: {e}"))
+                    }),
+                NetOp::Lan { on: false, .. } => {
+                    self.session.stop_lan_search();
+                    Ok(())
+                }
                 NetOp::Join { address, identity } => {
                     self.session.join_address(address, identity.clone());
                     Ok(())
@@ -393,9 +457,33 @@ mod tests {
                     version: "1".into(),
                     name: "Ann".into()
                 },
+                memory: true,
+                dedicated: false
+            })
+        );
+        assert!(matches!(
+            op(
+                r#"["host",{"port":1,"max_players":8,"name":"Box","game":"G","version":"1","dedicated":true}]"#
+            ),
+            Some(NetOp::Host {
+                dedicated: true,
+                memory: false,
+                ..
+            })
+        ));
+        assert_eq!(
+            op(r#"["lan",{"on":true,"game":"G","version":"1","memory":true}]"#),
+            Some(NetOp::Lan {
+                on: true,
+                game: "G".into(),
+                version: "1".into(),
                 memory: true
             })
         );
+        assert!(matches!(
+            op(r#"["lan",{"on":false}]"#),
+            Some(NetOp::Lan { on: false, .. })
+        ));
         assert!(matches!(
             op(r#"["join",{"address":"1.2.3.4","name":"","game":"G","version":""}]"#),
             Some(NetOp::Join { address, .. }) if address == "1.2.3.4"
@@ -454,6 +542,7 @@ mod tests {
             max_players: 4,
             identity: ident("Ann"),
             memory: true,
+            dedicated: false,
         }]);
         b.apply(&[NetOp::Join {
             address: "memory:39201".into(),
@@ -522,5 +611,68 @@ mod tests {
         a.stop();
         assert_eq!(a.session().mode(), automata_net::Mode::Offline);
         b.stop();
+    }
+
+    #[test]
+    fn play_finds_lan_games_and_hosts_dedicated_servers() {
+        let ident = |n: &str| Identity {
+            game: "G".into(),
+            version: "1".into(),
+            name: n.into(),
+        };
+        let mut server = PlayNet::default();
+        let mut player = PlayNet::default();
+        // The last searched port, so no other test's game is found.
+        let port = automata_net::DEFAULT_PORT + automata_net::LAN_PORTS - 1;
+        server.apply(&[NetOp::Host {
+            port,
+            max_players: 3,
+            identity: ident("Box"),
+            memory: true,
+            dedicated: true,
+        }]);
+        player.apply(&[NetOp::Lan {
+            on: true,
+            game: "G".into(),
+            version: "1".into(),
+            memory: true,
+        }]);
+        let mut t = 0.0;
+        for _ in 0..4 {
+            t += 1.0 / 60.0;
+            server.news(t);
+            player.news(t);
+            server.apply(&[]);
+            player.apply(&[]);
+        }
+        let state = player.state();
+        let lan = state.get("lan").and_then(Json::as_arr).unwrap_or_default();
+        let ours: Vec<String> = lan
+            .iter()
+            .filter(|g| {
+                g.as_arr().and_then(|a| a.first()).and_then(Json::as_str)
+                    == Some(&format!("memory:{port}"))
+            })
+            .map(Json::dump)
+            .collect();
+        assert_eq!(ours.len(), 1, "{lan:?}");
+        assert!(ours[0].starts_with(&format!(r#"["memory:{port}","Box",0,3,true,true,"#)));
+        assert_eq!(
+            server.state().get("dedicated").and_then(Json::as_bool),
+            Some(true)
+        );
+        assert_eq!(
+            server.sample().players.len(),
+            0,
+            "the server isn't a player"
+        );
+        player.apply(&[NetOp::Lan {
+            on: false,
+            game: String::new(),
+            version: String::new(),
+            memory: false,
+        }]);
+        assert!(!player.session().searching_lan());
+        server.stop();
     }
 }

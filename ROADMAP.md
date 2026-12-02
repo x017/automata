@@ -1435,9 +1435,54 @@ processes talk in CI. See [Multiplayer](docs/wiki/oberon/multiplayer.md).
   example's tests, which play it as **three headless processes over UDP
   with 100 ms each way and 2% loss** (in CI).
 
-#### F1e. LAN and dedicated servers ⬜ M
-LAN discovery (`ctx.net.lan_games`), joining by address, and
-`automata-cli build --target server` (headless Linux).
+#### F1e. LAN and dedicated servers ✅ M
+- ✅ LAN discovery in `automata-net`: a search broadcasts a small
+  `DISCOVER` (game, version, a nonce; padded so answering can't amplify)
+  about once a second to UDP ports 7777–7786 (`LAN_PORTS`) from the game's
+  own socket, and every host on one of those ports answers with an `INFO`
+  (protocol, game, version, instance, players, max, dedicated, name).
+  `LanSearch` keeps one `LanGame` per host instance (the same host heard on
+  several addresses is listed once), marks other versions not compatible,
+  sorts compatible ones first, measures the ping, and forgets a host that stops
+  answering after 3.5 s. `Session::search_lan` (in memory too, for tests)
+  starts over for another game, version or network.
+- ✅ Dedicated servers: `Session::set_dedicated` hosts without playing
+  (the server keeps `HOST_ID` but isn't in `players()`, gets no join event
+  for itself, and `max_players` counts players only).
+- ✅ Python: `ctx.net.lan_games` (`LanGame` with `address`, `name`,
+  `players`, `max_players`, `full`, `dedicated`, `compatible`, `ping`),
+  which searches while scripts read it and stops 180 frames after; by hand
+  `search_lan(memory=)` / `stop_lan_search()`; `ctx.net.join(LanGame)`;
+  `ctx.net.host(..., dedicated=True)` and `ctx.net.dedicated`;
+  `AUTOMATA_NET_DEDICATED` and `AUTOMATA_NET_SERVER_NAME`. `NetSession`
+  gains `host(dedicated=)`, `search_lan`, `lan_games`, `searching_lan`.
+  Oberon's Play does both through new `NetOp`s.
+- ✅ `automata-cli build --target server` (aliases `dedicated`,
+  `dedicated-server`): the Linux player as a headless dedicated server,
+  with `build.ron`'s `server: (port, max_players, name)` in its game.json,
+  a `Dockerfile` (only `libudev1` added), a systemd unit, a `README.txt`
+  and a `.tar.gz`. Any desktop build runs as a server with `--server`
+  (`--port`, `--max-players`, `--name`; the environment wins). On Linux
+  and macOS the launcher `exec`s Python for a server, so `SIGTERM` from
+  `docker stop` or systemd reaches it; the server says goodbye to its
+  players and exits.
+- ✅ Android: `build_apk.sh` asks for `INTERNET` (which python-for-android
+  doesn't add) and `CHANGE_WIFI_MULTICAST_STATE`; `AutomataActivity`
+  holds a Wi-Fi multicast lock while in front, so a hosting phone hears
+  searches.
+- ✅ Examples: the Net Lobby lists the network's games while offline
+  (**1**–**3** join; `LOBBY_FIND=1`), and Co-op Crates runs on a dedicated
+  server (it logs arrivals and starts a fresh round when everyone has
+  left; `build.ron` has a `server` section and the `Server` target).
+- ✅ Tests: `automata-net` (finding hosts in memory and over UDP, other
+  versions, forgetting closed hosts, starting over, dedicated hosts),
+  Python (`NetSession`, `ctx.net.lan_games` searching only while read, the
+  environment, `player.py`'s server options and `SIGTERM`), the CLI's
+  `builds_a_dedicated_server_from_the_linux_template`, Oberon's
+  `play_finds_lan_games_and_hosts_dedicated_servers`, the Net Lobby
+  finding a host **over UDP in another process**, and **two players
+  solving Co-op Crates on a dedicated server** process, which then starts
+  the round over.
 
 #### F1f. Browser players ⬜ M
 The WebSocket transport (in the web page and the server), a `wss://` guide
@@ -2308,7 +2353,7 @@ Reorder any time by telling me.
 | 60 | I2b Prefab brush and scatter | M | ✅ |
 | 61 | I2c Modular snapping | M | ✅ |
 | 62 | F1d Oberon and a co-op example | M | ✅ |
-| 63 | F1e LAN and dedicated servers | M | ⬜ |
+| 63 | F1e LAN and dedicated servers | M | ✅ |
 | 64 | F1f Browser players | M | ⬜ |
 | 65 | F1g Join-code relay | M | ⬜ |
 | 66 | F1h Steam | M | ⬜ |

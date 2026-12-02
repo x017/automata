@@ -1,5 +1,7 @@
 package org.automata;
 
+import android.content.Context;
+import android.net.wifi.WifiManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -29,6 +31,11 @@ import org.kivy.android.PythonActivity;
  * finishLoad on the newest activity, and SDL's second-activity check runs
  * before anything could allow it. So finishLoad loads the libraries and
  * allows re-creation itself first, and runs only once per activity.
+ *
+ * While the game is in front it also holds a Wi-Fi multicast lock: many
+ * phones drop incoming broadcast packets to save power otherwise, and a
+ * game hosted on the phone hears LAN searches (ctx.net.lan_games) by
+ * broadcast.
  */
 public class AutomataActivity extends PythonActivity {
     private static final String TAG = "automata";
@@ -40,6 +47,9 @@ public class AutomataActivity extends PythonActivity {
 
     /** Whether this activity's finishLoad has run. */
     private boolean mLoaded = false;
+
+    /** Lets broadcast packets through while the game is in front. */
+    private WifiManager.MulticastLock mMulticast = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -111,6 +121,35 @@ public class AutomataActivity extends PythonActivity {
                 }
             });
         }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        try {
+            if (mMulticast == null) {
+                WifiManager wifi = (WifiManager) getApplicationContext()
+                        .getSystemService(Context.WIFI_SERVICE);
+                if (wifi == null) {
+                    return;
+                }
+                mMulticast = wifi.createMulticastLock("automata-lan");
+                mMulticast.setReferenceCounted(false);
+            }
+            mMulticast.acquire();
+        } catch (RuntimeException e) {
+            // No Wi-Fi, or the permission is missing: LAN search may miss
+            // games on some phones, and everything else works.
+            Log.w(TAG, "no multicast lock: " + e);
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        if (mMulticast != null && mMulticast.isHeld()) {
+            mMulticast.release();
+        }
+        super.onPause();
     }
 
     @Override

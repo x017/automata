@@ -144,7 +144,7 @@ pub fn library_in_sdk(target: Target) -> Option<&'static str> {
         Target::Linux => Some("linux64/libsteam_api.so"),
         Target::Windows => Some("win64/steam_api64.dll"),
         Target::MacOS => Some("osx/libsteam_api.dylib"),
-        Target::Android | Target::Web => None,
+        Target::Android | Target::Web | Target::Server => None,
     }
 }
 

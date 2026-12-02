@@ -125,6 +125,18 @@ impl UdpTransport {
         Self::bind_addr(any)
     }
 
+    /// A socket on a free IPv4 port that may send to broadcast addresses
+    /// (`255.255.255.255`), for a LAN search.
+    ///
+    /// # Errors
+    ///
+    /// The socket error.
+    pub fn broadcast() -> io::Result<Self> {
+        let t = Self::bind(0)?;
+        t.socket.set_broadcast(true)?;
+        Ok(t)
+    }
+
     /// Listens on `addr`.
     ///
     /// # Errors

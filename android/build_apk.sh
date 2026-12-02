@@ -71,6 +71,10 @@ p4a_args=(
   --local-recipes "$repo/android/recipes"
   --add-source "$repo/android/java"
   --android-entrypoint org.automata.AutomataActivity
+  # Multiplayer (ctx.net): sockets, and the Wi-Fi multicast lock some
+  # phones need to receive LAN game announcements (ROADMAP F1e).
+  --permission INTERNET
+  --permission CHANGE_WIFI_MULTICAST_STATE
   "${arch_args[@]}"
   --orientation landscape
   --android-api "${ANDROID_API:-35}"

@@ -2,7 +2,7 @@
 //! binary and `oberon export`.
 //!
 //! ```text
-//! automata-cli build [PROJECT] [--target linux|windows|macos|android|web|all]
+//! automata-cli build [PROJECT] [--target linux|windows|macos|android|web|server|all]
 //!                    [--template DIR] [--key FILE] [--abis arm64-v8a,x86_64]
 //! automata-cli serve [PROJECT | FOLDER] [--port 8000] [--host 127.0.0.1]
 //! automata-cli init [PROJECT] [--scene level.ron | --main main.py] [--package ID]
@@ -26,7 +26,7 @@ automata-cli — the AUTOMATA command line: export games to Windows, Linux,
 macOS, Android and the web
 
 usage:
-  automata-cli build [PROJECT] [--target linux|windows|macos|android|web|all]
+  automata-cli build [PROJECT] [--target linux|windows|macos|android|web|server|all]
                      [--template DIR] [--key FILE] [--abis arm64-v8a,x86_64]
   automata-cli serve [PROJECT | FOLDER] [--port 8000] [--host 127.0.0.1]
   automata-cli init [PROJECT] [--scene SCENE.ron | --main MAIN.py] [--name NAME]
@@ -57,6 +57,10 @@ ready to upload to itch.io as an HTML game. Browsers won't run it from a file:
 `serve` plays it on this computer (PROJECT: its web build; FOLDER: any folder),
 at http://127.0.0.1:8000/ until Ctrl+C; `--host 0.0.0.0` lets phones on your
 network play too.
+`--target server` writes PROJECT/<output>/server/NAME/, a dedicated server for
+64-bit Linux made from the Linux template: the game run headless, hosting on
+build.ron's server.port (7777) for up to server.max_players players (8), with
+a Dockerfile, a systemd unit and a README beside it (`all` leaves it out).
 `stage` writes only the game folder a build ships (game files and game.json),
 by default to PROJECT/<output>/game; `--zip` also zips it (the game.zip the
 web player loads; the same files always give the same bytes).";

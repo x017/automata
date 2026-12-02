@@ -1,27 +1,31 @@
 # Multiplayer
 
 Play with friends over a LAN or the internet. One player **hosts** (their
-game is the *server*) and the others **join** it by address. Everyone runs
+game is the *server*) and the others **join** it, by picking it from the
+games on their network or by address. A game can also run on a
+**dedicated server**: a headless copy that hosts without playing. Everyone runs
 the same scenes and the same scripts, and `ctx.net` tells each script who's
 playing and carries messages between machines.
 
-> **What's here so far (ROADMAP F1b to F1d):** connections, the player
+> **What's here so far (ROADMAP F1b to F1e):** connections, the player
 > list, join and leave events, messages, objects that copy themselves to
-> every machine (**Network Objects**), and Play with 2 to 4 players in
-> Oberon, over a simulated bad connection if you like, with the traffic
-> in the Profiler. Finding games on a LAN, dedicated servers, browser
-> players, join codes and Steam come next. See the ROADMAP (F1).
+> every machine (**Network Objects**), Play with 2 to 4 players in Oberon,
+> over a simulated bad connection if you like, with the traffic in the
+> Profiler, finding games on the LAN, and dedicated servers
+> (`automata-cli build --target server`). Browser players, join codes and
+> Steam come next. See the ROADMAP (F1).
 
 Three examples:
 
 - [Net Lobby](../../../examples/oberon/net_lobby/README.md), the smallest
-  whole game: host or join, see who's there, wave.
+  whole game: host, or join a game it found on your network, see who's
+  there, wave.
 - [Net Courtyard](../../../examples/oberon/net_courtyard/README.md):
   everyone walks their own avatar around one courtyard, with a beacon and a
   ball the server moves.
 - [Co-op Crates](../../../examples/oberon/coop_crates/README.md): 2 to 4
   players push crates onto pads to open a gate. Made for Play's Players
-  menu: nothing in it hosts or joins.
+  menu: nothing in it hosts or joins. It also runs as a dedicated server.
 
 ## Play with several players in Oberon
 
@@ -69,6 +73,8 @@ exported games read too, before the scripts' first frame:
 |---|---|
 | `AUTOMATA_NET_HOST=7777` | Hosts on that port (`0`: a free one; `memory:7777`: in this process) |
 | `AUTOMATA_NET_MAX_PLAYERS=4` | How many may play, with the host |
+| `AUTOMATA_NET_DEDICATED=1` | With `AUTOMATA_NET_HOST`: hosts as a dedicated server |
+| `AUTOMATA_NET_SERVER_NAME="Ann's server"` | The dedicated server's name in LAN lists |
 | `AUTOMATA_NET_JOIN=192.168.1.20:7777` | Joins that game |
 | `AUTOMATA_PLAYER_NAME=Ann` | Your name in the player list |
 | `AUTOMATA_NET_SIMULATE="latency=100ms, loss=2%"` | A simulated connection (also `jitter`, `duplicate`) |
@@ -111,8 +117,51 @@ Games only connect to the same game: `build.ron`'s `name` and `version`
 matches.
 
 To play over the internet, the host's router must forward the UDP port to
-the host's computer, and players join the router's public address. Join
-codes that need no port forwarding come with the relay (F1g).
+the host's computer, and players join the router's public address (or
+run a [dedicated server](#dedicated-servers) somewhere with a public
+address). Join codes that need no port forwarding come with the relay
+(F1g).
+
+## Find games on your network
+
+On a LAN nobody needs to type an address. `ctx.net.lan_games` lists the
+games of this game hosted on the local network:
+
+```python
+def update(entity, ctx):
+    if not ctx.net.offline:
+        return
+    for i, game in enumerate(ctx.net.lan_games[:9]):
+        what = "full" if game.full else f"{game.players}/{game.max_players}"
+        ctx.hud.text(f"{i + 1}. {game.name} ({what})", 40, 80 + 30 * i, size=22)
+        if ctx.input.just_pressed(str(i + 1)) and game.compatible and not game.full:
+            ctx.net.join(game)
+```
+
+- Each entry is a `LanGame` with `name` (the host's player name, or a
+  dedicated server's name), `address`, `players`, `max_players`, `full`,
+  `dedicated`, `compatible` and `ping` (seconds it took to answer).
+  `ctx.net.join` takes the entry or its `address`.
+- Games of another version are listed with `compatible=False` (joining
+  them is refused with `"wrong version"`), so players can see they need to
+  update. Games of your version come first, then by name.
+- **Reading the list is what searches.** The first read while offline
+  starts asking the network, and the list fills within a second and keeps
+  up to date: a game that closes drops off after a few seconds. The search
+  stops about three seconds after scripts stop reading the list, and when
+  you host or join. `ctx.net.search_lan()` and `ctx.net.stop_lan_search()`
+  do it by hand, and `search_lan(memory=True)` looks at games hosted with
+  `memory=True` in this process (for tests).
+
+How it works: about once a second the game broadcasts a small question
+(which game, which version) on UDP ports 7777 to 7786, and every host of
+the same game on one of those ports answers with its name and player
+count. So host on a port in that range to be found (7777, the default,
+is). A firewall must let the port through on the host; Windows asks the
+first time a game hosts. Searching works between computers on one network
+(the same Wi-Fi or switch), not across the internet. On Android, the
+player holds a Wi-Fi multicast lock while the game is in front, since some
+phones otherwise drop the broadcasts a hosting phone needs to hear.
 
 ## Who's playing
 
@@ -270,6 +319,69 @@ machine, with a warning in the Console.
 - Messages and Network Objects use the same connection: send messages for
   events (a door opened, a goal), Network Objects for things that move.
 
+## Dedicated servers
+
+A dedicated server is the game running without a window, sound or a
+player: it hosts and runs the shared state (Network Objects, the score,
+the server's scripts) for players who all join it. Use one to keep a game
+up around the clock, to give every player the same lag, or to put it on a
+machine with a public address so nobody forwards a port.
+
+Build one with the CLI:
+
+```
+automata-cli build --target server
+```
+
+It uses the Linux player, so it runs on any x86-64 Linux machine or
+container. In `build/server/<Name>/` you get:
+
+| File | |
+|---|---|
+| `<name>-server` | The server. Runs until Ctrl+C or `SIGTERM`, logging to the terminal |
+| `game/`, `runtime/` | The game and Python, as in the Linux build |
+| `Dockerfile` | `docker build -t my-game-server . && docker run -p 7777:7777/udp my-game-server` |
+| `<name>-server.service` | A systemd unit, for a server installed in `/opt/<name>-server` |
+| `README.txt` | How to run it, for whoever runs the machine |
+
+and `<Name>-<version>-server-linux-x86_64.tar.gz` with all of it. The
+settings come from `build.ron`:
+
+```ron
+server: (
+    port: 7777,        // UDP
+    max_players: 8,    // players, not counting the server
+    name: "",          // in LAN lists; "" means "<Name> server"
+),
+```
+
+`--port`, `--max-players` and `--name` on the server's command line, or
+the `AUTOMATA_NET_HOST`, `AUTOMATA_NET_MAX_PLAYERS` and
+`AUTOMATA_NET_SERVER_NAME` environment variables, override them
+(environment first). Players join it by address, or pick it from
+`ctx.net.lan_games`, where it's listed with `dedicated=True`.
+
+Any desktop build is a server too: `./My Game --server` (or the
+`AUTOMATA_NET_DEDICATED=1` environment variable with `AUTOMATA_NET_HOST`)
+runs it headless as a dedicated server. In a script,
+`ctx.net.host(port, max_players, name="Ann's server", dedicated=True)`
+does the same from a running game.
+
+What scripts see on a dedicated server:
+
+- `ctx.net.dedicated` and `ctx.net.server` are `True`, `ctx.net.me` is 1
+  (the server's id), and `ctx.net.players` lists only those who joined:
+  the server isn't a player and gets no `net:player_joined` for itself.
+  A game that spawns an avatar per joining player (`net:player_joined` on
+  the server) therefore gives the server none, with no changes.
+- `max_players` counts players only.
+- Scripts run every frame as usual, at the game's frame rate, with no
+  window: `ctx.hud` and sounds do nothing, and `ctx.log` and `print` go to
+  the terminal (`docker logs`, `journalctl`).
+- When the last player leaves, the server keeps running; a game that
+  wants a fresh round for the next group starts one then. Co-op Crates
+  does (see its `game.py`).
+
 ## Try a bad connection
 
 `ctx.net.simulate(latency=0.1, jitter=0.02, loss=0.05)` makes your
@@ -304,13 +416,16 @@ def test_two_players(monkeypatch):
 the Net Lobby's tests for both kinds, the Net Courtyard's for two
 processes checking each other's Network Objects, and Co-op Crates' for
 three processes started with `AUTOMATA_NET_HOST` / `AUTOMATA_NET_JOIN`
-over a simulated bad connection.
+over a simulated bad connection, and two players on a dedicated server.
+The Net Lobby's tests also find a host with a LAN search over UDP, and
+`search_lan(memory=True)` does the same inside one process.
 
 ## Where it works
 
-| | Hosting, joining and Network Objects |
-|---|---|
-| Oberon Play | ✓ (Players: 2 to 4 opens a window per extra player) |
-| `run_scene` and exported desktop games | ✓ |
-| Android | ✓ |
-| The browser | Not yet: browsers can't use UDP. `ctx.net.host` and `join` report `net:disconnected` with a `"couldn't"` reason. WebSocket connections come with F1f |
+| | Hosting, joining and Network Objects | Finding LAN games | Dedicated server |
+|---|---|---|---|
+| Oberon Play | ✓ (Players: 2 to 4 opens a window per extra player) | ✓ | `ctx.net.host(..., dedicated=True)` |
+| `run_scene` and exported desktop games | ✓ | ✓ | ✓ (`--server`) |
+| `automata-cli build --target server` | | | ✓ (x86-64 Linux, Docker, systemd) |
+| Android | ✓ | ✓ | |
+| The browser | Not yet: browsers can't use UDP. `ctx.net.host` and `join` report `net:disconnected` with a `"couldn't"` reason. WebSocket connections come with F1f | | |
