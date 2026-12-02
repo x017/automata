@@ -32,7 +32,7 @@ pub use app::{AppContext, AppState, Application, DriveFeed, FrameFeed, SharedAud
 pub use audio_source::{AudioCommand, AudioSource, AudioSourcePlayer};
 pub use config::EngineConfig;
 pub use error::{Error, Result};
-pub use net::{Authority, NetIdentity, NetSpawn, NetworkObject, Replicator};
+pub use net::{Authority, NetIdentity, NetSpawn, NetworkObject, RepStats, Replicator};
 pub use prefab::PrefabLink;
 pub use scene_file::{
     AttributeValue, Attributes, EntityData, MeshVisualData, PrimitiveData, SceneFile,

@@ -876,6 +876,21 @@ impl ScriptBridge {
     /// Fails when the runner can't be written or the interpreter can't be
     /// started (not installed / wrong path in preferences).
     pub fn start(python: &str, runtime_dir: &Path, cwd: &Path) -> std::io::Result<Self> {
+        Self::start_with_env(python, runtime_dir, cwd, &[])
+    }
+
+    /// [`ScriptBridge::start`] with extra environment variables for the
+    /// runner (Play with several players hosts through them).
+    ///
+    /// # Errors
+    ///
+    /// As [`ScriptBridge::start`].
+    pub fn start_with_env(
+        python: &str,
+        runtime_dir: &Path,
+        cwd: &Path,
+        env: &[(String, String)],
+    ) -> std::io::Result<Self> {
         // The interpreter runs in `cwd`, so a relative runner path would be
         // looked up from there instead of from here.
         let runtime_dir = &std::path::absolute(runtime_dir)?;
@@ -906,6 +921,7 @@ impl ScriptBridge {
             .env("PYTHONIOENCODING", "utf-8")
             .env(TOUCH_CONTROLS_ENV, touch)
             .env("OBERON_VERSION", env!("CARGO_PKG_VERSION"))
+            .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

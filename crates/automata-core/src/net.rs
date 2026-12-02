@@ -314,11 +314,29 @@ struct Active {
     clock: Clock,
 }
 
+/// What replication costs, for the editor's Profiler: sizes of the last
+/// messages each way and how many objects are copied.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RepStats {
+    /// Network objects this machine knows (its own and the copies).
+    pub objects: usize,
+    /// Snapshots (server) or updates (client) sent so far.
+    pub sent: u64,
+    /// The largest message of the last send, in bytes: the biggest
+    /// per-player snapshot on the server, the update on a client.
+    pub sent_bytes: usize,
+    /// Everything the last send queued, in bytes (all players' snapshots).
+    pub sent_total: usize,
+    /// The size of the last replication message received, in bytes.
+    pub received_bytes: usize,
+}
+
 /// Copies a world's [`NetworkObject`]s between machines. One per running
 /// game; see the module docs.
 #[derive(Debug, Default)]
 pub struct Replicator {
     active: Option<Active>,
+    stats: RepStats,
     /// Entities with a `NetworkObject` this machine can't replicate (warned
     /// about once).
     ignored: HashSet<Entity>,
@@ -336,6 +354,15 @@ impl Replicator {
     #[must_use]
     pub fn is_active(&self) -> bool {
         self.active.is_some()
+    }
+
+    /// What replication costs right now (zeros when not replicating).
+    #[must_use]
+    pub fn stats(&self) -> RepStats {
+        RepStats {
+            objects: self.active.as_ref().map_or(0, |a| a.objects.len()),
+            ..self.stats
+        }
     }
 
     /// The id of an entity's object, when it has one.
@@ -386,6 +413,7 @@ impl Replicator {
             let Some(msg) = RepMsg::decode(&data) else {
                 continue;
             };
+            self.stats.received_bytes = data.len();
             if server {
                 self.server_receive(from, msg, now);
             } else if from == HOST_ID
@@ -495,6 +523,7 @@ impl Replicator {
             }
         }
         self.active = Some(a);
+        self.stats = RepStats::default();
     }
 
     /// Stops replicating (offline again): copies become ordinary entities,
@@ -852,6 +881,10 @@ impl Replicator {
             return;
         };
         let world = host.world();
+        let stats = &mut self.stats;
+        stats.sent += 1;
+        stats.sent_bytes = 0;
+        stats.sent_total = 0;
         if a.server {
             a.tick += 1;
             let mut all = Objects::new();
@@ -873,11 +906,10 @@ impl Replicator {
                 let mut theirs = all.clone();
                 theirs.retain(|n, _| owners.get(n) != Some(id));
                 let snap = peer.baselines.snapshot(a.tick, now, theirs);
-                let _ = session.send_system(
-                    &RepMsg::Snapshot(snap).encode(),
-                    Target::Player(*id),
-                    false,
-                );
+                let data = RepMsg::Snapshot(snap).encode();
+                stats.sent_bytes = stats.sent_bytes.max(data.len());
+                stats.sent_total += data.len();
+                let _ = session.send_system(&data, Target::Player(*id), false);
             }
         } else {
             let me = a.me;
@@ -892,7 +924,10 @@ impl Replicator {
                 time: now,
                 objects,
             };
-            let _ = session.send_system(&update.encode(), Target::Server, false);
+            let data = update.encode();
+            stats.sent_bytes = data.len();
+            stats.sent_total = data.len();
+            let _ = session.send_system(&data, Target::Server, false);
         }
     }
 }

@@ -840,6 +840,7 @@ def run_scene(
     touch_controls: Optional[dict] = None,
     record: "str | bool | None" = None,
     replay: Optional[str] = None,
+    base_dir: Optional[str] = None,
     **game_options: Any,
 ) -> int:
     """Loads an Oberon scene file and runs it with its behaviour scripts.
@@ -868,6 +869,16 @@ def run_scene(
     (refused with `ReplayError` if it's from another build of the game).
     The environment variables `AUTOMATA_RECORD` and `AUTOMATA_REPLAY` do
     the same, for exported games.
+
+    `base_dir` is the folder the scene's scripts and prefabs are found in
+    (default: the scene file's): Oberon passes it when extra players run a
+    copy of the scene being edited.
+
+    The environment variables `AUTOMATA_NET_HOST` (a port) or
+    `AUTOMATA_NET_JOIN` (an address) host or join a network game before the
+    scripts' first frame, with `AUTOMATA_NET_SIMULATE` (`"latency=100ms,
+    loss=2%"`) making the connection worse on purpose: see
+    `ctx.net.started_for_you`.
     """
     scene = _core.Scene.load(path)
 
@@ -876,7 +887,7 @@ def run_scene(
     game_options.setdefault("title", f"{os.path.basename(path)} — AUTOMATA")
     game = Game(**game_options)
     game.load_scene(scene)
-    base = os.path.dirname(os.path.abspath(path))
+    base = os.path.abspath(base_dir) if base_dir else os.path.dirname(os.path.abspath(path))
     if save_dir is None:
         save_dir = not game_options.get("headless")
     if save_dir is True:

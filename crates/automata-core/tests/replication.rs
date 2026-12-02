@@ -482,3 +482,30 @@ fn copies_settle_over_a_lossy_link() {
     let z = host.world.get::<&Transform>(mine).unwrap().position.z;
     assert!((z - 3.0).abs() < 1e-3, "{z}");
 }
+
+#[test]
+fn stats_count_objects_and_message_sizes() {
+    let net = MemoryNetwork::new();
+    let root = prefabs("stats");
+    let mut host = Machine::host(&net, 40191, &root);
+    assert_eq!(host.rep.stats(), automata_core::RepStats::default());
+    let mut a = Machine::join(&net, 40191, &root, "Ann");
+    let mut b = Machine::join(&net, 40191, &root, "Bo");
+    let mut now = 0.0;
+    run(&mut [&mut host, &mut a, &mut b], &mut now, 40);
+    let hs = host.rep.stats();
+    assert_eq!(hs.objects, 2, "the crate and the door");
+    assert!(hs.sent > 10, "30 snapshots a second: {hs:?}");
+    assert!(
+        hs.sent_bytes > 0 && hs.sent_total >= 2 * hs.sent_bytes - 1,
+        "{hs:?}"
+    );
+    let cs = a.rep.stats();
+    assert_eq!(cs.objects, 2);
+    assert!(cs.received_bytes > 0, "{cs:?}");
+    assert!(cs.sent > 10 && cs.sent_bytes == cs.sent_total, "{cs:?}");
+    // Offline again: nothing left to count.
+    a.session.leave();
+    run(&mut [&mut host, &mut a, &mut b], &mut now, 3);
+    assert_eq!(a.rep.stats().objects, 0);
+}

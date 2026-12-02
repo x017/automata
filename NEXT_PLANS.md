@@ -731,7 +731,7 @@ sizes.
 | **F1a** ✅ | **Spawning from scripts** everywhere: `ctx.scene.spawn(prefab, position=, rotation=, name=)` in behaviour scripts, in Oberon Play and `run_scene` alike, returning the new entity. Spawned entities get ids that scripts can keep. | M |
 | **F1b** ✅ | **Connections:** `automata-net` (renet, UDP, in-memory transport, link conditioner), plus `ctx.net.host/join/leave`, players, `net:player_joined` / `player_left` / `disconnected` events and `ctx.net.send`. Two headless processes talk in CI. | M |
 | **F1c** ✅ | **Replication:** the `NetworkObject` component (scene file, Python, Inspector), with Server or Owner authority, snapshots with delta compression, interpolation, network spawn and despawn, ownership, synced attributes, and late joiners getting the full state. | L |
-| **F1d** | **Oberon and an example:** Play with 2–4 players (extra client windows), network simulation, the Profiler's network view, and a small co-op example (e.g. 2–4 players pushing crates onto pads), with headless tests that play it with latency and loss. | M |
+| **F1d** ✅ | **Oberon and an example:** Play with 2–4 players (extra client windows), network simulation, the Profiler's network view, and a small co-op example (e.g. 2–4 players pushing crates onto pads), with headless tests that play it with latency and loss. | M |
 | **F1e** | **LAN and dedicated servers:** LAN discovery, joining by address, and a **dedicated server** build target (headless Linux, `automata-cli build --target server`). | M |
 | **F1f** | **Browser players:** the WebSocket transport (the page's JavaScript and the server), a guide to `wss://` for itch.io, and CI with a headless Chromium client joining a native server. | M |
 | **F1g** | **Join-code relay:** `automata-cli relay` (UDP and WebSocket), short join codes, `relay:` in `build.ron`, `ctx.net.host(relay=True)` / `ctx.net.join("ABCD-12")`, and CI with host and players behind the relay. | M |
@@ -775,8 +775,9 @@ are independent of each other, and F1i needs only F1a–F1d.
 
 ### Still open
 
-- The co-op example's game (crates onto pads is the working idea). It's
-  decided in F1d.
+- ~~The co-op example's game~~: decided in F1d. Crates onto pads
+  (`examples/oberon/coop_crates`): one lane, avatar and crate per player,
+  and a gate that opens when every player's pad is covered.
 - Encrypted UDP with connect tokens (renet's secure mode) needs a backend
   to issue tokens; the relay could become that backend later.
 

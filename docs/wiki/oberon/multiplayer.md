@@ -5,19 +5,78 @@ game is the *server*) and the others **join** it by address. Everyone runs
 the same scenes and the same scripts, and `ctx.net` tells each script who's
 playing and carries messages between machines.
 
-> **What's here so far (ROADMAP F1b, F1c):** connections, the player
-> list, join and leave events, messages, and objects that copy themselves
-> to every machine (**Network Objects**). Play with several windows (F1d),
-> finding games on a LAN, dedicated servers, browser players, join codes
-> and Steam come next. See the ROADMAP (F1).
+> **What's here so far (ROADMAP F1b to F1d):** connections, the player
+> list, join and leave events, messages, objects that copy themselves to
+> every machine (**Network Objects**), and Play with 2 to 4 players in
+> Oberon, over a simulated bad connection if you like, with the traffic
+> in the Profiler. Finding games on a LAN, dedicated servers, browser
+> players, join codes and Steam come next. See the ROADMAP (F1).
 
-Two examples:
+Three examples:
 
 - [Net Lobby](../../../examples/oberon/net_lobby/README.md), the smallest
   whole game: host or join, see who's there, wave.
 - [Net Courtyard](../../../examples/oberon/net_courtyard/README.md):
   everyone walks their own avatar around one courtyard, with a beacon and a
   ball the server moves.
+- [Co-op Crates](../../../examples/oberon/coop_crates/README.md): 2 to 4
+  players push crates onto pads to open a gate. Made for Play's Players
+  menu: nothing in it hosts or joins.
+
+## Play with several players in Oberon
+
+The **Players** button right of Play sets how many play: 1 (just you), or
+2 to 4. With more than one, pressing Play
+
+1. hosts the game in Oberon's view, on a free UDP port, as player 1;
+2. opens a window for each other player once the game is up: the same
+   scene as you're editing it (unsaved changes included), with its scripts
+   and prefabs from the scene's folder, joining Oberon's game as players
+   2, 3, 4. Their output shows in the Console as `[Player 2] ...`;
+3. closes the windows when you press Stop.
+
+The game is started before your scripts run, so a scene that gives each
+player an avatar on `net:player_joined` works as it is (see [Spawning for
+everyone](#spawning-for-everyone)). `ctx.net.started_for_you` is true in
+such a game, and `ctx.net.host()` and `join()` do nothing until it ends.
+
+The same menu can **simulate a connection** for everyone: Good (30 ms),
+Fair (100 ms, 2% loss) or Poor (250 ms ± 50, 5% loss). The delay is added
+each way, so a round trip takes about twice as long. Every window gets it
+too.
+
+### The Profiler's Network view
+
+While a game is on, **Profiler → Network** shows its traffic:
+
+| Row | Means |
+|---|---|
+| Round trip | To the host (a player), or to the slowest player (the host), in ms |
+| Sent, Received | Bytes per second, all connections together |
+| Snapshot | The largest Network Object update sent to one player |
+| Snapshots, all | Everything the last send cost, all players together |
+
+Next to them: everyone in the game with their round trip, and a graph of
+bandwidth and round trips over the last few seconds. **Copy** puts the
+figures in the clipboard.
+
+### The same without Oberon
+
+Oberon starts the game with environment variables that `run_scene` and
+exported games read too, before the scripts' first frame:
+
+| Variable | Does |
+|---|---|
+| `AUTOMATA_NET_HOST=7777` | Hosts on that port (`0`: a free one; `memory:7777`: in this process) |
+| `AUTOMATA_NET_MAX_PLAYERS=4` | How many may play, with the host |
+| `AUTOMATA_NET_JOIN=192.168.1.20:7777` | Joins that game |
+| `AUTOMATA_PLAYER_NAME=Ann` | Your name in the player list |
+| `AUTOMATA_NET_SIMULATE="latency=100ms, loss=2%"` | A simulated connection (also `jitter`, `duplicate`) |
+
+```
+AUTOMATA_NET_HOST=7777 python -c "import automata as at; at.run_scene('level.ron')" &
+AUTOMATA_NET_JOIN=127.0.0.1:7777 python -c "import automata as at; at.run_scene('level.ron')"
+```
 
 ## Host and join
 
@@ -218,7 +277,8 @@ connection worse on purpose, to see the game the way players far away or
 on bad Wi-Fi see it: what you send arrives 100 ms late (give or take
 20 ms), and 5% of it is lost. `duplicate=` delivers a share twice.
 `ctx.net.simulate()` turns it off. It applies to what this machine sends,
-so call it on each.
+so call it on each. In Oberon, the Players menu does it for every player
+(see above).
 
 ## Testing
 
@@ -241,14 +301,16 @@ def test_two_players(monkeypatch):
 
 `at.NetSession` is the connection itself, for tools and tests: `host`,
 `join`, `send`, `update(delta)` (returns the events) and `flush()`. See
-the Net Lobby's tests for both kinds, and the Net Courtyard's for two
-processes checking each other's Network Objects.
+the Net Lobby's tests for both kinds, the Net Courtyard's for two
+processes checking each other's Network Objects, and Co-op Crates' for
+three processes started with `AUTOMATA_NET_HOST` / `AUTOMATA_NET_JOIN`
+over a simulated bad connection.
 
 ## Where it works
 
 | | Hosting, joining and Network Objects |
 |---|---|
-| Oberon Play | ✓ (one window per machine for now; several in one Oberon come with F1d) |
+| Oberon Play | ✓ (Players: 2 to 4 opens a window per extra player) |
 | `run_scene` and exported desktop games | ✓ |
 | Android | ✓ |
 | The browser | Not yet: browsers can't use UDP. `ctx.net.host` and `join` report `net:disconnected` with a `"couldn't"` reason. WebSocket connections come with F1f |

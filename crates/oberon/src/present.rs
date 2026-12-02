@@ -205,6 +205,8 @@ struct EditorApp {
     play: Option<PlaySession>,
     /// The Python script runner while playing a scene with scripts.
     bridge: Option<ScriptBridge>,
+    /// The extra players' windows (Play with 2 to 4 players).
+    extra_players: Option<crate::players::ExtraPlayers>,
     /// The language server for the script editor.
     lsp: Option<LspClient>,
     /// Whether starting a language server failed (don't retry).
@@ -287,6 +289,7 @@ impl EditorApp {
             input: Input::default(),
             play: None,
             bridge: None,
+            extra_players: None,
             lsp: None,
             lsp_failed: false,
             bridge_slow_warned: false,
@@ -2378,8 +2381,12 @@ impl EditorApp {
                 self.play = Some(session);
                 self.ui.play = PlayState::Playing;
                 self.input.held.clear();
-                if scripts > 0 || runner {
+                let setup = self.ui.players;
+                if scripts > 0 || runner || setup.multiplayer() {
                     self.start_bridge(scripts);
+                }
+                if setup.multiplayer() {
+                    self.start_extra_players(setup);
                 }
                 if characters > 0 {
                     self.ui.log(
@@ -2459,7 +2466,8 @@ impl EditorApp {
         let runtime = self.ui.project_root.join(".oberon");
         let cwd = self.doc.base_dir();
         self.bridge_slow_warned = false;
-        match ScriptBridge::start(&python, &runtime, &cwd) {
+        let env = self.ui.players.host_env();
+        match ScriptBridge::start_with_env(&python, &runtime, &cwd, &env) {
             Ok(mut b) => {
                 // Replays name the scene and carry it as edited.
                 let scene = self
@@ -2489,6 +2497,115 @@ impl EditorApp {
                      Scripts are disabled."
                 ),
             ),
+        }
+    }
+
+    /// Play with several players: writes the scene for the extra windows,
+    /// which open once the game is hosted ([`Self::update_extra_players`]).
+    fn start_extra_players(&mut self, setup: crate::players::PlayersSetup) {
+        if self.bridge.is_none() {
+            self.ui.log(
+                LogLevel::Error,
+                "Play with several players needs the script runner (Python with the engine).",
+            );
+            return;
+        }
+        let runtime = self.ui.project_root.join(".oberon");
+        let scene = crate::play::play_scene_ron(&self.doc).and_then(|ron| {
+            crate::players::ExtraPlayers::write_scene(&runtime, &ron).map_err(|e| e.to_string())
+        });
+        let scene = match scene {
+            Ok(path) => path,
+            Err(e) => {
+                self.ui.log(
+                    LogLevel::Error,
+                    format!("Couldn't write the scene for the other players: {e}"),
+                );
+                return;
+            }
+        };
+        let python =
+            crate::pyenv::project_python(self.ui.prefs.python.as_deref(), &self.python_project());
+        let launch = crate::players::GuestLaunch {
+            python,
+            scene,
+            base: self.doc.base_dir(),
+            headless: None,
+        };
+        self.extra_players = Some(crate::players::ExtraPlayers::new(setup, launch));
+        let n = setup.players;
+        let mut text = format!(
+            "Hosting for {n} players: {} window{} open once the game is up.",
+            n - 1,
+            if n == 2 { "" } else { "s" }
+        );
+        if let Some(sim) = setup.conditions() {
+            let _ = std::fmt::Write::write_fmt(
+                &mut text,
+                format_args!(
+                    " Simulating {:.0} ms each way and {:.0}% loss.",
+                    sim.latency * 1000.0,
+                    sim.loss * 100.0
+                ),
+            );
+        }
+        text.push_str(" The Profiler's Network view shows the traffic.");
+        self.ui.log(LogLevel::Info, text);
+    }
+
+    /// Opens the extra players' windows once Oberon hosts, and shows what
+    /// they print in the Console.
+    fn update_extra_players(&mut self) {
+        let Some(extra) = self.extra_players.as_mut() else {
+            return;
+        };
+        let port = self
+            .play
+            .as_ref()
+            .map(|p| p.net.session())
+            .filter(|s| s.mode() == automata_net::Mode::Hosting)
+            .and_then(automata_net::Session::port);
+        for news in extra.update(port) {
+            use crate::players::GuestNews;
+            let (level, text) = match news {
+                GuestNews::Started(n) => (
+                    LogLevel::Info,
+                    format!(
+                        "Player {n}'s window is starting (joining on port {}).",
+                        port.unwrap_or(0)
+                    ),
+                ),
+                GuestNews::Failed(n, e) => (
+                    LogLevel::Error,
+                    format!("Couldn't open player {n}'s window: {e}"),
+                ),
+                GuestNews::Exited(n, code) => (
+                    if code == Some(0) {
+                        LogLevel::Info
+                    } else {
+                        LogLevel::Warn
+                    },
+                    format!(
+                        "Player {n}'s window closed{}.",
+                        code.filter(|c| *c != 0)
+                            .map(|c| format!(" (exit code {c})"))
+                            .unwrap_or_default()
+                    ),
+                ),
+                GuestNews::Line {
+                    player,
+                    text,
+                    error,
+                } => (
+                    if error {
+                        LogLevel::Warn
+                    } else {
+                        LogLevel::Info
+                    },
+                    format!("[Player {player}] {text}"),
+                ),
+            };
+            self.ui.log(level, text);
         }
     }
 
@@ -2955,6 +3072,19 @@ impl EditorApp {
     }
 
     fn stop(&mut self) {
+        if let Some(mut extra) = self.extra_players.take() {
+            let open = extra.running();
+            extra.stop();
+            if open > 0 {
+                self.ui.log(
+                    LogLevel::Info,
+                    format!(
+                        "Closed {open} player window{}.",
+                        if open == 1 { "" } else { "s" }
+                    ),
+                );
+            }
+        }
         if let Some(bridge) = self.bridge.take() {
             for msg in bridge.stop() {
                 self.handle_bridge_msg(msg);
@@ -3458,6 +3588,7 @@ impl EditorApp {
         self.last_frame = now;
         let t = Instant::now();
         self.tick_scripts(dt);
+        self.update_extra_players();
         self.ui.profiler.since("Scripts: talking to Python", t);
         let t = Instant::now();
         self.poll_build();
@@ -3706,6 +3837,9 @@ impl EditorApp {
             ui: (draw_ms - scene_ms).max(0.0),
             total: ms.min(1000.0),
         });
+        if let Some(play) = self.play.as_ref().filter(|p| p.net.in_use()) {
+            self.ui.profiler.record_net(play.net.sample());
+        }
         let t = Instant::now();
         self.update_window_chrome(&window);
         self.autosave();

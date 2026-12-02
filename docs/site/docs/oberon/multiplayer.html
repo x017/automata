@@ -37,16 +37,46 @@
 game is the <em>server</em>) and the others <strong>join</strong> it by address. Everyone runs
 the same scenes and the same scripts, and <code>ctx.net</code> tells each script who's
 playing and carries messages between machines.</p>
-<aside class="note"><p><strong>What's here so far (ROADMAP F1b, F1c):</strong> connections, the player
-list, join and leave events, messages, and objects that copy themselves
-to every machine (<strong>Network Objects</strong>). Play with several windows (F1d),
-finding games on a LAN, dedicated servers, browser players, join codes
-and Steam come next. See the ROADMAP (F1).</p></aside>
-<p>Two examples:</p>
+<aside class="note"><p><strong>What's here so far (ROADMAP F1b to F1d):</strong> connections, the player
+list, join and leave events, messages, objects that copy themselves to
+every machine (<strong>Network Objects</strong>), and Play with 2 to 4 players in
+Oberon, over a simulated bad connection if you like, with the traffic
+in the Profiler. Finding games on a LAN, dedicated servers, browser
+players, join codes and Steam come next. See the ROADMAP (F1).</p></aside>
+<p>Three examples:</p>
 <ul><li><a href="https://github.com/x017/automata/blob/main/examples/oberon/net_lobby/README.md" rel="noopener">Net Lobby</a>, the smallest
 whole game: host or join, see who's there, wave.</li><li><a href="https://github.com/x017/automata/blob/main/examples/oberon/net_courtyard/README.md" rel="noopener">Net Courtyard</a>:
 everyone walks their own avatar around one courtyard, with a beacon and a
-ball the server moves.</li></ul>
+ball the server moves.</li><li><a href="https://github.com/x017/automata/blob/main/examples/oberon/coop_crates/README.md" rel="noopener">Co-op Crates</a>: 2 to 4
+players push crates onto pads to open a gate. Made for Play's Players
+menu: nothing in it hosts or joins.</li></ul>
+<h2 id="play-with-several-players-in-oberon">Play with several players in Oberon<a class="anchor" href="#play-with-several-players-in-oberon" aria-label="Link to this section">#</a></h2>
+<p>The <strong>Players</strong> button right of Play sets how many play: 1 (just you), or
+2 to 4. With more than one, pressing Play</p>
+<ol><li>hosts the game in Oberon's view, on a free UDP port, as player 1;</li><li>opens a window for each other player once the game is up: the same
+scene as you're editing it (unsaved changes included), with its scripts
+and prefabs from the scene's folder, joining Oberon's game as players
+2, 3, 4. Their output shows in the Console as <code>[Player 2] ...</code>;</li><li>closes the windows when you press Stop.</li></ol>
+<p>The game is started before your scripts run, so a scene that gives each
+player an avatar on <code>net:player_joined</code> works as it is (see <a href="#spawning-for-everyone">Spawning for
+everyone</a>). <code>ctx.net.started_for_you</code> is true in
+such a game, and <code>ctx.net.host()</code> and <code>join()</code> do nothing until it ends.</p>
+<p>The same menu can <strong>simulate a connection</strong> for everyone: Good (30 ms),
+Fair (100 ms, 2% loss) or Poor (250 ms ± 50, 5% loss). The delay is added
+each way, so a round trip takes about twice as long. Every window gets it
+too.</p>
+<h3 id="the-profilers-network-view">The Profiler's Network view<a class="anchor" href="#the-profilers-network-view" aria-label="Link to this section">#</a></h3>
+<p>While a game is on, <strong>Profiler → Network</strong> shows its traffic:</p>
+<div class="table"><table><thead><tr><th>Row</th><th>Means</th></tr></thead><tbody><tr><td>Round trip</td><td>To the host (a player), or to the slowest player (the host), in ms</td></tr><tr><td>Sent, Received</td><td>Bytes per second, all connections together</td></tr><tr><td>Snapshot</td><td>The largest Network Object update sent to one player</td></tr><tr><td>Snapshots, all</td><td>Everything the last send cost, all players together</td></tr></tbody></table></div>
+<p>Next to them: everyone in the game with their round trip, and a graph of
+bandwidth and round trips over the last few seconds. <strong>Copy</strong> puts the
+figures in the clipboard.</p>
+<h3 id="the-same-without-oberon">The same without Oberon<a class="anchor" href="#the-same-without-oberon" aria-label="Link to this section">#</a></h3>
+<p>Oberon starts the game with environment variables that <code>run_scene</code> and
+exported games read too, before the scripts' first frame:</p>
+<div class="table"><table><thead><tr><th>Variable</th><th>Does</th></tr></thead><tbody><tr><td><code>AUTOMATA_NET_HOST=7777</code></td><td>Hosts on that port (<code>0</code>: a free one; <code>memory:7777</code>: in this process)</td></tr><tr><td><code>AUTOMATA_NET_MAX_PLAYERS=4</code></td><td>How many may play, with the host</td></tr><tr><td><code>AUTOMATA_NET_JOIN=192.168.1.20:7777</code></td><td>Joins that game</td></tr><tr><td><code>AUTOMATA_PLAYER_NAME=Ann</code></td><td>Your name in the player list</td></tr><tr><td><code>AUTOMATA_NET_SIMULATE=&quot;latency=100ms, loss=2%&quot;</code></td><td>A simulated connection (also <code>jitter</code>, <code>duplicate</code>)</td></tr></tbody></table></div>
+<div class="codeblock"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>AUTOMATA_NET_HOST=7777 python -c &quot;import automata as at; at.run_scene(&#x27;level.ron&#x27;)&quot; &amp;
+AUTOMATA_NET_JOIN=127.0.0.1:7777 python -c &quot;import automata as at; at.run_scene(&#x27;level.ron&#x27;)&quot;</code></pre></div>
 <h2 id="host-and-join">Host and join<a class="anchor" href="#host-and-join" aria-label="Link to this section">#</a></h2>
 <div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-c"># scripts/lobby.py</span>
 <span class="tok-k">def</span> <span class="tok-f">update</span>(entity, ctx):
@@ -163,7 +193,8 @@ connection worse on purpose, to see the game the way players far away or
 on bad Wi-Fi see it: what you send arrives 100 ms late (give or take
 20 ms), and 5% of it is lost. <code>duplicate=</code> delivers a share twice.
 <code>ctx.net.simulate()</code> turns it off. It applies to what this machine sends,
-so call it on each.</p>
+so call it on each. In Oberon, the Players menu does it for every player
+(see above).</p>
 <h2 id="testing">Testing<a class="anchor" href="#testing" aria-label="Link to this section">#</a></h2>
 <p>Scripts that use <code>ctx.net</code> run under <code>run_scene</code> too, so tests can play a
 game with several players in one process, over the in-process network
@@ -180,15 +211,17 @@ game with several players in one process, over the in-process network
     at.run_scene(<span class="tok-s">&quot;level.ron&quot;</span>, headless=<span class="tok-b">True</span>, max_frames=<span class="tok-n">60</span>, update=after)</code></pre></div>
 <p><code>at.NetSession</code> is the connection itself, for tools and tests: <code>host</code>,
 <code>join</code>, <code>send</code>, <code>update(delta)</code> (returns the events) and <code>flush()</code>. See
-the Net Lobby's tests for both kinds, and the Net Courtyard's for two
-processes checking each other's Network Objects.</p>
+the Net Lobby's tests for both kinds, the Net Courtyard's for two
+processes checking each other's Network Objects, and Co-op Crates' for
+three processes started with <code>AUTOMATA_NET_HOST</code> / <code>AUTOMATA_NET_JOIN</code>
+over a simulated bad connection.</p>
 <h2 id="where-it-works">Where it works<a class="anchor" href="#where-it-works" aria-label="Link to this section">#</a></h2>
-<div class="table"><table><thead><tr><th></th><th>Hosting, joining and Network Objects</th></tr></thead><tbody><tr><td>Oberon Play</td><td>✓ (one window per machine for now; several in one Oberon come with F1d)</td></tr><tr><td><code>run_scene</code> and exported desktop games</td><td>✓</td></tr><tr><td>Android</td><td>✓</td></tr><tr><td>The browser</td><td>Not yet: browsers can't use UDP. <code>ctx.net.host</code> and <code>join</code> report <code>net:disconnected</code> with a <code>&quot;couldn&#x27;t&quot;</code> reason. WebSocket connections come with F1f</td></tr></tbody></table></div>
+<div class="table"><table><thead><tr><th></th><th>Hosting, joining and Network Objects</th></tr></thead><tbody><tr><td>Oberon Play</td><td>✓ (Players: 2 to 4 opens a window per extra player)</td></tr><tr><td><code>run_scene</code> and exported desktop games</td><td>✓</td></tr><tr><td>Android</td><td>✓</td></tr><tr><td>The browser</td><td>Not yet: browsers can't use UDP. <code>ctx.net.host</code> and <code>join</code> report <code>net:disconnected</code> with a <code>&quot;couldn&#x27;t&quot;</code> reason. WebSocket connections come with F1f</td></tr></tbody></table></div>
     </article>
     <footer class="pager"><a class="prev" href="prefabs-and-attributes.html"><small>Previous</small>Prefabs &amp; attributes</a><a class="next" href="editor-workflow.html"><small>Next</small>Editor workflow</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/oberon/multiplayer.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#host-and-join">Host and join</a></li><li class="l2"><a href="#whos-playing">Who's playing</a></li><li class="l2"><a href="#events">Events</a></li><li class="l2"><a href="#messages">Messages</a></li><li class="l2"><a href="#shared-objects">Shared objects</a></li><li class="l3"><a href="#objects-in-the-scene">Objects in the scene</a></li><li class="l3"><a href="#spawning-for-everyone">Spawning for everyone</a></li><li class="l3"><a href="#what-happens-on-the-wire">What happens on the wire</a></li><li class="l2"><a href="#try-a-bad-connection">Try a bad connection</a></li><li class="l2"><a href="#testing">Testing</a></li><li class="l2"><a href="#where-it-works">Where it works</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#play-with-several-players-in-oberon">Play with several players in Oberon</a></li><li class="l3"><a href="#the-profilers-network-view">The Profiler's Network view</a></li><li class="l3"><a href="#the-same-without-oberon">The same without Oberon</a></li><li class="l2"><a href="#host-and-join">Host and join</a></li><li class="l2"><a href="#whos-playing">Who's playing</a></li><li class="l2"><a href="#events">Events</a></li><li class="l2"><a href="#messages">Messages</a></li><li class="l2"><a href="#shared-objects">Shared objects</a></li><li class="l3"><a href="#objects-in-the-scene">Objects in the scene</a></li><li class="l3"><a href="#spawning-for-everyone">Spawning for everyone</a></li><li class="l3"><a href="#what-happens-on-the-wire">What happens on the wire</a></li><li class="l2"><a href="#try-a-bad-connection">Try a bad connection</a></li><li class="l2"><a href="#testing">Testing</a></li><li class="l2"><a href="#where-it-works">Where it works</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

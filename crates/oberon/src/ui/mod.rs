@@ -1238,6 +1238,9 @@ pub struct Ui {
     /// Show Colliders (View menu): every collider's outline over the scene
     /// view, while editing and in Play.
     pub show_colliders: bool,
+    /// How many play and how good their connection is (the Players menu
+    /// next to Play); read when Play starts.
+    pub players: crate::players::PlayersSetup,
     /// The foliage brush (Grass and Scatter painting).
     pub brush: brush::Brush,
     /// The tile tools (rectangle, line, fill, select, stamps; I1a).
@@ -1387,6 +1390,7 @@ impl Ui {
             nav_missing: None,
             show_nav: true,
             show_colliders: false,
+            players: crate::players::PlayersSetup::default(),
             brush: brush::Brush::default(),
             tiles: tile_tools::TileTools::default(),
             tile_toolbar: false,
@@ -2493,6 +2497,7 @@ impl Ui {
                 "Save a replay of this run when you stop (it's kept from the start)"
             },
         );
+        let players_end = self.players_button(canvas, Rect::new(px, by, group, bh), editing);
         // While playing, a plain-text state next to the controls.
         let state = match self.play {
             PlayState::Editing => None,
@@ -2500,7 +2505,7 @@ impl Ui {
             PlayState::Paused => Some(("Paused", color::warn())),
         };
         if let Some((text, c)) = state {
-            let sx = px + group + 14.0;
+            let sx = players_end + 14.0;
             canvas.fill_circle(sx + 3.0, by + bh / 2.0, 3.0, c);
             canvas.text(
                 sx + 12.0,
@@ -2519,7 +2524,7 @@ impl Ui {
         self.tip(gear, "Settings  (Ctrl+,)");
         let search_w = 220.0_f32;
         let search = Rect::new(gear.x - 6.0 - search_w, by, search_w, bh);
-        if search.x > px + group + 110.0 {
+        if search.x > players_end + 110.0 {
             let hot = self.hot(search);
             let bg = if hot { color::hover() } else { color::raised() };
             canvas.fill_rounded(search.x, search.y, search.w, search.h, layout::RADIUS, bg);
@@ -2554,6 +2559,94 @@ impl Ui {
             }
             self.tip(search, "Commands, entities, scripts and settings");
         }
+    }
+
+    /// The Players menu button right of the play controls (`group`): how
+    /// many play, and a simulated connection. Fixed while playing. Returns
+    /// where it ends.
+    fn players_button(&mut self, canvas: &mut Canvas, group: Rect, editing: bool) -> f32 {
+        let label = self.players.label();
+        let w = canvas.measure_text(layout::FONT_SIZE, &label) + 22.0 + 14.0;
+        let r = Rect::new(group.x + group.w + 8.0, group.y, w, group.h);
+        let style = if !editing {
+            ButtonStyle::Disabled
+        } else if self.players.multiplayer() || self.players.conditions().is_some() {
+            ButtonStyle::Active
+        } else {
+            ButtonStyle::Ghost
+        };
+        // The label left of a drawn chevron (fonts may lack "▾").
+        let text_r = Rect::new(r.x, r.y, r.w - 12.0, r.h);
+        let clicked = self.hot(r) && editing && self.p.pressed;
+        self.button(canvas, text_r, &label, style);
+        if self.hot(r) && editing {
+            self.cursor = CursorHint::Pointer;
+        }
+        let (cx, cy) = (r.x + r.w - 16.0, r.y + r.h / 2.0);
+        let fg = if editing {
+            color::text_dim()
+        } else {
+            color::text_faint()
+        };
+        canvas.fill_polygon(
+            &[(cx - 4.0, cy - 2.0), (cx + 4.0, cy - 2.0), (cx, cy + 3.0)],
+            fg,
+        );
+        if clicked {
+            let items = self.players_menu();
+            self.open_menu(r.x, r.y + r.h + 2.0, items);
+        }
+        self.tip(
+            r,
+            if editing {
+                "Play with 2 to 4 players: Oberon hosts, and each extra player gets a window \
+                 that joins. Simulate a slow or lossy connection here too"
+            } else {
+                "Players and network, as Play started (Stop to change them)"
+            },
+        );
+        r.x + r.w
+    }
+
+    /// The Players menu's rows.
+    pub(crate) fn players_menu(&self) -> Vec<menus::MenuItem> {
+        use crate::players::{MAX_PLAYERS, NET_PRESETS};
+        let check = |on: bool, name: &str| format!("{}{name}", if on { "✓ " } else { "   " });
+        let header = |label: &str| menus::MenuItem {
+            label: label.into(),
+            shortcut: "",
+            action: None,
+            enabled: false,
+        };
+        let mut items = vec![header("Players")];
+        for n in 1..=MAX_PLAYERS {
+            let name = if n == 1 {
+                "1 player (just you)".to_string()
+            } else {
+                format!(
+                    "{n} players (you host, {} window{})",
+                    n - 1,
+                    if n == 2 { "" } else { "s" }
+                )
+            };
+            items.push(menus::MenuItem::ui(
+                check(self.players.players == n, &name),
+                "",
+                menus::UiAction::SetPlayers(n),
+                true,
+            ));
+        }
+        items.push(menus::MenuItem::separator());
+        items.push(header("Simulate a connection (each way)"));
+        for (i, p) in NET_PRESETS.iter().enumerate() {
+            items.push(menus::MenuItem::ui(
+                check(self.players.network == i, p.label),
+                "",
+                menus::UiAction::SetNetwork(i),
+                true,
+            ));
+        }
+        items
     }
 
     /// The Move / Rotate / Scale switch floating in the scene view's
@@ -9958,6 +10051,100 @@ mod tests {
         ui.profiler.paused = true;
         ui.profiler.record(profiler::FrameSample::default());
         assert_eq!(ui.profiler.len(), 50);
+    }
+
+    #[test]
+    fn the_players_menu_sets_how_many_play_and_their_connection() {
+        let mut c = canvas();
+        let doc = Document::starter();
+        let mut ui = Ui::new();
+        ui.frame(&mut c, &doc, Pointer::default(), None);
+        // Right of the play controls, centred in the menu bar.
+        let at = (1600.0 / 2.0 + 70.0 + 8.0 + 30.0, MENUBAR_H / 2.0);
+        click(&mut ui, &mut c, &doc, at.0, at.1);
+        let menu = ui.menu.take().expect("the Players menu");
+        let labels: Vec<&str> = menu.items.iter().map(|i| i.label.as_str()).collect();
+        assert!(labels.contains(&"✓ 1 player (just you)"), "{labels:?}");
+        assert!(labels.contains(&"   3 players (you host, 2 windows)"));
+        assert!(labels.contains(&"✓ Off") && labels.contains(&"   Fair: 100 ms, 2% loss"));
+        let pick = |label: &str| {
+            menu.items
+                .iter()
+                .find(|i| i.label.trim_start_matches(['✓', ' ']) == label)
+                .and_then(|i| match i.action {
+                    Some(menus::Action::Ui(a)) => Some(a),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        ui.run_action(pick("3 players (you host, 2 windows)"), &doc);
+        ui.run_action(pick("Fair: 100 ms, 2% loss"), &doc);
+        assert_eq!(
+            ui.players,
+            crate::players::PlayersSetup {
+                players: 3,
+                network: 2
+            }
+        );
+        assert_eq!(ui.players.label(), "3 players · 100 ms");
+        // The button is wider now; it still opens the menu with the ticks moved.
+        click(&mut ui, &mut c, &doc, at.0, at.1);
+        let menu = ui.menu.take().expect("the Players menu again");
+        assert!(menu
+            .items
+            .iter()
+            .any(|i| i.label == "✓ 3 players (you host, 2 windows)"));
+        // Fixed while playing.
+        ui.play = PlayState::Playing;
+        click(&mut ui, &mut c, &doc, at.0, at.1);
+        assert!(ui.menu.is_none());
+    }
+
+    #[test]
+    fn the_profiler_shows_a_network_game() {
+        let mut c = canvas();
+        let doc = Document::starter();
+        let mut ui = Ui::new();
+        ui.panels.show_bottom = true;
+        ui.bottom_tab = BottomTab::Profiler;
+        ui.frame(&mut c, &doc, Pointer::default(), None);
+        // The Network button, left of Copy, Pause and Clear.
+        let dock = ui.layout(1600.0, 950.0).console;
+        let right = dock.x + dock.w;
+        let net = (
+            right - 64.0 - 72.0 - 64.0 - 12.0 - 38.0,
+            dock.y + layout::TITLEBAR_H / 2.0,
+        );
+        click(&mut ui, &mut c, &doc, net.0, net.1);
+        assert_eq!(ui.profiler.view, profiler::ProfilerView::Network);
+        let empty = c.pixels().to_vec();
+        for i in 0..60_u16 {
+            ui.profiler.record_net(crate::net::NetSample {
+                mode: "hosting",
+                port: Some(5000),
+                rtt_ms: 200.0 + f32::from(i % 7),
+                sent: 4000.0,
+                received: 1500.0,
+                snapshot_bytes: 300,
+                snapshot_total: 600,
+                received_bytes: 80,
+                objects: 12,
+                players: vec![(1, "Player 1".into(), 0.0), (2, "Player 2".into(), 205.0)],
+                conditions: crate::players::NET_PRESETS[2].conditions,
+            });
+        }
+        ui.frame(&mut c, &doc, Pointer::default(), None);
+        assert_ne!(empty, c.pixels().to_vec());
+        let report = ui.profiler.report();
+        assert!(report.contains("Round trip"), "{report}");
+        assert!(report.contains("4.0 KB/s"), "{report}");
+        assert!(
+            report.contains("Hosting on port 5000 · 2 players · 12 objects · simulating 100 ms"),
+            "{report}"
+        );
+        // Back to the frame timings.
+        click(&mut ui, &mut c, &doc, net.0 - 72.0, net.1);
+        assert_eq!(ui.profiler.view, profiler::ProfilerView::Frames);
     }
 
     #[test]

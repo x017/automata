@@ -1,10 +1,12 @@
 //! The Profiler tab of the bottom dock: where each frame's time goes
 //! (scripts, physics, scene rendering, the editor's own interface), as a
-//! rolling graph with current, average and worst figures.
+//! rolling graph with current, average and worst figures. Its Network
+//! view shows a network game's round trips, bandwidth and snapshot sizes.
 
 use std::collections::VecDeque;
 
 use crate::canvas::Canvas;
+use crate::net::NetSample;
 
 use super::{color, layout, ButtonStyle, CursorHint, Rect, Ui};
 
@@ -46,6 +48,19 @@ fn part_color(i: usize) -> tiny_skia::Color {
     }
 }
 
+/// A Network view row: its name, figures and how to show them.
+type Row = (&'static str, Summary, fn(f32) -> String);
+
+/// What the Profiler shows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ProfilerView {
+    /// Frame timings.
+    #[default]
+    Frames,
+    /// A network game's figures.
+    Network,
+}
+
 /// Rolling frame timings.
 #[derive(Debug, Default)]
 pub struct Profiler {
@@ -54,6 +69,10 @@ pub struct Profiler {
     pub paused: bool,
     /// Finer timings inside a frame (panels, editor work), by name.
     sections: Vec<Section>,
+    /// Frame timings or network figures.
+    pub view: ProfilerView,
+    /// Network figures of the frames that had a network game.
+    net: VecDeque<NetSample>,
 }
 
 /// One named slice of a frame, averaged as frames go by.
@@ -118,6 +137,51 @@ impl Profiler {
     pub fn clear(&mut self) {
         self.samples.clear();
         self.sections.clear();
+        self.net.clear();
+    }
+
+    /// Adds a frame's network figures (dropped while paused). The first
+    /// network game of a session switches the Profiler to its Network
+    /// view's data; nothing is recorded for frames without one.
+    pub fn record_net(&mut self, sample: NetSample) {
+        if self.paused {
+            return;
+        }
+        if self.net.len() == HISTORY {
+            self.net.pop_front();
+        }
+        self.net.push_back(sample);
+    }
+
+    /// The recorded network figures, oldest first.
+    pub fn net_samples(&self) -> impl Iterator<Item = &NetSample> {
+        self.net.iter()
+    }
+
+    /// The latest network figures, if a game has run.
+    #[must_use]
+    pub fn net_latest(&self) -> Option<&NetSample> {
+        self.net.back()
+    }
+
+    /// Summary of one network series.
+    pub fn net_summary(&self, pick: impl Fn(&NetSample) -> f32) -> Summary {
+        let Some(last) = self.net.back() else {
+            return Summary::default();
+        };
+        let (mut sum, mut max) = (0.0, 0.0_f32);
+        for s in &self.net {
+            let v = pick(s);
+            sum += v;
+            max = max.max(v);
+        }
+        #[allow(clippy::cast_precision_loss)]
+        let avg = sum / self.net.len() as f32;
+        Summary {
+            last: pick(last),
+            avg,
+            max,
+        }
     }
 
     /// Adds `ms` to this frame's time for `name` (a section may run more
@@ -184,6 +248,15 @@ impl Profiler {
         if frame.avg > 0.0 {
             let _ = writeln!(out, "{:.0} fps", 1000.0 / frame.avg);
         }
+        if !self.net.is_empty() {
+            out.push_str("-- network (now / avg / max) --\n");
+            for (name, sum) in self.net_rows() {
+                let _ = writeln!(out, "{name:<34} {:>8} {:>8} {:>8}", sum.0, sum.1, sum.2);
+            }
+            if let Some(s) = self.net_latest() {
+                let _ = writeln!(out, "{}", net_status(s));
+            }
+        }
         out.push_str("-- inside the frame --\n");
         for s in self.sections() {
             line(
@@ -197,6 +270,33 @@ impl Profiler {
             );
         }
         out
+    }
+
+    /// The Network view's rows: a name and now / average / worst, as text.
+    #[must_use]
+    pub fn net_rows(&self) -> Vec<(&'static str, (String, String, String))> {
+        let text = |s: Summary, f: fn(f32) -> String| (f(s.last), f(s.avg), f(s.max));
+        #[allow(clippy::cast_precision_loss)]
+        let rows: [Row; 5] = [
+            ("Round trip", self.net_summary(|s| s.rtt_ms), |v| {
+                format!("{v:.0} ms")
+            }),
+            ("Sent", self.net_summary(|s| s.sent), rate),
+            ("Received", self.net_summary(|s| s.received), rate),
+            (
+                "Snapshot",
+                self.net_summary(|s| s.snapshot_bytes as f32),
+                bytes,
+            ),
+            (
+                "Snapshots, all",
+                self.net_summary(|s| s.snapshot_total as f32),
+                bytes,
+            ),
+        ];
+        rows.into_iter()
+            .map(|(name, sum, f)| (name, text(sum, f)))
+            .collect()
     }
 
     /// Summary of one series (`pick` reads it from a sample).
@@ -237,6 +337,55 @@ impl Profiler {
     }
 }
 
+/// Bytes, compactly: `"840 B"`, `"1.2 KB"`.
+#[must_use]
+pub fn bytes(v: f32) -> String {
+    if v < 1000.0 {
+        format!("{v:.0} B")
+    } else if v < 1_000_000.0 {
+        format!("{:.1} KB", v / 1000.0)
+    } else {
+        format!("{:.2} MB", v / 1_000_000.0)
+    }
+}
+
+/// Bytes per second, compactly.
+#[must_use]
+pub fn rate(v: f32) -> String {
+    format!("{}/s", bytes(v))
+}
+
+/// One line about the game: who this is, how many play, the simulated
+/// connection.
+#[must_use]
+pub fn net_status(s: &NetSample) -> String {
+    use std::fmt::Write as _;
+    let n = s.players.len();
+    let mut out = match s.mode {
+        "hosting" => format!(
+            "Hosting on port {} · {n} player{}",
+            s.port.unwrap_or(0),
+            if n == 1 { "" } else { "s" }
+        ),
+        "client" => format!("Joined · {n} players"),
+        "connecting" => "Joining…".to_string(),
+        _ => "Offline".to_string(),
+    };
+    if s.objects > 0 {
+        let _ = write!(out, " · {} objects", s.objects);
+    }
+    let c = s.conditions;
+    if c.latency > 0.0 || c.loss > 0.0 || c.jitter > 0.0 || c.duplicate > 0.0 {
+        let _ = write!(
+            out,
+            " · simulating {:.0} ms each way, {:.0}% loss",
+            c.latency * 1000.0,
+            c.loss * 100.0
+        );
+    }
+    out
+}
+
 impl Ui {
     /// The Profiler tab's toolbar (right side of the dock's tab strip).
     pub(super) fn profiler_toolbar(&mut self, canvas: &mut Canvas, strip: Rect) {
@@ -268,6 +417,201 @@ impl Ui {
             self.code.clipboard.set(&report);
             self.log(super::LogLevel::Info, "Copied the Profiler's timings");
         }
+        // Frames | Network.
+        let net = Rect::new(copy.x - 12.0 - 76.0, y, 76.0, h);
+        let frames = Rect::new(net.x - 68.0, y, 66.0, h);
+        for (r, view, label, tip) in [
+            (
+                frames,
+                ProfilerView::Frames,
+                "Frames",
+                "Where each frame's time goes",
+            ),
+            (
+                net,
+                ProfilerView::Network,
+                "Network",
+                "A network game's round trips, bandwidth and snapshot sizes",
+            ),
+        ] {
+            self.tip(r, tip);
+            let style = if self.profiler.view == view {
+                ButtonStyle::Active
+            } else {
+                ButtonStyle::Ghost
+            };
+            if self.button(canvas, r, label, style) {
+                self.profiler.view = view;
+            }
+        }
+    }
+
+    /// The Profiler's Network view: figures on the left, the players in
+    /// the middle, bandwidth and round trips over time on the right.
+    #[allow(clippy::too_many_lines)]
+    fn profiler_net_body(&mut self, canvas: &mut Canvas, rect: Rect) {
+        let pad = layout::PAD;
+        let legend_w = 330.0_f32.min(rect.w * 0.5);
+        let row_h = layout::ROW_H.min((rect.h - 2.0 * pad) / 7.0).max(14.0);
+        let x = rect.x + pad;
+        let mut y = rect.y + pad;
+        let Some(latest) = self.profiler.net_latest().cloned() else {
+            canvas.text(
+                x,
+                y,
+                layout::SMALL_SIZE,
+                "Network figures appear here while a game hosts or joins: Play with 2 to 4 \
+                 players (the Players menu next to Play), or a script's ctx.net.",
+                color::text_faint(),
+            );
+            return;
+        };
+        let cols = [x + 120.0, x + 190.0, x + 260.0];
+        for (cx, head) in cols.iter().zip(["now", "avg", "max"]) {
+            canvas.text(*cx, y, layout::SMALL_SIZE, head, color::text_faint());
+        }
+        y += row_h;
+        let colors = [
+            color::warn(),
+            color::axis_z(),
+            color::axis_y(),
+            color::text_dim(),
+            color::text_dim(),
+        ];
+        for (i, (name, (now, avg, max))) in self.profiler.net_rows().into_iter().enumerate() {
+            if y + row_h > rect.y + rect.h {
+                break;
+            }
+            if i < 3 {
+                canvas.fill_rounded(x, y + 3.0, 9.0, 9.0, 2.0, colors[i]);
+            }
+            canvas.text(x + 16.0, y, layout::SMALL_SIZE, name, color::text_dim());
+            for (cx, v) in cols.iter().zip([now, avg, max]) {
+                canvas.text(*cx, y, layout::SMALL_SIZE, &v, color::text_dim());
+            }
+            y += row_h;
+        }
+        if y + row_h <= rect.y + rect.h {
+            canvas.text_clipped(
+                x + 16.0,
+                y,
+                layout::SMALL_SIZE,
+                &net_status(&latest),
+                color::text_faint(),
+                legend_w - 16.0,
+            );
+        }
+
+        // The players and their round trips.
+        let mut left = legend_w + pad;
+        if rect.w >= 900.0 {
+            let px = rect.x + left;
+            let mut py = rect.y + pad;
+            canvas.text(px, py, layout::SMALL_SIZE, "Players", color::text_faint());
+            canvas.text(
+                px + 150.0,
+                py,
+                layout::SMALL_SIZE,
+                "round trip",
+                color::text_faint(),
+            );
+            py += row_h;
+            let me_host = latest.mode == "hosting";
+            for (id, name, rtt) in &latest.players {
+                if py + row_h > rect.y + rect.h {
+                    break;
+                }
+                let tag = if *id == automata_net::HOST_ID {
+                    " (host)"
+                } else {
+                    ""
+                };
+                canvas.text_clipped(
+                    px,
+                    py,
+                    layout::SMALL_SIZE,
+                    &format!("{id}. {name}{tag}"),
+                    color::text_dim(),
+                    144.0,
+                );
+                let shown = if (me_host && *id != automata_net::HOST_ID)
+                    || (!me_host && *id == automata_net::HOST_ID)
+                {
+                    format!("{rtt:.0} ms")
+                } else {
+                    "—".to_string()
+                };
+                canvas.text(
+                    px + 150.0,
+                    py,
+                    layout::SMALL_SIZE,
+                    &shown,
+                    color::text_dim(),
+                );
+                py += row_h;
+            }
+            left += 230.0;
+        }
+
+        // Bandwidth (shared scale) and round trip (its own), over time.
+        let g = Rect::new(
+            rect.x + left,
+            rect.y + pad,
+            (rect.w - left - pad).max(0.0),
+            (rect.h - 2.0 * pad).max(0.0),
+        );
+        if g.w < 40.0 || g.h < 20.0 {
+            return;
+        }
+        canvas.fill_rounded(g.x, g.y, g.w, g.h, layout::RADIUS, color::field());
+        let samples: Vec<NetSample> = self.profiler.net_samples().cloned().collect();
+        let nice = |peak: f32, floor: f32| {
+            let mut top = floor;
+            while top < peak * 1.15 {
+                top *= 2.0;
+            }
+            top
+        };
+        let top_rate = nice(
+            samples
+                .iter()
+                .map(|s| s.sent.max(s.received))
+                .fold(0.0, f32::max),
+            1000.0,
+        );
+        let top_rtt = nice(samples.iter().map(|s| s.rtt_ms).fold(0.0, f32::max), 50.0);
+        #[allow(clippy::cast_precision_loss)]
+        let step = g.w / HISTORY as f32;
+        let n = samples.len();
+        let to_x = |i: usize| {
+            #[allow(clippy::cast_precision_loss)]
+            let back = (n - 1 - i) as f32;
+            g.x + g.w - 1.0 - back * step
+        };
+        let to_y = |v: f32, top: f32| g.y + g.h - 2.0 - (v / top).min(1.0) * (g.h - 4.0);
+        for (k, pick) in [
+            (1, (|s: &NetSample| s.sent) as fn(&NetSample) -> f32),
+            (2, |s: &NetSample| s.received),
+            (0, |s: &NetSample| s.rtt_ms),
+        ] {
+            let top = if k == 0 { top_rtt } else { top_rate };
+            let points: Vec<(f32, f32)> = samples
+                .iter()
+                .enumerate()
+                .map(|(i, s)| (to_x(i), to_y(pick(s), top)))
+                .collect();
+            if points.len() > 1 {
+                canvas.polyline(&points, colors[k], 1.5);
+            }
+        }
+        canvas.text(
+            g.x + 4.0,
+            g.y + 2.0,
+            layout::SMALL_SIZE,
+            &format!("{} · {top_rtt:.0} ms", rate(top_rate)),
+            color::text_faint(),
+        );
+        canvas.stroke_rect(g.x, g.y, g.w, g.h, color::border(), 1.0);
     }
 
     /// The Profiler's middle column: the busiest slices of the frame
@@ -327,6 +671,10 @@ impl Ui {
     /// per-frame graph on the right.
     pub(super) fn profiler_body(&mut self, canvas: &mut Canvas, rect: Rect) {
         if rect.h < 24.0 {
+            return;
+        }
+        if self.profiler.view == ProfilerView::Network {
+            self.profiler_net_body(canvas, rect);
             return;
         }
         let pad = layout::PAD;
@@ -549,6 +897,35 @@ mod tests {
         assert!(p.sections()[0].max < 9.0);
         p.clear();
         assert_eq!(p.sections(), Vec::<Section>::new());
+    }
+
+    #[test]
+    fn network_figures_keep_a_bounded_history() {
+        let mut p = Profiler::default();
+        assert!(p.net_latest().is_none());
+        for i in 0..(HISTORY + 5) {
+            #[allow(clippy::cast_precision_loss)]
+            p.record_net(NetSample {
+                mode: "client",
+                rtt_ms: i as f32,
+                ..NetSample::default()
+            });
+        }
+        assert_eq!(p.net_samples().count(), HISTORY);
+        let rtt = p.net_summary(|s| s.rtt_ms);
+        #[allow(clippy::cast_precision_loss)]
+        let last = (HISTORY + 4) as f32;
+        assert!((rtt.last - last).abs() < 1e-3 && (rtt.max - last).abs() < 1e-3);
+        assert_eq!(p.net_rows()[0].1 .0, format!("{last:.0} ms"));
+        assert_eq!(net_status(p.net_latest().unwrap()), "Joined · 0 players");
+        p.paused = true;
+        p.record_net(NetSample::default());
+        assert_eq!(p.net_latest().unwrap().mode, "client");
+        p.clear();
+        assert!(p.net_latest().is_none());
+        assert_eq!(bytes(840.0), "840 B");
+        assert_eq!(rate(1234.0), "1.2 KB/s");
+        assert_eq!(bytes(2_500_000.0), "2.50 MB");
     }
 
     #[test]

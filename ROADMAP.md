@@ -1397,10 +1397,43 @@ processes talk in CI. See [Multiplayer](docs/wiki/oberon/multiplayer.md).
   player, a server beacon with a synced `laps` and a server physics ball,
   with tests that play it as **two headless processes over UDP** (in CI).
 
-#### F1d. Oberon and a co-op example ⬜ M
-Play with 2–4 players (extra client windows), simulated latency and loss,
-and the Profiler's network view. A small co-op example with headless tests
-that play it over a bad connection.
+#### F1d. Oberon and a co-op example ✅ M
+- ✅ Starting a game from the environment, before the scripts' first frame
+  (`run_scene`, exported games and Oberon's runner alike):
+  `AUTOMATA_NET_HOST` (a port, `0`, or `memory:<port>`),
+  `AUTOMATA_NET_MAX_PLAYERS`, `AUTOMATA_NET_JOIN`, `AUTOMATA_PLAYER_NAME`
+  and `AUTOMATA_NET_SIMULATE` (`"latency=100ms, jitter=10ms, loss=2%"`,
+  `script_api.parse_net_simulate`). `ctx.net.started_for_you`; while that
+  game lasts the scripts' own `host()` / `join()` are skipped (logged
+  once). `run_scene(base_dir=)` runs a scene copy with scripts and prefabs
+  from another folder.
+- ✅ Oberon: the toolbar's **Players** button (right of Play): 1 to 4
+  players and a simulated connection (Off, Good 30 ms, Fair 100 ms + 2%
+  loss, Poor 250 ms ± 50 + 5% loss; delays each way). With 2 or more, Play
+  hosts on a free UDP port (`ScriptBridge::start_with_env`), writes the
+  edited scene to `.oberon/play/players.ron` (`play::play_scene_ron`) and,
+  once hosting, opens a `run_scene` window per extra player that joins as
+  Player 2–4 (`players::ExtraPlayers`, `GuestLaunch`); their output goes to
+  the Console as `[Player n]`, and Stop closes them.
+- ✅ The Profiler's **Network** view (Frames | Network in its toolbar):
+  round trip, sent and received bytes per second, the largest snapshot and
+  all snapshots of the last send (now / avg / max), the players with their
+  round trips, a bandwidth and round-trip graph, and the figures in
+  **Copy**. `PlayNet::sample()` → `NetSample`; the core `Replicator`
+  counts objects and message sizes (`RepStats`).
+- ✅ Example: `examples/oberon/coop_crates`, 2 to 4 players pushing crates
+  onto pads to sink a gate: the server spawns an owner avatar and a server
+  crate per player on `net:player_joined`, pushes crates, raises a light
+  per covered pad, and syncs the score on the Game's attributes. Nothing
+  in it hosts or joins; alone it plays one lane.
+- ✅ Tests: the core `stats_count_objects_and_message_sizes`, Python tests
+  for the environment start and `parse_net_simulate`, Oberon unit tests
+  (setups and their environment, the guest command, windows opening once
+  hosted and reporting back, the Players menu, the Network view), an
+  Oberon test where Play hosts Co-op Crates for **three players over the
+  "Fair" connection** with two engine sessions joining over UDP, and the
+  example's tests, which play it as **three headless processes over UDP
+  with 100 ms each way and 2% loss** (in CI).
 
 #### F1e. LAN and dedicated servers ⬜ M
 LAN discovery (`ctx.net.lan_games`), joining by address, and
@@ -1839,7 +1872,7 @@ Shipped:
   Docs: Physics guide **Asking about shapes** and **Show Colliders**, API
   reference, Oberon interface and 2D pages.
 
-### H2. More things that move ⬜ L
+### H2. More things that move ✅ L
 
 #### H2a. Moving platforms, conveyors and currents ✅ M
 Kinematic bodies **carry** characters and dynamic bodies standing on them
@@ -2000,7 +2033,7 @@ auto-tiles, and sculpts and paints terrain; this track adds the level
 building tools on top. The decisions are in
 [`NEXT_PLANS.md` #11](NEXT_PLANS.md#11-level-editor--decided).
 
-### I1. 2D level painting ⬜ L
+### I1. 2D level painting ✅ L
 
 #### I1a. Tile tools ✅ M
 Rectangle, line and **fill** tools, a tile picker (Alt-click), select,
@@ -2066,7 +2099,7 @@ Done:
   --level 2` plays it. Moving from level 1 to level 2 in-game is still to
   come: behaviour scripts can't load another scene yet.
 
-### I2. 3D level building ⬜ L
+### I2. 3D level building ✅ L
 
 #### I2a. Blockout shapes ✅ L
 A **Block** component: boxes, wedges (ramps), stairs, cylinders and
@@ -2274,7 +2307,7 @@ Reorder any time by telling me.
 | 59 | I2a Blockout shapes | L | ✅ |
 | 60 | I2b Prefab brush and scatter | M | ✅ |
 | 61 | I2c Modular snapping | M | ✅ |
-| 62 | F1d Oberon and a co-op example | M | ⬜ |
+| 62 | F1d Oberon and a co-op example | M | ✅ |
 | 63 | F1e LAN and dedicated servers | M | ⬜ |
 | 64 | F1f Browser players | M | ⬜ |
 | 65 | F1g Join-code relay | M | ⬜ |

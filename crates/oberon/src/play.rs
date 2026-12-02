@@ -261,6 +261,21 @@ fn simulated_scene(doc: &Document) -> (Document, Scene) {
     (display, scene)
 }
 
+/// The scene as Play simulates it, as scene-file text, with model paths
+/// pinned to the document's folder: what extra players' windows load
+/// (see [`crate::players`]).
+///
+/// # Errors
+///
+/// When the scene can't be written as RON.
+pub fn play_scene_ron(doc: &Document) -> Result<String, String> {
+    let mut file = doc.play_copy().to_scene_file();
+    for entity in &mut file.entities {
+        pin_paths(doc, entity);
+    }
+    file.to_ron().map_err(|e| e.to_string())
+}
+
 /// Pins `entity`'s model paths (mesh / hull colliders, models) to the
 /// document's folder, so play needn't rely on the global asset root.
 fn pin_paths(doc: &Document, entity: &mut automata_core::EntityData) {

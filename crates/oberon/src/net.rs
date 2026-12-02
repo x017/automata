@@ -122,6 +122,36 @@ pub fn parse_op(v: &Json) -> Option<NetOp> {
     })
 }
 
+/// One frame's network figures, for the Profiler's Network view.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct NetSample {
+    /// `"hosting"`, `"client"`, `"connecting"` or `"offline"`.
+    pub mode: &'static str,
+    /// The port hosted on (or sent from).
+    pub port: Option<u16>,
+    /// Round trip in milliseconds: a client's to the host; the host's to
+    /// its slowest player.
+    pub rtt_ms: f32,
+    /// Bytes per second sent, over the last moment.
+    pub sent: f32,
+    /// Bytes per second received.
+    pub received: f32,
+    /// The largest replication message of the last send (the biggest
+    /// per-player snapshot on the host), in bytes.
+    pub snapshot_bytes: usize,
+    /// All of the last send's replication messages, in bytes.
+    pub snapshot_total: usize,
+    /// The last replication message received, in bytes.
+    pub received_bytes: usize,
+    /// Network objects copied.
+    pub objects: usize,
+    /// Everyone in the game: id, name, round trip in ms (the host measures
+    /// each player; a client only the host).
+    pub players: Vec<(u64, String, f32)>,
+    /// The simulated connection (all zeros: none).
+    pub conditions: LinkConditions,
+}
+
 /// Play's network session.
 #[derive(Default)]
 pub struct PlayNet {
@@ -272,6 +302,49 @@ impl PlayNet {
         }
     }
 
+    /// This frame's figures for the Profiler.
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation)]
+    pub fn sample(&self) -> NetSample {
+        let s = &self.session;
+        let hosting = s.mode() == automata_net::Mode::Hosting;
+        let ms = |secs: f64| (secs * 1000.0) as f32;
+        let players: Vec<(u64, String, f32)> = s
+            .players()
+            .into_iter()
+            .map(|p| {
+                let rtt = if hosting {
+                    s.rtt(Some(p.id))
+                } else if p.id == automata_net::HOST_ID {
+                    s.rtt(None)
+                } else {
+                    0.0
+                };
+                (p.id, p.name, ms(rtt))
+            })
+            .collect();
+        let rtt_ms = if hosting {
+            players.iter().map(|p| p.2).fold(0.0, f32::max)
+        } else {
+            ms(s.rtt(None))
+        };
+        let (sent, received) = s.bandwidth();
+        let stats = self.replicator.stats();
+        NetSample {
+            mode: s.mode().name(),
+            port: s.port(),
+            rtt_ms,
+            sent: sent as f32,
+            received: received as f32,
+            snapshot_bytes: stats.sent_bytes,
+            snapshot_total: stats.sent_total,
+            received_bytes: stats.received_bytes,
+            objects: stats.objects,
+            players,
+            conditions: s.conditions(),
+        }
+    }
+
     /// Whether scripts have used `ctx.net` this Play.
     #[must_use]
     pub fn in_use(&self) -> bool {
@@ -406,6 +479,13 @@ mod tests {
             Some(2)
         );
         assert!(last_b.get("events").is_some());
+        let (sa, sb) = (a.sample(), b.sample());
+        assert_eq!((sa.mode, sa.port), ("hosting", Some(39_201)));
+        assert_eq!(sb.mode, "client");
+        let names: Vec<&str> = sa.players.iter().map(|p| p.1.as_str()).collect();
+        assert_eq!(names, ["Ann", "Bo"]);
+        assert_eq!(sa.objects, 0, "nothing replicated without a scene");
+        assert_eq!(PlayNet::default().sample().mode, "offline");
 
         b.apply(&[NetOp::Send {
             name: "chat".into(),

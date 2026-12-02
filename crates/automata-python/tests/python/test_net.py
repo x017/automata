@@ -306,6 +306,78 @@ def test_without_a_networking_driver(tmp_path):
     assert got == [(1, 5)]
 
 
+HOSTS_ITSELF = """
+def start(entity, ctx):
+    entity.state["log"] = log = []
+    ctx.subscribe("net:player_joined", lambda m: log.append(m.data["name"]))
+    entity.state["auto"] = (ctx.net.mode, ctx.net.started_for_you)
+    ctx.net.host(port=41099, memory=True)  # skipped: the game started already
+"""
+
+
+def test_the_environment_hosts_and_joins_before_the_scripts(tmp_path, monkeypatch):
+    a, ra = make_host(tmp_path, "a")
+    b, rb = make_host(tmp_path, "b")
+    (tmp_path / "a" / "lobby.py").write_text(HOSTS_ITSELF)
+    (tmp_path / "b" / "lobby.py").write_text(HOSTS_ITSELF)
+    monkeypatch.setenv("AUTOMATA_PLAYER_NAME", "Ann")
+    monkeypatch.setenv("AUTOMATA_NET_HOST", "memory:41020")
+    monkeypatch.setenv("AUTOMATA_NET_MAX_PLAYERS", "3")
+    monkeypatch.setenv("AUTOMATA_NET_SIMULATE", "latency=20ms, loss=0%")
+    out = a.frame(ra, delta=1 / 60)
+    assert [op[0] for op in out.net] == ["simulate", "host"]
+    assert out.net[0][1] == pytest.approx({"latency": 0.02, "jitter": 0.0, "loss": 0.0,
+                                           "duplicate": 0.0})
+    assert out.net[1][1]["max_players"] == 3 and out.net[1][1]["name"] == "Ann"
+    a.backend.net.apply(out.net, a.backend.log)
+    assert a.entities[1].state["auto"] == ("hosting", True)
+    monkeypatch.delenv("AUTOMATA_NET_HOST")
+    monkeypatch.setenv("AUTOMATA_NET_JOIN", "memory:41020")
+    monkeypatch.setenv("AUTOMATA_PLAYER_NAME", "Bo")
+    frame((b, rb))
+    assert b.entities[1].state["auto"] == ("connecting", True)
+    for _ in range(30):
+        frame((a, ra), (b, rb))
+    na, nb = a.ctx.net, b.ctx.net
+    assert na.hosting and na.port == 41020 and nb.mode == "client" and nb.me == 2
+    assert sorted(log(a)) == ["Ann", "Bo"] and sorted(log(b)) == ["Ann", "Bo"]
+    skipped = [m for _, m in a.backend.logs if "skipped" in m]
+    assert len(skipped) == 1 and "hosted for you" in skipped[0]
+    # Left, the scripts may host again themselves.
+    nb.leave()
+    assert not nb._already_started("join")
+    a.backend.net.close()
+
+
+def test_simulated_connections_read_from_text():
+    assert api.parse_net_simulate("latency=100ms, jitter=0.01, loss=2%,duplicate=0") == \
+        pytest.approx({"latency": 0.1, "jitter": 0.01, "loss": 0.02, "duplicate": 0.0})
+    assert api.parse_net_simulate("latency=0.25s") == {"latency": 0.25}
+    assert api.parse_net_simulate("") == {}
+    with pytest.raises(ValueError, match="unknown network setting"):
+        api.parse_net_simulate("lag=100ms")
+    with pytest.raises(ValueError, match="needs a number"):
+        api.parse_net_simulate("loss=lots")
+
+
+def test_the_environment_needs_a_networking_driver(tmp_path, monkeypatch):
+    class Plain(api.Backend):
+        def __init__(self):
+            self.logs = []
+
+        def base_dir(self):
+            return str(tmp_path)
+
+        def log(self, level, message):
+            self.logs.append((level, message))
+
+    monkeypatch.setenv("AUTOMATA_NET_JOIN", "127.0.0.1:7777")
+    host = api.ScriptHost(Plain())
+    host.frame([])
+    assert host.ctx.net.offline and not host.ctx.net.started_for_you
+    assert "can't network" in host.backend.logs[0][1]
+
+
 def test_the_net_driver_reports_bad_requests(tmp_path):
     logs = []
     driver = api.NetDriver(at.NetSession())

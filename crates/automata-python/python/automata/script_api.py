@@ -128,6 +128,7 @@ __all__ = [
     "Message",
     "Net",
     "NetDriver",
+    "parse_net_simulate",
     "NetPlayer",
     "ScriptHost",
     "Subscription",
@@ -9307,6 +9308,45 @@ NET_MAX_MESSAGE = 32 * 1024
 #: take them.
 NET_EVENTS = ("connected", "player_joined", "player_left", "disconnected")
 
+#: Environment variables that start a game's networking before its scripts
+#: do (Oberon's Play with more than one player, dedicated hosts, tests):
+#: host on a port (``"0"``: a free one; ``"memory:<port>"``: in process),
+#: join an address, how many may play, and a simulated connection
+#: (:func:`parse_net_simulate`'s text).
+NET_HOST_ENV = "AUTOMATA_NET_HOST"
+NET_JOIN_ENV = "AUTOMATA_NET_JOIN"
+NET_MAX_PLAYERS_ENV = "AUTOMATA_NET_MAX_PLAYERS"
+NET_SIMULATE_ENV = "AUTOMATA_NET_SIMULATE"
+
+
+def parse_net_simulate(text):
+    """Reads a simulated connection, ``"latency=100ms, jitter=10ms,
+    loss=2%, duplicate=0"`` (any of them, in any order), into
+    :meth:`Net.simulate`'s keyword arguments. Times are seconds unless they
+    end in ``ms``; shares are 0 to 1 unless they end in ``%``."""
+    out = {}
+    for part in str(text).replace(";", ",").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        key, sep, value = part.partition("=")
+        key, value = key.strip().lower(), value.strip().lower()
+        if not sep or key not in ("latency", "jitter", "loss", "duplicate"):
+            raise ValueError(f"unknown network setting {part!r}: use latency, jitter, loss "
+                             "and duplicate, like \"latency=100ms, loss=2%\"")
+        scale = 1.0
+        if value.endswith("ms"):
+            value, scale = value[:-2], 0.001
+        elif value.endswith("%"):
+            value, scale = value[:-1], 0.01
+        elif value.endswith("s"):
+            value = value[:-1]
+        try:
+            out[key] = float(value) * scale
+        except ValueError:
+            raise ValueError(f"{key} needs a number, not {value!r}") from None
+    return out
+
 
 class NetPlayer:
     """A player in a network game (``ctx.net.players``): ``id`` (the host
@@ -9453,6 +9493,9 @@ class Net:
                        "bw": [0.0, 0.0]}
         self._identity = None
         self._local = []  # loop-back messages when the driver has no networking
+        #: How the environment started the game ("host"/"join"), "" if it
+        #: didn't, None before the first frame looked.
+        self._auto = None
 
     # --- state ------------------------------------------------------------
 
@@ -9550,6 +9593,60 @@ class Net:
             name = os.environ.get("AUTOMATA_PLAYER_NAME", "")
         return str(name)
 
+    @property
+    def started_for_you(self) -> bool:
+        """Whether the game was hosted or joined before your scripts ran:
+        by Oberon's **Players** setting (Play with 2 to 4 players), or the
+        ``AUTOMATA_NET_HOST`` / ``AUTOMATA_NET_JOIN`` environment variables.
+        While that game lasts, :meth:`host` and :meth:`join` do nothing."""
+        return bool(self._auto)
+
+    def _already_started(self, what):
+        if self._auto and not self.offline:
+            if not getattr(self, "_told", False):
+                self._told = True
+                self._host.backend.log("info", f"ctx.net.{what}() skipped: this game was "
+                                       f"already {'hosted' if self._auto == 'host' else 'joined'} "
+                                       "for you (Oberon's Players setting)")
+            return True
+        return False
+
+    def _autostart(self, environ=None):
+        """Hosts or joins as the environment says, once, before the first
+        frame's scripts (see :data:`NET_HOST_ENV`)."""
+        if self._auto is not None:
+            return
+        self._auto = ""
+        env = os.environ if environ is None else environ
+        host = str(env.get(NET_HOST_ENV, "")).strip()
+        join = str(env.get(NET_JOIN_ENV, "")).strip()
+        simulate = str(env.get(NET_SIMULATE_ENV, "")).strip()
+        if not host and not join and not simulate:
+            return
+        log = self._host.backend.log
+        if not self._host.backend.networking():
+            if host or join:
+                log("warn", f"{NET_HOST_ENV if host else NET_JOIN_ENV} is set, but this game "
+                    "can't network")
+            return
+        try:
+            if simulate:
+                # Before hosting: it applies to games started later too.
+                self.simulate(**parse_net_simulate(simulate))
+            if not host and not join:
+                return
+            if host:
+                memory = host.lower().startswith("memory:")
+                port = int(host.split(":", 1)[1] if memory else host)
+                players = int(str(env.get(NET_MAX_PLAYERS_ENV, "") or 4))
+                self.host(port, max_players=players, memory=memory)
+                self._auto = "host"
+            else:
+                self.join(join)
+                self._auto = "join"
+        except (TypeError, ValueError) as exc:
+            log("warn", f"couldn't start the network game from the environment: {exc}")
+
     def host(self, port: int = NET_DEFAULT_PORT, max_players: int = 4, name: str | None = None,
              *, memory: bool = False) -> None:
         """Starts hosting: others can join on ``port`` (UDP; ``0`` picks a
@@ -9559,8 +9656,10 @@ class Net:
         your player name (default: the ``AUTOMATA_PLAYER_NAME`` environment
         variable, else ``"Player 1"``). ``memory=True`` hosts inside this
         process only (``memory:<port>``), for tests. Leaves any game you're
-        in first."""
+        in first (unless the game was :attr:`started_for_you`)."""
         self._need_driver("host")
+        if self._already_started("host"):
+            return
         port, max_players = int(port), int(max_players)
         if not 0 <= port <= 65535:
             raise ValueError(f"port must be 0 to 65535, not {port}")
@@ -9578,8 +9677,10 @@ class Net:
         ``"memory:<port>"``. You're :attr:`connecting` until the host
         answers: then ``net:connected`` and a ``net:player_joined`` for
         everyone there, or ``net:disconnected`` with the reason. Leaves any
-        game you're in first."""
+        game you're in first (unless the game was :attr:`started_for_you`)."""
         self._need_driver("join")
+        if self._already_started("join"):
+            return
         address = str(address).strip()
         if not address:
             raise ValueError("join needs an address, like \"192.168.1.20:7777\"")
@@ -10066,6 +10167,7 @@ class ScriptHost:
             self._last_check = elapsed
             self.reload_changed()
         self._deliver_net()
+        self.ctx.net._autostart()
         self._deliver_animation_events()
         self._deliver_joint_breaks()
         if self._timers:

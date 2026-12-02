@@ -144,6 +144,11 @@ pub enum UiAction {
     Toggle2D,
     /// Show (or hide) every collider's outline in the scene view.
     ToggleColliders,
+    /// How many play (the Players menu).
+    SetPlayers(u8),
+    /// A simulated connection for Play (an index into
+    /// [`crate::players::NET_PRESETS`]).
+    SetNetwork(usize),
     /// Open the Array dialog for an entity.
     DuplicateAlong(u64),
     /// Show the Files panel in the left sidebar.
@@ -980,6 +985,23 @@ impl Ui {
                         "Show Colliders: off"
                     },
                 );
+            }
+            UiAction::SetPlayers(n) => {
+                self.players.players = n.clamp(1, crate::players::MAX_PLAYERS);
+                if n > 1 {
+                    self.log(
+                        super::LogLevel::Info,
+                        format!(
+                            "Play with {n} players: Oberon hosts and opens {} window{} that \
+                             join. The game spawns each player's avatar on net:player_joined.",
+                            n - 1,
+                            if n == 2 { "" } else { "s" }
+                        ),
+                    );
+                }
+            }
+            UiAction::SetNetwork(i) => {
+                self.players.network = i.min(crate::players::NET_PRESETS.len() - 1);
             }
             UiAction::BuildSettings => {
                 self.load_build_settings(doc.path.as_deref());
