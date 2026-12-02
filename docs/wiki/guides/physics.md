@@ -90,6 +90,14 @@ stores only the path.
 - Boxes, balls and capsules are still the cheapest. Prefer them when they
   fit.
 
+An empty path, `Collider3D.mesh("")`, means the entity's own mesh: the
+triangles its `MeshRenderer` draws (a custom mesh, or a model). Oberon's
+**Convert to Mesh** sets this up for converted blocks.
+
+[Blocks](../oberon/blockout.md) need no collider at all: they're static
+scenery with their exact shape, holes from subtract blocks included. A
+block with its own `Collider3D` collides with that collider instead.
+
 > **2D and 3D are separate worlds.** A `Collider2D` never touches a
 > `Collider3D`. Pick one per game; per entity, use the matching family.
 

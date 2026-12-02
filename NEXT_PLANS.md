@@ -954,14 +954,15 @@ after physics.
 |---|---|---|
 | **I1a** ✅ | Tile tools, stamps, flipped and rotated tiles. | M |
 | **I1b** ✅ | Layers panel, parallax, rule tiles; a second Pixel Peaks level. | L |
-| **I2a** | Blocks: shapes, face handles, world UVs, subtraction, baking. | L |
+| **I2a** ✅ | Blocks: shapes, face handles, world UVs, subtraction, baking. | L |
 | **I2b** | Prefab brush and scatter. | M |
 | **I2c** | Snap points, vertex and surface snapping, Array; a 3D level built in Oberon. | M |
 
-### Still open
+### Settled
 
-- Whether blocks should allow free vertex editing (any shape), or stay
-  parametric shapes plus subtraction.
+- Blocks stay parametric shapes plus subtraction (I2a), so scene files
+  keep a few numbers per block instead of triangles. **Convert to Mesh** is
+  the way out to a plain mesh when a shape needs more than that.
 
 ## 12. AI game-making through MCP 🟡 proposed
 

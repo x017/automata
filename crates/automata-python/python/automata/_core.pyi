@@ -1762,6 +1762,65 @@ class Layers2D:
     def get(self, name: str) -> Optional[Layer2D]: ...
     def __len__(self) -> int: ...
 
+class BlockFace:
+    """How one side of a block looks: its own material and texture placement."""
+
+    def __init__(
+        self, material: str = "", offset: Tuple[float, float] = (0.0, 0.0), scale: float = 1.0
+    ) -> None: ...
+    @property
+    def material(self) -> str: ...
+    @property
+    def offset(self) -> Tuple[float, float]: ...
+    @property
+    def scale(self) -> float: ...
+
+class Block:
+    """A blockout shape: box, wedge (ramp), stairs, cylinder or arch.
+
+    Draws with the entity's mesh look and collides as static scenery; a
+    ``subtract=True`` block cuts its shape out of the blocks it overlaps.
+    Baked to triangles once, when the scene loads.
+    """
+
+    def __init__(
+        self,
+        kind: str = "box",
+        size: Optional[Tuple[float, float, float]] = None,
+        *,
+        steps: int = 6,
+        sides: int = 16,
+        thickness: float = 0.5,
+        subtract: bool = False,
+        collider: bool = True,
+        tile: float = 1.0,
+        world_uv: bool = True,
+        faces: Optional[Dict[str, BlockFace]] = None,
+    ) -> None: ...
+    @property
+    def kind(self) -> str: ...
+    @property
+    def size(self) -> Tuple[float, float, float]: ...
+    @property
+    def steps(self) -> Optional[int]: ...
+    @property
+    def sides(self) -> Optional[int]: ...
+    @property
+    def thickness(self) -> Optional[float]: ...
+    @property
+    def subtract(self) -> bool: ...
+    @property
+    def collider(self) -> bool: ...
+    @property
+    def tile(self) -> float: ...
+    @property
+    def world_uv(self) -> bool: ...
+    @property
+    def faces(self) -> Dict[str, BlockFace]: ...
+    def face(self, side_name: str) -> BlockFace: ...
+    def with_face(self, side_name: str, face: BlockFace) -> "Block": ...
+    def triangle_count(self) -> int: ...
+
 class Navigation:
     """The scene's navigation mesh settings and where it's baked to."""
 
@@ -2173,7 +2232,8 @@ class Collider3D:
     @classmethod
     def mesh(cls, model: Union[str, os.PathLike[str]]) -> Collider3D:
         """A model's exact triangles, at the entity's scale (static scenery;
-        a dynamic body plays it as its convex hull)."""
+        a dynamic body plays it as its convex hull). An empty path: the
+        entity's own mesh."""
     @classmethod
     def convex_hull(cls, model: Union[str, os.PathLike[str]]) -> Collider3D:
         """The convex hull of a model's vertices, at the entity's scale."""

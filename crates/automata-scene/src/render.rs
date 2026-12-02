@@ -483,6 +483,22 @@ pub struct MeshVisual {
     /// surface are used.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub material: String,
+    /// More geometry drawn with the same transform, each with its own
+    /// material file (a block's faces with their own materials). Not for
+    /// models.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<MeshPart>,
+}
+
+/// Extra geometry of a [`MeshVisual`] drawn with its own material.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct MeshPart {
+    /// The geometry, in the entity's space.
+    pub data: MeshData,
+    /// A material file (`.mat.ron`). Empty, or one that fails to load:
+    /// the visual's own colour and surface.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub material: String,
 }
 
 /// How a [`MeshVisual`]'s surface responds to light, on top of its color.
@@ -640,6 +656,7 @@ impl MeshVisual {
             surface: Surface::default(),
             draw_distance: 0.0,
             material: String::new(),
+            parts: Vec::new(),
         }
     }
 
@@ -655,6 +672,7 @@ impl MeshVisual {
             surface: Surface::default(),
             draw_distance: 0.0,
             material: String::new(),
+            parts: Vec::new(),
         }
     }
 
@@ -669,6 +687,7 @@ impl MeshVisual {
             surface: Surface::default(),
             draw_distance: 0.0,
             material: String::new(),
+            parts: Vec::new(),
         }
     }
 
@@ -683,7 +702,16 @@ impl MeshVisual {
             surface: Surface::default(),
             draw_distance: 0.0,
             material: String::new(),
+            parts: Vec::new(),
         }
+    }
+
+    /// This visual with extra geometry drawn with other materials (see
+    /// [`Self::parts`]).
+    #[must_use]
+    pub fn with_parts(mut self, parts: Vec<MeshPart>) -> Self {
+        self.parts = parts;
+        self
     }
 
     /// This visual with a different [`Surface`].
@@ -706,7 +734,15 @@ impl MeshVisual {
     /// file and problem).
     #[must_use]
     pub fn load_material(&self) -> Option<Arc<automata_assets::MaterialAsset>> {
-        let path = self.material.trim();
+        Self::load_material_file(&self.material)
+    }
+
+    /// The material file at `path` (relative to the asset root), loaded
+    /// through the shared cache. `None` for an empty path, or when it
+    /// fails to load (logged once per file and problem).
+    #[must_use]
+    pub fn load_material_file(path: &str) -> Option<Arc<automata_assets::MaterialAsset>> {
+        let path = path.trim();
         if path.is_empty() {
             return None;
         }
@@ -761,6 +797,7 @@ impl MeshVisual {
             surface: Surface::default(),
             draw_distance: 0.0,
             material: String::new(),
+            parts: Vec::new(),
         }
     }
 }
@@ -802,6 +839,7 @@ pub fn materialize_visuals(
     crate::terrain::prepare_terrains(world, renderer);
     crate::sprite2d::prepare_sprites(world, renderer);
     crate::post_shader::prepare_post_shaders(world, renderer);
+    crate::blocks::bake_blocks(world);
     let mut materialized = 0;
     for entity in pending_visuals(world) {
         // Scope the hecs Ref borrow: it has a Drop impl, so without the
@@ -880,20 +918,9 @@ pub fn materialize_visuals(
                 posed.or_else(|| model.rig.as_ref().map(|rig| rig.rest_palette().into()));
             component
         } else {
-            let mesh = renderer.create_mesh(&visual.data);
-            let material = shared.unwrap_or_else(|| {
-                renderer.create_pbr_material(
-                    &visual.surface.params(visual.color),
-                    automata_renderer::MaterialTextures::default(),
-                )
-            });
-            let mut component = MeshRenderer::new(mesh, material);
-            if visual.draw_distance > 0.0 {
-                component.lods = vec![Some(Arc::new(automata_renderer::MeshLod {
-                    levels: Vec::new(),
-                    draw_distance: visual.draw_distance,
-                }))];
-            }
+            let Some(component) = primitive_renderer(&visual, shared.as_ref(), renderer) else {
+                continue;
+            };
             component
         };
         if world.insert_one(entity, component).is_ok() {
@@ -901,6 +928,47 @@ pub fn materialize_visuals(
         }
     }
     materialized
+}
+
+/// The renderer for a primitive or custom visual: its mesh with the
+/// visual's material, then each part with its own; empty ones (a block
+/// whose every face has its own material) are skipped. `None` when there's
+/// nothing to draw.
+fn primitive_renderer(
+    visual: &MeshVisual,
+    shared: Option<&automata_renderer::Material>,
+    renderer: &automata_renderer::Renderer,
+) -> Option<MeshRenderer> {
+    let own = || {
+        renderer.create_pbr_material(
+            &visual.surface.params(visual.color),
+            automata_renderer::MaterialTextures::default(),
+        )
+    };
+    let mut meshes = Vec::with_capacity(1 + visual.parts.len());
+    if !visual.data.indices.is_empty() || visual.parts.is_empty() {
+        let material = shared.cloned().unwrap_or_else(own);
+        meshes.push((renderer.create_mesh(&visual.data), material));
+    }
+    for part in visual.parts.iter().filter(|p| !p.data.indices.is_empty()) {
+        let material = MeshVisual::load_material_file(&part.material)
+            .map(|asset| asset.gpu(renderer))
+            .or_else(|| shared.cloned())
+            .unwrap_or_else(own);
+        meshes.push((renderer.create_mesh(&part.data), material));
+    }
+    let mut meshes = meshes.into_iter();
+    let (mesh, material) = meshes.next()?;
+    let mut component = MeshRenderer::new(mesh, material);
+    component.parts.extend(meshes);
+    if visual.draw_distance > 0.0 {
+        let lod = Arc::new(automata_renderer::MeshLod {
+            levels: Vec::new(),
+            draw_distance: visual.draw_distance,
+        });
+        component.lods = vec![Some(lod); 1 + component.parts.len()];
+    }
+    Some(component)
 }
 
 #[cfg(test)]

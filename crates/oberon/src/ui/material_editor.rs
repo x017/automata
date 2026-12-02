@@ -1138,9 +1138,10 @@ impl Ui {
         }
     }
 
-    /// The Inspector's Material row for a Mesh Renderer: the file (click
-    /// to pick another, double-click to edit it), Edit and ×. Returns the
-    /// next row's y.
+    /// The Inspector's Material row for a Mesh Renderer (or, with `side`,
+    /// one side of a Block): the file (click to pick another, double-click
+    /// to edit it), Edit and ×. Returns the next row's y.
+    #[allow(clippy::too_many_arguments)] // a row: where, whose, which slot
     pub(super) fn material_row(
         &mut self,
         canvas: &mut Canvas,
@@ -1150,6 +1151,7 @@ impl Ui {
         w: f32,
         id: u64,
         rel: &str,
+        side: Option<automata_scene::BlockSide>,
     ) -> f32 {
         let editing = self.play == super::PlayState::Editing;
         let rel = rel.trim();
@@ -1174,10 +1176,12 @@ impl Ui {
             );
             canvas.stroke_rounded(r.x, r.y, r.w, r.h, 3.0, color::border(), 1.0);
             let (text, c) = if rel.is_empty() {
-                (
-                    "None · drop a .mat.ron here".to_string(),
-                    color::text_faint(),
-                )
+                let none = if side.is_some() {
+                    "The block's own · click to choose"
+                } else {
+                    "None · drop a .mat.ron here"
+                };
+                (none.to_string(), color::text_faint())
             } else if automata_assets::load_material(rel).is_ok() {
                 (rel.to_string(), color::accent_soft())
             } else {
@@ -1203,7 +1207,11 @@ impl Ui {
                         self.out.push(Intent::OpenScript(f.clone()));
                     }
                 } else if self.p.pressed {
-                    self.open_file_dialog(super::menus::DialogKind::ChooseMaterial(id), None);
+                    let kind = match side {
+                        Some(side) => super::menus::DialogKind::ChooseBlockMaterial(id, side),
+                        None => super::menus::DialogKind::ChooseMaterial(id),
+                    };
+                    self.open_file_dialog(kind, None);
                 }
             }
             if !rel.is_empty() {
@@ -1221,9 +1229,23 @@ impl Ui {
                 self.tip(edit, "Edit the material");
                 let clear = Rect::new(edit.x + 40.0, y, 24.0, layout::FIELD_H);
                 if self.button(canvas, clear, "×", style) {
-                    self.out.push(Intent::SetMaterial { id, path: None });
+                    self.out.push(match side {
+                        Some(side) => Intent::SetBlockMaterial {
+                            id,
+                            side,
+                            path: None,
+                        },
+                        None => Intent::SetMaterial { id, path: None },
+                    });
                 }
-                self.tip(clear, "Use the object's own colour again");
+                self.tip(
+                    clear,
+                    if side.is_some() {
+                        "Use the block's own look on this side again"
+                    } else {
+                        "Use the object's own colour again"
+                    },
+                );
             }
         }
         y + layout::ROW_STEP

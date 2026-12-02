@@ -114,6 +114,10 @@ pub struct EntityData {
     /// Primitive mesh visual.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mesh_visual: Option<MeshVisualData>,
+    /// A blockout shape (box, ramp, stairs, cylinder, arch), drawn with
+    /// the mesh's look and baked to triangles when the scene loads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block: Option<automata_scene::Block>,
     /// Which clip an animated model plays (the model is the mesh's).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub animation: Option<Animation>,
@@ -313,6 +317,10 @@ pub struct MeshVisualData {
     /// (the default, omitted from the file): none.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub material: String,
+    /// More geometry with materials of their own (a block converted to a
+    /// mesh keeps its face materials this way). Custom meshes only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<automata_scene::MeshPart>,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // serde's signature
@@ -368,6 +376,7 @@ impl From<&MeshVisual> for MeshVisualData {
             surface: visual.surface,
             draw_distance: visual.draw_distance,
             material: visual.material.clone(),
+            parts: visual.parts.clone(),
         }
     }
 }
@@ -384,6 +393,7 @@ impl From<&MeshVisualData> for MeshVisual {
         .with_surface(data.surface)
         .with_draw_distance(data.draw_distance)
         .with_material(&data.material)
+        .with_parts(data.parts.clone())
     }
 }
 
@@ -462,8 +472,17 @@ impl SceneFile {
             data.grass = eref.get::<&automata_scene::Grass>().map(|g| (*g).clone());
             data.terrain = eref.get::<&automata_scene::Terrain>().map(|t| (*t).clone());
             data.scatter = eref.get::<&automata_scene::Scatter>().map(|s| (*s).clone());
+            data.block = eref.get::<&automata_scene::Block>().map(|b| (*b).clone());
             if let Some(visual) = eref.get::<&MeshVisual>() {
-                data.mesh_visual = Some(MeshVisualData::from(&*visual));
+                let mut mesh = MeshVisualData::from(&*visual);
+                if data.block.is_some() {
+                    // The block rebuilds the triangles; only the look is kept.
+                    mesh.primitive = PrimitiveData::Custom {
+                        mesh: MeshData::new(Vec::new(), Vec::new()),
+                    };
+                    mesh.parts.clear();
+                }
+                data.mesh_visual = Some(mesh);
             }
             if let Some(animation) = eref.get::<&Animation>() {
                 data.animation = Some(Animation::clone(&animation));
@@ -545,12 +564,18 @@ impl SceneFile {
     /// for simulation or rendering. Entities get a `GlobalTransform` so
     /// the renderer's draw-list recording sees them immediately. Returns
     /// the spawned entities, in file order.
+    ///
+    /// Blocks are baked once everything is in, so subtract blocks cut the
+    /// blocks they overlap wherever they are in the file.
     pub fn apply_to_world(&self, world: &mut SceneWorld) -> Vec<Entity> {
         world.clear();
-        self.entities
+        let spawned = self
+            .entities
             .iter()
             .map(|data| spawn_entity(world, data))
-            .collect()
+            .collect();
+        automata_scene::bake_blocks(world);
+        spawned
     }
 
     /// Pretty-printed RON with two-space indentation.
@@ -647,6 +672,9 @@ pub fn spawn_entity(world: &mut SceneWorld, data: &EntityData) -> Entity {
     }
     if let Some(visual) = &data.mesh_visual {
         let _ = world.insert_one(entity, MeshVisual::from(visual));
+    }
+    if let Some(block) = &data.block {
+        let _ = world.insert_one(entity, block.clone());
     }
     if let Some(animation) = &data.animation {
         let _ = world.insert_one(entity, animation.clone());
@@ -897,6 +925,7 @@ mod tests {
                     surface,
                     draw_distance: 0.0,
                     material: String::new(),
+                    parts: Vec::new(),
                 }),
                 ..Default::default()
             }],
@@ -946,6 +975,7 @@ mod tests {
                     surface: Surface::default(),
                     draw_distance: 0.0,
                     material: material.into(),
+                    parts: Vec::new(),
                 }),
                 ..Default::default()
             }],
@@ -980,6 +1010,7 @@ mod tests {
                     surface: Surface::default(),
                     draw_distance: 80.0,
                     material: String::new(),
+                    parts: Vec::new(),
                 }),
                 ..Default::default()
             }],
@@ -1008,6 +1039,79 @@ mod tests {
     }
 
     #[test]
+    fn blocks_bake_on_load_and_save_as_blocks_not_triangles() {
+        use automata_scene::{BakedBlock, Block, BlockFace, BlockSide};
+        let wall = EntityData {
+            name: Some("Wall".into()),
+            transform: Some(TransformData {
+                position: [0.0, 1.5, 0.0],
+                ..TransformData::default()
+            }),
+            mesh_visual: Some(MeshVisualData {
+                primitive: PrimitiveData::Custom {
+                    mesh: MeshData::new(Vec::new(), Vec::new()),
+                },
+                color: [0.8, 0.4, 0.2, 1.0],
+                surface: Surface::default(),
+                draw_distance: 0.0,
+                material: String::new(),
+                parts: Vec::new(),
+            }),
+            block: Some(Block::cube(glam::Vec3::new(4.0, 3.0, 0.5)).with_face(
+                BlockSide::Front,
+                BlockFace {
+                    material: "brick.mat.ron".into(),
+                    ..BlockFace::default()
+                },
+            )),
+            ..Default::default()
+        };
+        // The door comes first in the file: cuts don't depend on order.
+        let door = EntityData {
+            name: Some("Door".into()),
+            transform: Some(TransformData {
+                position: [0.0, 1.0, 0.0],
+                ..TransformData::default()
+            }),
+            block: Some(Block::cube(glam::Vec3::new(1.0, 2.0, 1.0)).subtracting()),
+            ..Default::default()
+        };
+        let file = SceneFile {
+            version: SCENE_FILE_VERSION,
+            entities: vec![door, wall],
+        };
+        let text = file.to_ron().unwrap();
+        assert!(
+            text.contains("block: Some((") && text.contains("subtract: true"),
+            "{text}"
+        );
+        assert_eq!(SceneFile::from_ron(&text).unwrap(), file);
+
+        let mut world = SceneWorld::new();
+        let spawned = file.apply_to_world(&mut world);
+        {
+            let visual = world.get::<&MeshVisual>(spawned[1]).unwrap();
+            // Box faces bar the brick front, plus the door's three sides
+            // and the cut-up back: more than a plain box's 5 faces.
+            assert!(
+                visual.data.indices.len() > 5 * 6,
+                "{}",
+                visual.data.indices.len()
+            );
+            assert_eq!(visual.parts.len(), 1);
+            assert_eq!(visual.parts[0].material, "brick.mat.ron");
+            assert_eq!(visual.color, [0.8, 0.4, 0.2, 1.0]);
+            assert!(world.get::<&BakedBlock>(spawned[1]).unwrap().collider);
+            assert!(world.get::<&MeshVisual>(spawned[0]).is_err());
+        }
+        // Saved back, the wall is its block and look again, not triangles.
+        let again = SceneFile::from_world(&world);
+        assert_eq!(again.entities[1].block, file.entities[1].block);
+        assert_eq!(again.entities[1].mesh_visual, file.entities[1].mesh_visual);
+        assert_eq!(again.entities[0].block, file.entities[0].block);
+    }
+
+    #[test]
     fn model_meshes_and_collider_offsets_round_trip() {
         let dir = std::env::temp_dir().join(format!("scene-model-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -1023,6 +1127,7 @@ mod tests {
                 surface: Surface::default(),
                 draw_distance: 0.0,
                 material: String::new(),
+                parts: Vec::new(),
             }),
             collider_3d: Some(
                 automata_physics::Collider3D::cuboid(1.0, 1.0, 0.02).offset([0.5, 0.5, 0.0]),

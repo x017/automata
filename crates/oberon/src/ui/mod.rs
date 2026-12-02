@@ -32,6 +32,7 @@ pub mod anim_editor;
 mod anim_panels;
 pub mod assets_panel;
 pub mod attributes;
+mod block;
 pub mod brush;
 pub mod clip_files;
 mod code_view;
@@ -533,6 +534,31 @@ pub enum Intent {
     /// Trace the entity's sprite (its opaque pixels) into a polygon for its
     /// 2D collider.
     OutlineFromSprite(u64),
+    /// Drag a block's face so the block measures `extent` metres along
+    /// that axis (the opposite face stays put). A drag sends `gesture:
+    /// true` edits and ends with [`Intent::EndGesture`], one undo step.
+    ResizeBlock {
+        /// Entity id.
+        id: u64,
+        /// The face dragged.
+        side: automata_scene::BlockSide,
+        /// The block's new size along the face's axis.
+        extent: f32,
+        /// Part of a drag.
+        gesture: bool,
+    },
+    /// Put a material file on one side of a block (`None` clears it).
+    SetBlockMaterial {
+        /// Entity id.
+        id: u64,
+        /// Which side.
+        side: automata_scene::BlockSide,
+        /// The `.mat.ron` file.
+        path: Option<PathBuf>,
+    },
+    /// Turn a block into a plain mesh of its baked triangles (cuts and
+    /// face materials kept, colliding with its own mesh).
+    ConvertBlock(u64),
     /// A collision layer edit: the scene's layers (on its Physics
     /// Settings) or the entity's layer.
     EditLayers {
@@ -1052,6 +1078,20 @@ enum Drag {
         index: Option<usize>,
         moved: bool,
     },
+    /// Dragging `side`'s face of block `id`: the ray's closest pass to the
+    /// line through the face's centre (`origin`, along `normal`) measured
+    /// `start_t` at the press, when the block measured `start_extent`;
+    /// `per_metre` is world metres per block metre along that axis.
+    BlockFace {
+        id: u64,
+        side: automata_scene::BlockSide,
+        origin: Vec3,
+        normal: Vec3,
+        start_t: f32,
+        start_extent: f32,
+        per_metre: f32,
+        moved: bool,
+    },
     /// Press on a number field: drag scrubs; a click starts typing.
     Scrub {
         id: u64,
@@ -1184,6 +1224,8 @@ pub struct Ui {
     /// Whether the view's floating toolbar shows the tile tools (set each
     /// frame).
     tile_toolbar: bool,
+    /// The block side the Inspector's Face rows edit.
+    block_side: automata_scene::BlockSide,
     /// Pictures of sprite frames and tiles for the Inspector.
     thumbs_2d: sprite2d::Thumbs2D,
     /// The animation preview's time bar is being dragged.
@@ -1326,6 +1368,7 @@ impl Ui {
             brush: brush::Brush::default(),
             tiles: tile_tools::TileTools::default(),
             tile_toolbar: false,
+            block_side: automata_scene::BlockSide::Top,
             thumbs_2d: sprite2d::Thumbs2D::default(),
             anim_scrub: false,
             menu_fresh: false,
@@ -2962,20 +3005,32 @@ impl Ui {
                 y += 6.0;
             }
         }
+        if d.block.is_some() {
+            let kind = ComponentKind::Block;
+            let (ny, open) = self.section(canvas, x, y, w, kind.label(), id, Some(kind), false);
+            y = ny;
+            if open {
+                y = self.block_rows(canvas, doc, x, y, w, e);
+                y += 6.0;
+            }
+        }
         if d.mesh_visual.is_some() {
             let kind = ComponentKind::Mesh;
             let (ny, open) = self.section(canvas, x, y, w, kind.label(), id, Some(kind), false);
             y = ny;
             if open {
-                y = self.choice_row(canvas, x, y, w, e, "Primitive", Choice::MeshPrimitive);
-                y = self.model_rows(canvas, doc, x, y, w, e);
-                y = self.float_row(canvas, x, y, w, e, "Size", Field::MeshSize);
+                // A block decides the shape; the mesh keeps only the look.
+                if d.block.is_none() {
+                    y = self.choice_row(canvas, x, y, w, e, "Primitive", Choice::MeshPrimitive);
+                    y = self.model_rows(canvas, doc, x, y, w, e);
+                    y = self.float_row(canvas, x, y, w, e, "Size", Field::MeshSize);
+                }
                 let material = d
                     .mesh_visual
                     .as_ref()
                     .map(|m| m.material.trim().to_string())
                     .unwrap_or_default();
-                y = self.material_row(canvas, doc, x, y, w, id, &material);
+                y = self.material_row(canvas, doc, x, y, w, id, &material, None);
                 if !material.is_empty() {
                     // The material owns colour and surface.
                     if self.row_visible(Rect::new(x, y, w, 16.0)) {
@@ -5010,7 +5065,11 @@ impl Ui {
                 let r = Rect::new(x + layout::LABEL_W, y, w - layout::LABEL_W, layout::FIELD_H);
                 canvas.fill_rounded(r.x, r.y, r.w, r.h, 3.0, color::field());
                 canvas.stroke_rounded(r.x, r.y, r.w, r.h, 3.0, color::border(), 1.0);
-                let tint = if automata_assets::load(model).is_ok() {
+                // No model: the entity's own mesh (a converted block's).
+                let own = model.trim().is_empty();
+                let tint = if own {
+                    color::text_dim()
+                } else if automata_assets::load(model).is_ok() {
                     color::text()
                 } else {
                     color::danger()
@@ -5019,7 +5078,7 @@ impl Ui {
                     r.x + 6.0,
                     r.y + 3.0,
                     layout::FONT_SIZE,
-                    model,
+                    if own { "(its own mesh)" } else { model },
                     tint,
                     r.w - 12.0,
                 );
@@ -5908,6 +5967,16 @@ impl Ui {
         let shape_edge = |x: f32, y: f32| {
             shaping.and_then(|(e, t)| shape2d::hit_edge(&e.data, &t, &proj, (x, y)))
         };
+        // The lead block's face handles. They win over the gizmo where they
+        // meet: a handle is a small target, the gizmo's shafts are long.
+        let blocking = (editing && brushing.is_none())
+            .then_some(selected)
+            .flatten()
+            .filter(|e| e.data.block.is_some());
+        let face_handles = blocking
+            .map(|e| block::face_handles(e, doc.attach_frame(e), &proj))
+            .unwrap_or_default();
+        let face_at = |x: f32, y: f32| block::handle_at(&face_handles, x, y);
 
         // --- Camera: wheel zoom, RMB orbit, MMB pan (continue outside). ---
         if inside && p.scroll != 0.0 {
@@ -6164,6 +6233,96 @@ impl Ui {
                     }
                 }
             }
+            Drag::BlockFace {
+                id,
+                side,
+                origin,
+                normal,
+                start_t,
+                start_extent,
+                per_metre,
+                moved,
+            } => {
+                if raw.down {
+                    let (ray_o, ray_d) = proj.ray(raw.x, raw.y);
+                    if let Some(t) = block::along_axis(origin, normal, ray_o, ray_d) {
+                        let mut pushed = t - start_t;
+                        // Holding Ctrl flips snapping for this drag: the face
+                        // onto the grid when it faces along a world axis,
+                        // else the size onto whole steps.
+                        let step = self.prefs.snap.step;
+                        let snapping = self.prefs.snap.enabled != raw.ctrl && step > 0.0;
+                        let along = (0..3).find(|&k| normal[k].abs() > 0.999);
+                        let mut extent = start_extent + pushed / per_metre.max(1e-6);
+                        if snapping {
+                            if let Some(k) = along {
+                                let face = origin[k] + normal[k] * pushed;
+                                let snapped = (face / step).round() * step;
+                                pushed = (snapped - origin[k]) * normal[k].signum();
+                                extent = start_extent + pushed / per_metre.max(1e-6);
+                            } else {
+                                extent = (extent / step).round() * step;
+                            }
+                        }
+                        let extent = extent.max(automata_scene::blocks::MIN_BLOCK_SIZE);
+                        let now = doc
+                            .index_of(id)
+                            .and_then(|i| doc.entities[i].data.block.as_ref())
+                            .map(|b| b.size[side.axis()]);
+                        if now.is_some_and(|n| (n - extent).abs() > 1e-5) {
+                            self.out.push(Intent::ResizeBlock {
+                                id,
+                                side,
+                                extent,
+                                gesture: true,
+                            });
+                        }
+                        self.drag = Drag::BlockFace {
+                            id,
+                            side,
+                            origin,
+                            normal,
+                            start_t,
+                            start_extent,
+                            per_metre,
+                            moved: moved || now.is_some_and(|n| (n - extent).abs() > 1e-5),
+                        };
+                    }
+                    self.cursor = CursorHint::Grabbing;
+                } else {
+                    self.drag = Drag::None;
+                    if moved {
+                        self.out.push(Intent::EndGesture);
+                    }
+                }
+            }
+            Drag::None if inside && p.pressed && !p.alt && face_at(p.x, p.y).is_some() => {
+                let e = blocking.zip(face_at(p.x, p.y));
+                if let Some((e, h)) = e {
+                    let (ray_o, ray_d) = proj.ray(p.x, p.y);
+                    let block = e.data.block.as_ref();
+                    let frame = doc.attach_frame(e);
+                    let per_metre = e.data.transform.map_or(1.0, |t| {
+                        (frame * view::model_matrix(&t))
+                            .transform_vector3(h.side.normal())
+                            .length()
+                    });
+                    if let (Some(start_t), Some(block)) =
+                        (block::along_axis(h.world, h.normal, ray_o, ray_d), block)
+                    {
+                        self.drag = Drag::BlockFace {
+                            id: e.id,
+                            side: h.side,
+                            origin: h.world,
+                            normal: h.normal,
+                            start_t,
+                            start_extent: block.safe_size()[h.side.axis()],
+                            per_metre,
+                            moved: false,
+                        };
+                    }
+                }
+            }
             Drag::None if inside && p.pressed && !p.alt && shape_handle(p.x, p.y).is_some() => {
                 if let Some((e, _)) = shaping {
                     self.drag = Drag::ShapePoint {
@@ -6255,7 +6414,17 @@ impl Ui {
         if matches!(self.drag, Drag::None) && shape_hot.is_some() {
             self.hover_axis = None;
         }
-        if (self.hover_axis.is_some() || shape_hot.is_some()) && matches!(self.drag, Drag::None) {
+        let face_hot = match self.drag {
+            Drag::BlockFace { side, .. } => Some(side),
+            Drag::None if inside => face_at(p.x, p.y).map(|h| h.side),
+            _ => None,
+        };
+        if matches!(self.drag, Drag::None) && face_hot.is_some() {
+            self.hover_axis = None;
+        }
+        if (self.hover_axis.is_some() || shape_hot.is_some() || face_hot.is_some())
+            && matches!(self.drag, Drag::None)
+        {
             self.cursor = CursorHint::Grab;
         }
 
@@ -6276,6 +6445,7 @@ impl Ui {
                 sprite2d::draw_tile_grid(canvas, doc, id, &proj);
             }
             draw_markers(canvas, doc, &proj, rect);
+            block::draw_cutters(canvas, doc, &proj);
             draw_camera_frustums(canvas, doc, &proj, selected.map(|e| e.id));
             sprite2d::draw_camera_2d_frames(canvas, doc, &proj);
             for id in doc.selection() {
@@ -6309,6 +6479,7 @@ impl Ui {
             if let Some(g) = &gizmo {
                 draw_gizmo(canvas, g, self.hover_axis);
             }
+            block::draw_face_handles(canvas, &face_handles, face_hot);
             if let Some(id) = tiling {
                 self.draw_tile_overlay(canvas, &proj, doc, id, inside);
             }
@@ -7665,6 +7836,66 @@ mod tests {
             None,
         );
         assert!(ui.camera.distance < dist);
+    }
+
+    #[test]
+    fn dragging_a_block_face_resizes_it_on_the_grid_as_one_gesture() {
+        let mut c = canvas();
+        let mut doc = Document::new();
+        let id = doc.create(CreateKind::Block);
+        doc.select(Some(id));
+        let mut ui = Ui::new();
+        ui.prefs.snap.enabled = true;
+        ui.prefs.snap.step = 0.5;
+        let proj = Projector::new(&ui.camera, lay().viewport);
+        let e = &doc.entities[doc.index_of(id).unwrap()];
+        let handles = block::face_handles(e, doc.attach_frame(e), &proj);
+        let right = handles
+            .iter()
+            .find(|h| h.side == automata_scene::BlockSide::Right)
+            .copied()
+            .unwrap();
+        // Where a point 1.3 m further right shows: the drag target.
+        let to = proj.project(right.world + glam::Vec3::X * 1.3).unwrap();
+        let press = Pointer {
+            x: right.screen.0,
+            y: right.screen.1,
+            down: true,
+            pressed: true,
+            ..Pointer::default()
+        };
+        let out = ui.frame(&mut c, &doc, press, None);
+        assert!(!out.iter().any(|i| matches!(i, Intent::Select(_))));
+        let held = Pointer {
+            x: to.0,
+            y: to.1,
+            down: true,
+            ..Pointer::default()
+        };
+        let out = ui.frame(&mut c, &doc, held, None);
+        let extent = out.iter().find_map(|i| match i {
+            Intent::ResizeBlock {
+                id: who,
+                side: automata_scene::BlockSide::Right,
+                extent,
+                gesture: true,
+            } if *who == id => Some(*extent),
+            _ => None,
+        });
+        // The face went from x = 0.5 to about 1.8, snapped to 2.0: the
+        // block now spans -0.5..2.0.
+        let extent = extent.expect("dragging the handle resizes the block");
+        assert!((extent - 2.5).abs() < 1e-4, "snapped: {extent}");
+        let out = ui.frame(
+            &mut c,
+            &doc,
+            Pointer {
+                down: false,
+                ..held
+            },
+            None,
+        );
+        assert!(out.iter().any(|i| matches!(i, Intent::EndGesture)));
     }
 
     #[test]

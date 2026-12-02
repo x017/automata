@@ -19,6 +19,7 @@ mod actions;
 mod animation;
 mod attributes;
 mod audio;
+mod blocks;
 mod components;
 mod context;
 mod error;
@@ -150,6 +151,8 @@ pub fn init_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<sprite2d::PyTileRules>()?;
     m.add_class::<sprite2d::PyLayer2D>()?;
     m.add_class::<sprite2d::PyLayers2D>()?;
+    m.add_class::<blocks::PyBlock>()?;
+    m.add_class::<blocks::PyBlockFace>()?;
     m.add_class::<nav::PyNavigation>()?;
     m.add_class::<nav::PyNavLink>()?;
     m.add_class::<animation::PyAnimationRef>()?;

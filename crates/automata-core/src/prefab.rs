@@ -698,6 +698,7 @@ mod tests {
                 surface: crate::scene_file::Surface::default(),
                 draw_distance: 0.0,
                 material: String::new(),
+                parts: Vec::new(),
             }),
             ..EntityData::default()
         };

@@ -28,6 +28,8 @@
 pub mod anim_graph;
 mod animation;
 mod attach;
+pub mod blocks;
+pub mod csg;
 mod events;
 mod foliage;
 mod handle;
@@ -55,6 +57,9 @@ pub use animation::{
 };
 pub use attach::{attach_to_bones, bone_frame, bone_world, offset_for, Attachment};
 pub use automata_renderer::{ParticleBlend, ParticleSprite};
+pub use blocks::{
+    bake_blocks, BakedBlock, Block, BlockFace, BlockKind, BlockMesh, BlockSide, BLOCK_COLOR,
+};
 pub use events::Events;
 pub use foliage::{
     raycast_surfaces, Dab, Grass, Scatter, SurfaceHit, MAX_AREA, MAX_BLADES, MAX_SCATTERED,
@@ -73,7 +78,7 @@ pub use ragdoll::{
     RagdollPush, RagdollStatus,
 };
 pub use render::{
-    materialize_visuals, record_draw_list, DirectionalLight, MeshRenderer, MeshVisual,
+    materialize_visuals, record_draw_list, DirectionalLight, MeshPart, MeshRenderer, MeshVisual,
     MeshVisualKind, PointLight, SpotLight, SpriteRenderer, Surface,
 };
 pub use resources::Resources;

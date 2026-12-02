@@ -322,7 +322,12 @@ impl PhysicsWorld3D {
     /// scenery (walls, floors, props): it blocks bodies and characters and
     /// is hit by ray casts, and it follows its [`Transform`] when a script
     /// moves it.
+    ///
+    /// Blocks are baked first (see [`automata_scene::bake_blocks`]); a
+    /// block without its own [`Collider3D`] collides with its baked
+    /// triangles.
     pub fn sync_from_scene(&mut self, scene: &mut SceneWorld) {
+        automata_scene::bake_blocks(scene);
         self.spawn_missing(scene);
         self.update_existing(scene);
         self.despawn_removed(scene);
@@ -347,13 +352,23 @@ impl PhysicsWorld3D {
             {
                 continue;
             }
-            let collider = scene.get::<&Collider3D>(entity).ok().map(|c| (*c).clone());
+            let mut collider = scene.get::<&Collider3D>(entity).ok().map(|c| (*c).clone());
+            // A block body with no collider of its own uses its shape, and
+            // a mesh collider without a model the entity's own mesh.
+            let block = match &mut collider {
+                Some(c) => own_mesh(scene, entity, c),
+                None => scene
+                    .get::<&automata_scene::BakedBlock>(entity)
+                    .ok()
+                    .filter(|b| b.collider)
+                    .map(|b| (*b).clone()),
+            };
             let mut body = body.clone();
             if scene.get::<&crate::Remote>(entity).is_ok() {
                 body.body_type = BodyType::KinematicPosition;
                 self.remote.insert(entity);
             }
-            to_spawn.push((entity, body, transform.copied(), collider));
+            to_spawn.push((entity, body, transform.copied(), collider, block));
         }
 
         let mut statics = Vec::new();
@@ -361,12 +376,15 @@ impl PhysicsWorld3D {
             .query::<hecs::Without<(hecs::Entity, &Collider3D, Option<&Transform>), &RigidBody>>();
         for (entity, collider, transform) in &mut static_query {
             if !self.entity_bodies.contains_key(&entity) {
-                statics.push((entity, collider.clone(), transform.copied()));
+                let mut collider = collider.clone();
+                let own = own_mesh(scene, entity, &mut collider);
+                statics.push((entity, collider, transform.copied(), own));
             }
         }
         drop(static_query);
         drop(bodies_query);
-        for (entity, collider, transform) in statics {
+        self.spawn_blocks(scene);
+        for (entity, collider, transform, own) in statics {
             let t = transform.unwrap_or_default();
             let builder = RigidBodyBuilder::fixed()
                 .translation(Vector::new(t.position.x, t.position.y, t.position.z))
@@ -375,11 +393,18 @@ impl PhysicsWorld3D {
             self.entity_bodies.insert(entity, handle);
             self.body_entities.insert(handle, entity);
             self.static_colliders.insert(entity, t);
-            self.attach_collider(entity, handle, &collider, t.scale, false);
+            if let Some(own) = own {
+                let hull = matches!(collider.shape, Shape3D::ConvexHull { .. });
+                if let Some(shape) = block_shape(&own, t.scale, hull) {
+                    self.finish_collider(entity, handle, ColliderBuilder::new(shape), &collider);
+                }
+            } else {
+                self.attach_collider(entity, handle, &collider, t.scale, false);
+            }
             trace!(?entity, "physics: spawned static collider");
         }
 
-        for (entity, body, transform, collider) in to_spawn {
+        for (entity, body, transform, collider, block) in to_spawn {
             let mut builder = match body.body_type {
                 BodyType::Dynamic => RigidBodyBuilder::dynamic(),
                 BodyType::Static => RigidBodyBuilder::fixed(),
@@ -408,11 +433,61 @@ impl PhysicsWorld3D {
             }
             trace!(?entity, "physics: spawned 3D body");
 
-            if let Some(c) = collider {
-                let scale = transform.map_or(Vec3::ONE, |t| t.scale);
-                let moving = body.body_type == BodyType::Dynamic;
-                self.attach_collider(entity, handle, &c, scale, moving);
+            let scale = transform.map_or(Vec3::ONE, |t| t.scale);
+            let moving = body.body_type == BodyType::Dynamic;
+            match (collider, block) {
+                (settings, Some(own)) => {
+                    // A block's own collider takes the default settings.
+                    let settings = settings.unwrap_or_else(|| Collider3D::cuboid(1.0, 1.0, 1.0));
+                    let hull = moving || matches!(settings.shape, Shape3D::ConvexHull { .. });
+                    if let Some(shape) = block_shape(&own, scale, hull) {
+                        self.finish_collider(
+                            entity,
+                            handle,
+                            ColliderBuilder::new(shape),
+                            &settings,
+                        );
+                    }
+                }
+                (Some(c), None) => self.attach_collider(entity, handle, &c, scale, moving),
+                (None, None) => {}
             }
+        }
+    }
+
+    /// Static colliders for baked blocks without a body or collider of
+    /// their own.
+    fn spawn_blocks(&mut self, scene: &SceneWorld) {
+        // Blocks without a collider of their own collide with their shape.
+        let mut block_query = scene.query::<hecs::Without<
+            (
+                hecs::Entity,
+                &automata_scene::BakedBlock,
+                Option<&Transform>,
+            ),
+            hecs::Or<&RigidBody, &Collider3D>,
+        >>();
+        let blocks: Vec<_> = block_query
+            .iter()
+            .filter(|(e, b, _)| b.collider && !self.entity_bodies.contains_key(e))
+            .map(|(e, b, t)| (e, b.clone(), t.copied()))
+            .collect();
+        drop(block_query);
+        for (entity, block, transform) in blocks {
+            let t = transform.unwrap_or_default();
+            let Some(shape) = block_shape(&block, t.scale, false) else {
+                continue;
+            };
+            let builder = RigidBodyBuilder::fixed()
+                .translation(Vector::new(t.position.x, t.position.y, t.position.z))
+                .rotation(t.rotation.to_scaled_axis());
+            let handle = self.bodies.insert(builder.build());
+            self.entity_bodies.insert(entity, handle);
+            self.body_entities.insert(handle, entity);
+            self.static_colliders.insert(entity, t);
+            let settings = Collider3D::cuboid(1.0, 1.0, 1.0);
+            self.finish_collider(entity, handle, ColliderBuilder::new(shape), &settings);
+            trace!(?entity, "physics: spawned block collider");
         }
     }
 
@@ -485,6 +560,18 @@ impl PhysicsWorld3D {
                 ColliderBuilder::new(built)
             }
         };
+        self.finish_collider(entity, body, builder, collider);
+    }
+
+    /// Adds a collider of `builder`'s shape with `collider`'s settings to
+    /// `body`.
+    fn finish_collider(
+        &mut self,
+        entity: Entity,
+        body: r3::dynamics::RigidBodyHandle,
+        builder: ColliderBuilder,
+        collider: &Collider3D,
+    ) {
         let mut builder = builder
             .density(collider.density)
             .friction(collider.friction)
@@ -601,7 +688,11 @@ impl PhysicsWorld3D {
             let keep = if self.static_colliders.contains_key(entity) {
                 // Gone, lost its collider, or became a real body (respawned
                 // as one next sync).
-                !has_body && scene.get::<&Collider3D>(*entity).is_ok()
+                !has_body
+                    && (scene.get::<&Collider3D>(*entity).is_ok()
+                        || scene
+                            .get::<&automata_scene::BakedBlock>(*entity)
+                            .is_ok_and(|b| b.collider))
             } else {
                 has_body
             };
@@ -1679,4 +1770,71 @@ impl ColliderSnapshot {
     pub fn is_empty(&self) -> bool {
         self.colliders.is_empty()
     }
+}
+
+/// A baked block's collision shape at `scale`: its triangles, or their
+/// convex hull for a `moving` (dynamic) body, which needs volume for mass.
+fn block_shape(
+    block: &automata_scene::BakedBlock,
+    scale: Vec3,
+    moving: bool,
+) -> Option<r3::geometry::SharedShape> {
+    let points: Vec<Vector> = block
+        .points
+        .iter()
+        .map(|p| {
+            let p = *p * scale;
+            Vector::new(p.x, p.y, p.z)
+        })
+        .collect();
+    if moving {
+        return r3::geometry::SharedShape::convex_hull(&points);
+    }
+    if block.triangles.is_empty() {
+        return None;
+    }
+    let flags = r3::geometry::TriMeshFlags::MERGE_DUPLICATE_VERTICES
+        | r3::geometry::TriMeshFlags::FIX_INTERNAL_EDGES;
+    r3::geometry::SharedShape::trimesh_with_flags(points, block.triangles.to_vec(), flags).ok()
+}
+
+/// For a mesh or convex-hull collider without a model: the entity's own
+/// mesh. A model visual lends its file (filled into `collider`); a
+/// primitive, custom mesh or baked block lends its triangles (returned).
+fn own_mesh(
+    scene: &SceneWorld,
+    entity: Entity,
+    collider: &mut Collider3D,
+) -> Option<automata_scene::BakedBlock> {
+    let (Shape3D::Mesh { model } | Shape3D::ConvexHull { model }) = &mut collider.shape else {
+        return None;
+    };
+    if !model.trim().is_empty() {
+        return None;
+    }
+    let visual = scene.get::<&automata_scene::MeshVisual>(entity).ok()?;
+    if let automata_scene::MeshVisualKind::Model { path } = &visual.kind {
+        model.clone_from(path);
+        return None;
+    }
+    let mut points = Vec::new();
+    let mut triangles = Vec::new();
+    for data in std::iter::once(&visual.data).chain(visual.parts.iter().map(|p| &p.data)) {
+        let base = u32::try_from(points.len()).unwrap_or(u32::MAX);
+        points.extend(data.vertices.iter().map(|v| Vec3::from(v.position)));
+        triangles.extend(
+            data.indices
+                .chunks_exact(3)
+                .map(|t| [base + t[0], base + t[1], base + t[2]]),
+        );
+    }
+    if triangles.is_empty() {
+        tracing::warn!("collider: the entity has no mesh to take its shape from");
+        return None;
+    }
+    Some(automata_scene::BakedBlock {
+        collider: true,
+        points: points.into(),
+        triangles: triangles.into(),
+    })
 }

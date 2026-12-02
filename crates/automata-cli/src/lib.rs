@@ -840,7 +840,8 @@ fn check_entity(
         let body = entity.rigid_body.as_ref().map(|b| b.body_type);
         if let Some(problem) = automata_physics::collider_problem(&collider.shape, body) {
             out.push(Message::error(format!("{who}: {problem}")));
-        } else if let Some(model) = collider.shape.model() {
+        } else if let Some(model) = collider.shape.model().filter(|m| !m.trim().is_empty()) {
+            // An empty model is the entity's own mesh.
             check_model(project, base, who, model, out);
         }
     }
@@ -3046,6 +3047,7 @@ mod tests {
                 surface: automata_core::scene_file::Surface::default(),
                 draw_distance: 0.0,
                 material: material.into(),
+                parts: Vec::new(),
             }),
             ..Default::default()
         };
@@ -3114,6 +3116,7 @@ mod tests {
                         surface: automata_core::scene_file::Surface::default(),
                         draw_distance: 0.0,
                         material: "materials/glow.mat.ron".into(),
+                        parts: Vec::new(),
                     }),
                     ..Default::default()
                 },
@@ -3182,6 +3185,7 @@ mod tests {
                 surface: automata_core::scene_file::Surface::default(),
                 draw_distance: 0.0,
                 material: String::new(),
+                parts: Vec::new(),
             }),
             animation: Some(automata_core::scene_file::Animation {
                 graph: graph.into(),
@@ -3248,6 +3252,7 @@ mod tests {
                 surface: automata_core::scene_file::Surface::default(),
                 draw_distance: 0.0,
                 material: String::new(),
+                parts: Vec::new(),
             }),
             ..Default::default()
         };

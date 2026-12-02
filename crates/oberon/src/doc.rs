@@ -76,6 +76,9 @@ pub struct Document {
 #[must_use]
 pub fn mesh_bounds(data: &EntityData) -> Option<(glam::Vec3, glam::Vec3)> {
     use glam::Vec3;
+    if let Some(block) = &data.block {
+        return Some((Vec3::ZERO, block.safe_size()));
+    }
     Some(match &data.mesh_visual.as_ref()?.primitive {
         PrimitiveData::Cube { size } | PrimitiveData::Sphere { size } => {
             (Vec3::ZERO, Vec3::splat(*size))
@@ -98,6 +101,29 @@ pub fn mesh_bounds(data: &EntityData) -> Option<(glam::Vec3, glam::Vec3)> {
             (model.center(), model.size())
         }
     })
+}
+
+/// The mesh a new block draws with: no triangles of its own (the block
+/// builds them), in the blockout grey.
+#[must_use]
+pub fn block_look() -> MeshVisualData {
+    MeshVisualData {
+        primitive: PrimitiveData::Custom {
+            mesh: automata_renderer::MeshData::new(Vec::new(), Vec::new()),
+        },
+        color: automata_scene::BLOCK_COLOR,
+        surface: automata_scene::Surface::default(),
+        draw_distance: 0.0,
+        material: String::new(),
+        parts: Vec::new(),
+    }
+}
+
+/// Whether a mesh is only a block's look (no triangles of its own).
+#[must_use]
+pub fn is_block_look(mesh: &MeshVisualData) -> bool {
+    matches!(&mesh.primitive, PrimitiveData::Custom { mesh } if mesh.indices.is_empty())
+        && mesh.parts.is_empty()
 }
 
 /// A box collider fitted to the entity's visible mesh (physics ignores
@@ -191,6 +217,18 @@ pub enum CreateKind {
     Cube,
     /// A flat 10×10 plane facing +Y.
     Plane,
+    /// A 1 m blockout box, standing on the ground.
+    Block,
+    /// A blockout ramp (wedge).
+    Ramp,
+    /// A blockout staircase.
+    Stairs,
+    /// A blockout cylinder.
+    Pillar,
+    /// A blockout wall with an arched opening.
+    Arch,
+    /// A block that cuts doors and windows out of the blocks it overlaps.
+    SubtractBlock,
     /// A directional (sun) light.
     Light,
     /// A light shining every way from a point (a lamp, a torch).
@@ -229,11 +267,17 @@ pub enum CreateKind {
 
 impl CreateKind {
     /// Every kind, in menu order.
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 25] = [
         Self::Empty,
         Self::Cube,
         Self::Sphere,
         Self::Plane,
+        Self::Block,
+        Self::Ramp,
+        Self::Stairs,
+        Self::Pillar,
+        Self::Arch,
+        Self::SubtractBlock,
         Self::Light,
         Self::PointLight,
         Self::SpotLight,
@@ -259,6 +303,12 @@ impl CreateKind {
             Self::Cube => "Cube",
             Self::Sphere => "Sphere",
             Self::Plane => "Plane",
+            Self::Block => "Block",
+            Self::Ramp => "Ramp",
+            Self::Stairs => "Stairs",
+            Self::Pillar => "Pillar",
+            Self::Arch => "Arch",
+            Self::SubtractBlock => "Subtract Block",
             Self::Light => "Directional Light",
             Self::PointLight => "Point Light",
             Self::SpotLight => "Spot Light",
@@ -283,6 +333,8 @@ impl CreateKind {
 pub enum ComponentKind {
     /// Primitive mesh visual.
     Mesh,
+    /// A blockout shape (box, ramp, stairs, cylinder, arch).
+    Block,
     /// Which clip an animated model plays.
     Animation,
     /// Directional light.
@@ -353,8 +405,9 @@ pub enum ComponentKind {
 
 impl ComponentKind {
     /// Every addable component, in menu order.
-    pub const ALL: [Self; 33] = [
+    pub const ALL: [Self; 34] = [
         Self::Mesh,
+        Self::Block,
         Self::Animation,
         Self::Light,
         Self::PointLight,
@@ -394,6 +447,7 @@ impl ComponentKind {
     pub fn label(self) -> &'static str {
         match self {
             Self::Mesh => "Mesh Renderer",
+            Self::Block => "Block",
             Self::Animation => "Animation",
             Self::Light => "Directional Light",
             Self::PointLight => "Point Light",
@@ -452,6 +506,7 @@ impl ComponentKind {
             Self::Joint => data.joint.is_some(),
             Self::ForceZone => data.force_zone.is_some(),
             Self::Vehicle => data.vehicle.is_some(),
+            Self::Block => data.block.is_some(),
             Self::AudioSource => data.audio_source.is_some(),
             Self::VideoPlayer => data.video_player.is_some(),
             Self::Network => data.network_object.is_some(),
@@ -479,6 +534,7 @@ impl ComponentKind {
                     surface: automata_scene::Surface::default(),
                     draw_distance: 0.0,
                     material: String::new(),
+                    parts: Vec::new(),
                 });
             }
             Self::Animation => {
@@ -589,6 +645,13 @@ impl ComponentKind {
                 data.force_zone.get_or_insert_with(|| {
                     automata_physics::ForceZone::directional(glam::Vec3::Y, 10.0)
                 });
+            }
+            Self::Block => {
+                data.block
+                    .get_or_insert_with(|| automata_scene::Block::cube(glam::Vec3::ONE));
+                if data.mesh_visual.is_none() {
+                    data.mesh_visual = Some(block_look());
+                }
             }
             Self::Vehicle => {
                 // A car is a dynamic body with a collider; in 3D it gets
@@ -704,6 +767,7 @@ impl ComponentKind {
             Self::Joint => dst.joint.clone_from(&src.joint),
             Self::ForceZone => dst.force_zone.clone_from(&src.force_zone),
             Self::Vehicle => dst.vehicle.clone_from(&src.vehicle),
+            Self::Block => dst.block.clone_from(&src.block),
             Self::AudioSource => dst.audio_source.clone_from(&src.audio_source),
             Self::VideoPlayer => dst.video_player.clone_from(&src.video_player),
             Self::Network => dst.network_object.clone_from(&src.network_object),
@@ -746,6 +810,13 @@ impl ComponentKind {
             Self::Joint => data.joint = None,
             Self::ForceZone => data.force_zone = None,
             Self::Vehicle => data.vehicle = None,
+            Self::Block => {
+                data.block = None;
+                // The mesh only carried the block's look.
+                if data.mesh_visual.as_ref().is_some_and(is_block_look) {
+                    data.mesh_visual = None;
+                }
+            }
             Self::AudioSource => data.audio_source = None,
             Self::VideoPlayer => data.video_player = None,
             Self::Network => data.network_object = None,
@@ -985,6 +1056,7 @@ fn test_box(pos: [f32; 3], scale: [f32; 3], color: [f32; 4]) -> EntityData {
             surface: automata_scene::Surface::default(),
             draw_distance: 0.0,
             material: String::new(),
+            parts: Vec::new(),
         }),
         ..Default::default()
     }
@@ -1157,6 +1229,7 @@ impl Document {
             surface: automata_scene::Surface::default(),
             draw_distance: 0.0,
             material: String::new(),
+            parts: Vec::new(),
         });
         // A static collider so physics objects land on the ground in play mode.
         doc.entities[ground].data.rigid_body = Some(automata_physics::RigidBody::fixed());
@@ -1173,6 +1246,7 @@ impl Document {
             surface: automata_scene::Surface::default(),
             draw_distance: 0.0,
             material: String::new(),
+            parts: Vec::new(),
         });
         // Something to play with: a player and a stack of crates.
         let player = doc.create(CreateKind::Player);
@@ -1635,6 +1709,7 @@ impl Document {
             surface: automata_scene::Surface::default(),
             draw_distance: 0.0,
             material: String::new(),
+            parts: Vec::new(),
         });
         self.touch();
         true
@@ -1890,6 +1965,7 @@ impl Document {
                 surface: automata_scene::Surface::default(),
                 draw_distance: 0.0,
                 material: String::new(),
+                parts: Vec::new(),
             }),
             ..Default::default()
         };
@@ -1921,6 +1997,7 @@ impl Document {
                 surface: automata_scene::Surface::default(),
                 draw_distance: 0.0,
                 material: String::new(),
+                parts: Vec::new(),
             });
             fit_animation(d);
         })
@@ -1940,6 +2017,80 @@ impl Document {
                     m.material.clone_from(&rel);
                 }
             })
+    }
+
+    /// Drags `side`'s face of block `id` so the block measures `extent`
+    /// metres along that axis, the opposite face staying put (see
+    /// [`crate::fields_block::resized`]). Returns false when nothing
+    /// changed.
+    pub fn resize_block(
+        &mut self,
+        id: u64,
+        side: automata_scene::BlockSide,
+        extent: f32,
+        gesture: bool,
+    ) -> bool {
+        self.modify(id, gesture, |d| {
+            let (Some(block), Some(t)) = (&mut d.block, &mut d.transform) else {
+                return;
+            };
+            let (size, position) = crate::fields_block::resized(block, t, side, extent);
+            block.size = size;
+            t.position = position;
+        })
+    }
+
+    /// Puts material file `rel` on `side` of block `id` (empty clears it).
+    /// Returns false without a block or when nothing changed.
+    pub fn set_block_material(
+        &mut self,
+        id: u64,
+        side: automata_scene::BlockSide,
+        rel: &str,
+    ) -> bool {
+        let rel = rel.replace('\\', "/");
+        self.modify(id, false, |d| {
+            if let Some(block) = &mut d.block {
+                block.faces[side.index()].material.clone_from(&rel);
+            }
+        })
+    }
+
+    /// Turns block `id` into a plain mesh of what it bakes to now (the cuts
+    /// of the subtract blocks overlapping it and its face materials kept).
+    /// A block that collided gets a mesh collider of its own triangles.
+    /// One undo step; false for subtract blocks and entities without a
+    /// block.
+    pub fn convert_block(&mut self, id: u64) -> bool {
+        let Some(index) = self.index_of(id) else {
+            return false;
+        };
+        let Some(block) = self.entities[index].data.block.clone() else {
+            return false;
+        };
+        if block.subtract {
+            return false;
+        }
+        let mut world = automata_scene::SceneWorld::new();
+        let spawned = self.to_scene_file().apply_to_world(&mut world);
+        let Some(visual) = spawned
+            .get(index)
+            .and_then(|e| world.get::<&automata_scene::MeshVisual>(*e).ok())
+            .map(|v| automata_core::scene_file::MeshVisualData::from(&*v))
+        else {
+            return false;
+        };
+        self.modify(id, false, |d| {
+            d.mesh_visual = Some(visual);
+            d.block = None;
+            if block.collider && d.collider_3d.is_none() {
+                d.collider_3d = Some(automata_physics::Collider3D::new(
+                    automata_physics::Shape3D::Mesh {
+                        model: String::new(),
+                    },
+                ));
+            }
+        })
     }
 
     /// Creates an entity at `at` with an Audio Source playing `rel` on start
@@ -2112,6 +2263,38 @@ impl Document {
                 }
                 ComponentKind::Mesh.add_to(&mut data);
             }
+            CreateKind::Block
+            | CreateKind::Ramp
+            | CreateKind::Stairs
+            | CreateKind::Pillar
+            | CreateKind::Arch
+            | CreateKind::SubtractBlock => {
+                use automata_scene::{Block, BlockKind};
+                let shape = match kind {
+                    CreateKind::Ramp => BlockKind::Wedge,
+                    CreateKind::Stairs => BlockKind::ALL[2],
+                    CreateKind::Pillar => BlockKind::ALL[3],
+                    CreateKind::Arch => BlockKind::ALL[4],
+                    _ => BlockKind::Box,
+                };
+                let mut size = shape.default_size();
+                if kind == CreateKind::SubtractBlock {
+                    // Door-sized, deep enough to go through a wall.
+                    size = glam::Vec3::new(1.0, 2.0, 1.0);
+                } else if kind == CreateKind::Pillar {
+                    size = glam::Vec3::new(1.0, 3.0, 1.0);
+                }
+                // Standing on the ground.
+                if let Some(t) = &mut data.transform {
+                    t.position = [0.0, size.y * 0.5, 0.0];
+                }
+                let mut block = Block::new(shape, size);
+                block.subtract = kind == CreateKind::SubtractBlock;
+                if !block.subtract {
+                    data.mesh_visual = Some(block_look());
+                }
+                data.block = Some(block);
+            }
             CreateKind::Sphere => {
                 if let Some(t) = &mut data.transform {
                     t.position = [0.0, 0.5, 0.0];
@@ -2122,6 +2305,7 @@ impl Document {
                     surface: automata_scene::Surface::default(),
                     draw_distance: 0.0,
                     material: String::new(),
+                    parts: Vec::new(),
                 });
             }
             CreateKind::Plane => {
@@ -2136,6 +2320,7 @@ impl Document {
                     surface: automata_scene::Surface::default(),
                     draw_distance: 0.0,
                     material: String::new(),
+                    parts: Vec::new(),
                 });
             }
             CreateKind::Light => {
@@ -2199,6 +2384,7 @@ impl Document {
                     surface: automata_scene::Surface::default(),
                     draw_distance: 0.0,
                     material: String::new(),
+                    parts: Vec::new(),
                 });
                 ComponentKind::Character.add_to(&mut data);
             }
@@ -3440,6 +3626,117 @@ pub(crate) mod tests {
         assert_eq!(data.transform.unwrap().position, [4.0, 5.0, 6.0]);
         assert!(doc.undo());
         assert!(doc.entities.is_empty());
+    }
+
+    #[test]
+    fn created_blocks_stand_on_the_ground_and_cutters_draw_nothing() {
+        use automata_scene::BlockKind;
+        let mut doc = Document::new();
+        let kinds = [
+            (CreateKind::Block, BlockKind::Box),
+            (CreateKind::Ramp, BlockKind::Wedge),
+            (CreateKind::Stairs, BlockKind::ALL[2]),
+            (CreateKind::Pillar, BlockKind::ALL[3]),
+            (CreateKind::Arch, BlockKind::ALL[4]),
+        ];
+        for (kind, shape) in kinds {
+            let id = doc.create(kind);
+            let data = &doc.entities[doc.index_of(id).unwrap()].data;
+            let block = data.block.as_ref().unwrap();
+            assert_eq!(block.kind, shape, "{kind:?}");
+            assert!(!block.subtract && is_block_look(data.mesh_visual.as_ref().unwrap()));
+            let y = data.transform.unwrap().position[1];
+            assert!(
+                (y - block.size.y * 0.5).abs() < 1e-6,
+                "{kind:?} on the ground"
+            );
+        }
+        let cutter = doc.create(CreateKind::SubtractBlock);
+        let data = &doc.entities[doc.index_of(cutter).unwrap()].data;
+        assert!(data.block.as_ref().unwrap().subtract && data.mesh_visual.is_none());
+        assert_eq!(data.name.as_deref(), Some("Subtract Block"));
+        // Every one of them bakes when the scene is built (the cutter, off
+        // to the side, would swallow the small ones whole).
+        doc.modify(cutter, false, |d| {
+            d.transform.as_mut().unwrap().position[0] = 20.0;
+        });
+        let mut world = automata_scene::SceneWorld::new();
+        let spawned = doc.to_scene_file().apply_to_world(&mut world);
+        for e in &spawned[..5] {
+            let v = world.get::<&automata_scene::MeshVisual>(*e).unwrap();
+            assert_ne!(v.data.indices.len(), 0);
+        }
+    }
+
+    #[test]
+    fn faces_resize_and_take_materials_as_undoable_edits() {
+        use automata_scene::BlockSide;
+        let mut doc = Document::new();
+        let id = doc.create(CreateKind::Block);
+        assert!(doc.resize_block(id, BlockSide::Right, 3.0, false));
+        let data = |doc: &Document| doc.entities[doc.index_of(id).unwrap()].data.clone();
+        let (block, t) = (data(&doc).block.unwrap(), data(&doc).transform.unwrap());
+        assert!((block.size.x - 3.0).abs() < 1e-5);
+        assert!(
+            (t.position[0] - 1.0).abs() < 1e-5,
+            "the left face stays at -0.5"
+        );
+        assert!(
+            !doc.resize_block(id, BlockSide::Right, 3.0, false),
+            "no change"
+        );
+        assert!(doc.set_block_material(id, BlockSide::Top, "mats\\grass.mat.ron"));
+        let block = data(&doc).block.unwrap();
+        assert_eq!(
+            block.faces[BlockSide::Top.index()].material,
+            "mats/grass.mat.ron"
+        );
+        assert!(doc.undo());
+        assert_eq!(
+            data(&doc).block.unwrap().faces[BlockSide::Top.index()].material,
+            ""
+        );
+        assert!(doc.undo());
+        assert!((data(&doc).block.unwrap().size.x - 1.0).abs() < 1e-5);
+        let light = doc.create(CreateKind::PointLight);
+        assert!(!doc.set_block_material(light, BlockSide::Top, "a.mat.ron"));
+    }
+
+    #[test]
+    fn converting_a_cut_wall_keeps_its_doorway_as_a_plain_mesh() {
+        use automata_scene::BlockSide;
+        let mut doc = Document::new();
+        let wall = doc.create(CreateKind::Block);
+        doc.modify(wall, false, |d| {
+            d.block.as_mut().unwrap().size = glam::Vec3::new(4.0, 3.0, 0.5);
+            d.transform.as_mut().unwrap().position = [0.0, 1.5, 0.0];
+        });
+        doc.set_block_material(wall, BlockSide::Front, "brick.mat.ron");
+        let door = doc.create(CreateKind::SubtractBlock);
+        assert!(!doc.convert_block(door), "a cutter has nothing to keep");
+        assert!(doc.convert_block(wall));
+        let data = doc.entities[doc.index_of(wall).unwrap()].data.clone();
+        assert!(data.block.is_none());
+        let visual = data.mesh_visual.unwrap();
+        let PrimitiveData::Custom { mesh } = &visual.primitive else {
+            panic!("a custom mesh: {:?}", visual.primitive);
+        };
+        assert!(mesh.indices.len() / 3 > 12, "the doorway's sides are there");
+        assert_eq!(
+            visual.parts.len(),
+            1,
+            "the brick front is a part of its own"
+        );
+        assert_eq!(visual.parts[0].material, "brick.mat.ron");
+        let collider = data.collider_3d.unwrap();
+        assert!(
+            matches!(&collider.shape, automata_physics::Shape3D::Mesh { model } if model.is_empty()),
+            "it collides with its own triangles"
+        );
+        // The cutter still cuts nothing new; one undo brings the block back.
+        assert!(doc.undo());
+        let data = &doc.entities[doc.index_of(wall).unwrap()].data;
+        assert!(data.block.is_some() && data.collider_3d.is_none());
     }
 
     #[test]

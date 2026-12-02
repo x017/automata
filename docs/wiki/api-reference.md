@@ -387,6 +387,39 @@ ray casts meet it. `Grass` and `Scatter` over it stand on it. Saved in
 scene files as two base64 PNGs.
 Guide: [Terrain](oberon/terrain.md#from-python).
 
+### Block
+
+```python
+at.Block(kind="box", size=None, *, steps=6, sides=16, thickness=0.5,
+         subtract=False, collider=True, tile=1.0, world_uv=True, faces=None)
+b.with_face(side, face) -> Block              # a copy with that side's look
+b.face(side) -> BlockFace
+b.triangle_count() -> int                     # its own shape, before cuts
+b.kind, b.size, b.steps, b.sides, b.thickness, b.subtract, b.collider,
+b.tile, b.world_uv, b.faces                   # faces: only the sides with a look
+
+at.BlockFace(material="", offset=(0.0, 0.0), scale=1.0)
+```
+
+A blockout shape filling the `size` box centred on its entity: `"box"`,
+`"wedge"` (a ramp, high at the back, −Z), `"stairs"` (climbing toward −Z,
+`steps` 1..64), `"cylinder"` (`sides` 3..64) or `"arch"` (an opening
+along Z, `sides` 4..64 round its top, walls `thickness` metres). Without
+`size` each shape has its own default. It draws with the entity's
+`MeshRenderer` colour and material (blockout grey without one) and
+collides as static scenery with its exact shape, unless `collider=False`
+or the entity has its own `Collider3D`. A `subtract=True` block draws
+nothing and doesn't collide: it cuts its shape out of every block it
+overlaps (doors, windows). Textures repeat every `tile` metres, placed
+in the world with `world_uv` so they line up across blocks. `faces`
+maps sides (`"right"`, `"left"`, `"top"`, `"bottom"`, `"front"`,
+`"back"`) to a `BlockFace`: its own material file, an `offset` in
+repeats and a `scale`. A face's side is the axis its surface faces most
+(slopes up to 45° are tops). Blocks are baked to triangles when the
+scene loads or the entity spawns. Scene files keep the settings only.
+Bad settings raise `ValueError`.
+Guide: [Blockout](oberon/blockout.md).
+
 ### Grass
 
 ```python

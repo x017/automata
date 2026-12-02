@@ -286,6 +286,9 @@ impl PyEntity {
                     StagedComponent::Layers2D(v) => {
                         Py::new(py, crate::sprite2d::PyLayers2D { inner: v.clone() })?.into_any()
                     }
+                    StagedComponent::Block(v) => {
+                        Py::new(py, crate::blocks::PyBlock { inner: v.clone() })?.into_any()
+                    }
                 })
             })
             .collect()
@@ -476,6 +479,8 @@ pub fn load_staged(scene: &mut Scene, staged: &[StagedEntity]) {
     for entity in staged {
         spawn_staged(scene, entity);
     }
+    // Every block at once, so subtract blocks cut wherever they're listed.
+    automata_scene::bake_blocks(scene.world_mut());
 }
 
 /// Spawns one staged entity into the ECS scene.
@@ -586,6 +591,13 @@ fn spawn_staged(scene: &mut Scene, staged: &StagedEntity) -> EntityId {
                 let _ = scene.world_mut().insert_one(id, c.clone());
             }
             StagedComponent::Layers2D(c) => drop(scene.world_mut().insert_one(id, c.clone())),
+            StagedComponent::Block(c) => {
+                // A new block bakes afresh.
+                let _ = scene.world_mut().insert_one(id, c.clone());
+                let _ = scene
+                    .world_mut()
+                    .remove_one::<automata_scene::BakedBlock>(id);
+            }
         }
     }
     if !staged.attributes.is_empty() {

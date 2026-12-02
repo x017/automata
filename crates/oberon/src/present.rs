@@ -906,6 +906,44 @@ impl EditorApp {
                         .log(LogLevel::Error, format!("Couldn't write a rule file: {e}")),
                 }
             }
+            Intent::ResizeBlock {
+                id,
+                side,
+                extent,
+                gesture,
+            } => {
+                doc.resize_block(id, side, extent, gesture);
+            }
+            Intent::SetBlockMaterial { id, side, path } => {
+                let rel = path.as_deref().map(|p| doc.relative(p)).unwrap_or_default();
+                if path
+                    .as_deref()
+                    .is_some_and(|p| !automata_assets::is_material_path(p))
+                {
+                    self.ui
+                        .log(LogLevel::Warn, format!("{rel} isn't a material (.mat.ron)"));
+                } else if doc.set_block_material(id, side, &rel) {
+                    let what = if rel.is_empty() {
+                        format!("{} side uses the block's own look again", side.label())
+                    } else {
+                        format!("{} side now uses {rel}", side.label())
+                    };
+                    self.ui.log(LogLevel::Info, what);
+                }
+            }
+            Intent::ConvertBlock(id) => {
+                if doc.convert_block(id) {
+                    self.ui.log(
+                        LogLevel::Info,
+                        "Converted to a mesh: its shape is fixed now, cuts and face materials kept",
+                    );
+                } else {
+                    self.ui.log(
+                        LogLevel::Warn,
+                        "Only a block that adds (not a subtract block) can become a mesh",
+                    );
+                }
+            }
             Intent::EditShape2D { id, edit, gesture } => {
                 doc.modify(id, gesture, |d| {
                     edit.apply(d);

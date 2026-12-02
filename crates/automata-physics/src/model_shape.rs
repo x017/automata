@@ -92,9 +92,6 @@ pub fn collider_problem(shape: &Shape3D, body: Option<BodyType>) -> Option<&'sta
             "A Mesh collider can't be on a Dynamic body (it plays as its Convex Hull). \
              Use Convex Hull, or a Static or Kinematic body.",
         ),
-        (Shape3D::Mesh { model } | Shape3D::ConvexHull { model }, _) if model.trim().is_empty() => {
-            Some("The collider has no model to take its shape from.")
-        }
         _ => None,
     }
 }
@@ -214,7 +211,8 @@ mod tests {
             model: "m.glb".into(),
         };
         assert!(collider_problem(&hull, Some(BodyType::Dynamic)).is_none());
-        let empty = Shape3D::ConvexHull { model: " ".into() };
-        assert!(collider_problem(&empty, None).is_some());
+        // No model: the entity's own mesh, which is fine.
+        let own = Shape3D::ConvexHull { model: " ".into() };
+        assert!(collider_problem(&own, None).is_none());
     }
 }

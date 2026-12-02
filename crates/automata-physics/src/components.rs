@@ -393,12 +393,15 @@ pub enum Shape3D {
     /// hull, since a triangle soup has no volume to give it mass.
     Mesh {
         /// Model file, relative to the asset root (like a mesh renderer's).
+        /// Empty: the entity's own mesh (its model, primitive or custom
+        /// triangles, such as a block converted to a mesh).
         model: String,
     },
     /// The smallest convex shape around a model's vertices: the shape to
     /// give moving bodies that a box or capsule fits badly.
     ConvexHull {
-        /// Model file, relative to the asset root.
+        /// Model file, relative to the asset root. Empty: the entity's
+        /// own mesh.
         model: String,
     },
 }

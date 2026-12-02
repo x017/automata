@@ -340,6 +340,8 @@ pub enum Field {
     Zone(crate::fields_zone::ZoneField),
     /// A Vehicle's number, or one of its wheels'.
     Vehicle(crate::fields_vehicle::VehicleField),
+    /// A Block's number (size, shape settings, texture placement).
+    Block(crate::fields_block::BlockField),
 }
 
 /// A Nav Agent's numbers.
@@ -541,6 +543,8 @@ pub enum Flag {
     ZoneEnabled,
     /// A Vehicle's checkbox.
     Vehicle(crate::fields_vehicle::VehicleFlag),
+    /// A Block's checkbox.
+    Block(crate::fields_block::BlockFlag),
 }
 
 /// An enumerated property of an entity (cycled by a dropdown-style button).
@@ -584,6 +588,8 @@ pub enum Choice {
     ZoneKind,
     /// None → Linear → Smooth Force Zone falloff.
     ZoneFalloff,
+    /// A Block's shape: Box, Wedge, Stairs, Cylinder, Arch.
+    BlockKind,
 }
 
 /// The Physics Settings rates offered in the Inspector.
@@ -839,6 +845,7 @@ pub fn get(data: &EntityData, field: Field) -> Option<f32> {
         F::TwoD(f) => return crate::fields2d::get(data, f),
         F::Zone(f) => return crate::fields_zone::get(data, f),
         F::Vehicle(f) => return crate::fields_vehicle::get(data, f),
+        F::Block(f) => return crate::fields_block::get(data, f),
         F::JointAnchor(_)
         | F::JointAxis(_)
         | F::JointLimitMin
@@ -1004,6 +1011,7 @@ pub fn range(field: Field) -> (f32, f32) {
         F::TwoD(f) => crate::fields2d::range(f),
         F::Zone(f) => crate::fields_zone::range(f),
         F::Vehicle(f) => crate::fields_vehicle::range(f),
+        F::Block(f) => crate::fields_block::range(f),
         F::ParticleColor(_)
         | F::RagdollStiffness
         | F::ParticleEndColor(_)
@@ -1149,6 +1157,7 @@ pub fn scrub_step(field: Field) -> f32 {
         F::TwoD(f) => crate::fields2d::scrub_step(f),
         F::Zone(f) => crate::fields_zone::scrub_step(f),
         F::Vehicle(f) => crate::fields_vehicle::scrub_step(f),
+        F::Block(f) => crate::fields_block::scrub_step(f),
         F::Rotation(_)
         | F::CameraFov
         | F::CharacterSlope
@@ -1675,6 +1684,7 @@ pub fn set(data: &mut EntityData, field: Field, value: f32) -> bool {
         F::TwoD(f) => return crate::fields2d::set(data, f, v),
         F::Zone(f) => return crate::fields_zone::set(data, f, v),
         F::Vehicle(f) => return crate::fields_vehicle::set(data, f, v),
+        F::Block(f) => return crate::fields_block::set(data, f, v),
     }
     true
 }
@@ -1739,6 +1749,7 @@ pub fn get_flag(data: &EntityData, flag: Flag) -> Option<bool> {
         Flag::TwoD(f) => return crate::fields2d::get_flag(data, f),
         Flag::ZoneEnabled => data.force_zone.as_ref()?.enabled,
         Flag::Vehicle(f) => return crate::fields_vehicle::get_flag(data, f),
+        Flag::Block(f) => return crate::fields_block::get_flag(data, f),
     })
 }
 
@@ -1900,6 +1911,7 @@ pub fn toggle(data: &mut EntityData, flag: Flag) -> bool {
         },
         Flag::TwoD(f) => return crate::fields2d::toggle(data, f),
         Flag::Vehicle(f) => return crate::fields_vehicle::toggle(data, f),
+        Flag::Block(f) => return crate::fields_block::toggle(data, f),
         Flag::ZoneEnabled => match &mut data.force_zone {
             Some(z) => z.enabled = !z.enabled,
             None => return false,
@@ -1999,6 +2011,7 @@ pub fn choice_label(data: &EntityData, choice: Choice) -> Option<&'static str> {
         Choice::PhysicsRate => physics_rate_label(data.physics_settings.as_ref()?.rate),
         Choice::ZoneKind => crate::fields_zone::kind_label(data.force_zone.as_ref()?.kind),
         Choice::ZoneFalloff => crate::fields_zone::falloff_label(data.force_zone.as_ref()?.falloff),
+        Choice::BlockKind => crate::fields_block::kind_label(data)?,
     })
 }
 
@@ -2225,6 +2238,7 @@ pub fn cycle(data: &mut EntityData, choice: Choice) -> bool {
         }
         Choice::ZoneKind => return crate::fields_zone::cycle_kind(data),
         Choice::ZoneFalloff => return crate::fields_zone::cycle_falloff(data),
+        Choice::BlockKind => return crate::fields_block::cycle_kind(data),
     }
     true
 }

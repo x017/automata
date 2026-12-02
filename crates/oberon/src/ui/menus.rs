@@ -68,6 +68,8 @@ pub enum DialogKind {
     NewMaterial,
     /// Pick the material file for an entity's Mesh Renderer.
     ChooseMaterial(u64),
+    /// Pick a `.mat.ron` for one side of a block.
+    ChooseBlockMaterial(u64, automata_scene::BlockSide),
     /// Create a new shader file (`shaders/<name>.wgsl`) from the
     /// template of its kind.
     NewShader(automata_renderer::ShaderKind),

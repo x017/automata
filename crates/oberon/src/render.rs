@@ -142,6 +142,7 @@ impl MaterialPreview {
                         surface: automata_scene::Surface::default(),
                         draw_distance: 0.0,
                         material: path.to_string_lossy().into_owned(),
+                        parts: Vec::new(),
                     }),
                     ..Default::default()
                 },

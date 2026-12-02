@@ -2068,12 +2068,34 @@ Done:
 
 ### I2. 3D level building ⬜ L
 
-#### I2a. Blockout shapes ⬜ L
+#### I2a. Blockout shapes ✅ L
 A **Block** component: boxes, wedges (ramps), stairs, cylinders and
 arches with face handles to resize them in the viewport, grid snapping,
 world-space UVs so materials tile evenly, automatic colliders, and
 **subtract** blocks to cut doors and windows. Blocks bake to a mesh for
 the game; **Convert to Mesh** keeps the result.
+
+- automata-scene: `Block` (five parametric shapes filling a size box,
+  per-face material, UV offset and scale) and a BSP CSG subtract with
+  T-junction welding. Blocks bake once when the scene loads or an entity
+  spawns: world-projected UVs (one repeat every `tile` metres), one draw
+  per material through `MeshVisual.parts`. Scene files keep the settings,
+  never the triangles.
+- Physics: blocks are static scenery with an exact triangle collider, cuts
+  included; their own `Collider3D` replaces that, and `collider=false`
+  leaves them drawn only. A Mesh or Convex Hull collider with an empty
+  model now means "the entity's own mesh".
+- Python: `at.Block`, `at.BlockFace` (validated, saved and loaded,
+  `triangle_count`).
+- Oberon: Create Block, Ramp, Stairs, Pillar, Arch and Subtract Block, plus
+  a Block Inspector section: shape, size, steps, sides, thickness,
+  Subtract, Collides, tile, World UVs, and per-face (±X ±Y ±Z) material,
+  UV offset and scale. Face handles in the scene view resize one side
+  with the opposite face held, snapping the face to the grid (Ctrl flips
+  it), one undo step per drag. Subtract blocks show as dashed outlines
+  and pick through the wall they cut. **Convert to Mesh** freezes the
+  baked result and gives it an own-mesh collider.
+- Docs: a Blockout page, API reference, physics guide.
 
 #### I2b. Prefab brush and scatter ⬜ M
 Paint prefabs onto terrain and meshes: density, spacing, random rotation

@@ -140,7 +140,9 @@ impl FileDialog {
             DialogKind::NewScript => "New Script",
             DialogKind::NewUiScreen => "New UI Screen",
             DialogKind::NewMaterial => "New Material",
-            DialogKind::ChooseMaterial(_) => "Choose Material",
+            DialogKind::ChooseMaterial(_) | DialogKind::ChooseBlockMaterial(..) => {
+                "Choose Material"
+            }
             DialogKind::NewShader(automata_renderer::ShaderKind::Material) => "New Material Shader",
             DialogKind::NewShader(automata_renderer::ShaderKind::Post) => "New Post Shader",
             DialogKind::ChooseShader(_) => "Shader — pick one or name a new one",
@@ -174,7 +176,9 @@ impl FileDialog {
             DialogKind::ImportVideo(_) => "webm",
             DialogKind::ImportFont => "ttf",
             DialogKind::NewUiScreen => "ui.ron",
-            DialogKind::NewMaterial | DialogKind::ChooseMaterial(_) => "mat.ron",
+            DialogKind::NewMaterial
+            | DialogKind::ChooseMaterial(_)
+            | DialogKind::ChooseBlockMaterial(..) => "mat.ron",
             DialogKind::ChooseAnimGraph(_) => "anim.ron",
             DialogKind::NewShader(_) | DialogKind::ChooseShader(_) => "wgsl",
             DialogKind::ChooseMaterialMap(_) | DialogKind::ImportHeightmap(_) => "png",
@@ -194,7 +198,9 @@ impl FileDialog {
             DialogKind::ImportVideo(_) => ".webm .mkv .ivf (AV1)",
             DialogKind::ImportFont => ".ttf .otf",
             DialogKind::NewUiScreen => ".ui.ron",
-            DialogKind::NewMaterial | DialogKind::ChooseMaterial(_) => ".mat.ron",
+            DialogKind::NewMaterial
+            | DialogKind::ChooseMaterial(_)
+            | DialogKind::ChooseBlockMaterial(..) => ".mat.ron",
             DialogKind::ChooseAnimGraph(_) => ".anim.ron",
             DialogKind::NewShader(_) | DialogKind::ChooseShader(_) => ".wgsl",
             DialogKind::ChooseMaterialMap(_) | DialogKind::ImportHeightmap(_) => ".png .jpg",
@@ -222,7 +228,9 @@ impl FileDialog {
                 .extension()
                 .is_some_and(|x| x.eq_ignore_ascii_case("pem") || x.eq_ignore_ascii_case("key")),
             DialogKind::NewUiScreen => crate::uidoc::is_ui_doc_path(Path::new(name)),
-            DialogKind::NewMaterial | DialogKind::ChooseMaterial(_) => {
+            DialogKind::NewMaterial
+            | DialogKind::ChooseMaterial(_)
+            | DialogKind::ChooseBlockMaterial(..) => {
                 automata_assets::is_material_path(Path::new(name))
             }
             DialogKind::ChooseMaterialMap(_) | DialogKind::ImportHeightmap(_) => {
@@ -281,6 +289,7 @@ impl FileDialog {
                 | DialogKind::BuildKey
                 | DialogKind::PythonInterpreter
                 | DialogKind::ChooseMaterial(_)
+                | DialogKind::ChooseBlockMaterial(..)
                 | DialogKind::ChooseMaterialMap(_)
                 | DialogKind::ImportHeightmap(_)
         )
@@ -302,6 +311,7 @@ impl FileDialog {
             | DialogKind::NewShader(_) => "Create",
             DialogKind::ChooseShader(_)
             | DialogKind::ChooseMaterial(_)
+            | DialogKind::ChooseBlockMaterial(..)
             | DialogKind::ChooseMaterialMap(_)
             | DialogKind::ChooseAnimGraph(_) => "Use",
             DialogKind::AttachScript(_) => "Attach",
@@ -679,7 +689,9 @@ impl Ui {
             DialogKind::ImportSound(_) => Some(crate::sounds::SOUNDS_DIR),
             DialogKind::ImportVideo(_) => Some(crate::videos::VIDEOS_DIR),
             DialogKind::ImportFont => Some(crate::fonts::FONTS_DIR),
-            DialogKind::NewMaterial | DialogKind::ChooseMaterial(_) => {
+            DialogKind::NewMaterial
+            | DialogKind::ChooseMaterial(_)
+            | DialogKind::ChooseBlockMaterial(..) => {
                 let dir = root.join(MATERIALS_DIR);
                 if kind == DialogKind::NewMaterial {
                     let _ = std::fs::create_dir_all(&dir);
@@ -850,6 +862,14 @@ impl Ui {
                     .and_then(|e| e.data.mesh_visual.as_ref())
                     .filter(|m| !m.material.is_empty())
                     .map(|m| base.join(&m.material));
+                (String::new(), current)
+            }
+            DialogKind::ChooseBlockMaterial(id, side) => {
+                let current = entity(id)
+                    .and_then(|e| e.data.block.as_ref())
+                    .map(|b| b.faces[side.index()].material.clone())
+                    .filter(|m| !m.is_empty())
+                    .map(|m| base.join(m));
                 (String::new(), current)
             }
             DialogKind::ChooseMaterialMap(slot) => {
@@ -1439,6 +1459,11 @@ impl Ui {
             }
             DialogKind::ChooseMaterial(id) => Intent::SetMaterial {
                 id,
+                path: Some(path),
+            },
+            DialogKind::ChooseBlockMaterial(id, side) => Intent::SetBlockMaterial {
+                id,
+                side,
                 path: Some(path),
             },
             DialogKind::ChooseAnimGraph(id) => Intent::SetAnimGraph {

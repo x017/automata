@@ -130,6 +130,8 @@ from ._core import (
     TileRules,
     Layer2D,
     Layers2D,
+    Block,
+    BlockFace,
     CameraFollow2D,
     Touch,
     Transform,
@@ -188,6 +190,7 @@ Component = Union[
     Tilemap,
     CameraFollow2D,
     Layers2D,
+    Block,
 ]
 
 #: A per-frame update callback.
@@ -336,6 +339,8 @@ __all__ = [
     "TileRules",
     "Layer2D",
     "Layers2D",
+    "Block",
+    "BlockFace",
     "CameraFollow2D",
     "Touch",
     "Transform",

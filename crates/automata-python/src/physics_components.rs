@@ -353,7 +353,8 @@ impl PyCollider3D {
 
     /// A collider made of a model's exact triangles, built at the entity's
     /// scale. For static scenery (no body, or a static or kinematic one);
-    /// on a dynamic body it plays as its convex hull.
+    /// on a dynamic body it plays as its convex hull. An empty path means
+    /// the entity's own mesh (what its `MeshRenderer` draws).
     #[classmethod]
     #[allow(clippy::needless_pass_by_value)] // pyo3 extracts owned paths
     fn mesh(_cls: &Bound<'_, PyType>, model: std::path::PathBuf) -> Self {

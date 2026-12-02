@@ -292,7 +292,9 @@ pub fn local_bounds(data: &EntityData) -> (Vec3, Vec3) {
 /// from it). `None` for entities that show nothing.
 #[must_use]
 pub fn visual_bounds(data: &EntityData) -> Option<(Vec3, Vec3)> {
-    if data.mesh_visual.is_some() {
+    // A block (subtract blocks too, which draw nothing in the game) is its
+    // size box.
+    if data.mesh_visual.is_some() || data.block.is_some() {
         return crate::doc::mesh_bounds(data);
     }
     if let Some(s) = &data.sprite {
@@ -306,7 +308,10 @@ pub fn visual_bounds(data: &EntityData) -> Option<(Vec3, Vec3)> {
 /// tilemap): it's picked by that, not by a marker.
 #[must_use]
 pub fn has_visual(data: &EntityData) -> bool {
-    data.mesh_visual.is_some() || data.sprite.is_some() || data.tilemap.is_some()
+    data.mesh_visual.is_some()
+        || data.block.is_some()
+        || data.sprite.is_some()
+        || data.tilemap.is_some()
 }
 
 /// An entity's model matrix from its transform data.
@@ -482,7 +487,11 @@ pub fn pick(doc: &Document, proj: &Projector, sx: f32, sy: f32) -> Option<u64> {
         };
         if let Some(dist) = ray_box(origin, dir, model, half) {
             // Prefer small markers over the big meshes behind/around them.
-            let bias = if entity.data.tilemap.is_some() {
+            let bias = if entity.data.block.as_ref().is_some_and(|b| b.subtract) {
+                // A cutter sits inside the wall it cuts, so it wins
+                // over it.
+                -1.0
+            } else if entity.data.tilemap.is_some() {
                 // Sprites and markers in front of a tilemap win.
                 1.0
             } else if has_visual(&entity.data) {
