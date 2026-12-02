@@ -489,13 +489,34 @@ impl ViewportRenderer {
         origin: glam::Vec3,
         dir: glam::Vec3,
     ) -> Option<(glam::Vec3, glam::Vec3)> {
+        self.surface_within(origin, dir, 5_000.0, &[])
+    }
+
+    /// The first surface within `max` metres along a ray (or the ground,
+    /// y = 0), looking through the entities named in `skip` (a prefab
+    /// brush's own copies, so new ones don't pile onto them).
+    #[must_use]
+    pub fn surface_within(
+        &self,
+        origin: glam::Vec3,
+        dir: glam::Vec3,
+        max: f32,
+        skip: &[String],
+    ) -> Option<(glam::Vec3, glam::Vec3)> {
+        let world = self.scene.world();
+        let skipped = |e: automata_scene::Entity| {
+            !skip.is_empty()
+                && world
+                    .get::<&automata_scene::Name>(e)
+                    .is_ok_and(|n| skip.contains(&n.0))
+        };
         let hit = self.built_counter.and_then(|_| {
-            automata_scene::raycast_surfaces(self.scene.world(), origin, dir, 5_000.0)
+            automata_scene::raycast_surfaces_except(world, origin, dir, max, &skipped)
         });
         hit.map(|h| (h.point, h.normal)).or_else(|| {
             (dir.y < -1e-3)
                 .then(|| (origin + dir * (-origin.y / dir.y), glam::Vec3::Y))
-                .filter(|(p, _)| p.distance(origin) < 5_000.0)
+                .filter(|(p, _)| p.distance(origin) < max)
         })
     }
 

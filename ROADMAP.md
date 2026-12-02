@@ -2097,10 +2097,33 @@ the game; **Convert to Mesh** keeps the result.
   baked result and gives it an own-mesh collider.
 - Docs: a Blockout page, API reference, physics guide.
 
-#### I2b. Prefab brush and scatter ⬜ M
+#### I2b. Prefab brush and scatter ✅ M
 Paint prefabs onto terrain and meshes: density, spacing, random rotation
 and scale, align to the surface, erase, and a per-brush palette of
 prefabs; painted copies draw instanced.
+
+- automata-scene: `PrefabBrush` (a weighted palette of `.prefab` files
+  plus density, spacing, turn, scale range, align, offset and max slope)
+  with the brush maths: `dab` lays seeded candidate rays over a disc,
+  `place` turns a surface hit into a position, rotation and size
+  (rejecting steep ground), `fits` keeps spacing, and `erase` picks
+  copies to thin out. `raycast_surfaces_except` looks through chosen
+  entities.
+- Painted copies are linked prefab instances attached to the group by
+  name with no bone (scene files stay flat). The game now resolves
+  attachments when a scene loads, so they're in place from the first
+  frame. Many-entity prefabs keep their parts together. Copies of one
+  mesh draw instanced through the existing batching.
+- Python: `at.PrefabBrush` (validated, saved and loaded).
+- Oberon: Create Prefab Brush and Add Component → Prefab Brush. The
+  Inspector section has Paint and Erase on the shared brush (size,
+  strength, ring cursor), palette rows with weight and remove, and the
+  rules. A `.prefab` dropped from Files onto the Inspector or the group's
+  Hierarchy row joins the palette. Strokes land on terrain, meshes and
+  blocks, never on the group's own copies, one undo step per stroke. The
+  eraser removes copies with their parts; deleting the group deletes its
+  copies.
+- Docs: a Prefab brush page, API reference.
 
 #### I2c. Modular snapping ⬜ M
 **Snap points** on prefabs (doorways, wall ends); a dragged piece snaps
@@ -2219,8 +2242,8 @@ Reorder any time by telling me.
 | 56 | H3b Replays | M | ✅ |
 | 57 | I1a Tile tools | M | ✅ |
 | 58 | I1b Layers and rule tiles | L | ✅ |
-| 59 | I2a Blockout shapes | L | ⬜ |
-| 60 | I2b Prefab brush and scatter | M | ⬜ |
+| 59 | I2a Blockout shapes | L | ✅ |
+| 60 | I2b Prefab brush and scatter | M | ✅ |
 | 61 | I2c Modular snapping | M | ⬜ |
 | 62 | F1d Oberon and a co-op example | M | ⬜ |
 | 63 | F1e LAN and dedicated servers | M | ⬜ |

@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prefab brush · AUTOMATA docs</title>
+<meta name="description" content="The Prefab Brush paints copies of prefabs onto the ground: rocks along a path, trees on a hillside, crates around a warehouse. Each copy is a real entity, a linked instance of its prefab. Its…">
+<meta name="theme-color" content="#000000">
+<link rel="stylesheet" href="../_static/docs.css">
+<script>window.DOCS_ROOT = "../";</script>
+<script defer src="../_static/search-index.js"></script>
+<script defer src="../../dither.js"></script>
+<script defer src="../_static/docs.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+  <button class="menu" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="sidebar">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+  </button>
+  <a class="wordmark" href="../../index.html">AUTOMATA</a>
+  <a class="section" href="../index.html">Docs</a>
+  <div class="search" role="search">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.6" fill="none"/><path d="M13.2 13.2 17 17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    <input id="search" type="search" placeholder="Search docs" autocomplete="off" spellcheck="false" aria-label="Search docs" aria-controls="results" aria-autocomplete="list">
+    <kbd>/</kbd>
+    <ul id="results" role="listbox" hidden></ul>
+  </div>
+  <a class="gh" href="https://github.com/x017/automata" rel="noopener">GitHub</a>
+</header>
+<div class="layout">
+  <nav class="sidebar" id="sidebar" aria-label="Documentation"><div class="nav-group"><h2>Start</h2><ul><li><a href="../index.html">Overview</a></li><li><a href="../getting-started.html">Getting started</a></li><li><a href="../tutorials/index.html">All tutorials</a></li></ul></div><div class="nav-group"><h2>Tutorials</h2><ul><li><a href="../tutorials/first-scene.html">Your first scene</a></li><li><a href="../tutorials/coin-collector.html">Coin collector</a></li><li><a href="../tutorials/third-person-camera.html">Third-person camera</a></li><li><a href="../tutorials/camera-rail.html">Camera rail &amp; intro shot</a></li><li><a href="../tutorials/lighting-and-mood.html">Lighting &amp; mood</a></li><li><a href="../tutorials/oberon-to-python.html">From Oberon to Python</a></li><li><a href="../tutorials/fps.html">A first-person shooter</a></li><li><a href="../tutorials/platformer.html">A 2D platformer</a></li><li><a href="../zero-to-hero.html">Zero to hero (Python)</a></li></ul></div><div class="nav-group"><h2>Oberon</h2><ul><li><a href="index.html">Introduction</a></li><li><a href="interface.html">The interface</a></li><li><a href="command-line.html">The oberon command</a></li><li><a href="scripting.html">Scripting</a></li><li><a href="cameras.html">Cameras</a></li><li><a href="graphics.html">Graphics</a></li><li><a href="code-editor.html">The code editor</a></li><li><a href="ui-editor.html">The UI editor</a></li><li><a href="materials.html">Materials</a></li><li><a href="shaders.html">Custom shaders</a></li><li><a href="models.html">Models</a></li><li><a href="animation-graphs.html">Animation graphs</a></li><li><a href="attachments-and-ik.html">Attachments &amp; IK</a></li><li><a href="ragdolls.html">Ragdolls</a></li><li><a href="navigation.html">Navigation</a></li><li><a href="ai.html">AI</a></li><li><a href="2d.html">2D games</a></li><li><a href="blockout.html">Blockout</a></li><li><a href="terrain.html">Terrain</a></li><li><a href="foliage.html">Grass &amp; foliage</a></li><li><a href="prefab-brush.html" aria-current="page">Prefab brush</a></li><li><a href="audio.html">Audio</a></li><li><a href="video.html">Video</a></li><li><a href="prefabs-and-attributes.html">Prefabs &amp; attributes</a></li><li><a href="multiplayer.html">Multiplayer</a></li><li><a href="editor-workflow.html">Editor workflow</a></li><li><a href="exporting.html">Exporting your game</a></li><li><a href="steam.html">Steam</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li></ul></div><div class="nav-group"><h2>Python guides</h2><ul><li><a href="../guides/game-loop.html">The game loop</a></li><li><a href="../guides/scenes-and-entities.html">Scenes &amp; entities</a></li><li><a href="../guides/rendering-and-lights.html">Rendering &amp; lights</a></li><li><a href="../guides/grass-and-foliage.html">Grass &amp; foliage</a></li><li><a href="../guides/cameras.html">Cameras</a></li><li><a href="../guides/input.html">Input</a></li><li><a href="../guides/touch-controls.html">Touch controls</a></li><li><a href="../guides/physics.html">Physics</a></li><li><a href="../guides/events-and-resources.html">Events &amp; resources</a></li><li><a href="../guides/oop-style.html">OOP style</a></li><li><a href="../guides/scene-files.html">Scene files</a></li><li><a href="../guides/project-structure.html">Project structure</a></li><li><a href="../guides/testing.html">Testing</a></li><li><a href="../guides/performance.html">Performance</a></li></ul></div><div class="nav-group"><h2>Reference</h2><ul><li><a href="../api-reference.html">API reference</a></li><li><a href="../cookbook.html">Cookbook</a></li></ul></div><div class="nav-group"><h2>Engine</h2><ul><li><a href="../engine/architecture.html">Architecture</a></li><li><a href="../engine/development.html">Development</a></li><li><a href="../engine/api.html">API design</a></li><li><a href="../engine/oberon-design.html">Oberon design</a></li></ul></div></nav>
+  <main id="content" class="article">
+    <article class="prose">
+<h1>Prefab brush</h1>
+<p>The <strong>Prefab Brush</strong> paints copies of prefabs onto the ground: rocks along
+a path, trees on a hillside, crates around a warehouse. Each copy is a real
+entity, a linked instance of its prefab. Its scripts run, it collides and
+it saves like anything else you place by hand. The copies belong to one
+<strong>group</strong> entity, so moving the group moves all of them, and deleting it
+deletes them.</p>
+<p><a href="foliage.html#scatter">Scatter</a> is different. It draws many copies of one
+model that aren't entities, can't collide and have no scripts. Use the
+Prefab Brush when the copies need to be real things.</p>
+<h2 id="making-a-brush">Making a brush<a class="anchor" href="#making-a-brush" aria-label="Link to this section">#</a></h2>
+<p><strong>GameObject → Create Prefab Brush</strong> adds an empty group at the origin
+with a Prefab Brush component. <strong>Add Component → Prefab Brush</strong> turns any
+entity into a group.</p>
+<p>The brush paints from a <strong>palette</strong> of prefabs. To add one, drag a
+<code>.prefab</code> file from the Files panel onto the Inspector (or onto the
+group's row in the Hierarchy). The Inspector lists each prefab by name
+with a <strong>weight</strong>. A prefab with weight 3 is painted three times as often
+as one with weight 1. The <strong>×</strong> at the end of a row takes that prefab off
+the brush, and copies already painted stay where they are.</p>
+<h2 id="painting">Painting<a class="anchor" href="#painting" aria-label="Link to this section">#</a></h2>
+<p>Select the group. In its Prefab Brush section, press <strong>Paint</strong> and drag in
+the scene view. The ring under the cursor is the brush, and <strong>Size</strong> and
+<strong>Strength</strong> set how wide and how full it paints. Copies land on whatever
+is under the brush: a <a href="terrain.html">Terrain</a>, meshes, <a href="blockout.html">blocks</a>,
+or the ground plane when nothing else is there. The brush looks through
+the group's own copies, so a second pass never stacks rocks on top of
+rocks. <strong>Erase</strong> removes whole copies, each with its parts, from under the
+brush; at lower strength it thins them out. Each stroke is one undo step.</p>
+<p>The rules for where copies go:</p>
+<div class="table"><table><thead><tr><th>Setting</th><th>What it does</th></tr></thead><tbody><tr><td>Density</td><td>Copies per square metre at 100% strength</td></tr><tr><td>Spacing</td><td>The least distance between two copies, old or new (metres)</td></tr><tr><td>Turn</td><td>A random turn about the up axis, up to this many degrees (360: any way round)</td></tr><tr><td>Scale Min / Max</td><td>A random size between these, times the prefab's own size</td></tr><tr><td>Follow Slope</td><td>0 stands copies upright, 1 tilts them with the surface</td></tr><tr><td>Height Offset</td><td>Lifts copies above the surface (or sinks them, below 0)</td></tr><tr><td>Max Slope</td><td>Ground steeper than this (degrees) gets no copies</td></tr></tbody></table></div>
+<p>The note under the section counts the copies. A brush paints at most 64
+copies per dab, so a big brush with high density takes a few passes.</p>
+<h2 id="what-a-copy-is">What a copy is<a class="anchor" href="#what-a-copy-is" aria-label="Link to this section">#</a></h2>
+<p>Each copy is a linked instance of its prefab, named after it (<code>Rock 1</code>,
+<code>Rock 2</code>, …). Edit the <code>.prefab</code> file and every copy follows, keeping
+what you changed on it (<a href="prefabs-and-attributes.html#prefabs">Prefabs</a>).
+Each copy is attached to the group with no bone (an <strong>Attach</strong> component
+following the group's name). Its Transform is therefore its offset from
+the group, and the group's scale doesn't stretch it.</p>
+<p>A prefab with several entities, such as a lamp post with a light on top,
+comes in whole. Its parts follow the copy's first entity (or the part
+they followed inside the prefab), so the eraser and the group take them
+along.</p>
+<p>Copies of the same mesh and material draw in one instanced batch, so a
+field of a few thousand rocks stays fast.</p>
+<h2 id="from-python">From Python<a class="anchor" href="#from-python" aria-label="Link to this section">#</a></h2>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>rocks = (
+    at.Entity(<span class="tok-s">&quot;Rocks&quot;</span>)
+    .add(at.Transform(position=(<span class="tok-n">0.0</span>, <span class="tok-n">0.0</span>, <span class="tok-n">0.0</span>)))
+    .add(at.PrefabBrush([<span class="tok-s">&quot;prefabs/rock.prefab&quot;</span>, (<span class="tok-s">&quot;prefabs/tree.prefab&quot;</span>, <span class="tok-n">0.5</span>)],
+                        density=<span class="tok-n">0.5</span>, spacing=<span class="tok-n">1.2</span>, scale=(<span class="tok-n">0.7</span>, <span class="tok-n">1.3</span>)))
+)
+copy = at.Entity(<span class="tok-s">&quot;Rock 1&quot;</span>).add(at.Transform(position=(<span class="tok-n">2.0</span>, <span class="tok-n">0.0</span>, <span class="tok-n">1.0</span>))).add(at.Attach(<span class="tok-s">&quot;Rocks&quot;</span>))</code></pre></div>
+<p>The component holds the brush's settings for Oberon. Painting happens in
+the editor. An <code>Attach</code> without a bone follows the named entity's
+position and turn. The game resolves attachments when the scene loads, so
+copies stand in place from the first frame. See
+<a href="../api-reference.html#prefabbrush"><code>PrefabBrush</code></a> in the API reference.</p>
+    </article>
+    <footer class="pager"><a class="prev" href="foliage.html"><small>Previous</small>Grass &amp; foliage</a><a class="next" href="audio.html"><small>Next</small>Audio</a></footer>
+    <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/oberon/prefab-brush.md" rel="noopener">Edit this page on GitHub</a></p>
+  </main>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#making-a-brush">Making a brush</a></li><li class="l2"><a href="#painting">Painting</a></li><li class="l2"><a href="#what-a-copy-is">What a copy is</a></li><li class="l2"><a href="#from-python">From Python</a></li></ul></nav></aside>
+</div>
+</body>
+</html>

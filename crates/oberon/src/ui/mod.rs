@@ -46,6 +46,7 @@ pub mod menus;
 mod motion_ui;
 pub mod palette;
 pub mod picker;
+mod prefab_brush_ui;
 pub mod prefab_panel;
 pub mod profiler;
 pub mod project_panel;
@@ -348,6 +349,13 @@ pub enum Intent {
         edit: crate::tiles::TileEdit,
         /// Part of a stroke (ended by [`Intent::EndGesture`]).
         gesture: bool,
+    },
+    /// Add a prefab to (or take one off) brush group `id`'s palette.
+    EditBrushPalette {
+        /// The brush group's entity.
+        id: u64,
+        /// What changes.
+        edit: crate::fields_prefab_brush::PaletteEdit,
     },
     /// Save the tile selection on map `id` as a stamp in the project.
     SaveStamp {
@@ -2022,6 +2030,8 @@ impl Ui {
                 AssetKind::Material | AssetKind::Script | AssetKind::AnimGraph | AssetKind::Shader,
             )
             | (t @ FileDrop::Scene(_), AssetKind::Prefab) => t,
+            // A prefab joins a Prefab Brush's palette.
+            (t @ FileDrop::Entity(id, _), AssetKind::Prefab) if brush_group(doc, id) => t,
             _ => FileDrop::Nothing,
         };
         let editing = self.play == PlayState::Editing;
@@ -2045,6 +2055,10 @@ impl Ui {
                     at: Some((x, y)),
                 }),
                 (FileDrop::Scene(_), AssetKind::Prefab) => Some(Intent::InstantiatePrefab(path)),
+                (FileDrop::Entity(id, _), AssetKind::Prefab) => Some(Intent::EditBrushPalette {
+                    id,
+                    edit: crate::fields_prefab_brush::PaletteEdit::Add(doc.relative(&path)),
+                }),
                 (FileDrop::Scene(_), AssetKind::Video) => Some(Intent::AddVideo(path)),
                 (FileDrop::Entity(id, _), AssetKind::Video) => {
                     Some(Intent::SetVideoClip { id, path })
@@ -2105,6 +2119,7 @@ impl Ui {
                     AssetKind::Video => format!("Play on {who}"),
                     AssetKind::Script => format!("Attach to {who}"),
                     AssetKind::AnimGraph => format!("Animate {who}"),
+                    AssetKind::Prefab => format!("Paint with {who}"),
                     _ => format!("Use on {who}"),
                 };
                 if r.h < 60.0 {
@@ -3259,6 +3274,14 @@ impl Ui {
                 y = self.float_row(canvas, x, y, w, e, "Seed", Field::ScatterSeed);
                 y = self.foliage_note(canvas, x, y, w, e, false);
                 y += 6.0;
+            }
+        }
+        if d.prefab_brush.is_some() {
+            let kind = ComponentKind::PrefabBrush;
+            let (ny, open) = self.section(canvas, x, y, w, kind.label(), id, Some(kind), false);
+            y = ny;
+            if open {
+                y = self.prefab_brush_rows(canvas, doc, (x, y, w), e);
             }
         }
         if d.terrain.is_some() {
@@ -7600,6 +7623,12 @@ enum FileDrop {
     Nothing,
 }
 
+/// Whether entity `id` is a Prefab Brush group.
+fn brush_group(doc: &Document, id: u64) -> bool {
+    doc.index_of(id)
+        .is_some_and(|i| doc.entities[i].data.prefab_brush.is_some())
+}
+
 /// Whether an entity's Mesh Renderer has its own colour and surface (no
 /// material file overrides them).
 fn material_free(d: &EntityData) -> bool {
@@ -8500,6 +8529,72 @@ mod tests {
         ui.palette_key(palette::PaletteKey::Enter, &doc);
         assert!(matches!(&ui.dialog, Some(dialogs::Dialog::File(_))));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_prefab_brush_section_paints_lists_its_palette_and_takes_dropped_prefabs() {
+        use crate::fields_prefab_brush::PaletteEdit;
+        let mut c = canvas();
+        let mut doc = Document::new();
+        let id = doc.create(CreateKind::PrefabBrush);
+        doc.edit_brush_palette(id, &PaletteEdit::Add("prefabs/rock.prefab".into()));
+        doc.edit_brush_palette(id, &PaletteEdit::Add("prefabs/tree.prefab".into()));
+        doc.select(Some(id));
+        let mut ui = Ui::new();
+        // The brush's Paint tool works on the group.
+        ui.brush.tool = Some(BrushTool::Paint);
+        assert_eq!(ui.brush_target(&doc), Some(id));
+        ui.brush.tool = None;
+        ui.frame(&mut c, &doc, Pointer::default(), None);
+        // Each palette entry has a × taking it off the brush.
+        let insp = lay().inspector;
+        let mut removed = Vec::new();
+        'scan: for dx in [16.0, 20.0, 24.0, 28.0] {
+            for y in ((insp.y + layout::TITLEBAR_H) as i32..(insp.y + insp.h) as i32).step_by(4) {
+                let out = click(&mut ui, &mut c, &doc, insp.x + insp.w - dx, y as f32);
+                for i in out {
+                    if let Intent::EditBrushPalette { id: got, edit } = i {
+                        assert_eq!(got, id);
+                        if !removed.contains(&edit) {
+                            removed.push(edit);
+                        }
+                    }
+                }
+                if removed.len() >= 2 {
+                    break 'scan;
+                }
+            }
+        }
+        assert_eq!(removed, [PaletteEdit::Remove(0), PaletteEdit::Remove(1)]);
+        // A prefab dragged from Files onto the Inspector joins the palette.
+        let base = doc.base_dir();
+        let (x, y) = (insp.x + insp.w * 0.5, insp.y + insp.h * 0.5);
+        ui.file_drag = Some(project_panel::FileDrag {
+            path: base.join("prefabs").join("lamp.prefab"),
+            origin: (x, y),
+            active: true,
+        });
+        let hold = Pointer {
+            x,
+            y,
+            down: true,
+            ..Pointer::default()
+        };
+        ui.frame(&mut c, &doc, hold, None);
+        let out = ui.frame(
+            &mut c,
+            &doc,
+            Pointer {
+                x,
+                y,
+                ..Pointer::default()
+            },
+            None,
+        );
+        assert!(out.contains(&Intent::EditBrushPalette {
+            id,
+            edit: PaletteEdit::Add("prefabs/lamp.prefab".into()),
+        }));
     }
 
     #[test]

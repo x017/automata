@@ -36,6 +36,9 @@ once. Use a small, low-poly model: every copy costs its triangles.
 | Follow Slope | 0 = upright, 1 = tilted with the ground |
 | Seed | Picks where the copies go |
 
+For copies that are real entities (with colliders and scripts), paint
+prefabs with the [Prefab brush](prefab-brush.md) instead.
+
 ## The brush
 
 Select the entity. Under its Grass or Scatter section in the Inspector:

@@ -118,6 +118,11 @@ pub struct EntityData {
     /// the mesh's look and baked to triangles when the scene loads.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub block: Option<automata_scene::Block>,
+    /// A prefab brush: the palette and rules an editor paints copies of
+    /// prefabs with. Its copies are ordinary entities attached to this
+    /// one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prefab_brush: Option<automata_scene::PrefabBrush>,
     /// Which clip an animated model plays (the model is the mesh's).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub animation: Option<Animation>,
@@ -473,6 +478,9 @@ impl SceneFile {
             data.terrain = eref.get::<&automata_scene::Terrain>().map(|t| (*t).clone());
             data.scatter = eref.get::<&automata_scene::Scatter>().map(|s| (*s).clone());
             data.block = eref.get::<&automata_scene::Block>().map(|b| (*b).clone());
+            data.prefab_brush = eref
+                .get::<&automata_scene::PrefabBrush>()
+                .map(|b| (*b).clone());
             if let Some(visual) = eref.get::<&MeshVisual>() {
                 let mut mesh = MeshVisualData::from(&*visual);
                 if data.block.is_some() {
@@ -567,6 +575,7 @@ impl SceneFile {
     ///
     /// Blocks are baked once everything is in, so subtract blocks cut the
     /// blocks they overlap wherever they are in the file.
+    /// Attached entities are then placed where they follow.
     pub fn apply_to_world(&self, world: &mut SceneWorld) -> Vec<Entity> {
         world.clear();
         let spawned = self
@@ -575,6 +584,10 @@ impl SceneFile {
             .map(|data| spawn_entity(world, data))
             .collect();
         automata_scene::bake_blocks(world);
+        // Attached entities (a prefab brush's copies, a sword in a hand)
+        // start where they follow, so physics builds their colliders
+        // there on the first step.
+        automata_scene::attach_to_bones(world);
         spawned
     }
 
@@ -604,6 +617,23 @@ impl SceneFile {
             return Err(SceneFileError::UnsupportedVersion(file.version));
         }
         Ok(file)
+    }
+}
+
+/// The 2D components of `data` (sprite, tilemap, layers, follow camera)
+/// onto `entity`.
+fn insert_2d(world: &mut SceneWorld, entity: Entity, data: &EntityData) {
+    if let Some(sprite) = &data.sprite {
+        let _ = world.insert_one(entity, sprite.clone());
+    }
+    if let Some(map) = &data.tilemap {
+        let _ = world.insert_one(entity, map.clone());
+    }
+    if let Some(layers) = &data.layers_2d {
+        let _ = world.insert_one(entity, layers.clone());
+    }
+    if let Some(follow) = &data.camera_follow_2d {
+        let _ = world.insert_one(entity, follow.clone());
     }
 }
 
@@ -655,18 +685,7 @@ pub fn spawn_entity(world: &mut SceneWorld, data: &EntityData) -> Entity {
     if let Some(terrain) = &data.terrain {
         let _ = world.insert_one(entity, terrain.clone());
     }
-    if let Some(sprite) = &data.sprite {
-        let _ = world.insert_one(entity, sprite.clone());
-    }
-    if let Some(map) = &data.tilemap {
-        let _ = world.insert_one(entity, map.clone());
-    }
-    if let Some(layers) = &data.layers_2d {
-        let _ = world.insert_one(entity, layers.clone());
-    }
-    if let Some(follow) = &data.camera_follow_2d {
-        let _ = world.insert_one(entity, follow.clone());
-    }
+    insert_2d(world, entity, data);
     if let Some(scatter) = &data.scatter {
         let _ = world.insert_one(entity, scatter.clone());
     }
@@ -675,6 +694,9 @@ pub fn spawn_entity(world: &mut SceneWorld, data: &EntityData) -> Entity {
     }
     if let Some(block) = &data.block {
         let _ = world.insert_one(entity, block.clone());
+    }
+    if let Some(brush) = &data.prefab_brush {
+        let _ = world.insert_one(entity, brush.clone());
     }
     if let Some(animation) = &data.animation {
         let _ = world.insert_one(entity, animation.clone());

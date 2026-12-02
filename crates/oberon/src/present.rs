@@ -563,7 +563,26 @@ impl EditorApp {
                 strength,
                 anchor,
             } => {
-                doc.brush(id, tool, point, normal, radius, strength, anchor);
+                let painted = doc
+                    .index_of(id)
+                    .is_some_and(|i| doc.entities[i].data.prefab_brush.is_some());
+                if !painted {
+                    doc.brush(id, tool, point, normal, radius, strength, anchor);
+                } else if tool == crate::doc::BrushTool::Erase {
+                    doc.erase_prefabs(id, point.into(), radius, strength);
+                } else {
+                    // Copies land on what's under them, never on each other.
+                    let skip = doc.brush_member_names(id);
+                    let viewport = &self.viewport;
+                    let mut probe = |o, d, max| viewport.surface_within(o, d, max, &skip);
+                    doc.paint_prefabs(
+                        id,
+                        (point.into(), normal.into()),
+                        radius,
+                        strength,
+                        &mut probe,
+                    );
+                }
             }
             Intent::EditTiles { id, edit, gesture } => {
                 doc.edit_tiles(id, &edit, gesture);
@@ -734,6 +753,9 @@ impl EditorApp {
             Intent::Stop => self.stop(),
             Intent::RecordReplay => self.record_replay(),
             Intent::SaveStamp { id } => self.save_stamp(id),
+            Intent::EditBrushPalette { id, edit } => {
+                self.doc.edit_brush_palette(id, &edit);
+            }
             Intent::SaveReplay => {
                 if self.bridge.is_some() {
                     self.replay.queue("save", None);
@@ -3571,7 +3593,8 @@ impl EditorApp {
                             ui.brush.tile_cell = Some(at);
                             return Some(hit);
                         }
-                        viewport.surface_under(origin, dir)
+                        let skip = doc.brush_member_names(id);
+                        viewport.surface_within(origin, dir, 5_000.0, &skip)
                     });
                     ui.set_brush_hit(hit);
                     // The selected camera's preview first (same world).

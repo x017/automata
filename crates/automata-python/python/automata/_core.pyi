@@ -1821,6 +1821,41 @@ class Block:
     def with_face(self, side_name: str, face: BlockFace) -> "Block": ...
     def triangle_count(self) -> int: ...
 
+class PrefabBrush:
+    """What Oberon paints copies of prefabs with: a palette and placement rules.
+
+    Copies are linked prefab instances attached to the brush's entity.
+    """
+
+    def __init__(
+        self,
+        palette: Optional[List[Union[str, Tuple[str, float]]]] = None,
+        *,
+        density: float = 0.25,
+        spacing: float = 1.5,
+        turn: float = 360.0,
+        scale: Tuple[float, float] = (0.8, 1.2),
+        align: float = 0.0,
+        offset: float = 0.0,
+        max_slope: float = 90.0,
+    ) -> None: ...
+    @property
+    def palette(self) -> List[Tuple[str, float]]: ...
+    @property
+    def density(self) -> float: ...
+    @property
+    def spacing(self) -> float: ...
+    @property
+    def turn(self) -> float: ...
+    @property
+    def scale(self) -> Tuple[float, float]: ...
+    @property
+    def align(self) -> float: ...
+    @property
+    def offset(self) -> float: ...
+    @property
+    def max_slope(self) -> float: ...
+
 class Navigation:
     """The scene's navigation mesh settings and where it's baked to."""
 

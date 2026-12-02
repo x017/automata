@@ -45,6 +45,7 @@ pub mod doc;
 pub mod fields;
 pub mod fields2d;
 pub mod fields_block;
+pub mod fields_prefab_brush;
 pub mod fields_vehicle;
 pub mod fields_zone;
 pub mod files;

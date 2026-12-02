@@ -731,8 +731,9 @@ pub fn raycast_surfaces(
     raycast_surfaces_except(world, origin, dir, max_distance, &|_| false)
 }
 
-/// [`raycast_surfaces`], passing through the entities `skip` picks.
-pub(crate) fn raycast_surfaces_except(
+/// [`raycast_surfaces`], passing through the entities `skip` picks (a
+/// prefab brush's own copies, say).
+pub fn raycast_surfaces_except(
     world: &SceneWorld,
     origin: Vec3,
     dir: Vec3,

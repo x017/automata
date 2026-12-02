@@ -69,7 +69,7 @@ fn paintable(e: &EntityEntry, tool: BrushTool) -> bool {
     } else if tool.is_terrain() {
         e.data.terrain.is_some()
     } else {
-        e.data.grass.is_some() || e.data.scatter.is_some()
+        e.data.grass.is_some() || e.data.scatter.is_some() || e.data.prefab_brush.is_some()
     }
 }
 

@@ -289,6 +289,10 @@ impl PyEntity {
                     StagedComponent::Block(v) => {
                         Py::new(py, crate::blocks::PyBlock { inner: v.clone() })?.into_any()
                     }
+                    StagedComponent::PrefabBrush(v) => {
+                        Py::new(py, crate::prefab_brush::PyPrefabBrush { inner: v.clone() })?
+                            .into_any()
+                    }
                 })
             })
             .collect()
@@ -481,6 +485,9 @@ pub fn load_staged(scene: &mut Scene, staged: &[StagedEntity]) {
     }
     // Every block at once, so subtract blocks cut wherever they're listed.
     automata_scene::bake_blocks(scene.world_mut());
+    // Attached entities start where they follow (physics builds their
+    // colliders on the first step, before anything else moves them).
+    automata_scene::attach_to_bones(scene.world_mut());
 }
 
 /// Spawns one staged entity into the ECS scene.
@@ -598,6 +605,7 @@ fn spawn_staged(scene: &mut Scene, staged: &StagedEntity) -> EntityId {
                     .world_mut()
                     .remove_one::<automata_scene::BakedBlock>(id);
             }
+            StagedComponent::PrefabBrush(c) => drop(scene.world_mut().insert_one(id, c.clone())),
         }
     }
     if !staged.attributes.is_empty() {

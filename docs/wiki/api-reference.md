@@ -454,6 +454,28 @@ once (rocks, flowers, trees), each copy turned and sized at random
 between `scale`'s ends and tilted toward the slope by `align`. Copies
 aren't solid. Guide: [Grass & Foliage](guides/grass-and-foliage.md#scatter).
 
+### PrefabBrush
+
+```python
+at.PrefabBrush(palette=None, *, density=0.25, spacing=1.5, turn=360.0,
+               scale=(0.8, 1.2), align=0.0, offset=0.0, max_slope=90.0)
+brush.palette   # [(path, weight), ...]
+brush.density, brush.spacing, brush.turn, brush.scale, brush.align,
+brush.offset, brush.max_slope
+```
+
+The settings of an Oberon Prefab Brush on a group entity. `palette` items
+are a `.prefab` path (weight 1) or a `(path, weight)` pair, and
+backslashes become `/`. Copies are painted at `density` per square metre,
+at least `spacing` metres apart, turned up to `turn` degrees about up,
+sized `scale` (min, max) times the prefab, tilted with the surface by
+`align` (0..1), lifted `offset` metres, and only on ground up to
+`max_slope` degrees. Painted copies are linked prefab instances with an
+`Attach` to the group (no bone), so they move with it. A bad palette item
+raises `TypeError`; empty paths, weights ≤ 0 and out-of-range settings
+raise `ValueError`.
+Guide: [Prefab brush](oberon/prefab-brush.md).
+
 ### ParticleEmitter
 
 ```python

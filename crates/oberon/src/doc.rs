@@ -14,6 +14,9 @@ use std::path::{Path, PathBuf};
 use automata_core::prefab::{self, PrefabLink};
 use automata_core::{EntityData, MeshVisualData, PrimitiveData, SceneFile, TransformData};
 
+mod prefab_paint;
+pub use prefab_paint::SurfaceProbe;
+
 /// The maximum number of undo snapshots retained.
 const UNDO_LIMIT: usize = 100;
 
@@ -245,6 +248,8 @@ pub enum CreateKind {
     Grass,
     /// A 64 m flat terrain to sculpt and paint.
     Terrain,
+    /// A group to paint copies of prefabs into (a Prefab Brush).
+    PrefabBrush,
     /// A particle emitter (a campfire's flames to start with).
     Particles,
     /// A cube with a dynamic rigid body and a box collider.
@@ -267,7 +272,7 @@ pub enum CreateKind {
 
 impl CreateKind {
     /// Every kind, in menu order.
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 26] = [
         Self::Empty,
         Self::Cube,
         Self::Sphere,
@@ -286,6 +291,7 @@ impl CreateKind {
         Self::Water,
         Self::Grass,
         Self::Terrain,
+        Self::PrefabBrush,
         Self::Particles,
         Self::PhysicsCube,
         Self::Player,
@@ -317,6 +323,7 @@ impl CreateKind {
             Self::Water => "Water",
             Self::Grass => "Grass",
             Self::Terrain => "Terrain",
+            Self::PrefabBrush => "Prefab Brush",
             Self::Particles => "Particles",
             Self::PhysicsCube => "Physics Cube",
             Self::Player => "Player",
@@ -355,6 +362,8 @@ pub enum ComponentKind {
     Grass,
     /// Draws the entity's model at many spots on the ground.
     Scatter,
+    /// Paints copies of prefabs (real entities) onto terrain and meshes.
+    PrefabBrush,
     /// A heightmap ground, sculpted and painted with brushes.
     Terrain,
     /// Particle emitter: fire, smoke, sparks, dust …
@@ -405,7 +414,7 @@ pub enum ComponentKind {
 
 impl ComponentKind {
     /// Every addable component, in menu order.
-    pub const ALL: [Self; 34] = [
+    pub const ALL: [Self; 35] = [
         Self::Mesh,
         Self::Block,
         Self::Animation,
@@ -418,6 +427,7 @@ impl ComponentKind {
         Self::Water,
         Self::Grass,
         Self::Scatter,
+        Self::PrefabBrush,
         Self::Terrain,
         Self::Particles,
         Self::RigidBody,
@@ -458,6 +468,7 @@ impl ComponentKind {
             Self::Water => "Water",
             Self::Grass => "Grass",
             Self::Scatter => "Scatter",
+            Self::PrefabBrush => "Prefab Brush",
             Self::Terrain => "Terrain",
             Self::Particles => "Particle Emitter",
             Self::RigidBody => "Rigidbody",
@@ -498,6 +509,7 @@ impl ComponentKind {
             Self::Water => data.water.is_some(),
             Self::Grass => data.grass.is_some(),
             Self::Scatter => data.scatter.is_some(),
+            Self::PrefabBrush => data.prefab_brush.is_some(),
             Self::Terrain => data.terrain.is_some(),
             Self::Particles => data.particle_emitter.is_some(),
             Self::RigidBody => data.rigid_body.is_some(),
@@ -581,6 +593,10 @@ impl ComponentKind {
             Self::Scatter => {
                 data.scatter
                     .get_or_insert_with(|| automata_scene::Scatter::area(10.0, 10.0));
+            }
+            Self::PrefabBrush => {
+                data.prefab_brush
+                    .get_or_insert_with(automata_scene::PrefabBrush::default);
             }
             Self::Terrain => {
                 data.terrain
@@ -755,6 +771,7 @@ impl ComponentKind {
             Self::Water => dst.water = src.water,
             Self::Grass => dst.grass.clone_from(&src.grass),
             Self::Scatter => dst.scatter.clone_from(&src.scatter),
+            Self::PrefabBrush => dst.prefab_brush.clone_from(&src.prefab_brush),
             Self::Terrain => dst.terrain.clone_from(&src.terrain),
             Self::Particles => dst.particle_emitter.clone_from(&src.particle_emitter),
             Self::RigidBody => dst.rigid_body.clone_from(&src.rigid_body),
@@ -799,6 +816,7 @@ impl ComponentKind {
             Self::Water => data.water = None,
             Self::Grass => data.grass = None,
             Self::Scatter => data.scatter = None,
+            Self::PrefabBrush => data.prefab_brush = None,
             Self::Terrain => data.terrain = None,
             Self::Particles => data.particle_emitter = None,
             Self::RigidBody => data.rigid_body = None,
@@ -1314,17 +1332,19 @@ impl Document {
     }
 
     /// The world frame an entity's transform is relative to: the bone it
-    /// follows when attached (identity until the viewport has posed it),
-    /// else the world.
+    /// follows when attached (identity until the viewport has posed it;
+    /// an entity followed without a bone is placed from the document
+    /// meanwhile), else the world.
     #[must_use]
     pub fn attach_frame(&self, e: &EntityEntry) -> glam::Mat4 {
-        if e.data.attach.is_none() {
+        let Some(attach) = &e.data.attach else {
             return glam::Mat4::IDENTITY;
+        };
+        match self.attach_frames.get(&e.id) {
+            Some(m) => *m,
+            None if attach.bone.is_empty() => self.followed_frame(&attach.to, 0),
+            None => glam::Mat4::IDENTITY,
         }
-        self.attach_frames
-            .get(&e.id)
-            .copied()
-            .unwrap_or(glam::Mat4::IDENTITY)
     }
 
     /// An entity's model matrix in the world (its transform, through the
@@ -1566,12 +1586,21 @@ impl Document {
         self.entities.len() - 1
     }
 
-    /// Deletes the entity with `id`. Returns true when it existed.
+    /// Deletes the entity with `id` (a brush group with its painted
+    /// copies). Returns true when it existed.
     pub fn delete_entity(&mut self, id: u64) -> bool {
         let Some(idx) = self.index_of(id) else {
             return false;
         };
+        let members = self.brush_members(id);
         self.push_undo();
+        for &i in members.iter().rev() {
+            let gone = self.entities.remove(i).id;
+            if self.is_selected(gone) {
+                self.toggle_selected(gone);
+            }
+        }
+        let idx = self.index_of(id).unwrap_or(idx);
         self.entities.remove(idx);
         if self.is_selected(id) {
             self.toggle_selected(id);
@@ -2294,6 +2323,9 @@ impl Document {
                     data.mesh_visual = Some(block_look());
                 }
                 data.block = Some(block);
+            }
+            CreateKind::PrefabBrush => {
+                data.prefab_brush = Some(automata_scene::PrefabBrush::default());
             }
             CreateKind::Sphere => {
                 if let Some(t) = &mut data.transform {

@@ -19,6 +19,7 @@
 //! - [`Grass`] and [`Scatter`] — fields of blades and scattered models,
 //!   painted onto the ground.
 //! - [`Terrain`] — a heightmap ground, sculpted and painted with brushes.
+//! - [`PrefabBrush`] — paints copies of prefabs onto terrain and meshes.
 //! - [`Ragdoll`] — animated models going limp and blending back.
 //! - [`Sprite2D`], [`Tilemap`] and [`CameraFollow2D`] — 2D games.
 //!
@@ -37,6 +38,7 @@ pub mod ik;
 pub mod layers2d;
 mod particles;
 mod post_shader;
+pub mod prefab_brush;
 pub mod ragdoll;
 mod render;
 mod resources;
@@ -62,8 +64,8 @@ pub use blocks::{
 };
 pub use events::Events;
 pub use foliage::{
-    raycast_surfaces, Dab, Grass, Scatter, SurfaceHit, MAX_AREA, MAX_BLADES, MAX_SCATTERED,
-    PAINT_CELL,
+    raycast_surfaces, raycast_surfaces_except, Dab, Grass, Scatter, SurfaceHit, MAX_AREA,
+    MAX_BLADES, MAX_SCATTERED, PAINT_CELL,
 };
 pub use handle::{Assets, Handle};
 pub use layers2d::{Layer2D, Layers2D};
@@ -73,6 +75,7 @@ pub use particles::{
     ParticleState, ParticleTexture, PRESETS as PARTICLE_PRESETS,
 };
 pub use post_shader::PostShader;
+pub use prefab_brush::{BrushPrefab, PrefabBrush};
 pub use ragdoll::{
     push_ragdoll, ragdoll_status, set_ragdoll, Ragdoll, RagdollEdit, RagdollLayout, RagdollPose,
     RagdollPush, RagdollStatus,

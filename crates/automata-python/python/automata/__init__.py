@@ -132,6 +132,7 @@ from ._core import (
     Layers2D,
     Block,
     BlockFace,
+    PrefabBrush,
     CameraFollow2D,
     Touch,
     Transform,
@@ -191,6 +192,7 @@ Component = Union[
     CameraFollow2D,
     Layers2D,
     Block,
+    PrefabBrush,
 ]
 
 #: A per-frame update callback.
@@ -341,6 +343,7 @@ __all__ = [
     "Layers2D",
     "Block",
     "BlockFace",
+    "PrefabBrush",
     "CameraFollow2D",
     "Touch",
     "Transform",

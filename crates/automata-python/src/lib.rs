@@ -34,6 +34,7 @@ mod net;
 mod particles;
 mod physics;
 mod physics_components;
+mod prefab_brush;
 mod ragdoll;
 mod scene;
 mod screen;
@@ -153,6 +154,7 @@ pub fn init_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<sprite2d::PyLayers2D>()?;
     m.add_class::<blocks::PyBlock>()?;
     m.add_class::<blocks::PyBlockFace>()?;
+    m.add_class::<prefab_brush::PyPrefabBrush>()?;
     m.add_class::<nav::PyNavigation>()?;
     m.add_class::<nav::PyNavLink>()?;
     m.add_class::<animation::PyAnimationRef>()?;
