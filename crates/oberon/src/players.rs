@@ -242,6 +242,11 @@ struct Guest {
     player: u8,
     child: Child,
     done: bool,
+    /// The threads passing on its output (they end when it closes).
+    readers: Vec<std::thread::JoinHandle<()>>,
+    /// It closed (with its exit code, if it had one); reported once its
+    /// output is all in.
+    exited: Option<std::process::ExitStatus>,
 }
 
 /// The extra players' windows of one Play.
@@ -320,13 +325,20 @@ impl ExtraPlayers {
             if g.done {
                 continue;
             }
-            if let Ok(Some(status)) = g.child.try_wait() {
-                g.done = true;
-                // What it printed last arrives before the news it closed.
-                while let Ok(news) = self.lines.try_recv() {
-                    self.news.push(news);
+            if g.exited.is_none() {
+                if let Ok(Some(status)) = g.child.try_wait() {
+                    g.exited = Some(status);
                 }
-                self.news.push(GuestNews::Exited(g.player, status.code()));
+            }
+            // What it printed last arrives before the news it closed.
+            if let Some(status) = g.exited {
+                if g.readers.iter().all(std::thread::JoinHandle::is_finished) {
+                    g.done = true;
+                    while let Ok(news) = self.lines.try_recv() {
+                        self.news.push(news);
+                    }
+                    self.news.push(GuestNews::Exited(g.player, status.code()));
+                }
             }
         }
         std::mem::take(&mut self.news)
@@ -335,6 +347,7 @@ impl ExtraPlayers {
     fn open(&mut self, n: u8, port: u16) {
         match self.launch.command(&self.setup, n, port).spawn() {
             Ok(mut child) => {
+                let mut readers = Vec::new();
                 for (pipe, error) in [
                     (
                         child
@@ -353,7 +366,7 @@ impl ExtraPlayers {
                 ] {
                     let Some(pipe) = pipe else { continue };
                     let tx = self.tx.clone();
-                    std::thread::spawn(move || {
+                    readers.push(std::thread::spawn(move || {
                         for line in BufReader::new(pipe).lines() {
                             let Ok(text) = line else { break };
                             let news = GuestNews::Line {
@@ -365,12 +378,14 @@ impl ExtraPlayers {
                                 return;
                             }
                         }
-                    });
+                    }));
                 }
                 self.guests.push(Guest {
                     player: n,
                     child,
                     done: false,
+                    readers,
+                    exited: None,
                 });
                 self.news.push(GuestNews::Started(n));
             }
@@ -510,11 +525,23 @@ mod tests {
         );
         assert!(extra.waiting());
         assert!(extra.update(None).is_empty(), "not hosting yet");
-        let news = extra.update(Some(7000));
-        assert_eq!(news, vec![GuestNews::Started(2), GuestNews::Started(3)]);
+        let mut news = extra.update(Some(7000));
+        let started: Vec<&GuestNews> = news
+            .iter()
+            .filter(|n| matches!(n, GuestNews::Started(_)))
+            .collect();
+        assert_eq!(started, [&GuestNews::Started(2), &GuestNews::Started(3)]);
+        let again = extra.update(Some(7000));
+        assert!(
+            again.iter().all(|n| !matches!(n, GuestNews::Started(_))),
+            "once"
+        );
+        news.extend(again);
         // `sh -u -c CODE ...` runs Python code as a shell script: it fails
-        // and says so on stderr, which reaches the Console.
-        let (all_done, news) = extra.wait(std::time::Duration::from_secs(10));
+        // and says so on stderr, which reaches the Console. (A fast machine
+        // may have said it already.)
+        let (all_done, more) = extra.wait(std::time::Duration::from_secs(20));
+        news.extend(more);
         assert!(all_done);
         assert!(news.iter().any(|n| matches!(n, GuestNews::Exited(2, _))));
         assert!(news.iter().any(|n| matches!(n, GuestNews::Exited(3, _))));
