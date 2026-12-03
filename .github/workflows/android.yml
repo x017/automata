@@ -211,9 +211,12 @@ jobs:
           # 18.1 MB (x86_64) after F3 custom shaders, 17.9 / 18.8 MB after F2
           # video's AV1 decoder (rav1d), and is 18.6 / 19.65 MB since H3a's
           # deterministic physics (Rapier's scalar, platform-independent maths
-          # instead of SIMD, plus snapshots), so 20 MB catches regressions.
+          # instead of SIMD, plus snapshots), and 18.95 / 19.99 MB after F1h's
+          # Steam. 24 MB leaves about 4 MB for the milestones ahead and still
+          # catches a real regression. (Google Play measured install
+          # conversion dropping about 1% per 6 MB of APK below 100 MB.)
           s=0
-          python3 android/ci/apk_size.py dist/automata-template-android.apk --budget 20 \
+          python3 android/ci/apk_size.py dist/automata-template-android.apk --budget 24 \
             --before "$RUNNER_TEMP/published.apk" > size.txt || s=1
           cat size.txt
           { echo '### Android template size'; echo '```'; cat size.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

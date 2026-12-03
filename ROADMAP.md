@@ -1237,8 +1237,8 @@ bundled in every export, and it targets desktop and phone browsers.
   and the page preloads Pyodide and fetches the game in parallel. Start-up
   halved (first frame 3.2 s → 1.6 s in the smoke test, Coin Run 4.4 s →
   2.2–3.7 s after a reload under SwiftShader) at the same 17.5 MB (10.4 MB gzipped). CI fails
-  over 19 MB, 12 MB gzipped (18.5 / 11 until F1c's replication, 11.5
-  until F1g's join codes), or a
+  over 24 MB, 15 MB gzipped (18.5 / 11 until F1c's replication, 11.5
+  until F1g's join codes, 19 / 12 until F1h), or a
   first frame later than 3 s, and posts
   `web: size and start-up`.
 
@@ -1612,7 +1612,8 @@ against a fake `steam_api`, like E4, until a Steamworks account exists.
   `net:disconnected` says why. Oberon turns Steam requests into that as
   well. Kept out of the web and Android builds (the Android template also
   stops shipping the engine's type stubs, which kept it under its 20 MB
-  budget).
+  budget). Budgets raised afterwards: web 24 MB raw / 15 MB gzipped,
+  Android 24 MB per processor type.
 - ✅ The fake `steam_api` gained multiplayer: users meet in
   `FAKE_STEAM_DIR`, lobbies are files, packets go over UDP on 127.0.0.1,
   and it covers invites (`FAKE_STEAM_INVITE`, `FakeSteam_Invite`) and a

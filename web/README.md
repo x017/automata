@@ -245,9 +245,13 @@ so the build doesn't.
 
 **The budget.** CI's `Size and start-up budget` step runs
 `ci/web_size.py` on Coin Run's build and the smoke test's timings, and
-fails over 19 MB, over 12 MB gzipped (raised from 18.5 / 11 for
-multiplayer, F1c, and from 11.5 for join codes, F1g), or when the first frame comes
-later than 3 s after navigation. It posts `web: size and start-up` (every
+fails over 24 MB, over 15 MB gzipped (18.5 / 11 until multiplayer, F1c,
+12 MB gzipped until Steam, F1h), or when the first frame comes later than
+3 s after navigation. The download is what players wait for, and portals
+draw lines there: CrazyGames shows games of up to 20 MB initial download on
+its mobile homepage (50 MB is its limit), and Poki asks for under 8 MB. At
+15 MB gzipped the engine leaves a game about 5 MB of its own under the
+20 MB line. It posts `web: size and start-up` (every
 file next to the published template's, the largest parts of the wheel and
 the standard library) and adds it to the job summary. The smoke test also
 reports any file fetched twice (a preload that doesn't match its

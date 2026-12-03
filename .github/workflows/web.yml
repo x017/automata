@@ -225,6 +225,11 @@ jobs:
       - name: Size and start-up budget
         # What the download is made of, next to the published template, and
         # whether Coin Run's build and the smoke test's start fit the budget.
+        # 15 MB gzipped is the engine's share: CrazyGames lists games of up
+        # to 20 MB initial download on its mobile homepage (Poki asks for
+        # under 8 MB), so that leaves a game about 5 MB of its own. The raw
+        # budget keeps the same ratio (about 1.6 to 1). Raise them in small
+        # steps, with a reason, so they keep catching regressions.
         if: steps.template.outcome == 'success' && (success() || failure())
         env:
           GH_TOKEN: ${{ github.token }}
@@ -235,7 +240,7 @@ jobs:
           s=0
           python3 web/ci/web_size.py "$RUNNER_TEMP/coin_run/build/web/Coin Run" \
             --before "$RUNNER_TEMP/published-web.tar.gz" \
-            --budget-mb 19 --budget-gz 12 \
+            --budget-mb 24 --budget-gz 15 \
             --stats web/dist/smoke/stats.json --budget-start 3 > web/dist/size.txt || s=1
           cat web/dist/size.txt
           { echo '### Web build size and start-up'; echo '```'; cat web/dist/size.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
