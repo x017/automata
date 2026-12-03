@@ -431,6 +431,7 @@ fn run_python_frame(
     update_error: &mut Option<PyErr>,
 ) {
     let (physics, physics2d) = frame_physics(ctx, physics_queue);
+    let physics = physics.with_rewinds(rewinds(ctx, extras.net.as_ref()));
     let gamepad_events = crate::gamepads::PyGamepadEvent::convert_all(
         ctx.events().read::<automata_input::GamepadEvent>().cloned(),
     );
@@ -555,6 +556,23 @@ fn frame_physics(
     )
 }
 
+/// On a network game's server: for each player whose screen lags behind,
+/// how the network objects (and their children) move back to where that
+/// player saw them, for `ctx.physics.raycast(..., at=player)`.
+fn rewinds(ctx: &AppContext<'_>, net: Option<&NetRun>) -> crate::physics::Rewinds {
+    let Some(run) = net else {
+        return crate::physics::Rewinds::new();
+    };
+    let now = ctx.time().elapsed_seconds();
+    let world = ctx.world_state().scene().world();
+    run.replicator
+        .lagged_players()
+        .into_iter()
+        .map(|p| (p, run.replicator.rewind_motions(world, p, now)))
+        .filter(|(_, m)| !m.is_empty())
+        .collect()
+}
+
 /// What the frame's `ctx.run` asked (a replay playing): start over, or
 /// the frame's physics changes as usual; then the next frame's feed.
 /// Returns the video skip it asked for.
@@ -603,9 +621,11 @@ fn replicate(ctx: &mut AppContext<'_>, net: Option<&mut NetRun>) {
         return;
     };
     let now = ctx.time().elapsed_seconds();
+    let (physics, _, scene) = ctx.world_state_mut().physics_parts();
     let mut host = automata_core::net::WorldHost {
-        world: ctx.scene().world_mut(),
+        world: scene.world_mut(),
         root: crate::serialize::link_root(),
+        physics: Some(physics),
     };
     let mut session = run.session.0.borrow_mut();
     for problem in run.replicator.update(&mut host, &mut session, now) {

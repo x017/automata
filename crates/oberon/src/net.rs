@@ -257,6 +257,12 @@ impl PlayNet {
         &self.session
     }
 
+    /// The replicator (for rewinding to what a player saw).
+    #[must_use]
+    pub fn replicator(&self) -> &automata_core::net::Replicator {
+        &self.replicator
+    }
+
     /// Advances the session to Play time `elapsed`, takes in what
     /// arrived, and returns the frame's `"net"` (None until scripts use
     /// `ctx.net`).

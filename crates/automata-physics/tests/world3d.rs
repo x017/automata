@@ -732,3 +732,94 @@ fn remote_bodies_follow_their_transform_and_recover() {
     step_n(&mut physics, &mut scene, 30);
     assert!((position(&scene, late).y - 9.0).abs() < 1e-4);
 }
+
+/// Code that moves a character itself (a network game replaying inputs)
+/// drives it several times a frame: each move starts where the last one
+/// ended, walls stop it, and placing it puts body and collider there too.
+#[test]
+fn driven_characters_move_many_times_a_frame_and_place_at_once() {
+    let mut scene = SceneWorld::new();
+    scene.spawn((
+        Transform::from_position(Vec3::ZERO),
+        RigidBody::fixed(),
+        Collider3D::cuboid(40.0, 1.0, 40.0),
+    ));
+    // A wall whose near face is at x = 3.
+    scene.spawn((
+        Transform::from_position(Vec3::new(3.5, 2.0, 0.0)),
+        RigidBody::fixed(),
+        Collider3D::cuboid(1.0, 4.0, 10.0),
+    ));
+    let walker = scene.spawn((
+        Transform::from_position(Vec3::new(0.0, 1.4, 0.0)),
+        RigidBody::kinematic_position(),
+        Collider3D::capsule(0.5, 0.4),
+        CharacterController::new().snap_to_ground(0.5),
+        Remote,
+    ));
+    let mut physics = PhysicsWorld3D::new();
+    let step = Vec3::new(0.05, -0.02, 0.0);
+    assert!(
+        physics.drive_character(&mut scene, walker, step).is_none(),
+        "no body before the first step"
+    );
+    step_n(&mut physics, &mut scene, 1);
+    // Ten moves in one frame add up.
+    for _ in 0..10 {
+        physics.drive_character(&mut scene, walker, step).unwrap();
+    }
+    let x = position(&scene, walker).x;
+    assert!((x - 0.5).abs() < 0.05, "x = {x}");
+    assert!(physics.grounded(walker));
+    // A hundred more in one frame: held at the wall.
+    for _ in 0..100 {
+        physics.drive_character(&mut scene, walker, step).unwrap();
+    }
+    let x = position(&scene, walker).x;
+    assert!((2.4..2.65).contains(&x), "stopped at the wall, x = {x}");
+    // Placed back, it walks from there; and the next step keeps it there.
+    assert!(physics.place_character(&mut scene, walker, Vec3::new(-2.0, 1.4, 0.0)));
+    physics
+        .drive_character(&mut scene, walker, Vec3::new(0.1, 0.0, 0.0))
+        .unwrap();
+    step_n(&mut physics, &mut scene, 1);
+    let p = position(&scene, walker);
+    assert!((p.x + 1.9).abs() < 0.05, "{p}");
+    let hit = physics.collider_snapshot().cast_ray(
+        Vec3::new(-6.0, 1.4, 0.0),
+        Vec3::X,
+        10.0,
+        &RayFilter::default(),
+    );
+    let hit_x = hit.map(|h| h.point.x);
+    assert!(
+        hit_x.is_some_and(|x| (x + 2.3).abs() < 0.05),
+        "collider there: {hit_x:?}"
+    );
+}
+
+/// Lag compensation moves some colliders back in a copy of the world.
+#[test]
+fn collider_snapshots_move_colliders_for_a_rewound_check() {
+    let mut scene = SceneWorld::new();
+    let target = scene.spawn((
+        Transform::from_position(Vec3::new(0.0, 0.0, 5.0)),
+        RigidBody::kinematic_position(),
+        Collider3D::ball(0.5),
+    ));
+    let mut physics = PhysicsWorld3D::new();
+    step_n(&mut physics, &mut scene, 1);
+    let now = physics.collider_snapshot();
+    let ray = |s: &ColliderSnapshot, x: f32| {
+        s.cast_ray(Vec3::new(x, 0.0, 0.0), Vec3::Z, 20.0, &RayFilter::default())
+            .map(|h| h.entity)
+    };
+    assert_eq!(ray(&now, 0.0), Some(target));
+    assert_eq!(ray(&now, 2.0), None);
+    // Where it was a moment ago: 2 m to the right.
+    let moves = [(target, (Vec3::new(2.0, 0.0, 0.0), glam::Quat::IDENTITY))].into();
+    let then = now.moved(&moves);
+    assert_eq!(ray(&then, 0.0), None);
+    assert_eq!(ray(&then, 2.0), Some(target));
+    assert_eq!(ray(&now, 0.0), Some(target), "the original is untouched");
+}

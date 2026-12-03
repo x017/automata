@@ -29,7 +29,7 @@ use crate::session::Target;
 
 pub(crate) const MAGIC: &[u8; 4] = b"AUTM";
 /// Bumped when these layouts change; mismatched sides refuse each other.
-pub const PROTOCOL: u16 = 2;
+pub const PROTOCOL: u16 = 3;
 /// The padded size of a connection request.
 pub(crate) const REQUEST_SIZE: usize = 64;
 

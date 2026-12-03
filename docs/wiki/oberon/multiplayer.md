@@ -9,16 +9,18 @@ also run on a
 the same scenes and the same scripts, and `ctx.net` tells each script who's
 playing and carries messages between machines.
 
-> **What's here so far (ROADMAP F1b to F1h):** connections, the player
+> **What's here so far (ROADMAP F1b to F1i):** connections, the player
 > list, join and leave events, messages, objects that copy themselves to
 > every machine (**Network Objects**), Play with 2 to 4 players in Oberon,
 > over a simulated bad connection if you like, with the traffic in the
 > Profiler, finding games on the LAN, dedicated servers
 > (`automata-cli build --target server`), players in a web browser, and
 > join codes through a relay you run (`automata-cli relay`), and Steam
-> lobbies, invites and networking. See the ROADMAP (F1).
+> lobbies, invites and networking, and for competitive games, movement
+> the server checks, fair hit checks and objects sent only to players
+> nearby. See the ROADMAP (F1).
 
-Three examples:
+Four examples:
 
 - [Net Lobby](../../../examples/oberon/net_lobby/README.md), the smallest
   whole game: host, or join a game it found on your network, see who's
@@ -29,6 +31,10 @@ Three examples:
 - [Co-op Crates](../../../examples/oberon/coop_crates/README.md): 2 to 4
   players push crates onto pads to open a gate. Made for Play's Players
   menu: nothing in it hosts or joins. It also runs as a dedicated server.
+- [Net Arena](../../../examples/oberon/net_arena/README.md): a small
+  competitive shooting gallery. Avatars the server walks (Predicted),
+  shots it checks against what each shooter saw, and a lantern only sent
+  to players nearby.
 
 ## Play with several players in Oberon
 
@@ -243,11 +249,12 @@ things everyone should see a **Network Object** (Inspector → Add Component
 
 | Setting | What it does |
 |---|---|
-| **Authority** | Who simulates it. **Server**: the host's game moves it and everyone else sees it (doors, enemies, the ball). **Owner**: one player's machine moves it (their character), the server checks it and passes it on |
+| **Authority** | Who simulates it. **Server**: the host's game moves it and everyone else sees it (doors, enemies, the ball). **Owner**: one player's machine moves it (their character), the server checks it and passes it on. **Predicted**: the server moves it from its owner's inputs, and the owner's machine moves it at once too, correcting itself when the server disagrees (a competitive game's character; see [Competitive games](#competitive-games)) |
 | **Sync Transform** | Copy where it is (on by default) |
 | **Sync Velocity** | Copy how fast it's going, for smoother guesses when packets are late |
 | **Sync Animation** | Copy the clip or graph state its Animation plays (on by default) |
-| **Max Speed** | Owner objects: the fastest the server believes they move, in metres per second (0 = no limit). Moves faster than this are cut short, so a player can't teleport |
+| **Max Speed** | Owner and Predicted objects: the fastest the server believes they move, in metres per second (0 = no limit). Moves faster than this are cut short, so a player can't teleport |
+| **Range** | Only send it to players with something of theirs (their avatar, say) within this many metres (0 = everyone, always). See [Only what's nearby](#only-whats-nearby) |
 | **Synced attributes** | A checkbox per attribute of the entity: these copy too (a door's `open`, a player's `hp`) |
 
 Every machine runs the same scripts on every copy, so a script asks whose
@@ -267,11 +274,12 @@ def update(entity, ctx):
 
 | | |
 |---|---|
-| `mine` | This machine simulates it: the server for Server objects, the owner for Owner ones. Offline, everything is `mine` |
+| `mine` | This machine simulates it: the server for Server objects, the owner for Owner and Predicted ones. Offline, everything is `mine` |
 | `id` | Its id, the same on every machine (None offline) |
 | `owner` | The id of the player who owns it (the host is 1) |
-| `authority` | `"server"` or `"owner"` (None offline or without a Network Object) |
+| `authority` | `"server"`, `"owner"` or `"predicted"` (None offline or without a Network Object) |
 | `velocity` | Its copied velocity, with Sync Velocity on |
+| `relevant` | False while the server isn't sending it here because it's out of range (it waits where it was last seen) |
 | `networked` | Whether it's being copied |
 
 ### Objects in the scene
@@ -323,6 +331,83 @@ machine, with a warning in the Console.
   leave copies alone.
 - Messages and Network Objects use the same connection: send messages for
   events (a door opened, a goal), Network Objects for things that move.
+- Snapshots are small: positions travel to the millimetre, rotations
+  packed in a few bytes (under 0.2° off), velocities to the cm/s, and
+  numbers in as few bytes as they need. A moving object costs about 20
+  bytes a snapshot.
+
+## Competitive games
+
+Owner authority trusts each player about their own avatar (the server only
+cuts off moves faster than Max Speed). That's right for co-op, but in a
+competitive game a player could still slide through walls. Three things
+make it fair:
+
+### Predicted: the server walks every avatar
+
+Give the avatar a **Character Controller** and set its Network Object's
+Authority to **Predicted**. Its owner's script sets only how it wants to
+move, `character_velocity`, exactly as offline:
+
+```python
+# scripts/avatar.py: on the player prefab (Authority: Predicted)
+def update(entity, ctx):
+    if not entity.net.mine:
+        return
+    x = ctx.input.axis("a", "d")
+    z = ctx.input.axis("w", "s")
+    entity.character_velocity = (x * 4, -2, z * 4)
+```
+
+The engine sends that to the server about 60 times a second (each input
+with its frame's length), never the position. The server walks the avatar
+through its Character Controller, so it meets every wall, step and slope
+there; frames longer than 0.1 s, more time than really passed, or walking
+faster than Max Speed are cut down. On the owner's machine the engine
+walks it at once too, so there's no delay to pressing a key. When the
+server's state comes back it starts from there and replays the inputs the
+server hadn't done yet. A small difference is smoothed out over a few
+frames; a big one (more than 1.5 m) jumps. Everyone else sees it glide
+along like any other copy. The host's own avatar just moves.
+
+`automata-cli build` warns about a Predicted Network Object without a
+Character Controller.
+
+### Fair hit checks
+
+Other players' copies are shown a little in the past (0.1 s, plus the time
+the update took to arrive), so a player aiming at a running enemy aims
+where it *was*. Let the server judge shots, and ask it to look where the
+shooter looked with `at=`:
+
+```python
+# scripts/gun.py: the player asks...
+ctx.net.send("shot", {"from": eye, "dir": aim}, to="server")
+
+# scripts/game.py: ...and the server checks
+def shot(m):
+    shooter = ctx.scene.find(f"Avatar {m.sender}")
+    hit = ctx.physics.raycast(m.data["from"], m.data["dir"], 60,
+                              ignore=shooter, at=m.sender)
+    if hit and hit.entity.name.startswith("Avatar "):
+        hit.entity.attributes["hp"] -= 10
+```
+
+With `at=` (a player, their id, or an entity they own), the server puts
+every Network Object (and its children) back where it was on that
+player's screen, up to half a second ago, for that ray. Elsewhere, or for
+the host's own shots, `at=` changes nothing. Check the shot starts near the
+shooter, too (Net Arena allows 2.5 m).
+
+### Only what's nearby
+
+In a big level each player only needs what's near them. A Network Object
+with a **Range** is sent only to players with something of theirs within
+that many metres; others stop getting its updates, and their copy waits
+where they last saw it with `entity.net.relevant` False. It comes back up
+to date as soon as they're near again. Players who own nothing (still in
+a menu, say) get everything; so does the server, which has it all anyway.
+Leave Range at 0 for anything everyone must always see, like the score.
 
 ## Dedicated servers
 
@@ -687,6 +772,8 @@ the Net Lobby's tests for both kinds, the Net Courtyard's for two
 processes checking each other's Network Objects, and Co-op Crates' for
 three processes started with `AUTOMATA_NET_HOST` / `AUTOMATA_NET_JOIN`
 over a simulated bad connection, and two players on a dedicated server.
+Net Arena's tests walk a predicted avatar into a pillar over a slow
+connection and check the server scores the shots its player saw hit.
 The Net Lobby's tests also find a host with a LAN search over UDP, and
 `search_lan(memory=True)` does the same inside one process.
 

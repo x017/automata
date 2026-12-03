@@ -295,6 +295,10 @@ impl ZoneFeel {
     }
 }
 
+/// Per player, how each network object moves back to where they saw it:
+/// `(translation, rotation)` (see `Replicator::rewind_motions`).
+pub(crate) type Rewinds = HashMap<u64, HashMap<EntityId, (Vec3, glam::Quat)>>;
+
 /// Per-frame 3D physics view: queries against the stepped world plus queued
 /// mutations. Obtained via `ctx.physics`.
 #[pyclass(name = "Physics", module = "automata._core", unsendable)]
@@ -317,6 +321,11 @@ pub struct PyPhysics {
     step: u64,
     /// The 3D and 2D worlds' fingerprints as the frame starts.
     hashes: (u64, u64),
+    /// On a network game's server: per player, how the network objects
+    /// move back to where that player saw them (lag compensation).
+    rewinds: Rc<Rewinds>,
+    /// The colliders as each player saw them, made on first use.
+    rewound: Rc<RefCell<HashMap<u64, Rc<automata_physics::ColliderSnapshot>>>>,
 }
 
 impl std::fmt::Debug for PyPhysics {
@@ -365,7 +374,31 @@ impl PyPhysics {
             debug: false,
             step: world.steps(),
             hashes: (world.state_hash(), 0),
+            rewinds: Rc::default(),
+            rewound: Rc::default(),
         }
+    }
+
+    /// Adds where things were on each player's screen (see
+    /// `Replicator::rewind_motions`), for `raycast(..., at=player)`.
+    pub(crate) fn with_rewinds(mut self, rewinds: Rewinds) -> Self {
+        self.rewinds = Rc::new(rewinds);
+        self
+    }
+
+    /// The colliders as `player` saw them (the present for anyone the
+    /// server isn't rewinding for).
+    fn colliders_at(&self, player: Option<u64>) -> Rc<automata_physics::ColliderSnapshot> {
+        let Some((player, motions)) = player.and_then(|p| self.rewinds.get(&p).map(|m| (p, m)))
+        else {
+            return Rc::clone(&self.colliders);
+        };
+        Rc::clone(
+            self.rewound
+                .borrow_mut()
+                .entry(player)
+                .or_insert_with(|| Rc::new(self.colliders.moved(motions))),
+        )
     }
 
     /// Adds the 2D world's colliders, for the 2D shape queries.
@@ -490,7 +523,9 @@ impl PyPhysics {
     /// were at the start of the frame (after the physics step); sensors
     /// are skipped. `exclude` (an entity or id) ignores the caster itself.
     /// `layers` (collision layer names) only sees colliders on those layers.
-    #[pyo3(signature = (origin, direction, max_distance = 1000.0, exclude = None, layers = None))]
+    /// `at` (a player id), on a network game's server, tests the network
+    /// objects where they were on that player's screen (lag compensation).
+    #[pyo3(signature = (origin, direction, max_distance = 1000.0, exclude = None, layers = None, at = None))]
     #[allow(clippy::type_complexity)] // the tuple is the documented Python shape
     fn raycast(
         &self,
@@ -499,6 +534,7 @@ impl PyPhysics {
         max_distance: f32,
         exclude: Option<&Bound<'_, PyAny>>,
         layers: Option<Vec<String>>,
+        at: Option<u64>,
     ) -> PyResult<Option<(u64, (f32, f32, f32), (f32, f32, f32), f32)>> {
         let mut filter = RayFilter::no_sensors();
         if let Some(e) = exclude.map(entity_id).transpose()? {
@@ -506,7 +542,7 @@ impl PyPhysics {
         }
         filter.layers = layers;
         Ok(self
-            .colliders
+            .colliders_at(at)
             .cast_ray(
                 Vec3::new(origin.0, origin.1, origin.2),
                 Vec3::new(direction.0, direction.1, direction.2),

@@ -736,7 +736,7 @@ sizes.
 | **F1f** ✅ | **Browser players:** the WebSocket transport (the page's JavaScript and the server), a guide to `wss://` for itch.io, and CI with a headless Chromium client joining a native server. | M |
 | **F1g** ✅ | **Join-code relay:** `automata-cli relay` (UDP and WebSocket), short join codes, `relay:` in `build.ron`, `ctx.net.host(relay=True)` / `ctx.net.join("ABCD-12")`, and CI with host and players behind the relay. | M |
 | **F1h** ✅ | **Steam:** lobbies (create, list, join, invite through the overlay) and the Steam networking transport (peer-to-peer through Steam's relay, encrypted). Tested against a fake `steam_api` library, as E4 is, until a Steamworks account is available. | M |
-| **F1i** | **Stage 2, competitive:** *Server (predicted)* authority, where inputs go to the server and clients predict and correct Character Controllers. **Lag compensation**: the server checks hits (`ctx.physics.raycast(..., at=player)`) against where things were on the shooter's screen. Interest management (only nearby objects are sent) and smaller, quantized snapshots. | L |
+| **F1i** ✅ | **Stage 2, competitive:** *Server (predicted)* authority, where inputs go to the server and clients predict and correct Character Controllers. **Lag compensation**: the server checks hits (`ctx.physics.raycast(..., at=player)`) against where things were on the shooter's screen. Interest management (only nearby objects are sent) and smaller, quantized snapshots. | L |
 
 F1a–F1d make a playable co-op game over a LAN or a direct address. F1e–F1h
 are independent of each other, and F1i needs only F1a–F1d.

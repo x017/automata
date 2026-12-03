@@ -1115,8 +1115,8 @@ class EntityView:
     @property
     def network_object(self) -> Optional[NetworkObject]: ...
     @property
-    def net(self) -> Optional[tuple[int, int, str, bool, Optional[Vec3]]]:
-        """``(id, owner, authority, mine, velocity)`` in a network game."""
+    def net(self) -> Optional[tuple[int, int, str, bool, Optional[Vec3], bool]]:
+        """``(id, owner, authority, mine, velocity, relevant)`` in a network game."""
     @property
     def animation(self) -> Optional[AnimationRef]: ...
     @property
@@ -1360,7 +1360,10 @@ class NetRelay:
 
 class NetworkObject:
     """Copied to every player in a network game (Oberon's Network
-    component): ``authority`` is ``"server"`` or ``"owner"``."""
+    component): ``authority`` is ``"server"``, ``"owner"`` or
+    ``"predicted"`` (the server moves it from its owner's inputs; the
+    owner predicts it). ``range`` (metres, 0 for everywhere) only sends it
+    to players with something of theirs that close."""
 
     def __init__(
         self,
@@ -1370,6 +1373,7 @@ class NetworkObject:
         animation: bool = True,
         attributes: list[str] = ...,
         max_speed: float = 0.0,
+        range: float = 0.0,
     ) -> None: ...
     @property
     def authority(self) -> str: ...
@@ -1383,6 +1387,8 @@ class NetworkObject:
     def attributes(self) -> list[str]: ...
     @property
     def max_speed(self) -> float: ...
+    @property
+    def range(self) -> float: ...
 
 class VideoPlayer:
     """A video attached to an entity (Oberon's Video Player component): an
@@ -2180,6 +2186,7 @@ class Physics:
         max_distance: float = 1000.0,
         exclude: Optional[int | EntityView] = None,
         layers: Optional[list[str]] = None,
+        at: Optional[int] = None,
     ) -> Optional[tuple[int, tuple[float, float, float], tuple[float, float, float], float]]: ...
     def cast_ray(
         self,

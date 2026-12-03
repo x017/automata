@@ -854,6 +854,14 @@ fn check_entity(
     if let Some(net) = &entity.network_object {
         let who = entity.name.as_deref().unwrap_or("an entity");
         check_network_object(who, net, &entity.attributes, out);
+        if net.authority == automata_core::Authority::Predicted
+            && entity.character_controller.is_none()
+        {
+            out.push(Message::warn(format!(
+                "{who}: a Predicted Network Object moves with a Character Controller, \
+                 which it doesn't have (it'll slide through walls)"
+            )));
+        }
     }
     if let Some(graph) = entity
         .animation
@@ -1483,7 +1491,7 @@ fn check_network_object(
     }
     if net.max_speed > 0.0 && net.authority == automata_core::Authority::Server {
         out.push(Message::warn(format!(
-            "{who}: the Network Object's Max Speed only limits Owner objects"
+            "{who}: the Network Object's Max Speed only limits Owner and Predicted objects"
         )));
     }
 }
@@ -3843,9 +3851,14 @@ mod tests {
             }),
             ..Default::default()
         };
+        let ghost = EntityData {
+            name: Some("Ghost".into()),
+            network_object: Some(NetworkObject::predicted()),
+            ..Default::default()
+        };
         let scene = SceneFile {
             version: 1,
-            entities: vec![door, fast, fine],
+            entities: vec![door, fast, fine, ghost],
         };
         std::fs::write(dir.join("s.ron"), scene.to_ron().unwrap()).unwrap();
         let cfg = BuildConfig {
@@ -3864,6 +3877,10 @@ mod tests {
         );
         assert!(!has("syncs attribute \"open\""), "{problems:?}");
         assert!(has("Crate: the Network Object's Max Speed"), "{problems:?}");
+        assert!(
+            has("Ghost: a Predicted Network Object moves with a Character Controller"),
+            "{problems:?}"
+        );
         assert!(
             !problems.iter().any(|m| m.text.starts_with("Player")),
             "{problems:?}"

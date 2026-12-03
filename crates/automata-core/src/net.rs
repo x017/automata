@@ -27,6 +27,17 @@
 //!   server.
 //! - **Scripts.** Each copy has a [`NetIdentity`]: its id, owner, and
 //!   whether it's `mine` (this machine is in charge of it).
+//! - **Competitive games** (ROADMAP F1i). [`Authority::Predicted`]
+//!   objects are moved by the server from their owner's inputs (the
+//!   velocity its script asks for each frame, [`Input`]), so a player
+//!   can't walk through walls or faster than allowed; the owner moves its
+//!   copy the same way at once (prediction) and, when the server's answer
+//!   arrives, starts from it and redoes the inputs the server hasn't done
+//!   yet, easing out any difference. The server keeps a second of where
+//!   everything was, so a shot can be checked against what the shooter
+//!   saw ([`Replicator::rewind`], `ctx.physics.raycast(..., at=player)`).
+//!   Objects with a [`NetworkObject::range`] are only sent to players
+//!   with something of theirs that close ([`NetIdentity::relevant`]).
 //!
 //! The runtimes (Python's `run_scene`, Oberon's Play) call
 //! [`Replicator::update`] once a frame, after the scripts' writes, with a
@@ -35,13 +46,16 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use std::collections::VecDeque;
+
+pub use automata_net::replication::Input;
 use automata_net::replication::{
-    AnimSync, Baselines, Clock, NetId, ObjectState, Objects, Pose, Received, RepMsg, Track, Value,
-    FIRST_SPAWNED,
+    AnimSync, Baselines, Clock, InputBatch, NetId, ObjectState, Objects, Pose, Received, RepMsg,
+    Track, Value, FIRST_SPAWNED, MAX_INPUTS,
 };
 use automata_net::{Mode, Session, Target, HOST_ID};
-use automata_physics::{CharacterVelocity, Remote};
-use automata_scene::{AnimationCommand, Entity, Name, PlayOptions, SceneWorld, Transform};
+use automata_physics::{CharacterVelocity, PhysicsWorld3D, Remote};
+use automata_scene::{AnimationCommand, Entity, Name, Parent, PlayOptions, SceneWorld, Transform};
 use glam::{Quat, Vec3};
 use serde::{Deserialize, Serialize};
 
@@ -54,6 +68,34 @@ pub const SEND_RATE: f64 = 30.0;
 /// newer state to blend toward.
 pub const INTERPOLATION_DELAY: f64 = 0.1;
 
+/// The furthest back the server rewinds to check a shot (seconds): a
+/// player with a slower connection than this is checked against a little
+/// later than what they saw.
+pub const MAX_REWIND: f64 = 0.5;
+
+/// How much of the past the server keeps for rewinding (seconds).
+const HISTORY_SECONDS: f64 = 1.0;
+
+/// The longest frame one input stands for (seconds).
+const MAX_INPUT_DT: f32 = 0.1;
+
+/// How far ahead of the server's clock a player's inputs may run
+/// (seconds): bursts after a stall are fine, a sped-up clock isn't.
+const MAX_INPUT_BUDGET: f64 = 0.3;
+
+/// The most inputs a player keeps waiting for the server's answer.
+const MAX_PENDING: usize = 256;
+
+/// Inputs go out at most this often (seconds).
+const INPUT_INTERVAL: f64 = 1.0 / 60.0 * 0.9;
+
+/// How quickly a predicted object eases out a correction (seconds, the
+/// time to cover about two thirds of it).
+const CORRECTION_SMOOTHING: f32 = 0.1;
+
+/// Corrections bigger than this (metres) snap instead of easing.
+const SNAP_DISTANCE: f32 = 1.5;
+
 /// Who simulates a [`NetworkObject`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Authority {
@@ -62,24 +104,34 @@ pub enum Authority {
     Server,
     /// Its owner simulates it (their avatar); the server passes it on.
     Owner,
+    /// The server simulates it from its owner's inputs, and the owner
+    /// predicts it (a competitive game's avatar, with a Character
+    /// Controller): no walking through walls or faster than allowed.
+    Predicted,
 }
 
 impl Authority {
-    /// `"server"` or `"owner"`.
+    /// Every authority, in menu order.
+    pub const ALL: [Self; 3] = [Self::Server, Self::Owner, Self::Predicted];
+
+    /// `"server"`, `"owner"` or `"predicted"`.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Self::Server => "server",
             Self::Owner => "owner",
+            Self::Predicted => "predicted",
         }
     }
 
-    /// The authority called `name` (`"server"` / `"owner"`).
+    /// The authority called `name` (`"server"` / `"owner"` /
+    /// `"predicted"`).
     #[must_use]
     pub fn from_name(name: &str) -> Option<Self> {
         match name {
             "server" => Some(Self::Server),
             "owner" => Some(Self::Owner),
+            "predicted" => Some(Self::Predicted),
             _ => None,
         }
     }
@@ -126,9 +178,17 @@ pub struct NetworkObject {
     pub attributes: Vec<String>,
     /// For [`Authority::Owner`] objects: the fastest the server lets its
     /// owner move it (metres per second; 0, the default, is no limit).
-    /// Faster moves, and teleports, are cut short.
+    /// Faster moves, and teleports, are cut short. For
+    /// [`Authority::Predicted`] ones: the fastest its owner may ask it to
+    /// walk (across the ground; falling and jumping aren't limited).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub max_speed: f32,
+    /// How close (metres) something a player owns must be for them to get
+    /// this object (0, the default: everyone, always). Players who own
+    /// nothing get everything. Out of range, their copy stays where it
+    /// was last seen, with [`NetIdentity::relevant`] false.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub range: f32,
 }
 
 impl Default for NetworkObject {
@@ -140,6 +200,7 @@ impl Default for NetworkObject {
             animation: true,
             attributes: Vec::new(),
             max_speed: 0.0,
+            range: 0.0,
         }
     }
 }
@@ -160,6 +221,16 @@ impl NetworkObject {
         }
     }
 
+    /// An object the server moves from its owner's inputs, predicted by
+    /// the owner.
+    #[must_use]
+    pub fn predicted() -> Self {
+        Self {
+            authority: Authority::Predicted,
+            ..Self::default()
+        }
+    }
+
     /// The same, also copying these attributes.
     #[must_use]
     pub fn with_attributes<S: Into<String>>(mut self, names: impl IntoIterator<Item = S>) -> Self {
@@ -173,6 +244,9 @@ impl NetworkObject {
     pub fn sanitized(mut self) -> Self {
         if !self.max_speed.is_finite() || self.max_speed < 0.0 {
             self.max_speed = 0.0;
+        }
+        if !self.range.is_finite() || self.range < 0.0 {
+            self.range = 0.0;
         }
         let mut seen = BTreeSet::new();
         self.attributes
@@ -192,11 +266,16 @@ pub struct NetIdentity {
     pub owner: u64,
     /// Who simulates it.
     pub authority: Authority,
-    /// Whether this machine simulates it.
+    /// Whether this machine simulates it (for a predicted object: its
+    /// owner, whose script drives it).
     pub mine: bool,
     /// Its copied velocity (with [`NetworkObject::velocity`]), on machines
     /// that receive it.
     pub velocity: Option<[f32; 3]>,
+    /// False while the server isn't sending it here (it's out of this
+    /// player's [`NetworkObject::range`]): the copy waits where it was
+    /// last seen.
+    pub relevant: bool,
 }
 
 /// Component a runtime puts on the root of a prefab a script spawned with
@@ -223,20 +302,58 @@ pub trait NetHost {
     fn spawn_prefab(&mut self, prefab: &str) -> Result<Entity, String>;
     /// Removes an entity.
     fn despawn(&mut self, entity: Entity);
+    /// Moves a predicted object by `displacement` now, as its Character
+    /// Controller would (collisions resolved), several times a frame if
+    /// need be. Without physics, it just moves.
+    fn move_object(&mut self, entity: Entity, displacement: Vec3) {
+        if let Ok(mut t) = self.world().get::<&mut Transform>(entity) {
+            t.position += displacement;
+        }
+    }
+    /// Puts a predicted object at `position` now (its body too).
+    fn place_object(&mut self, entity: Entity, position: Vec3) {
+        if let Ok(mut t) = self.world().get::<&mut Transform>(entity) {
+            t.position = position;
+        }
+    }
 }
 
 /// A [`NetHost`] over a bare world: prefab paths are relative to `root`,
-/// spawned with [`crate::scene_file::spawn_entity`].
+/// spawned with [`crate::scene_file::spawn_entity`]; predicted objects
+/// move through `physics` when there is one.
 pub struct WorldHost<'a> {
     /// The world.
     pub world: &'a mut SceneWorld,
     /// Where prefab paths start.
     pub root: PathBuf,
+    /// The 3D physics world, for predicted objects' Character Controllers.
+    pub physics: Option<&'a mut PhysicsWorld3D>,
 }
 
 impl NetHost for WorldHost<'_> {
     fn world(&mut self) -> &mut SceneWorld {
         self.world
+    }
+
+    fn move_object(&mut self, entity: Entity, displacement: Vec3) {
+        if let Some(p) = self.physics.as_deref_mut() {
+            if p.drive_character(self.world, entity, displacement)
+                .is_some()
+            {
+                return;
+            }
+        }
+        if let Ok(mut t) = self.world.get::<&mut Transform>(entity) {
+            t.position += displacement;
+        }
+    }
+
+    fn place_object(&mut self, entity: Entity, position: Vec3) {
+        if let Some(p) = self.physics.as_deref_mut() {
+            p.place_character(self.world, entity, position);
+        } else if let Ok(mut t) = self.world.get::<&mut Transform>(entity) {
+            t.position = position;
+        }
     }
 
     fn spawn_prefab(&mut self, prefab: &str) -> Result<Entity, String> {
@@ -288,13 +405,60 @@ struct Object {
     last_sent: Option<(f64, Vec3)>,
     /// The server's last accepted position from its owner (speed limit).
     accepted: Option<(f64, [f32; 3])>,
+    /// A predicted object's inputs and corrections.
+    pred: Prediction,
+    /// Whether the newest snapshot had it (a client's copies).
+    relevant: bool,
+}
+
+/// A predicted object's bookkeeping: on its owner, the inputs the server
+/// hasn't done and the correction being eased out; on the server, the
+/// newest input done and how far ahead the owner's clock may run.
+#[derive(Debug)]
+struct Prediction {
+    /// The owner's newest input number.
+    seq: u32,
+    /// The owner's inputs the server hasn't acknowledged, oldest first.
+    pending: VecDeque<Input>,
+    /// Where the owner's simulation has it (its transform shows it eased).
+    sim: Option<Vec3>,
+    /// What's left of the last correction, added to `sim` for show.
+    offset: Vec3,
+    /// The server's position and the newest input it had done, from the
+    /// newest snapshot, to start again from.
+    correction: Option<([f32; 3], u32)>,
+    /// The server's newest input done.
+    last: u32,
+    /// The server's allowance of input time (seconds).
+    budget: f64,
+}
+
+impl Default for Prediction {
+    fn default() -> Self {
+        Self {
+            seq: 0,
+            pending: VecDeque::new(),
+            sim: None,
+            offset: Vec3::ZERO,
+            correction: None,
+            last: 0,
+            budget: MAX_INPUT_BUDGET,
+        }
+    }
 }
 
 #[derive(Debug, Default)]
 struct Peer {
     baselines: Baselines,
     clock: Clock,
+    /// How far behind the server the player's screen is (seconds, at most
+    /// [`MAX_REWIND`]), from their newest message.
+    lag: Option<f64>,
 }
+
+/// Where the objects were at one moment, for rewinding: `(id, entity,
+/// position, rotation)`.
+type Moment = (f64, Vec<(NetId, Entity, Vec3, Quat)>);
 
 #[derive(Debug)]
 struct Active {
@@ -312,6 +476,9 @@ struct Active {
     peers: BTreeMap<u64, Peer>,
     received: Received,
     clock: Clock,
+    /// The server's past, newest last ([`HISTORY_SECONDS`] of it).
+    history: VecDeque<Moment>,
+    since_input: f64,
 }
 
 /// What replication costs, for the editor's Profiler: sizes of the last
@@ -375,6 +542,119 @@ impl Replicator {
             .map(|(id, _)| *id)
     }
 
+    /// How far behind the server `player`'s screen is (seconds, at most
+    /// [`MAX_REWIND`]), on the server once they've sent their first
+    /// message after seeing the game.
+    #[must_use]
+    pub fn lag(&self, player: u64) -> Option<f64> {
+        let a = self.active.as_ref()?;
+        a.peers.get(&player)?.lag
+    }
+
+    /// The players a server can rewind for (see [`Replicator::rewind`]).
+    #[must_use]
+    pub fn lagged_players(&self) -> Vec<u64> {
+        self.active.as_ref().map_or_else(Vec::new, |a| {
+            a.peers
+                .iter()
+                .filter(|(_, p)| p.lag.is_some())
+                .map(|(id, _)| *id)
+                .collect()
+        })
+    }
+
+    /// On the server: where every network object was on `player`'s screen
+    /// when they last sent (their [`lag`](Self::lag) before `now`), blended
+    /// from the server's recent past, as `(entity, position, rotation)`.
+    /// Their own objects are left out. Empty on clients, offline, or before
+    /// the player's lag is known.
+    #[must_use]
+    pub fn rewind(&self, player: u64, now: f64) -> Vec<(Entity, Vec3, Quat)> {
+        let Some(a) = self.active.as_ref().filter(|a| a.server) else {
+            return Vec::new();
+        };
+        let Some(lag) = a.peers.get(&player).and_then(|p| p.lag) else {
+            return Vec::new();
+        };
+        let at = now - lag;
+        let Some(after) = a.history.iter().position(|(t, _)| *t >= at) else {
+            // Nothing that recent: the newest there is.
+            return a.history.back().map_or_else(Vec::new, |(_, m)| {
+                m.iter()
+                    .filter(|(id, ..)| a.objects.get(id).is_none_or(|o| o.owner != player))
+                    .map(|(_, e, p, r)| (*e, *p, *r))
+                    .collect()
+            });
+        };
+        let (t1, newer) = &a.history[after];
+        let (t0, older) = if after == 0 {
+            (t1, newer)
+        } else {
+            let (t, m) = &a.history[after - 1];
+            (t, m)
+        };
+        #[allow(clippy::cast_possible_truncation)]
+        let k = if t1 > t0 {
+            ((at - t0) / (t1 - t0)).clamp(0.0, 1.0) as f32
+        } else {
+            1.0
+        };
+        older
+            .iter()
+            .filter(|(id, ..)| a.objects.get(id).is_none_or(|o| o.owner != player))
+            .map(
+                |(id, e, p0, r0)| match newer.iter().find(|(n, ..)| n == id) {
+                    Some((_, _, p1, r1)) => (*e, p0.lerp(*p1, k), r0.slerp(*r1, k)),
+                    None => (*e, *p0, *r0),
+                },
+            )
+            .collect()
+    }
+
+    /// [`rewind`](Self::rewind) as motions for the colliders: for every
+    /// network object that was somewhere else on `player`'s screen, and
+    /// each of its descendants, the rigid motion from where it is now to
+    /// where it was (`(translation, rotation)`, applied after its pose),
+    /// what [`automata_physics::ColliderSnapshot::moved`] takes.
+    #[must_use]
+    pub fn rewind_motions(
+        &self,
+        world: &SceneWorld,
+        player: u64,
+        now: f64,
+    ) -> HashMap<Entity, (Vec3, Quat)> {
+        let mut motions = HashMap::new();
+        for (entity, past_p, past_r) in self.rewind(player, now) {
+            let Ok(t) = world.get::<&Transform>(entity) else {
+                continue;
+            };
+            let rotation = (past_r * t.rotation.inverse()).normalize();
+            let translation = past_p - rotation * t.position;
+            if translation.length() < 1e-4 && rotation.abs_diff_eq(Quat::IDENTITY, 1e-5) {
+                continue;
+            }
+            motions.insert(entity, (translation, rotation));
+        }
+        if motions.is_empty() {
+            return motions;
+        }
+        // Their children's colliders go with them.
+        let mut children: HashMap<Entity, Vec<Entity>> = HashMap::new();
+        for (e, parent) in &mut world.query::<(Entity, &Parent)>() {
+            children.entry(parent.0).or_default().push(e);
+        }
+        let mut todo: Vec<(Entity, (Vec3, Quat))> = motions.iter().map(|(e, m)| (*e, *m)).collect();
+        while let Some((e, m)) = todo.pop() {
+            for child in children.get(&e).into_iter().flatten() {
+                if !motions.contains_key(child) {
+                    motions.insert(*child, m);
+                    todo.push((*child, m));
+                }
+            }
+        }
+        motions
+    }
+
     /// One frame: takes in what arrived, keeps the world's copies up to
     /// date, and sends this machine's objects when it's time. `now` is the
     /// game clock in seconds. Returns problems for the log (a mismatched
@@ -415,7 +695,7 @@ impl Replicator {
             };
             self.stats.received_bytes = data.len();
             if server {
-                self.server_receive(from, msg, now);
+                self.server_receive(host, from, msg, now);
             } else if from == HOST_ID
                 && !self.client_receive(host, session, msg, now, &mut problems)
             {
@@ -424,9 +704,15 @@ impl Replicator {
         }
         if server {
             self.sync_peers(host, session, now);
+            self.refill_budgets(dt);
         }
         self.discover(host, session, now, &mut problems);
         self.show_copies(host, now);
+        if server {
+            self.remember(host, now);
+        } else {
+            self.predict(host, session, dt, now);
+        }
         if let Some(a) = self.active.as_mut() {
             a.since_send += dt;
         }
@@ -483,12 +769,14 @@ impl Replicator {
             peers: BTreeMap::new(),
             received: Received::new(),
             clock: Clock::new(),
+            history: VecDeque::new(),
+            since_input: 0.0,
         };
         for (i, (key, entity, config)) in scene.into_iter().enumerate() {
             if server {
                 let id = NetId::try_from(i + 1).unwrap_or(NetId::MAX);
                 let object = Object::new(entity, config, HOST_ID, Some(key), None);
-                mark(world, &object, id, true);
+                mark(world, &object, id, true, me);
                 a.objects.insert(id, object);
             } else {
                 // The server's until it says otherwise.
@@ -502,6 +790,7 @@ impl Replicator {
                             authority: config.authority,
                             mine: false,
                             velocity: None,
+                            relevant: true,
                         },
                     ),
                 );
@@ -516,7 +805,7 @@ impl Replicator {
                 a.next_spawn += 1;
                 let owner = HOST_ID;
                 let object = Object::new(entity, config, owner, None, Some(spawn.prefab));
-                mark(world, &object, id, true);
+                mark(world, &object, id, true, me);
                 a.objects.insert(id, object);
             } else {
                 self.ignored.insert(entity);
@@ -545,17 +834,45 @@ impl Replicator {
         self.ignored.clear();
     }
 
-    fn server_receive(&mut self, from: u64, msg: RepMsg, now: f64) {
+    fn server_receive(&mut self, host: &mut dyn NetHost, from: u64, msg: RepMsg, now: f64) {
         let Some(a) = self.active.as_mut() else {
             return;
         };
-        let RepMsg::Update { ack, time, objects } = msg else {
-            return; // clients only send updates
+        let (ack, time, view, objects) = match msg {
+            RepMsg::Update {
+                ack,
+                time,
+                view,
+                objects,
+            } => (ack, time, view, objects),
+            RepMsg::Input {
+                ack,
+                time,
+                view,
+                objects,
+            } => {
+                let Some(peer) = a.peers.get_mut(&from) else {
+                    return;
+                };
+                peer.baselines.ack(ack);
+                peer.clock.observe(time, now);
+                peer.lag = lag_of(view, now).or(peer.lag);
+                for batch in objects {
+                    if let Some(o) = a.objects.get_mut(&batch.id) {
+                        if o.config.authority == Authority::Predicted && o.owner == from {
+                            o.take_inputs(host, batch);
+                        }
+                    }
+                }
+                return;
+            }
+            _ => return, // clients only send updates and inputs
         };
         let Some(peer) = a.peers.get_mut(&from) else {
             return;
         };
         peer.baselines.ack(ack);
+        peer.lag = lag_of(view, now).or(peer.lag);
         let at = peer.clock.observe(time, now);
         for (id, mut state) in objects {
             let Some(o) = a.objects.get_mut(&id) else {
@@ -622,8 +939,7 @@ impl Replicator {
                     if let Some(track) = a.early.remove(&id) {
                         object.track = track;
                     }
-                    let mine = object.mine(a.server, a.me);
-                    mark(host.world(), &object, id, mine);
+                    mark(host.world(), &object, id, a.server, a.me);
                     a.objects.insert(id, object);
                 }
                 // What the server no longer has.
@@ -658,8 +974,7 @@ impl Replicator {
                     .unwrap_or_default();
                 let _ = world.insert_one(entity, config.clone());
                 let mut object = Object::new(entity, config, owner, None, Some(prefab));
-                let mine = object.mine(a.server, a.me);
-                mark(world, &object, id, mine);
+                mark(world, &object, id, a.server, a.me);
                 apply_state(world, entity, &object.config, &state);
                 if let Some(track) = a.early.remove(&id) {
                     object.track = track;
@@ -676,8 +991,8 @@ impl Replicator {
                 if let Some(o) = a.objects.get_mut(&id) {
                     o.owner = owner;
                     o.track.clear();
-                    let mine = o.mine(a.server, a.me);
-                    mark(host.world(), o, id, mine);
+                    o.pred = Prediction::default();
+                    mark(host.world(), o, id, a.server, a.me);
                 }
             }
             RepMsg::Snapshot(snap) => {
@@ -685,9 +1000,41 @@ impl Replicator {
                     return true;
                 };
                 let at = a.clock.observe(snap.time, now);
+                let (server, me) = (a.server, a.me);
+                for (id, o) in &mut a.objects {
+                    let relevant = (o.controlled(server, me)
+                        && o.config.authority == Authority::Owner)
+                        || objects.contains_key(id);
+                    if relevant != o.relevant {
+                        o.relevant = relevant;
+                        if relevant {
+                            o.track.clear(); // don't slide over from where it was left
+                        }
+                        if let Ok(mut n) = host.world().get::<&mut NetIdentity>(o.entity) {
+                            n.relevant = relevant;
+                        }
+                    }
+                }
                 for (id, state) in objects {
                     match a.objects.get_mut(&id) {
-                        Some(o) if !o.mine(a.server, a.me) => o.track.push(at, state),
+                        Some(o)
+                            if o.config.authority == Authority::Predicted
+                                && o.controlled(server, me) =>
+                        {
+                            // Ours, as the server has it: start again from there.
+                            if let (true, Some(pose)) = (o.config.transform, state.pose) {
+                                let done = snap
+                                    .acks
+                                    .iter()
+                                    .find(|(n, _)| *n == id)
+                                    .map_or(0, |(_, seq)| *seq);
+                                o.pred.correction = Some((pose.position, done));
+                            }
+                            apply_attrs(host.world(), o.entity, &o.config, &state.attrs);
+                        }
+                        Some(o) if !o.authoritative(server, me) && !o.controlled(server, me) => {
+                            o.track.push(at, state);
+                        }
                         None if a.early.len() < 4096 => {
                             a.early.entry(id).or_default().push(at, state);
                         }
@@ -695,7 +1042,7 @@ impl Replicator {
                     }
                 }
             }
-            RepMsg::Update { .. } => {}
+            RepMsg::Update { .. } | RepMsg::Input { .. } => {}
         }
         true
     }
@@ -741,7 +1088,12 @@ impl Replicator {
                 } else if let Some(o) = a.objects.get_mut(&n) {
                     o.owner = HOST_ID;
                     o.track.clear();
-                    mark(host.world(), o, n, true);
+                    if o.config.authority == Authority::Predicted {
+                        // It stops where its last input left it.
+                        let _ = host.world().remove_one::<CharacterVelocity>(o.entity);
+                    }
+                    o.pred = Prediction::default();
+                    mark(host.world(), o, n, true, HOST_ID);
                     let _ =
                         session.send_system(&RepMsg::Owner(n, HOST_ID).encode(), Target::All, true);
                 }
@@ -828,8 +1180,7 @@ impl Replicator {
                     };
                     let mut object =
                         Object::new(entity, config, owner, None, Some(spawn.prefab.clone()));
-                    let mine = object.mine(true, HOST_ID);
-                    mark(world, &object, id, mine);
+                    mark(world, &object, id, true, HOST_ID);
                     let state = object.current(world, true, HOST_ID, now);
                     a.objects.insert(id, object);
                     let msg = RepMsg::Spawn {
@@ -867,7 +1218,7 @@ impl Replicator {
         };
         let world = host.world();
         for o in a.objects.values() {
-            if o.mine(a.server, a.me) {
+            if o.authoritative(a.server, a.me) || o.controlled(a.server, a.me) {
                 continue;
             }
             if let Some(state) = o.track.sample(now - INTERPOLATION_DELAY) {
@@ -890,7 +1241,7 @@ impl Replicator {
             let mut all = Objects::new();
             let mut owners = HashMap::new();
             for (n, o) in &mut a.objects {
-                let state = if o.mine(true, HOST_ID) {
+                let state = if o.authoritative(true, HOST_ID) {
                     Some(o.current(world, true, HOST_ID, now))
                 } else {
                     o.track.latest().cloned() // passed on as it came
@@ -902,10 +1253,39 @@ impl Replicator {
                     }
                 }
             }
+            // Interest: where each object is, and what each player owns.
+            let place = |o: &Object| world.get::<&Transform>(o.entity).ok().map(|t| t.position);
+            let mut viewpoints: HashMap<u64, Vec<Vec3>> = HashMap::new();
+            for o in a.objects.values() {
+                if let Some(p) = place(o) {
+                    viewpoints.entry(o.owner).or_default().push(p);
+                }
+            }
             for (id, peer) in &mut a.peers {
                 let mut theirs = all.clone();
                 theirs.retain(|n, _| owners.get(n) != Some(id));
-                let snap = peer.baselines.snapshot(a.tick, now, theirs);
+                if let Some(eyes) = viewpoints.get(id) {
+                    theirs.retain(|n, _| {
+                        a.objects.get(n).is_none_or(|o| {
+                            o.config.range <= 0.0
+                                || o.owner == *id
+                                || place(o).is_none_or(|p| {
+                                    eyes.iter().any(|e| e.distance(p) <= o.config.range)
+                                })
+                        })
+                    });
+                }
+                let mut snap = peer.baselines.snapshot(a.tick, now, theirs);
+                snap.acks = a
+                    .objects
+                    .iter()
+                    .filter(|(_, o)| {
+                        o.config.authority == Authority::Predicted
+                            && o.owner == *id
+                            && o.pred.last > 0
+                    })
+                    .map(|(n, o)| (*n, o.pred.last))
+                    .collect();
                 let data = RepMsg::Snapshot(snap).encode();
                 stats.sent_bytes = stats.sent_bytes.max(data.len());
                 stats.sent_total += data.len();
@@ -922,6 +1302,7 @@ impl Replicator {
             let update = RepMsg::Update {
                 ack: a.received.newest(),
                 time: now,
+                view: a.view(now),
                 objects,
             };
             let data = update.encode();
@@ -930,6 +1311,180 @@ impl Replicator {
             let _ = session.send_system(&data, Target::Server, false);
         }
     }
+}
+
+impl Replicator {
+    /// The server lets each player's inputs run ahead of its clock by at
+    /// most [`MAX_INPUT_BUDGET`].
+    fn refill_budgets(&mut self, dt: f64) {
+        let Some(a) = self.active.as_mut() else {
+            return;
+        };
+        for o in a.objects.values_mut() {
+            if o.config.authority == Authority::Predicted {
+                o.pred.budget = (o.pred.budget + dt).min(MAX_INPUT_BUDGET);
+            }
+        }
+    }
+
+    /// The server notes where everything is (as the players get it), to
+    /// rewind to.
+    fn remember(&mut self, host: &mut dyn NetHost, now: f64) {
+        let Some(a) = self.active.as_mut() else {
+            return;
+        };
+        if a.peers.is_empty() {
+            a.history.clear();
+            return;
+        }
+        let world = host.world();
+        let moment = a
+            .objects
+            .iter()
+            .filter_map(|(id, o)| {
+                let (p, r) = if o.authoritative(true, HOST_ID) {
+                    let t = world.get::<&Transform>(o.entity).ok()?;
+                    (t.position, t.rotation)
+                } else {
+                    // Players see the newest state passed on.
+                    let pose = o.track.latest()?.pose?;
+                    (
+                        Vec3::from(pose.position),
+                        Quat::from_array(pose.rotation).normalize(),
+                    )
+                };
+                Some((*id, o.entity, p, r))
+            })
+            .collect();
+        if a.history.back().is_some_and(|(t, _)| *t >= now) {
+            a.history.pop_back();
+        }
+        a.history.push_back((now, moment));
+        while a
+            .history
+            .front()
+            .is_some_and(|(t, _)| *t < now - HISTORY_SECONDS)
+        {
+            a.history.pop_front();
+        }
+    }
+
+    /// A client moves its predicted objects: from the server's newest
+    /// answer, the inputs it hasn't done yet again, then this frame's, and
+    /// sends the inputs the server hasn't acknowledged.
+    fn predict(&mut self, host: &mut dyn NetHost, session: &mut Session, dt: f64, now: f64) {
+        let Some(a) = self.active.as_mut() else {
+            return;
+        };
+        let me = a.me;
+        #[allow(clippy::cast_possible_truncation)]
+        let frame = (dt as f32).min(MAX_INPUT_DT);
+        let mut batches = Vec::new();
+        for (id, object) in &mut a.objects {
+            if object.config.authority != Authority::Predicted || object.owner != me {
+                continue;
+            }
+            let e = object.entity;
+            let p = &mut object.pred;
+            if let (Some(sim), true) = (p.sim, p.offset != Vec3::ZERO) {
+                host.place_object(e, sim); // the eased look off, for physics
+            }
+            if let Some((at, done)) = p.correction.take() {
+                let shown = p.sim.map(|s| s + p.offset);
+                p.pending.retain(|i| i.seq > done);
+                host.place_object(e, Vec3::from(at));
+                for i in &p.pending {
+                    host.move_object(e, Vec3::from(i.velocity) * i.dt);
+                }
+                let redone = position(host.world(), e);
+                p.offset = match (shown, redone) {
+                    (Some(was), Some(now_at)) if was.distance(now_at) < SNAP_DISTANCE => {
+                        was - now_at
+                    }
+                    _ => Vec3::ZERO,
+                };
+                p.sim = redone;
+            }
+            if frame > 0.0 {
+                let world = host.world();
+                let velocity = world
+                    .get::<&CharacterVelocity>(e)
+                    .map_or(Vec3::ZERO, |v| v.velocity);
+                let rotation = world
+                    .get::<&Transform>(e)
+                    .map_or(Quat::IDENTITY, |t| t.rotation);
+                p.seq += 1;
+                let input = Input {
+                    seq: p.seq,
+                    dt: frame,
+                    velocity: velocity.to_array(),
+                    rotation: rotation.to_array(),
+                }
+                .quantized();
+                host.move_object(e, Vec3::from(input.velocity) * input.dt);
+                p.pending.push_back(input);
+                while p.pending.len() > MAX_PENDING {
+                    p.pending.pop_front();
+                }
+                p.sim = position(host.world(), e);
+                p.offset *= (-frame / CORRECTION_SMOOTHING).exp();
+                if p.offset.length() < 1e-4 {
+                    p.offset = Vec3::ZERO;
+                }
+                if let (Some(sim), true) = (p.sim, p.offset != Vec3::ZERO) {
+                    if let Ok(mut t) = host.world().get::<&mut Transform>(e) {
+                        t.position = sim + p.offset; // just for show
+                    }
+                }
+            }
+            if !p.pending.is_empty() {
+                let from = p.pending.len().saturating_sub(MAX_INPUTS);
+                let anim = if object.config.animation {
+                    read_state(host.world(), e, &object.config).anim
+                } else {
+                    None
+                };
+                batches.push(InputBatch {
+                    id: *id,
+                    inputs: p.pending.iter().skip(from).copied().collect(),
+                    anim,
+                });
+            }
+        }
+        a.since_input += dt;
+        if batches.is_empty() || a.since_input < INPUT_INTERVAL {
+            return;
+        }
+        a.since_input = 0.0;
+        let msg = RepMsg::Input {
+            ack: a.received.newest(),
+            time: now,
+            view: a.view(now),
+            objects: batches,
+        };
+        let _ = session.send_system(&msg.encode(), Target::Server, false);
+    }
+}
+
+impl Active {
+    /// The moment of the server's game this client shows at `now`, on the
+    /// server's clock (-1 before it's heard from the server).
+    fn view(&self, now: f64) -> f64 {
+        self.clock
+            .remote(now - INTERPOLATION_DELAY)
+            .filter(|_| self.received.newest() > 0)
+            .unwrap_or(-1.0)
+    }
+}
+
+/// How far behind `now` a player's screen showing `view` (on the server's
+/// clock) is, at most [`MAX_REWIND`]; `None` when they've seen nothing.
+fn lag_of(view: f64, now: f64) -> Option<f64> {
+    (view.is_finite() && view >= 0.0).then(|| (now - view).clamp(0.0, MAX_REWIND))
+}
+
+fn position(world: &SceneWorld, entity: Entity) -> Option<Vec3> {
+    world.get::<&Transform>(entity).ok().map(|t| t.position)
 }
 
 impl Object {
@@ -949,14 +1504,80 @@ impl Object {
             track: Track::new(),
             last_sent: None,
             accepted: None,
+            pred: Prediction::default(),
+            relevant: true,
         }
     }
 
-    /// Whether this machine is in charge of it.
-    fn mine(&self, server: bool, me: u64) -> bool {
+    /// Whether this machine decides its state (the server, for a predicted
+    /// object).
+    fn authoritative(&self, server: bool, me: u64) -> bool {
+        match self.config.authority {
+            Authority::Server | Authority::Predicted => server,
+            Authority::Owner => self.owner == me,
+        }
+    }
+
+    /// Whether this machine's scripts drive it (its owner, for a predicted
+    /// object): [`NetIdentity::mine`].
+    fn controlled(&self, server: bool, me: u64) -> bool {
+        match self.config.authority {
+            Authority::Server => server,
+            Authority::Owner | Authority::Predicted => self.owner == me,
+        }
+    }
+
+    /// Whether physics moves it here as usual (no [`Remote`] marker): a
+    /// predicted object only on a server that owns it; elsewhere the
+    /// replicator moves it.
+    fn local(&self, server: bool, me: u64) -> bool {
         match self.config.authority {
             Authority::Server => server,
             Authority::Owner => self.owner == me,
+            Authority::Predicted => server && self.owner == me,
+        }
+    }
+
+    /// The server does a player's inputs for this predicted object: each
+    /// new one in order, its frame within the player's time allowance and
+    /// its walking speed within [`NetworkObject::max_speed`].
+    fn take_inputs(&mut self, host: &mut dyn NetHost, batch: InputBatch) {
+        for input in batch.inputs {
+            if input.seq <= self.pred.last {
+                continue;
+            }
+            self.pred.last = input.seq;
+            let dt = if input.dt.is_finite() {
+                #[allow(clippy::cast_possible_truncation)]
+                let budget = self.pred.budget.max(0.0) as f32;
+                input.dt.clamp(0.0, MAX_INPUT_DT).min(budget)
+            } else {
+                0.0
+            };
+            self.pred.budget -= f64::from(dt);
+            let mut v = Vec3::from(input.velocity);
+            if !v.is_finite() {
+                v = Vec3::ZERO;
+            }
+            let max = self.config.max_speed;
+            let across = Vec3::new(v.x, 0.0, v.z);
+            if max > 0.0 && across.length() > max {
+                let capped = across.normalize_or_zero() * max;
+                v = Vec3::new(capped.x, v.y, capped.z);
+            }
+            let r = Quat::from_array(input.rotation);
+            if r.is_finite() && r.length() > 1e-3 {
+                if let Ok(mut t) = host.world().get::<&mut Transform>(self.entity) {
+                    t.rotation = r.normalize();
+                }
+            }
+            host.move_object(self.entity, v * dt);
+            let _ = host
+                .world()
+                .insert_one(self.entity, CharacterVelocity::new(v));
+        }
+        if let (true, Some(anim)) = (self.config.animation, &batch.anim) {
+            apply_anim(host.world(), self.entity, anim);
         }
     }
 
@@ -992,9 +1613,10 @@ impl Object {
     }
 }
 
-/// Puts the identity (and the [`Remote`] marker, unless it's `mine`) on an
-/// object's entity.
-fn mark(world: &mut SceneWorld, o: &Object, id: NetId, mine: bool) {
+/// Puts the identity (and the [`Remote`] marker, unless physics moves it
+/// here) on an object's entity.
+fn mark(world: &mut SceneWorld, o: &Object, id: NetId, server: bool, me: u64) {
+    let mine = o.controlled(server, me);
     let velocity = world
         .get::<&NetIdentity>(o.entity)
         .ok()
@@ -1007,9 +1629,10 @@ fn mark(world: &mut SceneWorld, o: &Object, id: NetId, mine: bool) {
             authority: o.config.authority,
             mine,
             velocity: if mine { None } else { velocity },
+            relevant: o.relevant,
         },
     );
-    if mine {
+    if o.local(server, me) {
         let _ = world.remove_one::<Remote>(o.entity);
     } else {
         let _ = world.insert_one(o.entity, Remote);
@@ -1038,7 +1661,11 @@ fn scene_hash<'a>(objects: impl Iterator<Item = (&'a str, &'a NetworkObject)>) -
         eat(key.as_bytes());
         eat(&[
             0,
-            u8::from(c.authority == Authority::Owner),
+            match c.authority {
+                Authority::Server => 0,
+                Authority::Owner => 1,
+                Authority::Predicted => 2,
+            },
             u8::from(c.transform),
             u8::from(c.velocity),
             u8::from(c.animation),
@@ -1166,24 +1793,34 @@ pub fn apply_state(
     if let (true, Some(anim)) = (config.animation, &state.anim) {
         apply_anim(world, entity, anim);
     }
-    if !state.attrs.is_empty() {
-        let synced = |name: &str| config.attributes.iter().any(|a| a == name);
-        if let Ok(mut have) = world.get::<&mut Attributes>(entity) {
-            for (name, v) in &state.attrs {
-                if synced(name) {
-                    have.0.insert(name.clone(), from_value(v));
-                }
-            }
-            return;
-        }
-        let map = state
-            .attrs
-            .iter()
-            .filter(|(n, _)| synced(n))
-            .map(|(n, v)| (n.clone(), from_value(v)))
-            .collect();
-        let _ = world.insert_one(entity, Attributes(map));
+    apply_attrs(world, entity, config, &state.attrs);
+}
+
+/// Puts received synced attributes on an entity.
+fn apply_attrs(
+    world: &mut SceneWorld,
+    entity: Entity,
+    config: &NetworkObject,
+    attrs: &[(String, Value)],
+) {
+    if attrs.is_empty() {
+        return;
     }
+    let synced = |name: &str| config.attributes.iter().any(|a| a == name);
+    if let Ok(mut have) = world.get::<&mut Attributes>(entity) {
+        for (name, v) in attrs {
+            if synced(name) {
+                have.0.insert(name.clone(), from_value(v));
+            }
+        }
+        return;
+    }
+    let map = attrs
+        .iter()
+        .filter(|(n, _)| synced(n))
+        .map(|(n, v)| (n.clone(), from_value(v)))
+        .collect();
+    let _ = world.insert_one(entity, Attributes(map));
 }
 
 /// Makes an entity's animation play what the copied one does.

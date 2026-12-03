@@ -707,6 +707,7 @@ mod coop {
                 let mut host = WorldHost {
                     world: &mut g.world,
                     root: game.clone(),
+                    physics: None,
                 };
                 let problems = g.rep.update(&mut host, &mut g.session, g.now);
                 assert!(problems.is_empty(), "{problems:?}");

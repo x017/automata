@@ -424,11 +424,15 @@ impl PyNetSession {
 
 /// Marks an entity as part of the network game, copied to every player:
 /// what Oberon's Inspector calls Network. `authority` is `"server"` (the
-/// server simulates it: enemies, doors, the score) or `"owner"` (the
-/// player who owns it does: their avatar). `transform`, `velocity` and
-/// `animation` choose what's copied, `attributes` names the attributes
-/// copied, and `max_speed` (metres per second, 0 for none) stops owners
-/// moving their objects faster, or teleporting them.
+/// server simulates it: enemies, doors, the score), `"owner"` (the
+/// player who owns it does: their avatar) or `"predicted"` (the server
+/// moves it from its owner's inputs and the owner predicts it: a
+/// competitive game's avatar, with a Character Controller). `transform`,
+/// `velocity` and `animation` choose what's copied, `attributes` names
+/// the attributes copied, and `max_speed` (metres per second, 0 for none)
+/// stops owners moving their objects faster, or teleporting them (for
+/// predicted ones, walking faster). `range` (metres, 0 for everywhere)
+/// only sends it to players with something of theirs that close.
 ///
 /// Spawn owned objects on the server with
 /// `ctx.scene.spawn("prefabs/player.prefab", owner=player)`.
@@ -446,7 +450,8 @@ pub struct PyNetworkObject {
 impl PyNetworkObject {
     /// Creates the component.
     #[new]
-    #[pyo3(signature = (authority="server", transform=true, velocity=false, animation=true, attributes=Vec::new(), max_speed=0.0))]
+    #[pyo3(signature = (authority="server", transform=true, velocity=false, animation=true, attributes=Vec::new(), max_speed=0.0, range=0.0))]
+    #[allow(clippy::too_many_arguments)] // the documented Python shape
     fn new(
         authority: &str,
         transform: bool,
@@ -454,15 +459,21 @@ impl PyNetworkObject {
         animation: bool,
         attributes: Vec<String>,
         max_speed: f32,
+        range: f32,
     ) -> PyResult<Self> {
         let authority = automata_core::Authority::from_name(authority).ok_or_else(|| {
             PyValueError::new_err(format!(
-                "unknown authority {authority:?}; expected \"server\" or \"owner\""
+                "unknown authority {authority:?}; expected \"server\", \"owner\" or \"predicted\""
             ))
         })?;
         if !(max_speed.is_finite() && max_speed >= 0.0) {
             return Err(PyValueError::new_err(
                 "max_speed must be a non-negative number (0 for no limit)",
+            ));
+        }
+        if !(range.is_finite() && range >= 0.0) {
+            return Err(PyValueError::new_err(
+                "range must be a non-negative number of metres (0 for everywhere)",
             ));
         }
         Ok(Self {
@@ -473,12 +484,13 @@ impl PyNetworkObject {
                 animation,
                 attributes,
                 max_speed,
+                range,
             }
             .sanitized(),
         })
     }
 
-    /// `"server"` or `"owner"`.
+    /// `"server"`, `"owner"` or `"predicted"`.
     #[getter]
     fn authority(&self) -> &'static str {
         self.inner.authority.name()
@@ -512,6 +524,13 @@ impl PyNetworkObject {
     #[getter]
     fn max_speed(&self) -> f32 {
         self.inner.max_speed
+    }
+
+    /// How close a player's things must be for them to get it (metres;
+    /// 0: everyone, always).
+    #[getter]
+    fn range(&self) -> f32 {
+        self.inner.range
     }
 
     fn __repr__(&self) -> String {

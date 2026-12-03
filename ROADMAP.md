@@ -1278,7 +1278,7 @@ logged. See [Steam](docs/wiki/oberon/steam.md).
 
 ## Track F: Later, big and optional
 
-### F1. Multiplayer 🔨 L
+### F1. Multiplayer ✅ L
 Client–server multiplayer with the same scenes and scripts as single
 player. Planned in its own round: the decisions, reasons, risks and
 sketches are in [`NEXT_PLANS.md` #8](NEXT_PLANS.md#8-multiplayer--decided).
@@ -1626,10 +1626,56 @@ against a fake `steam_api`, like E4, until a Steamworks account exists.
 - ✅ Docs: "Steam: lobbies, friends and invites" in the multiplayer guide,
   and a pointer from the Steam page.
 
-#### F1i. Competitive: server-checked movement ⬜ L
+#### F1i. Competitive: server-checked movement ✅ L
 *Server (predicted)* authority: inputs go to the server, and clients
 predict and correct Character Controllers. Lag compensation for hit checks,
-interest management, and quantized snapshots.
+interest management, and quantized snapshots. See
+[Competitive games](docs/wiki/oberon/multiplayer.md#competitive-games).
+- ✅ Wire (`automata-net::replication`, protocol 3): varints and zigzag
+  numbers; positions to the millimetre (raw floats past ±8 km), rotations
+  as smallest-three packed in 4 bytes (under 0.2° off), velocities in
+  cm/s. A moving object's entry fell from 46 bytes to at most 23.
+  `RepMsg::Input` carries a batch of the newest 64 inputs (`seq`, frame
+  length, velocity, rotation). Snapshots acknowledge each player's last
+  input done, and updates report which server time the player is showing.
+- ✅ Physics: `PhysicsWorld3D::drive_character` (one Character Controller
+  move, outside the step), `place_character`, and
+  `ColliderSnapshot::moved` (the same colliders with some moved, for
+  rewound ray casts).
+- ✅ `automata_core::net`: `Authority::Predicted`. The owner's replicator
+  records `character_velocity` each frame as an input, walks the character
+  at once, sends inputs about 60 times a second, and on each server state
+  replays the inputs not yet done, easing out small differences (snapping
+  past 1.5 m). The server does each player's inputs in order through the
+  Character Controller, with each frame at most 0.1 s, a time allowance
+  (no more time than really passed, 0.3 s of slack) and the horizontal
+  speed within Max Speed. Lag compensation: the server keeps a second of
+  history and each player's view lag, and `rewind(player, now)` /
+  `rewind_motions` (descendants included) give where things were on their
+  screen, up to 0.5 s back. Interest management: `NetworkObject.range`
+  sends an object only to players with something of theirs that close;
+  others keep their copy where it was, with `NetIdentity.relevant` false.
+- ✅ Scripts: `at.NetworkObject(authority="predicted", range=)`,
+  `entity.net.relevant`, and `ctx.physics.raycast(..., at=player)` (a
+  player, an id, or an entity they own), in `run_scene` (the engine's
+  collider snapshot, moved) and Oberon Play (the bridge sends each lagging
+  player's motions, and the runner moves the shapes). `automata-cli`
+  warns about a Predicted object without a Character Controller.
+- ✅ Oberon: Authority cycles Server, Owner, Predicted; Max Speed shows
+  for Owner and Predicted; a Range field.
+- ✅ Example: [Net Arena](examples/oberon/net_arena/README.md): predicted
+  avatars, a pillar, a sweeping drone shot with `at=`, and a lantern with
+  a range.
+- ✅ Tests: `automata-net` (quantization, inputs, acks), physics (driving
+  and placing characters, moved snapshots), core (prediction over a lossy
+  link, a cheater's inputs clamped, interest by range, rewinding, and
+  prediction meeting a wall on both machines with physics), Python
+  (`range`, `predicted`, `relevant`, `at=`), Oberon (the fields, rays
+  with `at=` through the bridge), and Net Arena as two processes over a
+  60 ms connection: the pillar stops the guest at the same place on both
+  machines, the server scores at least three in four of the guest's shots
+  (checked against the present, far fewer would hit), and the lantern
+  never reaches the guest.
 
 ### F2. Video playback ✅ M
 Intro videos and cutscenes over the whole screen, and videos on a mesh (a
@@ -2485,7 +2531,7 @@ Reorder any time by telling me.
 | 64 | F1f Browser players | M | ✅ |
 | 65 | F1g Join-code relay | M | ✅ |
 | 66 | F1h Steam | M | ✅ |
-| 67 | F1i Competitive: server-checked movement | L | ⬜ |
+| 67 | F1i Competitive: server-checked movement | L | ✅ |
 | 68 | G1a Keyframe clips | M | ⬜ |
 | 69 | G1b Oberon Animation panel | L | ⬜ |
 | 70 | G1c Bone posing | M | ⬜ |

@@ -292,6 +292,9 @@ pub enum Field {
     /// The fastest an owner's moves of a network object are believed, in
     /// metres per second (0 = no limit).
     NetMaxSpeed,
+    /// How close (metres) a player's things must be for them to be sent a
+    /// network object (0 = everyone, always).
+    NetRange,
     /// Animation playback rate (1 = normal; negative plays backwards).
     AnimSpeed,
     /// Particles made per second.
@@ -612,6 +615,7 @@ fn net_authority_label(a: automata_core::Authority) -> &'static str {
     match a {
         automata_core::Authority::Server => "Server",
         automata_core::Authority::Owner => "Owner",
+        automata_core::Authority::Predicted => "Predicted",
     }
 }
 
@@ -842,6 +846,7 @@ pub fn get(data: &EntityData, field: Field) -> Option<f32> {
         F::AudioRange => data.audio_source.as_ref()?.range,
         F::VideoVolume => data.video_player.as_ref()?.volume,
         F::NetMaxSpeed => data.network_object.as_ref()?.max_speed,
+        F::NetRange => data.network_object.as_ref()?.range,
         F::AnimSpeed => data.animation.as_ref()?.speed,
         F::Nav(_) | F::NavBake(_) => return nav_get(data, field),
         F::TwoD(f) => return crate::fields2d::get(data, f),
@@ -1148,7 +1153,8 @@ pub fn range(field: Field) -> (f32, f32) {
         | F::ParticleShapeSize(_)
         | F::ParticleDrag
         | F::ParticleSize(_)
-        | F::ParticleSoft => (0.0, 10_000.0),
+        | F::ParticleSoft
+        | F::NetRange => (0.0, 10_000.0),
         _ => (-1_000_000.0, 1_000_000.0),
     }
 }
@@ -1178,7 +1184,8 @@ pub fn scrub_step(field: Field) -> f32 {
         | F::JointLimitMin
         | F::JointLimitMax
         | F::JointMotorSpeed
-        | F::JointMotorTarget => 0.5,
+        | F::JointMotorTarget
+        | F::NetRange => 0.5,
         F::JointBreakForce | F::JointMotorMaxForce | F::JointStiffness => 1.0,
         F::GrassSeed | F::ScatterSeed => 0.05,
         F::ParticleMax => 2.0,
@@ -1671,6 +1678,10 @@ pub fn set(data: &mut EntityData, field: Field, value: f32) -> bool {
         },
         F::NetMaxSpeed => match &mut data.network_object {
             Some(n) => n.max_speed = v.max(0.0),
+            None => return false,
+        },
+        F::NetRange => match &mut data.network_object {
+            Some(n) => n.range = if v.is_finite() { v.max(0.0) } else { 0.0 },
             None => return false,
         },
         F::AudioVolume | F::AudioPitch | F::AudioRange => match &mut data.audio_source {
@@ -2216,10 +2227,7 @@ pub fn cycle(data: &mut EntityData, choice: Choice) -> bool {
         },
         Choice::NetAuthority => match &mut data.network_object {
             Some(n) => {
-                n.authority = match n.authority {
-                    automata_core::Authority::Server => automata_core::Authority::Owner,
-                    automata_core::Authority::Owner => automata_core::Authority::Server,
-                };
+                n.authority = next_of(&automata_core::Authority::ALL, n.authority);
             }
             None => return false,
         },
@@ -2612,8 +2620,17 @@ mod tests {
         assert_eq!(choice_label(&d, Choice::NetAuthority), Some("Server"));
         assert_eq!(
             choice_options(&d, Choice::NetAuthority),
-            vec!["Server", "Owner"]
+            vec!["Server", "Owner", "Predicted"]
         );
+        assert!(set_choice(&mut d, Choice::NetAuthority, "Predicted"));
+        assert_eq!(
+            d.network_object.as_ref().unwrap().authority,
+            automata_core::Authority::Predicted
+        );
+        assert!(set(&mut d, Field::NetRange, -1.0));
+        assert_eq!(get(&d, Field::NetRange), Some(0.0), "never negative");
+        assert!(set(&mut d, Field::NetRange, 40.0));
+        assert_eq!(d.network_object.as_ref().unwrap().range, 40.0);
         assert!(set_choice(&mut d, Choice::NetAuthority, "Owner"));
         assert_eq!(
             d.network_object.as_ref().unwrap().authority,

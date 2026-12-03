@@ -852,7 +852,9 @@ ctx.physics.gravity() -> Vec3
 ctx.physics.set_gravity((gx, gy, gz))
 ctx.physics.body_count() -> int
 ctx.physics.raycast(origin, direction, max_distance=1000.0, exclude=None,
-                    layers=None) -> (entity_id, point, normal, distance) | None
+                    layers=None, at=None) -> (entity_id, point, normal, distance) | None
+                    # at: a player id; on a network game's server, network objects
+                    # are where that player saw them (lag compensation)
 key = ctx.physics.cast_ray(origin, direction, max_distance=1000.0, exclude=None,
                            layers=None)   # layers: collision layer names to see
 ctx.physics.ray_result(key) -> (entity_id, point, normal, distance) | None
@@ -1033,7 +1035,7 @@ the number of frames run.
 | `launched` | The take-off velocity a jump pad gave this character this frame, or `None` |
 | `ground` | The entity a character stands on (a lift, a conveyor), or `None` in the air |
 | `camera_3d` | The camera as a `Camera3D` (get/set) |
-| `net` | Its place in a network game (`EntityNet`): `mine` (this machine simulates it; always True offline), `id` (the same on every machine), `owner` (a player id), `authority` (`"server"` / `"owner"`), `velocity`, `networked`; `None` fields offline ([Multiplayer → Shared objects](oberon/multiplayer.md#shared-objects)) |
+| `net` | Its place in a network game (`EntityNet`): `mine` (this machine simulates it; always True offline), `id` (the same on every machine), `owner` (a player id), `authority` (`"server"` / `"owner"` / `"predicted"`), `velocity`, `relevant` (False while out of the Network Object's range), `networked`; `None` fields offline ([Multiplayer → Shared objects](oberon/multiplayer.md#shared-objects)) |
 | `view` | The engine's `EntityView` for this frame |
 | `despawn()` | At the end of the frame |
 | `drop_through(seconds=0.3)` | Ignore [one-way platforms](guides/physics.md#one-way-platforms) for that long (the longer time wins) |
@@ -1043,7 +1045,7 @@ the number of frames run.
 | `time` | `delta`, `elapsed`, `frame` (from 1) |
 | `scene` | Script entities: `["Name"]`, `find`, `by_id`, `in`, iteration; `spawn(prefab, position=None, rotation=None, scale=None, name=None, attributes=None, owner=None)` (`owner`: a player or id, for the server's network spawns) |
 | `input` | Keys with the aliases `"shift"`, `"ctrl"`, `"alt"` (either side) and `"left"`/`"right"`/`"up"`/`"down"`, or actions bound with `settings.bind`; `axis(neg, pos)`; `any_just_pressed()` (the new key's name, for rebinding); `prompt(name, device=None)` (the key's or action's label on the device in use: `"Space"`, `"A"`, `"×"`), `device` (`"keyboard"`, `"gamepad"`, `"touch"`), `controller` (`"xbox"`, `"playstation"`, `"switch"`, `"steam_deck"`, `"generic"` or `None`; see [Button prompts](oberon/scripting.md#button-prompts)); mouse buttons, `mouse_delta`, `lock_mouse`; `touches` (fingers, or the left mouse button as finger 0); `touch_controls` (on-screen sticks and buttons: `set(sticks, buttons, look, show)`, `visible`, `stick(side)`, `configured`; see [Touch controls](guides/touch-controls.md)) |
-| `physics` | `grounded`, `raycast(origin, direction, max_distance=100.0, ignore=None, layers=None)` (`layers`: only those [collision layers](guides/physics.md#collision-layers)), [shape questions](guides/physics.md#asking-about-shapes) `cast_sphere(origin, radius, direction, max_distance=100.0, ignore=None, layers=None)`, `cast_box(origin, size, direction, ..., rotation=None)`, `cast_circle(...)` (each a `Hit` or None), `overlap_sphere(center, radius, ignore=None, layers=None)`, `overlap_box(center, size, ..., rotation=None)`, `overlap_circle(...)`, `point(point, ignore=None, layers=None)` (lists of entities, nearest first), `debug` ([Show Colliders](guides/physics.md#show-colliders)), `step`, `hash()`, `snapshot()`, `restore(snap)` ([determinism](guides/physics.md#deterministic-physics-and-snapshots)), `water_height(x, z)`; the rest of the engine's physics, which also accepts script entities |
+| `physics` | `grounded`, `raycast(origin, direction, max_distance=100.0, ignore=None, layers=None, at=None)` (`layers`: only those [collision layers](guides/physics.md#collision-layers); `at`: a player, their id or an entity they own, to check against where that player saw things, on a network game's server, [lag compensation](oberon/multiplayer.md#fair-hit-checks)), [shape questions](guides/physics.md#asking-about-shapes) `cast_sphere(origin, radius, direction, max_distance=100.0, ignore=None, layers=None)`, `cast_box(origin, size, direction, ..., rotation=None)`, `cast_circle(...)` (each a `Hit` or None), `overlap_sphere(center, radius, ignore=None, layers=None)`, `overlap_box(center, size, ..., rotation=None)`, `overlap_circle(...)`, `point(point, ignore=None, layers=None)` (lists of entities, nearest first), `debug` ([Show Colliders](guides/physics.md#show-colliders)), `step`, `hash()`, `snapshot()`, `restore(snap)` ([determinism](guides/physics.md#deterministic-physics-and-snapshots)), `water_height(x, z)`; the rest of the engine's physics, which also accepts script entities |
 | `nav` | `ready`, `path(start, end, partial=False)` (corner points, or `None`), `path_length(start, end)`, `nearest(point, max_distance=5.0)`, `reachable(start, end)`; points may be entities ([Navigation](oberon/navigation.md#paths-from-scripts)) |
 | `ai` | State machines (`state_machine(states, initial)`), behaviour-tree nodes (`sequence`, `selector`, `parallel`, `action`, `condition`, `wait`, `invert`, `succeed`, `repeat`, `cooldown`; `SUCCESS`, `FAILURE`, `RUNNING`), sight (`can_see(viewer, target, fov=120, distance=20, eye=1.6, aim=1.0, forward=(0, 0, -1), walls=True)`, `visible(viewer, targets=None, ...)`) and hearing (`noise(position_or_entity, radius=10, kind="noise")`, `hear(listener, hearing=1.0, kinds=None)`, `noises`). See [AI helpers](#ai-helpers-ctxai-automataai) |
 | `replay` | Record and play [replays](guides/physics.md#replays): `record(path=None)`, `save(path=None)`, `play(path)`, `stop()`, `recording`, `playing`, `frame`, `length`, `path`, `drift`. Refusals raise `ReplayError` |
@@ -1080,14 +1082,18 @@ everyone), `update(delta)` (returns event tuples: `("connected", me)`,
 `bandwidth`, `rtt(player=None)`.
 
 **`at.NetworkObject(authority="server", transform=True, velocity=False,
-animation=True, attributes=[], max_speed=0.0)`**: the component that copies
-an entity to every machine (Oberon's Network Object). `authority` is
-`"server"` or `"owner"`; `attributes` names the attributes copied with it;
-`max_speed` (metres per second, 0 = none) is the fastest the server
-believes an owner moves it. A bad authority or a negative speed raises
+animation=True, attributes=[], max_speed=0.0, range=0.0)`**: the component
+that copies an entity to every machine (Oberon's Network Object).
+`authority` is `"server"`, `"owner"` or `"predicted"` (the server moves it
+from its owner's inputs, through its Character Controller, and the owner
+predicts it: [Competitive games](oberon/multiplayer.md#competitive-games));
+`attributes` names the attributes copied with it; `max_speed` (metres per
+second, 0 = none) is the fastest the server believes an owner moves it;
+`range` (metres, 0 = everywhere) only sends it to players with something
+of theirs that close. A bad authority or a negative speed or range raises
 `ValueError`. `EntityView.network_object` reads it back, and
-`EntityView.net` gives `(id, owner, authority, mine, velocity)` once it's
-copied. Under `run_scene` the engine replicates over `ctx.net`'s session
+`EntityView.net` gives `(id, owner, authority, mine, velocity, relevant)`
+once it's copied. Under `run_scene` the engine replicates over `ctx.net`'s session
 by itself; an update callback with its own `at.NetSession` calls
 `ctx.scene.replicate(session)` once, and spawns with
 `ctx.scene.spawn(prefab, owner=id)`.

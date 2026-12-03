@@ -18,7 +18,16 @@
 //!   state each delta starts from;
 //! - [`Track`], the states received for one object, sampled at any time
 //!   with interpolation (and a short extrapolation over lost packets);
-//! - [`Clock`], which maps a sender's clock onto ours.
+//! - [`Clock`], which maps a sender's clock onto ours;
+//! - [`Input`]: one frame of a player's controls for an object the server
+//!   moves for them (*predicted* objects, ROADMAP F1i), sent in
+//!   [`RepMsg::Input`] with the unacknowledged ones repeated.
+//!
+//! States go over the wire quantized ([`ObjectState::quantized`]):
+//! positions to the millimetre as variable-length integers (raw floats
+//! beyond 16 km), rotations as the smallest three components in 32 bits,
+//! velocities to the centimetre per second, ids as variable-length
+//! integers. A moving object costs about half what full floats did.
 //!
 //! [`Session::send_system`]: crate::Session::send_system
 
@@ -114,6 +123,73 @@ pub struct ObjectState {
     pub attrs: Vec<(String, Value)>,
 }
 
+impl ObjectState {
+    /// The state as the receiver rebuilds it: positions to the millimetre,
+    /// rotations to the 32-bit smallest three, velocities to the
+    /// centimetre per second. The server keeps these as baselines, so
+    /// what it compares is what the client has.
+    #[must_use]
+    pub fn quantized(&self) -> Self {
+        let mut s = self.clone();
+        if let Some(p) = s.pose.as_mut() {
+            p.position = quantize_position(p.position);
+            p.rotation = unpack_rotation(pack_rotation(p.rotation));
+        }
+        if let Some(v) = s.velocity.as_mut() {
+            *v = quantize_velocity(*v);
+        }
+        s
+    }
+}
+
+/// One frame of a player's controls for a *predicted* object (one the
+/// server moves for them, ROADMAP F1i): the velocity its script asked
+/// for, how long the frame was, and which way it faces. The player moves
+/// it the same way at once and the server checks it: each input is
+/// numbered so the server can say which it has done.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Input {
+    /// Its number, from 1, one more each frame.
+    pub seq: u32,
+    /// The frame's length in seconds.
+    pub dt: f32,
+    /// The velocity asked for (metres per second).
+    pub velocity: [f32; 3],
+    /// Which way it faces (`x y z w`).
+    pub rotation: [f32; 4],
+}
+
+impl Input {
+    /// The input as the server reads it (`dt` in tenths of a millisecond,
+    /// the velocity to the centimetre per second, the rotation in 32
+    /// bits): the player moves by this, so both move alike.
+    #[must_use]
+    pub fn quantized(self) -> Self {
+        Self {
+            seq: self.seq,
+            dt: from_steps(to_steps(self.dt, DT_STEPS).clamp(0, 0xffff), DT_STEPS),
+            velocity: quantize_velocity(self.velocity),
+            rotation: unpack_rotation(pack_rotation(self.rotation)),
+        }
+    }
+}
+
+/// The most inputs one [`InputBatch`] carries (the newest).
+pub const MAX_INPUTS: usize = 64;
+
+/// A player's newest inputs for one object, in order and numbered one
+/// after another (the ones the server hasn't acknowledged, repeated so a
+/// lost packet costs nothing), and what its animation is doing.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InputBatch {
+    /// The object.
+    pub id: NetId,
+    /// Consecutive inputs, oldest first (at most [`MAX_INPUTS`] are sent).
+    pub inputs: Vec<Input>,
+    /// Its animation, when it's copied.
+    pub anim: Option<AnimSync>,
+}
+
 // --- encoding --------------------------------------------------------------
 
 /// A growing byte buffer (little-endian).
@@ -161,6 +237,161 @@ impl Buf {
     fn count(&mut self, n: usize) {
         self.u16(u16::try_from(n).unwrap_or(u16::MAX));
     }
+    /// An unsigned number in 7-bit groups, low first (small ones are short).
+    fn var(&mut self, mut v: u64) {
+        while v >= 0x80 {
+            #[allow(clippy::cast_possible_truncation)] // the low 7 bits
+            self.u8((v as u8 & 0x7f) | 0x80);
+            v >>= 7;
+        }
+        #[allow(clippy::cast_possible_truncation)] // under 0x80
+        self.u8(v as u8);
+    }
+    /// A signed number, zigzagged so small negatives are short too.
+    fn zig(&mut self, v: i64) {
+        #[allow(clippy::cast_sign_loss)] // the zigzag's bit pattern
+        self.var(((v << 1) ^ (v >> 63)) as u64);
+    }
+}
+
+fn read_var(r: &mut Reader<'_>) -> Option<u64> {
+    let mut v = 0u64;
+    for i in 0..10 {
+        let b = r.u8()?;
+        v |= u64::from(b & 0x7f) << (7 * i);
+        if b & 0x80 == 0 {
+            return Some(v);
+        }
+    }
+    None
+}
+
+fn read_zig(r: &mut Reader<'_>) -> Option<i64> {
+    let v = read_var(r)?;
+    #[allow(clippy::cast_possible_wrap)] // undoing the zigzag
+    Some((v >> 1) as i64 ^ -((v & 1) as i64))
+}
+
+fn read_id(r: &mut Reader<'_>) -> Option<NetId> {
+    NetId::try_from(read_var(r)?).ok()
+}
+
+// --- quantization ------------------------------------------------------------
+
+/// Positions go to the millimetre while every axis is closer to the
+/// origin than this (metres); further out an f32 can't hold millimetres
+/// exactly, so they go whole.
+const QUANTIZED_RANGE: f32 = 16_000.0;
+
+fn quantizable(p: &[f32; 3]) -> bool {
+    p.iter().all(|x| x.is_finite() && x.abs() < QUANTIZED_RANGE)
+}
+
+/// `x` in `1/scale` steps (clamped far beyond any game's numbers).
+#[allow(clippy::cast_possible_truncation)] // clamped first
+fn to_steps(x: f32, scale: f64) -> i64 {
+    if !x.is_finite() {
+        return 0;
+    }
+    (f64::from(x) * scale).round().clamp(-1e15, 1e15) as i64
+}
+
+#[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+fn from_steps(q: i64, scale: f64) -> f32 {
+    (q as f64 / scale) as f32
+}
+
+const MILLIMETRES: f64 = 1000.0;
+const CENTIMETRES: f64 = 100.0;
+/// Input frame lengths go in tenths of a millisecond.
+const DT_STEPS: f64 = 10_000.0;
+/// Each of the three smaller rotation components, scaled to ±1, in
+/// `±ROTATION_STEPS` steps (10 bits each with zero exact).
+const ROTATION_STEPS: f32 = 511.0;
+
+/// A rotation as its three smallest components (the largest follows from
+/// them, made positive): 2 bits for which is largest, 10 bits each.
+#[must_use]
+pub fn pack_rotation(q: [f32; 4]) -> u32 {
+    let len = q.iter().map(|v| v * v).sum::<f32>().sqrt();
+    let q = if len.is_finite() && len > 1e-6 {
+        q.map(|v| v / len)
+    } else {
+        [0.0, 0.0, 0.0, 1.0]
+    };
+    let mut big = 3;
+    for i in 0..3 {
+        if q[i].abs() > q[big].abs() {
+            big = i;
+        }
+    }
+    let sign = if q[big] < 0.0 { -1.0 } else { 1.0 };
+    #[allow(clippy::cast_possible_truncation)] // 0..=3
+    let mut bits = big as u32;
+    let mut shift = 2;
+    for (i, v) in q.iter().enumerate() {
+        if i == big {
+            continue;
+        }
+        let unit = (v * sign / std::f32::consts::FRAC_1_SQRT_2).clamp(-1.0, 1.0);
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // 0..=1022
+        let n = ((unit * ROTATION_STEPS).round() + ROTATION_STEPS) as u32;
+        bits |= n << shift;
+        shift += 10;
+    }
+    bits
+}
+
+/// The rotation [`pack_rotation`] packed (normalized).
+#[must_use]
+pub fn unpack_rotation(bits: u32) -> [f32; 4] {
+    let big = (bits & 3) as usize;
+    let mut q = [0.0f32; 4];
+    let mut shift = 2;
+    let mut sum = 0.0;
+    for (i, v) in q.iter_mut().enumerate() {
+        if i == big {
+            continue;
+        }
+        #[allow(clippy::cast_precision_loss)] // 10 bits
+        let n = ((bits >> shift) & 0x3ff) as f32;
+        *v = (n - ROTATION_STEPS) / ROTATION_STEPS * std::f32::consts::FRAC_1_SQRT_2;
+        sum += *v * *v;
+        shift += 10;
+    }
+    q[big] = (1.0 - sum).max(0.0).sqrt();
+    let len = q.iter().map(|v| v * v).sum::<f32>().sqrt();
+    if len > 1e-6 {
+        q.map(|v| v / len)
+    } else {
+        [0.0, 0.0, 0.0, 1.0]
+    }
+}
+
+fn quantize_position(p: [f32; 3]) -> [f32; 3] {
+    if quantizable(&p) {
+        p.map(|x| from_steps(to_steps(x, MILLIMETRES), MILLIMETRES))
+    } else {
+        p
+    }
+}
+
+fn quantize_velocity(v: [f32; 3]) -> [f32; 3] {
+    v.map(|x| from_steps(to_steps(x, CENTIMETRES), CENTIMETRES))
+}
+
+fn write_velocity(b: &mut Buf, v: &[f32; 3]) {
+    for x in v {
+        b.zig(to_steps(*x, CENTIMETRES));
+    }
+}
+
+fn read_velocity(r: &mut Reader<'_>) -> Option<[f32; 3]> {
+    let mut v = [0.0; 3];
+    for x in &mut v {
+        *x = from_steps(read_zig(r)?, CENTIMETRES);
+    }
+    Some(v)
 }
 
 /// `text` cut to at most `max` bytes, on a character boundary.
@@ -286,6 +517,9 @@ const NO_POSE: u8 = 8;
 const ANIM: u8 = 16;
 const ATTRS: u8 = 32;
 const VELOCITY: u8 = 64;
+/// With [`POSITION`]: the position is whole floats (it's beyond
+/// [`QUANTIZED_RANGE`]), not millimetres.
+const POSITION_RAW: u8 = 128;
 
 /// The difference between two [`ObjectState`]s: what a snapshot sends for
 /// an object that changed.
@@ -384,8 +618,11 @@ impl StateDelta {
 
     fn write(&self, b: &mut Buf) {
         let mut mask = 0;
-        if self.position.is_some() {
+        if let Some(p) = &self.position {
             mask |= POSITION;
+            if !quantizable(p) {
+                mask |= POSITION_RAW;
+            }
         }
         if self.rotation.is_some() {
             mask |= ROTATION;
@@ -407,10 +644,16 @@ impl StateDelta {
         }
         b.u8(mask);
         if let Some(v) = &self.position {
-            b.f32s(v);
+            if mask & POSITION_RAW == 0 {
+                for x in v {
+                    b.zig(to_steps(*x, MILLIMETRES));
+                }
+            } else {
+                b.f32s(v);
+            }
         }
         if let Some(v) = &self.rotation {
-            b.f32s(v);
+            b.u32(pack_rotation(*v));
         }
         if let Some(v) = &self.scale {
             b.f32s(v);
@@ -419,7 +662,7 @@ impl StateDelta {
             match v {
                 Some(v) => {
                     b.u8(1);
-                    b.f32s(&v);
+                    write_velocity(b, &v);
                 }
                 None => b.u8(0),
             }
@@ -449,10 +692,18 @@ impl StateDelta {
             ..Self::default()
         };
         if mask & POSITION != 0 {
-            d.position = Some(read_f32s(r)?);
+            d.position = Some(if mask & POSITION_RAW == 0 {
+                let mut p = [0.0; 3];
+                for x in &mut p {
+                    *x = from_steps(read_zig(r)?, MILLIMETRES);
+                }
+                p
+            } else {
+                read_f32s(r)?
+            });
         }
         if mask & ROTATION != 0 {
-            d.rotation = Some(read_f32s(r)?);
+            d.rotation = Some(unpack_rotation(r.u32()?));
         }
         if mask & SCALE != 0 {
             d.scale = Some(read_f32s(r)?);
@@ -460,7 +711,7 @@ impl StateDelta {
         if mask & VELOCITY != 0 {
             d.velocity = Some(match r.u8()? {
                 0 => None,
-                1 => Some(read_f32s(r)?),
+                1 => Some(read_velocity(r)?),
                 _ => return None,
             });
         }
@@ -491,8 +742,12 @@ pub struct Snapshot {
     pub time: f64,
     /// Objects new or changed since `base`.
     pub changes: Vec<(NetId, StateDelta)>,
-    /// Objects in `base` that aren't in this one.
+    /// Objects in `base` that aren't in this one (gone, or too far from
+    /// the receiver to matter).
     pub removed: Vec<NetId>,
+    /// For the receiver's predicted objects: the newest of its inputs the
+    /// server has done, `(object, input number)`, so it can redo the rest.
+    pub acks: Vec<(NetId, u32)>,
 }
 
 /// A replication message (inside [`crate::Session::send_system`]).
@@ -507,8 +762,24 @@ pub enum RepMsg {
         ack: u32,
         /// The client's clock, in seconds.
         time: f64,
+        /// The moment of the server's game the client is showing, on the
+        /// server's clock (negative before it's seen any): what the
+        /// server rewinds to when it checks this player's shots.
+        view: f64,
         /// `(id, state)` of each object it owns.
         objects: Vec<(NetId, ObjectState)>,
+    },
+    /// Client to server, unreliable, about every frame: its controls for
+    /// the predicted objects it owns.
+    Input {
+        /// The newest snapshot the client rebuilt.
+        ack: u32,
+        /// The client's clock, in seconds.
+        time: f64,
+        /// As in [`RepMsg::Update`].
+        view: f64,
+        /// One batch per object.
+        objects: Vec<InputBatch>,
     },
     /// Server to a joining client, reliable: the objects placed in the
     /// scene that are still there, by key (`"Crate#0"`), with their owners,
@@ -545,6 +816,7 @@ const SCENE_OBJECTS: u8 = 3;
 const SPAWN: u8 = 4;
 const DESPAWN: u8 = 5;
 const OWNER: u8 = 6;
+const INPUT: u8 = 7;
 
 fn write_full(b: &mut Buf, s: &ObjectState) {
     // A delta from nothing always exists.
@@ -553,6 +825,45 @@ fn write_full(b: &mut Buf, s: &ObjectState) {
 
 fn read_full(r: &mut Reader<'_>) -> Option<ObjectState> {
     StateDelta::read(r).map(|d| d.apply(None))
+}
+
+/// A batch: the object, the first input's number and how many, each
+/// input's frame length, velocity and rotation, then the animation.
+fn write_batch(b: &mut Buf, batch: &InputBatch) {
+    b.var(u64::from(batch.id));
+    let inputs = &batch.inputs[batch.inputs.len().saturating_sub(MAX_INPUTS)..];
+    b.var(u64::from(inputs.first().map_or(0, |i| i.seq)));
+    b.u8(u8::try_from(inputs.len()).unwrap_or(u8::MAX));
+    for input in inputs {
+        #[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)] // clamped
+        b.u16(to_steps(input.dt, DT_STEPS).clamp(0, 0xffff) as u16);
+        write_velocity(b, &input.velocity);
+        b.u32(pack_rotation(input.rotation));
+    }
+    write_anim(b, batch.anim.as_ref());
+}
+
+fn read_batch(r: &mut Reader<'_>) -> Option<InputBatch> {
+    let id = read_id(r)?;
+    let first = u32::try_from(read_var(r)?).ok()?;
+    let n = r.u8()?;
+    if usize::from(n) > MAX_INPUTS {
+        return None;
+    }
+    let mut inputs = Vec::with_capacity(usize::from(n));
+    for i in 0..u32::from(n) {
+        inputs.push(Input {
+            seq: first.checked_add(i)?,
+            dt: from_steps(i64::from(r.u16()?), DT_STEPS),
+            velocity: read_velocity(r)?,
+            rotation: unpack_rotation(r.u32()?),
+        });
+    }
+    Some(InputBatch {
+        id,
+        inputs,
+        anim: read_anim(r)?,
+    })
 }
 
 impl RepMsg {
@@ -569,24 +880,52 @@ impl RepMsg {
                 let changes = &s.changes[..s.changes.len().min(usize::from(u16::MAX))];
                 b.count(changes.len());
                 for (id, d) in changes {
-                    b.u32(*id);
+                    b.var(u64::from(*id));
                     d.write(&mut b);
                 }
                 let removed = &s.removed[..s.removed.len().min(usize::from(u16::MAX))];
                 b.count(removed.len());
                 for id in removed {
-                    b.u32(*id);
+                    b.var(u64::from(*id));
+                }
+                let acks = &s.acks[..s.acks.len().min(255)];
+                b.u8(u8::try_from(acks.len()).unwrap_or(u8::MAX));
+                for (id, seq) in acks {
+                    b.var(u64::from(*id));
+                    b.var(u64::from(*seq));
                 }
             }
-            Self::Update { ack, time, objects } => {
+            Self::Update {
+                ack,
+                time,
+                view,
+                objects,
+            } => {
                 b.u8(UPDATE);
                 b.u32(*ack);
                 b.f64(*time);
+                b.f64(*view);
                 let objects = &objects[..objects.len().min(usize::from(u16::MAX))];
                 b.count(objects.len());
                 for (id, s) in objects {
-                    b.u32(*id);
+                    b.var(u64::from(*id));
                     write_full(&mut b, s);
+                }
+            }
+            Self::Input {
+                ack,
+                time,
+                view,
+                objects,
+            } => {
+                b.u8(INPUT);
+                b.u32(*ack);
+                b.f64(*time);
+                b.f64(*view);
+                let objects = &objects[..objects.len().min(255)];
+                b.u8(u8::try_from(objects.len()).unwrap_or(u8::MAX));
+                for batch in objects {
+                    write_batch(&mut b, batch);
                 }
             }
             Self::SceneObjects { hash, objects } => {
@@ -637,12 +976,17 @@ impl RepMsg {
                 let n = r.u16()?;
                 let mut changes = Vec::with_capacity(usize::from(n).min(4096));
                 for _ in 0..n {
-                    changes.push((r.u32()?, StateDelta::read(&mut r)?));
+                    changes.push((read_id(&mut r)?, StateDelta::read(&mut r)?));
                 }
                 let n = r.u16()?;
                 let mut removed = Vec::with_capacity(usize::from(n).min(4096));
                 for _ in 0..n {
-                    removed.push(r.u32()?);
+                    removed.push(read_id(&mut r)?);
+                }
+                let n = r.u8()?;
+                let mut acks = Vec::with_capacity(usize::from(n));
+                for _ in 0..n {
+                    acks.push((read_id(&mut r)?, u32::try_from(read_var(&mut r)?).ok()?));
                 }
                 Self::Snapshot(Snapshot {
                     tick,
@@ -650,16 +994,36 @@ impl RepMsg {
                     time,
                     changes,
                     removed,
+                    acks,
                 })
             }
             UPDATE => {
-                let (ack, time) = (r.u32()?, r.f64()?);
+                let (ack, time, view) = (r.u32()?, r.f64()?, r.f64()?);
                 let n = r.u16()?;
                 let mut objects = Vec::with_capacity(usize::from(n).min(4096));
                 for _ in 0..n {
-                    objects.push((r.u32()?, read_full(&mut r)?));
+                    objects.push((read_id(&mut r)?, read_full(&mut r)?));
                 }
-                Self::Update { ack, time, objects }
+                Self::Update {
+                    ack,
+                    time,
+                    view,
+                    objects,
+                }
+            }
+            INPUT => {
+                let (ack, time, view) = (r.u32()?, r.f64()?, r.f64()?);
+                let n = r.u8()?;
+                let mut objects = Vec::with_capacity(usize::from(n));
+                for _ in 0..n {
+                    objects.push(read_batch(&mut r)?);
+                }
+                Self::Input {
+                    ack,
+                    time,
+                    view,
+                    objects,
+                }
             }
             SCENE_OBJECTS => {
                 let hash = r.u64()?;
@@ -720,7 +1084,14 @@ impl Baselines {
 
     /// Makes snapshot `tick` of `objects` for this client, as a delta from
     /// the newest acknowledged one still remembered, and remembers it.
+    /// States are [quantized](ObjectState::quantized) first, as the client
+    /// will rebuild them. Add the client's input acknowledgements to the
+    /// returned [`Snapshot::acks`].
     pub fn snapshot(&mut self, tick: u32, time: f64, objects: Objects) -> Snapshot {
+        let objects: Objects = objects
+            .into_iter()
+            .map(|(id, s)| (id, s.quantized()))
+            .collect();
         let base = self
             .sent
             .iter()
@@ -745,6 +1116,7 @@ impl Baselines {
             time,
             changes,
             removed,
+            acks: Vec::new(),
         };
         self.sent.push_back((tick, objects));
         // Forget the oldest, but never the acknowledged baseline.
@@ -1008,6 +1380,13 @@ impl Clock {
     pub fn local(&self, theirs: f64) -> Option<f64> {
         self.offset.map(|o| theirs + o)
     }
+
+    /// `ours` on their clock (`None` before the first message): the
+    /// moment of theirs that we see at `ours`.
+    #[must_use]
+    pub fn remote(&self, ours: f64) -> Option<f64> {
+        self.offset.map(|o| ours - o)
+    }
 }
 
 #[cfg(test)]
@@ -1088,12 +1467,44 @@ mod tests {
         let mut objects = Objects::new();
         objects.insert(1, state(1.0, 3));
         objects.insert(FIRST_SPAWNED, graph.clone());
+        let mut snap = baselines.snapshot(1, 12.5, objects);
+        snap.acks = vec![(FIRST_SPAWNED, 70_000), (3, 1)];
         let all = [
-            RepMsg::Snapshot(baselines.snapshot(1, 12.5, objects)),
+            RepMsg::Snapshot(snap),
             RepMsg::Update {
                 ack: 7,
                 time: 3.25,
+                view: 2.5,
                 objects: vec![(9, state(-4.0, 1)), (10, ObjectState::default())],
+            },
+            RepMsg::Input {
+                ack: 3,
+                time: 1.5,
+                view: -1.0,
+                objects: vec![
+                    InputBatch {
+                        id: FIRST_SPAWNED,
+                        inputs: (40..43)
+                            .map(|seq| {
+                                Input {
+                                    seq,
+                                    dt: 1.0 / 60.0,
+                                    velocity: [1.25, -9.81, 3.0],
+                                    rotation: [0.0, 0.38, 0.0, 0.92],
+                                }
+                                .quantized()
+                            })
+                            .collect(),
+                        anim: Some(AnimSync::Graph {
+                            params: vec![("speed".into(), 2.5)],
+                        }),
+                    },
+                    InputBatch {
+                        id: 2,
+                        inputs: Vec::new(),
+                        anim: None,
+                    },
+                ],
             },
             RepMsg::SceneObjects {
                 hash: 0xDEAD_BEEF,
@@ -1215,6 +1626,134 @@ mod tests {
         assert!((z - 0.2).abs() < 1e-5, "{z}");
     }
 
+    /// What goes over the wire is quantized: positions to the millimetre,
+    /// rotations in 32 bits, velocities to the centimetre per second, and
+    /// a moving object's snapshot entry is under half its old 46 bytes.
+    #[test]
+    fn states_are_quantized_and_small() {
+        let half = std::f32::consts::FRAC_1_SQRT_2;
+        let rotations = [
+            [0.0, 0.0, 0.0, 1.0],
+            [0.0, half, 0.0, half],
+            [0.1, -0.7, 0.2, -0.68],
+            [-0.5, 0.5, -0.5, 0.5],
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0, -1.0],
+            [f32::NAN, 0.0, 0.0, 1.0],
+        ];
+        for q in rotations {
+            let back = unpack_rotation(pack_rotation(q));
+            let len = q.iter().map(|v| v * v).sum::<f32>().sqrt();
+            let dot: f32 = if len.is_finite() {
+                q.iter().zip(back).map(|(a, b)| a / len * b).sum()
+            } else {
+                back[3]
+            };
+            // Under a fifth of a degree off (the same rotation, maybe negated).
+            assert!(
+                dot.abs() > (0.2_f32.to_radians() / 2.0).cos(),
+                "{q:?} → {back:?}"
+            );
+        }
+        assert_eq!(
+            unpack_rotation(pack_rotation([0.0, 0.0, 0.0, 1.0])),
+            [0.0, 0.0, 0.0, 1.0]
+        );
+        let s = ObjectState {
+            pose: Some(Pose {
+                position: [12.3456, -0.0004, 1500.0006],
+                rotation: [0.1, -0.7, 0.2, -0.68],
+                scale: [1.0; 3],
+            }),
+            velocity: Some([2.34567, -9.81, 0.004]),
+            anim: None,
+            attrs: Vec::new(),
+        };
+        let q = s.quantized();
+        let p = q.pose.unwrap();
+        assert_eq!(p.position, [12.346, -0.0, 1500.001]);
+        assert_eq!(q.velocity, Some([2.35, -9.81, 0.0]));
+        assert_eq!(q.quantized(), q, "quantizing twice changes nothing");
+        // What's sent is what's rebuilt.
+        let mut server = Baselines::new();
+        let mut client = Received::new();
+        let mut objects = Objects::new();
+        objects.insert(FIRST_SPAWNED + 5, s.clone());
+        let snap = server.snapshot(1, 0.0, objects.clone());
+        let bytes = RepMsg::Snapshot(snap).encode();
+        let Some(RepMsg::Snapshot(snap)) = RepMsg::decode(&bytes) else {
+            panic!()
+        };
+        assert_eq!(client.rebuild(&snap).unwrap()[&(FIRST_SPAWNED + 5)], q);
+        // A step later it moved: position, rotation and velocity change.
+        server.ack(1);
+        let mut moved = s;
+        let pose = moved.pose.as_mut().unwrap();
+        pose.position[0] += 0.3;
+        pose.rotation = [0.0, 0.38, 0.0, 0.92];
+        moved.velocity = Some([3.0, 0.0, 1.0]);
+        objects.insert(FIRST_SPAWNED + 5, moved);
+        let snap = server.snapshot(2, 0.0, objects);
+        let header = 1 + 4 + 4 + 8 + 2 + 2 + 1;
+        let entry = RepMsg::Snapshot(snap).encode().len() - header;
+        assert!(entry <= 23, "{entry} bytes for a moving object");
+        // Far away, positions go whole.
+        let far = ObjectState {
+            pose: Some(Pose {
+                position: [20_000.123, 0.0, 0.0],
+                ..Pose::default()
+            }),
+            ..ObjectState::default()
+        };
+        assert_eq!(far.quantized().pose.unwrap().position[0], 20_000.123);
+        let mut objects = Objects::new();
+        objects.insert(1, far.clone());
+        let snap = Baselines::new().snapshot(1, 0.0, objects);
+        let Some(RepMsg::Snapshot(snap)) = RepMsg::decode(&RepMsg::Snapshot(snap).encode()) else {
+            panic!()
+        };
+        assert_eq!(Received::new().rebuild(&snap).unwrap()[&1], far.quantized());
+    }
+
+    #[test]
+    fn inputs_quantize_and_batches_send_the_newest() {
+        let input = Input {
+            seq: 9,
+            dt: 0.016_666,
+            velocity: [5.004, -1.0, 0.0],
+            rotation: [0.0, 0.0, 0.0, 1.0],
+        }
+        .quantized();
+        assert_eq!(input.dt, 0.0167);
+        assert_eq!(input.velocity, [5.0, -1.0, 0.0]);
+        assert_eq!(input.quantized(), input);
+        let batch = InputBatch {
+            id: 4,
+            inputs: (1..=100).map(|seq| Input { seq, ..input }).collect(),
+            anim: None,
+        };
+        let msg = RepMsg::Input {
+            ack: 0,
+            time: 0.0,
+            view: -1.0,
+            objects: vec![batch],
+        };
+        let Some(RepMsg::Input { objects, .. }) = RepMsg::decode(&msg.encode()) else {
+            panic!()
+        };
+        let seqs: Vec<u32> = objects[0].inputs.iter().map(|i| i.seq).collect();
+        assert_eq!(
+            seqs,
+            (37..=100).collect::<Vec<_>>(),
+            "the newest MAX_INPUTS"
+        );
+        assert!(objects[0].inputs.iter().all(|i| *i
+            == Input {
+                seq: i.seq,
+                ..input
+            }));
+    }
+
     #[test]
     fn rotations_blend_the_short_way() {
         let a = [0.0, 0.0, 0.0, 1.0];
@@ -1244,5 +1783,8 @@ mod tests {
             "slower trips nudge it: {sent}"
         );
         assert!(clock.local(3.0).is_some());
+        let ours = clock.local(3.0).unwrap();
+        assert!((clock.remote(ours).unwrap() - 3.0).abs() < 1e-9);
+        assert_eq!(Clock::new().remote(1.0), None);
     }
 }

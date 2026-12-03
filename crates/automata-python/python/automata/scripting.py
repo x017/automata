@@ -541,9 +541,12 @@ class _EngineBackend(api.Backend):
     # --- the shared API's questions ---------------------------------------
 
     def raycast(
-        self, origin: Any, direction: Any, max_distance: float, ignore_id: Any, layers: Any = None
+        self, origin: Any, direction: Any, max_distance: float, ignore_id: Any, layers: Any = None,
+        at: Any = None,
     ) -> Any:
-        return self.ctx.physics.raycast(origin, direction, max_distance, ignore_id, layers)
+        if at is None:
+            return self.ctx.physics.raycast(origin, direction, max_distance, ignore_id, layers)
+        return self.ctx.physics.raycast(origin, direction, max_distance, ignore_id, layers, at)
 
     def cast_shape(
         self, kind: str, half: Any, rotation: Any, origin: Any, direction: Any,

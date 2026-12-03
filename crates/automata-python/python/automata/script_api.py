@@ -1420,7 +1420,7 @@ class Entity:
     def net(self) -> "EntityNet":
         """This entity's place in a network game: ``mine`` (this machine
         simulates it: script its movement only when it's yours), ``id``,
-        ``owner``, ``authority`` and ``velocity``. Offline, or for entities
+        ``owner``, ``authority``, ``velocity`` and ``relevant``. Offline, or for entities
         without a Network Object, everything is ``mine``."""
         return EntityNet(self._record.get("net"))
 
@@ -2698,12 +2698,19 @@ class Physics:
         max_distance: float = 100.0,
         ignore: Entity | None = None,
         layers: Iterable[str] | str | None = None,
+        at: Any = None,
     ) -> Hit | None:
         """The first collider along a ray, right now, or None.
 
         ``ignore`` skips one entity (usually the caster). Sensors are skipped.
         ``layers`` (collision layer names from the scene's Physics Settings,
         ``"Default"`` included) only sees colliders on those layers.
+
+        ``at`` checks a player's shot fairly in a network game (lag
+        compensation): on the server, the network objects are where they
+        were on that player's screen when they fired, up to half a second
+        back. Pass the player (a ``NetPlayer``, their id, or an entity
+        they own, such as the shooter); elsewhere it changes nothing.
         """
         o = _vec(tuple(origin)[:3], 3)
         d = _vec(tuple(direction)[:3], 3)
@@ -2714,10 +2721,16 @@ class Physics:
         ignore_id = getattr(ignore, "id", ignore)
         if ignore_id is not None:
             ignore_id = self._host._driver_id(ignore_id)
-        if layers is None:
+        names = None
+        if layers is not None:
+            names = [layers] if isinstance(layers, str) else [str(n) for n in layers]
+        player = _player_id(at)
+        if player is not None:
+            hit = self._host.backend.raycast(
+                o, d, float(max_distance), ignore_id, names, at=player)
+        elif names is None:
             hit = self._host.backend.raycast(o, d, float(max_distance), ignore_id)
         else:
-            names = [layers] if isinstance(layers, str) else [str(n) for n in layers]
             hit = self._host.backend.raycast(o, d, float(max_distance), ignore_id, names)
         if hit is None:
             return None
@@ -2734,6 +2747,21 @@ class Physics:
     if not TYPE_CHECKING:  # type checkers flag misspelt names instead
         def __getattr__(self, name):
             return self._host.backend.extra("physics", name)
+
+
+def _player_id(who):
+    """A player's id from a ``NetPlayer``, an id, or an entity they own
+    (its ``net.owner``); None for None or an entity that isn't networked."""
+    if who is None:
+        return None
+    if isinstance(who, Entity):
+        return who.net.owner
+    if isinstance(who, bool) or not isinstance(who, int):
+        who = getattr(who, "id", who)
+    try:
+        return int(who)
+    except (TypeError, ValueError):
+        raise TypeError(f"at= takes a player, a player id or an entity they own, got {who!r}") from None
 
 
 def _nav_point(p, what="a point"):
@@ -9498,29 +9526,37 @@ class EntityNet:
     """``entity.net``: an entity's place in a network game.
 
     ``mine`` is True when this machine simulates it: the server for
-    ``"server"`` Network Objects, the owner for ``"owner"`` ones (and
-    everyone, offline, for everything). Move it, animate it and change
-    its synced attributes only when it's yours: other machines' copies are
-    overwritten by what arrives. ``id`` is the same on every machine,
-    ``owner`` the id of the player who owns it (the host is 1),
-    ``authority`` ``"server"`` or ``"owner"``, and ``velocity`` its copied
-    velocity (with the Network Object's ``velocity`` on). All but ``mine``
-    are None offline; ``networked`` says whether it's being copied.
+    ``"server"`` Network Objects, the owner for ``"owner"`` and
+    ``"predicted"`` ones (and everyone, offline, for everything). Move it,
+    animate it and change its synced attributes only when it's yours:
+    other machines' copies are overwritten by what arrives. (A predicted
+    object's owner drives it by setting its ``character_velocity`` each
+    frame; the server does the moving and has the last word.) ``id`` is
+    the same on every machine, ``owner`` the id of the player who owns it
+    (the host is 1), ``authority`` ``"server"``, ``"owner"`` or
+    ``"predicted"``, and ``velocity`` its copied velocity (with the
+    Network Object's ``velocity`` on). ``relevant`` is False while the
+    server isn't sending it here because it's out of the Network Object's
+    ``range`` (it waits where it was last seen). All but ``mine`` and
+    ``relevant`` are None offline; ``networked`` says whether it's being
+    copied.
     """
 
-    __slots__ = ("id", "owner", "authority", "mine", "velocity")
+    __slots__ = ("id", "owner", "authority", "mine", "velocity", "relevant")
 
     def __init__(self, raw=None):
         if raw is None:
             self.id = self.owner = self.authority = self.velocity = None
             self.mine = True
+            self.relevant = True
             return
-        nid, owner, authority, mine, velocity = raw
+        nid, owner, authority, mine, velocity = raw[:5]
         self.id = int(nid) if nid else None
         self.owner = int(owner)
         self.authority = str(authority)
         self.mine = bool(mine)
         self.velocity = tuple(float(x) for x in velocity) if velocity is not None else None
+        self.relevant = bool(raw[5]) if len(raw) > 5 else True
 
     @property
     def networked(self) -> bool:
@@ -10673,7 +10709,7 @@ class Backend:
         ``ctx.settings.language`` starts as when the tables have it."""
         return _system_language()
 
-    def raycast(self, origin, direction, max_distance, ignore_id, layers=None):
+    def raycast(self, origin, direction, max_distance, ignore_id, layers=None, at=None):
         """``(entity id, point, normal, distance)`` or None. ``direction``
         is normalized; ``layers`` (names, or None for all) limits what it
         sees."""

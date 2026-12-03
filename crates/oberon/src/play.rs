@@ -246,6 +246,24 @@ impl automata_core::net::NetHost for PlaySession {
     fn despawn(&mut self, entity: Entity) {
         PlaySession::despawn(self, entity);
     }
+
+    fn move_object(&mut self, entity: Entity, displacement: glam::Vec3) {
+        let world = self.scene.world_mut();
+        if self
+            .physics
+            .drive_character(world, entity, displacement)
+            .is_none()
+        {
+            if let Ok(mut t) = world.get::<&mut automata_scene::Transform>(entity) {
+                t.position += displacement;
+            }
+        }
+    }
+
+    fn place_object(&mut self, entity: Entity, position: glam::Vec3) {
+        self.physics
+            .place_character(self.scene.world_mut(), entity, position);
+    }
 }
 
 /// The document as simulated (a play copy) and its ECS scene, with
@@ -597,10 +615,27 @@ impl PlaySession {
                 .filter_map(|&(i, e)| Some((e, self.doc.entities.get(i)?.id)))
                 .collect(),
         };
+        // On a network game's server: where things were on each player's
+        // screen, for `raycast(..., at=player)`.
+        let now = f64::from(self.elapsed);
+        let replicator = self.net.replicator();
+        let rewinds = replicator
+            .lagged_players()
+            .into_iter()
+            .filter_map(|player| {
+                let motions = replicator.rewind_motions(self.scene.world(), player, now);
+                let moved: Vec<(u64, [f32; 3], [f32; 4])> = motions
+                    .into_iter()
+                    .filter_map(|(e, (t, r))| Some((self.doc_id(e)?, t.to_array(), to4(r))))
+                    .collect();
+                (!moved.is_empty()).then_some((player, moved))
+            })
+            .collect();
         FrameInput {
             colliders,
             collider_layers,
             layer_names,
+            rewinds,
             meshes,
             playing,
             water,
@@ -2910,6 +2945,7 @@ pub(crate) mod tests {
                     let mut host = WorldHost {
                         world: &mut world,
                         root: game.clone(),
+                        physics: None,
                     };
                     let problems = rep.update(&mut host, &mut session, now);
                     assert!(problems.is_empty(), "{problems:?}");

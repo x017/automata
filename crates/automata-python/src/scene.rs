@@ -1358,11 +1358,13 @@ impl EntityView {
     }
 
     /// The entity's place in the network game: `(id, owner, authority,
-    /// mine, velocity)`, or `None` offline or when it's no network object.
-    /// `velocity` is the copied one (a tuple) or `None`.
+    /// mine, velocity, relevant)`, or `None` offline or when it's no
+    /// network object. `velocity` is the copied one (a tuple) or `None`;
+    /// `relevant` is false while the server isn't sending it here (out of
+    /// range).
     #[getter]
     #[allow(clippy::type_complexity)]
-    fn net(&self) -> Option<(u32, u64, &'static str, bool, Option<(f32, f32, f32)>)> {
+    fn net(&self) -> Option<(u32, u64, &'static str, bool, Option<(f32, f32, f32)>, bool)> {
         self.net.as_ref().map(|n| {
             (
                 n.id,
@@ -1370,6 +1372,7 @@ impl EntityView {
                 n.authority.name(),
                 n.mine,
                 n.velocity.map(|v| (v[0], v[1], v[2])),
+                n.relevant,
             )
         })
     }

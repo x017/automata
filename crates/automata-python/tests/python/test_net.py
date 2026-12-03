@@ -420,6 +420,61 @@ def test_entity_net_reads_the_engines_identity():
     assert on.networked and not on.mine and on.owner == 2 and on.authority == "owner"
     assert on.id == 1 << 20 and on.velocity == (1.0, 0.0, -2.0)
     assert "owner=2" in repr(on)
+    assert on.relevant and off.relevant
+    far = api.EntityNet((7, 1, "predicted", False, None, False))
+    assert far.authority == "predicted" and not far.relevant
+
+
+def test_network_objects_take_predicted_authority_and_a_range(tmp_path):
+    runner = at.NetworkObject(authority="predicted", max_speed=6.0, range=25.0)
+    assert (runner.authority, runner.max_speed, runner.range) == ("predicted", 6.0, 25.0)
+    with pytest.raises(ValueError, match="predicted"):
+        at.NetworkObject(authority="client")
+    for bad in (-1.0, float("inf"), float("nan")):
+        with pytest.raises(ValueError, match="range"):
+            at.NetworkObject(range=bad)
+    scene = at.Scene()
+    scene.add(at.Entity("Runner").add(at.Transform()).add(runner))
+    path = str(tmp_path / "s.ron")
+    scene.save(path)
+    again = [c for c in at.Scene.load(path).find("Runner").components()
+             if isinstance(c, at.NetworkObject)][0]
+    assert (again.authority, again.range) == ("predicted", 25.0)
+
+
+class RayBackend(NetBackend):
+    def __init__(self, base):
+        super().__init__(base)
+        self.rays = []
+
+    def raycast(self, origin, direction, max_distance, ignore_id, layers=None, at=None):
+        self.rays.append((layers, at))
+        return None
+
+
+RAYS = """
+def update(entity, ctx):
+    ctx.physics.raycast((0, 0, 0), (0, 0, -1))
+    ctx.physics.raycast((0, 0, 0), (0, 0, -1), at=3)
+    ctx.physics.raycast((0, 0, 0), (0, 0, -1), layers="World", at=ctx.net.player(4) or 4)
+    ctx.physics.raycast((0, 0, 0), (0, 0, -1), at=entity)
+    try:
+        ctx.physics.raycast((0, 0, 0), (0, 0, -1), at="Ann")
+    except TypeError:
+        entity.state["refused"] = True
+"""
+
+
+def test_raycasts_can_ask_for_what_a_player_saw(tmp_path):
+    folder = tmp_path / "game"
+    folder.mkdir()
+    (folder / "rays.py").write_text(RAYS)
+    backend = RayBackend(str(folder))
+    host = api.ScriptHost(backend, on_error="report")
+    host.frame([{"id": 1, "name": "Gun", "script": str(folder / "rays.py"),
+                 "net": [9, 5, "predicted", False, None, True]}], delta=1 / 60)
+    assert backend.rays == [(None, None), (None, 3), (["World"], 4), (None, 5)]
+    assert host.entities[1].state["refused"]
 
 
 SPAWNER = """

@@ -346,6 +346,49 @@ def _bound(s, meshes):
     return math.sqrt(sum(v * v for v in mesh.center)) + math.sqrt(sum(v * v for v in mesh.half))
 
 
+def _qmul(a, b):
+    ax, ay, az, aw = a
+    bx, by, bz, bw = b
+    return (
+        aw * bx + ax * bw + ay * bz - az * by,
+        aw * by - ax * bz + ay * bw + az * bx,
+        aw * bz + ax * by - ay * bx + az * bw,
+        aw * bw - ax * bx - ay * by - az * bz,
+    )
+
+
+def _qrot(q, v):
+    x, y, z, w = q
+    tx = 2.0 * (y * v[2] - z * v[1])
+    ty = 2.0 * (z * v[0] - x * v[2])
+    tz = 2.0 * (x * v[1] - y * v[0])
+    return (
+        v[0] + w * tx + (y * tz - z * ty),
+        v[1] + w * ty + (z * tx - x * tz),
+        v[2] + w * tz + (x * ty - y * tx),
+    )
+
+
+def moved_shapes(shapes, motions):
+    """``shapes`` with those whose id is in ``motions`` (``{id: (t, q)}``)
+    given that rigid motion: rotated about the origin by ``q``, then
+    shifted by ``t`` (where a lag-compensated ray sees them)."""
+    out = []
+    for s in shapes:
+        m = motions.get(s[0])
+        if m is None:
+            out.append(s)
+            continue
+        t, q = m
+        c = _qrot(q, (s[2], s[3], s[4]))
+        s = list(s)
+        s[2], s[3], s[4] = c[0] + t[0], c[1] + t[1], c[2] + t[2]
+        if s[1] != "ball":
+            s[5], s[6], s[7], s[8] = _qmul(q, (s[5], s[6], s[7], s[8]))
+        out.append(s)
+    return out
+
+
 class ShapeIndex:
     """The frame's colliders, bucketed in a uniform grid so a ray only tests
     the shapes it passes near (scenes with thousands of colliders cast
@@ -507,6 +550,8 @@ class BridgeBackend(api.Backend):
         self.meshes = {}
         self.playing = set()
         self.index = None
+        self.rewinds = {}
+        self.rewound = {}
         self.water = []
         self.splashes = []  # sent back with the frame's reply
         self.bursts = []
@@ -542,10 +587,16 @@ class BridgeBackend(api.Backend):
         done, self.spawned = self.spawned, []
         return [(r[0], r[1], r[2] if len(r) > 2 else None) for r in done]
 
-    def set_shapes(self, shapes):
+    def set_shapes(self, shapes, rewinds=None):
         self.shapes = shapes
         self.index = None  # rebuilt by the frame's first ray cast
         self.skips = {}
+        # Per player: {id: (translation, rotation)} back to what they saw.
+        self.rewinds = {
+            int(player): {int(r[0]): (r[1:4], r[4:8]) for r in rows}
+            for player, rows in rewinds or []
+        }
+        self.rewound = {}
 
     def set_layers(self, names, col_layers):
         self.layer_names = list(names or [])
@@ -632,10 +683,21 @@ class BridgeBackend(api.Backend):
             self.debug_change = on
         self._physics_debug = on
 
-    def raycast(self, origin, direction, max_distance, ignore_id, layers=None):
+    def raycast(self, origin, direction, max_distance, ignore_id, layers=None, at=None):
+        skip = None if layers is None else self._layer_skip(layers)
+        motions = self.rewinds.get(at) if at is not None else None
+        if motions:
+            # Lag compensation: the shapes where player ``at`` saw them.
+            index = self.rewound.get(at)
+            if index is None:
+                index = ShapeIndex(moved_shapes(self.shapes, motions), self.meshes)
+                self.rewound[at] = index
+            return raycast_shapes(
+                index.shapes, origin, direction, max_distance, ignore_id, self.meshes, index,
+                skip,
+            )
         if self.index is None:
             self.index = ShapeIndex(self.shapes, self.meshes)
-        skip = None if layers is None else self._layer_skip(layers)
         return raycast_shapes(
             self.shapes, origin, direction, max_distance, ignore_id, self.meshes, self.index,
             skip,
@@ -821,7 +883,7 @@ class Runner:
         # Mesh geometry arrives once per session, keyed for "mesh" shapes.
         for key, verts, indices, *grid in msg.get("meshes", []):
             self.backend.meshes[key] = Mesh(verts, indices, grid[0] if grid else None)
-        self.backend.set_shapes(msg.get("cols", []))
+        self.backend.set_shapes(msg.get("cols", []), msg.get("rewind"))
         self.backend.set_layers(msg.get("layers", []), msg.get("col_layers", []))
         # The navigation mesh arrives when it changes (null: none).
         if "navmesh" in msg:

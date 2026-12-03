@@ -3651,10 +3651,11 @@ impl Ui {
                     .data
                     .network_object
                     .as_ref()
-                    .is_some_and(|n| n.authority == automata_core::Authority::Owner);
+                    .is_some_and(|n| n.authority != automata_core::Authority::Server);
                 if owner {
                     y = self.float_row(canvas, x, y, w, e, "Max Speed", Field::NetMaxSpeed);
                 }
+                y = self.float_row(canvas, x, y, w, e, "Range", Field::NetRange);
                 y = self.net_sync_rows(canvas, x, y, w, e);
                 y += 6.0;
             }

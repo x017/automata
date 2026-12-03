@@ -875,6 +875,81 @@ impl PhysicsWorld3D {
         }
     }
 
+    /// Moves a character controller entity by `desired` the way
+    /// [`move_characters`](Self::move_characters) would (collisions
+    /// resolved, grounded state recorded), for code that moves characters
+    /// itself, several times a frame if need be: a network game replaying
+    /// a player's inputs (`automata_core::net`). Its collider follows at
+    /// once, so the next move starts where this one ended. `None` when it
+    /// has no controller or no body yet (before the first step).
+    pub fn drive_character(
+        &mut self,
+        scene: &mut SceneWorld,
+        entity: Entity,
+        desired: Vec3,
+    ) -> Option<CharacterMove> {
+        if !self.controllers.contains_key(&entity) {
+            let config = scene.get::<&CharacterController>(entity).ok()?.clone();
+            self.controllers
+                .insert(entity, controller_from_config(&config));
+        }
+        let collider = *self.entity_colliders.get(&entity)?;
+        if !self.entity_bodies.contains_key(&entity) {
+            return None;
+        }
+        let mv = self.move_character(scene, entity, desired);
+        self.grounded.insert(entity, mv.grounded);
+        self.shift_collider(collider, mv.translation);
+        Some(mv)
+    }
+
+    /// Puts a character (or any entity with a body) at `position` at once:
+    /// its transform, body and collider, for the next
+    /// [`drive_character`](Self::drive_character) to start there. False
+    /// when it has no body yet (only the transform moves).
+    pub fn place_character(
+        &mut self,
+        scene: &mut SceneWorld,
+        entity: Entity,
+        position: Vec3,
+    ) -> bool {
+        let Ok(mut transform) = scene.get::<&mut Transform>(entity) else {
+            return false;
+        };
+        let shift = position - transform.position;
+        transform.position = position;
+        drop(transform);
+        let Some(&body_handle) = self.entity_bodies.get(&entity) else {
+            return false;
+        };
+        if let Some(body) = self.bodies.get_mut(body_handle) {
+            let pos = body.translation();
+            body.set_translation(
+                Vector::new(pos.x + shift.x, pos.y + shift.y, pos.z + shift.z),
+                false,
+            );
+        }
+        if let Some(&collider) = self.entity_colliders.get(&entity) {
+            self.shift_collider(collider, shift);
+        }
+        true
+    }
+
+    /// Moves a collider's world pose by `shift` now (its body's move only
+    /// reaches it at the next step).
+    fn shift_collider(&mut self, handle: ColliderHandle, shift: Vec3) {
+        if shift == Vec3::ZERO {
+            return;
+        }
+        if let Some(c) = self.colliders.get_mut(handle) {
+            let pose = *c.position();
+            c.set_position(Pose::from_parts(
+                pose.translation + Vector::new(shift.x, shift.y, shift.z),
+                pose.rotation,
+            ));
+        }
+    }
+
     fn integration_dt(&self) -> f32 {
         // move_character runs between sync and step; use the last dt the
         // world was stepped with (default 1/60 before the first step).
@@ -1539,6 +1614,32 @@ impl ColliderSnapshot {
     #[must_use]
     pub fn layers(&self) -> &CollisionLayers {
         &self.layers
+    }
+
+    /// The same colliders with some moved: each collider of an entity in
+    /// `moves` gets that rigid motion (`(translation, rotation)`, applied
+    /// after its pose: rotated about the world origin, then shifted). How
+    /// a server checks a shot against where things were on the shooter's
+    /// screen (lag compensation, `automata_core::net`).
+    #[must_use]
+    pub fn moved(&self, moves: &std::collections::HashMap<Entity, (Vec3, Quat)>) -> Self {
+        let colliders = self
+            .colliders
+            .iter()
+            .map(|c| {
+                let mut c = c.clone();
+                if let Some((t, r)) = moves.get(&c.entity) {
+                    let motion = Pose::from_parts(Vector::new(t.x, t.y, t.z), *r);
+                    c.pose = motion * c.pose;
+                }
+                c
+            })
+            .collect();
+        Self {
+            colliders,
+            layers: self.layers.clone(),
+            tree: std::sync::OnceLock::new(),
+        }
     }
 
     /// The layer bit of every collider that isn't on Default.

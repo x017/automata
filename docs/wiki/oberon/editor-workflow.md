@@ -128,3 +128,6 @@ scene points at too many objects or shadows: try a lower graphics preset
 - `examples/oberon/net_courtyard/`: everyone walks their own avatar;
   Network Objects copy avatars, a beacon and a physics ball to every
   machine.
+- `examples/oberon/net_arena/`: a competitive shooting gallery. The server
+  walks Predicted avatars, judges shots with `raycast(..., at=player)`,
+  and sends a lantern only to players near it.

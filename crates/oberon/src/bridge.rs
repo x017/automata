@@ -218,6 +218,10 @@ pub struct MeshTris {
     pub grid: Option<[u32; 2]>,
 }
 
+/// How a network object goes back to where a player saw it: `(entity id,
+/// translation, rotation)`.
+pub type RewindMotion = (u64, [f32; 3], [f32; 4]);
+
 /// Everything besides entities that a frame tells scripts.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct FrameInput {
@@ -260,6 +264,11 @@ pub struct FrameInput {
     /// What became of the last reply's spawns: the script side's stand-in
     /// id and the new entity's document id, or why it failed.
     pub spawned: Vec<(i64, Result<u64, String>)>,
+    /// On a network game's server, per player whose screen lags: how each
+    /// moved network object (and its children) goes back to where they
+    /// saw it, `(entity id, translation, rotation)`, for
+    /// `raycast(..., at=player)`.
+    pub rewinds: Vec<(u64, Vec<RewindMotion>)>,
     /// The network session's news for `ctx.net` (state and events; see
     /// [`crate::net::PlayNet::news`]), once scripts have used it.
     pub net: Option<Json>,
@@ -1368,6 +1377,30 @@ fn frame_input_json(msg: &mut Json, input: &FrameInput) {
             ),
         );
     }
+    if !input.rewinds.is_empty() {
+        // [[player, [[id, tx, ty, tz, qx, qy, qz, qw], ...]], ...]
+        let int = |v: u64| Json::Int(i64::try_from(v).unwrap_or(i64::MAX));
+        msg.set(
+            "rewind",
+            Json::Arr(
+                input
+                    .rewinds
+                    .iter()
+                    .map(|(player, moved)| {
+                        let moved = moved
+                            .iter()
+                            .map(|(id, t, r)| {
+                                let mut row = vec![int(*id)];
+                                row.extend(t.iter().chain(r).map(|&v| Json::from(f64::from(v))));
+                                Json::Arr(row)
+                            })
+                            .collect();
+                        Json::Arr(vec![int(*player), Json::Arr(moved)])
+                    })
+                    .collect(),
+            ),
+        );
+    }
     if !input.water.is_empty() {
         msg.set(
             "water",
@@ -1523,8 +1556,8 @@ fn state_json(e: &EntityState) -> Json {
     obj
 }
 
-/// A copied entity's identity: `[id, owner, authority, mine, velocity]`
-/// (see the script API's `EntityNet`).
+/// A copied entity's identity: `[id, owner, authority, mine, velocity,
+/// relevant]` (see the script API's `EntityNet`).
 fn net_state_json(n: &automata_core::NetIdentity) -> Json {
     Json::Arr(vec![
         Json::Int(i64::from(n.id)),
@@ -1534,6 +1567,7 @@ fn net_state_json(n: &automata_core::NetIdentity) -> Json {
         n.velocity.map_or(Json::Null, |v| {
             Json::Arr(v.iter().map(|&x| f64::from(x).into()).collect())
         }),
+        n.relevant.into(),
     ])
 }
 
@@ -3425,6 +3459,73 @@ mod tests {
         assert_eq!(text("world"), AttributeValue::Text("Wall".into()));
         assert_eq!(text("default"), AttributeValue::Text("Crate".into()));
         assert_eq!(text("nothing"), AttributeValue::Text(String::new()));
+        drop(bridge.stop());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn script_rays_can_see_what_a_player_saw() {
+        let Some(python) = python() else {
+            eprintln!("no python; skipping");
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("oberon_bridge_rewind_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("gun.py");
+        std::fs::write(
+            &script,
+            "def update(entity, ctx):\n    \
+             for key, at in (('now', None), ('ann', 7), ('bo', 8)):\n        \
+             hit = ctx.physics.raycast((0, 0, 0), (0, 0, -1), 50, at=at)\n        \
+             entity.attributes[key] = hit.entity.name if hit else ''\n",
+        )
+        .unwrap();
+        let target = |id: u64, name: &str, position: [f32; 3]| EntityState {
+            id,
+            name: name.into(),
+            position,
+            scale: [1.0; 3],
+            ..EntityState::default()
+        };
+        let entities = vec![
+            EntityState {
+                script: Some(script.clone()),
+                ..target(1, "Gun", [0.0, 0.0, 5.0])
+            },
+            target(2, "Runner", [2.0, 0.0, -3.0]),
+            target(3, "Wall", [0.0, 0.0, -8.0]),
+        ];
+        let ball = |id: u64, center: [f32; 3]| ColliderShape::Ball {
+            id,
+            center,
+            radius: 0.5,
+        };
+        // On Ann's (player 7's) screen the runner was still 2 m to the left,
+        // in the line of fire; Bo's isn't rewound.
+        let input = FrameInput {
+            colliders: vec![ball(2, [2.0, 0.0, -3.0]), ball(3, [0.0, 0.0, -8.0])],
+            rewinds: vec![(7, vec![(2, [-2.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0])])],
+            ..FrameInput::default()
+        };
+        let mut bridge = ScriptBridge::start(python, &dir.join(".oberon"), &dir).unwrap();
+        pump(&mut bridge, |m| matches!(m, BridgeMsg::Ready { .. }));
+        assert!(bridge.send_frame_with(0.016, 0.016, &[], &entities, &input));
+        let msgs = pump(&mut bridge, |m| {
+            matches!(m, BridgeMsg::Frame(_) | BridgeMsg::Error { .. })
+        });
+        let reply = msgs
+            .iter()
+            .find_map(|m| match m {
+                BridgeMsg::Frame(r) => Some(r.clone()),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{msgs:?}"));
+        let attrs = reply.writes[0].attributes.clone().unwrap();
+        let text = |k: &str| attrs[k].clone();
+        assert_eq!(text("now"), AttributeValue::Text("Wall".into()));
+        assert_eq!(text("ann"), AttributeValue::Text("Runner".into()));
+        assert_eq!(text("bo"), AttributeValue::Text("Wall".into()));
         drop(bridge.stop());
         let _ = std::fs::remove_dir_all(&dir);
     }
