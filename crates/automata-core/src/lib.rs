@@ -15,6 +15,7 @@ pub mod config;
 #[cfg(not(any(target_os = "android", target_os = "emscripten")))]
 mod driver;
 pub mod error;
+pub mod keyed;
 pub mod logging;
 pub mod net;
 pub mod platform;
@@ -32,6 +33,7 @@ pub use app::{AppContext, AppState, Application, DriveFeed, FrameFeed, SharedAud
 pub use audio_source::{AudioCommand, AudioSource, AudioSourcePlayer};
 pub use config::EngineConfig;
 pub use error::{Error, Result};
+pub use keyed::apply_keyed_values;
 pub use net::{Authority, NetIdentity, NetSpawn, NetworkObject, RepStats, Replicator};
 pub use prefab::PrefabLink;
 pub use scene_file::{

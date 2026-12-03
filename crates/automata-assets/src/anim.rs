@@ -231,6 +231,90 @@ pub struct Clip {
     pub channels: Vec<Channel>,
     /// Events, by time.
     pub events: Vec<ClipEvent>,
+    /// Keyframe-clip tracks (see [`KeyChannel`]): a `.clip.ron`'s
+    /// properties, on nodes an animator adds for them.
+    pub keyed: Vec<KeyChannel>,
+}
+
+/// A keyframe clip's track ([`crate::key_clip::Track`]) riding on a rig
+/// node the model doesn't have: an animator adds one node per animated
+/// property and writes the property from it. The value goes in the
+/// node's transform ([`Self::encode`]), so crossfades and blend spaces mix
+/// it like a bone's, along with how much of it was keyed: a clip that
+/// doesn't key the property leaves the node at [`Self::REST`], and
+/// [`Self::decode`] gives the mix of the clips that did.
+#[derive(Debug, Clone, PartialEq)]
+pub struct KeyChannel {
+    /// The node (index into [`Rig::nodes`]).
+    pub node: usize,
+    /// Whether it's a rotation: Euler degrees in the keys, a quaternion in
+    /// the node.
+    pub rotation: bool,
+    /// The keys.
+    pub track: std::sync::Arc<crate::key_clip::Track>,
+}
+
+impl KeyChannel {
+    /// A property node's rest transform: no value, nothing keyed.
+    pub const REST: Trs = Trs {
+        translation: Vec3::ZERO,
+        rotation: Quat::IDENTITY,
+        scale: Vec3::ZERO,
+    };
+
+    /// The node transform holding `value` (four floats; for rotations
+    /// Euler degrees, XYZ order like `Transform`), fully keyed.
+    #[must_use]
+    pub fn encode(value: [f32; 4], rotation: bool) -> Trs {
+        if rotation {
+            let [x, y, z, _] = value.map(f32::to_radians);
+            Trs {
+                translation: Vec3::ZERO,
+                rotation: Quat::from_euler(glam::EulerRot::XYZ, x, y, z),
+                scale: Vec3::new(0.0, 1.0, 0.0),
+            }
+        } else {
+            Trs {
+                translation: Vec3::new(value[0], value[1], value[2]),
+                rotation: Quat::IDENTITY,
+                scale: Vec3::new(value[3], 1.0, 0.0),
+            }
+        }
+    }
+
+    /// What a (blended) property node holds: the keyed value (four floats,
+    /// or a rotation's quaternion `x y z w`) and how much of the blend
+    /// keyed it, 0 to 1. `None` when nothing keyed it.
+    #[must_use]
+    pub fn decode(trs: &Trs, rotation: bool) -> Option<([f32; 4], f32)> {
+        let weight = trs.scale.y;
+        if weight.is_nan() || weight <= 1e-4 {
+            return None;
+        }
+        let weight = weight.min(1.0);
+        if rotation {
+            let mut q = trs.rotation.normalize();
+            if weight < 0.999 {
+                // The blend went `weight` of the way from no turn: undo
+                // that to get the keyed turn.
+                if q.w < 0.0 {
+                    q = -q;
+                }
+                let (axis, angle) = q.to_axis_angle();
+                q = Quat::from_axis_angle(axis, angle / weight);
+            }
+            return Some((q.to_array(), weight));
+        }
+        let (t, s) = (trs.translation / weight, trs.scale.x / weight);
+        Some(([t.x, t.y, t.z, s], weight))
+    }
+
+    fn sample_into(&self, time: f32, pose: &mut Pose) {
+        let (Some(v), Some(trs)) = (self.track.sample(time), pose.0.get_mut(self.node)) else {
+            return;
+        };
+        *trs = Self::encode(v, self.rotation);
+    }
 }
 
 impl Clip {
@@ -253,6 +337,7 @@ impl Clip {
             duration: self.duration,
             channels,
             events: Vec::new(),
+            keyed: Vec::new(),
         })
     }
 
@@ -304,6 +389,9 @@ impl Clip {
                     }
                 }
             }
+        }
+        for keyed in &self.keyed {
+            keyed.sample_into(time, pose);
         }
     }
 }
@@ -557,6 +645,7 @@ mod tests {
                 values: vec![0.0, 0.0, 90.0, 0.0, 50.0, 80.0, 0.0, 100.0, 90.0],
             }],
             events: Vec::new(),
+            keyed: Vec::new(),
         };
         let rig = Rig {
             nodes: vec![

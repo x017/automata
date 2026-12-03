@@ -767,6 +767,42 @@ impl Renderer {
         self.build_material(&inner.params, &inner.uniform, textures, shader)
     }
 
+    /// A copy of `material` with other surface `params` and, if given,
+    /// other custom-shader numbers (`p0`, `p1`): the same textures and
+    /// shader. Keyframe clips animating a mesh's colour or a shader number
+    /// remake its materials this way.
+    #[must_use]
+    pub fn remake_material(
+        &self,
+        material: &Material,
+        params: &crate::MaterialParams,
+        shader_params: Option<[f32; crate::SHADER_PARAMS]>,
+    ) -> Material {
+        let inner = &material.inner;
+        let [normal, metallic_roughness, emissive] = inner.maps.clone();
+        let textures = crate::MaterialTextures {
+            base: Some(inner.texture.clone()),
+            normal: Some(normal),
+            metallic_roughness: Some(metallic_roughness),
+            emissive: Some(emissive),
+        };
+        // The same maps are bound as before.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // three bits
+        let maps = inner.uniform.params[3] as u32;
+        let mut uniform = MaterialUniform::new(params, maps);
+        let values = shader_params
+            .filter(|v| v.iter().all(|x| x.is_finite()))
+            .unwrap_or(inner.shader_params);
+        let shader = inner.shader.clone().map(|s| (s, values));
+        if shader.is_some() {
+            uniform.custom = [
+                [values[0], values[1], values[2], values[3]],
+                [values[4], values[5], values[6], values[7]],
+            ];
+        }
+        self.build_material(params, &uniform, textures, shader)
+    }
+
     /// Compiles a custom shader from WGSL `source` (see [`crate::check_shader`]
     /// for the rules), named `file` in errors. The same source compiles
     /// once while anything uses the result.

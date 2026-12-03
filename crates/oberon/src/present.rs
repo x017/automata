@@ -1149,6 +1149,17 @@ impl EditorApp {
             }
             Intent::SetMaterial { id, path } => self.set_material(id, path.as_deref()),
             Intent::SetAnimGraph { id, path } => self.set_anim_graph(id, path),
+            Intent::AddKeyClip { id, path } => self.add_key_clip(id, &path),
+            Intent::RemoveKeyClip { id, index } => {
+                let changed = self.doc.modify(id, false, |d| {
+                    if let Some(a) = d.animation.as_mut().filter(|a| index < a.clip_files.len()) {
+                        a.clip_files.remove(index);
+                    }
+                });
+                if changed {
+                    self.ui.log(LogLevel::Info, "Took the keyframe clip off");
+                }
+            }
             Intent::NewShader { path, kind } => self.new_shader(path, kind),
             Intent::SetPostShader { id, path } => self.set_post_shader(id, path),
             Intent::NewMaterial(path) => {
@@ -1880,6 +1891,81 @@ impl EditorApp {
         if changed {
             self.ui
                 .log(LogLevel::Info, format!("{who} is animated by {rel}"));
+        }
+    }
+
+    /// Adds a keyframe clip to an entity's Animation (giving it one), making
+    /// the file if it doesn't exist; a fresh Animation plays it.
+    fn add_key_clip(&mut self, id: u64, path: &std::path::Path) {
+        use automata_assets::key_clip::{is_key_clip_path, key_clip_name, EXTENSION};
+        let Some(index) = self.doc.index_of(id) else {
+            return;
+        };
+        let who = self.doc.entities[index].name().to_string();
+        let path = if is_key_clip_path(path) {
+            path.to_path_buf()
+        } else {
+            let name = path
+                .file_name()
+                .map_or_else(|| "clip".into(), |s| s.to_string_lossy().into_owned());
+            let stem = name.strip_suffix(".ron").unwrap_or(&name);
+            let stem = stem.strip_suffix(".clip").unwrap_or(stem).to_string();
+            path.with_file_name(format!("{stem}{EXTENSION}"))
+        };
+        let rel = self.doc.relative(&path);
+        if std::path::Path::new(&rel).is_absolute() {
+            self.ui.log(
+                LogLevel::Warn,
+                format!(
+                    "{} is outside the scene's folder and won't ship with the game: \
+                     move it into the project",
+                    path.display()
+                ),
+            );
+            return;
+        }
+        if !path.exists() {
+            let clip = automata_assets::KeyClip {
+                length: 1.0,
+                ..automata_assets::KeyClip::default()
+            };
+            if let Err(e) = clip.save(&path) {
+                self.ui.log(
+                    LogLevel::Error,
+                    format!("Couldn't create {}: {e}", path.display()),
+                );
+                return;
+            }
+            self.ui.files_changed(Some(&path));
+            self.ui.log(
+                LogLevel::Info,
+                format!("Created {rel} · add tracks to it (see the Keyframe Clips page)"),
+            );
+        }
+        let name = key_clip_name(&rel);
+        let data = &self.doc.entities[index].data;
+        if data
+            .animation
+            .as_ref()
+            .is_some_and(|a| a.clip_files.iter().any(|f| key_clip_name(f) == name))
+        {
+            self.ui.log(
+                LogLevel::Warn,
+                format!("{who} already has a clip called \"{name}\""),
+            );
+            return;
+        }
+        let fresh = crate::doc::default_animation(data);
+        let changed = self.doc.modify(id, false, |d| {
+            let a = d.animation.get_or_insert(fresh);
+            a.clip_files.push(rel.clone());
+            if a.clip.trim().is_empty() {
+                a.clip.clone_from(&name);
+            }
+        });
+        if changed {
+            self.ui
+                .log(LogLevel::Info, format!("{who} can play \"{name}\" ({rel})"));
         }
     }
 

@@ -28,6 +28,7 @@ mod foliage;
 mod game;
 mod gamepads;
 mod joints;
+mod key_clip;
 mod keys;
 mod nav;
 mod net;
@@ -143,6 +144,7 @@ pub fn init_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<terrain::PyTerrainLayer>()?;
     m.add_class::<components::PyAudioSource>()?;
     m.add_class::<animation::PyAnimation>()?;
+    m.add_class::<key_clip::PyClip>()?;
     m.add_class::<animation::PyAttach>()?;
     m.add_class::<nav::PyNavAgent>()?;
     m.add_class::<ragdoll::PyRagdoll>()?;

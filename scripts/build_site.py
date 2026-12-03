@@ -68,6 +68,7 @@ NAV: list[tuple[str, list[tuple[str, str]]]] = [
         ("wiki/oberon/shaders.md", "Custom shaders"),
         ("wiki/oberon/models.md", "Models"),
         ("wiki/oberon/animation-graphs.md", "Animation graphs"),
+        ("wiki/oberon/keyframe-clips.md", "Keyframe clips"),
         ("wiki/oberon/attachments-and-ik.md", "Attachments & IK"),
         ("wiki/oberon/ragdolls.md", "Ragdolls"),
         ("wiki/oberon/navigation.md", "Navigation"),

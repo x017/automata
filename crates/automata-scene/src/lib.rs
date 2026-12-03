@@ -14,7 +14,8 @@
 //! - [`MeshRenderer`] / [`SpriteRenderer`] and [`record_draw_list`] — the
 //!   scene-to-renderer bridge.
 //! - [`Animation`], [`Animator`] and [`animate`] — clip playback (with
-//!   crossfades) for animated models.
+//!   crossfades) for animated models, and keyframe clips animating entity
+//!   properties ([`key_anim`]).
 //! - [`ParticleEmitter`] and [`simulate_particles`] — CPU particles.
 //! - [`Grass`] and [`Scatter`] — fields of blades and scattered models,
 //!   painted onto the ground.
@@ -36,6 +37,7 @@ mod events;
 mod foliage;
 mod handle;
 pub mod ik;
+pub mod key_anim;
 pub mod layers2d;
 mod particles;
 mod post_shader;
@@ -70,6 +72,7 @@ pub use foliage::{
     MAX_BLADES, MAX_SCATTERED, PAINT_CELL,
 };
 pub use handle::{Assets, Handle};
+pub use key_anim::{KeyBinding, KeyedValues};
 pub use layers2d::{Layer2D, Layers2D};
 pub use particles::{
     blend_label, burst, load_particle_textures, preview_particles, simulate_particles, spawn_burst,
@@ -83,8 +86,8 @@ pub use ragdoll::{
     RagdollPush, RagdollStatus,
 };
 pub use render::{
-    materialize_visuals, record_draw_list, DirectionalLight, MeshPart, MeshRenderer, MeshVisual,
-    MeshVisualKind, PointLight, SpotLight, SpriteRenderer, Surface,
+    materialize_visuals, record_draw_list, DirectionalLight, KeyedLook, MeshPart, MeshRenderer,
+    MeshVisual, MeshVisualKind, PointLight, SpotLight, SpriteRenderer, Surface,
 };
 pub use resources::Resources;
 pub use rule_tiles::{

@@ -21,12 +21,17 @@ use crate::scene::WriteQueue;
 /// controller, if it has one) instead of sliding the model away from it.
 /// `graph` names an animation graph (`.anim.ron`) that picks the clips
 /// from parameters scripts set; then `clip` only matters if it doesn't
-/// load.
+/// load. `clip_files` lists keyframe clips (`.clip.ron`, see `at.Clip`)
+/// played next to the model's clips by their file names; they animate the
+/// entity's properties, so an entity without a model can have an
+/// Animation with only clip files.
 ///
 /// ```python
 /// robot = at.Entity("Robot").add(at.Transform()).add(
 ///     at.MeshRenderer.model("models/robot.glb")).add(at.Animation("Idle"))
 /// hero.add(at.Animation(graph="anims/robot.anim.ron"))
+/// door.add(at.Animation("door_open", play_on_start=False,
+///                       clip_files=["anims/door_open.clip.ron"]))
 /// ```
 #[pyclass(name = "Animation", module = "automata._core", frozen)]
 #[derive(Debug, Clone)]
@@ -40,9 +45,9 @@ impl PyAnimation {
     #[new]
     #[pyo3(signature = (
         clip="", speed=1.0, looping=true, play_on_start=true, root_motion=false, graph="",
-        foot_ik=false
+        foot_ik=false, clip_files=Vec::new()
     ))]
-    #[allow(clippy::fn_params_excessive_bools)] // Python keyword arguments
+    #[allow(clippy::fn_params_excessive_bools, clippy::too_many_arguments)] // Python keywords
     fn new(
         clip: &str,
         speed: f32,
@@ -51,6 +56,7 @@ impl PyAnimation {
         root_motion: bool,
         graph: &str,
         foot_ik: bool,
+        clip_files: Vec<String>,
     ) -> PyResult<Self> {
         if !speed.is_finite() {
             return Err(PyValueError::new_err("speed must be a finite number"));
@@ -64,8 +70,15 @@ impl PyAnimation {
                 root_motion,
                 graph: graph.to_string(),
                 foot_ik,
+                clip_files,
             },
         })
+    }
+
+    /// The keyframe clips (`.clip.ron` paths) played next to the model's.
+    #[getter]
+    fn clip_files(&self) -> Vec<String> {
+        self.inner.clip_files.clone()
     }
 
     /// Whether the feet follow the ground (slopes, stairs).
@@ -120,7 +133,7 @@ impl PyAnimation {
     fn __repr__(&self) -> String {
         let py_bool = |b: bool| if b { "True" } else { "False" };
         format!(
-            "Animation({:?}, speed={}, looping={}, play_on_start={}{}{}{})",
+            "Animation({:?}, speed={}, looping={}, play_on_start={}{}{}{}{})",
             self.inner.clip,
             self.inner.speed,
             py_bool(self.inner.looping),
@@ -139,6 +152,11 @@ impl PyAnimation {
                 ", foot_ik=True"
             } else {
                 ""
+            },
+            if self.inner.clip_files.is_empty() {
+                String::new()
+            } else {
+                format!(", clip_files={:?}", self.inner.clip_files)
             },
         )
     }

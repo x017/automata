@@ -130,6 +130,8 @@ Add a model that has animations and Oberon gives the entity an
 | **Play On Start** | Off holds the first frame until a script calls `play`. |
 | **Root Motion** | The clip's own travel across the ground moves the entity. See [Root motion](#root-motion). |
 | **Feet On Ground** | Plants each foot on what's under it (slopes, stairs). See [Attachments & IK](attachments-and-ik.md#feet-on-ground). |
+| **Graph** | An [animation graph](animation-graphs.md) that picks the clips instead. |
+| **Keyframes** | [Keyframe clips](keyframe-clips.md) (`.clip.ron`) that animate properties such as position, colour, lights and attributes. They join the **Clip** menu under their file names, and work on entities without a model too. |
 | **Preview** | Plays the clip in the scene view without pressing Play. The button plays and pauses it. Drag the time bar to scrub, which pauses it on that frame. Yellow ticks on the bar mark the clip's [events](#animation-events); hover one for its name. The preview follows Speed and Loop, and stops when you select something else. |
 
 While you edit, an animated model holds its clip's first frame, so you place
@@ -138,7 +140,8 @@ with **Play On Start** starts.
 
 For a character with many clips, an [animation graph](animation-graphs.md)
 picks them for you from a few values your script sets (speed, grounded,
-jump).
+jump). To open a door, pulse a light or float a platform, which needs no
+model, write a [keyframe clip](keyframe-clips.md).
 
 To put a sword in its hand or a hat on its head, keep its feet on stairs,
 or turn its head towards the player, see [Attachments & IK](attachments-and-ik.md).

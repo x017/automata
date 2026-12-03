@@ -229,6 +229,7 @@ impl WorldState {
         automata_scene::follow_cameras_2d(world, dt);
         if self.physics3d.collider_count() == 0 {
             automata_scene::animate(world, dt);
+            let _ = crate::keyed::apply_keyed_values(world);
             automata_physics::pose_wheels(world);
             return;
         }
@@ -244,6 +245,7 @@ impl WorldState {
                 .map(|hit| (hit.point, hit.normal))
         };
         automata_scene::animate_on(world, dt, Some(&ground));
+        let _ = crate::keyed::apply_keyed_values(world);
         automata_physics::pose_wheels(world);
     }
 

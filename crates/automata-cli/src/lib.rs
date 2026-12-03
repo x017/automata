@@ -874,7 +874,16 @@ fn check_entity(
             Some(automata_core::scene_file::PrimitiveData::Model { path }) => Some(path.as_str()),
             _ => None,
         };
-        check_anim_graph(project, base, who, graph, model, out);
+        let files = entity
+            .animation
+            .as_ref()
+            .map_or(&[][..], |a| a.clip_files.as_slice());
+        check_anim_graph(project, base, who, graph, model, files, out);
+    }
+    if let Some(animation) = entity.animation.as_ref() {
+        if !animation.clip_files.is_empty() {
+            check_clip_files(project, base, file, entity, &animation.clip_files, out);
+        }
     }
     if let Some(collider) = &entity.collider_3d {
         let who = entity.name.as_deref().unwrap_or("an entity");
@@ -1395,6 +1404,7 @@ fn check_anim_graph(
     who: &str,
     rel: &str,
     model: Option<&str>,
+    clip_files: &[String],
     out: &mut Vec<Message>,
 ) {
     let join = |rel: &str| {
@@ -1431,7 +1441,19 @@ fn check_anim_graph(
         .map(join)
         .and_then(|m| automata_assets::load(m.to_str()?).ok())
         .and_then(|m| m.rig.clone());
-    let clips = rig.as_ref().map(|r| r.clip_names());
+    let file_clips: Vec<String> = clip_files
+        .iter()
+        .map(|f| automata_assets::key_clip::key_clip_name(f))
+        .collect();
+    let clips = match (rig.as_ref(), file_clips.is_empty()) {
+        (Some(r), _) => {
+            let mut names = r.clip_names();
+            names.extend(file_clips.iter().map(String::as_str));
+            Some(names)
+        }
+        (None, false) => Some(file_clips.iter().map(String::as_str).collect()),
+        (None, true) => None,
+    };
     let bones: Option<Vec<&str>> = rig
         .as_ref()
         .map(|r| r.nodes.iter().map(|n| n.name.as_str()).collect());
@@ -1439,6 +1461,151 @@ fn check_anim_graph(
         out.push(Message::warn(format!(
             "{who}: animation graph {rel}: {problem}"
         )));
+    }
+}
+
+/// Checks an Animation's clip files: each exists inside the project and
+/// reads, makes sense (see [`automata_assets::KeyClip::problems`]), and
+/// animates entities that exist and have what it keys.
+fn check_clip_files(
+    project: &Path,
+    base: &Path,
+    file: &automata_core::scene_file::SceneFile,
+    entity: &automata_core::scene_file::EntityData,
+    clip_files: &[String],
+    out: &mut Vec<Message>,
+) {
+    let who = entity.name.as_deref().unwrap_or("an entity");
+    let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let mut names: Vec<String> = Vec::new();
+    for rel in clip_files
+        .iter()
+        .map(|r| r.trim())
+        .filter(|r| !r.is_empty())
+    {
+        let path = if Path::new(rel).is_absolute() {
+            PathBuf::from(rel)
+        } else {
+            automata_assets::join_relative(base, rel)
+        };
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            out.push(Message::error(format!("{who}: clip file {rel} not found")));
+            continue;
+        };
+        if !canon(&path).starts_with(canon(project)) {
+            out.push(Message::error(format!(
+                "{who}: clip file {rel} is outside the project folder and won't ship"
+            )));
+            continue;
+        }
+        let clip = match automata_assets::KeyClip::parse(&text) {
+            Ok(clip) => clip,
+            Err(e) => {
+                out.push(Message::error(format!(
+                    "{who}: clip file {rel} doesn't read: {e}"
+                )));
+                continue;
+            }
+        };
+        names.push(automata_assets::key_clip::key_clip_name(rel));
+        for problem in clip.problems() {
+            out.push(Message::warn(format!("{who}: clip {rel}: {problem}")));
+        }
+        for track in &clip.tracks {
+            if automata_assets::key_clip::property_kind(&track.property).is_none() {
+                continue; // already said
+            }
+            let target = if track.target.is_empty() {
+                Some(entity)
+            } else {
+                file.entities
+                    .iter()
+                    .find(|e| e.name.as_deref() == Some(track.target.as_str()))
+            };
+            let Some(target) = target else {
+                out.push(Message::warn(format!(
+                    "{who}: clip {rel} animates {:?}, but no entity has that name",
+                    track.target
+                )));
+                continue;
+            };
+            let name = target.name.as_deref().unwrap_or("the entity");
+            if let Some(missing) = key_target_lacks(target, &track.property, track.keys.first()) {
+                out.push(Message::warn(format!(
+                    "{who}: clip {rel} keys {} but {name} {missing} (that track does nothing)",
+                    track.property
+                )));
+            }
+        }
+    }
+    let Some(clip) =
+        Some(entity.animation.as_ref().map_or("", |a| a.clip.trim())).filter(|c| !c.is_empty())
+    else {
+        return;
+    };
+    let model_has = |c: &str| {
+        let Some(automata_core::scene_file::PrimitiveData::Model { path }) =
+            entity.mesh_visual.as_ref().map(|m| &m.primitive)
+        else {
+            return false;
+        };
+        let path = automata_assets::join_relative(base, path);
+        path.to_str()
+            .and_then(|p| automata_assets::load(p).ok())
+            .and_then(|m| m.rig.clone())
+            .is_some_and(|r| r.clip(c).is_some())
+    };
+    if !names.iter().any(|n| n == clip) && !model_has(clip) {
+        out.push(Message::warn(format!(
+            "{who}: the Animation plays {clip:?}, which isn't one of its clips ({})",
+            names.join(", ")
+        )));
+    }
+}
+
+/// What `target` lacks for a track keying `property` (with `first` its
+/// first key), as the end of a sentence, or `None` when it has it.
+fn key_target_lacks(
+    target: &automata_core::scene_file::EntityData,
+    property: &str,
+    first: Option<&automata_assets::key_clip::Key>,
+) -> Option<String> {
+    use automata_core::scene_file::AttributeValue;
+    let has = |yes: bool, what: &str| (!yes).then(|| format!("has no {what}"));
+    let component = property.split('.').next().unwrap_or("");
+    match component {
+        "transform" => has(target.transform.is_some(), "Transform"),
+        "mesh_visual" => has(target.mesh_visual.is_some(), "Mesh Renderer"),
+        "material" => match &target.mesh_visual {
+            None => Some("has no Mesh Renderer".into()),
+            Some(m) if m.material.trim().is_empty() => {
+                Some("has no material file (shader numbers need a custom shader)".into())
+            }
+            Some(_) => None,
+        },
+        "point_light" => has(target.point_light.is_some(), "Point Light"),
+        "spot_light" => has(target.spot_light.is_some(), "Spot Light"),
+        "directional_light" => has(target.directional_light.is_some(), "Directional Light"),
+        "camera" => has(target.camera_3d.is_some(), "Camera"),
+        "audio_source" => has(target.audio_source.is_some(), "Audio Source"),
+        "attributes" => {
+            let name = property.strip_prefix("attributes.").unwrap_or("");
+            match target.attributes.get(name) {
+                None => Some(format!("has no attribute {name:?} (the clip adds one)")),
+                Some(AttributeValue::Text(_)) => {
+                    Some(format!("has {name:?} as text, which can't be animated"))
+                }
+                Some(AttributeValue::Bool(_))
+                    if first.is_some_and(|k| {
+                        !matches!(k.value, automata_assets::key_clip::KeyValue::Bool(_))
+                    }) =>
+                {
+                    Some(format!("has {name:?} as a flag, but the keys aren't flags"))
+                }
+                Some(_) => None,
+            }
+        }
+        _ => None,
     }
 }
 
@@ -3412,6 +3579,120 @@ mod tests {
             has("Error Ghost: animation graph anims/ghost.anim.ron not found"),
             "{texts:#?}"
         );
+    }
+
+    /// The clip files `validation_checks_clip_files_and_what_they_key`
+    /// checks: one keying what's there and what isn't, one broken.
+    fn write_checked_clips(dir: &Path) {
+        use automata_assets::key_clip::{Ease, KeyValue};
+        let mut lift = automata_assets::KeyClip::new();
+        lift.key(
+            "",
+            "transform.position",
+            0.0,
+            KeyValue::Vec3([0.0; 3]),
+            Ease::Linear,
+        );
+        lift.key(
+            "",
+            "point_light.intensity",
+            0.0,
+            KeyValue::Float(2.0),
+            Ease::Linear,
+        );
+        lift.key(
+            "Lamp",
+            "transform.position",
+            0.0,
+            KeyValue::Vec3([0.0; 3]),
+            Ease::Linear,
+        );
+        lift.key(
+            "Nobody",
+            "transform.scale",
+            0.0,
+            KeyValue::Vec3([1.0; 3]),
+            Ease::Linear,
+        );
+        lift.key(
+            "",
+            "attributes.floor",
+            0.0,
+            KeyValue::Float(1.0),
+            Ease::Linear,
+        );
+        lift.key(
+            "",
+            "transform.wobble",
+            0.0,
+            KeyValue::Float(1.0),
+            Ease::Linear,
+        );
+        lift.save(&dir.join("anims/lift.clip.ron")).unwrap();
+        std::fs::write(dir.join("anims/bad.clip.ron"), "(tracks: oops)").unwrap();
+    }
+
+    #[test]
+    fn validation_checks_clip_files_and_what_they_key() {
+        use automata_core::scene_file::{EntityData, SceneFile, TransformData};
+        let dir = project("clip_files");
+        write_checked_clips(&dir);
+        let animation = |clip: &str, files: &[&str]| automata_core::scene_file::Animation {
+            clip: clip.into(),
+            clip_files: files.iter().map(|f| (*f).to_string()).collect(),
+            ..automata_core::scene_file::Animation::default()
+        };
+        let scene = SceneFile {
+            version: 1,
+            entities: vec![
+                EntityData {
+                    name: Some("Lift".into()),
+                    transform: Some(TransformData::default()),
+                    animation: Some(animation("lift", &["anims/lift.clip.ron"])),
+                    ..Default::default()
+                },
+                EntityData {
+                    name: Some("Lamp".into()),
+                    ..Default::default()
+                },
+                EntityData {
+                    name: Some("Broken".into()),
+                    animation: Some(animation(
+                        "spin",
+                        &["anims/bad.clip.ron", "anims/ghost.clip.ron"],
+                    )),
+                    ..Default::default()
+                },
+            ],
+        };
+        std::fs::write(dir.join("lift.ron"), scene.to_ron().unwrap()).unwrap();
+        let cfg = BuildConfig {
+            name: "Lift".into(),
+            start_scene: Some("lift.ron".into()),
+            ..BuildConfig::default()
+        };
+        let texts: Vec<String> = validate(&dir, &cfg)
+            .iter()
+            .map(|m| format!("{:?} {}", m.level, m.text))
+            .collect();
+        let has = |s: &str| texts.iter().any(|t| t.contains(s));
+        for want in [
+            "Warning Lift: clip anims/lift.clip.ron keys point_light.intensity but Lift has no Point Light",
+            "Warning Lift: clip anims/lift.clip.ron keys transform.position but Lamp has no Transform",
+            "Warning Lift: clip anims/lift.clip.ron animates \"Nobody\", but no entity has that name",
+            "Lift has no attribute \"floor\" (the clip adds one)",
+            "Warning Lift: clip anims/lift.clip.ron: transform.wobble",
+            "Error Broken: clip file anims/bad.clip.ron doesn't read",
+            "Error Broken: clip file anims/ghost.clip.ron not found",
+            "Warning Broken: the Animation plays \"spin\", which isn't one of its clips",
+        ] {
+            assert!(has(want), "{want}\n{texts:#?}");
+        }
+        assert!(
+            !has("Lift: clip anims/lift.clip.ron keys transform.position but Lift"),
+            "{texts:#?}"
+        );
+        assert!(!has("the Animation plays \"lift\""), "{texts:#?}");
     }
 
     #[test]

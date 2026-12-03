@@ -828,6 +828,72 @@ fn pending_visuals(world: &SceneWorld) -> Vec<hecs::Entity> {
         .collect()
 }
 
+/// Material values a keyframe clip drives on an entity's mesh: its colour
+/// and emissive (as the visual's Color and Emissive) and its custom
+/// shader's numbers (`p0`, `p1`; `None` keeps the material file's).
+/// [`materialize_visuals`] remakes the entity's own materials with them
+/// whenever they change.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct KeyedLook {
+    /// The colour (a model's tint).
+    pub color: Option<[f32; 4]>,
+    /// The emitted light, linear RGB (before Emissive Strength).
+    pub emissive: Option<[f32; 3]>,
+    /// The shader numbers.
+    pub shader: [Option<f32>; automata_renderer::SHADER_PARAMS],
+    /// Whether the materials show these values yet.
+    pub(crate) applied: bool,
+}
+
+/// Remakes the materials of meshes whose [`KeyedLook`] changed.
+fn apply_keyed_looks(world: &mut SceneWorld, renderer: &automata_renderer::Renderer) {
+    for (look, visual, mesh) in
+        world.query_mut::<(&mut KeyedLook, &MeshVisual, &mut MeshRenderer)>()
+    {
+        if look.applied {
+            continue;
+        }
+        look.applied = true;
+        let from_file = !visual.material.trim().is_empty();
+        let model_parts = visual
+            .model
+            .as_ref()
+            .filter(|_| !from_file)
+            .map(|m| m.parts.as_slice());
+        let glow = visual.surface.glow();
+        let remake = |i: usize, material: &automata_renderer::Material| {
+            let mut params = *material.params();
+            let part = model_parts.and_then(|p| p.get(i));
+            if let Some(color) = look.color {
+                params.color = match part {
+                    Some(part) => std::array::from_fn(|c| part.color[c] * color[c]),
+                    None => color,
+                };
+            }
+            if look.emissive.is_some() {
+                params.emissive = match part {
+                    Some(part) => std::array::from_fn(|c| part.surface.emissive[c] + glow[c]),
+                    None => glow,
+                };
+            }
+            let shader = look.shader.iter().any(Option::is_some).then(|| {
+                let mut values = material.shader_params();
+                for (v, keyed) in values.iter_mut().zip(&look.shader) {
+                    if let Some(k) = keyed {
+                        *v = *k;
+                    }
+                }
+                values
+            });
+            renderer.remake_material(material, &params, shader)
+        };
+        mesh.material = remake(0, &mesh.material);
+        for (i, (_, material)) in mesh.parts.iter_mut().enumerate() {
+            *material = remake(i + 1, material);
+        }
+    }
+}
+
 /// Materializes every pending [`MeshVisual`] into a GPU-backed
 /// [`MeshRenderer`]. Called once per frame by the windowed loop before
 /// [`record_draw_list`]; returns how many visuals were materialized.
@@ -840,6 +906,7 @@ pub fn materialize_visuals(
     crate::sprite2d::prepare_sprites(world, renderer);
     crate::post_shader::prepare_post_shaders(world, renderer);
     crate::blocks::bake_blocks(world);
+    apply_keyed_looks(world, renderer);
     let mut materialized = 0;
     for entity in pending_visuals(world) {
         // Scope the hecs Ref borrow: it has a Drop impl, so without the
@@ -914,8 +981,10 @@ pub fn materialize_visuals(
                 .get::<&crate::animation::Animator>(entity)
                 .ok()
                 .map(|animator| animator.palette());
-            component.joints =
-                posed.or_else(|| model.rig.as_ref().map(|rig| rig.rest_palette().into()));
+            component.joints = model
+                .rig
+                .as_ref()
+                .map(|rig| posed.unwrap_or_else(|| rig.rest_palette().into()));
             component
         } else {
             let Some(component) = primitive_renderer(&visual, shared.as_ref(), renderer) else {
@@ -925,6 +994,10 @@ pub fn materialize_visuals(
         };
         if world.insert_one(entity, component).is_ok() {
             materialized += 1;
+            // A clip's colours go on the new materials next frame.
+            if let Ok(mut look) = world.get::<&mut KeyedLook>(entity) {
+                look.applied = false;
+            }
         }
     }
     materialized

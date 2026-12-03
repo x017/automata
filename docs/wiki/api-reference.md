@@ -524,7 +524,7 @@ files. Guide: [Rendering & Lights](guides/rendering-and-lights.md#particles).
 
 ```python
 at.Animation(clip="", speed=1.0, looping=True, play_on_start=True, root_motion=False,
-             graph="", foot_ik=False)
+             graph="", foot_ik=False, clip_files=[])
 ```
 
 Plays a clip of the entity's animated model (a glTF with a skeleton or
@@ -561,6 +561,38 @@ scripts get them as `on_animation_event` calls and channel messages
 `foot_ik=True` plants each foot on what's under it (slopes, stairs). It
 stands on colliders while the game runs, and on meshes in a game without
 physics.
+
+`clip_files` lists keyframe clips (`.clip.ron`) that play beside the
+model's clips, by their file names (`anims/door_open.clip.ron` plays as
+`"door_open"`). They animate properties by path, so an entity without a
+model can have an Animation with only clip files. A clip file named like a
+model clip replaces it. Guide: [Keyframe clips](oberon/keyframe-clips.md).
+
+```python
+at.Clip(length=0.0, looping=True)
+clip.key(prop, time, value, ease="linear", target="")   # returns the clip
+clip.event(time, name)                                  # returns the clip
+clip.save(path)        # a .clip.ron file;  at.Clip.load(path) reads one
+clip.sample(prop, time, target="")   # the value played then, or None
+clip.keys(prop, target="")           # [(time, value, ease)]
+clip.tracks, clip.events, clip.length, clip.looping, clip.duration
+clip.problems()        # what `automata check` would say; [] when fine
+clip.to_ron(); at.Clip.eases()
+```
+
+A keyframe clip. `prop` is a property path: `transform.position` /
+`rotation` (degrees) / `scale`, `mesh_visual.color` / `emissive`,
+`point_light.*` and `spot_light.*` (`color`, `intensity`, `range`),
+`directional_light.color` / `ambient`, `camera.position` / `target` /
+`fov`, `audio_source.volume`, `attributes.<name>`, or `material.p0` /
+`p1` (and their `.x` … `.w`). `value` is a number, `True`/`False`,
+`(x, y, z)` or `(r, g, b, a)`. A path that can't be keyed or an unknown ease
+raises `ValueError`, and a value of the wrong kind raises `TypeError`. A key
+at a time that's already keyed replaces the old key. `ease` is how the
+value travels to the next key: `"linear"`, `"step"`, `"smooth"` or any
+`ctx.tween` curve. `looping=False` makes the clip play once and hold, whatever
+the Animation says. `target` names another entity (a descendant first, then
+any entity), and empty means the entity playing the clip.
 
 ```python
 at.Attach(to, bone="")

@@ -127,6 +127,36 @@ def scenes():
     s.add(scripted("Recorder", "recorder.py"))
     yield "replays", s
 
+    s = at.Scene()
+    lift = scripted("Lift", "lift.py", floor=0.0)
+    lift.add(at.Animation("lift", clip_files=["anims/lift.clip.ron", "anims/sink.clip.ron"]))
+    s.add(lift)
+    s.add(plain("Lamp", (3.0, 0.0, 0.0)))
+    s.add(plain("Cam", (0.0, 2.0, 10.0))
+          .add(at.Camera3D(position=(0.0, 2.0, 10.0), target=(0.0, 0.0, 0.0), fov=60.0))
+          .add(at.Animation("zoom", clip_files=["anims/zoom.clip.ron"])))
+    yield "keyframes", s
+
+
+def clips():
+    """The keyframe clips scenarios play: (scenario, path, clip)."""
+    lift = (at.Clip(looping=False)
+            .key("transform.position", 0.0, (0, 0, 0))
+            .key("transform.position", 1.0, (0, 2, 0))
+            .key("transform.rotation", 0.0, (0, 0, 0), ease="smooth")
+            .key("transform.rotation", 1.0, (0, 90, 0))
+            .key("attributes.floor", 0.0, 0.0, ease="out_cubic")
+            .key("attributes.floor", 1.0, 3.0)
+            .key("transform.scale", 0.0, (1, 1, 1), ease="out_quad", target="Lamp")
+            .key("transform.scale", 1.0, (2, 2, 2), target="Lamp")
+            .event(1.0, "arrived"))
+    yield "keyframes", "anims/lift.clip.ron", lift
+    yield "keyframes", "anims/sink.clip.ron", at.Clip(length=1.0).key("transform.position", 0.0, (0, -1, 0))
+    zoom = (at.Clip(looping=False)
+            .key("camera.fov", 0.0, 60.0, ease="in_out_sine")
+            .key("camera.fov", 1.0, 90.0))
+    yield "keyframes", "anims/zoom.clip.ron", zoom
+
 
 def prefabs():
     """The prefab files scenarios spawn: (scenario, path, entities)."""
@@ -143,4 +173,7 @@ if __name__ == "__main__":
         print("wrote", name)
     for name, path, entities in prefabs():
         at.Prefab(entities).save(os.path.join(HERE, name, path))
+        print("wrote", name, path)
+    for name, path, clip in clips():
+        clip.save(os.path.join(HERE, name, path))
         print("wrote", name, path)

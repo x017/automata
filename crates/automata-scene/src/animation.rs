@@ -34,6 +34,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::anim_graph::{GraphPlayer, GraphState, Sampler};
 use crate::ik::{GroundProbe, Ik, IkTarget, IkWorld};
+use crate::key_anim::KeyBinding;
 use crate::ragdoll::RagdollPose;
 use crate::render::{MeshRenderer, MeshVisual};
 use crate::scene::SceneWorld;
@@ -76,6 +77,13 @@ pub struct Animation {
     /// [`crate::ik`]).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub foot_ik: bool,
+    /// Keyframe clips (`.clip.ron` paths, like a model's) played next to
+    /// the model's own clips, by their file names (`door_open`): on start,
+    /// in graphs, from scripts. They animate entity properties (see
+    /// [`automata_assets::key_clip`]), so an entity without a rigged model
+    /// can have an Animation with only clip files.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub clip_files: Vec<String>,
 }
 
 impl Default for Animation {
@@ -88,6 +96,7 @@ impl Default for Animation {
             root_motion: false,
             graph: String::new(),
             foot_ik: false,
+            clip_files: Vec::new(),
         }
     }
 }
@@ -319,6 +328,17 @@ pub struct Animator {
     /// The pose as the animation had it before a ragdoll was laid over
     /// it ([`Self::blend_ragdoll`]), put back before the next advance.
     unragdolled: Option<Pose>,
+    /// The properties clip files animate (see [`crate::key_anim`]).
+    keys: Arc<[KeyBinding]>,
+    /// Per clip: whether it never loops (a clip file saying so).
+    once: Arc<[bool]>,
+    /// Whether the rig is a model's (its joints pose a mesh).
+    skinned: bool,
+    /// Whether clip files' values are written to the entities (off in an
+    /// editor showing the scene, so they don't overwrite what's edited).
+    drive_keys: bool,
+    /// The pose changed since its property values were last written.
+    keys_dirty: bool,
 }
 
 impl Animator {
@@ -348,6 +368,11 @@ impl Animator {
             graph_gen: 0,
             ik: Ik::default(),
             unragdolled: None,
+            keys: Arc::from(Vec::new()),
+            once: Arc::from(Vec::new()),
+            skinned: true,
+            drive_keys: false,
+            keys_dirty: false,
         }
     }
 
@@ -366,7 +391,76 @@ impl Animator {
     /// first frame). One that doesn't load is logged and the clip plays.
     #[must_use]
     pub fn from_component(rig: Arc<Rig>, animation: &Animation, autoplay: bool) -> Self {
-        let mut a = Self::new(rig);
+        Self::new(rig).set_up(animation, autoplay)
+    }
+
+    /// An animator for an entity's [`Animation`]: its rigged model's clips
+    /// (`rig`) and its clip files, set up like [`Self::from_component`].
+    /// Clip files' values are written to the entities when `autoplay`.
+    /// `None` with neither a rig nor clip files.
+    #[must_use]
+    pub fn for_entity(
+        rig: Option<Arc<Rig>>,
+        animation: &Animation,
+        autoplay: bool,
+    ) -> Option<Self> {
+        let skinned = rig.is_some();
+        let mut a = match crate::key_anim::keyed_rig(rig.as_ref(), &animation.clip_files) {
+            Some(keyed) => {
+                let mut a = Self::new(keyed.rig);
+                a.keys = keyed.bindings;
+                a.once = keyed.once;
+                a
+            }
+            None => Self::new(rig?),
+        };
+        a.skinned = skinned;
+        a.drive_keys = autoplay;
+        Some(a.set_up(animation, autoplay))
+    }
+
+    /// Whether the clip at `index` may loop (clip files can say never).
+    fn may_loop(&self, index: usize) -> bool {
+        !self.once.get(index).copied().unwrap_or(false)
+    }
+
+    /// Whether its rig is a model's, whose joints pose the mesh (not just
+    /// clip files' properties).
+    #[must_use]
+    pub fn skinned(&self) -> bool {
+        self.skinned
+    }
+
+    /// The properties its clip files animate.
+    #[must_use]
+    pub fn key_bindings(&self) -> &[KeyBinding] {
+        &self.keys
+    }
+
+    /// The clip files' property values to write, if the pose changed since
+    /// the last call (and they're written at all): `(binding, value,
+    /// weight)` (see [`automata_assets::KeyChannel::decode`]).
+    fn take_key_values(&mut self) -> Option<Vec<(usize, [f32; 4], f32)>> {
+        if !self.drive_keys || self.keys.is_empty() || !std::mem::take(&mut self.keys_dirty) {
+            return None;
+        }
+        let out: Vec<_> = self
+            .keys
+            .iter()
+            .enumerate()
+            .filter_map(|(i, b)| {
+                let trs = self.pose.0.get(b.node)?;
+                let (value, weight) =
+                    automata_assets::KeyChannel::decode(trs, b.property == "transform.rotation")?;
+                Some((i, value, weight))
+            })
+            .collect();
+        (!out.is_empty()).then_some(out)
+    }
+
+    fn set_up(self, animation: &Animation, autoplay: bool) -> Self {
+        let mut a = self;
+        a.keys_dirty = true;
         a.speed = animation.speed;
         a.looping = animation.looping;
         a.root_motion = animation.root_motion;
@@ -495,15 +589,17 @@ impl Animator {
             return false;
         };
         let speed = options.speed.filter(|s| s.is_finite());
+        let looping = options.looping && self.may_loop(index);
+        self.keys_dirty = true;
         if self.clip == Some(index) && self.playing && !options.restart {
             self.speed = speed.unwrap_or(self.speed);
-            self.looping = options.looping;
+            self.looping = looping;
             return true;
         }
         // The outgoing clip fades with its own speed and looping.
         self.begin_fade(options.fade);
         self.speed = speed.unwrap_or(self.speed);
-        self.looping = options.looping;
+        self.looping = looping;
         self.clip = Some(index);
         let duration = self.rig.clips[index].duration;
         self.time = if self.speed < 0.0 { duration } else { 0.0 };
@@ -520,6 +616,7 @@ impl Animator {
     /// Stops playback, fading back to the rest pose over `fade` seconds.
     /// A graph stops running.
     pub fn stop_with(&mut self, fade: f32) {
+        self.keys_dirty = true;
         if self.graph.take().is_some() {
             self.clip = None; // fade from the pose shown
         }
@@ -563,6 +660,7 @@ impl Animator {
             time.clamp(0.0, duration)
         };
         self.sample();
+        self.keys_dirty = true;
     }
 
     /// Shows `clip` frozen at `time` seconds (no fade, not playing): the
@@ -581,6 +679,7 @@ impl Animator {
             0.0
         };
         self.sample();
+        self.keys_dirty = true;
         true
     }
 
@@ -724,6 +823,9 @@ impl Animator {
     }
 
     fn advance_clip(&mut self, dt: f32) {
+        if self.graph.is_some() || self.playing || self.fade.is_some() {
+            self.keys_dirty = true;
+        }
         if self.advance_graph(dt) {
             return;
         }
@@ -999,29 +1101,27 @@ pub enum AnimationCommand {
     FootIk(bool),
 }
 
-/// A new animator for `entity`'s rigged model (set up from its
-/// [`Animation`], if any), or `None` without one.
+/// A new animator for `entity`'s rigged model and clip files (set up
+/// from its [`Animation`], if any), or `None` with neither.
 fn new_animator(world: &SceneWorld, entity: Entity, autoplay: bool) -> Option<Animator> {
     let rig = world
         .get::<&MeshVisual>(entity)
-        .ok()?
-        .model
-        .as_ref()?
-        .rig
-        .clone()?;
-    Some(match world.get::<&Animation>(entity) {
-        Ok(animation) => Animator::from_component(rig, &animation, autoplay),
-        Err(_) => Animator::new(rig),
-    })
+        .ok()
+        .and_then(|v| v.model.as_ref()?.rig.clone());
+    match world.get::<&Animation>(entity) {
+        Ok(animation) => Animator::for_entity(rig, &animation, autoplay),
+        Err(_) => rig.map(Animator::new),
+    }
 }
 
-/// Gives every entity with an [`Animation`] and a rigged model, or a model
-/// with spring bones, its [`Animator`] (if it has none yet), playing its
-/// clip when `autoplay`.
+/// Gives every entity with an [`Animation`] and a rigged model or clip
+/// files, or a model with spring bones, its [`Animator`] (if it has none
+/// yet), playing its clip when `autoplay` (and only then writing its clip
+/// files' values to the entities).
 /// [`animate`] does this itself; editors call it with `autoplay` off to
 /// show each model's first frame. Returns how many were added.
 pub fn attach_animators(world: &mut SceneWorld, autoplay: bool) -> usize {
-    let pending: Vec<Entity> = world
+    let mut pending: Vec<Entity> = world
         .query::<hecs::Without<(Entity, &MeshVisual, Option<&Animation>), &Animator>>()
         .iter()
         .filter(|(_, visual, animation)| {
@@ -1030,6 +1130,13 @@ pub fn attach_animators(world: &mut SceneWorld, autoplay: bool) -> usize {
         })
         .map(|(e, _, _)| e)
         .collect();
+    // Clip files alone animate too (no model, or one without a rig).
+    for (entity, animation) in &mut world.query::<hecs::Without<(Entity, &Animation), &Animator>>()
+    {
+        if !animation.clip_files.is_empty() && !pending.contains(&entity) {
+            pending.push(entity);
+        }
+    }
     let mut added = 0;
     for entity in pending {
         if let Some(animator) = new_animator(world, entity, autoplay) {
@@ -1184,6 +1291,7 @@ pub fn animate_on(world: &mut SceneWorld, dt: f32, ground: Option<Ground<'_>>) {
     let mut moves: Vec<(Entity, Vec3)> = Vec::new();
     let mut bending: Vec<(Entity, Mat4)> = Vec::new();
     let mut names: Vec<String> = Vec::new();
+    let mut key_writes: Vec<crate::key_anim::KeyWrites> = Vec::new();
     for (entity, animator, renderer, place, ragdoll) in world.query_mut::<(
         Entity,
         &mut Animator,
@@ -1194,6 +1302,12 @@ pub fn animate_on(world: &mut SceneWorld, dt: f32, ground: Option<Ground<'_>>) {
         let place = place.map_or(Mat4::IDENTITY, |g| g.0);
         animator.set_wind(wind);
         animator.advance_in(dt, place);
+        if let Some(values) = animator.take_key_values() {
+            key_writes.push((entity, animator.keys.clone(), values));
+        }
+        if !animator.skinned {
+            continue; // only properties: no bones, IK or root motion
+        }
         // A limp model's bones are physics', not the animation's: no IK,
         // no root motion. Blending back, the IK still runs underneath.
         let limp = ragdoll.as_ref().is_some_and(|r| r.simulating);
@@ -1260,6 +1374,9 @@ pub fn animate_on(world: &mut SceneWorld, dt: f32, ground: Option<Ground<'_>>) {
             transform.position += step;
         }
     }
+    if !key_writes.is_empty() {
+        crate::key_anim::apply_key_writes(world, key_writes);
+    }
     crate::attach::attach_to_bones(world);
 }
 
@@ -1311,6 +1428,7 @@ mod tests {
                 values: vec![0.0, 0.0, 0.0, to, 0.0, 0.0],
             }],
             events: Vec::new(),
+            keyed: Vec::new(),
         }
     }
 

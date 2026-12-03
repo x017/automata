@@ -1765,17 +1765,35 @@ Planned after F1a: making animations and cutscenes in Oberon, not only
 playing them. The decisions, reasons and open questions are in
 [`NEXT_PLANS.md` #9](NEXT_PLANS.md#9-keyframe-animation-and-cutscenes--proposed).
 
-### G1. Keyframe animation ⬜ L
+### G1. Keyframe animation 🔨 L
 Clips made in Oberon that animate entity properties (transforms, colours,
 lights, cameras, attributes, shader parameters) and play through the same
 Animation component and graphs as model clips.
 
-#### G1a. Keyframe clips ⬜ M
+#### G1a. Keyframe clips ✅ M
 `.clip.ron` files (tracks of keys by property path, eases, events),
 evaluated in Rust for both runners. The Animation component's **Clip
 Files** make their names usable in `Clip`, graph states, blend spaces,
 `entity.animation.play` and events. `at.Clip` builds them in Python;
 `automata check` validates them.
+
+Done: `automata_assets::key_clip` reads, writes and samples clips. It
+has 33 eases (step, linear, a monotone `smooth` and the 30 tween curves)
+and checks clips with `KeyClip::problems`. Each clip becomes channels on
+extra nodes of the entity's rig (or of a rig of its own, when the entity
+has no model), so playing, crossfading, graphs, speed and events are the
+model clips' code. The keyed values go through `KeyedValues` to the
+properties: transforms (of the entity or of named targets), mesh colour
+and emission, lights, cameras, `material.p0`/`p1`, `audio_source.volume`
+(which changes sounds that are already playing) and `attributes.*` (which
+keep their type, and show in Oberon's Inspector during Play). The editor
+never writes them. Oberon has **Keyframes** rows on the Animation
+(**Add Clip File…**, which creates a clip if needed, double-click to edit,
+**×** to remove), and `.clip.ron` files in Files, which can be dragged onto
+entities. `automata check` checks files, values, targets and what they key.
+Python has `at.Clip` and `Animation(clip_files=)`. The `keyframes`
+conformance scenario runs the same lift in both runners. Guide:
+[Keyframe clips](docs/wiki/oberon/keyframe-clips.md).
 
 #### G1b. Oberon Animation panel ⬜ L
 A dope sheet with a scrubbing playhead that previews in the scene view,
@@ -2532,7 +2550,7 @@ Reorder any time by telling me.
 | 65 | F1g Join-code relay | M | ✅ |
 | 66 | F1h Steam | M | ✅ |
 | 67 | F1i Competitive: server-checked movement | L | ✅ |
-| 68 | G1a Keyframe clips | M | ⬜ |
+| 68 | G1a Keyframe clips | M | ✅ |
 | 69 | G1b Oberon Animation panel | L | ⬜ |
 | 70 | G1c Bone posing | M | ⬜ |
 | 71 | G2a Cutscene runtime | M | ⬜ |

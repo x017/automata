@@ -838,6 +838,7 @@ mod tests {
                 values: vec![x, y, 0.0, x, y, 0.0],
             }],
             events: Vec::new(),
+            keyed: Vec::new(),
         }
     }
 

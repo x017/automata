@@ -219,6 +219,7 @@ mod tests {
                 duration: 1.0,
                 channels: vec![key(0), key(1)],
                 events: Vec::new(),
+                keyed: Vec::new(),
             }],
             springs: Springs::default(),
         };

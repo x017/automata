@@ -909,6 +909,7 @@ fn read_clips(doc: &Doc<'_>, tree_of: &dyn Fn(usize) -> Option<usize>) -> Vec<Cl
             duration,
             channels,
             events: Vec::new(),
+            keyed: Vec::new(),
         });
     }
     clips

@@ -147,6 +147,7 @@ impl FileDialog {
             DialogKind::NewShader(automata_renderer::ShaderKind::Post) => "New Post Shader",
             DialogKind::ChooseShader(_) => "Shader — pick one or name a new one",
             DialogKind::ChooseAnimGraph(_) => "Animation Graph — pick one or name a new one",
+            DialogKind::AddKeyClip(_) => "Keyframe Clip — pick one or name a new one",
             DialogKind::ChooseMaterialMap(_) => "Choose Texture",
             DialogKind::AttachScript(_) => "Attach Script — pick one or name a new .py",
             DialogKind::ImportModel(None) => "Import Model",
@@ -180,6 +181,7 @@ impl FileDialog {
             | DialogKind::ChooseMaterial(_)
             | DialogKind::ChooseBlockMaterial(..) => "mat.ron",
             DialogKind::ChooseAnimGraph(_) => "anim.ron",
+            DialogKind::AddKeyClip(_) => "clip.ron",
             DialogKind::NewShader(_) | DialogKind::ChooseShader(_) => "wgsl",
             DialogKind::ChooseMaterialMap(_) | DialogKind::ImportHeightmap(_) => "png",
             DialogKind::BuildOutput | DialogKind::BuildSteamSdk | DialogKind::PythonInterpreter => {
@@ -202,6 +204,7 @@ impl FileDialog {
             | DialogKind::ChooseMaterial(_)
             | DialogKind::ChooseBlockMaterial(..) => ".mat.ron",
             DialogKind::ChooseAnimGraph(_) => ".anim.ron",
+            DialogKind::AddKeyClip(_) => ".clip.ron",
             DialogKind::NewShader(_) | DialogKind::ChooseShader(_) => ".wgsl",
             DialogKind::ChooseMaterialMap(_) | DialogKind::ImportHeightmap(_) => ".png .jpg",
             DialogKind::SavePrefab(_) | DialogKind::InstantiatePrefab => ".prefab",
@@ -238,6 +241,9 @@ impl FileDialog {
             }
             DialogKind::ChooseAnimGraph(_) => {
                 automata_assets::anim_graph::is_anim_graph_path(Path::new(name))
+            }
+            DialogKind::AddKeyClip(_) => {
+                automata_assets::key_clip::is_key_clip_path(Path::new(name))
             }
             DialogKind::NewShader(_) | DialogKind::ChooseShader(_) => {
                 automata_assets::shader::is_shader_path(Path::new(name))
@@ -313,7 +319,8 @@ impl FileDialog {
             | DialogKind::ChooseMaterial(_)
             | DialogKind::ChooseBlockMaterial(..)
             | DialogKind::ChooseMaterialMap(_)
-            | DialogKind::ChooseAnimGraph(_) => "Use",
+            | DialogKind::ChooseAnimGraph(_)
+            | DialogKind::AddKeyClip(_) => "Use",
             DialogKind::AttachScript(_) => "Attach",
             DialogKind::ImportModel(None)
             | DialogKind::ImportSound(None)
@@ -698,7 +705,9 @@ impl Ui {
                 }
                 Some(MATERIALS_DIR)
             }
-            DialogKind::ChooseAnimGraph(_) => Some(automata_assets::anim_graph::ANIMS_DIR),
+            DialogKind::ChooseAnimGraph(_) | DialogKind::AddKeyClip(_) => {
+                Some(automata_assets::anim_graph::ANIMS_DIR)
+            }
             DialogKind::NewShader(_) | DialogKind::ChooseShader(ShaderTarget::Post(_)) => {
                 if matches!(kind, DialogKind::NewShader(_)) {
                     let _ = std::fs::create_dir_all(root.join(SHADERS_DIR));
@@ -856,6 +865,15 @@ impl Ui {
                     unique_child(&self.start_dir_for(kind), &format!("{stem}.anim.ron"))
                 };
                 (name, current)
+            }
+            DialogKind::AddKeyClip(id) => {
+                let stem = entity(id).map_or("clip", |e| e.name()).to_lowercase();
+                let stem: String = stem
+                    .chars()
+                    .map(|c| if c.is_alphanumeric() { c } else { '_' })
+                    .collect();
+                let name = unique_child(&self.start_dir_for(kind), &format!("{stem}.clip.ron"));
+                (name, None)
             }
             DialogKind::ChooseMaterial(id) => {
                 let current = entity(id)
@@ -1470,6 +1488,7 @@ impl Ui {
                 id,
                 path: Some(path),
             },
+            DialogKind::AddKeyClip(id) => Intent::AddKeyClip { id, path },
             DialogKind::ChooseMaterialMap(slot) => {
                 self.close_file_dialog();
                 self.set_material_map(slot, Some(&path));

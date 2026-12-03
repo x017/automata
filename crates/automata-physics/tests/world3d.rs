@@ -634,6 +634,7 @@ fn root_motion_walks_a_character_into_a_wall_and_stops() {
                 values: vec![0.0, 0.0, 0.0, 2.0, 0.0, 0.0],
             }],
             events: Vec::new(),
+            keyed: Vec::new(),
         }],
         springs: automata_assets::springs::Springs::default(),
     };

@@ -294,8 +294,9 @@ pub fn play_scene_ron(doc: &Document) -> Result<String, String> {
     file.to_ron().map_err(|e| e.to_string())
 }
 
-/// Pins `entity`'s model paths (mesh / hull colliders, models) to the
-/// document's folder, so play needn't rely on the global asset root.
+/// Pins `entity`'s model paths (mesh / hull colliders, models) and clip
+/// files to the document's folder, so play needn't rely on the global
+/// asset root.
 fn pin_paths(doc: &Document, entity: &mut automata_core::EntityData) {
     if let Some(
         automata_physics::Shape3D::Mesh { model } | automata_physics::Shape3D::ConvexHull { model },
@@ -307,6 +308,12 @@ fn pin_paths(doc: &Document, entity: &mut automata_core::EntityData) {
         entity.mesh_visual.as_mut().map(|m| &mut m.primitive)
     {
         *path = doc.resolve(path).to_string_lossy().into_owned();
+    }
+    // Clip files play by their file names, which pinning keeps.
+    if let Some(animation) = entity.animation.as_mut() {
+        for file in &mut animation.clip_files {
+            *file = doc.resolve(file).to_string_lossy().into_owned();
+        }
     }
 }
 
@@ -1077,8 +1084,12 @@ impl PlaySession {
                     position: t.position,
                     rotation: t.rotation_euler,
                     // The display document keeps the authored (or
-                    // script-set) scale; physics never changes it.
-                    scale: entry.data.transform.map_or(t.scale, |d| d.scale),
+                    // script-set) scale; physics never changes it, but a
+                    // keyframe clip may.
+                    scale: entry
+                        .data
+                        .transform
+                        .map_or(t.scale, |d| same_scale(d.scale, t.scale)),
                     velocity,
                     grounded: character
                         && (self.physics.grounded(entity) || self.physics2d.grounded(entity)),
@@ -1388,6 +1399,20 @@ impl PlaySession {
                 .map(|hit| (hit.point, hit.normal))
         };
         automata_scene::animate_on(self.scene.world_mut(), dt.clamp(0.0, 0.25), Some(&ground));
+        // Attributes a keyframe clip animates go on into the display
+        // document, where scripts read them.
+        for entity in automata_core::apply_keyed_values(self.scene.world_mut()) {
+            let world = self.scene.world();
+            let Some(&(i, _)) = self.map.iter().find(|(_, e)| *e == entity) else {
+                continue;
+            };
+            if let (Ok(have), Some(entry)) = (
+                world.get::<&Attributes>(entity),
+                self.doc.entities.get_mut(i),
+            ) {
+                entry.data.attributes.clone_from(&have.0);
+            }
+        }
         automata_scene::animate_sprites(self.scene.world_mut(), dt.clamp(0.0, 0.25));
         let smooth = self.smoothing_on();
         self.smoothing.restore(self.scene.world_mut());
@@ -1609,7 +1634,7 @@ impl PlaySession {
                 // Keep the authored scale (physics never changes it) to avoid
                 // float drift from the round trip.
                 *slot = TransformData {
-                    scale: slot.scale,
+                    scale: same_scale(slot.scale, sim.scale),
                     ..sim
                 };
             }
@@ -1619,6 +1644,21 @@ impl PlaySession {
     /// The simulated ECS world's scene (rendered by the viewport).
     pub fn scene_mut(&mut self) -> &mut Scene {
         &mut self.scene
+    }
+}
+
+/// `authored`, unless `simulated` differs from it (a keyframe clip scaled
+/// the entity): the round trip through the simulation mustn't nudge an
+/// authored scale.
+fn same_scale(authored: [f32; 3], simulated: [f32; 3]) -> [f32; 3] {
+    if authored
+        .iter()
+        .zip(simulated)
+        .all(|(a, s)| (a - s).abs() < 1e-5)
+    {
+        authored
+    } else {
+        simulated
     }
 }
 
@@ -1766,6 +1806,76 @@ pub(crate) mod tests {
             }
         }
         problems
+    }
+
+    /// Keyframe clips in Play (G1a): a clip file relative to the scene
+    /// plays on start; keyed scale and attributes reach the display
+    /// document (what the Inspector shows), the attribute keeping its type.
+    #[test]
+    fn keyframe_clips_play_into_the_display_document() {
+        use automata_assets::key_clip::{Ease, KeyValue};
+        use automata_core::AttributeValue;
+        let dir = std::env::temp_dir().join(format!("oberon_keyed_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut grow = automata_assets::KeyClip::new();
+        grow.looping = false;
+        grow.key(
+            "",
+            "transform.scale",
+            0.0,
+            KeyValue::Vec3([1.0; 3]),
+            Ease::Linear,
+        );
+        grow.key(
+            "",
+            "transform.scale",
+            0.5,
+            KeyValue::Vec3([3.0; 3]),
+            Ease::Linear,
+        );
+        grow.key("", "attributes.hp", 0.0, KeyValue::Float(0.0), Ease::Linear);
+        grow.key(
+            "",
+            "attributes.hp",
+            0.5,
+            KeyValue::Float(10.0),
+            Ease::Linear,
+        );
+        grow.save(&dir.join("anims/grow.clip.ron")).unwrap();
+        let mut doc = Document::new();
+        let idx = doc.add_entity_named("Blob");
+        let id = doc.entities[idx].id;
+        doc.modify(id, false, |d| {
+            d.attributes.insert("hp".into(), AttributeValue::Int(1));
+            let mut a = automata_scene::Animation::new("grow");
+            a.clip_files.push("anims/grow.clip.ron".into());
+            d.animation = Some(a);
+        });
+        doc.save(Some(&dir.join("level.ron"))).unwrap();
+        let doc = Document::load(&dir.join("level.ron")).unwrap();
+        let mut play = PlaySession::start(&doc);
+        for _ in 0..60 {
+            play.update(TIMESTEP);
+        }
+        let blob = play
+            .doc
+            .entities
+            .iter()
+            .find(|e| e.name() == "Blob")
+            .unwrap();
+        let scale = blob.data.transform.as_ref().unwrap().scale;
+        assert!((scale[0] - 3.0).abs() < 1e-3, "{scale:?}");
+        assert_eq!(
+            blob.data.attributes.get("hp"),
+            Some(&AttributeValue::Int(10))
+        );
+        // The edited document is untouched.
+        let edited = doc.entities.iter().find(|e| e.name() == "Blob").unwrap();
+        assert_eq!(
+            edited.data.attributes.get("hp"),
+            Some(&AttributeValue::Int(1))
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Scripts' spawns (`ctx.scene.spawn`, through the bridge's reply):

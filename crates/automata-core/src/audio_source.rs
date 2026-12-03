@@ -251,10 +251,23 @@ impl AudioSourcePlayer {
         for id in gone {
             audio.stop(id, 0.05);
         }
-        // Distance fading.
+        // Distance fading, and volumes a keyframe clip (or anything else)
+        // changed on the source.
         let listener = world.query::<&Camera3D>().iter().next().map(Listener::of);
         for v in &mut self.voices {
+            let volume = v
+                .entity
+                .and_then(|e| world.get::<&AudioSource>(e).ok().map(|s| s.volume));
+            let changed = volume.is_some_and(|vol| (vol - v.volume).abs() > 1e-6);
+            if let Some(vol) = volume {
+                v.volume = vol;
+            }
             let Some((mut at, range)) = v.spatial else {
+                if changed {
+                    if let Ok(mut sound) = audio.sound(v.id) {
+                        sound.set_volume(f64::from(v.volume), 0.0);
+                    }
+                }
                 continue;
             };
             if let Some(p) = v.entity.and_then(|e| entity_position(world, e)) {

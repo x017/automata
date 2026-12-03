@@ -24,6 +24,7 @@ pub mod anim_graph;
 mod gltf;
 pub mod import;
 pub mod json;
+pub mod key_clip;
 pub mod material;
 mod obj;
 pub mod shader;
@@ -37,8 +38,9 @@ use std::time::SystemTime;
 use automata_renderer::{Mesh, MeshData, Renderer, Texture};
 use glam::Vec3;
 
-pub use anim::{Clip, ClipEvent, ClipMotion, PartSkin, Pose, Rig};
+pub use anim::{Clip, ClipEvent, ClipMotion, KeyChannel, PartSkin, Pose, Rig};
 pub use anim_graph::{anim_graph_generation, load_anim_graph, AnimGraph, AnimGraphError};
+pub use key_clip::{load_key_clip, KeyClip, KeyClipError};
 pub use material::{
     is_material_path, load_image_file, load_material, set_material_preview, sprite_texture,
     MapSlot, MaterialAsset, MaterialError, MaterialFile,

@@ -135,6 +135,9 @@ pub enum AssetKind {
     Image,
     /// An animation graph (`.anim.ron`), dragged onto animated models.
     AnimGraph,
+    /// A keyframe clip (`.clip.ron`), dragged onto entities to add it to
+    /// their Animation.
+    KeyClip,
     /// A WGSL shader (`.wgsl`): edited in the code editor, used by
     /// materials, or dragged onto an object as its post effect.
     Shader,
@@ -167,6 +170,9 @@ pub fn asset_kind(path: &Path, dir: bool) -> AssetKind {
     }
     if automata_assets::anim_graph::is_anim_graph_path(path) {
         return AssetKind::AnimGraph;
+    }
+    if automata_assets::key_clip::is_key_clip_path(path) {
+        return AssetKind::KeyClip;
     }
     if automata_assets::material::is_image_path(path) {
         return AssetKind::Image;
@@ -210,6 +216,7 @@ pub fn open_intent(path: &Path, dir: bool) -> Option<Intent> {
         | AssetKind::UiScreen
         | AssetKind::Material
         | AssetKind::AnimGraph
+        | AssetKind::KeyClip
         | AssetKind::Shader => Some(Intent::OpenScript(path.to_path_buf())),
         AssetKind::Model => Some(Intent::AddModel {
             path: path.to_path_buf(),
@@ -671,6 +678,21 @@ impl Ui {
                             path: Some(item.path.clone()),
                         })),
                         enabled: editing && e.data.animation.is_some(),
+                    });
+                }
+            }
+            AssetKind::KeyClip => {
+                menu.push(item_menu("Edit Clip", open_intent(&item.path, false)));
+                if let Some(i) = doc.selected_index() {
+                    let e = &doc.entities[i];
+                    menu.push(MenuItem {
+                        label: format!("Add to {}'s Animation", e.name()),
+                        shortcut: "",
+                        action: Some(Action::Intent(Intent::AddKeyClip {
+                            id: e.id,
+                            path: item.path.clone(),
+                        })),
+                        enabled: editing,
                     });
                 }
             }
@@ -1161,6 +1183,7 @@ pub fn draw_tree_icon(canvas: &mut Canvas, kind: AssetKind, cx: f32, cy: f32) {
         AssetKind::Material => draw_material_icon(canvas, cx, cy),
         AssetKind::Shader => draw_shader_icon(canvas, cx, cy, color::accent_soft()),
         AssetKind::AnimGraph => draw_anim_graph_icon(canvas, cx, cy, color::accent_soft()),
+        AssetKind::KeyClip => draw_anim_graph_icon(canvas, cx, cy, color::axis_y()),
         AssetKind::Image => {
             let c = color::accent_soft();
             canvas.stroke_rounded(cx - 6.5, cy - 5.0, 13.0, 10.0, 1.5, c, 1.2);
@@ -1344,11 +1367,19 @@ mod tests {
             AssetKind::Image
         );
         assert!(open_intent(Path::new("textures/brick.png"), false).is_none());
-        // An animation graph isn't a scene either.
+        // An animation graph isn't a scene either, nor a keyframe clip.
         assert_eq!(
             asset_kind(Path::new("anims/robot.anim.ron"), false),
             AssetKind::AnimGraph
         );
+        assert_eq!(
+            asset_kind(Path::new("anims/door_open.clip.ron"), false),
+            AssetKind::KeyClip
+        );
+        assert!(matches!(
+            open_intent(Path::new("anims/door_open.clip.ron"), false),
+            Some(Intent::OpenScript(_))
+        ));
         assert!(matches!(
             open_intent(Path::new("x.py"), false),
             Some(Intent::OpenScript(_))

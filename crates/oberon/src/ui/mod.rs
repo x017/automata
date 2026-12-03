@@ -492,6 +492,21 @@ pub enum Intent {
         /// The `.anim.ron` file.
         path: Option<PathBuf>,
     },
+    /// Add a keyframe clip (`.clip.ron`, made if it doesn't exist) to an
+    /// entity's Animation, giving it one if it has none.
+    AddKeyClip {
+        /// Entity id.
+        id: u64,
+        /// The `.clip.ron` file.
+        path: PathBuf,
+    },
+    /// Take the `index`th keyframe clip off an entity's Animation.
+    RemoveKeyClip {
+        /// Entity id.
+        id: u64,
+        /// Index into its `clip_files`.
+        index: usize,
+    },
     /// Point an entity's Attach To Bone at another entity (by name) and/or
     /// one of its bones; `None` leaves that part as it is.
     SetAttach {
@@ -826,6 +841,8 @@ impl Intent {
             | Self::SetTransform { id, .. }
             | Self::SetAnimationClip { id, .. }
             | Self::SetAnimGraph { id, .. }
+            | Self::AddKeyClip { id, .. }
+            | Self::RemoveKeyClip { id, .. }
             | Self::SetJointTarget { id, .. }
             | Self::Edit2D { id, .. }
             | Self::EditLayers { id, .. }
@@ -868,6 +885,7 @@ impl Intent {
             | Self::SetChoice { id, .. }
             | Self::SetAnimationClip { id, .. }
             | Self::SetAnimGraph { id, .. }
+            | Self::AddKeyClip { id, .. }
             | Self::SetJointTarget { id, .. }
             | Self::Edit2D { id, .. }
             | Self::EditLayers { id, .. }
@@ -2049,7 +2067,11 @@ impl Ui {
             )
             | (
                 t @ FileDrop::Entity(..),
-                AssetKind::Material | AssetKind::Script | AssetKind::AnimGraph | AssetKind::Shader,
+                AssetKind::Material
+                | AssetKind::Script
+                | AssetKind::AnimGraph
+                | AssetKind::KeyClip
+                | AssetKind::Shader,
             )
             | (t @ FileDrop::Scene(_), AssetKind::Prefab) => t,
             // A prefab joins a Prefab Brush's palette.
@@ -2099,6 +2121,9 @@ impl Ui {
                     id,
                     path: Some(path),
                 }),
+                (FileDrop::Entity(id, _), AssetKind::KeyClip) => {
+                    Some(Intent::AddKeyClip { id, path })
+                }
                 (FileDrop::Entity(id, _), AssetKind::AnimGraph) => Some(Intent::SetAnimGraph {
                     id,
                     path: Some(path),
@@ -2141,6 +2166,7 @@ impl Ui {
                     AssetKind::Video => format!("Play on {who}"),
                     AssetKind::Script => format!("Attach to {who}"),
                     AssetKind::AnimGraph => format!("Animate {who}"),
+                    AssetKind::KeyClip => format!("Add to {who}'s Animation"),
                     AssetKind::Prefab => format!("Paint with {who}"),
                     _ => format!("Use on {who}"),
                 };
@@ -4873,11 +4899,26 @@ impl Ui {
         };
         let rig = crate::doc::model_rig(&e.data).filter(|r| !r.clips.is_empty());
         let editing = self.play == PlayState::Editing;
-        let clip = rig.as_ref().and_then(|r| r.clip(&anim.clip));
+        let keyed: Vec<String> = anim
+            .clip_files
+            .iter()
+            .map(|f| automata_assets::key_clip::key_clip_name(f))
+            .collect();
+        // Clip files replace model clips of the same name.
+        let clip = rig
+            .as_ref()
+            .and_then(|r| r.clip(&anim.clip))
+            .filter(|_| !keyed.contains(&anim.clip));
+        let names: Vec<&str> = rig
+            .iter()
+            .flat_map(|r| r.clips.iter().map(|c| c.name.as_str()))
+            .filter(|n| !keyed.iter().any(|k| k == n))
+            .chain(keyed.iter().map(String::as_str))
+            .collect();
         let b = Rect::new(x + layout::LABEL_W, y, w - layout::LABEL_W, layout::FIELD_H);
         if self.row_visible(b) {
             self.row_label(canvas, x, y, "Clip");
-            let hot = self.hot(b) && rig.is_some();
+            let hot = self.hot(b) && !names.is_empty();
             canvas.fill_rounded(
                 b.x,
                 b.y,
@@ -4886,11 +4927,15 @@ impl Ui {
                 3.0,
                 if hot { color::hover() } else { color::raised() },
             );
-            let (shown, tint) = match (&rig, clip) {
-                (None, _) => ("Needs an animated model", color::danger()),
-                (Some(_), None) if !anim.clip.is_empty() => (anim.clip.as_str(), color::danger()),
-                (Some(_), None) => ("None (rest pose)", color::text_dim()),
-                (Some(_), Some(c)) => (c.name.as_str(), color::text()),
+            let known = names.contains(&anim.clip.as_str());
+            let (shown, tint) = if names.is_empty() {
+                ("Needs an animated model or clip files", color::danger())
+            } else if anim.clip.is_empty() {
+                ("None (rest pose)", color::text_dim())
+            } else if known {
+                (anim.clip.as_str(), color::text())
+            } else {
+                (anim.clip.as_str(), color::danger())
             };
             canvas.text_clipped(
                 b.x + 6.0,
@@ -4905,17 +4950,17 @@ impl Ui {
                 &[(cx - 4.0, cy - 2.0), (cx + 4.0, cy - 2.0), (cx, cy + 3.0)],
                 color::text_dim(),
             );
-            if rig.is_none() {
+            if names.is_empty() {
                 self.tip(
                     b,
-                    "Pick a model with animations in the Mesh Renderer (a .glb or .gltf)",
+                    "Pick a model with animations in the Mesh Renderer (a .glb or .gltf), \
+                     or add keyframe clips below",
                 );
             }
-            if let (true, Some(rig)) = (hot, &rig) {
+            if hot {
                 self.cursor = CursorHint::Pointer;
                 if self.p.pressed && editing {
-                    let names = std::iter::once(("", "None"))
-                        .chain(rig.clips.iter().map(|c| (c.name.as_str(), c.name.as_str())));
+                    let names = std::iter::once(("", "None")).chain(names.iter().map(|n| (*n, *n)));
                     let items = names
                         .map(|(name, label)| menus::MenuItem {
                             label: if name == anim.clip {
@@ -4956,6 +5001,7 @@ impl Ui {
             );
         }
         y = self.anim_graph_row(canvas, doc, x, y, w, e);
+        y = self.key_clip_rows(canvas, doc, x, y, w, e);
         if let (true, Some(clip)) = (editing, clip) {
             y = self.anim_preview_row(canvas, x, y, w, e.id, clip);
         }
@@ -5057,6 +5103,107 @@ impl Ui {
             self.tip(clear, "Play the clip instead");
         }
         y + layout::ROW_STEP
+    }
+
+    /// The Animation's keyframe clips (`.clip.ron`): one row each
+    /// (double-click to open it, × to take it off) and an Add button.
+    fn key_clip_rows(
+        &mut self,
+        canvas: &mut Canvas,
+        doc: &Document,
+        x: f32,
+        mut y: f32,
+        w: f32,
+        e: &EntityEntry,
+    ) -> f32 {
+        let Some(anim) = e.data.animation.as_ref() else {
+            return y;
+        };
+        let editing = self.play == PlayState::Editing;
+        let style = if editing {
+            ButtonStyle::Ghost
+        } else {
+            ButtonStyle::Disabled
+        };
+        for (index, rel) in anim.clip_files.iter().enumerate() {
+            let rect = Rect::new(x, y, w, layout::FIELD_H);
+            if self.row_visible(rect) {
+                if index == 0 {
+                    self.row_label(canvas, x, y, "Keyframes");
+                }
+                let file = doc.resolve(rel);
+                let r = Rect::new(
+                    x + layout::LABEL_W,
+                    y,
+                    w - layout::LABEL_W - 26.0,
+                    layout::FIELD_H,
+                );
+                let hot = self.hot(r);
+                canvas.fill_rounded(
+                    r.x,
+                    r.y,
+                    r.w,
+                    r.h,
+                    3.0,
+                    if hot { color::hover() } else { color::field() },
+                );
+                canvas.stroke_rounded(r.x, r.y, r.w, r.h, 3.0, color::border(), 1.0);
+                let ok = automata_assets::load_key_clip(&file.to_string_lossy()).is_ok();
+                let name = automata_assets::key_clip::key_clip_name(rel);
+                canvas.text_clipped(
+                    r.x + 6.0,
+                    r.y + 3.0,
+                    layout::FONT_SIZE,
+                    &name,
+                    if ok {
+                        color::accent_soft()
+                    } else {
+                        color::danger()
+                    },
+                    r.w - 12.0,
+                );
+                self.tip(
+                    r,
+                    &if ok {
+                        format!("{rel} · plays as \"{name}\" · double-click to edit")
+                    } else {
+                        format!("{rel} is missing or doesn't read")
+                    },
+                );
+                if hot {
+                    self.cursor = CursorHint::Pointer;
+                    if self.p.double_click && file.exists() {
+                        self.out.push(Intent::OpenScript(file.clone()));
+                    }
+                }
+                let clear = Rect::new(r.x + r.w + 2.0, y, 24.0, layout::FIELD_H);
+                if self.button(canvas, clear, "×", style) && editing {
+                    self.out.push(Intent::RemoveKeyClip { id: e.id, index });
+                }
+                self.tip(clear, "Take this clip off (the file stays)");
+            }
+            y += layout::ROW_STEP;
+        }
+        let add = Rect::new(x + layout::LABEL_W, y, w - layout::LABEL_W, 22.0);
+        if self.row_visible(add) {
+            if anim.clip_files.is_empty() {
+                self.row_label(canvas, x, y, "Keyframes");
+            }
+            let style = if editing {
+                ButtonStyle::Normal
+            } else {
+                ButtonStyle::Disabled
+            };
+            if self.button(canvas, add, "Add Clip File…", style) && editing {
+                self.open_file_dialog(menus::DialogKind::AddKeyClip(e.id), Some(doc));
+            }
+            self.tip(
+                add,
+                "A keyframe clip (.clip.ron) animates properties (position, colour, light, \
+                 attributes, …) and plays by its file name like a model's clip",
+            );
+        }
+        y + 26.0
     }
 
     /// Play/pause and a time bar for the Animation preview, with a tick
@@ -8880,14 +9027,20 @@ mod tests {
         let p = ui.anim_preview.unwrap();
         assert!(!p.playing, "{p:?}");
         assert!((p.time - 3.3333 * 0.5).abs() < 0.1, "half of Idle: {p:?}");
-        // One row up, the Graph row offers a graph for the robot.
+        // Just above, Add Clip File… offers a keyframe clip named after it.
+        let keyframes_y = button_y - 26.0;
         ui.menu = None;
+        click(&mut ui, &mut c, &doc, value_x + 40.0, keyframes_y + 4.0);
+        assert!(ui.file_dialog_open(), "the clip file picker");
+        assert_eq!(ui.file_dialog_name(), Some("robot.clip.ron"));
+        ui.close_file_dialog();
+        // One row up, the Graph row offers a graph for the robot.
         click(
             &mut ui,
             &mut c,
             &doc,
             value_x + 40.0,
-            button_y - layout::ROW_STEP,
+            keyframes_y - layout::ROW_STEP,
         );
         assert!(ui.file_dialog_open(), "the graph picker");
         assert_eq!(ui.file_dialog_name(), Some("robot.anim.ron"));
@@ -8899,7 +9052,7 @@ mod tests {
             &mut c,
             &doc,
             value_x + 40.0,
-            button_y - 7.0 * layout::ROW_STEP,
+            keyframes_y - 7.0 * layout::ROW_STEP,
         );
         let menu = ui.menu.as_ref().expect("the clip menu");
         let labels: Vec<&str> = menu.items.iter().map(|i| i.label.trim()).collect();

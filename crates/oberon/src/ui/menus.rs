@@ -77,6 +77,8 @@ pub enum DialogKind {
     ChooseShader(ShaderTarget),
     /// Pick (or name a new) animation graph for an entity's Animation.
     ChooseAnimGraph(u64),
+    /// Pick (or name a new) keyframe clip to add to an entity's Animation.
+    AddKeyClip(u64),
     /// Pick the image for a texture slot of the material being edited
     /// (index into [`automata_assets::MapSlot::ALL`]).
     ChooseMaterialMap(usize),

@@ -65,6 +65,7 @@ hours.
 | Share textured looks between objects | [Materials](oberon/materials.md) |
 | Write your own WGSL for surfaces and whole-screen effects | [Custom shaders](oberon/shaders.md) |
 | Let a graph pick a character's clips (blend spaces, transitions, layers) | [Animation graphs](oberon/animation-graphs.md) |
+| Open doors, move lifts and pulse lights with keyframes | [Keyframe clips](oberon/keyframe-clips.md) |
 | Put a sword in a hand, keep feet on stairs, turn heads | [Attachments & IK](oberon/attachments-and-ik.md) |
 | Knock characters over and stand them back up | [Ragdolls](oberon/ragdolls.md) |
 | Make enemies find their way round walls and chase the player | [Navigation](oberon/navigation.md) |
