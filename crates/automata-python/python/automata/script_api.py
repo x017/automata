@@ -9759,7 +9759,8 @@ class Net:
 
     def host(self, port: int = NET_DEFAULT_PORT, max_players: int = 4, name: str | None = None,
              *, memory: bool = False, dedicated: bool = False) -> None:
-        """Starts hosting: others can join on ``port`` (UDP; ``0`` picks a
+        """Starts hosting: others can join on ``port`` (UDP, and WebSockets
+        on the same TCP port for players in a web browser; ``0`` picks a
         free one, see :attr:`port`), up to ``max_players`` with you. You
         get ``net:connected`` and your own ``net:player_joined`` next frame;
         if the port is taken, ``net:disconnected`` says why. ``name`` is
@@ -9795,10 +9796,17 @@ class Net:
     def join(self, address: "str | LanGame", name: str | None = None) -> None:
         """Joins the game at ``address``: ``"192.168.1.20:7777"``, a host
         name (``"game.example.com"``, port 7777 unless given),
-        ``"memory:<port>"``, or a :attr:`lan_games` entry. You're
+        ``"memory:<port>"``, a WebSocket URL (``"ws://game.example.com:7777"``),
+        or a :attr:`lan_games` entry. You're
         :attr:`connecting` until the host answers: then ``net:connected`` and a ``net:player_joined`` for
         everyone there, or ``net:disconnected`` with the reason. Leaves any
-        game you're in first (unless the game was :attr:`started_for_you`)."""
+        game you're in first (unless the game was :attr:`started_for_you`).
+
+        In a web browser the game joins over a WebSocket the page opens:
+        ``"game.example.com:7777"`` becomes ``ws://`` (``wss://`` on an
+        HTTPS page, such as itch.io's, which needs TLS in front of the
+        server: see the multiplayer guide), or give the URL yourself
+        (``"wss://game.example.com"``)."""
         self._need_driver("join")
         if self._already_started("join"):
             return

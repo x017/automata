@@ -1,5 +1,7 @@
 //! Where packets go: the [`Transport`] trait, real UDP sockets, and an
 //! in-memory network for tests and for several sessions in one process.
+//! WebSockets, for browsers, are in [`crate::websocket`] and
+//! [`crate::page`].
 
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
@@ -20,6 +22,12 @@ pub enum Addr {
     Udp(SocketAddr),
     /// A port on an in-memory network ([`MemoryNetwork`]).
     Memory(u16),
+    /// A WebSocket over TCP: on a host, a browser player connected from
+    /// this address; for a native client, the server ([`crate::WsClient`]).
+    Ws(SocketAddr),
+    /// A WebSocket the web page holds, by number: the server, for a game
+    /// running in the browser ([`crate::page`]).
+    Page(u32),
 }
 
 impl fmt::Display for Addr {
@@ -27,14 +35,18 @@ impl fmt::Display for Addr {
         match self {
             Addr::Udp(a) => write!(f, "{a}"),
             Addr::Memory(p) => write!(f, "memory:{p}"),
+            Addr::Ws(a) => write!(f, "ws://{a}"),
+            Addr::Page(n) => write!(f, "page:{n}"),
         }
     }
 }
 
 /// Turns what a player typed into an address: `"192.168.1.20:7777"`,
-/// `"example.com"` (on `default_port`), `"[::1]:7777"`, or
-/// `"memory:7777"` for the in-process network. Host names are looked up
-/// (which may take a moment).
+/// `"example.com"` (on `default_port`), `"[::1]:7777"`, `"memory:7777"`
+/// for the in-process network, or `"ws://example.com:7777"` for a
+/// WebSocket (any path after the port is dropped; `wss://` needs the web
+/// player, which has TLS). Host names are looked up (which may take a
+/// moment).
 ///
 /// # Errors
 ///
@@ -44,6 +56,20 @@ pub fn resolve(address: &str, default_port: u16) -> Result<Addr, String> {
     let text = address.trim();
     if text.is_empty() {
         return Err("no address given".into());
+    }
+    if let Some((scheme, rest)) = split_scheme(text) {
+        if scheme == "wss" {
+            return Err(format!(
+                "{text:?}: wss:// is for the web player; join the server's UDP address instead"
+            ));
+        }
+        let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+        return match resolve(host, default_port)? {
+            Addr::Udp(a) => Ok(Addr::Ws(a)),
+            _ => Err(format!(
+                "{text:?}: a WebSocket needs a host name or IP address"
+            )),
+        };
     }
     if let Some(port) = text.strip_prefix("memory:") {
         return port
@@ -72,6 +98,15 @@ pub fn resolve(address: &str, default_port: u16) -> Result<Addr, String> {
         .ok_or_else(|| format!("couldn't find {text:?}: no addresses"))
 }
 
+/// `ws://rest` and `wss://rest` (any case) as the scheme and the rest.
+pub(crate) fn split_scheme(text: &str) -> Option<(&'static str, &str)> {
+    let (scheme, rest) = text.split_once("://")?;
+    ["ws", "wss"]
+        .into_iter()
+        .find(|s| s.eq_ignore_ascii_case(scheme))
+        .map(|s| (s, rest))
+}
+
 /// Something that carries datagrams: unreliable, unordered, each at most
 /// [`MAX_PACKET`] bytes. The session layers a handshake and renet's
 /// channels on top, so a transport only moves bytes.
@@ -90,6 +125,14 @@ pub trait Transport: Send {
 
     /// The local port packets arrive on.
     fn port(&self) -> u16;
+
+    /// A connection this transport carried that has closed, and why: a
+    /// browser player's WebSocket (its tab went away), or the way to the
+    /// server. The session acts on it at once rather than waiting for a
+    /// time-out. Datagram transports have no connections, so none.
+    fn closed(&mut self) -> Option<(Addr, String)> {
+        None
+    }
 }
 
 /// A non-blocking UDP socket.
@@ -313,6 +356,19 @@ mod tests {
             Ok("127.0.0.1:7000".into())
         );
         assert_eq!(Addr::Memory(3).to_string(), "memory:3");
+        assert_eq!(
+            resolve("ws://127.0.0.1:7000/game?x=1", 1),
+            Ok(Addr::Ws("127.0.0.1:7000".parse().unwrap()))
+        );
+        assert_eq!(
+            resolve("WS://localhost", 7777).map(|a| a.to_string()),
+            Ok("ws://127.0.0.1:7777".into())
+        );
+        assert!(resolve("wss://example.com", 1)
+            .unwrap_err()
+            .contains("web player"));
+        assert!(resolve("ws://", 1).is_err());
+        assert_eq!(Addr::Page(2).to_string(), "page:2");
     }
 
     #[test]

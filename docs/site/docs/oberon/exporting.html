@@ -323,6 +323,12 @@ browser (IndexedDB), per site: a game on another address starts afresh.</p>
 first click), gamepads and touch all work. Touch controls show by
 themselves on phones and tablets. Sound starts after the player's first
 click, key or tap, as browsers require.</p>
+<p><strong>Multiplayer.</strong> A web build joins network games over WebSockets: the
+same <code>ctx.net.join(...)</code>, on the same servers as desktop players (every
+host listens for browsers on its port over TCP). It can't host. A game on
+itch.io is served over HTTPS and can only reach <code>wss://</code> servers, which
+takes a TLS proxy in front of the server; see
+<a href="multiplayer.html#players-in-a-web-browser">Multiplayer: Players in a web browser</a>.</p>
 <p><strong>Size and start-up.</strong> A web build is about 18 MB (about 11 MB as sent
 compressed) plus your game, and on a typical connection starts in a couple
 of seconds once downloaded. The game needs WebGL2, which current desktop

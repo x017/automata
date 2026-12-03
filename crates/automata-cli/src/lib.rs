@@ -2561,12 +2561,13 @@ mod tests {
             "{manifest}"
         );
         let docker = std::fs::read_to_string(folder.join("Dockerfile")).unwrap();
-        assert!(docker.contains("EXPOSE 7790/udp"));
+        assert!(docker.contains("EXPOSE 7790/udp 7790/tcp"));
         assert!(docker.contains(r#"ENTRYPOINT ["/srv/game/co-op-crates-server"]"#));
         let unit = std::fs::read_to_string(folder.join("co-op-crates-server.service")).unwrap();
         assert!(unit.contains("ExecStart=/opt/co-op-crates-server/co-op-crates-server"));
         let readme = std::fs::read_to_string(folder.join("README.txt")).unwrap();
         assert!(readme.contains("UDP port 7790 for up to 12 players"));
+        assert!(readme.contains("WebSocket on TCP port 7790"));
         let archive = out.archive.unwrap();
         assert!(archive.ends_with("Co-op Crates-0.2.0-server-linux-x86_64.tar.gz"));
         #[cfg(unix)]

@@ -17,6 +17,8 @@ exporter) is in: a published web export template, `automata-cli build
 --target web`, `automata-cli serve`, and Oberon's **Build ▸ Build for Web**
 and **Play in Browser** (below). Phase 5 is in: a trimmed, precompiled
 standard library and engine, with a size and start-up budget CI holds
+(below). Multiplayer (ROADMAP F1f) is in: games join servers over
+WebSockets the page opens, and CI has a browser join a native server
 (below).
 
 | Path | What it is |
@@ -36,6 +38,7 @@ standard library and engine, with a size and start-up budget CI holds
 | `ci/input_checks.mjs` | Drives the test game with fake keys, mouse, touches and a fake gamepad, and checks what it saw |
 | `ci/coin_run.mjs` | Plays Coin Run from `game.zip`: keys, a coin, the setting and the save after a reload, touch controls |
 | `ci/check_screenshot.py` | Fails unless the cube (or, with `--any`, some scene) is on the screenshot |
+| `ci/net_lobby.mjs`, `ci/net_host.py` | Net Lobby hosted natively and its web build joining it in headless Chromium, over a WebSocket |
 
 ## Exporting a game for the web
 
@@ -175,6 +178,27 @@ only after the first click, key or tap; the page resumes it then.
 Desktop tests can run games stepped too: `automata._core._use_stepped_runs(True)`
 installs a windowless step driver, and `automata._core.step_running_game()`
 runs a frame (see `crates/automata-python/tests/python/test_stepped.py`).
+
+## Multiplayer
+
+A page can't send UDP, so a game in the browser joins servers over
+WebSockets, and every host listens for them on its game port over TCP
+(`automata_net::HostTransport`; one binary message is one packet, the
+same packets UDP carries). The engine can't open sockets inside Pyodide,
+so the page holds them, through a small bridge (`automata_net::page`):
+
+| Engine | Page |
+| --- | --- |
+| `ctx.net.join(address)` queues "open socket *n* to *address*" | `web_net_take()` after each frame: one byte string of commands, `[kind u8][socket u32][length u32][bytes]` (1 open, 2 send, 3 close). The page opens `new WebSocket(url)` (`ws://` or, on HTTPS pages, `wss://` for a bare `host:port`), sends, closes |
+| packets for socket *n* | `web_net_deliver(n, bytes)` before the next frame, for each message that arrived |
+| the socket closed, or never opened | `web_net_closed(n, reason)`: the game gets `net:disconnected` at once (`"couldn't connect: …"`) |
+
+`?join=ADDRESS&name=NAME` on the page's URL joins as the game starts
+(`AUTOMATA_NET_JOIN`, `AUTOMATA_PLAYER_NAME`). Hosting and LAN searches
+aren't possible in a browser. `window.automata.net` counts sockets opened
+and open, packets sent and received, and the URLs. The multiplayer
+guide (`docs/wiki/oberon/multiplayer.md`) explains `wss://` for games on
+itch.io.
 
 ## Size and start-up
 
@@ -316,5 +340,16 @@ compares every draw's uniform blocks with the buffers bound to them
 don't fit, and fails on wgpu's texture view guesses. It posts `web: coin run` and `web: coin run screenshot`.
 When it passed, the `publish the template` job uploads the template to the
 `export-templates` release.
+
+The same job builds Net Lobby for the web from the template, and the
+`Browser player joins a native server` job plays it against a native host
+(`net_lobby.mjs`): it builds the engine's native Python module, runs
+Net Lobby headless as a host (`net_host.py`, UDP and WebSockets on port
+7790), checks the port answers a plain HTTP request, and opens the web
+build in Chromium with `?join=ws://127.0.0.1:7790&name=Browser`. Both
+sides must see both players, a wave must cross each way, the page's
+socket counters must agree, and closing the tab must make the host see
+the player leave at once ("left", not a time-out). It posts
+`web: browser multiplayer` and a screenshot.
 
 [Pyodide]: https://pyodide.org

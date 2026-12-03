@@ -10,7 +10,9 @@ name: Web
 # with `automata-cli serve`: it must load, play, and keep its settings and
 # saves in IndexedDB across a reload. The template is then published to
 # the `export-templates` release, where `automata-cli templates download`
-# and Oberon find it. See web/README.md.
+# and Oberon find it. Net Lobby is built for the web the same way, and a
+# browser playing it joins the game hosted natively, over a WebSocket
+# (the multiplayer job). See web/README.md.
 
 on:
   workflow_dispatch:
@@ -23,6 +25,7 @@ on:
       - "game.zip"
       - "scripts/game_zip.sh"
       - "examples/oberon/coin_run/**"
+      - "examples/oberon/net_lobby/**"
       - "tests/determinism/**"
       - ".github/workflows/web.yml"
 
@@ -206,6 +209,19 @@ jobs:
           fi
           exit $s
 
+      - name: Net Lobby for the web (the multiplayer job's game)
+        # Built as users build, from the template above; the multiplayer
+        # job opens it in Chromium against a native server.
+        if: steps.template.outcome == 'success'
+        run: |
+          export AUTOMATA_TEMPLATES="$RUNNER_TEMP/templates"
+          cp -r examples/oberon/net_lobby "$RUNNER_TEMP/net_lobby"
+          rm -rf "$RUNNER_TEMP/net_lobby/.oberon" "$RUNNER_TEMP/net_lobby/build"
+          target/debug/automata-cli build "$RUNNER_TEMP/net_lobby" --target web
+          mkdir -p web/dist/net_lobby
+          cp -r "$RUNNER_TEMP/net_lobby/build/web/Net Lobby/." web/dist/net_lobby/
+          ls -la web/dist/net_lobby
+
       - name: Size and start-up budget
         # What the download is made of, next to the published template, and
         # whether Coin Run's build and the smoke test's start fit the budget.
@@ -236,8 +252,71 @@ jobs:
             web/dist/smoke
             web/dist/coin_run
             web/dist/coin_run-web.zip
+            web/dist/net_lobby
             web/dist/automata-template-web.tar.gz
             web/dist/size.txt
+
+  multiplayer:
+    # A web browser joins a native server (ROADMAP F1f): Net Lobby hosted
+    # by the engine's native Python module (UDP, and WebSockets on the same
+    # TCP port), and its web build from the player job in headless
+    # Chromium, joining with ?join=ws://… (web/ci/net_lobby.mjs).
+    name: Browser player joins a native server
+    needs: player
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Linux packages
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libudev-dev
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: automata-web
+          path: web/dist
+
+      - name: The engine's Python module (native)
+        run: |
+          python -m pip install maturin
+          maturin build --release --manifest-path crates/automata-python/Cargo.toml -o "$RUNNER_TEMP/wheels"
+          python -m pip install "$RUNNER_TEMP"/wheels/automata_engine-*.whl
+
+      - name: Chromium
+        working-directory: web/ci
+        run: |
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund playwright@1
+          npx playwright install --with-deps chromium
+
+      - name: Browser player joins a native server
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          s=0
+          PYTHON=python NODE_PATH=web/ci/node_modules node web/ci/net_lobby.mjs web/dist/net_lobby || s=1
+          { echo '### Browser player joins a native server'; echo '```'; head -20 web/dist/net_lobby_test/report.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          python3 android/ci/report.py "web: browser multiplayer" --log web/dist/net_lobby_test/report.txt --lines 300 \
+            --conclusion $([ $s = 0 ] && echo neutral || echo failure)
+          python3 android/ci/report.py "web: browser multiplayer screenshot" --image web/dist/net_lobby_test/joined.jpg
+          exit $s
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-multiplayer
+          path: web/dist/net_lobby_test
 
   publish:
     # The template every web build starts from, once Coin Run passed with it.

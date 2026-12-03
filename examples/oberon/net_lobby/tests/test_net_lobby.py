@@ -160,3 +160,23 @@ def test_a_guest_finds_the_host_on_the_network_and_joins(tmp_path):
     assert name == "Ann" and address.endswith(f":{port}") and players == 1
     assert g["players"] == [[1, "Ann"], [2, "Bo"]] and g["me"] == 2
     assert h["seen"] == ["Ann", "Bo"]
+
+
+def test_a_guest_joins_over_a_websocket_as_browsers_do(tmp_path):
+    # The host listens for WebSockets on its port too (TCP); a native guest
+    # can use one with a ws:// address, as the web player always does.
+    port = free_udp_port()
+    host = play(480, {"LOBBY_HOST": str(port), "LOBBY_NAME": "Ann"}, tmp_path / "host.json")
+    time.sleep(1.0)
+    guest = play(200, {"LOBBY_JOIN": f"ws://127.0.0.1:{port}", "LOBBY_NAME": "Web"},
+                 tmp_path / "guest.json")
+    out_guest = guest.communicate(timeout=120)[0]
+    out_host = host.communicate(timeout=120)[0]
+    assert guest.returncode == 0, out_guest
+    assert host.returncode == 0, out_host
+    g = json.loads((tmp_path / "guest.json").read_text())
+    h = json.loads((tmp_path / "host.json").read_text())
+    assert g["players"] == [[1, "Ann"], [2, "Web"]] and g["mode"] == "client"
+    assert sorted(map(tuple, h["emotes"])) == [(1, "wave"), (2, "wave")]
+    assert "Web left (left)" in h["chat"]
+    assert "lobby: Web joined" in out_host

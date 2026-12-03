@@ -27,6 +27,7 @@ UP, DOWN = 0.0, -1.2
 
 
 def say(entity, line):
+    print(f"lobby: {line}", flush=True)  # a headless host's log (and CI's)
     chat = entity.state["chat"]
     chat.append(line)
     del chat[:-8]

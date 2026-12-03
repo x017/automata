@@ -14,6 +14,12 @@
 //! gamepads into [`web_gamepads`], reads [`web_cursor_locked`] to lock or
 //! free the pointer, and takes the frame's mixed sound from [`web_audio`]
 //! for its `AudioWorklet`.
+//!
+//! Multiplayer games join servers through WebSockets the page opens
+//! (ROADMAP F1f; `automata_net::page`): after each frame the page takes
+//! what to open, send and close from [`web_net_take`], and hands back
+//! what arrived with [`web_net_deliver`] and sockets that closed with
+//! [`web_net_closed`].
 
 mod driver;
 
@@ -174,11 +180,41 @@ fn web_sample_rate() -> u32 {
     automata_audio::stream::STREAM_SAMPLE_RATE
 }
 
+/// What the game's network connections want the page to do since the
+/// last call, packed as `automata_net::page` describes: `[kind: u8]
+/// [socket: u32 LE][length: u32 LE][bytes]` per command, kind 1 opening a
+/// socket (the bytes are the address), 2 sending a packet, 3 closing.
+#[pyfunction]
+fn web_net_take(py: Python<'_>) -> Bound<'_, PyBytes> {
+    PyBytes::new(py, &automata_net::page::take_commands())
+}
+
+/// A packet arrived on the page's socket `socket` (a `bytes`, or the
+/// `Uint8Array` the page passes as is).
+#[pyfunction]
+fn web_net_deliver(socket: u32, packet: &Bound<'_, PyAny>) -> PyResult<()> {
+    if let Ok(bytes) = packet.cast::<PyBytes>() {
+        automata_net::page::deliver(socket, bytes.as_bytes());
+    } else {
+        // Pyodide's proxy for a JavaScript typed array.
+        let bytes = packet.call_method0("to_bytes")?;
+        automata_net::page::deliver(socket, bytes.cast::<PyBytes>()?.as_bytes());
+    }
+    Ok(())
+}
+
+/// The page's socket `socket` closed, or couldn't open, for `reason`.
+#[pyfunction]
+fn web_net_closed(socket: u32, reason: &str) {
+    automata_net::page::closed(socket, reason);
+}
+
 /// The native extension module imported as `automata._core`.
 #[allow(clippy::used_underscore_items)] // the Python module path dictates the name
 #[pymodule]
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     automata_python::install_step_driver(Some(driver::step));
+    automata_net::page::enable();
     automata_python::init_module(m)?;
     m.add_function(wrap_pyfunction!(web_frame, m)?)?;
     m.add_function(wrap_pyfunction!(web_key, m)?)?;
@@ -195,6 +231,9 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(web_cursor_locked, m)?)?;
     m.add_function(wrap_pyfunction!(web_audio, m)?)?;
     m.add_function(wrap_pyfunction!(web_sample_rate, m)?)?;
+    m.add_function(wrap_pyfunction!(web_net_take, m)?)?;
+    m.add_function(wrap_pyfunction!(web_net_deliver, m)?)?;
+    m.add_function(wrap_pyfunction!(web_net_closed, m)?)?;
     m.add("platform", "web")?;
     Ok(())
 }

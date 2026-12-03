@@ -98,12 +98,14 @@ def update(entity, ctx):
 ```
 
 - `ctx.net.host(port=7777, max_players=4, name=None)` opens the game on a
-  UDP port (`0` picks a free one; `ctx.net.port` says which). `max_players`
-  counts you.
+  UDP port (`0` picks a free one; `ctx.net.port` says which), and on the
+  same TCP port for [players in a web browser](#players-in-a-web-browser).
+  `max_players` counts you.
 - `ctx.net.join(address, name=None)` takes `"192.168.1.20:7777"`, a host
-  name (`"game.example.com"`, port 7777 unless you give one) or
+  name (`"game.example.com"`, port 7777 unless you give one),
   `"memory:<port>"` (a game hosted with `memory=True` in the same process,
-  for tests).
+  for tests) or a WebSocket URL (`"ws://game.example.com:7777"`,
+  `"wss://game.example.com"`; see below).
 - `name` is the player name others see (at most 32 bytes). By default it's
   the `AUTOMATA_PLAYER_NAME` environment variable, or `"Player 2"` and so
   on.
@@ -340,7 +342,7 @@ container. In `build/server/<Name>/` you get:
 |---|---|
 | `<name>-server` | The server. Runs until Ctrl+C or `SIGTERM`, logging to the terminal |
 | `game/`, `runtime/` | The game and Python, as in the Linux build |
-| `Dockerfile` | `docker build -t my-game-server . && docker run -p 7777:7777/udp my-game-server` |
+| `Dockerfile` | `docker build -t my-game-server . && docker run -p 7777:7777/udp -p 7777:7777/tcp my-game-server` |
 | `<name>-server.service` | A systemd unit, for a server installed in `/opt/<name>-server` |
 | `README.txt` | How to run it, for whoever runs the machine |
 
@@ -349,7 +351,7 @@ settings come from `build.ron`:
 
 ```ron
 server: (
-    port: 7777,        // UDP
+    port: 7777,        // UDP, and TCP for web browsers
     max_players: 8,    // players, not counting the server
     name: "",          // in LAN lists; "" means "<Name> server"
 ),
@@ -381,6 +383,95 @@ What scripts see on a dedicated server:
 - When the last player leaves, the server keeps running; a game that
   wants a fresh round for the next group starts one then. Co-op Crates
   does (see its `game.py`).
+
+## Players in a web browser
+
+A browser can't send UDP, so a game exported for the web
+(`automata-cli build --target web`) joins over a **WebSocket**, and every
+host listens for those too: on the same port number, over TCP. Nothing
+changes in scripts. `ctx.net.join("game.example.com:7777")` works in the
+browser as it does on desktop, and browser players are players like any
+other: same events, same messages, same Network Objects, on the same
+server as desktop and phone players.
+
+- **Hosting** happens on desktop, Android or a
+  [dedicated server](#dedicated-servers). A browser can only join.
+  `ctx.net.host` there reports `net:disconnected` with a `"couldn't host"`
+  reason, and LAN searches find nothing (browsers can't broadcast).
+- **Addresses.** In the browser, `"host:port"` becomes `ws://host:port`, or
+  `wss://host:port` on an HTTPS page. Give a URL yourself when the server
+  is behind a proxy: `ctx.net.join("wss://game.example.com")`.
+- **Links that join.** Opening the game's page with
+  `?join=game.example.com:7777&name=Ann` joins that server as the game
+  starts (as `AUTOMATA_NET_JOIN` and `AUTOMATA_PLAYER_NAME` do on
+  desktop). Players can share it like an invite.
+- **Firewalls.** Let the TCP port through as well as the UDP one. A plain
+  web request to it (`curl http://your.server:7777/`) answers with a line
+  saying it's an AUTOMATA game server, so you can check it's reachable.
+- **Leaving.** When a browser player closes the tab, the server sees them
+  leave at once (`net:player_left` with `"left"`) rather than after the
+  time-out.
+
+### `wss://`: a game on itch.io (or any HTTPS page)
+
+A page served over HTTPS may only open *secure* WebSockets (`wss://`).
+itch.io, GitHub Pages and most hosts serve HTTPS, so a game there can't
+reach `ws://your.server:7777`. The browser refuses and the game gets
+`net:disconnected` with `"... an HTTPS page can only reach wss://
+servers"`. The fix is a TLS proxy in front of the server, with a domain
+name and a certificate. [Caddy](https://caddyserver.com) gets the
+certificate by itself:
+
+1. Point a domain at the server's machine (an `A` record such as
+   `game.example.com`).
+2. Run the game server as usual (on port 7777), and Caddy beside it:
+
+   ```
+   caddy reverse-proxy --from game.example.com --to localhost:7777
+   ```
+
+   or, in a `Caddyfile`:
+
+   ```
+   game.example.com {
+       reverse_proxy localhost:7777
+   }
+   ```
+
+   Caddy passes WebSockets through as they are. Open TCP ports 80 and 443
+   for it (80 is only for getting the certificate) and UDP 7777 for
+   desktop players. TCP 7777 can stay closed to the outside now.
+3. In the game, browser players join `"wss://game.example.com"` and desktop
+   players `"game.example.com:7777"`:
+
+   ```python
+   import sys
+
+   if sys.platform == "emscripten":  # in the browser (Pyodide)
+       ctx.net.join("wss://game.example.com")
+   else:
+       ctx.net.join("game.example.com:7777")
+   ```
+
+   Or always pass the `wss://` URL to browsers through the page link:
+   `https://you.itch.io/my-game?join=wss://game.example.com`.
+4. Upload the web build's zip to itch.io as an HTML game ("This file will
+   be played in the browser"), as for any web build.
+
+With nginx instead, the server block needs the upgrade headers:
+
+```
+location / {
+    proxy_pass http://127.0.0.1:7777;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_read_timeout 1h;
+}
+```
+
+On a page served over plain `http://` (`automata-cli serve` while you
+work, or a LAN), `ws://` works directly and needs no proxy.
 
 ## Try a bad connection
 
@@ -428,4 +519,4 @@ The Net Lobby's tests also find a host with a LAN search over UDP, and
 | `run_scene` and exported desktop games | ✓ | ✓ | ✓ (`--server`) |
 | `automata-cli build --target server` | | | ✓ (x86-64 Linux, Docker, systemd) |
 | Android | ✓ | ✓ | |
-| The browser | Not yet: browsers can't use UDP. `ctx.net.host` and `join` report `net:disconnected` with a `"couldn't"` reason. WebSocket connections come with F1f | | |
+| The browser | Joining, over WebSockets ([see above](#players-in-a-web-browser)). Hosting reports `net:disconnected` | | |

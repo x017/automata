@@ -40,7 +40,7 @@ pub const MAX_PLAYERS: u16 = 64;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ServerConfig {
-    /// The UDP port players join on.
+    /// The port players join on: UDP, and TCP for web browsers.
     pub port: u16,
     /// The most players at once (the server isn't one of them).
     pub max_players: u16,
@@ -224,7 +224,7 @@ pub fn export(
         None
     };
     progress(Message::info(format!(
-        "{label}: done → {} (UDP port {}, up to {} players)",
+        "{label}: done → {} (port {}: UDP, and TCP for web browsers; up to {} players)",
         exe.display(),
         cfg.server.port,
         cfg.server.max_players
@@ -244,7 +244,9 @@ fn dockerfile(cfg: &crate::BuildConfig, exe: &str) -> String {
         "# {game} {version}: its dedicated server in a container.\n\
          #\n\
          #   docker build -t {exe} .\n\
-         #   docker run -d --name {exe} -p {port}:{port}/udp {exe}\n\
+         #   docker run -d --name {exe} -p {port}:{port}/udp -p {port}:{port}/tcp {exe}\n\
+         #\n\
+         # (UDP for desktop and phone players, TCP for web browsers' WebSockets.)\n\
          #\n\
          # `docker stop` sends SIGTERM: the server says goodbye to its players.\n\
          FROM debian:bookworm-slim\n\
@@ -255,7 +257,7 @@ fn dockerfile(cfg: &crate::BuildConfig, exe: &str) -> String {
          USER server\n\
          WORKDIR /srv/game\n\
          ENV PYTHONUNBUFFERED=1\n\
-         EXPOSE {port}/udp\n\
+         EXPOSE {port}/udp {port}/tcp\n\
          ENTRYPOINT [\"/srv/game/{exe}\"]\n",
         game = cfg.name,
         version = cfg.version,
@@ -319,6 +321,12 @@ fn readme(cfg: &crate::BuildConfig, exe: &str) -> String {
          LAN, `ctx.net.lan_games` finds it when its port is 7777 to 7786. Over the\n\
          internet, let UDP port {port} through the firewall (and forward it on a\n\
          home router).\n\
+         \n\
+         Players in a web browser join over a WebSocket on TCP port {port}\n\
+         (`ctx.net.join(\"your.server:{port}\")` there too): let it through as well.\n\
+         A game page on HTTPS (itch.io) can only reach `wss://`: put a TLS proxy in\n\
+         front, e.g. `caddy reverse-proxy --from your.server --to localhost:{port}`,\n\
+         and have the game join \"wss://your.server\" (see the multiplayer guide).\n\
          \n\
          In a container: see Dockerfile. As a service: see {exe}.service.\n\
          The game's output goes to the terminal (`docker logs`, `journalctl`).\n",

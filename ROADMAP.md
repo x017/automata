@@ -1277,7 +1277,7 @@ logged. See [Steam](docs/wiki/oberon/steam.md).
 
 ## Track F: Later, big and optional
 
-### F1. Multiplayer ⬜ L
+### F1. Multiplayer 🔨 L
 Client–server multiplayer with the same scenes and scripts as single
 player. Planned in its own round: the decisions, reasons, risks and
 sketches are in [`NEXT_PLANS.md` #8](NEXT_PLANS.md#8-multiplayer--decided).
@@ -1484,9 +1484,53 @@ processes talk in CI. See [Multiplayer](docs/wiki/oberon/multiplayer.md).
   solving Co-op Crates on a dedicated server** process, which then starts
   the round over.
 
-#### F1f. Browser players ⬜ M
+#### F1f. Browser players ✅ M
 The WebSocket transport (in the web page and the server), a `wss://` guide
 for itch.io, and a headless Chromium client joining a native server in CI.
+
+- ✅ Server side (`automata_net::websocket`, no new dependencies): RFC 6455
+  by hand, with SHA-1 and Base64 for the handshake, frames (masking,
+  fragments put back together, ping/pong, close), at most one packet per
+  message, non-blocking on the session's thread. `HostTransport` is what
+  `Session::host_on` now binds: UDP and, on the same port number over TCP,
+  WebSockets (`WsListener`). A browser player is an `Addr::Ws` the session
+  treats like any address. A plain HTTP request gets a line saying it's a
+  game server, an old WebSocket version a 426. Slow readers (512 KB queued),
+  stalled handshakes (5 s) and too many connections are dropped.
+- ✅ `Transport::closed`: a connection that closed. The host drops a browser
+  player whose tab went away at once (`"left"`, not a time-out), and a client
+  whose socket never opened gets `"couldn't connect: …"` straight away.
+- ✅ Native client `WsClient` for `ws://` addresses (`resolve` takes
+  `ws://host:port/path`; `wss://` natively is refused with a pointer to
+  UDP), used by tests and tools.
+- ✅ The browser (`automata_net::page`): in the web player the page holds
+  the sockets. `PageTransport` queues open/send/close commands, which the
+  page takes after each frame (`web_net_take`, one packed byte string)
+  and carries out with `WebSocket` (`ws://`, or `wss://` for a bare
+  `host:port` on HTTPS pages). It hands back messages (`web_net_deliver`)
+  and closes (`web_net_closed`). The web engine turns the bridge on, so
+  `join_address` uses it for every non-`memory:` address. Hosting and LAN
+  searches say they can't. `?join=` and `?name=` on the page's URL join as
+  the game starts. `window.automata.net` counts it all for CI. A `ws://`
+  URL from an HTTPS page fails with a message about `wss://`.
+- ✅ Docs: "Players in a web browser" in the multiplayer guide, with the
+  `wss://` setup for itch.io (Caddy, or nginx with the upgrade headers,
+  in front of the game port), exporting's web section, `web/README.md`'s
+  bridge table. Server builds' `Dockerfile` and `README.txt` open the TCP
+  port too.
+- ✅ CI (`web.yml`): the player job builds Net Lobby for the web from the
+  template; a new job builds the native engine, hosts Net Lobby headless
+  (`web/ci/net_host.py`, port 7790) and opens the web build in headless
+  Chromium with `?join=ws://127.0.0.1:7790&name=Browser`
+  (`web/ci/net_lobby.mjs`). Both sides must see both players, waves must
+  cross both ways, the page's counters must agree, and closing the tab must
+  make the host see a prompt `"left"`.
+- ✅ Tests: `automata-net` (SHA-1/Base64/RFC examples, frames round-trip and
+  incomplete, fragments and pings, plain HTTP and old versions, a
+  WebSocket and a UDP player on one host trading messages, a closed tab
+  leaving at once, a browser game joining through a fake page and a dead
+  address failing at once), Net Lobby `test_a_guest_joins_over_a_websocket_as_browsers_do`,
+  and the server build's `Dockerfile` and `README.txt`.
 
 #### F1g. Join-code relay ⬜ M
 `automata-cli relay` (UDP and WebSocket) that a game's makers host, short
@@ -1635,7 +1679,7 @@ game today, and F1i (competitive multiplayer) builds on H3. The decisions,
 reasons and open questions are in
 [`NEXT_PLANS.md` #10](NEXT_PLANS.md#10-physics-improvements--decided).
 
-### H1. Fixes and game feel 🔨 L
+### H1. Fixes and game feel ✅ L
 The fixed-step bug, smooth motion, and the everyday tools platformers,
 shooters and puzzle games reach for.
 
@@ -2354,7 +2398,7 @@ Reorder any time by telling me.
 | 61 | I2c Modular snapping | M | ✅ |
 | 62 | F1d Oberon and a co-op example | M | ✅ |
 | 63 | F1e LAN and dedicated servers | M | ✅ |
-| 64 | F1f Browser players | M | ⬜ |
+| 64 | F1f Browser players | M | ✅ |
 | 65 | F1g Join-code relay | M | ⬜ |
 | 66 | F1h Steam | M | ⬜ |
 | 67 | F1i Competitive: server-checked movement | L | ⬜ |

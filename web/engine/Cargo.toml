@@ -20,6 +20,8 @@ crate-type = ["cdylib"]
 automata-audio = { path = "../../crates/automata-audio", default-features = false }
 automata-core = { path = "../../crates/automata-core" }
 automata-input = { path = "../../crates/automata-input" }
+# Its page bridge: the browser's WebSockets carry joined games (F1f).
+automata-net = { path = "../../crates/automata-net" }
 # Its `module` feature (the desktop entry point) stays off: this crate
 # defines `automata._core` itself.
 automata-python = { path = "../../crates/automata-python", default-features = false }

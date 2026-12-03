@@ -832,3 +832,177 @@ fn a_lan_search_finds_a_server_over_real_udp() {
     }
     assert!(ok, "joined the found game");
 }
+
+// --- browsers: WebSockets (F1f) -------------------------------------------
+
+/// Steps until `done` holds (with a little real time for the sockets).
+fn until(sessions: &mut [&mut Session], done: impl Fn(&[&mut Session]) -> bool) -> bool {
+    for _ in 0..400 {
+        step(sessions);
+        if done(sessions) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    false
+}
+
+#[test]
+fn a_websocket_player_joins_a_udp_host_and_leaves_when_its_socket_closes() {
+    let mut host = Session::new();
+    host.host_on(40_301, false, id("Ann"), 4).unwrap();
+    assert_eq!(host.mode(), Mode::Hosting);
+    let mut udp = Session::new();
+    udp.join_address("127.0.0.1:40301", id("Udp"));
+    let mut web = Session::new();
+    web.join_address("ws://127.0.0.1:40301/play", id("Web"));
+    assert_eq!(web.mode(), Mode::Connecting);
+    assert!(
+        until(&mut [&mut host, &mut udp, &mut web], |s| {
+            s.iter().all(|s| s.players().len() == 3)
+        }),
+        "everyone sees all three"
+    );
+    host.drain_events();
+    udp.drain_events();
+    // Messages cross between the two kinds of player, through the host.
+    web.send("hi", b"from the browser", Target::All, true)
+        .unwrap();
+    udp.send("yo", b"from the desktop", Target::Player(3), true)
+        .unwrap();
+    let mut got_udp = Vec::new();
+    let mut got_web = Vec::new();
+    for _ in 0..200 {
+        step(&mut [&mut host, &mut udp, &mut web]);
+        got_udp.extend(messages(&mut udp));
+        got_web.extend(messages(&mut web));
+        if !got_udp.is_empty() && got_web.len() == 2 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(
+        got_udp,
+        vec![(3, "hi".to_string(), b"from the browser".to_vec())]
+    );
+    got_web.sort();
+    assert_eq!(
+        got_web,
+        vec![
+            (2, "yo".to_string(), b"from the desktop".to_vec()),
+            (3, "hi".to_string(), b"from the browser".to_vec()) // `All` is you too
+        ]
+    );
+    // The tab goes away without a goodbye (dropping a session doesn't say
+    // one): the host hears at once, not after the time-out.
+    drop(web);
+    let mut left = None;
+    for _ in 0..100 {
+        step(&mut [&mut host, &mut udp]);
+        left = host.drain_events().into_iter().find_map(|e| match e {
+            NetEvent::PlayerLeft { id, reason, .. } => Some((id, reason)),
+            _ => None,
+        });
+        if left.is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(left, Some((3, "left".to_string())));
+}
+
+/// What the web player's page does with [`page`]'s commands
+/// (web/player/player.js), with native WebSockets.
+#[derive(Default)]
+struct FakePage {
+    sockets: std::collections::HashMap<u32, WsClient>,
+    refused: Vec<u32>,
+}
+
+impl FakePage {
+    fn frame(&mut self) {
+        for (kind, socket, bytes) in page::parse_commands(&page::take_commands()) {
+            match kind {
+                page::OPEN => {
+                    let address = String::from_utf8(bytes).unwrap();
+                    match resolve(&address, DEFAULT_PORT) {
+                        Ok(Addr::Ws(a)) => match WsClient::connect(a, "localhost", "/") {
+                            Ok(c) => {
+                                self.sockets.insert(socket, c);
+                            }
+                            Err(_) => self.refused.push(socket),
+                        },
+                        _ => self.refused.push(socket),
+                    }
+                }
+                page::SEND => {
+                    if let Some(c) = self.sockets.get_mut(&socket) {
+                        let to = c.server();
+                        c.send(to, &bytes);
+                    }
+                }
+                page::CLOSE => {
+                    self.sockets.remove(&socket);
+                }
+                _ => panic!("unknown command {kind}"),
+            }
+        }
+        for socket in self.refused.drain(..) {
+            page::closed(socket, "the server didn't answer");
+        }
+        for (socket, c) in &mut self.sockets {
+            c.tick(Duration::ZERO);
+            while let Some((_, packet)) = c.recv() {
+                page::deliver(*socket, &packet);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_game_in_the_browser_joins_through_the_page_and_hears_when_it_cannot() {
+    let mut host = Session::new();
+    host.host_on(40_311, false, id("Ann"), 4).unwrap();
+    let mut web = Session::new();
+    let t = page::PageTransport::open("ws://127.0.0.1:40311");
+    let server = t.server();
+    assert!(server.to_string().starts_with("page:"));
+    web.join(Box::new(t), server, id("Web"));
+    let mut page = FakePage::default();
+    let mut joined = false;
+    for _ in 0..400 {
+        step(&mut [&mut host, &mut web]);
+        page.frame();
+        if web.mode() == Mode::Client && host.players().len() == 2 {
+            joined = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(joined, "the browser's game joined");
+    assert_eq!(names(&web), vec![(1, "Ann".into()), (2, "Web".into())]);
+    web.leave();
+    for _ in 0..50 {
+        page.frame();
+        step(&mut [&mut host]);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(page.sockets.is_empty(), "leaving closed the page's socket");
+    assert_eq!(host.players().len(), 1);
+
+    // Nothing there: the page says so, and so does the session, at once.
+    let mut lost = Session::new();
+    let t = page::PageTransport::open("ws://127.0.0.1:1");
+    let server = t.server();
+    lost.join(Box::new(t), server, id("Lost"));
+    lost.drain_events();
+    page.frame();
+    step(&mut [&mut lost]);
+    assert_eq!(
+        lost.drain_events(),
+        vec![NetEvent::Disconnected {
+            reason: "couldn't connect: the server didn't answer".into()
+        }]
+    );
+    assert_eq!(page::take_commands().len(), 9, "and closes the socket");
+}

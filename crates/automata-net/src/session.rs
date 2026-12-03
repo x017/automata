@@ -17,6 +17,7 @@ use renet::{ConnectionConfig, RenetClient, RenetServer};
 use crate::conditioner::{Conditioned, LinkConditions};
 use crate::lan::{LanGame, LanSearch};
 use crate::transport::{resolve, Addr, MemoryNetwork, Transport, UdpTransport, MAX_PACKET};
+use crate::websocket::{HostTransport, WsClient};
 use crate::wire::{
     stable_hash, App, Reader, Reason, Writer, ACCEPT, CHALLENGE, DATA, DENY, DISCONNECT, DISCOVER,
     DISCOVER_SIZE, INFO, INFO_DEDICATED, KEEPALIVE, MAGIC, PROTOCOL, REQUEST, REQUEST_SIZE,
@@ -439,12 +440,19 @@ impl Session {
     ///
     /// # Errors
     ///
-    /// The socket error.
+    /// The socket error, or `Unsupported` in the web player (browsers
+    /// can't send UDP).
     pub fn search_lan(&mut self, game: &str, version: &str, memory: bool) -> std::io::Result<()> {
         let wanted = (memory, game.to_owned(), version.to_owned());
         if self.lan_for != wanted {
             self.lan = None;
             self.lan_for = wanted;
+        }
+        if !memory && crate::page::enabled() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::Unsupported,
+                "a web browser can't look for games on the local network; join by address",
+            ));
         }
         if self.lan.is_none() {
             self.lan = Some(if memory {
@@ -562,8 +570,10 @@ impl Session {
         self.me = 0;
     }
 
-    /// Hosts on a UDP `port` (`0`: a free one; see [`Session::port`]), or
-    /// on the in-process network when `memory` is set. Failure (the port
+    /// Hosts on a UDP `port` (`0`: a free one; see [`Session::port`]), with
+    /// browsers joining over WebSockets on the same TCP port when it's free
+    /// ([`HostTransport`]), or on the in-process network when `memory` is
+    /// set. Failure (the port
     /// is in use) arrives as [`NetEvent::Disconnected`] with a reason
     /// starting `"couldn't host"`.
     ///
@@ -587,7 +597,7 @@ impl Session {
                 .bind(port)
                 .map(|t| Box::new(t) as Box<dyn Transport>)
         } else {
-            UdpTransport::bind(port).map(|t| Box::new(t) as Box<dyn Transport>)
+            HostTransport::bind(port).map(|t| Box::new(t) as Box<dyn Transport>)
         };
         match bound {
             Ok(t) => self.host(t, identity, max_players),
@@ -603,16 +613,34 @@ impl Session {
     }
 
     /// Joins the game at `address` (see [`resolve`]: an IP address or host
-    /// name, with or without `:port`, or `memory:<port>`). Failure arrives
+    /// name, with or without `:port`, `memory:<port>`, or a `ws://` URL).
+    /// In the web player ([`crate::page`]) every address but `memory:`
+    /// ones is reached through a WebSocket the page opens. Failure arrives
     /// as [`NetEvent::Disconnected`] with a reason starting `"couldn't
     /// join"`.
     pub fn join_address(&mut self, address: &str, identity: Identity) {
+        let text = address.trim();
+        if crate::page::enabled() && !text.starts_with("memory:") && !text.is_empty() {
+            let t = crate::page::PageTransport::open(text);
+            let server = t.server();
+            self.join(Box::new(t), server, identity);
+            return;
+        }
         let opened = resolve(address, DEFAULT_PORT).and_then(|addr| {
             let t: Box<dyn Transport> = match addr {
                 Addr::Memory(_) => {
                     Box::new(MemoryNetwork::global().bind(0).map_err(|e| e.to_string())?)
                 }
                 Addr::Udp(a) => Box::new(UdpTransport::bind_for(a).map_err(|e| e.to_string())?),
+                Addr::Ws(a) => {
+                    let rest = crate::transport::split_scheme(text).map_or(text, |(_, r)| r);
+                    let (host, path) = rest.split_once('/').map_or((rest, ""), |(h, p)| (h, p));
+                    Box::new(
+                        WsClient::connect(a, host, &format!("/{path}"))
+                            .map_err(|e| e.to_string())?,
+                    )
+                }
+                Addr::Page(_) => return Err("that address is the web page's".into()),
             };
             Ok((addr, t))
         });
@@ -1099,6 +1127,12 @@ impl Session {
                 }
             }
         }
+        // A browser's WebSocket closed (the tab went away): it left.
+        while let Some((addr, _why)) = h.link.closed() {
+            if let Some(peer) = h.peers.get(&addr) {
+                gone.push((peer.id, Reason::Left, false));
+            }
+        }
         for id in h.server.disconnections_id() {
             gone.push((id, Reason::Error, true));
         }
@@ -1233,6 +1267,18 @@ impl Session {
                     break;
                 }
                 _ => {}
+            }
+        }
+        if ended.is_none() {
+            // The WebSocket to the server closed, or never opened.
+            while let Some((addr, why)) = c.link.closed() {
+                if addr == c.server {
+                    ended = Some(if c.accepted {
+                        Reason::Closed.text().into()
+                    } else {
+                        format!("couldn't connect: {why}")
+                    });
+                }
             }
         }
         if let Some(why) = ended {

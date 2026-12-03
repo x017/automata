@@ -1,4 +1,4 @@
-//! AUTOMATA multiplayer connections (ROADMAP F1b, F1e).
+//! AUTOMATA multiplayer connections (ROADMAP F1b, F1e, F1f).
 //!
 //! A [`Session`] is one machine's side of a network game: offline,
 //! hosting, connecting or a client. It gives scripts players, join and
@@ -9,8 +9,10 @@
 //!
 //! - a [`Transport`] moves datagrams: [`UdpTransport`] on desktop and
 //!   Android, [`MemoryTransport`] in one process (tests, several scenes
-//!   side by side), with [`Conditioned`] wrapped around either to add
-//!   latency, jitter, loss and duplicates on purpose;
+//!   side by side), WebSockets for browsers (F1f: a host listens for them
+//!   on its port too, [`HostTransport`]; in the web player the page holds
+//!   the socket, [`page`]), with [`Conditioned`] wrapped around any of
+//!   them to add latency, jitter, loss and duplicates on purpose;
 //! - a small handshake ([`wire`]): the server only keeps state for a client
 //!   that proved it receives at its address, and refuses other games,
 //!   other versions, and a full game;
@@ -49,9 +51,11 @@
 
 mod conditioner;
 mod lan;
+pub mod page;
 pub mod replication;
 mod session;
 mod transport;
+mod websocket;
 pub mod wire;
 
 pub use conditioner::{Conditioned, LinkConditions};
@@ -63,6 +67,7 @@ pub use session::{
 pub use transport::{
     resolve, Addr, MemoryNetwork, MemoryTransport, Transport, UdpTransport, MAX_PACKET,
 };
+pub use websocket::{HostTransport, WsClient, WsListener};
 
 #[cfg(test)]
 mod tests;

@@ -91,11 +91,13 @@ AUTOMATA_NET_JOIN=127.0.0.1:7777 python -c &quot;import automata as at; at.run_s
     <span class="tok-k">if</span> ctx.net.connected <span class="tok-k">and</span> ctx.input.just_pressed(<span class="tok-s">&quot;escape&quot;</span>):
         ctx.net.leave()</code></pre></div>
 <ul><li><code>ctx.net.host(port=7777, max_players=4, name=None)</code> opens the game on a
-UDP port (<code>0</code> picks a free one; <code>ctx.net.port</code> says which). <code>max_players</code>
-counts you.</li><li><code>ctx.net.join(address, name=None)</code> takes <code>&quot;192.168.1.20:7777&quot;</code>, a host
-name (<code>&quot;game.example.com&quot;</code>, port 7777 unless you give one) or
+UDP port (<code>0</code> picks a free one; <code>ctx.net.port</code> says which), and on the
+same TCP port for <a href="#players-in-a-web-browser">players in a web browser</a>.
+<code>max_players</code> counts you.</li><li><code>ctx.net.join(address, name=None)</code> takes <code>&quot;192.168.1.20:7777&quot;</code>, a host
+name (<code>&quot;game.example.com&quot;</code>, port 7777 unless you give one),
 <code>&quot;memory:&lt;port&gt;&quot;</code> (a game hosted with <code>memory=True</code> in the same process,
-for tests).</li><li><code>name</code> is the player name others see (at most 32 bytes). By default it's
+for tests) or a WebSocket URL (<code>&quot;ws://game.example.com:7777&quot;</code>,
+<code>&quot;wss://game.example.com&quot;</code>; see below).</li><li><code>name</code> is the player name others see (at most 32 bytes). By default it's
 the <code>AUTOMATA_PLAYER_NAME</code> environment variable, or <code>&quot;Player 2&quot;</code> and so
 on.</li><li><code>ctx.net.leave()</code> goes back offline. When the host leaves, the game ends
 for everyone.</li><li><code>ctx.net.kick(player)</code> (the host only) removes a player.</li></ul>
@@ -235,11 +237,11 @@ machine with a public address so nobody forwards a port.</p>
 <div class="codeblock"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>automata-cli build --target server</code></pre></div>
 <p>It uses the Linux player, so it runs on any x86-64 Linux machine or
 container. In <code>build/server/&lt;Name&gt;/</code> you get:</p>
-<div class="table"><table><thead><tr><th>File</th><th></th></tr></thead><tbody><tr><td><code>&lt;name&gt;-server</code></td><td>The server. Runs until Ctrl+C or <code>SIGTERM</code>, logging to the terminal</td></tr><tr><td><code>game/</code>, <code>runtime/</code></td><td>The game and Python, as in the Linux build</td></tr><tr><td><code>Dockerfile</code></td><td><code>docker build -t my-game-server . &amp;&amp; docker run -p 7777:7777/udp my-game-server</code></td></tr><tr><td><code>&lt;name&gt;-server.service</code></td><td>A systemd unit, for a server installed in <code>/opt/&lt;name&gt;-server</code></td></tr><tr><td><code>README.txt</code></td><td>How to run it, for whoever runs the machine</td></tr></tbody></table></div>
+<div class="table"><table><thead><tr><th>File</th><th></th></tr></thead><tbody><tr><td><code>&lt;name&gt;-server</code></td><td>The server. Runs until Ctrl+C or <code>SIGTERM</code>, logging to the terminal</td></tr><tr><td><code>game/</code>, <code>runtime/</code></td><td>The game and Python, as in the Linux build</td></tr><tr><td><code>Dockerfile</code></td><td><code>docker build -t my-game-server . &amp;&amp; docker run -p 7777:7777/udp -p 7777:7777/tcp my-game-server</code></td></tr><tr><td><code>&lt;name&gt;-server.service</code></td><td>A systemd unit, for a server installed in <code>/opt/&lt;name&gt;-server</code></td></tr><tr><td><code>README.txt</code></td><td>How to run it, for whoever runs the machine</td></tr></tbody></table></div>
 <p>and <code>&lt;Name&gt;-&lt;version&gt;-server-linux-x86_64.tar.gz</code> with all of it. The
 settings come from <code>build.ron</code>:</p>
 <div class="codeblock" data-lang="ron"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>server: (
-    port: <span class="tok-n">7777</span>,        <span class="tok-c">// UDP</span>
+    port: <span class="tok-n">7777</span>,        <span class="tok-c">// UDP, and TCP for web browsers</span>
     max_players: <span class="tok-n">8</span>,    <span class="tok-c">// players, not counting the server</span>
     name: <span class="tok-s">&quot;&quot;</span>,          <span class="tok-c">// in LAN lists; &quot;&quot; means &quot;&lt;Name&gt; server&quot;</span>
 ),</code></pre></div>
@@ -263,6 +265,65 @@ window: <code>ctx.hud</code> and sounds do nothing, and <code>ctx.log</code> and
 the terminal (<code>docker logs</code>, <code>journalctl</code>).</li><li>When the last player leaves, the server keeps running; a game that
 wants a fresh round for the next group starts one then. Co-op Crates
 does (see its <code>game.py</code>).</li></ul>
+<h2 id="players-in-a-web-browser">Players in a web browser<a class="anchor" href="#players-in-a-web-browser" aria-label="Link to this section">#</a></h2>
+<p>A browser can't send UDP, so a game exported for the web
+(<code>automata-cli build --target web</code>) joins over a <strong>WebSocket</strong>, and every
+host listens for those too: on the same port number, over TCP. Nothing
+changes in scripts. <code>ctx.net.join(&quot;game.example.com:7777&quot;)</code> works in the
+browser as it does on desktop, and browser players are players like any
+other: same events, same messages, same Network Objects, on the same
+server as desktop and phone players.</p>
+<ul><li><strong>Hosting</strong> happens on desktop, Android or a
+<a href="#dedicated-servers">dedicated server</a>. A browser can only join.
+<code>ctx.net.host</code> there reports <code>net:disconnected</code> with a <code>&quot;couldn&#x27;t host&quot;</code>
+reason, and LAN searches find nothing (browsers can't broadcast).</li><li><strong>Addresses.</strong> In the browser, <code>&quot;host:port&quot;</code> becomes <code>ws://host:port</code>, or
+<code>wss://host:port</code> on an HTTPS page. Give a URL yourself when the server
+is behind a proxy: <code>ctx.net.join(&quot;wss://game.example.com&quot;)</code>.</li><li><strong>Links that join.</strong> Opening the game's page with
+<code>?join=game.example.com:7777&amp;name=Ann</code> joins that server as the game
+starts (as <code>AUTOMATA_NET_JOIN</code> and <code>AUTOMATA_PLAYER_NAME</code> do on
+desktop). Players can share it like an invite.</li><li><strong>Firewalls.</strong> Let the TCP port through as well as the UDP one. A plain
+web request to it (<code>curl http://your.server:7777/</code>) answers with a line
+saying it's an AUTOMATA game server, so you can check it's reachable.</li><li><strong>Leaving.</strong> When a browser player closes the tab, the server sees them
+leave at once (<code>net:player_left</code> with <code>&quot;left&quot;</code>) rather than after the
+time-out.</li></ul>
+<h3 id="wss-a-game-on-itchio-or-any-https-page"><code>wss://</code>: a game on itch.io (or any HTTPS page)<a class="anchor" href="#wss-a-game-on-itchio-or-any-https-page" aria-label="Link to this section">#</a></h3>
+<p>A page served over HTTPS may only open <em>secure</em> WebSockets (<code>wss://</code>).
+itch.io, GitHub Pages and most hosts serve HTTPS, so a game there can't
+reach <code>ws://your.server:7777</code>. The browser refuses and the game gets
+<code>net:disconnected</code> with `"... an HTTPS page can only reach wss://
+servers"`. The fix is a TLS proxy in front of the server, with a domain
+name and a certificate. <a href="https://caddyserver.com" rel="noopener">Caddy</a> gets the
+certificate by itself:</p>
+<ol><li><p>Point a domain at the server's machine (an <code>A</code> record such as
+<code>game.example.com</code>).</p></li><li><p>Run the game server as usual (on port 7777), and Caddy beside it:</p>
+<div class="codeblock"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>caddy reverse-proxy --from game.example.com --to localhost:7777</code></pre></div>
+<p>or, in a <code>Caddyfile</code>:</p>
+<div class="codeblock"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>game.example.com {
+    reverse_proxy localhost:7777
+}</code></pre></div>
+<p>Caddy passes WebSockets through as they are. Open TCP ports 80 and 443
+for it (80 is only for getting the certificate) and UDP 7777 for
+desktop players. TCP 7777 can stay closed to the outside now.</p></li><li><p>In the game, browser players join <code>&quot;wss://game.example.com&quot;</code> and desktop
+players <code>&quot;game.example.com:7777&quot;</code>:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">import</span> sys
+
+<span class="tok-k">if</span> sys.platform == <span class="tok-s">&quot;emscripten&quot;</span>:  <span class="tok-c"># in the browser (Pyodide)</span>
+    ctx.net.join(<span class="tok-s">&quot;wss://game.example.com&quot;</span>)
+<span class="tok-k">else</span>:
+    ctx.net.join(<span class="tok-s">&quot;game.example.com:7777&quot;</span>)</code></pre></div>
+<p>Or always pass the <code>wss://</code> URL to browsers through the page link:
+<code>https://you.itch.io/my-game?join=wss://game.example.com</code>.</p></li><li><p>Upload the web build's zip to itch.io as an HTML game ("This file will
+be played in the browser"), as for any web build.</p></li></ol>
+<p>With nginx instead, the server block needs the upgrade headers:</p>
+<div class="codeblock"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>location / {
+    proxy_pass http://127.0.0.1:7777;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection &quot;upgrade&quot;;
+    proxy_read_timeout 1h;
+}</code></pre></div>
+<p>On a page served over plain <code>http://</code> (<code>automata-cli serve</code> while you
+work, or a LAN), <code>ws://</code> works directly and needs no proxy.</p>
 <h2 id="try-a-bad-connection">Try a bad connection<a class="anchor" href="#try-a-bad-connection" aria-label="Link to this section">#</a></h2>
 <p><code>ctx.net.simulate(latency=0.1, jitter=0.02, loss=0.05)</code> makes your
 connection worse on purpose, to see the game the way players far away or
@@ -294,12 +355,12 @@ over a simulated bad connection, and two players on a dedicated server.
 The Net Lobby's tests also find a host with a LAN search over UDP, and
 <code>search_lan(memory=True)</code> does the same inside one process.</p>
 <h2 id="where-it-works">Where it works<a class="anchor" href="#where-it-works" aria-label="Link to this section">#</a></h2>
-<div class="table"><table><thead><tr><th></th><th>Hosting, joining and Network Objects</th><th>Finding LAN games</th><th>Dedicated server</th></tr></thead><tbody><tr><td>Oberon Play</td><td>✓ (Players: 2 to 4 opens a window per extra player)</td><td>✓</td><td><code>ctx.net.host(..., dedicated=True)</code></td></tr><tr><td><code>run_scene</code> and exported desktop games</td><td>✓</td><td>✓</td><td>✓ (<code>--server</code>)</td></tr><tr><td><code>automata-cli build --target server</code></td><td></td><td></td><td>✓ (x86-64 Linux, Docker, systemd)</td></tr><tr><td>Android</td><td>✓</td><td>✓</td><td></td></tr><tr><td>The browser</td><td>Not yet: browsers can't use UDP. <code>ctx.net.host</code> and <code>join</code> report <code>net:disconnected</code> with a <code>&quot;couldn&#x27;t&quot;</code> reason. WebSocket connections come with F1f</td><td></td><td></td></tr></tbody></table></div>
+<div class="table"><table><thead><tr><th></th><th>Hosting, joining and Network Objects</th><th>Finding LAN games</th><th>Dedicated server</th></tr></thead><tbody><tr><td>Oberon Play</td><td>✓ (Players: 2 to 4 opens a window per extra player)</td><td>✓</td><td><code>ctx.net.host(..., dedicated=True)</code></td></tr><tr><td><code>run_scene</code> and exported desktop games</td><td>✓</td><td>✓</td><td>✓ (<code>--server</code>)</td></tr><tr><td><code>automata-cli build --target server</code></td><td></td><td></td><td>✓ (x86-64 Linux, Docker, systemd)</td></tr><tr><td>Android</td><td>✓</td><td>✓</td><td></td></tr><tr><td>The browser</td><td>Joining, over WebSockets (<a href="#players-in-a-web-browser">see above</a>). Hosting reports <code>net:disconnected</code></td><td></td><td></td></tr></tbody></table></div>
     </article>
     <footer class="pager"><a class="prev" href="prefabs-and-attributes.html"><small>Previous</small>Prefabs &amp; attributes</a><a class="next" href="editor-workflow.html"><small>Next</small>Editor workflow</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/oberon/multiplayer.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#play-with-several-players-in-oberon">Play with several players in Oberon</a></li><li class="l3"><a href="#the-profilers-network-view">The Profiler's Network view</a></li><li class="l3"><a href="#the-same-without-oberon">The same without Oberon</a></li><li class="l2"><a href="#host-and-join">Host and join</a></li><li class="l2"><a href="#find-games-on-your-network">Find games on your network</a></li><li class="l2"><a href="#whos-playing">Who's playing</a></li><li class="l2"><a href="#events">Events</a></li><li class="l2"><a href="#messages">Messages</a></li><li class="l2"><a href="#shared-objects">Shared objects</a></li><li class="l3"><a href="#objects-in-the-scene">Objects in the scene</a></li><li class="l3"><a href="#spawning-for-everyone">Spawning for everyone</a></li><li class="l3"><a href="#what-happens-on-the-wire">What happens on the wire</a></li><li class="l2"><a href="#dedicated-servers">Dedicated servers</a></li><li class="l2"><a href="#try-a-bad-connection">Try a bad connection</a></li><li class="l2"><a href="#testing">Testing</a></li><li class="l2"><a href="#where-it-works">Where it works</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#play-with-several-players-in-oberon">Play with several players in Oberon</a></li><li class="l3"><a href="#the-profilers-network-view">The Profiler's Network view</a></li><li class="l3"><a href="#the-same-without-oberon">The same without Oberon</a></li><li class="l2"><a href="#host-and-join">Host and join</a></li><li class="l2"><a href="#find-games-on-your-network">Find games on your network</a></li><li class="l2"><a href="#whos-playing">Who's playing</a></li><li class="l2"><a href="#events">Events</a></li><li class="l2"><a href="#messages">Messages</a></li><li class="l2"><a href="#shared-objects">Shared objects</a></li><li class="l3"><a href="#objects-in-the-scene">Objects in the scene</a></li><li class="l3"><a href="#spawning-for-everyone">Spawning for everyone</a></li><li class="l3"><a href="#what-happens-on-the-wire">What happens on the wire</a></li><li class="l2"><a href="#dedicated-servers">Dedicated servers</a></li><li class="l2"><a href="#players-in-a-web-browser">Players in a web browser</a></li><li class="l3"><a href="#wss-a-game-on-itchio-or-any-https-page">wss://: a game on itch.io (or any HTTPS page)</a></li><li class="l2"><a href="#try-a-bad-connection">Try a bad connection</a></li><li class="l2"><a href="#testing">Testing</a></li><li class="l2"><a href="#where-it-works">Where it works</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

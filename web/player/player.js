@@ -14,7 +14,12 @@
 // each frame until it returns false. Between frames it passes the page's input on
 // (keys, mouse, pointer lock, touches, gamepads), tells the engine when
 // the tab is hidden, and plays the sound the engine mixed through an
-// AudioWorklet (audio-worklet.js).
+// AudioWorklet (audio-worklet.js). A multiplayer game's connections are
+// WebSockets this page opens and carries the packets of (see Network).
+//
+// `?join=ADDRESS` joins that server as the game starts (as the
+// AUTOMATA_NET_JOIN environment variable does on desktop), and
+// `?name=NAME` is the player's name there: links that invite to a game.
 //
 // `window.automata` holds what CI reads: the phase, timings in
 // milliseconds since navigation, frame count, errors, input and audio
@@ -33,6 +38,7 @@ const stats = (window.automata = {
   pointer: { wanted: false, locked: false, requests: 0, errors: 0 },
   audio: { state: "off", rate: 0, posted: 0, peak: 0, played: 0, queued: 0, dropped: 0, underruns: 0 },
   storage: { mounted: false, syncs: 0, files: [], error: null },
+  net: { opened: 0, open: 0, sent: 0, received: 0, closed: 0, urls: [], errors: [] },
   touchScreen: false,
   game: null,
 });
@@ -348,6 +354,129 @@ function installFullscreen() {
   });
 }
 
+// --- Network ----------------------------------------------------------
+
+// A server's address as a WebSocket URL: `ws://` and `wss://` URLs as
+// they are; a host (and port, else 7777) with this page's kind: an HTTPS
+// page (itch.io) may only open `wss://`.
+function socketUrl(address) {
+  if (/^wss?:\/\//i.test(address)) return address;
+  const scheme = location.protocol === "https:" ? "wss" : "ws";
+  let host = address;
+  if ((host.match(/:/g) || []).length > 1 && !host.startsWith("[")) host = `[${host}]`; // bare IPv6
+  if (!/:\d+$/.test(host)) host = `${host}:7777`;
+  return `${scheme}://${host}`;
+}
+
+// The game's connections: after each frame the engine says which sockets
+// to open, what to send and which to close (`web_net_take`, packed as
+// `[kind u8][socket u32][length u32][bytes]`); before the next, the page
+// hands over what arrived (`web_net_deliver`) and which sockets closed
+// (`web_net_closed`). One binary message is one packet.
+function installNet(core) {
+  const net = stats.net;
+  const sockets = new Map();
+  const arrived = [];
+  const ended = [];
+  const text = new TextDecoder();
+  const end = (id, reason) => {
+    sockets.delete(id);
+    ended.push([id, reason]);
+    net.closed += 1;
+    if (net.errors.length < 20) net.errors.push(reason);
+  };
+  const open = (id, address) => {
+    let url = address;
+    try {
+      url = socketUrl(address);
+      net.urls.push(url);
+      const ws = new WebSocket(url);
+      ws.binaryType = "arraybuffer";
+      const socket = { ws, open: false, waiting: [] };
+      sockets.set(id, socket);
+      net.opened += 1;
+      ws.onopen = () => {
+        socket.open = true;
+        net.open += 1;
+        for (const packet of socket.waiting) ws.send(packet);
+        socket.waiting = [];
+      };
+      ws.onmessage = (event) => {
+        if (event.data instanceof ArrayBuffer) arrived.push([id, new Uint8Array(event.data)]);
+      };
+      // Browsers follow a failed connection's error with a close; not
+      // every WebSocket does, so the error already says it.
+      ws.onerror = () => {
+        if (!socket.open && sockets.get(id) === socket) end(id, `couldn't reach ${url}`);
+      };
+      ws.onclose = (event) => {
+        if (sockets.get(id) !== socket) return; // the game closed it
+        if (socket.open) net.open -= 1;
+        end(id, socket.open ? `connection closed (${event.code})` : `couldn't reach ${url}`);
+      };
+    } catch (error) {
+      // An HTTPS page may not open ws:// (mixed content): it throws.
+      const reason =
+        location.protocol === "https:" && /^ws:/i.test(url)
+          ? `${url}: an HTTPS page can only reach wss:// servers (see the multiplayer guide)`
+          : `${url}: ${error && error.message ? error.message : error}`;
+      console.warn("automata:", reason);
+      end(id, reason);
+    }
+  };
+  const run = (bytes) => {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let at = 0;
+    while (at + 9 <= bytes.byteLength) {
+      const kind = view.getUint8(at);
+      const id = view.getUint32(at + 1, true);
+      const length = view.getUint32(at + 5, true);
+      const data = bytes.slice(at + 9, at + 9 + length);
+      at += 9 + length;
+      const socket = sockets.get(id);
+      if (kind === 1) {
+        open(id, text.decode(data));
+      } else if (kind === 2 && socket) {
+        net.sent += 1;
+        if (socket.open) socket.ws.send(data);
+        else if (socket.waiting.length < 64) socket.waiting.push(data);
+      } else if (kind === 3 && socket) {
+        sockets.delete(id);
+        if (socket.open) net.open -= 1;
+        socket.ws.close(1000);
+      }
+    }
+  };
+  return {
+    beforeFrame() {
+      for (const [id, packet] of arrived.splice(0)) {
+        net.received += 1;
+        core.web_net_deliver(id, packet);
+      }
+      for (const [id, reason] of ended.splice(0)) core.web_net_closed(id, reason);
+    },
+    afterFrame() {
+      const proxy = core.web_net_take();
+      let bytes;
+      try {
+        bytes = proxy.toJs();
+      } finally {
+        proxy.destroy();
+      }
+      if (bytes.byteLength) run(bytes);
+    },
+  };
+}
+
+// `?join=` and `?name=`: the environment the game starts with.
+function startEnvironment() {
+  const params = new URLSearchParams(location.search);
+  const env = {};
+  if (params.get("join")) env.AUTOMATA_NET_JOIN = params.get("join");
+  if (params.get("name")) env.AUTOMATA_PLAYER_NAME = params.get("name");
+  return env;
+}
+
 // --- Saves and settings ----------------------------------------------
 
 // Where games keep saves and settings (automata.script_api.WEB_DATA_DIR).
@@ -467,7 +596,12 @@ async function start() {
 
   await mountStorage(pyodide);
   stats.touchScreen = touchScreen();
-  if (stats.touchScreen) pyodide.runPython("import os\nos.environ['AUTOMATA_TOUCH_CONTROLS'] = '1'");
+  const env = startEnvironment();
+  if (stats.touchScreen) env.AUTOMATA_TOUCH_CONTROLS = "1";
+  if (Object.keys(env).length) {
+    pyodide.globals.set("_automata_env", pyodide.toPy(env));
+    pyodide.runPython("import os\nos.environ.update(_automata_env)\ndel _automata_env");
+  }
 
   stats.phase = "game";
   status.textContent = "Starting the game…";
@@ -491,6 +625,7 @@ async function start() {
 
   const webFrame = core.web_frame;
   const input = installInput(pyodide, core);
+  const net = installNet(core);
   installFullscreen();
   stats.phase = "running";
   status.textContent = "";
@@ -500,8 +635,10 @@ async function start() {
     let going;
     try {
       input.beforeFrame();
+      net.beforeFrame();
       going = webFrame(canvas.width, canvas.height);
       input.afterFrame();
+      net.afterFrame();
       pumpAudio(core);
     } catch (error) {
       fail(error);

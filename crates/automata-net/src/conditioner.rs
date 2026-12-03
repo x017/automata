@@ -160,6 +160,10 @@ impl Transport for Conditioned {
         self.inner.recv()
     }
 
+    fn closed(&mut self) -> Option<(Addr, String)> {
+        self.inner.closed()
+    }
+
     fn tick(&mut self, now: Duration) {
         self.now = now;
         self.inner.tick(now);
