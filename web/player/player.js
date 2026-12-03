@@ -18,8 +18,10 @@
 // WebSockets this page opens and carries the packets of (see Network).
 //
 // `?join=ADDRESS` joins that server as the game starts (as the
-// AUTOMATA_NET_JOIN environment variable does on desktop), and
-// `?name=NAME` is the player's name there: links that invite to a game.
+// AUTOMATA_NET_JOIN environment variable does on desktop), or the game
+// with that join code (`?join=ABCD-12`) on the game's relay (`?relay=`
+// names another, as AUTOMATA_NET_RELAY does), and `?name=NAME` is the
+// player's name there: links that invite to a game.
 //
 // `window.automata` holds what CI reads: the phase, timings in
 // milliseconds since navigation, frame count, errors, input and audio
@@ -468,11 +470,12 @@ function installNet(core) {
   };
 }
 
-// `?join=` and `?name=`: the environment the game starts with.
+// `?join=`, `?relay=` and `?name=`: the environment the game starts with.
 function startEnvironment() {
   const params = new URLSearchParams(location.search);
   const env = {};
   if (params.get("join")) env.AUTOMATA_NET_JOIN = params.get("join");
+  if (params.get("relay")) env.AUTOMATA_NET_RELAY = params.get("relay");
   if (params.get("name")) env.AUTOMATA_PLAYER_NAME = params.get("name");
   return env;
 }

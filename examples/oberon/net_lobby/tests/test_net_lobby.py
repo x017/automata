@@ -180,3 +180,42 @@ def test_a_guest_joins_over_a_websocket_as_browsers_do(tmp_path):
     assert sorted(map(tuple, h["emotes"])) == [(1, "wave"), (2, "wave")]
     assert "Web left (left)" in h["chat"]
     assert "lobby: Web joined" in out_host
+
+
+def test_host_and_guest_meet_behind_a_relay_with_a_join_code(tmp_path):
+    # A relay (automata-cli relay's, run here) between two processes: the
+    # host gets a join code from it and the guest joins with the code, as
+    # over the internet with no ports opened (ROADMAP F1g).
+    import threading
+
+    relay = at.NetRelay(free_udp_port())
+    address = f"127.0.0.1:{relay.port}"
+    env = {"AUTOMATA_NET_RELAY": address}
+    host = play(600, {**env, "LOBBY_HOST": "relay", "LOBBY_NAME": "Ann"}, tmp_path / "host.json")
+    lines = []
+    reader = threading.Thread(target=lambda: lines.extend(host.stdout), daemon=True)
+    reader.start()
+    log, guest, code = [], None, None
+    deadline = time.monotonic() + 120
+    while time.monotonic() < deadline and (host.poll() is None or (guest and guest.poll() is None)):
+        log += relay.update()
+        if code is None:
+            said = [line for line in list(lines) if "lobby: join code " in line]
+            if said:
+                code = said[0].split("join code ")[1].strip()
+                guest = play(240, {**env, "LOBBY_JOIN": code.lower(), "LOBBY_NAME": "Bo"},
+                             tmp_path / "guest.json")
+        time.sleep(0.002)
+    reader.join(timeout=10)
+    out_guest = guest.communicate(timeout=30)[0] if guest else ""
+    assert code, "".join(lines)
+    assert host.wait(timeout=30) == 0, "".join(lines)
+    assert guest.returncode == 0, out_guest
+    h = json.loads((tmp_path / "host.json").read_text())
+    g = json.loads((tmp_path / "guest.json").read_text())
+    assert h["code"] == code and g["code"] is None
+    assert g["players"] == [[1, "Ann"], [2, "Bo"]] and g["mode"] == "client"
+    assert sorted(map(tuple, h["emotes"])) == [(1, "wave"), (2, "wave")]
+    assert "Bo left (left)" in h["chat"]
+    assert log[0] == f"game {code} opened; 1 open"
+    assert log[-1].startswith(f"game {code} closed"), log

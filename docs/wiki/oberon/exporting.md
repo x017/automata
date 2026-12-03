@@ -162,6 +162,7 @@ automata-cli stage my_game --zip game.zip   # …and zipped, for the web player
 automata-cli build my_game --target all     # or linux / windows / macos / android / web
 automata-cli build my_game --target server  # a headless dedicated server (Linux)
 automata-cli serve my_game                  # play the web build in your browser
+automata-cli relay                          # a relay for join codes (port 7778)
 ```
 
 A code-first game, written in Python with `at.Game` and no scene file,
@@ -439,6 +440,11 @@ port, player limit and name come from `build.ron`'s `server: (port: 7777,
 max_players: 8, name: "")`. It isn't part of `--target all`; list `Server`
 in `targets` to build it every time. See
 [Multiplayer: Dedicated servers](multiplayer.md#dedicated-servers).
+
+A game whose players host with join codes names its relay in `build.ron`
+(`relay: "relay.example.com"`); every export copies it into `game.json`.
+The relay itself is `automata-cli relay`, run wherever you like: see
+[Multiplayer: Join codes](multiplayer.md#join-codes-no-ports-to-open).
 
 ## Steam
 

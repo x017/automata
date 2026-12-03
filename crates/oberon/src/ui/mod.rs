@@ -10131,6 +10131,7 @@ mod tests {
                 objects: 12,
                 players: vec![(1, "Player 1".into(), 0.0), (2, "Player 2".into(), 205.0)],
                 conditions: crate::players::NET_PRESETS[2].conditions,
+                code: None,
             });
         }
         ui.frame(&mut c, &doc, Pointer::default(), None);

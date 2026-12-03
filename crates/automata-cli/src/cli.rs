@@ -5,6 +5,7 @@
 //! automata-cli build [PROJECT] [--target linux|windows|macos|android|web|server|all]
 //!                    [--template DIR] [--key FILE] [--abis arm64-v8a,x86_64]
 //! automata-cli serve [PROJECT | FOLDER] [--port 8000] [--host 127.0.0.1]
+//! automata-cli relay [--port 7778]
 //! automata-cli init [PROJECT] [--scene level.ron | --main main.py] [--package ID]
 //! automata-cli keygen FILE [--name NAME]
 //! automata-cli check [PROJECT]
@@ -29,6 +30,7 @@ usage:
   automata-cli build [PROJECT] [--target linux|windows|macos|android|web|server|all]
                      [--template DIR] [--key FILE] [--abis arm64-v8a,x86_64]
   automata-cli serve [PROJECT | FOLDER] [--port 8000] [--host 127.0.0.1]
+  automata-cli relay [--port 7778]
   automata-cli init [PROJECT] [--scene SCENE.ron | --main MAIN.py] [--name NAME]
                     [--package com.you.game] [--bundle-id com.you.game]
   automata-cli keygen FILE [--name \"Your Name\"]
@@ -63,7 +65,12 @@ build.ron's server.port (7777) for up to server.max_players players (8), with
 a Dockerfile, a systemd unit and a README beside it (`all` leaves it out).
 `stage` writes only the game folder a build ships (game files and game.json),
 by default to PROJECT/<output>/game; `--zip` also zips it (the game.zip the
-web player loads; the same files always give the same bytes).";
+web player loads; the same files always give the same bytes).
+`relay` runs a relay for your games until Ctrl+C: hosts get a short join code
+from it (ctx.net.host(relay=True)) and players join with the code
+(ctx.net.join(\"ABCD-12\")), with no ports opened on their routers. Run it on
+a machine everyone can reach, open UDP and TCP --port (7778) there, and put
+its address in build.ron's relay (\"relay.example.com\").";
 
 struct Args {
     positional: Vec<String>,
@@ -233,6 +240,7 @@ pub fn run(args: impl IntoIterator<Item = String>, program: &str) -> Result<(), 
             }
         }
         "serve" => serve(&args)?,
+        "relay" => relay(&args)?,
         "keygen" => keygen(&args, program)?,
         "templates" => templates(&args, program)?,
         "help" | "-h" | "--help" => println!("{}", usage(program)),
@@ -273,6 +281,26 @@ fn serve(args: &Args) -> Result<(), String> {
     println!("serving {}", root.display());
     println!("play: {}  (Ctrl+C stops)", server.url());
     server.wait();
+    Ok(())
+}
+
+/// `relay [--port N]`: a relay for join codes, until the process stops.
+fn relay(args: &Args) -> Result<(), String> {
+    let port = match args.flag("port") {
+        Some(p) => p
+            .parse::<u16>()
+            .map_err(|_| format!("--port {p}: not a port number"))?,
+        None => automata_net::RELAY_PORT,
+    };
+    let mut relay = automata_net::Relay::bind(port)
+        .map_err(|e| format!("could not run the relay on port {port}: {e}"))?;
+    println!("relay on UDP and TCP port {} (Ctrl+C stops)", relay.port());
+    println!(
+        "games reach it with relay: \"<this machine's address>:{}\" in build.ron",
+        relay.port()
+    );
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    relay.run(&stop, &mut |line| println!("{line}"));
     Ok(())
 }
 
@@ -367,4 +395,30 @@ fn templates(args: &Args, program: &str) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run_args(args: &[&str]) -> Result<(), String> {
+        run(args.iter().map(ToString::to_string), "automata-cli")
+    }
+
+    #[test]
+    fn the_relay_command_says_what_is_wrong() {
+        assert!(USAGE.contains("automata-cli relay [--port 7778]"));
+        assert_eq!(
+            run_args(&["relay", "--port", "lots"]),
+            Err("--port lots: not a port number".into())
+        );
+        // A port someone else has.
+        let taken = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+        let port = taken.local_addr().unwrap().port();
+        let err = run_args(&["relay", "--port", &port.to_string()]).unwrap_err();
+        assert!(
+            err.starts_with(&format!("could not run the relay on port {port}:")),
+            "{err}"
+        );
+    }
 }

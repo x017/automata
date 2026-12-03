@@ -164,6 +164,14 @@ impl Transport for Conditioned {
         self.inner.closed()
     }
 
+    fn failed(&mut self) -> Option<String> {
+        self.inner.failed()
+    }
+
+    fn join_code(&self) -> Option<String> {
+        self.inner.join_code()
+    }
+
     fn tick(&mut self, now: Duration) {
         self.now = now;
         self.inner.tick(now);

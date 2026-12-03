@@ -2,18 +2,20 @@
 
 Play with friends over a LAN or the internet. One player **hosts** (their
 game is the *server*) and the others **join** it, by picking it from the
-games on their network or by address. A game can also run on a
+games on their network, by address, or with a short **join code** through
+a relay. A game can also run on a
 **dedicated server**: a headless copy that hosts without playing. Everyone runs
 the same scenes and the same scripts, and `ctx.net` tells each script who's
 playing and carries messages between machines.
 
-> **What's here so far (ROADMAP F1b to F1e):** connections, the player
+> **What's here so far (ROADMAP F1b to F1g):** connections, the player
 > list, join and leave events, messages, objects that copy themselves to
 > every machine (**Network Objects**), Play with 2 to 4 players in Oberon,
 > over a simulated bad connection if you like, with the traffic in the
-> Profiler, finding games on the LAN, and dedicated servers
-> (`automata-cli build --target server`). Browser players, join codes and
-> Steam come next. See the ROADMAP (F1).
+> Profiler, finding games on the LAN, dedicated servers
+> (`automata-cli build --target server`), players in a web browser, and
+> join codes through a relay you run (`automata-cli relay`). Steam comes
+> next. See the ROADMAP (F1).
 
 Three examples:
 
@@ -473,6 +475,107 @@ location / {
 On a page served over plain `http://` (`automata-cli serve` while you
 work, or a LAN), `ws://` works directly and needs no proxy.
 
+## Join codes: no ports to open
+
+Joining by address over the internet only works if the host opened a port
+on their router (port forwarding), which most players can't or won't do.
+A **relay** gets around that: it's a small server that the host and the
+players all connect *out* to, and it passes their packets between them.
+The host gets a short **join code** from it, like `ABCD-12`, and tells it
+to friends, who type it in. Nobody opens anything.
+
+AUTOMATA doesn't run a public relay: you run one for your game, on any
+machine everyone can reach (a $5 VPS is plenty):
+
+1. Start it there. It listens on UDP and, for browser players, TCP, both
+   on port 7778:
+
+   ```
+   automata-cli relay            # or: automata-cli relay --port 9000
+   ```
+
+   It prints a line each time a game opens or closes, and runs until
+   Ctrl+C. Open UDP and TCP 7778 in the machine's firewall. To keep it
+   running, a systemd unit (`/etc/systemd/system/automata-relay.service`,
+   then `systemctl enable --now automata-relay`) does:
+
+   ```ini
+   [Unit]
+   Description=AUTOMATA relay
+   After=network-online.target
+
+   [Service]
+   ExecStart=/usr/local/bin/automata-cli relay --port 7778
+   DynamicUser=yes
+   Restart=always
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+2. Put its address in the game's `build.ron` (port 7778 unless you give
+   one; exports copy it into `game.json`):
+
+   ```ron
+   BuildConfig(
+       name: "My Game",
+       version: "1.0",
+       relay: "relay.example.com",
+   )
+   ```
+3. Host through it and show the code; join with a code:
+
+   ```python
+   # scripts/lobby.py
+   def update(entity, ctx):
+       if ctx.net.offline and ctx.input.just_pressed("h"):
+           ctx.net.host(max_players=4, relay=True)
+       if ctx.net.code:  # a frame or two after hosting
+           ctx.hud.text(f"Join code: {ctx.net.code}", 24, 32)
+
+   def join_with(ctx, code):       # what the player typed
+       ctx.net.join(code)          # "ABCD-12", "abcd12" or "abcd 12"
+   ```
+
+Everything else is as when joining by address: the same events, messages
+and Network Objects, and players must have the same game and version.
+
+- **Codes** are four letters and two digits. They never use `I` or `O`
+  (they look like `1` and `0`). A code is good while the host's game
+  lasts; hosting again gives a new one. A code nobody hosts ends in
+  `net:disconnected` with `"couldn't connect: no game has that code…"`.
+- **Another relay** for one call: `ctx.net.host(relay="relay2.example.com")`,
+  or `ctx.net.join("ABCD-12@relay2.example.com")`. The
+  `AUTOMATA_NET_RELAY` environment variable stands in for `build.ron`'s
+  (to try a game against a relay on your own machine:
+  `AUTOMATA_NET_RELAY=127.0.0.1`), and `AUTOMATA_NET_HOST=relay` hosts
+  through it as the game starts.
+- **Browsers** join with codes too, over a WebSocket to the relay's TCP
+  port (a page link: `?join=ABCD-12`, or `?join=ABCD-12&relay=…` for
+  another relay). On a plain `http://` page that just works. On an HTTPS
+  page (itch.io) the WebSocket must be `wss://`, so put Caddy in front of
+  the relay as in [the `wss://` guide](#wss-a-game-on-itchio-or-any-https-page)
+  (`caddy reverse-proxy --from relay.example.com --to localhost:7778`)
+  and give browsers that URL, while desktop and phones keep the UDP
+  address:
+
+  ```python
+  import sys
+
+  relay = "wss://relay.example.com" if sys.platform == "emscripten" else "relay.example.com"
+  ctx.net.join(f"{code}@{relay}")
+  ```
+- **If the relay goes away,** the host's game ends with
+  `net:disconnected` (`"lost the relay at …"`), and its players' with
+  `"server closed"`. If it can't be reached at all, hosting ends at once
+  with `"couldn't host: the relay at … didn't answer"`.
+- **What the relay sees:** who's connected, and how much they send. It
+  forwards packets without reading them; the game's own handshake still
+  runs end to end, so it can't put players of another game in yours.
+  Each relay takes up to 4096 games of up to 256 players. A host silent
+  for 15 seconds is dropped.
+- **Latency:** every packet takes a detour through the relay, so pick a
+  machine near your players.
+
 ## Try a bad connection
 
 `ctx.net.simulate(latency=0.1, jitter=0.02, loss=0.05)` makes your
@@ -503,7 +606,11 @@ def test_two_players(monkeypatch):
 ```
 
 `at.NetSession` is the connection itself, for tools and tests: `host`,
-`join`, `send`, `update(delta)` (returns the events) and `flush()`. See
+`join`, `send`, `update(delta)` (returns the events) and `flush()`.
+`at.NetRelay(port)` is a relay in the test's process (`memory=True`: on
+the in-process network); call its `update()` while the game runs.
+The Net Lobby's tests run a host and a guest as two processes that meet
+through one with a join code. See
 the Net Lobby's tests for both kinds, the Net Courtyard's for two
 processes checking each other's Network Objects, and Co-op Crates' for
 three processes started with `AUTOMATA_NET_HOST` / `AUTOMATA_NET_JOIN`
@@ -513,10 +620,10 @@ The Net Lobby's tests also find a host with a LAN search over UDP, and
 
 ## Where it works
 
-| | Hosting, joining and Network Objects | Finding LAN games | Dedicated server |
-|---|---|---|---|
-| Oberon Play | ✓ (Players: 2 to 4 opens a window per extra player) | ✓ | `ctx.net.host(..., dedicated=True)` |
-| `run_scene` and exported desktop games | ✓ | ✓ | ✓ (`--server`) |
-| `automata-cli build --target server` | | | ✓ (x86-64 Linux, Docker, systemd) |
-| Android | ✓ | ✓ | |
-| The browser | Joining, over WebSockets ([see above](#players-in-a-web-browser)). Hosting reports `net:disconnected` | | |
+| | Hosting, joining and Network Objects | Finding LAN games | Join codes | Dedicated server |
+|---|---|---|---|---|
+| Oberon Play | ✓ (Players: 2 to 4 opens a window per extra player) | ✓ | ✓ | `ctx.net.host(..., dedicated=True)` |
+| `run_scene` and exported desktop games | ✓ | ✓ | ✓ | ✓ (`--server`) |
+| `automata-cli build --target server` | | | | ✓ (x86-64 Linux, Docker, systemd) |
+| Android | ✓ | ✓ | ✓ | |
+| The browser | Joining, over WebSockets ([see above](#players-in-a-web-browser)). Hosting reports `net:disconnected` | | Joining | |

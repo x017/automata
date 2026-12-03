@@ -9310,8 +9310,9 @@ NET_EVENTS = ("connected", "player_joined", "player_left", "disconnected")
 
 #: Environment variables that start a game's networking before its scripts
 #: do (Oberon's Play with more than one player, dedicated hosts, tests):
-#: host on a port (``"0"``: a free one; ``"memory:<port>"``: in process),
-#: join an address, how many may play, and a simulated connection
+#: host on a port (``"0"``: a free one; ``"memory:<port>"``: in process;
+#: ``"relay"``: through the game's relay), join an address or a join code,
+#: how many may play, and a simulated connection
 #: (:func:`parse_net_simulate`'s text).
 NET_HOST_ENV = "AUTOMATA_NET_HOST"
 NET_JOIN_ENV = "AUTOMATA_NET_JOIN"
@@ -9321,6 +9322,11 @@ NET_SIMULATE_ENV = "AUTOMATA_NET_SIMULATE"
 #: isn't a player, named :data:`NET_SERVER_NAME_ENV` in LAN searches.
 NET_DEDICATED_ENV = "AUTOMATA_NET_DEDICATED"
 NET_SERVER_NAME_ENV = "AUTOMATA_NET_SERVER_NAME"
+#: The relay join codes go through, in place of ``build.ron``'s ``relay``
+#: (to try a game against a relay of your own).
+NET_RELAY_ENV = "AUTOMATA_NET_RELAY"
+#: The port a relay listens on unless its address says otherwise.
+NET_RELAY_PORT = 7778
 #: How many game ports, from :data:`NET_DEFAULT_PORT` up, a LAN search
 #: asks (games hosted on them can be found).
 NET_LAN_PORTS = 10
@@ -9493,6 +9499,41 @@ def _net_identity(base):
     return os.path.basename(os.path.abspath(base)), ""
 
 
+def _net_relay(base):
+    """The relay join codes go through: :data:`NET_RELAY_ENV`, else
+    ``build.ron``'s ``relay`` in ``base`` or its parent, else an exported
+    game's ``game.json``'s; ``""`` for none."""
+    import re
+
+    env = os.environ.get(NET_RELAY_ENV, "").strip()
+    if env:
+        return env
+    for folder in (base, os.path.dirname(base)):
+        try:
+            with open(os.path.join(folder, "build.ron"), encoding="utf-8") as f:
+                text = f.read()
+        except OSError:
+            pass
+        else:
+            found = re.search(r'(?<![\w.])relay\s*:\s*"((?:[^"\\]|\\.)*)"', text)
+            return found.group(1).strip() if found else ""
+        try:
+            with open(os.path.join(folder, "game.json"), encoding="utf-8") as f:
+                manifest = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if isinstance(manifest, dict) and manifest.get("name"):
+            return str(manifest.get("relay") or "").strip()
+    return ""
+
+
+def _is_join_code(text):
+    """Whether ``text`` is shaped like a join code (``"ABCD-12"``)."""
+    import re
+
+    return re.fullmatch(r"[A-Za-z]{4}[- ]?[0-9]{2}", text.strip()) is not None
+
+
 def _net_target(to):
     if to is None:
         return "all"
@@ -9545,14 +9586,22 @@ class Net:
     Games only find each other when they're the same game: ``build.ron``'s
     ``name`` and ``version`` must match the host's (otherwise
     ``net:disconnected`` says ``"wrong game"`` or ``"wrong version"``).
+
+    Over the internet, joining by address needs the host to open a port
+    on their router. A **relay** avoids that: the game's makers run one
+    (``automata-cli relay``) and put its address in ``build.ron``'s
+    ``relay``; then ``ctx.net.host(relay=True)`` gets a join code
+    (:attr:`code`, like ``"ABCD-12"``) and the others
+    ``ctx.net.join("ABCD-12")``.
     """
 
     def __init__(self, host):
         self._host = host
         self._ops = []
         self._state = {"mode": "offline", "me": 1, "players": [], "rtt": 0.0, "port": None,
-                       "bw": [0.0, 0.0]}
+                       "bw": [0.0, 0.0], "code": None}
         self._identity = None
+        self._relay = None
         self._local = []  # loop-back messages when the driver has no networking
         #: How the environment started the game ("host"/"join"), "" if it
         #: didn't, None before the first frame looked.
@@ -9630,6 +9679,27 @@ class Net:
     def port(self) -> int | None:
         """The port you host on (or send from), or None offline."""
         return self._state.get("port")
+
+    @property
+    def code(self) -> str | None:
+        """The **join code** of the game you host through a relay
+        (``host(relay=True)``): what the others type to join it, like
+        ``"ABCD-12"``. None until the relay answers (a frame or two), and
+        when not hosting through one. Show it on screen::
+
+            if ctx.net.code:
+                ctx.hud.text(f"Join code: {ctx.net.code}", (40, 40))
+        """
+        return self._state.get("code") or None
+
+    @property
+    def relay(self) -> str:
+        """The relay join codes go through: ``build.ron``'s ``relay`` (an
+        exported game's ``game.json`` has it too), or the
+        ``AUTOMATA_NET_RELAY`` environment variable; ``""`` for none."""
+        if self._relay is None:
+            self._relay = _net_relay(self._host.backend.base_dir())
+        return self._relay
 
     @property
     def bandwidth(self) -> tuple[float, float]:
@@ -9754,13 +9824,14 @@ class Net:
             if not host and not join:
                 return
             if host:
+                relay = host.lower() == "relay"
                 memory = host.lower().startswith("memory:")
-                port = int(host.split(":", 1)[1] if memory else host)
+                port = 0 if relay else int(host.split(":", 1)[1] if memory else host)
                 players = int(str(env.get(NET_MAX_PLAYERS_ENV, "") or 4))
                 dedicated = _env_flag(env.get(NET_DEDICATED_ENV))
                 name = str(env.get(NET_SERVER_NAME_ENV, "") or "").strip() or None
                 self.host(port, max_players=players, memory=memory, dedicated=dedicated,
-                          name=name)
+                          name=name, relay=relay)
                 self._auto = "host"
             else:
                 self.join(join)
@@ -9769,7 +9840,8 @@ class Net:
             log("warn", f"couldn't start the network game from the environment: {exc}")
 
     def host(self, port: int = NET_DEFAULT_PORT, max_players: int = 4, name: str | None = None,
-             *, memory: bool = False, dedicated: bool = False) -> None:
+             *, memory: bool = False, dedicated: bool = False,
+             relay: "bool | str" = False) -> None:
         """Starts hosting: others can join on ``port`` (UDP, and WebSockets
         on the same TCP port for players in a web browser; ``0`` picks a
         free one, see :attr:`port`), up to ``max_players`` with you. You
@@ -9785,7 +9857,16 @@ class Net:
         machine runs the game for the others but doesn't play, so it isn't
         among :attr:`players`, gets no ``net:player_joined`` for itself and
         ``max_players`` counts only those who join; ``name`` is what LAN
-        searches show (default: the game's name and ``"server"``)."""
+        searches show (default: the game's name and ``"server"``).
+
+        ``relay=True`` hosts through the game's **relay** (``build.ron``'s
+        ``relay``, a server its makers run with ``automata-cli relay``)
+        instead of on a port: nobody opens a port on their router, and the
+        relay gives the game a short **join code** (:attr:`code`, like
+        ``"ABCD-12"``) that the others pass to :meth:`join`. Give the relay's
+        address instead of True to use another one. If the relay doesn't
+        answer, ``net:disconnected`` says so; if it goes away mid-game, the
+        game ends the same way."""
         self._need_driver("host")
         if self._already_started("host"):
             return
@@ -9794,14 +9875,29 @@ class Net:
             raise ValueError(f"port must be 0 to 65535, not {port}")
         if not 1 <= max_players <= 64:
             raise ValueError(f"max_players must be 1 to 64, not {max_players}")
+        if relay is True:
+            relay = self.relay
+            if not relay:
+                raise ValueError("host(relay=True) needs a relay: put its address in "
+                                 "build.ron's relay (\"relay.example.com\"), or pass it: "
+                                 "host(relay=\"relay.example.com\")")
+        elif relay is False or relay is None:
+            relay = None
+        else:
+            relay = str(relay).strip()
+            if not relay:
+                raise ValueError("host(relay=...) needs the relay's address")
         game, version = self.game
         if dedicated and name is None:
             name = f"{game} server"
-        self._ops.append(["host", {"port": port, "max_players": max_players,
-                                   "name": self._name(name), "game": game, "version": version,
-                                   "memory": bool(memory), "dedicated": bool(dedicated)}])
-        self._state = {**self._state, "mode": "hosting", "me": 1, "players": [], "port": port,
-                       "dedicated": bool(dedicated), "lan": []}
+        op = {"port": port, "max_players": max_players, "name": self._name(name), "game": game,
+              "version": version, "memory": bool(memory), "dedicated": bool(dedicated)}
+        if relay:
+            op["relay"] = relay
+        self._ops.append(["host", op])
+        self._state = {**self._state, "mode": "hosting", "me": 1, "players": [],
+                       "port": None if relay else port, "dedicated": bool(dedicated), "lan": [],
+                       "code": None}
         self._lan = None
 
     def join(self, address: "str | LanGame", name: str | None = None) -> None:
@@ -9812,6 +9908,12 @@ class Net:
         :attr:`connecting` until the host answers: then ``net:connected`` and a ``net:player_joined`` for
         everyone there, or ``net:disconnected`` with the reason. Leaves any
         game you're in first (unless the game was :attr:`started_for_you`).
+
+        A **join code** (``"ABCD-12"``, from a host's :attr:`code`) joins
+        that game through the game's relay (:attr:`relay`); give the relay
+        with it to use another one: ``"ABCD-12@relay.example.com"``. Codes
+        read however they're typed (``"abcd12"``). A code nobody hosts
+        ends in ``net:disconnected`` saying so.
 
         In a web browser the game joins over a WebSocket the page opens:
         ``"game.example.com:7777"`` becomes ``ws://`` (``wss://`` on an
@@ -9827,10 +9929,16 @@ class Net:
         if not address:
             raise ValueError("join needs an address, like \"192.168.1.20:7777\"")
         game, version = self.game
-        self._ops.append(["join", {"address": address, "name": self._name(name), "game": game,
-                                   "version": version}])
+        op = {"address": address, "name": self._name(name), "game": game, "version": version}
+        if "@" not in address and _is_join_code(address):
+            if not self.relay:
+                raise ValueError(f"joining with a code ({address!r}) needs the game's relay: put "
+                                 "its address in build.ron's relay, or give it with the code: "
+                                 f"\"{address}@relay.example.com\"")
+            op["relay"] = self.relay
+        self._ops.append(["join", op])
         self._state = {**self._state, "mode": "connecting", "me": 0, "players": [], "lan": [],
-                       "dedicated": False}
+                       "dedicated": False, "code": None}
         self._lan = None
 
     def leave(self) -> None:
@@ -9840,7 +9948,7 @@ class Net:
             return
         self._ops.append(["leave"])
         self._state = {**self._state, "mode": "offline", "me": 1, "players": [], "port": None,
-                       "dedicated": False}
+                       "dedicated": False, "code": None}
 
     def kick(self, player: int | NetPlayer) -> None:
         """The host removes a player (they get ``net:disconnected``,
@@ -9975,7 +10083,8 @@ class NetDriver:
         players = [[pid, name, s.rtt(pid) if hosting else 0.0] for pid, name in s.players]
         return {"mode": s.mode, "me": s.me, "players": players,
                 "rtt": 0.0 if hosting else s.rtt(), "port": s.port, "bw": list(s.bandwidth),
-                "dedicated": s.dedicated, "lan": [list(g) for g in s.lan_games]}
+                "dedicated": s.dedicated, "lan": [list(g) for g in s.lan_games],
+                "code": getattr(s, "code", None)}
 
     def apply(self, ops, log=None):
         """Runs a frame's requests, then sends what they queued."""
@@ -9985,11 +10094,18 @@ class NetDriver:
                 kind = op[0]
                 if kind == "host":
                     a = op[1]
-                    s.host(a["port"], a["max_players"], a["name"], a["game"], a["version"],
-                           a.get("memory", False), a.get("dedicated", False))
+                    if a.get("relay"):
+                        s.host(a["port"], a["max_players"], a["name"], a["game"], a["version"],
+                               a.get("memory", False), a.get("dedicated", False), a["relay"])
+                    else:
+                        s.host(a["port"], a["max_players"], a["name"], a["game"], a["version"],
+                               a.get("memory", False), a.get("dedicated", False))
                 elif kind == "join":
                     a = op[1]
-                    s.join(a["address"], a["name"], a["game"], a["version"])
+                    if a.get("relay"):
+                        s.join(a["address"], a["name"], a["game"], a["version"], a["relay"])
+                    else:
+                        s.join(a["address"], a["name"], a["game"], a["version"])
                 elif kind == "leave":
                     s.leave()
                 elif kind == "kick":
@@ -10045,9 +10161,12 @@ class FrameOutput:
     ``"all"``, ``"others"``, ``"server"`` or a player id) and
     ``["simulate", {"latency", "jitter", "loss", "duplicate"}]`` and
     ``["lan", {"on", "game", "version", "memory"}]`` (a LAN search on
-    or off); ``host`` may carry ``"dedicated"``. The driver answers in
-    :meth:`Backend.take_net` (its state may carry ``"dedicated"`` and
-    ``"lan"``, the games found as :class:`LanGame` fields); :class:`NetDriver` does
+    or off); ``host`` may carry ``"dedicated"``, and ``host`` and ``join``
+    ``"relay"`` (a relay's address: host through it; join codes through
+    it). The driver answers in
+    :meth:`Backend.take_net` (its state may carry ``"dedicated"``,
+    ``"lan"``, the games found as :class:`LanGame` fields, and ``"code"``,
+    the join code a relay gave); :class:`NetDriver` does
     both for a session in process.
     """
 

@@ -103,6 +103,8 @@ pub fn init_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<video::PyVideoPlayer>()?;
     m.add_class::<net::PyNetworkObject>()?;
     m.add_class::<net::PyNetSession>()?;
+    #[cfg(not(target_os = "emscripten"))]
+    m.add_class::<net::PyNetRelay>()?;
     m.add_class::<screen::PyScreen>()?;
     m.add_class::<gamepads::PyGamepads>()?;
     m.add_class::<gamepads::PyGamepad>()?;

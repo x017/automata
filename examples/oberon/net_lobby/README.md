@@ -2,7 +2,7 @@
 
 Host a game or join one, find games on your network, see who's there, and
 wave: the smallest multiplayer project, built on `ctx.net` (ROADMAP F1b,
-F1e).
+F1e, F1g).
 
 ```
 python examples/oberon/net_lobby/build_level.py        # writes level.ron
@@ -14,6 +14,7 @@ Press **Play**, then:
 | Key | Does |
 |---|---|
 | **H** | Host a game on the Lobby's `port` (7777) |
+| **R** | With a relay: host through it, and show the join code |
 | **J** | Join the game at the Lobby's `address` (`127.0.0.1:7777`) |
 | **L** | Leave |
 | **1** / **2** / **3** | Offline: join that game on your network. In a game: wave, cheer, laugh |
@@ -31,6 +32,23 @@ join one. (The host may need to allow UDP port 7777 through its firewall.)
 A game elsewhere is joined by address: set the Lobby's `address` attribute
 and press **J**. Both copies must be the same game: `build.ron`'s `name`
 and `version` match; another version is listed but can't be joined.
+
+Over the internet, try a **join code**: run a relay (`automata-cli relay`,
+here on your machine), and start the lobby with it:
+
+```
+automata-cli relay &
+AUTOMATA_NET_RELAY=127.0.0.1 LOBBY_HOST=relay python -c "import automata as at; at.run_scene('examples/oberon/net_lobby/level.ron')"
+```
+
+The host's HUD shows a code like `ABCD-12`; a second copy joins with it:
+
+```
+AUTOMATA_NET_RELAY=127.0.0.1 LOBBY_JOIN=ABCD-12 LOBBY_NAME=Bo python -c "import automata as at; at.run_scene('examples/oberon/net_lobby/level.ron')"
+```
+
+A real game puts the relay's address in `build.ron` (`relay:
+"relay.example.com"`) instead.
 
 ## How it works
 
@@ -65,5 +83,6 @@ pytest examples/oberon/net_lobby/tests
 ```
 
 The tests play the lobby alone, against a raw `automata.NetSession` in the
-same process, and as two processes over UDP: joining by address, and
-finding the host with a LAN search.
+same process, and as two processes over UDP: joining by address, finding
+the host with a LAN search, over a WebSocket, and meeting through a relay
+with a join code.

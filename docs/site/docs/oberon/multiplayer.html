@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Multiplayer · AUTOMATA docs</title>
-<meta name="description" content="Play with friends over a LAN or the internet. One player hosts (their game is the server) and the others join it, by picking it from the games on their network or by address. A game can also run…">
+<meta name="description" content="Play with friends over a LAN or the internet. One player hosts (their game is the server) and the others join it, by picking it from the games on their network, by address, or with a short join…">
 <meta name="theme-color" content="#000000">
 <link rel="stylesheet" href="../_static/docs.css">
 <script>window.DOCS_ROOT = "../";</script>
@@ -35,17 +35,19 @@
 <h1>Multiplayer</h1>
 <p>Play with friends over a LAN or the internet. One player <strong>hosts</strong> (their
 game is the <em>server</em>) and the others <strong>join</strong> it, by picking it from the
-games on their network or by address. A game can also run on a
+games on their network, by address, or with a short <strong>join code</strong> through
+a relay. A game can also run on a
 <strong>dedicated server</strong>: a headless copy that hosts without playing. Everyone runs
 the same scenes and the same scripts, and <code>ctx.net</code> tells each script who's
 playing and carries messages between machines.</p>
-<aside class="note"><p><strong>What's here so far (ROADMAP F1b to F1e):</strong> connections, the player
+<aside class="note"><p><strong>What's here so far (ROADMAP F1b to F1g):</strong> connections, the player
 list, join and leave events, messages, objects that copy themselves to
 every machine (<strong>Network Objects</strong>), Play with 2 to 4 players in Oberon,
 over a simulated bad connection if you like, with the traffic in the
-Profiler, finding games on the LAN, and dedicated servers
-(<code>automata-cli build --target server</code>). Browser players, join codes and
-Steam come next. See the ROADMAP (F1).</p></aside>
+Profiler, finding games on the LAN, dedicated servers
+(<code>automata-cli build --target server</code>), players in a web browser, and
+join codes through a relay you run (<code>automata-cli relay</code>). Steam comes
+next. See the ROADMAP (F1).</p></aside>
 <p>Three examples:</p>
 <ul><li><a href="https://github.com/x017/automata/blob/main/examples/oberon/net_lobby/README.md" rel="noopener">Net Lobby</a>, the smallest
 whole game: host, or join a game it found on your network, see who's
@@ -324,6 +326,78 @@ be played in the browser"), as for any web build.</p></li></ol>
 }</code></pre></div>
 <p>On a page served over plain <code>http://</code> (<code>automata-cli serve</code> while you
 work, or a LAN), <code>ws://</code> works directly and needs no proxy.</p>
+<h2 id="join-codes-no-ports-to-open">Join codes: no ports to open<a class="anchor" href="#join-codes-no-ports-to-open" aria-label="Link to this section">#</a></h2>
+<p>Joining by address over the internet only works if the host opened a port
+on their router (port forwarding), which most players can't or won't do.
+A <strong>relay</strong> gets around that: it's a small server that the host and the
+players all connect <em>out</em> to, and it passes their packets between them.
+The host gets a short <strong>join code</strong> from it, like <code>ABCD-12</code>, and tells it
+to friends, who type it in. Nobody opens anything.</p>
+<p>AUTOMATA doesn't run a public relay: you run one for your game, on any
+machine everyone can reach (a $5 VPS is plenty):</p>
+<ol><li><p>Start it there. It listens on UDP and, for browser players, TCP, both
+on port 7778:</p>
+<div class="codeblock"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>automata-cli relay            # or: automata-cli relay --port 9000</code></pre></div>
+<p>It prints a line each time a game opens or closes, and runs until
+Ctrl+C. Open UDP and TCP 7778 in the machine's firewall. To keep it
+running, a systemd unit (<code>/etc/systemd/system/automata-relay.service</code>,
+then <code>systemctl enable --now automata-relay</code>) does:</p>
+<div class="codeblock" data-lang="ini"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>[Unit]
+Description=AUTOMATA relay
+After=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/automata-cli relay --port 7778
+DynamicUser=yes
+Restart=always
+
+[Install]
+WantedBy=multi-user.target</code></pre></div></li><li><p>Put its address in the game's <code>build.ron</code> (port 7778 unless you give
+one; exports copy it into <code>game.json</code>):</p>
+<div class="codeblock" data-lang="ron"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-t">BuildConfig</span>(
+    name: <span class="tok-s">&quot;My Game&quot;</span>,
+    version: <span class="tok-s">&quot;1.0&quot;</span>,
+    relay: <span class="tok-s">&quot;relay.example.com&quot;</span>,
+)</code></pre></div></li><li><p>Host through it and show the code; join with a code:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-c"># scripts/lobby.py</span>
+<span class="tok-k">def</span> <span class="tok-f">update</span>(entity, ctx):
+    <span class="tok-k">if</span> ctx.net.offline <span class="tok-k">and</span> ctx.input.just_pressed(<span class="tok-s">&quot;h&quot;</span>):
+        ctx.net.host(max_players=<span class="tok-n">4</span>, relay=<span class="tok-b">True</span>)
+    <span class="tok-k">if</span> ctx.net.code:  <span class="tok-c"># a frame or two after hosting</span>
+        ctx.hud.text(<span class="tok-s">f&quot;Join code: {ctx.net.code}&quot;</span>, <span class="tok-n">24</span>, <span class="tok-n">32</span>)
+
+<span class="tok-k">def</span> <span class="tok-f">join_with</span>(ctx, code):       <span class="tok-c"># what the player typed</span>
+    ctx.net.join(code)          <span class="tok-c"># &quot;ABCD-12&quot;, &quot;abcd12&quot; or &quot;abcd 12&quot;</span></code></pre></div></li></ol>
+<p>Everything else is as when joining by address: the same events, messages
+and Network Objects, and players must have the same game and version.</p>
+<ul><li><p><strong>Codes</strong> are four letters and two digits. They never use <code>I</code> or <code>O</code>
+(they look like <code>1</code> and <code>0</code>). A code is good while the host's game
+lasts; hosting again gives a new one. A code nobody hosts ends in
+<code>net:disconnected</code> with <code>&quot;couldn&#x27;t connect: no game has that code…&quot;</code>.</p></li><li><p><strong>Another relay</strong> for one call: <code>ctx.net.host(relay=&quot;relay2.example.com&quot;)</code>,
+or <code>ctx.net.join(&quot;ABCD-12@relay2.example.com&quot;)</code>. The
+<code>AUTOMATA_NET_RELAY</code> environment variable stands in for <code>build.ron</code>'s
+(to try a game against a relay on your own machine:
+<code>AUTOMATA_NET_RELAY=127.0.0.1</code>), and <code>AUTOMATA_NET_HOST=relay</code> hosts
+through it as the game starts.</p></li><li><p><strong>Browsers</strong> join with codes too, over a WebSocket to the relay's TCP
+port (a page link: <code>?join=ABCD-12</code>, or <code>?join=ABCD-12&amp;relay=…</code> for
+another relay). On a plain <code>http://</code> page that just works. On an HTTPS
+page (itch.io) the WebSocket must be <code>wss://</code>, so put Caddy in front of
+the relay as in <a href="#wss-a-game-on-itchio-or-any-https-page">the <code>wss://</code> guide</a>
+(<code>caddy reverse-proxy --from relay.example.com --to localhost:7778</code>)
+and give browsers that URL, while desktop and phones keep the UDP
+address:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">import</span> sys
+
+relay = <span class="tok-s">&quot;wss://relay.example.com&quot;</span> <span class="tok-k">if</span> sys.platform == <span class="tok-s">&quot;emscripten&quot;</span> <span class="tok-k">else</span> <span class="tok-s">&quot;relay.example.com&quot;</span>
+ctx.net.join(<span class="tok-s">f&quot;{code}@{relay}&quot;</span>)</code></pre></div></li><li><p><strong>If the relay goes away,</strong> the host's game ends with
+<code>net:disconnected</code> (<code>&quot;lost the relay at …&quot;</code>), and its players' with
+<code>&quot;server closed&quot;</code>. If it can't be reached at all, hosting ends at once
+with <code>&quot;couldn&#x27;t host: the relay at … didn&#x27;t answer&quot;</code>.</p></li><li><p><strong>What the relay sees:</strong> who's connected, and how much they send. It
+forwards packets without reading them; the game's own handshake still
+runs end to end, so it can't put players of another game in yours.
+Each relay takes up to 4096 games of up to 256 players. A host silent
+for 15 seconds is dropped.</p></li><li><p><strong>Latency:</strong> every packet takes a detour through the relay, so pick a
+machine near your players.</p></li></ul>
 <h2 id="try-a-bad-connection">Try a bad connection<a class="anchor" href="#try-a-bad-connection" aria-label="Link to this section">#</a></h2>
 <p><code>ctx.net.simulate(latency=0.1, jitter=0.02, loss=0.05)</code> makes your
 connection worse on purpose, to see the game the way players far away or
@@ -347,7 +421,11 @@ game with several players in one process, over the in-process network
         guest.flush()
     at.run_scene(<span class="tok-s">&quot;level.ron&quot;</span>, headless=<span class="tok-b">True</span>, max_frames=<span class="tok-n">60</span>, update=after)</code></pre></div>
 <p><code>at.NetSession</code> is the connection itself, for tools and tests: <code>host</code>,
-<code>join</code>, <code>send</code>, <code>update(delta)</code> (returns the events) and <code>flush()</code>. See
+<code>join</code>, <code>send</code>, <code>update(delta)</code> (returns the events) and <code>flush()</code>.
+<code>at.NetRelay(port)</code> is a relay in the test's process (<code>memory=True</code>: on
+the in-process network); call its <code>update()</code> while the game runs.
+The Net Lobby's tests run a host and a guest as two processes that meet
+through one with a join code. See
 the Net Lobby's tests for both kinds, the Net Courtyard's for two
 processes checking each other's Network Objects, and Co-op Crates' for
 three processes started with <code>AUTOMATA_NET_HOST</code> / <code>AUTOMATA_NET_JOIN</code>
@@ -355,12 +433,12 @@ over a simulated bad connection, and two players on a dedicated server.
 The Net Lobby's tests also find a host with a LAN search over UDP, and
 <code>search_lan(memory=True)</code> does the same inside one process.</p>
 <h2 id="where-it-works">Where it works<a class="anchor" href="#where-it-works" aria-label="Link to this section">#</a></h2>
-<div class="table"><table><thead><tr><th></th><th>Hosting, joining and Network Objects</th><th>Finding LAN games</th><th>Dedicated server</th></tr></thead><tbody><tr><td>Oberon Play</td><td>✓ (Players: 2 to 4 opens a window per extra player)</td><td>✓</td><td><code>ctx.net.host(..., dedicated=True)</code></td></tr><tr><td><code>run_scene</code> and exported desktop games</td><td>✓</td><td>✓</td><td>✓ (<code>--server</code>)</td></tr><tr><td><code>automata-cli build --target server</code></td><td></td><td></td><td>✓ (x86-64 Linux, Docker, systemd)</td></tr><tr><td>Android</td><td>✓</td><td>✓</td><td></td></tr><tr><td>The browser</td><td>Joining, over WebSockets (<a href="#players-in-a-web-browser">see above</a>). Hosting reports <code>net:disconnected</code></td><td></td><td></td></tr></tbody></table></div>
+<div class="table"><table><thead><tr><th></th><th>Hosting, joining and Network Objects</th><th>Finding LAN games</th><th>Join codes</th><th>Dedicated server</th></tr></thead><tbody><tr><td>Oberon Play</td><td>✓ (Players: 2 to 4 opens a window per extra player)</td><td>✓</td><td>✓</td><td><code>ctx.net.host(..., dedicated=True)</code></td></tr><tr><td><code>run_scene</code> and exported desktop games</td><td>✓</td><td>✓</td><td>✓</td><td>✓ (<code>--server</code>)</td></tr><tr><td><code>automata-cli build --target server</code></td><td></td><td></td><td></td><td>✓ (x86-64 Linux, Docker, systemd)</td></tr><tr><td>Android</td><td>✓</td><td>✓</td><td>✓</td><td></td></tr><tr><td>The browser</td><td>Joining, over WebSockets (<a href="#players-in-a-web-browser">see above</a>). Hosting reports <code>net:disconnected</code></td><td></td><td>Joining</td><td></td></tr></tbody></table></div>
     </article>
     <footer class="pager"><a class="prev" href="prefabs-and-attributes.html"><small>Previous</small>Prefabs &amp; attributes</a><a class="next" href="editor-workflow.html"><small>Next</small>Editor workflow</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/oberon/multiplayer.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#play-with-several-players-in-oberon">Play with several players in Oberon</a></li><li class="l3"><a href="#the-profilers-network-view">The Profiler's Network view</a></li><li class="l3"><a href="#the-same-without-oberon">The same without Oberon</a></li><li class="l2"><a href="#host-and-join">Host and join</a></li><li class="l2"><a href="#find-games-on-your-network">Find games on your network</a></li><li class="l2"><a href="#whos-playing">Who's playing</a></li><li class="l2"><a href="#events">Events</a></li><li class="l2"><a href="#messages">Messages</a></li><li class="l2"><a href="#shared-objects">Shared objects</a></li><li class="l3"><a href="#objects-in-the-scene">Objects in the scene</a></li><li class="l3"><a href="#spawning-for-everyone">Spawning for everyone</a></li><li class="l3"><a href="#what-happens-on-the-wire">What happens on the wire</a></li><li class="l2"><a href="#dedicated-servers">Dedicated servers</a></li><li class="l2"><a href="#players-in-a-web-browser">Players in a web browser</a></li><li class="l3"><a href="#wss-a-game-on-itchio-or-any-https-page">wss://: a game on itch.io (or any HTTPS page)</a></li><li class="l2"><a href="#try-a-bad-connection">Try a bad connection</a></li><li class="l2"><a href="#testing">Testing</a></li><li class="l2"><a href="#where-it-works">Where it works</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#play-with-several-players-in-oberon">Play with several players in Oberon</a></li><li class="l3"><a href="#the-profilers-network-view">The Profiler's Network view</a></li><li class="l3"><a href="#the-same-without-oberon">The same without Oberon</a></li><li class="l2"><a href="#host-and-join">Host and join</a></li><li class="l2"><a href="#find-games-on-your-network">Find games on your network</a></li><li class="l2"><a href="#whos-playing">Who's playing</a></li><li class="l2"><a href="#events">Events</a></li><li class="l2"><a href="#messages">Messages</a></li><li class="l2"><a href="#shared-objects">Shared objects</a></li><li class="l3"><a href="#objects-in-the-scene">Objects in the scene</a></li><li class="l3"><a href="#spawning-for-everyone">Spawning for everyone</a></li><li class="l3"><a href="#what-happens-on-the-wire">What happens on the wire</a></li><li class="l2"><a href="#dedicated-servers">Dedicated servers</a></li><li class="l2"><a href="#players-in-a-web-browser">Players in a web browser</a></li><li class="l3"><a href="#wss-a-game-on-itchio-or-any-https-page">wss://: a game on itch.io (or any HTTPS page)</a></li><li class="l2"><a href="#join-codes-no-ports-to-open">Join codes: no ports to open</a></li><li class="l2"><a href="#try-a-bad-connection">Try a bad connection</a></li><li class="l2"><a href="#testing">Testing</a></li><li class="l2"><a href="#where-it-works">Where it works</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

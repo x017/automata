@@ -4,6 +4,8 @@ Keys: **H** hosts on the ``port`` attribute, **J** joins the game at
 ``address``, **L** leaves, **1** / **2** / **3** wave, cheer or laugh.
 Offline, the lobby lists the games hosted on your network
 (``ctx.net.lan_games``, ROADMAP F1e), and **1** / **2** / **3** join one.
+With a relay (``build.ron``'s ``relay``, or ``AUTOMATA_NET_RELAY``), **R**
+hosts through it and shows the join code others join with (F1g).
 
 Everything here runs on every machine. Each one raises a seat per player
 in ``ctx.net.players`` (the host is player 1, so everyone agrees on the
@@ -12,8 +14,9 @@ The host is nothing special to the script, except that it was the one
 that called ``ctx.net.host``.
 
 For tests and headless hosts: ``auto_host`` / ``auto_join`` (or the
-``LOBBY_HOST=<port>`` and ``LOBBY_JOIN=<address>`` environment variables)
-start the game by themselves, ``auto_wave`` (``LOBBY_WAVE=1``) waves once
+``LOBBY_HOST=<port>`` (``relay``: through the relay) and
+``LOBBY_JOIN=<address or join code>`` environment variables) start the
+game by themselves, ``auto_wave`` (``LOBBY_WAVE=1``) waves once
 someone else is there, ``LOBBY_FIND=1`` joins the first game found on the
 network, and ``LOBBY_REPORT=<file>`` writes what happened as JSON when the
 scene stops.
@@ -58,6 +61,7 @@ def start(entity, ctx):
     st = entity.state
     st["chat"], st["emotes"], st["seen"] = [], [], []
     st["waved"] = False
+    st["code"] = None  # the join code, once a relay gave one
     a = entity.attributes
     a["emotes"] = 0
 
@@ -75,7 +79,10 @@ def start(entity, ctx):
     memory = bool(a.get("memory"))
     host_port = os.environ.get("LOBBY_HOST") or (a.get("port") if a.get("auto_host") else None)
     join_at = os.environ.get("LOBBY_JOIN") or (a.get("address") if a.get("auto_join") else None)
-    if host_port:
+    if host_port == "relay":
+        ctx.net.host(max_players=4, name=name or "Host", relay=True)
+        st["relayed"] = True
+    elif host_port:
         ctx.net.host(port=int(host_port), max_players=4, name=name or "Host", memory=memory)
     elif join_at:
         ctx.net.join(join_at, name=name)
@@ -90,6 +97,14 @@ def update(entity, ctx):
     if net.offline and keys.just_pressed("h"):
         net.host(port=int(a.get("port", 7777)), max_players=4,
                  name=a.get("player_name") or None, memory=bool(a.get("memory")))
+    if net.offline and net.relay and keys.just_pressed("r"):
+        net.host(max_players=4, name=a.get("player_name") or None, relay=True)
+        st["relayed"] = True
+    if net.offline:
+        st["relayed"] = False
+    if net.code and net.code != st["code"]:
+        st["code"] = net.code
+        say(entity, f"join code {net.code}")
     if net.offline and keys.just_pressed("j"):
         net.join(a.get("address", "127.0.0.1:7777"), name=a.get("player_name") or None)
     if not net.offline and keys.just_pressed("l"):
@@ -127,8 +142,11 @@ def update(entity, ctx):
 
 def draw_hud(ctx, st, games=()):
     net, hud = ctx.net, ctx.hud
-    status = {"offline": "Offline: H to host, J to join",
-              "hosting": f"Hosting on port {net.port}: L to leave",
+    status = {"offline": ("Offline: H to host, R to host with a join code, J to join"
+                          if net.relay else "Offline: H to host, J to join"),
+              "hosting": (f"Hosting, join code {net.code}: L to leave" if net.code else
+                          "Hosting through the relay..." if st.get("relayed") else
+                          f"Hosting on port {net.port}: L to leave"),
               "connecting": "Joining...",
               "client": f"Joined (ping {net.rtt * 1000:.0f} ms): L to leave"}[net.mode]
     hud.text(status, 24, 32, size=26, shadow=True)
@@ -159,7 +177,8 @@ def stop(entity, ctx):
     if not path:
         return
     st = entity.state
-    report = {"me": ctx.net.me, "mode": ctx.net.mode, "seen": st["seen"], "found": st["found"],
+    report = {"me": ctx.net.me, "mode": ctx.net.mode, "code": st["code"], "seen": st["seen"],
+              "found": st["found"],
               "emotes": st["emotes"], "chat": st["chat"],
               "players": [[p.id, p.name] for p in ctx.net.players]}
     with open(path, "w", encoding="utf-8") as f:

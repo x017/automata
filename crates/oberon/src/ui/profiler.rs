@@ -362,6 +362,11 @@ pub fn net_status(s: &NetSample) -> String {
     use std::fmt::Write as _;
     let n = s.players.len();
     let mut out = match s.mode {
+        "hosting" if s.code.is_some() => format!(
+            "Hosting · join code {} · {n} player{}",
+            s.code.as_deref().unwrap_or_default(),
+            if n == 1 { "" } else { "s" }
+        ),
         "hosting" => format!(
             "Hosting on port {} · {n} player{}",
             s.port.unwrap_or(0),
@@ -918,6 +923,16 @@ mod tests {
         assert!((rtt.last - last).abs() < 1e-3 && (rtt.max - last).abs() < 1e-3);
         assert_eq!(p.net_rows()[0].1 .0, format!("{last:.0} ms"));
         assert_eq!(net_status(p.net_latest().unwrap()), "Joined · 0 players");
+        let relayed = NetSample {
+            mode: "hosting",
+            code: Some("ABCD-12".into()),
+            players: vec![(1, "Ann".into(), 0.0)],
+            ..NetSample::default()
+        };
+        assert_eq!(
+            net_status(&relayed),
+            "Hosting · join code ABCD-12 · 1 player"
+        );
         p.paused = true;
         p.record_net(NetSample::default());
         assert_eq!(p.net_latest().unwrap().mode, "client");

@@ -1006,3 +1006,273 @@ fn a_game_in_the_browser_joins_through_the_page_and_hears_when_it_cannot() {
     );
     assert_eq!(page::take_commands().len(), 9, "and closes the socket");
 }
+
+// --- join codes through a relay (F1g) -------------------------------------
+
+/// One frame for the sessions, then the relay passes on what they sent.
+fn relay_run(relay: &mut Relay, clock: &mut Duration, sessions: &mut [&mut Session], n: usize) {
+    for _ in 0..n {
+        step(sessions);
+        *clock += FRAME;
+        relay.update(*clock);
+    }
+}
+
+fn disconnects(s: &mut Session) -> Vec<String> {
+    s.drain_events()
+        .into_iter()
+        .filter_map(|e| match e {
+            NetEvent::Disconnected { reason } => Some(reason),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn players_join_a_host_through_a_relay_with_its_code() {
+    let mut relay = Relay::new(Box::new(MemoryNetwork::global().bind(40_401).unwrap()));
+    let mut clock = Duration::ZERO;
+    let mut host = Session::new();
+    host.host_relay("memory:40401", id("Ann"), 4).unwrap();
+    assert_eq!(host.mode(), Mode::Hosting);
+    assert_eq!(host.join_code(), None, "until the relay answers");
+    relay_run(&mut relay, &mut clock, &mut [&mut host], 3);
+    let code = host.join_code().expect("the relay gave a code");
+    assert!(JoinCode::parse(&code).is_some(), "{code}");
+    assert_eq!(relay.games(), 1);
+    assert_eq!(
+        relay.take_log(),
+        vec![format!("game {code} opened; 1 open")]
+    );
+
+    // One player has the relay set (build.ron's), one gives it with the
+    // code; codes read however they're typed.
+    let mut bo = Session::new();
+    bo.set_relay(Some("memory:40401"));
+    bo.join_address(&code.to_lowercase().replace('-', ""), id("Bo"));
+    let mut cy = Session::new();
+    cy.join_address(&format!("{code}@memory:40401"), id("Cy"));
+    relay_run(
+        &mut relay,
+        &mut clock,
+        &mut [&mut host, &mut bo, &mut cy],
+        20,
+    );
+    let all = vec![(1, "Ann".into()), (2, "Bo".into()), (3, "Cy".into())];
+    assert_eq!(names(&host), all);
+    assert_eq!(names(&bo), all);
+    assert_eq!(names(&cy), all);
+    assert_eq!(relay.players(), 2);
+    assert_eq!(bo.join_code(), None, "only the host has one");
+
+    // Messages go player to player through the host, as directly.
+    cy.send("hi", b"psst", Target::Player(2), true).unwrap();
+    bo.drain_events();
+    relay_run(
+        &mut relay,
+        &mut clock,
+        &mut [&mut host, &mut bo, &mut cy],
+        10,
+    );
+    assert_eq!(
+        messages(&mut bo),
+        vec![(3, "hi".to_string(), b"psst".to_vec())]
+    );
+
+    // A player leaves; then the host stops, and the other player hears.
+    cy.leave();
+    relay_run(&mut relay, &mut clock, &mut [&mut host, &mut bo], 10);
+    assert_eq!(names(&host), vec![(1, "Ann".into()), (2, "Bo".into())]);
+    bo.drain_events();
+    host.leave();
+    relay_run(&mut relay, &mut clock, &mut [&mut host, &mut bo], 10);
+    assert_eq!(disconnects(&mut bo), vec!["server closed".to_string()]);
+    assert_eq!(relay.games(), 0);
+    assert_eq!(relay.players(), 0);
+}
+
+#[test]
+fn a_wrong_code_a_missing_relay_and_a_silent_relay_say_so() {
+    let mut relay = Relay::new(Box::new(MemoryNetwork::global().bind(40_402).unwrap()));
+    let mut clock = Duration::ZERO;
+    let mut lost = Session::new();
+    lost.set_relay(Some("memory:40402"));
+    lost.join_address("ZZZZ-99", id("Lost"));
+    assert_eq!(lost.mode(), Mode::Connecting);
+    relay_run(&mut relay, &mut clock, &mut [&mut lost], 5);
+    let why = disconnects(&mut lost);
+    assert_eq!(why.len(), 1, "{why:?}");
+    assert!(
+        why[0].starts_with("couldn't connect: no game has that code")
+            && why[0].ends_with("(ZZZZ-99)"),
+        "{why:?}"
+    );
+
+    let mut typo = Session::new();
+    typo.join_address("ABIO-12@memory:40402", id("Typo"));
+    let why = disconnects(&mut typo);
+    assert!(why[0].contains("isn't a join code"), "{why:?}");
+    let mut no_relay = Session::new();
+    no_relay.join_address("ABCD-12", id("Lone"));
+    let why = disconnects(&mut no_relay);
+    assert!(
+        why[0].starts_with("couldn't join ABCD-12: joining with a code needs a relay"),
+        "{why:?}"
+    );
+
+    // Hosting through a relay that isn't there gives up after a while.
+    let mut host = Session::new();
+    host.host_relay("memory:40409", id("Ann"), 4).unwrap();
+    run(&mut [&mut host], 400);
+    assert_eq!(host.mode(), Mode::Offline);
+    let why = disconnects(&mut host);
+    assert_eq!(
+        why.last().map(String::as_str),
+        Some("couldn't host: the relay at memory:40409 didn't answer")
+    );
+    let mut nowhere = Session::new();
+    nowhere.host_relay("  ", id("Ann"), 4).unwrap();
+    assert!(disconnects(&mut nowhere)[0].contains("no relay given"));
+}
+
+#[test]
+fn a_host_that_loses_its_relay_ends_the_game() {
+    let mut relay = Relay::new(Box::new(MemoryNetwork::global().bind(40_403).unwrap()));
+    let mut clock = Duration::ZERO;
+    let mut host = Session::new();
+    host.host_relay("memory:40403", id("Ann"), 4).unwrap();
+    let mut bo = Session::new();
+    relay_run(&mut relay, &mut clock, &mut [&mut host], 3);
+    bo.join_address(
+        &format!("{}@memory:40403", host.join_code().unwrap()),
+        id("Bo"),
+    );
+    relay_run(&mut relay, &mut clock, &mut [&mut host, &mut bo], 20);
+    assert_eq!(host.players().len(), 2);
+    drop(relay);
+    // The relay is gone: the host notices once it's been quiet too long,
+    // and the player once the host has.
+    run(&mut [&mut host, &mut bo], 1100);
+    assert_eq!(host.mode(), Mode::Offline);
+    assert_eq!(
+        disconnects(&mut host).last().map(String::as_str),
+        Some("lost the relay at memory:40403")
+    );
+    assert_eq!(bo.mode(), Mode::Offline);
+}
+
+#[test]
+fn a_relay_forgets_quiet_hosts_and_refuses_strangers() {
+    let net = MemoryNetwork::new();
+    let mut relay = Relay::new(Box::new(net.bind(1).unwrap()));
+    let mut host = net.bind(2).unwrap();
+    let mut stranger = net.bind(3).unwrap();
+    let relay_addr = Addr::Memory(1);
+    // Too short a hello (an amplifier's bait) gets no answer at all.
+    host.send(relay_addr, &[relay::HOST, b'A', b'U', b'T', b'R', 1]);
+    relay.update(Duration::ZERO);
+    assert!(host.recv().is_none());
+    assert_eq!(relay.games(), 0);
+    // A proper hello gets a code no bigger than the hello.
+    let mut hello = vec![0u8; relay::HOST_SIZE];
+    hello[0] = relay::HOST;
+    hello[1..5].copy_from_slice(b"AUTR");
+    hello[5] = relay::RELAY_PROTOCOL;
+    hello[6] = 7;
+    host.send(relay_addr, &hello);
+    relay.update(Duration::ZERO);
+    let (_, reply) = host.recv().unwrap();
+    assert!(reply.len() < hello.len());
+    assert_eq!(reply[0], relay::HOSTING);
+    let code = JoinCode::parse(std::str::from_utf8(&reply[9..15]).unwrap()).unwrap();
+    // The same hello again is the same game (a keep-alive).
+    host.send(relay_addr, &hello);
+    relay.update(Duration::from_secs(1));
+    assert_eq!(host.recv().unwrap().1, reply);
+    assert_eq!(relay.games(), 1);
+    // A host can't send to slots it doesn't have; a stranger can't pose
+    // as the host.
+    host.send(relay_addr, &[relay::TO, 9, 0, 0, 0, 1, 2, 3]);
+    stranger.send(relay_addr, &[relay::TO, 1, 0, 0, 0, 1, 2, 3]);
+    stranger.send(relay_addr, &[relay::BYE]);
+    relay.update(Duration::from_secs(1));
+    assert!(stranger.recv().is_none());
+    assert_eq!(relay.games(), 1);
+    // A player joins; nobody hears the host for a while: the game closes
+    // and the player is told.
+    let mut join = vec![relay::JOIN];
+    join.extend_from_slice(code.to_string().replace('-', "").as_bytes());
+    join.push(42);
+    stranger.send(relay_addr, &join);
+    relay.update(Duration::from_secs(2));
+    assert_eq!(host.recv().unwrap().1, vec![relay::FROM, 1, 0, 0, 0, 42]);
+    relay.update(Duration::from_secs(30));
+    assert_eq!(relay.games(), 0);
+    assert_eq!(stranger.recv().unwrap().1, vec![relay::ERROR, 3]);
+}
+
+#[test]
+fn hosts_and_players_meet_through_a_relay_over_udp_and_websockets() {
+    let mut relay = Relay::bind(40_411).unwrap();
+    let start = std::time::Instant::now();
+    let mut host = Session::new();
+    host.host_relay("127.0.0.1:40411", id("Ann"), 4).unwrap();
+    let mut players: Vec<Session> = Vec::new();
+    let mut code = None;
+    for _ in 0..400 {
+        step(&mut [&mut host]);
+        relay.update(start.elapsed());
+        if let Some(c) = host.join_code() {
+            code = Some(c);
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let code = code.expect("a code over UDP");
+    for (address, name) in [
+        (format!("{code}@127.0.0.1:40411"), "Udp"),
+        (format!("{code}@ws://127.0.0.1:40411"), "Web"),
+    ] {
+        let mut s = Session::new();
+        s.join_address(&address, id(name));
+        players.push(s);
+    }
+    let mut everyone = false;
+    for _ in 0..600 {
+        let [a, b] = &mut players[..] else {
+            unreachable!()
+        };
+        step(&mut [&mut host, a, b]);
+        relay.update(start.elapsed());
+        if [&host, &players[0], &players[1]]
+            .iter()
+            .all(|s| s.players().len() == 3)
+        {
+            everyone = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(
+        everyone,
+        "{:?}",
+        players.iter().map(names).collect::<Vec<_>>()
+    );
+    // The browser player's socket closes: the relay tells the host at once.
+    let web = players.pop().unwrap();
+    drop(web);
+    let mut left = None;
+    for _ in 0..200 {
+        step(&mut [&mut host, &mut players[0]]);
+        relay.update(start.elapsed());
+        left = host.drain_events().into_iter().find_map(|e| match e {
+            NetEvent::PlayerLeft { id, reason, .. } => Some((id, reason)),
+            _ => None,
+        });
+        if left.is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(left, Some((3, "left".to_string())));
+}

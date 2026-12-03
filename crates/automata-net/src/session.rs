@@ -16,6 +16,7 @@ use renet::{ConnectionConfig, RenetClient, RenetServer};
 
 use crate::conditioner::{Conditioned, LinkConditions};
 use crate::lan::{LanGame, LanSearch};
+use crate::relay::{JoinCode, RelayClient, RELAY_PORT};
 use crate::transport::{resolve, Addr, MemoryNetwork, Transport, UdpTransport, MAX_PACKET};
 use crate::wire::{
     stable_hash, App, Reader, Reason, Writer, ACCEPT, CHALLENGE, DATA, DENY, DISCONNECT, DISCOVER,
@@ -238,6 +239,8 @@ pub struct Session {
     lan: Option<LanSearch>,
     /// What the LAN search looks for: in memory, game, version.
     lan_for: (bool, String, String),
+    /// The relay join codes go through ([`Session::set_relay`]).
+    relay: Option<String>,
 }
 
 impl Default for Session {
@@ -292,6 +295,7 @@ impl Session {
             dedicated: false,
             lan: None,
             lan_for: (false, String::new(), String::new()),
+            relay: None,
         }
     }
 
@@ -345,6 +349,33 @@ impl Session {
                 name: name.clone(),
             })
             .collect()
+    }
+
+    /// The join code players give to join this game, when hosting through
+    /// a relay ([`Session::host_relay`]) and the relay has answered.
+    #[must_use]
+    pub fn join_code(&self) -> Option<String> {
+        match &self.role {
+            Role::Host(h) => h.link.join_code(),
+            _ => None,
+        }
+    }
+
+    /// The relay that join codes go through (`build.ron`'s `relay`):
+    /// [`Session::join_address`] with a code like `"ABCD-12"` asks it for
+    /// that game. `None`: codes need the relay given with them
+    /// (`"ABCD-12@relay.example.com"`).
+    pub fn set_relay(&mut self, relay: Option<&str>) {
+        self.relay = relay
+            .map(str::trim)
+            .filter(|r| !r.is_empty())
+            .map(String::from);
+    }
+
+    /// See [`Session::set_relay`].
+    #[must_use]
+    pub fn relay(&self) -> Option<&str> {
+        self.relay.as_deref()
     }
 
     /// The port this session listens on when hosting (or sends from).
@@ -611,31 +642,65 @@ impl Session {
         }
     }
 
+    /// Hosts through the relay at `relay` (`"relay.example.com"`, port
+    /// [`RELAY_PORT`] unless given, `"ws://..."`, or `"memory:<port>"`):
+    /// players join with the code it gives ([`Session::join_code`]), with
+    /// no port opened on this machine's router. If the relay can't be
+    /// reached, [`NetEvent::Disconnected`] follows with a reason starting
+    /// `"couldn't host"`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Session::host`].
+    pub fn host_relay(
+        &mut self,
+        relay: &str,
+        identity: Identity,
+        max_players: u16,
+    ) -> Result<(), NetError> {
+        if max_players == 0 || max_players > MAX_PLAYERS {
+            return Err(NetError::Invalid(format!(
+                "max_players must be 1 to {MAX_PLAYERS}, not {max_players}"
+            )));
+        }
+        let opened = if relay.trim().is_empty() {
+            Err("no relay given (build.ron's relay)".to_string())
+        } else {
+            relay_host(&crate::relay::with_relay_port(relay))
+        };
+        match opened {
+            Ok(t) => self.host(t, identity, max_players),
+            Err(e) => {
+                self.end_quietly();
+                self.events.push_back(NetEvent::Disconnected {
+                    reason: format!("couldn't host through the relay {}: {e}", relay.trim()),
+                });
+                Ok(())
+            }
+        }
+    }
+
     /// Joins the game at `address` (see [`resolve`]: an IP address or host
-    /// name, with or without `:port`, `memory:<port>`, or a `ws://` URL).
+    /// name, with or without `:port`, `memory:<port>`, or a `ws://` URL),
+    /// or the game with a join code (`"ABCD-12"`) on the relay set with
+    /// [`Session::set_relay`] (or given: `"ABCD-12@relay.example.com"`).
     /// In the web player ([`crate::page`]) every address but `memory:`
     /// ones is reached through a WebSocket the page opens. Failure arrives
     /// as [`NetEvent::Disconnected`] with a reason starting `"couldn't
     /// join"`.
     pub fn join_address(&mut self, address: &str, identity: Identity) {
         let text = address.trim();
-        if crate::page::enabled() && !text.starts_with("memory:") && !text.is_empty() {
-            let t = crate::page::PageTransport::open(text);
-            let server = t.server();
-            self.join(Box::new(t), server, identity);
-            return;
-        }
-        let opened = resolve(address, DEFAULT_PORT).and_then(|addr| {
-            let t: Box<dyn Transport> = match addr {
-                Addr::Memory(_) => {
-                    Box::new(MemoryNetwork::global().bind(0).map_err(|e| e.to_string())?)
-                }
-                Addr::Udp(a) => Box::new(UdpTransport::bind_for(a).map_err(|e| e.to_string())?),
-                Addr::Ws(a) => connect_ws(a, text)?,
-                Addr::Page(_) => return Err("that address is the web page's".into()),
-            };
-            Ok((addr, t))
-        });
+        let by_code = match text.split_once('@') {
+            Some((code, relay)) if JoinCode::looks_like(code) => {
+                Some((code, Some(relay.trim().to_string())))
+            }
+            _ if JoinCode::looks_like(text) => Some((text, self.relay.clone())),
+            _ => None,
+        };
+        let opened = match by_code {
+            Some((code, relay)) => relay_client(code, relay),
+            None => open_link(text, DEFAULT_PORT),
+        };
         match opened {
             Ok((addr, t)) => self.join(t, addr, identity),
             Err(e) => {
@@ -1119,11 +1184,18 @@ impl Session {
                 }
             }
         }
-        // A browser's WebSocket closed (the tab went away): it left.
+        // A browser's WebSocket closed (the tab went away), or a relay
+        // says a player's connection did: they left.
         while let Some((addr, _why)) = h.link.closed() {
             if let Some(peer) = h.peers.get(&addr) {
                 gone.push((peer.id, Reason::Left, false));
             }
+        }
+        // The relay hosting goes through is gone: so is the game.
+        if let Some(why) = h.link.failed() {
+            self.end_quietly();
+            self.fail(&why);
+            return;
         }
         for id in h.server.disconnections_id() {
             gone.push((id, Reason::Error, true));
@@ -1341,6 +1413,56 @@ impl Session {
             self.fail(Reason::TimedOut.text());
         }
     }
+}
+
+/// A transport to `text` (see [`resolve`]; in the web player, a socket
+/// the page opens) and the address it reaches.
+fn open_link(text: &str, default_port: u16) -> Result<(Addr, Box<dyn Transport>), String> {
+    if text.is_empty() {
+        return Err("no address given".into());
+    }
+    if crate::page::enabled() && !text.starts_with("memory:") {
+        let t = crate::page::PageTransport::open(text);
+        return Ok((t.server(), Box::new(t)));
+    }
+    let addr = resolve(text, default_port)?;
+    let t: Box<dyn Transport> = match addr {
+        Addr::Memory(_) => Box::new(MemoryNetwork::global().bind(0).map_err(|e| e.to_string())?),
+        Addr::Udp(a) => Box::new(UdpTransport::bind_for(a).map_err(|e| e.to_string())?),
+        Addr::Ws(a) => connect_ws(a, text)?,
+        Addr::Page(_) | Addr::Relay(_) => return Err("that address is the engine's own".into()),
+    };
+    Ok((addr, t))
+}
+
+/// The way to the game with join code `code` on `relay`.
+fn relay_client(code: &str, relay: Option<String>) -> Result<(Addr, Box<dyn Transport>), String> {
+    let parsed = JoinCode::parse(code).ok_or_else(|| {
+        format!(
+            "{:?} isn't a join code (four letters and two numbers, like ABCD-12; no I or O)",
+            code.trim()
+        )
+    })?;
+    let relay = relay.filter(|r| !r.is_empty()).ok_or(
+        "joining with a code needs a relay: build.ron's relay, or the code and the relay \
+         (\"ABCD-12@relay.example.com\")",
+    )?;
+    let (addr, t) = open_link(&crate::relay::with_relay_port(&relay), RELAY_PORT)?;
+    let client = RelayClient::new(t, addr, parsed);
+    Ok((client.server(), Box::new(client)))
+}
+
+/// A host's way to players through the relay at `address`. Not in a web
+/// browser, which can't host.
+#[cfg(not(target_os = "emscripten"))]
+fn relay_host(address: &str) -> Result<Box<dyn Transport>, String> {
+    let (addr, t) = open_link(address, RELAY_PORT)?;
+    Ok(Box::new(crate::relay::RelayHost::new(t, addr, address)))
+}
+
+#[cfg(target_os = "emscripten")]
+fn relay_host(_address: &str) -> Result<Box<dyn Transport>, String> {
+    Err("a game in a web browser can't host".into())
 }
 
 /// What [`Session::host_on`] listens on: UDP, and WebSockets on the same

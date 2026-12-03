@@ -256,6 +256,12 @@ pub struct BuildConfig {
     pub steam: steam::SteamConfig,
     /// How a dedicated server build hosts (`--target server`).
     pub server: server::ServerConfig,
+    /// The relay that join codes go through (`automata-cli relay`):
+    /// `"relay.example.com"` (port 7778 unless given), an IP address, or
+    /// a `ws://` URL. `ctx.net.host(relay=True)` hosts through it and
+    /// `ctx.net.join("ABCD-12")` joins through it. Empty: none.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub relay: String,
 }
 
 /// macOS app settings (`build.ron`'s `macos`).
@@ -563,6 +569,7 @@ impl Default for BuildConfig {
             macos: MacOsConfig::default(),
             steam: steam::SteamConfig::default(),
             server: server::ServerConfig::default(),
+            relay: String::new(),
         }
     }
 }
@@ -2335,6 +2342,12 @@ fn write_manifest(
         .steam
         .to_json()
         .map_or_else(String::new, |s| format!("  \"steam\": {s},\n"));
+    // Only games with a relay say so.
+    let steam = if cfg.relay.trim().is_empty() {
+        steam
+    } else {
+        format!("{steam}  \"relay\": {},\n", json_string(cfg.relay.trim()))
+    };
     // Only server builds say so.
     let steam = match server {
         Some(s) => format!("{steam}  \"server\": {},\n", s.to_json(&cfg.name)),
@@ -2468,6 +2481,37 @@ mod tests {
         stage_game(&dir, &cfg, &out, &mut |_| {}).unwrap();
         let manifest = std::fs::read_to_string(out.join("game.json")).unwrap();
         assert!(manifest.contains(r#""touch_controls": null"#));
+        let _ = std::fs::remove_dir_all(&out);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_relay_comes_from_build_ron_and_goes_to_game_json() {
+        let cfg: BuildConfig =
+            ron::from_str(r#"(name: "Relay Game", relay: "relay.example.com")"#).unwrap();
+        assert_eq!(cfg.relay, "relay.example.com");
+        let text = ron::ser::to_string(&cfg).unwrap();
+        assert!(text.contains(r#"relay:"relay.example.com""#), "{text}");
+        assert_eq!(ron::from_str::<BuildConfig>(&text).unwrap(), cfg);
+        // Saved settings without one don't mention it.
+        let plain = ron::ser::to_string(&BuildConfig::default()).unwrap();
+        assert!(!plain.contains("relay"), "{plain}");
+
+        let dir = project("relay");
+        let out = std::env::temp_dir().join(format!("automata-relay-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&out);
+        let mut cfg = cfg;
+        cfg.start_scene = Some("level.ron".into());
+        stage_game(&dir, &cfg, &out, &mut |_| {}).unwrap();
+        let manifest = std::fs::read_to_string(out.join("game.json")).unwrap();
+        assert!(
+            manifest.contains(r#""relay": "relay.example.com","#),
+            "{manifest}"
+        );
+        cfg.relay = String::new();
+        stage_game(&dir, &cfg, &out, &mut |_| {}).unwrap();
+        let manifest = std::fs::read_to_string(out.join("game.json")).unwrap();
+        assert!(!manifest.contains("relay"), "{manifest}");
         let _ = std::fs::remove_dir_all(&out);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -3100,6 +3144,7 @@ mod tests {
         let plain = BuildConfig {
             steam: steam::SteamConfig::default(),
             server: server::ServerConfig::default(),
+            relay: String::new(),
             ..cfg.clone()
         };
         let out = export(&dir, &plain, Target::Linux, &tpl, &mut |_| {}).unwrap();

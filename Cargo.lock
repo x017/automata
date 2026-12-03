@@ -216,6 +216,7 @@ version = "0.1.0"
 dependencies = [
  "automata-assets",
  "automata-core",
+ "automata-net",
  "automata-physics",
  "base64",
  "crc32fast",

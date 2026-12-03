@@ -1287,8 +1287,18 @@ class NetSession:
         version: str = "",
         memory: bool = False,
         dedicated: bool = False,
+        relay: str | None = None,
     ) -> None: ...
-    def join(self, address: str, name: str = "", game: str = "", version: str = "") -> None: ...
+    @property
+    def code(self) -> str | None: ...
+    def join(
+        self,
+        address: str,
+        name: str = "",
+        game: str = "",
+        version: str = "",
+        relay: str | None = None,
+    ) -> None: ...
     def search_lan(
         self, on: bool = True, game: str = "", version: str = "", memory: bool = False
     ) -> None: ...
@@ -1320,6 +1330,20 @@ class NetSession:
     def rtt(self, player: int | None = None) -> float: ...
     @property
     def bandwidth(self) -> tuple[float, float]: ...
+
+class NetRelay:
+    """A relay for join codes (``automata-cli relay`` in Python): hosts get a
+    code from it and players join with the code. Call ``update()`` every
+    few milliseconds. Not in the web build."""
+
+    def __init__(self, port: int = 7778, memory: bool = False) -> None: ...
+    def update(self) -> list[str]: ...
+    @property
+    def port(self) -> int: ...
+    @property
+    def games(self) -> int: ...
+    @property
+    def players(self) -> int: ...
 
 class NetworkObject:
     """Copied to every player in a network game (Oberon's Network

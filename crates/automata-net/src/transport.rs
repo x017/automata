@@ -28,6 +28,9 @@ pub enum Addr {
     /// A WebSocket the web page holds, by number: the server, for a game
     /// running in the browser ([`crate::page`]).
     Page(u32),
+    /// A slot on a relay ([`crate::relay`]): on a host, a player who
+    /// joined with its code; for a player, `0`, the host.
+    Relay(u32),
 }
 
 impl fmt::Display for Addr {
@@ -37,6 +40,7 @@ impl fmt::Display for Addr {
             Addr::Memory(p) => write!(f, "memory:{p}"),
             Addr::Ws(a) => write!(f, "ws://{a}"),
             Addr::Page(n) => write!(f, "page:{n}"),
+            Addr::Relay(n) => write!(f, "relay:{n}"),
         }
     }
 }
@@ -131,6 +135,18 @@ pub trait Transport: Send {
     /// server. The session acts on it at once rather than waiting for a
     /// time-out. Datagram transports have no connections, so none.
     fn closed(&mut self) -> Option<(Addr, String)> {
+        None
+    }
+
+    /// Why this transport can't go on, if it can't: a host's relay
+    /// stopped answering ([`crate::relay`]). The session ends with it.
+    fn failed(&mut self) -> Option<String> {
+        None
+    }
+
+    /// The join code players give to reach this host, for a host on a
+    /// relay once the relay has given it one.
+    fn join_code(&self) -> Option<String> {
         None
     }
 }

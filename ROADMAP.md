@@ -1537,10 +1537,47 @@ for itch.io, and a headless Chromium client joining a native server in CI.
   address failing at once), Net Lobby `test_a_guest_joins_over_a_websocket_as_browsers_do`,
   and the server build's `Dockerfile` and `README.txt`.
 
-#### F1g. Join-code relay ⬜ M
+#### F1g. Join-code relay ✅ M
 `automata-cli relay` (UDP and WebSocket) that a game's makers host, short
 join codes, `relay:` in `build.ron`, `ctx.net.host(relay=True)` and
 `ctx.net.join("ABCD-12")`. No port forwarding.
+
+- ✅ The relay (`automata_net::relay`, no new dependencies): `Relay` binds
+  UDP and, on the same port number over TCP, WebSockets (port 7778 by
+  default) and forwards packets between a host and its players without
+  reading them; the game's own handshake still runs end to end. A host
+  says `HOST` and gets `HOSTING` with a code; players send `JOIN` + code
+  + packet, and the host sees each one as a slot (`Addr::Relay(n)`) with
+  `FROM`/`TO`. `GONE` tells the host a player's socket closed (a browser
+  tab: `"left"` at once). Errors: no such game, full, closed, protocol.
+  Limits: 4096 games, 256 players each; a host silent for 15 s and a
+  player silent for 30 s are dropped. Native only (kept out of the web
+  build's size budget).
+- ✅ Join codes (`JoinCode`): four letters and two digits, `ABCD-12`,
+  never `I` or `O`; typed in any case, with or without the dash or a space.
+- ✅ `Session::host_relay` (hello every 0.5 s until answered, then every
+  2 s; gives up after 5 s with `"couldn't host: the relay at … didn't
+  answer"`; `"lost the relay at …"` later), `join_code()`, `set_relay`, and
+  `join("ABCD-12")` / `join("ABCD-12@relay")` through `RelayClient`, in
+  the browser too (over the page's WebSocket).
+- ✅ `automata-cli relay [--port N]`, logging games opening and closing.
+  `relay:` in `build.ron`, copied into `game.json` by every export.
+- ✅ Scripts: `ctx.net.host(relay=True)` or `relay="addr"`, `ctx.net.code`,
+  `ctx.net.relay`, `ctx.net.join(code)`; `AUTOMATA_NET_RELAY` and
+  `AUTOMATA_NET_HOST=relay`; the web page's `?join=CODE&relay=…`.
+  `at.NetRelay` runs one in a test's process (UDP or in memory). Oberon's
+  Profiler shows `Hosting · join code ABCD-12`. Net Lobby: **R** hosts
+  with a code and the HUD shows it.
+- ✅ Docs: "Join codes: no ports to open" in the multiplayer guide
+  (running a relay, systemd, `wss://` for browsers, what it sees),
+  exporting, `web/README.md`, the Net Lobby README.
+- ✅ Tests: `automata-net` (codes, a host and two players trading through
+  a relay in memory and over UDP and WebSockets, unknown codes, a relay
+  that goes away), the CLI (`build.ron` → `game.json`, the command's
+  errors), Python (`NetRelay`, hosting and joining by code, errors), Net
+  Lobby's two processes meeting with a lowercase code. CI (`web.yml`):
+  `automata-cli relay`, a native host, a native player and headless
+  Chromium all behind it (`web/ci/net_relay.mjs`).
 
 #### F1h. Steam ⬜ M
 Steam lobbies (create, list, join, overlay invites) and Steam networking
@@ -2404,7 +2441,7 @@ Reorder any time by telling me.
 | 62 | F1d Oberon and a co-op example | M | ✅ |
 | 63 | F1e LAN and dedicated servers | M | ✅ |
 | 64 | F1f Browser players | M | ✅ |
-| 65 | F1g Join-code relay | M | ⬜ |
+| 65 | F1g Join-code relay | M | ✅ |
 | 66 | F1h Steam | M | ⬜ |
 | 67 | F1i Competitive: server-checked movement | L | ⬜ |
 | 68 | G1a Keyframe clips | M | ⬜ |

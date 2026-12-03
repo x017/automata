@@ -108,7 +108,10 @@ impl PyNetSession {
     /// `"disconnected"` event. `dedicated`: the server isn't a player (a
     /// dedicated server): it isn't in `players`, gets no `"player_joined"`
     /// for itself, and `max_players` counts only those who join.
-    #[pyo3(signature = (port=7777, max_players=4, name="", game="", version="", memory=false, dedicated=false))]
+    /// `relay`: host through the relay at that address instead
+    /// (`automata-cli relay`; `port` and `memory` don't apply), which gives
+    /// the game a join code (`code`).
+    #[pyo3(signature = (port=7777, max_players=4, name="", game="", version="", memory=false, dedicated=false, relay=None))]
     #[allow(clippy::too_many_arguments)]
     fn host(
         &mut self,
@@ -119,11 +122,23 @@ impl PyNetSession {
         version: &str,
         memory: bool,
         dedicated: bool,
+        relay: Option<&str>,
     ) -> PyResult<()> {
         let mut s = self.session();
         s.set_dedicated(dedicated);
-        s.host_on(port, memory, identity(name, game, version), max_players)
-            .map_err(|e| PyValueError::new_err(e.to_string()))
+        let who = identity(name, game, version);
+        match relay {
+            Some(relay) => s.host_relay(relay, who, max_players),
+            None => s.host_on(port, memory, who, max_players),
+        }
+        .map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
+    /// The join code players give to join this game, when hosting through
+    /// a relay (once the relay has answered), else None.
+    #[getter]
+    fn code(&self) -> Option<String> {
+        self.session().join_code()
     }
 
     /// Starts (or with `on=False`, stops) looking for `game`'s servers on
@@ -178,11 +193,15 @@ impl PyNetSession {
     }
 
     /// Joins the game at `address`: `"192.168.1.20:7777"`, a host name
-    /// (port 7777 unless given), or `"memory:<port>"`.
-    #[pyo3(signature = (address, name="", game="", version=""))]
-    fn join(&mut self, address: &str, name: &str, game: &str, version: &str) {
-        self.session()
-            .join_address(address, identity(name, game, version));
+    /// (port 7777 unless given), `"memory:<port>"`, or a join code
+    /// (`"ABCD-12"`) on the relay at `relay` (or `"ABCD-12@relay"`).
+    #[pyo3(signature = (address, name="", game="", version="", relay=None))]
+    fn join(&mut self, address: &str, name: &str, game: &str, version: &str, relay: Option<&str>) {
+        let mut s = self.session();
+        if relay.is_some() {
+            s.set_relay(relay);
+        }
+        s.join_address(address, identity(name, game, version));
     }
 
     /// Leaves the game (a host closes it for everyone).
@@ -429,5 +448,78 @@ impl PyNetworkObject {
     #[must_use]
     pub fn inner(&self) -> automata_core::NetworkObject {
         self.inner.clone()
+    }
+}
+
+/// A relay for join codes (`automata-cli relay` in Python): hosts get a
+/// code from it and players join with the code, with no ports opened on
+/// their routers. Call `update()` often (every few milliseconds); what
+/// arrives waits for it. Not in the web build, which can't run servers.
+#[cfg(not(target_os = "emscripten"))]
+#[pyclass(name = "NetRelay", module = "automata._core", unsendable)]
+pub struct PyNetRelay {
+    relay: automata_net::Relay,
+    started: std::time::Instant,
+}
+
+#[cfg(not(target_os = "emscripten"))]
+#[pymethods]
+impl PyNetRelay {
+    /// A relay on UDP `port` and WebSockets on the same TCP port (`0`
+    /// picks a free one; see `port`), or on the in-process network
+    /// (`memory:<port>`) when `memory` is true.
+    #[new]
+    #[pyo3(signature = (port=automata_net::RELAY_PORT, memory=false))]
+    fn new(port: u16, memory: bool) -> PyResult<Self> {
+        let relay = if memory {
+            automata_net::MemoryNetwork::global()
+                .bind(port)
+                .map(|t| automata_net::Relay::new(Box::new(t)))
+        } else {
+            automata_net::Relay::bind(port)
+        }
+        .map_err(|e| {
+            pyo3::exceptions::PyOSError::new_err(format!(
+                "could not run the relay on port {port}: {e}"
+            ))
+        })?;
+        Ok(Self {
+            relay,
+            started: std::time::Instant::now(),
+        })
+    }
+
+    /// Passes on what arrived; returns what happened since the last call
+    /// (games opening and closing), as lines for a log.
+    fn update(&mut self) -> Vec<String> {
+        self.relay.update(self.started.elapsed());
+        self.relay.take_log()
+    }
+
+    /// The port it listens on.
+    #[getter]
+    fn port(&self) -> u16 {
+        self.relay.port()
+    }
+
+    /// Games hosted through it.
+    #[getter]
+    fn games(&self) -> usize {
+        self.relay.games()
+    }
+
+    /// Players connected through it (hosts not counted).
+    #[getter]
+    fn players(&self) -> usize {
+        self.relay.players()
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "NetRelay(port={}, games={}, players={})",
+            self.relay.port(),
+            self.relay.games(),
+            self.relay.players()
+        )
     }
 }

@@ -260,7 +260,10 @@ jobs:
     # A web browser joins a native server (ROADMAP F1f): Net Lobby hosted
     # by the engine's native Python module (UDP, and WebSockets on the same
     # TCP port), and its web build from the player job in headless
-    # Chromium, joining with ?join=ws://… (web/ci/net_lobby.mjs).
+    # Chromium, joining with ?join=ws://… (web/ci/net_lobby.mjs). Then the
+    # same behind a relay (ROADMAP F1g): `automata-cli relay`, a native
+    # host that gets a join code from it, a native player and the browser
+    # joining with the code (web/ci/net_relay.mjs).
     name: Browser player joins a native server
     needs: player
     runs-on: ubuntu-latest
@@ -312,11 +315,30 @@ jobs:
           python3 android/ci/report.py "web: browser multiplayer screenshot" --image web/dist/net_lobby_test/joined.jpg
           exit $s
 
+      - name: automata-cli (the relay)
+        if: ${{ !cancelled() }}
+        run: cargo build --release -p automata-cli
+
+      - name: Players behind a relay
+        if: ${{ !cancelled() }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          s=0
+          RELAY=target/release/automata-cli PYTHON=python NODE_PATH=web/ci/node_modules node web/ci/net_relay.mjs web/dist/net_lobby || s=1
+          { echo '### Players behind a relay'; echo '```'; head -24 web/dist/net_relay_test/report.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          python3 android/ci/report.py "web: players behind a relay" --log web/dist/net_relay_test/report.txt --lines 300 \
+            --conclusion $([ $s = 0 ] && echo neutral || echo failure)
+          python3 android/ci/report.py "web: relay screenshot" --image web/dist/net_relay_test/joined.jpg
+          exit $s
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: browser-multiplayer
-          path: web/dist/net_lobby_test
+          path: |
+            web/dist/net_lobby_test
+            web/dist/net_relay_test
 
   publish:
     # The template every web build starts from, once Coin Run passed with it.

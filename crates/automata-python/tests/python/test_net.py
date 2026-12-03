@@ -637,3 +637,160 @@ def test_exported_games_match_the_project_they_came_from(tmp_path):
     bare.mkdir()
     (bare / "game.json").write_text("not json")
     assert _net_identity(str(bare)) == ("bare", "")
+
+
+# --- join codes through a relay (F1g) -------------------------------------
+
+
+def relay_run(relay, *sessions, frames=10):
+    events = [[] for _ in sessions]
+    for _ in range(frames):
+        for i, ev in enumerate(step(*sessions)):
+            events[i].extend(ev)
+        relay.update()
+    return events
+
+
+def test_sessions_meet_through_a_relay_with_a_join_code():
+    relay = at.NetRelay(41030, memory=True)
+    assert relay.games == 0 and "NetRelay(port=41030" in repr(relay)
+    host, guest = at.NetSession(), at.NetSession()
+    host.host(max_players=4, name="Ann", game="G", version="1", relay="memory:41030")
+    assert host.mode == "hosting" and host.code is None
+    relay_run(relay, host, frames=3)
+    code = host.code
+    assert code and len(code) == 7 and code[4] == "-", code
+    assert relay.games == 1
+    guest.join(code.lower(), name="Bo", game="G", version="1", relay="memory:41030")
+    h, g = relay_run(relay, host, guest, frames=20)
+    assert ("player_joined", 2, "Bo") in h
+    assert g[:3] == [("connected", 2), ("player_joined", 1, "Ann"), ("player_joined", 2, "Bo")]
+    assert relay.players == 1 and guest.code is None
+    # The code with the relay given along works too; a wrong one says so.
+    other = at.NetSession()
+    other.join(f"{code}@memory:41030", name="Cy", game="G", version="1")
+    lost = at.NetSession()
+    lost.join("ZZZZ-99@memory:41030", name="Lost", game="G", version="1")
+    _, _, o, nope = relay_run(relay, host, guest, other, lost, frames=20)
+    assert ("connected", 3) in o
+    assert len(nope) == 1 and nope[0][0] == "disconnected"
+    assert nope[0][1].startswith("couldn't connect: no game has that code"), nope
+    host.leave()
+    _, g, _ = relay_run(relay, host, guest, other, frames=10)
+    assert ("disconnected", "server closed") in g
+    assert relay.games == 0
+
+
+def test_a_relay_on_a_taken_port_says_why():
+    first = at.NetRelay(41031, memory=True)
+    with pytest.raises(OSError, match="could not run the relay on port 41031"):
+        at.NetRelay(41031, memory=True)
+    del first
+
+
+RELAY_LOBBY = LOBBY + """
+def update(entity, ctx):
+    entity.state["code"] = ctx.net.code
+"""
+
+
+def test_ctx_net_hosts_through_the_games_relay_and_joins_with_the_code(tmp_path, monkeypatch):
+    monkeypatch.delenv("AUTOMATA_NET_RELAY", raising=False)
+    relay = at.NetRelay(41032, memory=True)
+    a, ra = make_host(tmp_path, "a")
+    b, rb = make_host(tmp_path, "b")
+    for folder in ("a", "b"):
+        (tmp_path / folder / "build.ron").write_text(
+            'BuildConfig(\n    name: "Lobby Test",\n    version: "2.1",\n'
+            '    server: (port: 7790),\n    relay: "memory:41032",\n)\n')
+        (tmp_path / folder / "lobby.py").write_text(RELAY_LOBBY)
+    frame((a, ra), (b, rb))
+    na, nb = a.ctx.net, b.ctx.net
+    assert na.relay == "memory:41032" and na.code is None
+    na.host(relay=True, name="Ann")
+    assert na.hosting and na.port is None and na.code is None
+    for _ in range(3):
+        frame((a, ra), (b, rb))
+        relay.update()
+    code = na.code
+    assert code and a.entities[1].state["code"] == code
+    nb.join(code, name="Bo")
+    for _ in range(20):
+        frame((a, ra), (b, rb))
+        relay.update()
+    assert nb.mode == "client" and nb.me == 2 and nb.code is None
+    assert ("net:player_joined", {"player": 2, "name": "Bo"}) in log(a)
+    nb.send("hello")
+    for _ in range(8):
+        frame((a, ra), (b, rb))
+        relay.update()
+    assert ("chat", 1, {"to_you": 2}) in log(b)
+    na.leave()
+    assert na.code is None
+    for _ in range(6):
+        frame((a, ra), (b, rb))
+        relay.update()
+    assert ("net:disconnected", {"reason": "server closed"}) in log(b)
+    b.backend.net.close()
+
+
+def test_ctx_net_explains_a_missing_relay(tmp_path, monkeypatch):
+    monkeypatch.delenv("AUTOMATA_NET_RELAY", raising=False)
+    a, ra = make_host(tmp_path, "a")
+    frame((a, ra))
+    net = a.ctx.net
+    assert net.relay == ""
+    with pytest.raises(ValueError, match="needs a relay: put its address in build.ron's relay"):
+        net.host(relay=True)
+    with pytest.raises(ValueError, match="needs the game's relay"):
+        net.join("ABCD-12")
+    with pytest.raises(ValueError, match="needs the relay's address"):
+        net.host(relay="  ")
+    assert net.offline
+    # Given along with the code, no setting is needed.
+    net.join("ABCD-12@memory:41039")
+    assert net.connecting
+    out = a.frame(ra, delta=1 / 60)
+    assert out.net == [["join", {"address": "ABCD-12@memory:41039", "name": "",
+                                 "game": "Lobby Test", "version": "2.1"}]]
+    net.leave()
+    monkeypatch.setenv("AUTOMATA_NET_RELAY", "relay.example.com")
+    b, rb = make_host(tmp_path, "b")
+    frame((b, rb))
+    assert b.ctx.net.relay == "relay.example.com"
+
+
+def test_the_environment_hosts_through_the_relay(tmp_path, monkeypatch):
+    relay = at.NetRelay(41033, memory=True)
+    a, ra = make_host(tmp_path, "a")
+    monkeypatch.setenv("AUTOMATA_NET_RELAY", "memory:41033")
+    monkeypatch.setenv("AUTOMATA_NET_HOST", "relay")
+    out = a.frame(ra, delta=1 / 60)
+    assert out.net[0][0] == "host" and out.net[0][1]["relay"] == "memory:41033"
+    a.backend.net.apply(out.net, a.backend.log)
+    for _ in range(3):
+        frame((a, ra))
+        relay.update()
+    assert a.ctx.net.code and a.ctx.net.started_for_you
+    a.backend.net.close()
+
+
+def test_exported_games_keep_their_relay(tmp_path, monkeypatch):
+    from automata.script_api import _net_relay
+
+    monkeypatch.delenv("AUTOMATA_NET_RELAY", raising=False)
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "build.ron").write_text(
+        'BuildConfig(\n    name: "Net Lobby",\n    steam: (app_id: 480),\n'
+        '    relay: "relay.example.com:9000",\n)\n')
+    exported = tmp_path / "game"
+    (exported / "scenes").mkdir(parents=True)
+    (exported / "game.json").write_text('{"name": "Net Lobby", "relay": "relay.example.com:9000"}')
+    assert _net_relay(str(project)) == "relay.example.com:9000"
+    assert _net_relay(str(exported)) == "relay.example.com:9000"
+    assert _net_relay(str(exported / "scenes")) == "relay.example.com:9000"
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    (plain / "build.ron").write_text('BuildConfig(name: "x")')
+    assert _net_relay(str(plain)) == ""

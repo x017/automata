@@ -146,7 +146,8 @@ automata-cli stage my_game --out staged/    # just the game folder
 automata-cli stage my_game --zip game.zip   # …and zipped, for the web player
 automata-cli build my_game --target all     # or linux / windows / macos / android / web
 automata-cli build my_game --target server  # a headless dedicated server (Linux)
-automata-cli serve my_game                  # play the web build in your browser</code></pre></div>
+automata-cli serve my_game                  # play the web build in your browser
+automata-cli relay                          # a relay for join codes (port 7778)</code></pre></div>
 <p>A code-first game, written in Python with <code>at.Game</code> and no scene file,
 starts from a script instead of a scene:</p>
 <div class="codeblock" data-lang="bash"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>automata-cli init my_game --main main.py</code></pre></div>
@@ -352,6 +353,10 @@ port, player limit and name come from <code>build.ron</code>'s `server: (port: 7
 max_players: 8, name: "")<code>. It isn&#x27;t part of</code>--target all<code>; list</code>Server`
 in <code>targets</code> to build it every time. See
 <a href="multiplayer.html#dedicated-servers">Multiplayer: Dedicated servers</a>.</p>
+<p>A game whose players host with join codes names its relay in <code>build.ron</code>
+(<code>relay: &quot;relay.example.com&quot;</code>); every export copies it into <code>game.json</code>.
+The relay itself is <code>automata-cli relay</code>, run wherever you like: see
+<a href="multiplayer.html#join-codes-no-ports-to-open">Multiplayer: Join codes</a>.</p>
 <h2 id="steam">Steam<a class="anchor" href="#steam" aria-label="Link to this section">#</a></h2>
 <p>With a <strong>Steam app ID</strong> and the <strong>Steamworks SDK</strong> set, Windows, Linux and
 macOS builds ship Valve's <code>steam_api</code> library next to the game's files,

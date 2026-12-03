@@ -27,6 +27,9 @@ pub enum NetOp {
         memory: bool,
         /// Host as a dedicated server (not a player).
         dedicated: bool,
+        /// Host through this relay instead (`host(relay=True)`): players
+        /// join with the code it gives.
+        relay: Option<String>,
     },
     /// `ctx.net.join(...)`.
     Join {
@@ -34,6 +37,8 @@ pub enum NetOp {
         address: String,
         /// The game, its version and the player's name.
         identity: Identity,
+        /// The relay a join code goes through.
+        relay: Option<String>,
     },
     /// `ctx.net.leave()`.
     Leave,
@@ -79,6 +84,14 @@ fn identity(a: &Json) -> Identity {
     }
 }
 
+fn relay(a: &Json) -> Option<String> {
+    a.get("relay")
+        .and_then(Json::as_str)
+        .map(str::trim)
+        .filter(|r| !r.is_empty())
+        .map(String::from)
+}
+
 fn target(v: &Json) -> Option<Target> {
     match v {
         Json::Str(s) => match s.as_str() {
@@ -106,6 +119,7 @@ pub fn parse_op(v: &Json) -> Option<NetOp> {
                 identity: identity(o),
                 memory: o.get("memory").and_then(Json::as_bool).unwrap_or(false),
                 dedicated: o.get("dedicated").and_then(Json::as_bool).unwrap_or(false),
+                relay: relay(o),
             }
         }
         "join" => {
@@ -113,6 +127,7 @@ pub fn parse_op(v: &Json) -> Option<NetOp> {
             NetOp::Join {
                 address: o.get("address")?.as_str()?.to_string(),
                 identity: identity(o),
+                relay: relay(o),
             }
         }
         "leave" => NetOp::Leave,
@@ -179,6 +194,8 @@ pub struct NetSample {
     pub players: Vec<(u64, String, f32)>,
     /// The simulated connection (all zeros: none).
     pub conditions: LinkConditions,
+    /// The join code, when hosting through a relay.
+    pub code: Option<String>,
 }
 
 /// Play's network session.
@@ -287,6 +304,7 @@ impl PlayNet {
                 s.port().map_or(Json::Null, |p| Json::Int(i64::from(p))),
             ),
             ("bw", Json::Arr(vec![sent.into(), received.into()])),
+            ("code", s.join_code().map_or(Json::Null, Json::from)),
         ])
     }
 
@@ -305,10 +323,19 @@ impl PlayNet {
                     identity,
                     memory,
                     dedicated,
+                    relay,
                 } => {
                     self.session.set_dedicated(*dedicated);
-                    self.session
-                        .host_on(*port, *memory, identity.clone(), *max_players)
+                    match relay {
+                        Some(relay) => {
+                            self.session
+                                .host_relay(relay, identity.clone(), *max_players)
+                        }
+                        None => {
+                            self.session
+                                .host_on(*port, *memory, identity.clone(), *max_players)
+                        }
+                    }
                 }
                 NetOp::Lan {
                     on: true,
@@ -325,7 +352,14 @@ impl PlayNet {
                     self.session.stop_lan_search();
                     Ok(())
                 }
-                NetOp::Join { address, identity } => {
+                NetOp::Join {
+                    address,
+                    identity,
+                    relay,
+                } => {
+                    if relay.is_some() {
+                        self.session.set_relay(relay.as_deref());
+                    }
                     self.session.join_address(address, identity.clone());
                     Ok(())
                 }
@@ -406,6 +440,7 @@ impl PlayNet {
             objects: stats.objects,
             players,
             conditions: s.conditions(),
+            code: s.join_code(),
         }
     }
 
@@ -458,9 +493,20 @@ mod tests {
                     name: "Ann".into()
                 },
                 memory: true,
-                dedicated: false
+                dedicated: false,
+                relay: None
             })
         );
+        assert!(matches!(
+            op(
+                r#"["host",{"port":0,"max_players":4,"name":"Ann","game":"G","version":"1","relay":"relay.example.com"}]"#
+            ),
+            Some(NetOp::Host { relay: Some(r), .. }) if r == "relay.example.com"
+        ));
+        assert!(matches!(
+            op(r#"["join",{"address":"ABCD-12","name":"","game":"G","version":"","relay":" r:1 "}]"#),
+            Some(NetOp::Join { address, relay: Some(r), .. }) if address == "ABCD-12" && r == "r:1"
+        ));
         assert!(matches!(
             op(
                 r#"["host",{"port":1,"max_players":8,"name":"Box","game":"G","version":"1","dedicated":true}]"#
@@ -543,10 +589,12 @@ mod tests {
             identity: ident("Ann"),
             memory: true,
             dedicated: false,
+            relay: None,
         }]);
         b.apply(&[NetOp::Join {
             address: "memory:39201".into(),
             identity: ident("Bo"),
+            relay: None,
         }]);
         let mut t = 0.0;
         let mut last_b = Json::Null;
@@ -630,6 +678,7 @@ mod tests {
             identity: ident("Box"),
             memory: true,
             dedicated: true,
+            relay: None,
         }]);
         player.apply(&[NetOp::Lan {
             on: true,
@@ -674,5 +723,62 @@ mod tests {
         }]);
         assert!(!player.session().searching_lan());
         server.stop();
+    }
+
+    #[test]
+    fn play_hosts_through_a_relay_and_shows_the_join_code() {
+        let ident = |n: &str| Identity {
+            game: "G".into(),
+            version: "1".into(),
+            name: n.into(),
+        };
+        let mut relay = automata_net::Relay::new(Box::new(
+            automata_net::MemoryNetwork::global().bind(39_211).unwrap(),
+        ));
+        let mut host = PlayNet::default();
+        let mut player = PlayNet::default();
+        host.apply(&[NetOp::Host {
+            port: 0,
+            max_players: 4,
+            identity: ident("Ann"),
+            memory: false,
+            dedicated: false,
+            relay: Some("memory:39211".into()),
+        }]);
+        let mut t = 0.0;
+        let mut frame = |nets: &mut [&mut PlayNet], relay: &mut automata_net::Relay| {
+            t += 1.0 / 60.0;
+            for n in nets.iter_mut() {
+                n.news(t);
+                n.apply(&[]);
+            }
+            relay.update(Duration::from_secs_f32(t));
+        };
+        for _ in 0..3 {
+            frame(&mut [&mut host], &mut relay);
+        }
+        let code = host
+            .state()
+            .get("code")
+            .and_then(Json::as_str)
+            .map(String::from)
+            .expect("the relay gave a code");
+        assert_eq!(player.state().get("code"), Some(&Json::Null));
+        player.apply(&[NetOp::Join {
+            address: code.to_lowercase(),
+            identity: ident("Bo"),
+            relay: Some("memory:39211".into()),
+        }]);
+        for _ in 0..20 {
+            frame(&mut [&mut host, &mut player], &mut relay);
+        }
+        assert_eq!(
+            player.state().get("mode").and_then(Json::as_str),
+            Some("client")
+        );
+        let names: Vec<String> = host.sample().players.into_iter().map(|p| p.1).collect();
+        assert_eq!(names, ["Ann", "Bo"]);
+        host.stop();
+        player.stop();
     }
 }

@@ -194,7 +194,9 @@ so the page holds them, through a small bridge (`automata_net::page`):
 | the socket closed, or never opened | `web_net_closed(n, reason)`: the game gets `net:disconnected` at once (`"couldn't connect: …"`) |
 
 `?join=ADDRESS&name=NAME` on the page's URL joins as the game starts
-(`AUTOMATA_NET_JOIN`, `AUTOMATA_PLAYER_NAME`). Hosting and LAN searches
+(`AUTOMATA_NET_JOIN`, `AUTOMATA_PLAYER_NAME`). `ADDRESS` can be a join
+code (`?join=ABCD-12`), joined through the game's relay or the one in
+`?relay=HOST:PORT` (`AUTOMATA_NET_RELAY`), over a WebSocket to the relay. Hosting and LAN searches
 aren't possible in a browser. `window.automata.net` counts sockets opened
 and open, packets sent and received, and the URLs. The multiplayer
 guide (`docs/wiki/oberon/multiplayer.md`) explains `wss://` for games on
@@ -351,5 +353,14 @@ sides must see both players, a wave must cross each way, the page's
 socket counters must agree, and closing the tab must make the host see
 the player leave at once ("left", not a time-out). It posts
 `web: browser multiplayer` and a screenshot.
+
+Then it builds `automata-cli` and runs `net_relay.mjs`: `automata-cli
+relay` on port 7791, a native host that hosts through it and gets a join
+code, a native player joining with the code, and the web build in
+Chromium with `?join=<code>&relay=127.0.0.1:7791&name=Browser`. All three
+must see each other and trade waves through the relay, the page must use
+one WebSocket to the relay, closing the tab must make the host see
+"left", and the relay must log the game opening and closing. It posts
+`web: players behind a relay` and a screenshot.
 
 [Pyodide]: https://pyodide.org

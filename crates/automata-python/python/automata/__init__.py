@@ -153,6 +153,11 @@ from ._core import (
     set_asset_root,
 )
 
+try:  # not in the web build, which can't run servers
+    from ._core import NetRelay
+except ImportError:  # pragma: no cover
+    NetRelay = None  # type: ignore[assignment,misc]
+
 
 #: Anything `Entity.add` accepts. Grows as the engine gains components.
 Component = Union[
@@ -354,6 +359,7 @@ __all__ = [
     "Video",
     "VideoPlayer",
     "NetSession",
+    "NetRelay",
     "NetworkObject",
     "Water",
     "PostShader",

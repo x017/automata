@@ -1,4 +1,4 @@
-//! AUTOMATA multiplayer connections (ROADMAP F1b, F1e, F1f).
+//! AUTOMATA multiplayer connections (ROADMAP F1b, F1e, F1f, F1g).
 //!
 //! A [`Session`] is one machine's side of a network game: offline,
 //! hosting, connecting or a client. It gives scripts players, join and
@@ -23,7 +23,11 @@
 //!   through the server, which stamps the real sender), events;
 //! - finding games: a [`LanSearch`] asks the LAN's servers who they are
 //!   (F1e), and a host can be a *dedicated* server, which isn't a player
-//!   ([`Session::set_dedicated`]).
+//!   ([`Session::set_dedicated`]);
+//! - playing over the internet without opening ports (F1g): a host and its
+//!   players connect out to a [`Relay`] (`automata-cli relay`), which
+//!   gives the host a short [`JoinCode`] (`ABCD-12`) and passes packets
+//!   between them ([`relay`], [`Session::host_relay`]).
 //!
 //! ```
 //! use automata_net::{Identity, MemoryNetwork, NetEvent, Session, Target};
@@ -52,6 +56,7 @@
 mod conditioner;
 mod lan;
 pub mod page;
+pub mod relay;
 pub mod replication;
 mod session;
 mod transport;
@@ -63,6 +68,9 @@ pub mod wire;
 
 pub use conditioner::{Conditioned, LinkConditions};
 pub use lan::{LanGame, LanSearch, LAN_PORTS};
+pub use relay::{JoinCode, RelayClient, RELAY_PORT};
+#[cfg(not(target_os = "emscripten"))]
+pub use relay::{Relay, RelayHost};
 pub use session::{
     Identity, Mode, NetError, NetEvent, Player, Session, Target, DEFAULT_PORT, HOST_ID,
     MAX_MESSAGE, MAX_MESSAGE_NAME, MAX_PLAYERS, MAX_PLAYER_NAME, MAX_SYSTEM_MESSAGE,
