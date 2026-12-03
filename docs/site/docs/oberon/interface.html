@@ -186,11 +186,19 @@ thrown away on Stop.</p>
 <p>The left side shows the entity count and the current selection. The right
 side shows shortcut hints for whatever has focus. You can turn the hints
 off in <strong>Settings → Appearance</strong>.</p>
+<h2 id="when-something-goes-wrong">When something goes wrong<a class="anchor" href="#when-something-goes-wrong" aria-label="Link to this section">#</a></h2>
+<p>If Oberon hits a bug, it doesn't close: the <strong>Console</strong> shows an error
+("Oberon hit a bug and skipped what it was doing: …"), and your scene and
+scripts stay open, so save them. The details, with a backtrace, go to
+<code>~/.config/oberon/crash.log</code> (and the terminal, if Oberon was started from
+one). Please attach that file when you report the bug. Only a bug that
+repeats frame after frame closes Oberon, and then it first saves the scene
+to <code>.oberon/autosave.ron</code> in the project.</p>
     </article>
     <footer class="pager"><a class="prev" href="index.html"><small>Previous</small>Introduction</a><a class="next" href="command-line.html"><small>Next</small>The oberon command</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/oberon/interface.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#top-bar">Top bar</a></li><li class="l2"><a href="#hierarchy">Hierarchy</a></li><li class="l2"><a href="#files">Files</a></li><li class="l2"><a href="#file-browser">File browser</a></li><li class="l2"><a href="#scene-view">Scene view</a></li><li class="l2"><a href="#inspector">Inspector</a></li><li class="l3"><a href="#surfaces">Surfaces</a></li><li class="l2"><a href="#graphics">Graphics</a></li><li class="l2"><a href="#layers">Layers</a></li><li class="l2"><a href="#console">Console</a></li><li class="l2"><a href="#assets">Assets</a></li><li class="l2"><a href="#play-mode">Play mode</a></li><li class="l2"><a href="#status-bar">Status bar</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#top-bar">Top bar</a></li><li class="l2"><a href="#hierarchy">Hierarchy</a></li><li class="l2"><a href="#files">Files</a></li><li class="l2"><a href="#file-browser">File browser</a></li><li class="l2"><a href="#scene-view">Scene view</a></li><li class="l2"><a href="#inspector">Inspector</a></li><li class="l3"><a href="#surfaces">Surfaces</a></li><li class="l2"><a href="#graphics">Graphics</a></li><li class="l2"><a href="#layers">Layers</a></li><li class="l2"><a href="#console">Console</a></li><li class="l2"><a href="#assets">Assets</a></li><li class="l2"><a href="#play-mode">Play mode</a></li><li class="l2"><a href="#status-bar">Status bar</a></li><li class="l2"><a href="#when-something-goes-wrong">When something goes wrong</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

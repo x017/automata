@@ -262,3 +262,13 @@ thrown away on Stop.
 The left side shows the entity count and the current selection. The right
 side shows shortcut hints for whatever has focus. You can turn the hints
 off in **Settings → Appearance**.
+
+## When something goes wrong
+
+If Oberon hits a bug, it doesn't close: the **Console** shows an error
+("Oberon hit a bug and skipped what it was doing: …"), and your scene and
+scripts stay open, so save them. The details, with a backtrace, go to
+`~/.config/oberon/crash.log` (and the terminal, if Oberon was started from
+one). Please attach that file when you report the bug. Only a bug that
+repeats frame after frame closes Oberon, and then it first saves the scene
+to `.oberon/autosave.ron` in the project.

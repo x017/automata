@@ -59,6 +59,7 @@ const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 /// Returns `Ok(())` on a clean exit, or an error string describing why the
 /// window could not be presented (no display server, no GPU, …).
 pub fn run(scene: Option<&std::path::Path>) -> Result<(), String> {
+    crate::crash::install();
     let event_loop = EventLoop::new().map_err(|e| format!("event loop: {e}"))?;
 
     let mut app = EditorApp::new(scene)?;
@@ -249,6 +250,8 @@ struct EditorApp {
     lock_active: bool,
     /// The clip preview playing from the Files panel / Inspector.
     preview_sound: Option<(u64, PathBuf)>,
+    /// Panics caught since the last good frame (see [`crate::crash`]).
+    panics_in_a_row: u32,
 }
 
 impl EditorApp {
@@ -311,6 +314,7 @@ impl EditorApp {
             lock_wanted: false,
             lock_active: false,
             preview_sound: None,
+            panics_in_a_row: 0,
         })
     }
 
@@ -3996,7 +4000,100 @@ impl ApplicationHandler for EditorApp {
         }
     }
 
-    fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+    /// Handles a window event. A bug (panic) while doing so doesn't take
+    /// the editor and its unsaved work down: the Console reports it and the
+    /// next frame carries on (see [`crate::crash`]).
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        let redraw = matches!(event, WindowEvent::RedrawRequested);
+        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.handle_window_event(event_loop, id, event);
+        }));
+        match caught {
+            Ok(()) => {
+                if redraw {
+                    self.panics_in_a_row = 0;
+                }
+            }
+            Err(_) => self.survive_panic(event_loop),
+        }
+    }
+
+    fn device_event(&mut self, _loop: &ActiveEventLoop, _id: DeviceId, event: DeviceEvent) {
+        if let DeviceEvent::MouseMotion { delta } = event {
+            if self.lock_active {
+                self.input.mouse_delta.0 += delta.0 as f32;
+                self.input.mouse_delta.1 += delta.1 as f32;
+            }
+        }
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if self.quit {
+            self.save_prefs();
+            event_loop.exit();
+            return;
+        }
+        // Redraw continuously so play mode, hover and drags stay live. V-Sync
+        // (when on) paces frames to the display; the optional FPS limit
+        // and the background throttle space them out further.
+        let background = self.window.as_ref().is_some_and(|w| {
+            w.is_minimized() == Some(true) || (!w.has_focus() && self.play.is_none())
+        });
+        match frame_interval(self.ui.prefs.fps_limit, background) {
+            Some(interval) if Instant::now() < self.last_frame + interval => {
+                event_loop.set_control_flow(ControlFlow::WaitUntil(self.last_frame + interval));
+            }
+            _ => {
+                self.request_redraw();
+                event_loop.set_control_flow(ControlFlow::Wait);
+            }
+        }
+    }
+}
+
+impl EditorApp {
+    /// After a caught panic: tell the user, and give up only when it keeps
+    /// happening (saving a recovery copy of the scene first).
+    fn survive_panic(&mut self, event_loop: &ActiveEventLoop) {
+        use std::fmt::Write as _;
+        self.panics_in_a_row += 1;
+        let (message, file) = crate::crash::take_last().unwrap_or_default();
+        // Whatever the frame was doing is half done: drop transient state.
+        self.input.pressed = false;
+        self.input.right_pressed = false;
+        self.input.middle_pressed = false;
+        self.input.double_click = false;
+        self.input.scroll = 0.0;
+        if self.panics_in_a_row >= crate::crash::GIVE_UP_AFTER {
+            let saved = self
+                .doc
+                .to_ron()
+                .ok()
+                .and_then(|text| project::write_autosave(&self.ui.project_root, &text).ok());
+            let mut why = format!("Oberon kept hitting the same bug and had to close: {message}");
+            if let Some(path) = saved {
+                let _ = write!(why, "\nYour scene was saved to {}", path.display());
+            }
+            if let Some(file) = file {
+                let _ = write!(why, "\nCrash report: {}", file.display());
+            }
+            self.fatal_error = Some(why);
+            event_loop.exit();
+            return;
+        }
+        self.ui.log(
+            LogLevel::Error,
+            crate::crash::console_message(&message, file.as_deref()),
+        );
+        self.request_redraw();
+    }
+
+    fn handle_window_event(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        _id: WindowId,
+        event: WindowEvent,
+    ) {
         match event {
             WindowEvent::CloseRequested => {
                 self.apply(Intent::Quit);
@@ -4122,38 +4219,6 @@ impl ApplicationHandler for EditorApp {
             _ => return,
         }
         self.request_redraw();
-    }
-
-    fn device_event(&mut self, _loop: &ActiveEventLoop, _id: DeviceId, event: DeviceEvent) {
-        if let DeviceEvent::MouseMotion { delta } = event {
-            if self.lock_active {
-                self.input.mouse_delta.0 += delta.0 as f32;
-                self.input.mouse_delta.1 += delta.1 as f32;
-            }
-        }
-    }
-
-    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        if self.quit {
-            self.save_prefs();
-            event_loop.exit();
-            return;
-        }
-        // Redraw continuously so play mode, hover and drags stay live. V-Sync
-        // (when on) paces frames to the display; the optional FPS limit
-        // and the background throttle space them out further.
-        let background = self.window.as_ref().is_some_and(|w| {
-            w.is_minimized() == Some(true) || (!w.has_focus() && self.play.is_none())
-        });
-        match frame_interval(self.ui.prefs.fps_limit, background) {
-            Some(interval) if Instant::now() < self.last_frame + interval => {
-                event_loop.set_control_flow(ControlFlow::WaitUntil(self.last_frame + interval));
-            }
-            _ => {
-                self.request_redraw();
-                event_loop.set_control_flow(ControlFlow::Wait);
-            }
-        }
     }
 }
 
@@ -4296,6 +4361,78 @@ fn group_transform(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The editor's half of a frame (no window): the UI, its intents and
+    /// the language server, as `render_frame` runs them.
+    fn editor_frame(app: &mut EditorApp, canvas: &mut Canvas, pointer: Pointer) {
+        // As render_frame: the composited UI once the scene view shows.
+        let intents = if app.ui.scene_visible() {
+            app.ui
+                .frame_composited(canvas, &app.doc, pointer, (1000, 600))
+                .0
+        } else {
+            app.ui.frame(canvas, &app.doc, pointer, None)
+        };
+        for intent in intents {
+            app.apply(intent);
+        }
+        app.handle_code_requests();
+    }
+
+    #[test]
+    fn closing_a_script_tab_keeps_oberon_running() {
+        let dir = std::env::temp_dir().join(format!("oberon-close-tab-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("player.py");
+        std::fs::write(&script, "def update(entity, ctx):\n    pass\n").unwrap();
+        let mut app = EditorApp::new(None).unwrap();
+        let mut canvas = Canvas::new(1280, 800);
+        app.ui.open_code(&script, None);
+        for _ in 0..30 {
+            editor_frame(&mut app, &mut canvas, Pointer::default());
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // The tab's close button, as doc_tabs lays it out.
+        let r = app
+            .ui
+            .doc_tabs_rect(app.ui.layout(1280.0, 800.0).viewport)
+            .unwrap();
+        let scene_w = canvas.measure_text(crate::theme::layout::FONT_SIZE, "Scene") + 24.0;
+        let tab_w = canvas.measure_text(crate::theme::layout::FONT_SIZE, "player.py") + 44.0;
+        let (x, y) = (
+            r.x + 4.0 + scene_w + 2.0 + tab_w - 16.0,
+            r.y + 3.0 + (r.h - 3.0) / 2.0,
+        );
+        let hover = Pointer {
+            x,
+            y,
+            ..Pointer::default()
+        };
+        editor_frame(&mut app, &mut canvas, hover);
+        editor_frame(
+            &mut app,
+            &mut canvas,
+            Pointer {
+                pressed: true,
+                down: true,
+                ..hover
+            },
+        );
+        assert!(app.ui.code.tabs.is_empty(), "the tab closed");
+        for _ in 0..30 {
+            editor_frame(
+                &mut app,
+                &mut canvas,
+                Pointer {
+                    down: false,
+                    ..hover
+                },
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!app.quit, "closing a tab doesn't quit");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn frame_pacing_is_uncapped_unless_limited_or_in_the_background() {

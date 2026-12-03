@@ -41,6 +41,7 @@ pub mod build;
 pub mod canvas;
 pub mod cli;
 pub mod code;
+pub mod crash;
 pub mod doc;
 pub mod fields;
 pub mod fields2d;

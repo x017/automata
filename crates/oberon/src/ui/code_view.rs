@@ -91,7 +91,7 @@ impl TextGeom {
 impl Ui {
     /// The document tab strip above the center area (when scripts are
     /// open).
-    pub(super) fn doc_tabs_rect(&self, viewport: Rect) -> Option<Rect> {
+    pub(crate) fn doc_tabs_rect(&self, viewport: Rect) -> Option<Rect> {
         (!self.code.tabs.is_empty())
             .then(|| Rect::new(viewport.x, viewport.y - DOC_TABS_H, viewport.w, DOC_TABS_H))
     }
@@ -1914,6 +1914,136 @@ mod tests {
         ui.tab_command(TabCommand::CloseOthers(a));
         assert_eq!(ui.code.tabs.len(), 1);
         assert_eq!(ui.code.current().unwrap().path, paths[0]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The centre of script tab `i`'s close button (as `doc_tabs` lays
+    /// them out).
+    fn close_point(ui: &Ui, canvas: &mut Canvas, i: usize) -> (f32, f32) {
+        let r = ui.doc_tabs_rect(ui.layout(1280.0, 800.0).viewport).unwrap();
+        let mut x = r.x + 4.0 + canvas.measure_text(layout::FONT_SIZE, "Scene") + 24.0 + 2.0;
+        x -= ui.tab_scroll;
+        for t in &ui.code.tabs[..i] {
+            x += canvas.measure_text(layout::FONT_SIZE, &t.title()) + 44.0 + 2.0;
+        }
+        let w = canvas.measure_text(layout::FONT_SIZE, &ui.code.tabs[i].title()) + 44.0;
+        (x + w - 16.0, r.y + 3.0 + (r.h - 3.0) / 2.0)
+    }
+
+    /// Every way of closing a script tab, each followed by frames: none
+    /// may bring Oberon down.
+    #[test]
+    fn closing_script_tabs_never_crashes() {
+        let (dir, paths) = scripts("close", &["a.py", "b.py", "c.py", "d.py"]);
+        let doc = Document::starter();
+        let mut canvas = Canvas::new(1280, 800);
+        let frames = |ui: &mut Ui, canvas: &mut Canvas, p: Pointer| {
+            let _ = ui.frame(canvas, &doc, p, None);
+            for _ in 0..3 {
+                let _ = ui.frame(
+                    canvas,
+                    &doc,
+                    Pointer {
+                        x: p.x,
+                        y: p.y,
+                        ..Pointer::default()
+                    },
+                    None,
+                );
+            }
+        };
+        let ctrl = Mods {
+            ctrl: true,
+            ..Mods::default()
+        };
+        for target in 0..4 {
+            for active in 0..4 {
+                for how in 0..3 {
+                    let mut ui = Ui::new();
+                    for p in &paths {
+                        ui.open_code(p, None);
+                    }
+                    ui.code.activate(Some(active));
+                    // Focused, with a find bar and a hover popup up.
+                    ui.code.focused = true;
+                    ui.code.hover = Some((Pos::new(1, 3), "doc".into()));
+                    frames(&mut ui, &mut canvas, Pointer::default());
+                    let x = close_point(&ui, &mut canvas, target);
+                    match how {
+                        0 => {
+                            let press = Pointer {
+                                x: x.0,
+                                y: x.1,
+                                pressed: true,
+                                down: true,
+                                ..Pointer::default()
+                            };
+                            frames(&mut ui, &mut canvas, press);
+                        }
+                        1 => {
+                            let mid = Pointer {
+                                x: x.0 - 30.0,
+                                y: x.1,
+                                middle_pressed: true,
+                                ..Pointer::default()
+                            };
+                            frames(&mut ui, &mut canvas, mid);
+                        }
+                        _ => {
+                            ui.code.activate(Some(target));
+                            assert!(ui.code_key(Key::Char('w'), ctrl));
+                            frames(&mut ui, &mut canvas, Pointer::default());
+                        }
+                    }
+                    assert_eq!(
+                        ui.code.tabs.len(),
+                        3,
+                        "target {target} active {active} how {how}"
+                    );
+                    assert!(!ui.code.tabs.iter().any(|t| t.path == paths[target]));
+                    let _ = ui.take_code_requests();
+                }
+            }
+        }
+        // A modified tab: Don't Save, then closing the rest one by one.
+        let mut ui = Ui::new();
+        for p in &paths {
+            ui.open_code(p, None);
+        }
+        frames(&mut ui, &mut canvas, Pointer::default());
+        ui.code.focused = true;
+        ui.code_text("y");
+        let last = ui.code.tabs.len() - 1;
+        let x = close_point(&ui, &mut canvas, last);
+        frames(
+            &mut ui,
+            &mut canvas,
+            Pointer {
+                x: x.0,
+                y: x.1,
+                pressed: true,
+                down: true,
+                ..Pointer::default()
+            },
+        );
+        assert_eq!(ui.code.confirm_close, Some(last));
+        ui.code.close(last, true);
+        frames(&mut ui, &mut canvas, Pointer::default());
+        while !ui.code.tabs.is_empty() {
+            let x = close_point(&ui, &mut canvas, 0);
+            frames(
+                &mut ui,
+                &mut canvas,
+                Pointer {
+                    x: x.0,
+                    y: x.1,
+                    pressed: true,
+                    down: true,
+                    ..Pointer::default()
+                },
+            );
+        }
+        assert!(ui.scene_visible());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
