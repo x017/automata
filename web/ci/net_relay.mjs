@@ -10,7 +10,9 @@
 // 3. a second native player joins with the code, over UDP;
 // 4. the web build joins with the code too, in headless Chromium
 //    (`?join=CODE&relay=…`, a WebSocket to the relay);
-// 5. emotes cross between all three, through the relay;
+// 5. the browser sees the others (the host's player list, through the
+//    relay), and its wave reaches both natives and comes back to it
+//    (the natives waved before it joined);
 // 6. the page's sockets: one, to the relay;
 // 7. closing the tab: the relay tells the host at once ("left");
 // 8. the host stops: the relay closes the game; the host's report has
@@ -160,13 +162,18 @@ try {
   check("so does the other native player", await until(() => desk.said("lobby: Browser joined"), 10_000), "lobby: Browser joined");
 
   // 5. Emotes, through the relay.
-  check("the browser sees the host's wave", await until(() => pageSaid("lobby: Native waves"), 15_000), "lobby: Native waves");
+  check(
+    "the browser sees the host and the other native",
+    await until(() => pageSaid("lobby: Native joined") && pageSaid("lobby: Desk joined"), 15_000),
+    "lobby: Native joined, lobby: Desk joined",
+  );
   await page.mouse.click(480, 270);
   await page.keyboard.down("1");
   await sleep(400);
   await page.keyboard.up("1");
   check("the host sees the browser's wave", await until(() => host.said("lobby: Browser waves"), 15_000), "lobby: Browser waves");
   check("the other native player too", await until(() => desk.said("lobby: Browser waves"), 15_000), "lobby: Browser waves");
+  check("and the wave comes back to the browser from the host", await until(() => pageSaid("lobby: Browser waves"), 5_000), "lobby: Browser waves");
   await sleep(500);
   await page.screenshot({ path: path.join(out, "joined.png") });
   await page.setViewportSize({ width: 640, height: 360 });
