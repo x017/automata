@@ -616,3 +616,24 @@ def test_the_player_runs_dedicated_servers(monkeypatch):
     clean_server_env(monkeypatch)
     got = player._server_settings({"name": "Crates"}, player._options(["--server"]))
     assert got == {"port": "7777", "max_players": "8", "name": "Crates server"}
+
+
+def test_exported_games_match_the_project_they_came_from(tmp_path):
+    # An exported game has no build.ron, only game.json (with the name and
+    # version automata-cli copied from it): players of an export (desktop,
+    # browser, a server build) must match players in Oberon or run_scene.
+    from automata.script_api import _net_identity
+
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "build.ron").write_text('BuildConfig(\n    name: "Net Lobby",\n    version: "0.1.0",\n)\n')
+    exported = tmp_path / "game"
+    (exported / "scenes").mkdir(parents=True)
+    (exported / "game.json").write_text('{"name": "Net Lobby", "version": "0.1.0", "start_scene": "level.ron"}')
+    assert _net_identity(str(project)) == ("Net Lobby", "0.1.0")
+    assert _net_identity(str(exported)) == ("Net Lobby", "0.1.0")
+    assert _net_identity(str(exported / "scenes")) == ("Net Lobby", "0.1.0")
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    (bare / "game.json").write_text("not json")
+    assert _net_identity(str(bare)) == ("bare", "")

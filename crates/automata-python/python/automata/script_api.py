@@ -9465,8 +9465,10 @@ class EntityNet:
 
 
 def _net_identity(base):
-    """``(game, version)`` from ``build.ron`` in ``base`` or its parent, or
-    the folder's name and ``""``: players must match the host's."""
+    """``(game, version)``: players must match the host's. From ``build.ron``
+    in ``base`` or its parent (a project), else ``game.json`` there (an
+    exported game, whose ``automata-cli`` copied them from ``build.ron``), else
+    the folder's name and ``""``."""
     import re
 
     for folder in (base, os.path.dirname(base)):
@@ -9475,11 +9477,19 @@ def _net_identity(base):
             with open(path, encoding="utf-8") as f:
                 text = f.read()
         except OSError:
+            pass
+        else:
+            name = re.search(r'\bname\s*:\s*"((?:[^"\\]|\\.)*)"', text)
+            version = re.search(r'\bversion\s*:\s*"((?:[^"\\]|\\.)*)"', text)
+            return (name.group(1) if name else os.path.basename(folder),
+                    version.group(1) if version else "")
+        try:
+            with open(os.path.join(folder, "game.json"), encoding="utf-8") as f:
+                manifest = json.load(f)
+        except (OSError, ValueError):
             continue
-        name = re.search(r'\bname\s*:\s*"((?:[^"\\]|\\.)*)"', text)
-        version = re.search(r'\bversion\s*:\s*"((?:[^"\\]|\\.)*)"', text)
-        return (name.group(1) if name else os.path.basename(folder),
-                version.group(1) if version else "")
+        if isinstance(manifest, dict) and manifest.get("name"):
+            return str(manifest["name"]), str(manifest.get("version") or "")
     return os.path.basename(os.path.abspath(base)), ""
 
 
@@ -9682,7 +9692,8 @@ class Net:
     @property
     def game(self) -> tuple[str, str]:
         """``(name, version)``: what players must match to join (from
-        ``build.ron``)."""
+        ``build.ron``, or an exported game's ``game.json``, which has the
+        same)."""
         if self._identity is None:
             self._identity = _net_identity(self._host.backend.base_dir())
         return self._identity

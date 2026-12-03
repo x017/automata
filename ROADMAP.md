@@ -1513,6 +1513,11 @@ for itch.io, and a headless Chromium client joining a native server in CI.
   searches say they can't. `?join=` and `?name=` on the page's URL join as
   the game starts. `window.automata.net` counts it all for CI. A `ws://`
   URL from an HTTPS page fails with a message about `wss://`.
+- ✅ Fix: an exported game's `ctx.net.game` came from its folder's name
+  (`game`, version `""`) because exports have no `build.ron`, so exports
+  couldn't join hosts in Oberon or `run_scene`, and any two exported games
+  could join each other. It now reads the name and version from
+  `game.json`.
 - ✅ Docs: "Players in a web browser" in the multiplayer guide, with the
   `wss://` setup for itch.io (Caddy, or nginx with the upgrade headers,
   in front of the game port), exporting's web section, `web/README.md`'s
