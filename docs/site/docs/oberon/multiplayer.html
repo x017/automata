@@ -41,22 +41,27 @@ also run on a
 <strong>dedicated server</strong>: a headless copy that hosts without playing. Everyone runs
 the same scenes and the same scripts, and <code>ctx.net</code> tells each script who's
 playing and carries messages between machines.</p>
-<aside class="note"><p><strong>What's here so far (ROADMAP F1b to F1h):</strong> connections, the player
+<aside class="note"><p><strong>What's here so far (ROADMAP F1b to F1i):</strong> connections, the player
 list, join and leave events, messages, objects that copy themselves to
 every machine (<strong>Network Objects</strong>), Play with 2 to 4 players in Oberon,
 over a simulated bad connection if you like, with the traffic in the
 Profiler, finding games on the LAN, dedicated servers
 (<code>automata-cli build --target server</code>), players in a web browser, and
 join codes through a relay you run (<code>automata-cli relay</code>), and Steam
-lobbies, invites and networking. See the ROADMAP (F1).</p></aside>
-<p>Three examples:</p>
+lobbies, invites and networking, and for competitive games, movement
+the server checks, fair hit checks and objects sent only to players
+nearby. See the ROADMAP (F1).</p></aside>
+<p>Four examples:</p>
 <ul><li><a href="https://github.com/x017/automata/blob/main/examples/oberon/net_lobby/README.md" rel="noopener">Net Lobby</a>, the smallest
 whole game: host, or join a game it found on your network, see who's
 there, wave.</li><li><a href="https://github.com/x017/automata/blob/main/examples/oberon/net_courtyard/README.md" rel="noopener">Net Courtyard</a>:
 everyone walks their own avatar around one courtyard, with a beacon and a
 ball the server moves.</li><li><a href="https://github.com/x017/automata/blob/main/examples/oberon/coop_crates/README.md" rel="noopener">Co-op Crates</a>: 2 to 4
 players push crates onto pads to open a gate. Made for Play's Players
-menu: nothing in it hosts or joins. It also runs as a dedicated server.</li></ul>
+menu: nothing in it hosts or joins. It also runs as a dedicated server.</li><li><a href="https://github.com/x017/automata/blob/main/examples/oberon/net_arena/README.md" rel="noopener">Net Arena</a>: a small
+competitive shooting gallery. Avatars the server walks (Predicted),
+shots it checks against what each shooter saw, and a lantern only sent
+to players nearby.</li></ul>
 <h2 id="play-with-several-players-in-oberon">Play with several players in Oberon<a class="anchor" href="#play-with-several-players-in-oberon" aria-label="Link to this section">#</a></h2>
 <p>The <strong>Players</strong> button right of Play sets how many play: 1 (just you), or
 2 to 4. With more than one, pressing Play</p>
@@ -181,7 +186,7 @@ several players runs alone without special cases.</p>
 <p>Messages are enough for a lobby. For a game, where things move, give the
 things everyone should see a <strong>Network Object</strong> (Inspector → Add Component
 → Network Object), and the engine copies them to every machine by itself.</p>
-<div class="table"><table><thead><tr><th>Setting</th><th>What it does</th></tr></thead><tbody><tr><td><strong>Authority</strong></td><td>Who simulates it. <strong>Server</strong>: the host's game moves it and everyone else sees it (doors, enemies, the ball). <strong>Owner</strong>: one player's machine moves it (their character), the server checks it and passes it on</td></tr><tr><td><strong>Sync Transform</strong></td><td>Copy where it is (on by default)</td></tr><tr><td><strong>Sync Velocity</strong></td><td>Copy how fast it's going, for smoother guesses when packets are late</td></tr><tr><td><strong>Sync Animation</strong></td><td>Copy the clip or graph state its Animation plays (on by default)</td></tr><tr><td><strong>Max Speed</strong></td><td>Owner objects: the fastest the server believes they move, in metres per second (0 = no limit). Moves faster than this are cut short, so a player can't teleport</td></tr><tr><td><strong>Synced attributes</strong></td><td>A checkbox per attribute of the entity: these copy too (a door's <code>open</code>, a player's <code>hp</code>)</td></tr></tbody></table></div>
+<div class="table"><table><thead><tr><th>Setting</th><th>What it does</th></tr></thead><tbody><tr><td><strong>Authority</strong></td><td>Who simulates it. <strong>Server</strong>: the host's game moves it and everyone else sees it (doors, enemies, the ball). <strong>Owner</strong>: one player's machine moves it (their character), the server checks it and passes it on. <strong>Predicted</strong>: the server moves it from its owner's inputs, and the owner's machine moves it at once too, correcting itself when the server disagrees (a competitive game's character; see <a href="#competitive-games">Competitive games</a>)</td></tr><tr><td><strong>Sync Transform</strong></td><td>Copy where it is (on by default)</td></tr><tr><td><strong>Sync Velocity</strong></td><td>Copy how fast it's going, for smoother guesses when packets are late</td></tr><tr><td><strong>Sync Animation</strong></td><td>Copy the clip or graph state its Animation plays (on by default)</td></tr><tr><td><strong>Max Speed</strong></td><td>Owner and Predicted objects: the fastest the server believes they move, in metres per second (0 = no limit). Moves faster than this are cut short, so a player can't teleport</td></tr><tr><td><strong>Range</strong></td><td>Only send it to players with something of theirs (their avatar, say) within this many metres (0 = everyone, always). See <a href="#only-whats-nearby">Only what's nearby</a></td></tr><tr><td><strong>Synced attributes</strong></td><td>A checkbox per attribute of the entity: these copy too (a door's <code>open</code>, a player's <code>hp</code>)</td></tr></tbody></table></div>
 <p>Every machine runs the same scripts on every copy, so a script asks whose
 the object is before moving it:</p>
 <div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-c"># scripts/avatar.py: on the player prefab (Authority: Owner)</span>
@@ -192,7 +197,7 @@ the object is before moving it:</p>
     x, y, z = entity.transform.position
     entity.transform.position = (x + move * <span class="tok-n">4</span> * ctx.time.delta, y, z)</code></pre></div>
 <p><code>entity.net</code> says where an entity stands:</p>
-<div class="table"><table><thead><tr><th></th><th></th></tr></thead><tbody><tr><td><code>mine</code></td><td>This machine simulates it: the server for Server objects, the owner for Owner ones. Offline, everything is <code>mine</code></td></tr><tr><td><code>id</code></td><td>Its id, the same on every machine (None offline)</td></tr><tr><td><code>owner</code></td><td>The id of the player who owns it (the host is 1)</td></tr><tr><td><code>authority</code></td><td><code>&quot;server&quot;</code> or <code>&quot;owner&quot;</code> (None offline or without a Network Object)</td></tr><tr><td><code>velocity</code></td><td>Its copied velocity, with Sync Velocity on</td></tr><tr><td><code>networked</code></td><td>Whether it's being copied</td></tr></tbody></table></div>
+<div class="table"><table><thead><tr><th></th><th></th></tr></thead><tbody><tr><td><code>mine</code></td><td>This machine simulates it: the server for Server objects, the owner for Owner and Predicted ones. Offline, everything is <code>mine</code></td></tr><tr><td><code>id</code></td><td>Its id, the same on every machine (None offline)</td></tr><tr><td><code>owner</code></td><td>The id of the player who owns it (the host is 1)</td></tr><tr><td><code>authority</code></td><td><code>&quot;server&quot;</code>, <code>&quot;owner&quot;</code> or <code>&quot;predicted&quot;</code> (None offline or without a Network Object)</td></tr><tr><td><code>velocity</code></td><td>Its copied velocity, with Sync Velocity on</td></tr><tr><td><code>relevant</code></td><td>False while the server isn't sending it here because it's out of range (it waits where it was last seen)</td></tr><tr><td><code>networked</code></td><td>Whether it's being copied</td></tr></tbody></table></div>
 <h3 id="objects-in-the-scene">Objects in the scene<a class="anchor" href="#objects-in-the-scene" aria-label="Link to this section">#</a></h3>
 <p>Network Objects placed in the scene exist on every machine already (it's
 the same scene), so nothing is created: the engine matches them by name,
@@ -229,7 +234,66 @@ a quarter of a second, then waits.</li><li>Physics runs where the object is simu
 follows what arrives (its body turns kinematic), so a ball bounces once,
 on the server, and everyone sees the same bounce. Character controllers
 leave copies alone.</li><li>Messages and Network Objects use the same connection: send messages for
-events (a door opened, a goal), Network Objects for things that move.</li></ul>
+events (a door opened, a goal), Network Objects for things that move.</li><li>Snapshots are small: positions travel to the millimetre, rotations
+packed in a few bytes (under 0.2° off), velocities to the cm/s, and
+numbers in as few bytes as they need. A moving object costs about 20
+bytes a snapshot.</li></ul>
+<h2 id="competitive-games">Competitive games<a class="anchor" href="#competitive-games" aria-label="Link to this section">#</a></h2>
+<p>Owner authority trusts each player about their own avatar (the server only
+cuts off moves faster than Max Speed). That's right for co-op, but in a
+competitive game a player could still slide through walls. Three things
+make it fair:</p>
+<h3 id="predicted-the-server-walks-every-avatar">Predicted: the server walks every avatar<a class="anchor" href="#predicted-the-server-walks-every-avatar" aria-label="Link to this section">#</a></h3>
+<p>Give the avatar a <strong>Character Controller</strong> and set its Network Object's
+Authority to <strong>Predicted</strong>. Its owner's script sets only how it wants to
+move, <code>character_velocity</code>, exactly as offline:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-c"># scripts/avatar.py: on the player prefab (Authority: Predicted)</span>
+<span class="tok-k">def</span> <span class="tok-f">update</span>(entity, ctx):
+    <span class="tok-k">if</span> <span class="tok-k">not</span> entity.net.mine:
+        <span class="tok-k">return</span>
+    x = ctx.input.axis(<span class="tok-s">&quot;a&quot;</span>, <span class="tok-s">&quot;d&quot;</span>)
+    z = ctx.input.axis(<span class="tok-s">&quot;w&quot;</span>, <span class="tok-s">&quot;s&quot;</span>)
+    entity.character_velocity = (x * <span class="tok-n">4</span>, -<span class="tok-n">2</span>, z * <span class="tok-n">4</span>)</code></pre></div>
+<p>The engine sends that to the server about 60 times a second (each input
+with its frame's length), never the position. The server walks the avatar
+through its Character Controller, so it meets every wall, step and slope
+there; frames longer than 0.1 s, more time than really passed, or walking
+faster than Max Speed are cut down. On the owner's machine the engine
+walks it at once too, so there's no delay to pressing a key. When the
+server's state comes back it starts from there and replays the inputs the
+server hadn't done yet. A small difference is smoothed out over a few
+frames; a big one (more than 1.5 m) jumps. Everyone else sees it glide
+along like any other copy. The host's own avatar just moves.</p>
+<p><code>automata-cli build</code> warns about a Predicted Network Object without a
+Character Controller.</p>
+<h3 id="fair-hit-checks">Fair hit checks<a class="anchor" href="#fair-hit-checks" aria-label="Link to this section">#</a></h3>
+<p>Other players' copies are shown a little in the past (0.1 s, plus the time
+the update took to arrive), so a player aiming at a running enemy aims
+where it <em>was</em>. Let the server judge shots, and ask it to look where the
+shooter looked with <code>at=</code>:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-c"># scripts/gun.py: the player asks...</span>
+ctx.net.send(<span class="tok-s">&quot;shot&quot;</span>, {<span class="tok-s">&quot;from&quot;</span>: eye, <span class="tok-s">&quot;dir&quot;</span>: aim}, to=<span class="tok-s">&quot;server&quot;</span>)
+
+<span class="tok-c"># scripts/game.py: ...and the server checks</span>
+<span class="tok-k">def</span> <span class="tok-f">shot</span>(m):
+    shooter = ctx.scene.find(<span class="tok-s">f&quot;Avatar {m.sender}&quot;</span>)
+    hit = ctx.physics.raycast(m.data[<span class="tok-s">&quot;from&quot;</span>], m.data[<span class="tok-s">&quot;dir&quot;</span>], <span class="tok-n">60</span>,
+                              ignore=shooter, at=m.sender)
+    <span class="tok-k">if</span> hit <span class="tok-k">and</span> hit.entity.name.startswith(<span class="tok-s">&quot;Avatar &quot;</span>):
+        hit.entity.attributes[<span class="tok-s">&quot;hp&quot;</span>] -= <span class="tok-n">10</span></code></pre></div>
+<p>With <code>at=</code> (a player, their id, or an entity they own), the server puts
+every Network Object (and its children) back where it was on that
+player's screen, up to half a second ago, for that ray. Elsewhere, or for
+the host's own shots, <code>at=</code> changes nothing. Check the shot starts near the
+shooter, too (Net Arena allows 2.5 m).</p>
+<h3 id="only-whats-nearby">Only what's nearby<a class="anchor" href="#only-whats-nearby" aria-label="Link to this section">#</a></h3>
+<p>In a big level each player only needs what's near them. A Network Object
+with a <strong>Range</strong> is sent only to players with something of theirs within
+that many metres; others stop getting its updates, and their copy waits
+where they last saw it with <code>entity.net.relevant</code> False. It comes back up
+to date as soon as they're near again. Players who own nothing (still in
+a menu, say) get everything; so does the server, which has it all anyway.
+Leave Range at 0 for anything everyone must always see, like the score.</p>
 <h2 id="dedicated-servers">Dedicated servers<a class="anchor" href="#dedicated-servers" aria-label="Link to this section">#</a></h2>
 <p>A dedicated server is the game running without a window, sound or a
 player: it hosts and runs the shared state (Network Objects, the score,
@@ -487,6 +551,8 @@ the Net Lobby's tests for both kinds, the Net Courtyard's for two
 processes checking each other's Network Objects, and Co-op Crates' for
 three processes started with <code>AUTOMATA_NET_HOST</code> / <code>AUTOMATA_NET_JOIN</code>
 over a simulated bad connection, and two players on a dedicated server.
+Net Arena's tests walk a predicted avatar into a pillar over a slow
+connection and check the server scores the shots its player saw hit.
 The Net Lobby's tests also find a host with a LAN search over UDP, and
 <code>search_lan(memory=True)</code> does the same inside one process.</p>
 <h2 id="where-it-works">Where it works<a class="anchor" href="#where-it-works" aria-label="Link to this section">#</a></h2>
@@ -495,7 +561,7 @@ The Net Lobby's tests also find a host with a LAN search over UDP, and
     <footer class="pager"><a class="prev" href="prefabs-and-attributes.html"><small>Previous</small>Prefabs &amp; attributes</a><a class="next" href="editor-workflow.html"><small>Next</small>Editor workflow</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/oberon/multiplayer.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#play-with-several-players-in-oberon">Play with several players in Oberon</a></li><li class="l3"><a href="#the-profilers-network-view">The Profiler's Network view</a></li><li class="l3"><a href="#the-same-without-oberon">The same without Oberon</a></li><li class="l2"><a href="#host-and-join">Host and join</a></li><li class="l2"><a href="#find-games-on-your-network">Find games on your network</a></li><li class="l2"><a href="#whos-playing">Who's playing</a></li><li class="l2"><a href="#events">Events</a></li><li class="l2"><a href="#messages">Messages</a></li><li class="l2"><a href="#shared-objects">Shared objects</a></li><li class="l3"><a href="#objects-in-the-scene">Objects in the scene</a></li><li class="l3"><a href="#spawning-for-everyone">Spawning for everyone</a></li><li class="l3"><a href="#what-happens-on-the-wire">What happens on the wire</a></li><li class="l2"><a href="#dedicated-servers">Dedicated servers</a></li><li class="l2"><a href="#players-in-a-web-browser">Players in a web browser</a></li><li class="l3"><a href="#wss-a-game-on-itchio-or-any-https-page">wss://: a game on itch.io (or any HTTPS page)</a></li><li class="l2"><a href="#join-codes-no-ports-to-open">Join codes: no ports to open</a></li><li class="l2"><a href="#steam-lobbies-friends-and-invites">Steam: lobbies, friends and invites</a></li><li class="l2"><a href="#try-a-bad-connection">Try a bad connection</a></li><li class="l2"><a href="#testing">Testing</a></li><li class="l2"><a href="#where-it-works">Where it works</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#play-with-several-players-in-oberon">Play with several players in Oberon</a></li><li class="l3"><a href="#the-profilers-network-view">The Profiler's Network view</a></li><li class="l3"><a href="#the-same-without-oberon">The same without Oberon</a></li><li class="l2"><a href="#host-and-join">Host and join</a></li><li class="l2"><a href="#find-games-on-your-network">Find games on your network</a></li><li class="l2"><a href="#whos-playing">Who's playing</a></li><li class="l2"><a href="#events">Events</a></li><li class="l2"><a href="#messages">Messages</a></li><li class="l2"><a href="#shared-objects">Shared objects</a></li><li class="l3"><a href="#objects-in-the-scene">Objects in the scene</a></li><li class="l3"><a href="#spawning-for-everyone">Spawning for everyone</a></li><li class="l3"><a href="#what-happens-on-the-wire">What happens on the wire</a></li><li class="l2"><a href="#competitive-games">Competitive games</a></li><li class="l3"><a href="#predicted-the-server-walks-every-avatar">Predicted: the server walks every avatar</a></li><li class="l3"><a href="#fair-hit-checks">Fair hit checks</a></li><li class="l3"><a href="#only-whats-nearby">Only what's nearby</a></li><li class="l2"><a href="#dedicated-servers">Dedicated servers</a></li><li class="l2"><a href="#players-in-a-web-browser">Players in a web browser</a></li><li class="l3"><a href="#wss-a-game-on-itchio-or-any-https-page">wss://: a game on itch.io (or any HTTPS page)</a></li><li class="l2"><a href="#join-codes-no-ports-to-open">Join codes: no ports to open</a></li><li class="l2"><a href="#steam-lobbies-friends-and-invites">Steam: lobbies, friends and invites</a></li><li class="l2"><a href="#try-a-bad-connection">Try a bad connection</a></li><li class="l2"><a href="#testing">Testing</a></li><li class="l2"><a href="#where-it-works">Where it works</a></li></ul></nav></aside>
 </div>
 </body>
 </html>
