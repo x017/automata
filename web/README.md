@@ -245,8 +245,8 @@ so the build doesn't.
 
 **The budget.** CI's `Size and start-up budget` step runs
 `ci/web_size.py` on Coin Run's build and the smoke test's timings, and
-fails over 19 MB, over 11.5 MB gzipped (raised from 18.5 / 11 for
-multiplayer, F1c), or when the first frame comes
+fails over 19 MB, over 12 MB gzipped (raised from 18.5 / 11 for
+multiplayer, F1c, and from 11.5 for join codes, F1g), or when the first frame comes
 later than 3 s after navigation. It posts `web: size and start-up` (every
 file next to the published template's, the largest parts of the wheel and
 the standard library) and adds it to the job summary. The smoke test also

@@ -1237,7 +1237,8 @@ bundled in every export, and it targets desktop and phone browsers.
   and the page preloads Pyodide and fetches the game in parallel. Start-up
   halved (first frame 3.2 s → 1.6 s in the smoke test, Coin Run 4.4 s →
   2.2–3.7 s after a reload under SwiftShader) at the same 17.5 MB (10.4 MB gzipped). CI fails
-  over 19 MB, 11.5 MB gzipped (18.5 / 11 until F1c's replication), or a
+  over 19 MB, 12 MB gzipped (18.5 / 11 until F1c's replication, 11.5
+  until F1g's join codes), or a
   first frame later than 3 s, and posts
   `web: size and start-up`.
 

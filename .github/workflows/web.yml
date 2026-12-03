@@ -235,7 +235,7 @@ jobs:
           s=0
           python3 web/ci/web_size.py "$RUNNER_TEMP/coin_run/build/web/Coin Run" \
             --before "$RUNNER_TEMP/published-web.tar.gz" \
-            --budget-mb 19 --budget-gz 11.5 \
+            --budget-mb 19 --budget-gz 12 \
             --stats web/dist/smoke/stats.json --budget-start 3 > web/dist/size.txt || s=1
           cat web/dist/size.txt
           { echo '### Web build size and start-up'; echo '```'; cat web/dist/size.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
