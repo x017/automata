@@ -14,7 +14,8 @@ on a phone can't use or has no use for:
 - CPython's own test extension modules, and the CJK codecs (``shift_jis``,
   ``gbk``, ``big5``, ... for bytes in those encodings: Python text is
   Unicode, and UTF-8 and the other codecs stay);
-- the SBOM files maturin puts in the engine's ``dist-info``.
+- the SBOM files maturin puts in the engine's ``dist-info``, and the
+  engine's type stubs (``_core.pyi``, for editors).
 
 Games keep ``json``, ``random``, ``math``, ``re``, ``dataclasses``,
 ``asyncio``, ``urllib``/``http`` (with ``ssl``), ``sqlite3``, ``zipfile``,
@@ -96,6 +97,11 @@ class Python3Recipe(_core.Python3Recipe):
     stdlib_dir_blacklist = set(_core.Python3Recipe.stdlib_dir_blacklist) | EXTRA_DIRS
     stdlib_filen_blacklist = list(_core.Python3Recipe.stdlib_filen_blacklist) + EXTRA_FILES
     site_packages_dir_blacklist = set(_core.Python3Recipe.site_packages_dir_blacklist) | {"sboms"}
+    # Type stubs are for editors, not for the game.
+    site_packages_filen_blacklist = list(_core.Python3Recipe.site_packages_filen_blacklist) + [
+        "*.pyi",
+        "py.typed",
+    ]
 
     def create_python_bundle(self, dirn, arch):
         site_packages = super().create_python_bundle(dirn, arch)

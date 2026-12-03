@@ -204,7 +204,7 @@ impl PyNetSession {
         s.join_address(address, identity(name, game, version));
     }
 
-    #[cfg(not(target_os = "emscripten"))]
+    #[cfg(not(any(target_os = "emscripten", target_os = "android")))]
     /// Hosts over Steam networking as the Steam user `me` (this machine's
     /// Steam ID; see `automata.steam`). Players join with `join_steam` and
     /// this ID. The packets go through `steam_take`, `steam_deliver` and
@@ -226,7 +226,7 @@ impl PyNetSession {
             .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
-    #[cfg(not(target_os = "emscripten"))]
+    #[cfg(not(any(target_os = "emscripten", target_os = "android")))]
     /// Joins the game the Steam user `host` hosts over Steam, as the Steam
     /// user `me`.
     #[pyo3(signature = (me, host, name="", game="", version=""))]
@@ -235,7 +235,7 @@ impl PyNetSession {
             .join_steam(me, host, identity(name, game, version));
     }
 
-    #[cfg(not(target_os = "emscripten"))]
+    #[cfg(not(any(target_os = "emscripten", target_os = "android")))]
     /// The packets for Steam to send since the last call, as
     /// `(steam_id, bytes)` (empty when no game went over Steam).
     fn steam_take<'py>(&self, py: Python<'py>) -> Vec<(u64, Bound<'py, PyBytes>)> {
@@ -248,7 +248,7 @@ impl PyNetSession {
         })
     }
 
-    #[cfg(not(target_os = "emscripten"))]
+    #[cfg(not(any(target_os = "emscripten", target_os = "android")))]
     /// A packet Steam received from the Steam user `sender`.
     fn steam_deliver(&self, sender: u64, packet: &[u8]) {
         if let Some(link) = self.inner.0.borrow().steam_link() {
@@ -256,7 +256,7 @@ impl PyNetSession {
         }
     }
 
-    #[cfg(not(target_os = "emscripten"))]
+    #[cfg(not(any(target_os = "emscripten", target_os = "android")))]
     /// Steam gave up on the session with the Steam user `user`, for
     /// `reason`.
     #[pyo3(signature = (user, reason=""))]
@@ -266,7 +266,7 @@ impl PyNetSession {
         }
     }
 
-    #[cfg(not(target_os = "emscripten"))]
+    #[cfg(not(any(target_os = "emscripten", target_os = "android")))]
     /// The Steam ID this session's Steam game went as (None if none did).
     #[getter]
     fn steam_me(&self) -> Option<u64> {
@@ -277,7 +277,7 @@ impl PyNetSession {
             .map(automata_net::SteamLink::me)
     }
 
-    #[cfg(not(target_os = "emscripten"))]
+    #[cfg(not(any(target_os = "emscripten", target_os = "android")))]
     /// The Steam user hosting the game this session joined over Steam.
     #[getter]
     fn steam_host(&self) -> Option<u64> {

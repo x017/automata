@@ -1610,7 +1610,9 @@ against a fake `steam_api`, like E4, until a Steamworks account exists.
   game, version, host and name. `NetDriver` runs it all through
   `_SteamGame`. Without Steam (Oberon's Play, the browser, Android),
   `net:disconnected` says why. Oberon turns Steam requests into that as
-  well. Kept out of the web build.
+  well. Kept out of the web and Android builds (the Android template also
+  stops shipping the engine's type stubs, which kept it under its 20 MB
+  budget).
 - ✅ The fake `steam_api` gained multiplayer: users meet in
   `FAKE_STEAM_DIR`, lobbies are files, packets go over UDP on 127.0.0.1,
   and it covers invites (`FAKE_STEAM_INVITE`, `FakeSteam_Invite`) and a
