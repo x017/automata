@@ -1580,10 +1580,48 @@ join codes, `relay:` in `build.ron`, `ctx.net.host(relay=True)` and
   `automata-cli relay`, a native host, a native player and headless
   Chromium all behind it (`web/ci/net_relay.mjs`).
 
-#### F1h. Steam ⬜ M
+#### F1h. Steam ✅ M
 Steam lobbies (create, list, join, overlay invites) and Steam networking
 (peer-to-peer through Steam's relay), through the ctypes binding. Tested
 against a fake `steam_api`, like E4, until a Steamworks account exists.
+
+- ✅ The transport (`automata_net::steam`): `SteamTransport` gives the
+  session packets addressed to `Addr::Steam(id)` (`steam:<id>`), and
+  `SteamLink`, the session's end of it, hands them to whoever talks to
+  Steam (`take`, `deliver`, `failed`). That's the Python binding, so
+  `automata-net` doesn't link Steam. `Session::host_steam` /
+  `join_steam(me, host, identity)`, `steam_host()`, `leave_quietly()`. A
+  plain `join("steam:…")` explains that it needs a game running with
+  Steam. Outbox and inbox are capped at 4096 packets.
+- ✅ The binding (`automata.steam`): `ISteamMatchmaking` lobbies
+  (`create_lobby`, `find_lobbies` with filters, `join_lobby`,
+  `leave_lobby`, lobby data, members, size, owner) through call results,
+  `ISteamFriends` names and the overlay's invite dialog,
+  `GameLobbyJoinRequested_t` and `+connect_lobby` invites, and
+  `ISteamNetworkingMessages` (`send_packet`, `receive_packets`,
+  session requests, accepts and failures) after
+  `InitRelayNetworkAccess`. Shutdown leaves the lobbies.
+- ✅ Scripts: `ctx.net.host(steam=True | "friends" | "public" |
+  "private" | "invisible")`, `ctx.net.join(SteamLobby | "lobby:<id>" |
+  "steam:<id>")`, `ctx.net.steam`, `.lobby`, `.steam_lobbies` (searched
+  while read, as `lan_games` is), `search_steam_lobbies()`,
+  `stop_steam_lobby_search()`, `invite()`, the `net:invite` event (it joins
+  when offline), and `AUTOMATA_NET_HOST=steam`. Lobby data names the
+  game, version, host and name. `NetDriver` runs it all through
+  `_SteamGame`. Without Steam (Oberon's Play, the browser, Android),
+  `net:disconnected` says why. Oberon turns Steam requests into that as
+  well. Kept out of the web build.
+- ✅ The fake `steam_api` gained multiplayer: users meet in
+  `FAKE_STEAM_DIR`, lobbies are files, packets go over UDP on 127.0.0.1,
+  and it covers invites (`FAKE_STEAM_INVITE`, `FakeSteam_Invite`) and a
+  Steam without lobbies.
+- ✅ Tests: `automata-net` (two sessions over a Steam link, a user who
+  isn't online), Python (two processes trading packets through a lobby,
+  invites and `+connect_lobby`, three script hosts as Steam users hosting,
+  listing, joining, inviting and leaving, a direct `steam:<id>` join, the
+  no-Steam errors), Oberon (Steam requests in Play).
+- ✅ Docs: "Steam: lobbies, friends and invites" in the multiplayer guide,
+  and a pointer from the Steam page.
 
 #### F1i. Competitive: server-checked movement ⬜ L
 *Server (predicted)* authority: inputs go to the server, and clients
@@ -2443,7 +2481,7 @@ Reorder any time by telling me.
 | 63 | F1e LAN and dedicated servers | M | ✅ |
 | 64 | F1f Browser players | M | ✅ |
 | 65 | F1g Join-code relay | M | ✅ |
-| 66 | F1h Steam | M | ⬜ |
+| 66 | F1h Steam | M | ✅ |
 | 67 | F1i Competitive: server-checked movement | L | ⬜ |
 | 68 | G1a Keyframe clips | M | ⬜ |
 | 69 | G1b Oberon Animation panel | L | ⬜ |

@@ -68,7 +68,20 @@ pub enum NetOp {
         /// Look on the in-process network.
         memory: bool,
     },
+    /// A game over Steam (`host(steam=...)`, joining a Steam lobby or
+    /// user). Play doesn't run Steam (only exported games started by
+    /// Steam do), so it ends at once and says why.
+    Steam {
+        /// Hosting (else joining).
+        hosting: bool,
+        /// What was joined (`"lobby:<id>"` / `"steam:<id>"`).
+        address: String,
+    },
 }
+
+/// Why Play can't go over Steam.
+pub const NO_STEAM: &str = "Oberon's Play doesn't run Steam: try it in an exported game started \
+                            with Steam running (Build › Export, with a Steam app id)";
 
 fn identity(a: &Json) -> Identity {
     let text = |k: &str| {
@@ -111,6 +124,27 @@ pub fn parse_op(v: &Json) -> Option<NetOp> {
     let a = v.as_arr()?;
     let num = |j: &Json, k: &str| j.get(k).and_then(Json::as_f64).unwrap_or(0.0);
     Some(match a.first()?.as_str()? {
+        "host"
+            if a.get(1)?
+                .get("steam")
+                .is_some_and(|k| !matches!(k, Json::Null | Json::Bool(false))) =>
+        {
+            NetOp::Steam {
+                hosting: true,
+                address: String::new(),
+            }
+        }
+        "join" if a.get(1)?.get("lobby").is_some() || a.get(1)?.get("steam_user").is_some() => {
+            NetOp::Steam {
+                hosting: false,
+                address: a
+                    .get(1)?
+                    .get("address")
+                    .and_then(Json::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
+            }
+        }
         "host" => {
             let o = a.get(1)?;
             NetOp::Host {
@@ -211,6 +245,9 @@ pub struct PlayNet {
     replicator: automata_core::net::Replicator,
     /// Problems with requests, for the Console.
     pub warnings: Vec<String>,
+    /// Games that ended before they began (over Steam), for the next
+    /// frame's `net:disconnected`.
+    ended: Vec<String>,
 }
 
 impl PlayNet {
@@ -230,11 +267,11 @@ impl PlayNet {
         let dt = (elapsed - self.clock).max(0.0);
         self.clock = elapsed;
         self.session.update(Duration::from_secs_f32(dt.min(3600.0)));
-        let events: Vec<Json> = self
-            .session
-            .drain_events()
+        let ended = std::mem::take(&mut self.ended)
             .into_iter()
-            .map(|e| {
+            .map(|reason| Json::Arr(vec!["disconnected".into(), reason.into()]));
+        let events: Vec<Json> = ended
+            .chain(self.session.drain_events().into_iter().map(|e| {
                 Json::Arr(match e {
                     NetEvent::Connected { me } => vec!["connected".into(), id(me)],
                     NetEvent::PlayerJoined { id: p, name } => {
@@ -255,7 +292,7 @@ impl PlayNet {
                         String::from_utf8_lossy(&data).into_owned().into(),
                     ],
                 })
-            })
+            }))
             .collect();
         Some(Json::obj([
             ("state", self.state()),
@@ -381,6 +418,15 @@ impl PlayNet {
                     self.session.simulate(*c);
                     Ok(())
                 }
+                NetOp::Steam { hosting, address } => {
+                    self.session.leave_quietly();
+                    self.ended.push(if *hosting {
+                        format!("couldn't host on Steam: {NO_STEAM}")
+                    } else {
+                        format!("couldn't join {address} on Steam: {NO_STEAM}")
+                    });
+                    Ok(())
+                }
             };
             if let Err(e) = result {
                 self.warnings.push(format!("ctx.net: {e}"));
@@ -479,6 +525,32 @@ mod tests {
     }
 
     #[test]
+    fn steam_games_end_at_once_in_play() {
+        let mut net = PlayNet::default();
+        net.apply(&[NetOp::Steam {
+            hosting: false,
+            address: "lobby:12".into(),
+        }]);
+        let news = net.news(0.1).unwrap();
+        let events = news.get("events").unwrap().as_arr().unwrap();
+        assert_eq!(events.len(), 1);
+        let ev = events[0].as_arr().unwrap();
+        assert_eq!(ev[0].as_str(), Some("disconnected"));
+        let reason = ev[1].as_str().unwrap();
+        assert!(
+            reason.starts_with("couldn't join lobby:12 on Steam: Oberon's Play doesn't run Steam")
+        );
+        assert_eq!(
+            news.get("state").unwrap().get("mode").unwrap().as_str(),
+            Some("offline")
+        );
+        assert_eq!(net.warnings, Vec::<String>::new());
+        // Only once.
+        let again = net.news(0.2).unwrap();
+        assert_eq!(again.get("events").unwrap().as_arr().unwrap().len(), 0);
+    }
+
+    #[test]
     fn requests_parse() {
         assert_eq!(
             op(
@@ -534,6 +606,40 @@ mod tests {
             op(r#"["join",{"address":"1.2.3.4","name":"","game":"G","version":""}]"#),
             Some(NetOp::Join { address, .. }) if address == "1.2.3.4"
         ));
+        assert_eq!(
+            op(
+                r#"["host",{"port":0,"max_players":4,"name":"","game":"G","version":"1","steam":"friends"}]"#
+            ),
+            Some(NetOp::Steam {
+                hosting: true,
+                address: String::new()
+            })
+        );
+        assert!(matches!(
+            op(
+                r#"["host",{"port":0,"max_players":4,"name":"","game":"G","version":"1","steam":false}]"#
+            ),
+            Some(NetOp::Host { .. })
+        ));
+        assert_eq!(
+            op(r#"["join",{"address":"lobby:12","name":"","game":"G","version":"1","lobby":12}]"#),
+            Some(NetOp::Steam {
+                hosting: false,
+                address: "lobby:12".into()
+            })
+        );
+        assert!(matches!(
+            op(
+                r#"["join",{"address":"steam:5","name":"","game":"G","version":"1","steam_user":5}]"#
+            ),
+            Some(NetOp::Steam { hosting: false, .. })
+        ));
+        // Lobby searches and invites need Steam: Play has nothing to do.
+        assert_eq!(
+            op(r#"["steam_lobbies",{"on":true,"game":"G","version":"1"}]"#),
+            None
+        );
+        assert_eq!(op(r#"["invite"]"#), None);
         assert_eq!(op(r#"["leave"]"#), Some(NetOp::Leave));
         assert_eq!(op(r#"["kick",3]"#), Some(NetOp::Kick(3)));
         assert_eq!(

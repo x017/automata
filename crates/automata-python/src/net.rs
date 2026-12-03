@@ -204,9 +204,95 @@ impl PyNetSession {
         s.join_address(address, identity(name, game, version));
     }
 
-    /// Leaves the game (a host closes it for everyone).
-    fn leave(&mut self) {
-        self.session().leave();
+    #[cfg(not(target_os = "emscripten"))]
+    /// Hosts over Steam networking as the Steam user `me` (this machine's
+    /// Steam ID; see `automata.steam`). Players join with `join_steam` and
+    /// this ID. The packets go through `steam_take`, `steam_deliver` and
+    /// `steam_failed`, which the game's Steam binding calls each frame.
+    #[pyo3(signature = (me, max_players=4, name="", game="", version="", dedicated=false))]
+    fn host_steam(
+        &mut self,
+        me: u64,
+        max_players: u16,
+        name: &str,
+        game: &str,
+        version: &str,
+        dedicated: bool,
+    ) -> PyResult<()> {
+        let mut s = self.session();
+        s.set_dedicated(dedicated);
+        s.host_steam(me, identity(name, game, version), max_players)
+            .map(|_| ())
+            .map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
+    #[cfg(not(target_os = "emscripten"))]
+    /// Joins the game the Steam user `host` hosts over Steam, as the Steam
+    /// user `me`.
+    #[pyo3(signature = (me, host, name="", game="", version=""))]
+    fn join_steam(&mut self, me: u64, host: u64, name: &str, game: &str, version: &str) {
+        self.session()
+            .join_steam(me, host, identity(name, game, version));
+    }
+
+    #[cfg(not(target_os = "emscripten"))]
+    /// The packets for Steam to send since the last call, as
+    /// `(steam_id, bytes)` (empty when no game went over Steam).
+    fn steam_take<'py>(&self, py: Python<'py>) -> Vec<(u64, Bound<'py, PyBytes>)> {
+        let s = self.inner.0.borrow();
+        s.steam_link().map_or_else(Vec::new, |link| {
+            link.take()
+                .into_iter()
+                .map(|(to, p)| (to, PyBytes::new(py, &p)))
+                .collect()
+        })
+    }
+
+    #[cfg(not(target_os = "emscripten"))]
+    /// A packet Steam received from the Steam user `sender`.
+    fn steam_deliver(&self, sender: u64, packet: &[u8]) {
+        if let Some(link) = self.inner.0.borrow().steam_link() {
+            link.deliver(sender, packet);
+        }
+    }
+
+    #[cfg(not(target_os = "emscripten"))]
+    /// Steam gave up on the session with the Steam user `user`, for
+    /// `reason`.
+    #[pyo3(signature = (user, reason=""))]
+    fn steam_failed(&self, user: u64, reason: &str) {
+        if let Some(link) = self.inner.0.borrow().steam_link() {
+            link.failed(user, reason);
+        }
+    }
+
+    #[cfg(not(target_os = "emscripten"))]
+    /// The Steam ID this session's Steam game went as (None if none did).
+    #[getter]
+    fn steam_me(&self) -> Option<u64> {
+        self.inner
+            .0
+            .borrow()
+            .steam_link()
+            .map(automata_net::SteamLink::me)
+    }
+
+    #[cfg(not(target_os = "emscripten"))]
+    /// The Steam user hosting the game this session joined over Steam.
+    #[getter]
+    fn steam_host(&self) -> Option<u64> {
+        self.inner.0.borrow().steam_host()
+    }
+
+    /// Leaves the game (a host closes it for everyone). `quiet`: without
+    /// the `"disconnected"` event.
+    #[pyo3(signature = (quiet=false))]
+    fn leave(&mut self, quiet: bool) {
+        if quiet {
+            self.session().leave_quietly();
+        } else {
+            self.session().leave();
+        }
     }
 
     /// The host drops a player; whether there was one.

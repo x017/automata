@@ -325,3 +325,411 @@ def test_a_game_without_steam_runs_offline(tmp_path):
     assert "steam: False None" in out
     assert "steam (offline): achievement 'ACH_COINS' unlocked" in out
     assert "overlay open: False" in out
+
+
+# --- multiplayer (ROADMAP F1h): lobbies, invites and networking --------------
+#
+# Each process is one Steam user. The fake's users find each other through
+# FAKE_STEAM_DIR and send their packets over UDP on this machine.
+
+ANN, BO, CY = 76561197960287930, 76561197960287931, 76561197960287932
+
+
+def spawn(code: str, tmp_path: Path, lib: Path, user: int, name: str, *args: str,
+          **env: str) -> subprocess.Popen:
+    """Starts ``code`` as Steam user ``user`` (it plays until the test
+    writes ``stop`` in ``tmp_path``)."""
+    full = {k: v for k, v in os.environ.items()
+            if k not in ("SteamAppId", "SteamGameId", "SteamDeck", "AUTOMATA_PLAYER_NAME",
+                         "AUTOMATA_NET_HOST", "AUTOMATA_NET_JOIN", "AUTOMATA_NET_RELAY")}
+    full.update(AUTOMATA_STEAM_API=str(lib), FAKE_STEAM_DIR=str(tmp_path / "steam"),
+                FAKE_STEAM_ID=str(user), FAKE_STEAM_NAME=name,
+                FAKE_STEAM_LOG=str(tmp_path / f"{name}.log"), STOP=str(tmp_path / "stop"), **env)
+    (tmp_path / "steam").mkdir(exist_ok=True)
+    return subprocess.Popen([sys.executable, "-c", textwrap.dedent(code), *args], env=full,
+                            cwd=tmp_path, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            text=True)
+
+
+def finish(tmp_path: Path, *procs: subprocess.Popen, first: int = 1) -> list[dict]:
+    """Waits for the first ``first`` processes, then stops the rest; returns
+    each one's last printed line as JSON."""
+    outs = [p.communicate(timeout=90)[0] for p in procs[:first]]
+    (tmp_path / "stop").write_text("")
+    outs += [p.communicate(timeout=60)[0] for p in procs[first:]]
+    for p, out in zip(procs, outs):
+        assert p.returncode == 0, out
+    return [json.loads(out.strip().splitlines()[-1]) for out in outs]
+
+
+STEAM_HOST = """
+    import json, os, sys, time
+    from automata import steam
+    s = steam.init(480)
+    got = {"requests": [], "packets": []}
+    s.create_lobby("public", 3, lambda lobby, why: got.update(lobby=lobby, why=why))
+    end = time.monotonic() + 60
+    while not os.path.exists(os.environ["STOP"]) and time.monotonic() < end:
+        s._frame()
+        if got.get("lobby") and "data" not in got:
+            got["data"] = s.set_lobby_data(got["lobby"], "automata_game", "Steam Test")
+            s.set_lobby_data(got["lobby"], "automata_name", s.user_name)
+        for user in s.take_session_requests():
+            got["requests"].append(user)
+            s.accept_session(user)
+        for sender, data in s.receive_packets():
+            got["packets"].append([sender, data.decode()])
+            s.send_packet(sender, b"pong:" + data)
+        time.sleep(0.01)
+    got["members"] = s.lobby_members(got["lobby"]) if got.get("lobby") else []
+    print(json.dumps(got))
+"""
+
+STEAM_GUEST = """
+    import json, time
+    from automata import steam
+    s = steam.init(480)
+    got = {"packets": []}
+    s.find_lobbies({"automata_game": "Nope"}, lambda found: got.update(none=found))
+    end = time.monotonic() + 30
+    while time.monotonic() < end and "pong" not in got:
+        s._frame()
+        if "none" in got and "found" not in got and "asked" not in got:
+            got["asked"] = True
+            s.find_lobbies({"automata_game": "Steam Test"},
+                           lambda found: got.update(found=found) if found else got.pop("asked"))
+        if got.get("found") and "joined" not in got:
+            got["joined"] = None
+            s.join_lobby(got["found"][0], lambda ok, why: got.update(joined=[ok, why]))
+        if got.get("joined") and "owner" not in got:
+            lobby = got["found"][0]
+            got.update(owner=s.lobby_owner(lobby), owner_name=s.friend_name(s.lobby_owner(lobby)),
+                       name=s.lobby_data(lobby, "automata_name"), size=list(s.lobby_size(lobby)),
+                       members=s.lobby_members(lobby))
+            s.send_packet(got["owner"], b"ping")
+        for sender, data in s.receive_packets():
+            got["pong"] = [sender, data.decode()]
+        time.sleep(0.01)
+    s.send_packet(1234, b"anyone?")
+    for _ in range(20):
+        s._frame()
+        time.sleep(0.01)
+    got["failures"] = [list(f) for f in s.take_session_failures()]
+    s.leave_lobby(got["found"][0])
+    print(json.dumps(got))
+"""
+
+
+@needs_cc
+def test_steam_lobbies_carry_packets_between_players(fake, tmp_path):
+    host = spawn(STEAM_HOST, tmp_path, fake, ANN, "Ann")
+    guest = spawn(STEAM_GUEST, tmp_path, fake, BO, "Bo")
+    g, h = finish(tmp_path, guest, host)
+    lobby = h["lobby"]
+    assert lobby and h["why"] == "" and h["data"]
+    assert g["none"] == [] and g["found"] == [lobby]
+    assert g["joined"] == [True, ""]
+    assert g["owner"] == ANN and g["owner_name"] == "Ann" and g["name"] == "Ann"
+    assert g["size"] == [2, 3] and sorted(g["members"]) == [ANN, BO]
+    # Bo's first packet asked Ann to accept him; she did and answered.
+    assert h["requests"] == [BO] and h["packets"] == [[BO, "ping"]]
+    assert g["pong"] == [ANN, "pong:ping"]
+    assert g["failures"] == [[1234, "that Steam user isn't online"]]
+    assert h["members"] == [ANN], "Bo left the lobby"
+
+
+INVITES = """
+    import ctypes, json, sys, time
+    from automata import steam
+    s = steam.init(480)
+    got = {"argv": s.take_invites()}
+    s.create_lobby("friends", 4, lambda lobby, why: got.update(lobby=lobby, why=why))
+    for _ in range(50):
+        s._frame()
+        if "lobby" in got:
+            break
+        time.sleep(0.01)
+    if got["lobby"]:
+        got["invite"] = s.invite(got["lobby"])
+        u64 = ctypes.c_uint64
+        s._lib.FakeSteam_Invite(u64(got["lobby"]), u64(76561197960287931))
+        s._frame()
+        got["invites"] = s.take_invites()
+    got["no_lobby"] = s.invite(0)
+    print(json.dumps(got))
+"""
+
+
+@needs_cc
+def test_invites_open_the_overlay_and_arrive_as_lobbies(fake, tmp_path):
+    proc = spawn(INVITES, tmp_path, fake, ANN, "Ann", "+connect_lobby", "109775240000000077")
+    got = finish(tmp_path, proc)[0]
+    assert got["argv"] == [[109775240000000077, 0]], "Steam started the game for an invite"
+    lobby = got["lobby"]
+    assert got["invite"] and got["invites"] == [[lobby, BO]] and not got["no_lobby"]
+    calls = (tmp_path / "Ann.log").read_text().splitlines()
+    assert any(c.startswith("ActivateGameOverlayInviteDialog") for c in calls), calls
+
+
+@needs_cc
+def test_a_steam_without_lobbies_says_so(fake, tmp_path):
+    proc = spawn(INVITES, tmp_path, fake, ANN, "Ann", FAKE_STEAM_NO_LOBBIES="1")
+    got = finish(tmp_path, proc)[0]
+    assert got["lobby"] is None and got["why"], got
+
+
+# --- ctx.net over Steam --------------------------------------------------------
+
+NET_PRELUDE = """
+    import json, os, sys, time
+    import automata as at
+    from automata import script_api as api, steam
+
+    class Backend(api.Backend):
+        def __init__(self, base):
+            self.base, self.net, self.logs = base, api.NetDriver(at.NetSession()), []
+        def base_dir(self):
+            return self.base
+        def networking(self):
+            return True
+        def take_net(self):
+            return self.net.take(1 / 60)
+        def log(self, level, message):
+            self.logs.append([level, message])
+        def error(self, report):
+            raise AssertionError(report["traceback"])
+
+    SCRIPT = '''
+    def start(entity, ctx):
+        entity.state["log"] = log = []
+        for ch in ("net:connected", "net:player_joined", "net:player_left", "net:disconnected",
+                   "net:invite"):
+            ctx.subscribe(ch, lambda m: log.append([m.channel, m.data]))
+        ctx.subscribe("net:chat", lambda m: log.append(["chat", m.sender, m.data]))
+        ctx.subscribe("net:hello", lambda m: ctx.net.send("chat", {"to_you": m.sender},
+                                                                 to=m.sender))
+    '''
+    folder = os.path.abspath(sys.argv[1])
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, "build.ron"), "w") as f:
+        f.write('BuildConfig(\\n    name: "Steam Test",\\n    version: "1.0",\\n)\\n')
+    with open(os.path.join(folder, "lobby.py"), "w") as f:
+        f.write(SCRIPT)
+    st = steam.init(480, log=lambda level, message: None)
+    backend = Backend(folder)
+    host = api.ScriptHost(backend, on_error="report")
+    records = [{"id": 1, "name": "Game", "script": os.path.join(folder, "lobby.py")}]
+    net = None
+
+    def frame():
+        st._frame()
+        out = host.frame(records, delta=1 / 60)
+        backend.net.apply(out.net, backend.log)
+        time.sleep(0.005)
+
+    def play(until, seconds=30):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end and not until():
+            frame()
+
+    frame()
+    net = host.ctx.net
+    log = host.entities[1].state["log"]
+
+    def report(**more):
+        print(json.dumps({"log": log, "logs": backend.logs, "players":
+                          [[p.id, p.name] for p in net.players], "mode": net.mode, **more}))
+"""
+
+NET_HOST = NET_PRELUDE + """
+    assert net.steam, st.networking_status()
+    with_relay = with_dedicated = ""
+    try:
+        net.host(steam=True, relay="relay.example.com")
+    except ValueError as e:
+        with_relay = str(e)
+    try:
+        net.host(steam="public", dedicated=True)
+    except ValueError as e:
+        with_dedicated = str(e)
+    net.host(steam="public", max_players=3)
+    assert net.hosting and net.port is None
+    play(lambda: net.lobby)
+    lobby = net.lobby
+    play(lambda: len(net.players) == 3, 40)
+    invited = net.invite()
+    play(lambda: os.path.exists(os.environ["STOP"]), 60)
+    report(lobby=lobby, invited=invited, with_relay=with_relay, with_dedicated=with_dedicated)
+"""
+
+NET_GUEST = NET_PRELUDE + """
+    play(lambda: net.steam_lobbies)
+    found = [[g.id, g.name, g.players, g.max_players, g.version, g.compatible, g.address]
+             for g in net.steam_lobbies]
+    net.join(net.steam_lobbies[0])
+    assert net.connecting
+    play(lambda: net.mode == "client")
+    joined = [net.mode, net.me, net.lobby]
+    play(lambda: len(net.players) == 3, 40)
+    net.send("hello")
+    play(lambda: any(e[0] == "chat" for e in log))
+    play(lambda: os.path.exists(os.environ["GO"]), 40)
+    net.leave()
+    for _ in range(20):
+        frame()
+    report(found=found, joined=joined, invite=net.invite())
+"""
+
+NET_INVITED = NET_PRELUDE + """
+    play(lambda: net.mode == "client", 40)
+    joined = [net.mode, net.me, net.lobby]
+    play(lambda: len(net.players) == 3, 40)
+    open(os.environ["GO"], "w").close()
+    play(lambda: any(e[0] == "net:player_left" for e in log), 40)
+    report(joined=joined)
+"""
+
+
+@needs_cc
+def test_ctx_net_hosts_and_joins_over_steam(fake, tmp_path):
+    go = str(tmp_path / "go")
+    host = spawn(NET_HOST, tmp_path, fake, ANN, "Ann", str(tmp_path / "a"), GO=go)
+    guest = spawn(NET_GUEST, tmp_path, fake, BO, "Bo", str(tmp_path / "b"), GO=go)
+    invited = spawn(NET_INVITED, tmp_path, fake, CY, "Cy", str(tmp_path / "c"), GO=go,
+                    FAKE_STEAM_INVITE="1")
+    b, c, a = finish(tmp_path, guest, invited, host, first=2)
+    lobby = a["lobby"]
+    assert lobby and a["invited"]
+    assert "Steam or through a relay, not both" in a["with_relay"]
+    assert "dedicated server can't host over Steam" in a["with_dedicated"]
+    # Bo found the lobby (named after its host), joined it and played.
+    entry = b["found"][0]
+    assert entry[2] in (1, 2), "Ann, and perhaps Cy already"
+    assert entry[:2] + entry[3:] == [lobby, "Ann", 3, "1.0", True, f"lobby:{lobby}"], entry
+    assert b["joined"][0] == "client" and b["joined"][2] == lobby
+    assert ["chat", 1, {"to_you": b["joined"][1]}] in b["log"]
+    assert b["log"][-1] == ["net:disconnected", {"reason": "left"}]
+    assert not b["invite"], "no lobby once Bo left"
+    # Cy accepted Steam's invite and was taken into the game.
+    invite = next((e for e in c["log"] if e[0] == "net:invite"), None)
+    assert invite, c
+    assert invite[1] == {"lobby": lobby, "friend": ANN, "name": "Ann"}
+    assert c["joined"][0] == "client" and c["joined"][2] == lobby
+    # Everyone plays under their Steam name.
+    names = sorted(name for _, name in c["players"])
+    assert names == ["Ann", "Cy"], c["players"]
+    assert ["net:player_left", {"player": b["joined"][1], "name": "Bo", "reason": "left"}] in c["log"]
+    joined = sorted(e[1]["name"] for e in a["log"] if e[0] == "net:player_joined")
+    assert joined == ["Ann", "Bo", "Cy"] and a["players"] == [[1, "Ann"]], "Cy has gone too"
+    assert a["mode"] == "hosting" and a["logs"] == []
+    calls = (tmp_path / "Ann.log").read_text().splitlines()
+    assert any(c.startswith("ActivateGameOverlayInviteDialog") for c in calls)
+
+
+NET_SIMPLE_HOST = NET_PRELUDE + """
+    net.host(steam=True, name="Captain")
+    play(lambda: os.path.exists(os.environ["STOP"]) or any(
+        e[0] == "net:disconnected" for e in log), 60)
+    report(lobby=net.lobby)
+"""
+
+NET_DIRECT = NET_PRELUDE + """
+    time.sleep(0.3)
+    net.join("steam:" + os.environ["HOST_ID"])
+    play(lambda: len(net.players) == 2)
+    report(lobby=net.lobby)
+"""
+
+
+@needs_cc
+def test_ctx_net_joins_a_steam_user_directly(fake, tmp_path):
+    host = spawn(NET_SIMPLE_HOST, tmp_path, fake, ANN, "Ann", str(tmp_path / "a"))
+    guest = spawn(NET_DIRECT, tmp_path, fake, BO, "Bo", str(tmp_path / "b"), HOST_ID=str(ANN),
+                  AUTOMATA_PLAYER_NAME="Bobby")
+    b, a = finish(tmp_path, guest, host)
+    assert b["mode"] == "client" and b["lobby"] is None, "no lobby needed"
+    assert b["players"] == [[1, "Captain"], [2, "Bobby"]], "given names win"
+    assert a["lobby"], "the host still made one"
+
+
+@needs_cc
+def test_ctx_net_reports_a_steam_that_cant_make_lobbies(fake, tmp_path):
+    proc = spawn(NET_SIMPLE_HOST, tmp_path, fake, ANN, "Ann", str(tmp_path / "a"),
+                 FAKE_STEAM_NO_LOBBIES="1")
+    got = finish(tmp_path, proc)[0]
+    end = [e for e in got["log"] if e[0] == "net:disconnected"]
+    assert end and end[0][1]["reason"].startswith("couldn't host on Steam: "), got["log"]
+    assert got["mode"] == "offline" and got["lobby"] is None
+
+
+def test_ctx_net_without_steam_says_why(tmp_path, monkeypatch):
+    import automata as at
+    from automata import script_api as api
+
+    for name in ("AUTOMATA_NET_HOST", "AUTOMATA_NET_JOIN", "AUTOMATA_PLAYER_NAME"):
+        monkeypatch.delenv(name, raising=False)
+    steam_mod._reset_for_tests()
+    logs = []
+
+    class Backend(api.Backend):
+        net = api.NetDriver(at.NetSession())
+
+        def base_dir(self):
+            return str(tmp_path)
+
+        def networking(self):
+            return True
+
+        def take_net(self):
+            return self.net.take(1 / 60)
+
+        def log(self, level, message):
+            logs.append((level, message))
+
+    (tmp_path / "game.py").write_text(textwrap.dedent("""
+        def start(entity, ctx):
+            entity.state["log"] = log = []
+            ctx.subscribe("net:disconnected", lambda m: log.append(m.data["reason"]))
+    """))
+    host = api.ScriptHost(Backend(), on_error="raise")
+    records = [{"id": 1, "name": "Game", "script": str(tmp_path / "game.py")}]
+
+    def frame():
+        out = host.frame(records, delta=1 / 60)
+        host.backend.net.apply(out.net, host.backend.log)
+
+    frame()
+    net = host.ctx.net
+    assert not net.steam and net.steam_lobbies == () and net.lobby is None
+    assert not net.invite()
+    net.search_steam_lobbies()  # nothing to search
+    with pytest.raises(ValueError, match="steam= is True or one of friends, public"):
+        net.host(steam="everyone")
+    with pytest.raises(ValueError, match="not both"):
+        net.host(steam=True, relay="relay.example.com")
+    net.host(steam=True)
+    net.join("steam:76561197960287931")
+    net.join(api.SteamLobby(109775240000793001, "Ann"))
+    frame()
+    reasons = host.entities[1].state["log"]
+    why = "this game didn't start Steam"
+    assert reasons[0].startswith(f"couldn't host on Steam: {why}"), reasons
+    assert reasons[1].startswith(f"couldn't join steam:76561197960287931 on Steam: {why}")
+    assert reasons[2].startswith(f"couldn't join lobby:109775240000793001 on Steam: {why}")
+    assert net.offline and host.frame(records, delta=1 / 60).net == []
+    lobby = api.SteamLobby(5, "Ann", 4, 4, "0.9", False)
+    assert lobby.full and lobby.address == "lobby:5" and "another version" in repr(lobby)
+    assert api._steam_address(" Lobby:12 ") == ("lobby", 12)
+    assert api._steam_address("steam:x") is None and api._steam_address("1.2.3.4:5") is None
+    # The environment hosting over Steam says the same.
+    monkeypatch.setenv("AUTOMATA_NET_HOST", "steam")
+    again = api.ScriptHost(Backend(), on_error="raise")
+    for _ in range(2):
+        again.frame(records, delta=1 / 60)
+    assert again.entities[1].state["log"][0].startswith(f"couldn't host on Steam: {why}")
+    assert again.ctx.net.offline
+    # A plain session can't reach Steam addresses by itself.
+    s = at.NetSession()
+    s.join("steam:5")
+    events = s.update(1 / 60)
+    assert any(e[0] == "disconnected" and "only a game running with Steam" in e[1] for e in events)

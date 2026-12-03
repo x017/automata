@@ -7376,6 +7376,15 @@ GRAPHICS_PRESETS = ("low", "medium", "high", "ultra", "beautiful")
 _SAVE_FORMAT = 1
 
 
+def _steam_running():
+    """Whether this process connected to Steam (without importing it)."""
+    for name in ((__package__ or "automata") + ".steam", "_automata_steam"):
+        client = getattr(sys.modules.get(name), "_CLIENT", None)
+        if client is not None and getattr(client, "_lib", None) is not None:
+            return True
+    return False
+
+
 def _steam_client(log):
     """``ctx.steam``: the process's :class:`automata.steam.Steam`, logging
     through ``log``. In Oberon's Play this module runs on its own, next to
@@ -9306,7 +9315,7 @@ NET_DEFAULT_PORT = 7777
 NET_MAX_MESSAGE = 32 * 1024
 #: Channel names the network itself uses (``net:<name>``); messages can't
 #: take them.
-NET_EVENTS = ("connected", "player_joined", "player_left", "disconnected")
+NET_EVENTS = ("connected", "player_joined", "player_left", "disconnected", "invite")
 
 #: Environment variables that start a game's networking before its scripts
 #: do (Oberon's Play with more than one player, dedicated hosts, tests):
@@ -9331,8 +9340,15 @@ NET_RELAY_PORT = 7778
 #: asks (games hosted on them can be found).
 NET_LAN_PORTS = 10
 #: A LAN search started by reading :attr:`Net.lan_games` stops after this
-#: many frames without a read.
+#: many frames without a read (a Steam lobby search too).
 NET_LAN_IDLE_FRAMES = 180
+#: Steam lobbies: who can find and join the one a game hosted over Steam
+#: opens (``host(steam=...)``). ``"friends"`` (``steam=True``): the host's
+#: Steam friends; ``"public"``: anyone, in lobby searches; ``"private"``:
+#: only those invited; ``"invisible"``: joinable, never listed.
+NET_STEAM_LOBBIES = ("friends", "public", "private", "invisible")
+#: How often a Steam lobby search asks Steam again, in seconds.
+NET_STEAM_SEARCH_EVERY = 3.0
 
 
 def _env_flag(value):
@@ -9403,6 +9419,53 @@ class LanGame(tuple):
         version = "" if self.compatible else ", another version"
         return (f"LanGame({self.name!r} at {self.address}, {self.players}/{self.max_players} "
                 f"players{kind}{version})")
+
+
+class SteamLobby(tuple):
+    """A Steam lobby of this game (``ctx.net.steam_lobbies``): ``id``,
+    ``name`` (the host's Steam name), ``players`` (in it now),
+    ``max_players``, ``version`` and ``compatible`` (the same version as
+    yours; joining another is refused). Pass it to :meth:`Net.join`.
+    ``address`` is ``"lobby:<id>"``, which :meth:`Net.join` takes too.
+    ``full`` says there's no room."""
+
+    __slots__ = ()
+    _fields = ("id", "name", "players", "max_players", "version", "compatible")
+
+    def __new__(cls, id, name="", players=0, max_players=0, version="", compatible=True):  # noqa: A002
+        return tuple.__new__(cls, (int(id), str(name), int(players), int(max_players), str(version),
+                                   bool(compatible)))
+
+    id = property(lambda self: self[0])
+    name = property(lambda self: self[1])
+    players = property(lambda self: self[2])
+    max_players = property(lambda self: self[3])
+    version = property(lambda self: self[4])
+    compatible = property(lambda self: self[5])
+
+    @property
+    def address(self) -> str:
+        """``"lobby:<id>"``: what :meth:`Net.join` takes for it."""
+        return f"lobby:{self.id}"
+
+    @property
+    def full(self) -> bool:
+        """No room for another player."""
+        return self.max_players > 0 and self.players >= self.max_players
+
+    def __repr__(self):
+        version = "" if self.compatible else ", another version"
+        return f"SteamLobby({self.name!r}, {self.players}/{self.max_players} players{version})"
+
+
+def _steam_address(text):
+    """``("lobby", id)`` for ``"lobby:<id>"``, ``("user", id)`` for
+    ``"steam:<id>"``, else None."""
+    kind, _, rest = str(text).strip().partition(":")
+    kind = kind.lower()
+    if kind in ("lobby", "steam") and rest.strip().isdigit():
+        return ("lobby" if kind == "lobby" else "user", int(rest.strip()))
+    return None
 
 
 class NetPlayer:
@@ -9593,16 +9656,30 @@ class Net:
     ``relay``; then ``ctx.net.host(relay=True)`` gets a join code
     (:attr:`code`, like ``"ABCD-12"``) and the others
     ``ctx.net.join("ABCD-12")``.
+
+    A game on **Steam** can host over Steam instead
+    (``ctx.net.host(steam=True)``): Steam carries the packets (encrypted,
+    through its relays when it must), opens a lobby that friends find in
+    :attr:`steam_lobbies` or join from their friends list, and
+    :meth:`invite` opens the overlay to invite them. An invite the player
+    accepts arrives as ``net:invite`` (``lobby``, ``friend``, ``name``)
+    and joins that game when you're offline.
     """
 
     def __init__(self, host):
         self._host = host
         self._ops = []
         self._state = {"mode": "offline", "me": 1, "players": [], "rtt": 0.0, "port": None,
-                       "bw": [0.0, 0.0], "code": None}
+                       "bw": [0.0, 0.0], "code": None, "lobby": None, "steam_lobbies": []}
         self._identity = None
         self._relay = None
         self._local = []  # loop-back messages when the driver has no networking
+        self._local_ends = []  # games that couldn't start here: net:disconnected reasons
+        self._steam_client = None
+        #: The Steam lobby search: None, "auto" (reading steam_lobbies) or "asked".
+        self._steam_search = None
+        self._steam_idle = 0
+        self._frames = 0
         #: How the environment started the game ("host"/"join"), "" if it
         #: didn't, None before the first frame looked.
         self._auto = None
@@ -9739,6 +9816,86 @@ class Net:
         self._lan_idle = 0
         return tuple(LanGame(*g) for g in self._state.get("lan") or ())
 
+    # --- Steam -------------------------------------------------------------
+
+    def _steam(self):
+        """The game's Steam (``ctx.steam``), or None."""
+        if self._steam_client is None:
+            self._steam_client = _steam_client(self._host.backend.log) or False
+        return self._steam_client or None
+
+    def _steam_problem(self) -> str:
+        """Why games can't go over Steam here (``""`` when they can)."""
+        steam = self._steam()
+        if steam is None:
+            return "Steam isn't part of this game"
+        problem = getattr(steam, "networking_status", None)
+        return problem() if problem is not None else "this Steam binding has no networking"
+
+    @property
+    def steam(self) -> bool:
+        """Whether games can be hosted and joined over Steam here: an
+        exported game with a Steam app id, started with Steam running (not
+        Oberon's Play, the browser or Android)."""
+        return self._host.backend.networking() and not self._steam_problem()
+
+    @property
+    def lobby(self) -> int | None:
+        """The Steam lobby of the game you host or joined over Steam (its
+        id), once Steam made or entered it; else None."""
+        return self._state.get("lobby") or None
+
+    @property
+    def steam_lobbies(self) -> tuple["SteamLobby", ...]:
+        """This game's Steam lobbies that you may join, as
+        :class:`SteamLobby` entries, those of your version first::
+
+            for i, lobby in enumerate(ctx.net.steam_lobbies[:9]):
+                ctx.hud.text(f"{i + 1}: {lobby.name} ({lobby.players}/{lobby.max_players})",
+                             (40, 80 + 30 * i))
+                if ctx.input.just_pressed(str(i + 1)):
+                    ctx.net.join(lobby)
+
+        Reading it while offline starts asking Steam (every few seconds;
+        the first answer takes a moment) and it stops a few seconds after
+        you stop reading it, and when you host or join. Steam lists
+        ``"public"`` lobbies, and ``"friends"`` ones of your friends. Empty
+        without Steam."""
+        if self.steam and self.offline and self._steam_search is None:
+            self.search_steam_lobbies()
+            self._steam_search = "auto"
+        self._steam_idle = 0
+        return tuple(SteamLobby(*g) for g in self._state.get("steam_lobbies") or ())
+
+    def search_steam_lobbies(self) -> None:
+        """Starts asking Steam for this game's lobbies, until
+        :meth:`stop_steam_lobby_search`, hosting or joining (reading
+        :attr:`steam_lobbies` does this for you). Does nothing without
+        Steam."""
+        if not self.steam:
+            return
+        game, version = self.game
+        self._ops.append(["steam_lobbies", {"on": True, "game": game, "version": version}])
+        self._steam_search = "asked"
+        self._steam_idle = 0
+
+    def stop_steam_lobby_search(self) -> None:
+        """Stops asking Steam for lobbies."""
+        if self._steam_search is None:
+            return
+        self._ops.append(["steam_lobbies", {"on": False}])
+        self._steam_search = None
+        self._state = {**self._state, "steam_lobbies": []}
+
+    def invite(self) -> bool:
+        """Opens the Steam overlay's invite dialog for the game you host or
+        joined over Steam: the player picks friends, who get an invite to
+        join it. False (and nothing opens) without a Steam lobby."""
+        if not self.lobby or not self.steam:
+            return False
+        self._ops.append(["invite"])
+        return True
+
     def search_lan(self, memory: bool = False) -> None:
         """Starts looking for games on the local network, until
         :meth:`stop_lan_search`, hosting or joining (reading
@@ -9823,7 +9980,11 @@ class Net:
                 self.simulate(**parse_net_simulate(simulate))
             if not host and not join:
                 return
-            if host:
+            if host and host.lower() == "steam":
+                players = int(str(env.get(NET_MAX_PLAYERS_ENV, "") or 4))
+                self.host(max_players=players, steam=True)
+                self._auto = "host"
+            elif host:
                 relay = host.lower() == "relay"
                 memory = host.lower().startswith("memory:")
                 port = 0 if relay else int(host.split(":", 1)[1] if memory else host)
@@ -9841,7 +10002,7 @@ class Net:
 
     def host(self, port: int = NET_DEFAULT_PORT, max_players: int = 4, name: str | None = None,
              *, memory: bool = False, dedicated: bool = False,
-             relay: "bool | str" = False) -> None:
+             relay: "bool | str" = False, steam: "bool | str" = False) -> None:
         """Starts hosting: others can join on ``port`` (UDP, and WebSockets
         on the same TCP port for players in a web browser; ``0`` picks a
         free one, see :attr:`port`), up to ``max_players`` with you. You
@@ -9866,7 +10027,18 @@ class Net:
         ``"ABCD-12"``) that the others pass to :meth:`join`. Give the relay's
         address instead of True to use another one. If the relay doesn't
         answer, ``net:disconnected`` says so; if it goes away mid-game, the
-        game ends the same way."""
+        game ends the same way.
+
+        ``steam=True`` hosts over **Steam** instead (a game on Steam, started
+        with Steam running): Steam carries the packets, peer to peer or
+        through its relays, encrypted, with no port opened, and the game
+        gets a Steam lobby (:attr:`lobby`) that friends see in
+        :attr:`steam_lobbies` and their friends list, and that
+        :meth:`invite` invites them to. ``steam`` may name who can find
+        the lobby: ``"friends"`` (True), ``"public"``, ``"private"`` or
+        ``"invisible"`` (see :data:`NET_STEAM_LOBBIES`). ``name`` defaults to
+        the player's Steam name. Without Steam (Oberon's Play, the
+        browser), ``net:disconnected`` says why."""
         self._need_driver("host")
         if self._already_started("host"):
             return
@@ -9875,6 +10047,34 @@ class Net:
             raise ValueError(f"port must be 0 to 65535, not {port}")
         if not 1 <= max_players <= 64:
             raise ValueError(f"max_players must be 1 to 64, not {max_players}")
+        if steam is True:
+            steam = "friends"
+        if steam:
+            steam = str(steam).strip().lower()
+            if steam not in NET_STEAM_LOBBIES:
+                raise ValueError(f"steam= is True or one of {', '.join(NET_STEAM_LOBBIES)}, "
+                                 f"not {steam!r}")
+            if relay:
+                raise ValueError("a game hosts over Steam or through a relay, not both")
+            if dedicated:
+                raise ValueError("a dedicated server can't host over Steam (it plays as "
+                                 "nobody's Steam account); host it on a port")
+            problem = self._steam_problem()
+            if problem:
+                self._local_ends.append(f"couldn't host on Steam: {problem}")
+                return
+            game, version = self.game
+            plain = name is None and not os.environ.get("AUTOMATA_PLAYER_NAME")
+            self._ops.append(["host", {"port": 0, "max_players": max_players,
+                                       "name": "" if plain else self._name(name),
+                                       "game": game, "version": version, "memory": False,
+                                       "dedicated": False, "steam": steam}])
+            self._state = {**self._state, "mode": "hosting", "me": 1, "players": [],
+                           "port": None, "dedicated": False, "lan": [], "code": None,
+                           "lobby": None, "steam_lobbies": []}
+            self._lan = None
+            self._steam_search = None
+            return
         if relay is True:
             relay = self.relay
             if not relay:
@@ -9897,10 +10097,11 @@ class Net:
         self._ops.append(["host", op])
         self._state = {**self._state, "mode": "hosting", "me": 1, "players": [],
                        "port": None if relay else port, "dedicated": bool(dedicated), "lan": [],
-                       "code": None}
+                       "code": None, "lobby": None, "steam_lobbies": []}
         self._lan = None
+        self._steam_search = None
 
-    def join(self, address: "str | LanGame", name: str | None = None) -> None:
+    def join(self, address: "str | LanGame | SteamLobby", name: str | None = None) -> None:
         """Joins the game at ``address``: ``"192.168.1.20:7777"``, a host
         name (``"game.example.com"``, port 7777 unless given),
         ``"memory:<port>"``, a WebSocket URL (``"ws://game.example.com:7777"``),
@@ -9919,16 +10120,38 @@ class Net:
         ``"game.example.com:7777"`` becomes ``ws://`` (``wss://`` on an
         HTTPS page, such as itch.io's, which needs TLS in front of the
         server: see the multiplayer guide), or give the URL yourself
-        (``"wss://game.example.com"``)."""
+        (``"wss://game.example.com"``).
+
+        Over **Steam**: a :attr:`steam_lobbies` entry (or ``"lobby:<id>"``)
+        enters that lobby and joins the game hosted in it, and
+        ``"steam:<id>"`` joins the game a Steam user hosts, by their 64-bit
+        Steam ID. ``name`` defaults to the player's Steam name. Without
+        Steam, ``net:disconnected`` says why."""
         self._need_driver("join")
         if self._already_started("join"):
             return
-        if isinstance(address, LanGame):
+        if isinstance(address, (LanGame, SteamLobby)):
             address = address.address
         address = str(address).strip()
         if not address:
             raise ValueError("join needs an address, like \"192.168.1.20:7777\"")
         game, version = self.game
+        on_steam = _steam_address(address)
+        if on_steam is not None:
+            problem = self._steam_problem()
+            if problem:
+                self._local_ends.append(f"couldn't join {address} on Steam: {problem}")
+                return
+            kind, number = on_steam
+            plain = name is None and not os.environ.get("AUTOMATA_PLAYER_NAME")
+            op = {"address": address, "name": "" if plain else self._name(name), "game": game,
+                  "version": version, ("lobby" if kind == "lobby" else "steam_user"): number}
+            self._ops.append(["join", op])
+            self._state = {**self._state, "mode": "connecting", "me": 0, "players": [], "lan": [],
+                           "dedicated": False, "code": None, "lobby": None, "steam_lobbies": []}
+            self._lan = None
+            self._steam_search = None
+            return
         op = {"address": address, "name": self._name(name), "game": game, "version": version}
         if "@" not in address and _is_join_code(address):
             if not self.relay:
@@ -9938,8 +10161,9 @@ class Net:
             op["relay"] = self.relay
         self._ops.append(["join", op])
         self._state = {**self._state, "mode": "connecting", "me": 0, "players": [], "lan": [],
-                       "dedicated": False, "code": None}
+                       "dedicated": False, "code": None, "lobby": None, "steam_lobbies": []}
         self._lan = None
+        self._steam_search = None
 
     def leave(self) -> None:
         """Leaves the game (the host's leaving ends it for everyone);
@@ -9948,7 +10172,7 @@ class Net:
             return
         self._ops.append(["leave"])
         self._state = {**self._state, "mode": "offline", "me": 1, "players": [], "port": None,
-                       "dedicated": False, "code": None}
+                       "dedicated": False, "code": None, "lobby": None}
 
     def kick(self, player: int | NetPlayer) -> None:
         """The host removes a player (they get ``net:disconnected``,
@@ -10021,6 +10245,23 @@ class Net:
         ops, self._ops = self._ops, []
         return ops
 
+    def _steam_invites(self):
+        """``net:invite`` for each invite the player accepted in Steam;
+        offline, it joins the first."""
+        if not _steam_running():
+            return []
+        steam = self._steam()
+        if steam is None or not getattr(steam, "available", False):
+            return []
+        out = []
+        for lobby, friend in steam.take_invites():
+            name = (steam.friend_name(friend) if friend else None) or ""
+            out.append(Message("net:invite", {"lobby": int(lobby), "friend": int(friend),
+                                              "name": name}))
+            if self.offline and self.steam:
+                self.join(SteamLobby(lobby, name))
+        return out
+
     def _frame(self, update):
         """Applies the driver's news: ``(state, events)`` or None. Returns
         the messages to publish."""
@@ -10029,6 +10270,12 @@ class Net:
             for sender, name, text in self._local:
                 out.append(Message(f"net:{name}", json.loads(text), sender=sender))
             self._local = []
+        for reason in self._local_ends:
+            out.append(Message("net:disconnected", {"reason": reason}))
+        self._local_ends = []
+        if self._frames:  # the first frame's scripts haven't subscribed yet
+            out.extend(self._steam_invites())
+        self._frames += 1
         if not update:
             return out
         state, events = update
@@ -10038,6 +10285,10 @@ class Net:
             self._lan_idle += 1
             if self._lan_idle > NET_LAN_IDLE_FRAMES or not self.offline:
                 self.stop_lan_search()
+        if self._steam_search == "auto":
+            self._steam_idle += 1
+            if self._steam_idle > NET_LAN_IDLE_FRAMES or not self.offline:
+                self.stop_steam_lobby_search()
         for ev in events or ():
             kind = ev[0]
             if kind == "connected":
@@ -10058,33 +10309,235 @@ class Net:
         return out
 
 
+class _SteamGame:
+    """The Steam side of a :class:`NetDriver` (ROADMAP F1h): carries the
+    session's packets to Steam and back (``NetSession.steam_take`` /
+    ``steam_deliver`` / ``steam_failed``), lets in the players of the
+    game it's in, and makes, enters, searches and leaves lobbies through
+    ``steam`` (an :class:`automata.steam.Steam`)."""
+
+    def __init__(self, steam, session, log=None):
+        self.steam = steam
+        self.session = session
+        self.log = log or (lambda level, message: None)
+        self.lobby = None    # the lobby of the game going over Steam
+        self.joining = None  # a lobby being entered
+        self.making = False  # a lobby being made for the game hosted
+        self.game = 0        # which game a lobby call's answer is for
+        self.events = []
+        self.search = None   # (game, version) while looking for lobbies
+        self.wait = 0.0
+        self.asking = False
+        self.found = []
+
+    def _problem(self):
+        if self.steam is None:
+            return "Steam isn't part of this game"
+        return self.steam.networking_status()
+
+    def _end(self, reason):
+        self.session.leave(True)
+        self.events.append(["disconnected", reason])
+
+    def _drop_lobby(self):
+        if self.lobby:
+            self.steam.leave_lobby(self.lobby)
+        self.lobby = None
+
+    def other(self):
+        """Another game starts (or none): forget this one's lobby."""
+        self.game += 1
+        self.joining = None
+        self.making = False
+        if self.steam is not None:
+            self._drop_lobby()
+
+    def host(self, a):
+        problem = self._problem()
+        if problem:
+            self._end(f"couldn't host on Steam: {problem}")
+            return
+        self.other()
+        st, s, game = self.steam, self.session, self.game
+        me = st.steam_id
+        name = a.get("name") or st.user_name or ""
+        s.host_steam(me, int(a["max_players"]), name, a["game"], a["version"])
+        if not st.lobbies_available:
+            self.log("warn", f"ctx.net: this Steam has no lobbies; friends can still join "
+                             f"\"steam:{me}\"")
+            return
+
+        def made(lobby, why):
+            if game != self.game or s.mode != "hosting":
+                if lobby:
+                    st.leave_lobby(lobby)
+                return
+            self.making = False
+            if lobby is None:
+                self._end(f"couldn't host on Steam: {why}")
+                return
+            self.lobby = lobby
+            for key, value in (("automata_game", a["game"]), ("automata_version", a["version"]),
+                               ("automata_host", str(me)), ("automata_name", name)):
+                st.set_lobby_data(lobby, key, value)
+
+        self.making = True
+        st.create_lobby(a.get("steam") or "friends", int(a["max_players"]), made)
+
+    def join(self, a):
+        problem = self._problem()
+        if problem:
+            self._end(f"couldn't join {a.get('address', '')} on Steam: {problem}")
+            return
+        self.other()
+        self.session.leave(True)
+        st, s, game = self.steam, self.session, self.game
+        me = st.steam_id
+        name = a.get("name") or st.user_name or ""
+        if "steam_user" in a:
+            s.join_steam(me, int(a["steam_user"]), name, a["game"], a["version"])
+            return
+        lobby = int(a["lobby"])
+        self.joining = lobby
+
+        def entered(ok, why):
+            if game != self.game:
+                if ok:
+                    st.leave_lobby(lobby)
+                return
+            self.joining = None
+            if not ok:
+                self.events.append(["disconnected", f"couldn't join the Steam lobby: {why}"])
+                return
+            self.lobby = lobby
+            host = int(st.lobby_data(lobby, "automata_host") or 0) or st.lobby_owner(lobby)
+            if not host or host == me:
+                self._drop_lobby()
+                self.events.append(["disconnected", "couldn't join the Steam lobby: nobody "
+                                                    "hosts a game in it"])
+                return
+            s.join_steam(me, host, name, a["game"], a["version"])
+
+        st.join_lobby(lobby, entered)
+
+    def search_lobbies(self, a):
+        if a.get("on"):
+            self.search = (str(a.get("game", "")), str(a.get("version", "")))
+            self.wait = 0.0
+        else:
+            self.search = None
+            self.found = []
+
+    def invite(self):
+        if self.lobby and self.steam is not None:
+            self.steam.invite(self.lobby)
+
+    def _entry(self, lobby, version):
+        st = self.steam
+        theirs = st.lobby_data(lobby, "automata_version")
+        members, limit = st.lobby_size(lobby)
+        return [lobby, st.lobby_data(lobby, "automata_name"), members, limit, theirs,
+                theirs == version]
+
+    def pump_in(self, delta):
+        """Before the session's update: what Steam received."""
+        st, s = self.steam, self.session
+        if st is None or not st.available:
+            return
+        hosting = s.mode == "hosting" and s.steam_me is not None
+        for user in st.take_session_requests():
+            if hosting or (s.mode in ("connecting", "client") and user == s.steam_host):
+                st.accept_session(user)
+        packets = st.receive_packets()
+        failures = st.take_session_failures()
+        if s.steam_me is not None:
+            for sender, data in packets:
+                s.steam_deliver(sender, data)
+            for user, why in failures:
+                s.steam_failed(user, why)
+        if self.lobby and s.mode == "offline" and not self.making and self.joining is None:
+            self._drop_lobby()
+        if self.search is not None and not self.asking and st.lobbies_available:
+            self.wait -= float(delta)
+            if self.wait <= 0:
+                self.asking = True
+                game, version = self.search
+
+                def found(lobbies):
+                    self.asking = False
+                    self.wait = NET_STEAM_SEARCH_EVERY
+                    if self.search is None:
+                        return
+                    entries = [self._entry(l, version) for l in lobbies if l != self.lobby]
+                    entries.sort(key=lambda e: (not e[5], e[1]))
+                    self.found = entries
+
+                st.find_lobbies({"automata_game": game}, found)
+
+    def pump_out(self):
+        """After the session's flush: what it sends goes to Steam."""
+        st, s = self.steam, self.session
+        if st is None or not st.available or s.steam_me is None:
+            return
+        for to, data in s.steam_take():
+            st.send_packet(to, bytes(data))
+
+    def take_events(self):
+        out, self.events = self.events, []
+        return out
+
+    def state(self, state):
+        state["lobby"] = self.lobby
+        state["steam_lobbies"] = [list(e) for e in self.found]
+        if self.joining is not None:
+            state.update(mode="connecting", me=0, players=[])
+        return state
+
+
 class NetDriver:
     """Carries ``ctx.net``'s requests to a session object and its news back,
     for drivers that run the session in process (``run_scene``, exported
-    games). ``session`` has :class:`automata.NetSession`'s methods."""
+    games). ``session`` has :class:`automata.NetSession`'s methods. Games
+    over Steam also go through the process's :mod:`automata.steam`."""
 
     def __init__(self, session):
         self.session = session
+        self.steam = None  # a _SteamGame, once a game asked for Steam
+
+    def _steam(self, log):
+        if self.steam is None:
+            self.steam = _SteamGame(_steam_client(log or (lambda level, message: None)),
+                                    self.session, log)
+        return self.steam
 
     def take(self, delta):
         """``(state, events)`` for :meth:`Backend.take_net`, after advancing
         ``delta`` seconds."""
         s = self.session
+        if self.steam is not None:
+            self.steam.pump_in(delta)
         events = []
         for ev in s.update(max(0.0, float(delta))):
             if ev[0] == "message":
                 ev = ("message", ev[1], ev[2], bytes(ev[3]).decode("utf-8", "replace"))
             events.append(list(ev))
+        if self.steam is not None:
+            events.extend(self.steam.take_events())
         return self.state(), events
 
     def state(self):
         s = self.session
         hosting = s.mode == "hosting"
         players = [[pid, name, s.rtt(pid) if hosting else 0.0] for pid, name in s.players]
-        return {"mode": s.mode, "me": s.me, "players": players,
-                "rtt": 0.0 if hosting else s.rtt(), "port": s.port, "bw": list(s.bandwidth),
-                "dedicated": s.dedicated, "lan": [list(g) for g in s.lan_games],
-                "code": getattr(s, "code", None)}
+        state = {"mode": s.mode, "me": s.me, "players": players,
+                 "rtt": 0.0 if hosting else s.rtt(), "port": s.port, "bw": list(s.bandwidth),
+                 "dedicated": s.dedicated, "lan": [list(g) for g in s.lan_games],
+                 "code": getattr(s, "code", None), "lobby": None, "steam_lobbies": []}
+        if self.steam is not None:
+            state = self.steam.state(state)
+            if getattr(s, "steam_me", None) is not None:
+                state["port"] = None
+        return state
 
     def apply(self, ops, log=None):
         """Runs a frame's requests, then sends what they queued."""
@@ -10092,7 +10545,17 @@ class NetDriver:
         for op in ops or ():
             try:
                 kind = op[0]
-                if kind == "host":
+                if kind == "host" and op[1].get("steam"):
+                    self._steam(log).host(op[1])
+                elif kind == "join" and ("lobby" in op[1] or "steam_user" in op[1]):
+                    self._steam(log).join(op[1])
+                elif kind == "steam_lobbies":
+                    self._steam(log).search_lobbies(op[1])
+                elif kind == "invite":
+                    self._steam(log).invite()
+                elif kind == "host":
+                    if self.steam is not None:
+                        self.steam.other()
                     a = op[1]
                     if a.get("relay"):
                         s.host(a["port"], a["max_players"], a["name"], a["game"], a["version"],
@@ -10101,6 +10564,8 @@ class NetDriver:
                         s.host(a["port"], a["max_players"], a["name"], a["game"], a["version"],
                                a.get("memory", False), a.get("dedicated", False))
                 elif kind == "join":
+                    if self.steam is not None:
+                        self.steam.other()
                     a = op[1]
                     if a.get("relay"):
                         s.join(a["address"], a["name"], a["game"], a["version"], a["relay"])
@@ -10108,6 +10573,8 @@ class NetDriver:
                         s.join(a["address"], a["name"], a["game"], a["version"])
                 elif kind == "leave":
                     s.leave()
+                    if self.steam is not None:
+                        self.steam.other()
                 elif kind == "kick":
                     s.kick(int(op[1]))
                 elif kind == "send":
@@ -10126,11 +10593,16 @@ class NetDriver:
                 if log is not None:
                     log("warn", f"ctx.net: {exc}")
         s.flush()
+        if self.steam is not None:
+            self.steam.pump_out()
 
     def close(self):
         """Says goodbye (call when the game stops)."""
         self.session.leave()
         self.session.flush()
+        if self.steam is not None:
+            self.steam.pump_out()
+            self.steam.other()
 
 
 # --------------------------------------------------------------------------
@@ -10166,8 +10638,12 @@ class FrameOutput:
     it). The driver answers in
     :meth:`Backend.take_net` (its state may carry ``"dedicated"``,
     ``"lan"``, the games found as :class:`LanGame` fields, and ``"code"``,
-    the join code a relay gave); :class:`NetDriver` does
-    both for a session in process.
+    the join code a relay gave). Over Steam, ``host`` carries ``"steam"``
+    (the lobby's kind) and ``join`` ``"lobby"`` or ``"steam_user"`` (ids),
+    with ``["steam_lobbies", {"on", "game", "version"}]`` and
+    ``["invite"]``; the state then has ``"lobby"`` and
+    ``"steam_lobbies"`` (:class:`SteamLobby` fields). :class:`NetDriver`
+    does all of it for a session in process.
     """
 
     __slots__ = ("writes", "sounds", "hud", "lock", "settings", "spawns", "net")

@@ -17,6 +17,7 @@ use renet::{ConnectionConfig, RenetClient, RenetServer};
 use crate::conditioner::{Conditioned, LinkConditions};
 use crate::lan::{LanGame, LanSearch};
 use crate::relay::{JoinCode, RelayClient, RELAY_PORT};
+use crate::steam::SteamLink;
 use crate::transport::{resolve, Addr, MemoryNetwork, Transport, UdpTransport, MAX_PACKET};
 use crate::wire::{
     stable_hash, App, Reader, Reason, Writer, ACCEPT, CHALLENGE, DATA, DENY, DISCONNECT, DISCOVER,
@@ -241,6 +242,10 @@ pub struct Session {
     lan_for: (bool, String, String),
     /// The relay join codes go through ([`Session::set_relay`]).
     relay: Option<String>,
+    /// The way to Steam, for a game hosted or joined over it
+    /// ([`Session::host_steam`]). Kept after the game ends, so the
+    /// goodbyes still go out.
+    steam: Option<SteamLink>,
 }
 
 impl Default for Session {
@@ -296,6 +301,7 @@ impl Session {
             lan: None,
             lan_for: (false, String::new(), String::new()),
             relay: None,
+            steam: None,
         }
     }
 
@@ -680,6 +686,67 @@ impl Session {
         }
     }
 
+    /// Hosts over Steam networking as the Steam user `me` (this machine's
+    /// Steam ID): players join with [`Session::join_steam`] and this ID,
+    /// usually found through a Steam lobby. The packets go through the
+    /// returned [`SteamLink`] (also [`Session::steam_link`]), which the
+    /// game's Steam binding carries each frame.
+    ///
+    /// # Errors
+    ///
+    /// As [`Session::host`].
+    pub fn host_steam(
+        &mut self,
+        me: u64,
+        identity: Identity,
+        max_players: u16,
+    ) -> Result<SteamLink, NetError> {
+        let link = self.reuse_steam(me);
+        self.host(Box::new(link.transport()), identity, max_players)?;
+        self.steam = Some(link.clone());
+        Ok(link)
+    }
+
+    /// Joins the game hosted over Steam by the Steam user `host` (see
+    /// [`Session::host_steam`]), as the Steam user `me`.
+    pub fn join_steam(&mut self, me: u64, host: u64, identity: Identity) -> SteamLink {
+        let link = self.reuse_steam(me);
+        self.join(Box::new(link.transport()), Addr::Steam(host), identity);
+        self.steam = Some(link.clone());
+        link
+    }
+
+    /// The link of the last Steam game, if it was `me`'s, so the goodbyes
+    /// leaving it causes still go out; else a new one.
+    fn reuse_steam(&self, me: u64) -> SteamLink {
+        match &self.steam {
+            Some(link) if link.me() == me => {
+                link.forget_closed();
+                link.clone()
+            }
+            _ => SteamLink::new(me),
+        }
+    }
+
+    /// The way to Steam of the game hosted or joined over it (and, after
+    /// it ended, until another starts: its last goodbyes).
+    #[must_use]
+    pub fn steam_link(&self) -> Option<&SteamLink> {
+        self.steam.as_ref()
+    }
+
+    /// The Steam user hosting the game this session joined over Steam.
+    #[must_use]
+    pub fn steam_host(&self) -> Option<u64> {
+        match &self.role {
+            Role::Client(c) => match c.server {
+                Addr::Steam(id) => Some(id),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     /// Joins the game at `address` (see [`resolve`]: an IP address or host
     /// name, with or without `:port`, `memory:<port>`, or a `ws://` URL),
     /// or the game with a join code (`"ABCD-12"`) on the relay set with
@@ -697,8 +764,14 @@ impl Session {
             _ if JoinCode::looks_like(text) => Some((text, self.relay.clone())),
             _ => None,
         };
+        let steam = ["steam:", "lobby:"]
+            .iter()
+            .any(|p| text.len() > p.len() && text[..p.len()].eq_ignore_ascii_case(p));
         let opened = match by_code {
             Some((code, relay)) => relay_client(code, relay),
+            None if steam => Err("Steam players and lobbies are reached through Steam, \
+                 which only a game running with Steam has"
+                .to_string()),
             None => open_link(text, DEFAULT_PORT),
         };
         match opened {
@@ -710,6 +783,14 @@ impl Session {
                 });
             }
         }
+    }
+
+    /// Ends the game as [`Session::leave`] does (goodbyes included), but
+    /// without [`NetEvent::Disconnected`]: for a game about to start
+    /// another, or to report its own reason.
+    pub fn leave_quietly(&mut self) {
+        self.end_quietly();
+        self.lan = None;
     }
 
     /// Leaves the game: a client says goodbye to the server, a host closes
@@ -1430,7 +1511,9 @@ fn open_link(text: &str, default_port: u16) -> Result<(Addr, Box<dyn Transport>)
         Addr::Memory(_) => Box::new(MemoryNetwork::global().bind(0).map_err(|e| e.to_string())?),
         Addr::Udp(a) => Box::new(UdpTransport::bind_for(a).map_err(|e| e.to_string())?),
         Addr::Ws(a) => connect_ws(a, text)?,
-        Addr::Page(_) | Addr::Relay(_) => return Err("that address is the engine's own".into()),
+        Addr::Page(_) | Addr::Relay(_) | Addr::Steam(_) => {
+            return Err("that address is the engine's own".into())
+        }
     };
     Ok((addr, t))
 }

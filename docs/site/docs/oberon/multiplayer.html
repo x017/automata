@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Multiplayer · AUTOMATA docs</title>
-<meta name="description" content="Play with friends over a LAN or the internet. One player hosts (their game is the server) and the others join it, by picking it from the games on their network, by address, or with a short join…">
+<meta name="description" content="Play with friends over a LAN or the internet. One player hosts (their game is the server) and the others join it, by picking it from the games on their network, by address, with a short join code…">
 <meta name="theme-color" content="#000000">
 <link rel="stylesheet" href="../_static/docs.css">
 <script>window.DOCS_ROOT = "../";</script>
@@ -35,19 +35,20 @@
 <h1>Multiplayer</h1>
 <p>Play with friends over a LAN or the internet. One player <strong>hosts</strong> (their
 game is the <em>server</em>) and the others <strong>join</strong> it, by picking it from the
-games on their network, by address, or with a short <strong>join code</strong> through
-a relay. A game can also run on a
+games on their network, by address, with a short <strong>join code</strong> through
+a relay, or through <strong>Steam</strong> (lobbies, friends and invites). A game can
+also run on a
 <strong>dedicated server</strong>: a headless copy that hosts without playing. Everyone runs
 the same scenes and the same scripts, and <code>ctx.net</code> tells each script who's
 playing and carries messages between machines.</p>
-<aside class="note"><p><strong>What's here so far (ROADMAP F1b to F1g):</strong> connections, the player
+<aside class="note"><p><strong>What's here so far (ROADMAP F1b to F1h):</strong> connections, the player
 list, join and leave events, messages, objects that copy themselves to
 every machine (<strong>Network Objects</strong>), Play with 2 to 4 players in Oberon,
 over a simulated bad connection if you like, with the traffic in the
 Profiler, finding games on the LAN, dedicated servers
 (<code>automata-cli build --target server</code>), players in a web browser, and
-join codes through a relay you run (<code>automata-cli relay</code>). Steam comes
-next. See the ROADMAP (F1).</p></aside>
+join codes through a relay you run (<code>automata-cli relay</code>), and Steam
+lobbies, invites and networking. See the ROADMAP (F1).</p></aside>
 <p>Three examples:</p>
 <ul><li><a href="https://github.com/x017/automata/blob/main/examples/oberon/net_lobby/README.md" rel="noopener">Net Lobby</a>, the smallest
 whole game: host, or join a game it found on your network, see who's
@@ -398,6 +399,62 @@ runs end to end, so it can't put players of another game in yours.
 Each relay takes up to 4096 games of up to 256 players. A host silent
 for 15 seconds is dropped.</p></li><li><p><strong>Latency:</strong> every packet takes a detour through the relay, so pick a
 machine near your players.</p></li></ul>
+<h2 id="steam-lobbies-friends-and-invites">Steam: lobbies, friends and invites<a class="anchor" href="#steam-lobbies-friends-and-invites" aria-label="Link to this section">#</a></h2>
+<p>A game on Steam can go over <strong>Steam networking</strong> instead of a port or a
+relay. Steam carries the packets, peer to peer when it can and through
+Valve's relays when it can't. They're encrypted, and nobody opens a port
+or runs a server. The host's game also gets a <strong>Steam lobby</strong>: friends
+see it in the game's lobby list and in their friends list ("Join Game"),
+and the host can invite them through the overlay.</p>
+<p>It works in an exported desktop game started with Steam running, set up
+as in <a href="steam.html#set-up">Steam</a> (an app ID in <code>build.ron</code> and the
+Steamworks SDK). The scripts are the same as for any other game:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-c"># scripts/lobby.py</span>
+<span class="tok-k">def</span> <span class="tok-f">update</span>(entity, ctx):
+    net = ctx.net
+    <span class="tok-k">if</span> net.offline:
+        <span class="tok-k">if</span> net.steam <span class="tok-k">and</span> ctx.input.just_pressed(<span class="tok-s">&quot;h&quot;</span>):
+            net.host(steam=<span class="tok-b">True</span>, max_players=<span class="tok-n">4</span>)    <span class="tok-c"># a lobby for friends</span>
+        <span class="tok-k">for</span> i, lobby <span class="tok-k">in</span> <span class="tok-b">enumerate</span>(net.steam_lobbies[:<span class="tok-n">9</span>]):
+            ctx.hud.text(<span class="tok-s">f&quot;{i + 1}: {lobby.name} ({lobby.players}/{lobby.max_players})&quot;</span>,
+                         <span class="tok-n">24</span>, <span class="tok-n">80</span> + <span class="tok-n">30</span> * i)
+            <span class="tok-k">if</span> ctx.input.just_pressed(<span class="tok-b">str</span>(i + <span class="tok-n">1</span>)) <span class="tok-k">and</span> lobby.compatible <span class="tok-k">and</span> <span class="tok-k">not</span> lobby.full:
+                net.join(lobby)
+    <span class="tok-k">elif</span> net.lobby <span class="tok-k">and</span> ctx.input.just_pressed(<span class="tok-s">&quot;i&quot;</span>):
+        net.invite()                                <span class="tok-c"># the overlay&#x27;s invite dialog</span>
+
+<span class="tok-k">def</span> <span class="tok-f">start</span>(entity, ctx):
+    <span class="tok-c"># A friend&#x27;s invite accepted in Steam: the game joins it by itself.</span>
+    ctx.subscribe(<span class="tok-s">&quot;net:invite&quot;</span>, <span class="tok-k">lambda</span> m: ctx.log(<span class="tok-s">f&quot;joining {m.data[&#x27;name&#x27;]}&#x27;s game&quot;</span>))</code></pre></div>
+<ul><li><strong><code>ctx.net.steam</code></strong> says whether games can go over Steam here. It's
+False in Oberon's Play, the browser, Android, and a game Steam didn't
+start. <code>host(steam=True)</code> and joining a lobby there end at once in
+<code>net:disconnected</code>, with the reason (<code>&quot;couldn&#x27;t host on Steam: …&quot;</code>).</li><li><strong><code>host(steam=...)</code></strong>: <code>True</code> or <code>&quot;friends&quot;</code> makes a lobby that friends
+can find. <code>&quot;public&quot;</code> lets everyone playing the game see it, <code>&quot;private&quot;</code>
+is by invite only, and <code>&quot;invisible&quot;</code> isn't listed at all. Players play
+under their Steam names unless you give <code>name=</code>. <code>steam=</code> doesn't go
+with <code>relay=</code> or <code>dedicated=</code> (a dedicated server isn't anyone's Steam
+account).</li><li><strong><code>ctx.net.lobby</code></strong> is the lobby's ID once Steam has made it (a frame
+or so after hosting) or once you're in it.</li><li><strong><code>ctx.net.steam_lobbies</code></strong> lists this game's lobbies as <code>SteamLobby</code>
+entries: <code>id</code>, <code>name</code> (the host's), <code>players</code>, <code>max_players</code>, <code>version</code>,
+<code>compatible</code> and <code>full</code>, with your version first. As with <code>lan_games</code>,
+reading it while offline asks Steam, every few seconds, until you stop
+reading it or host or join. <code>search_steam_lobbies()</code> and
+<code>stop_steam_lobby_search()</code> do it by hand.</li><li><strong><code>join(...)</code></strong> takes a <code>SteamLobby</code>, <code>&quot;lobby:&lt;id&gt;&quot;</code>, or
+<code>&quot;steam:&lt;steam id&gt;&quot;</code> to join a friend's game straight from their 64-bit
+Steam ID, with no lobby needed.</li><li><strong>Invites.</strong> <code>ctx.net.invite()</code> opens the overlay's invite dialog (it
+returns False without a lobby). When a player accepts an invite, or
+clicks "Join Game" in the friends list, the game gets <code>net:invite</code>
+(<code>{&quot;lobby&quot;, &quot;friend&quot;, &quot;name&quot;}</code>) and joins the lobby if it's offline. If
+the game wasn't running, Steam starts it with <code>+connect_lobby &lt;id&gt;</code>, and
+the same happens on its second frame, once the scripts have subscribed.</li><li><strong><code>AUTOMATA_NET_HOST=steam</code></strong> hosts over Steam as the game starts.</li><li>Everything else is as for any other game: events, messages, Network
+Objects, and the same game and version to join.</li></ul>
+<p>Under the hood this uses <code>ISteamMatchmaking</code> for lobbies and
+<code>ISteamNetworkingMessages</code> for the packets, through the same <code>steam_api</code>
+library as achievements. The tests run against a fake <code>steam_api</code>
+(<code>crates/automata-python/tests/python/fake_steam/</code>), whose players meet
+in a shared folder and talk over UDP on one machine. To try a game with
+it, see <code>test_steam.py</code>.</p>
 <h2 id="try-a-bad-connection">Try a bad connection<a class="anchor" href="#try-a-bad-connection" aria-label="Link to this section">#</a></h2>
 <p><code>ctx.net.simulate(latency=0.1, jitter=0.02, loss=0.05)</code> makes your
 connection worse on purpose, to see the game the way players far away or
@@ -433,12 +490,12 @@ over a simulated bad connection, and two players on a dedicated server.
 The Net Lobby's tests also find a host with a LAN search over UDP, and
 <code>search_lan(memory=True)</code> does the same inside one process.</p>
 <h2 id="where-it-works">Where it works<a class="anchor" href="#where-it-works" aria-label="Link to this section">#</a></h2>
-<div class="table"><table><thead><tr><th></th><th>Hosting, joining and Network Objects</th><th>Finding LAN games</th><th>Join codes</th><th>Dedicated server</th></tr></thead><tbody><tr><td>Oberon Play</td><td>✓ (Players: 2 to 4 opens a window per extra player)</td><td>✓</td><td>✓</td><td><code>ctx.net.host(..., dedicated=True)</code></td></tr><tr><td><code>run_scene</code> and exported desktop games</td><td>✓</td><td>✓</td><td>✓</td><td>✓ (<code>--server</code>)</td></tr><tr><td><code>automata-cli build --target server</code></td><td></td><td></td><td></td><td>✓ (x86-64 Linux, Docker, systemd)</td></tr><tr><td>Android</td><td>✓</td><td>✓</td><td>✓</td><td></td></tr><tr><td>The browser</td><td>Joining, over WebSockets (<a href="#players-in-a-web-browser">see above</a>). Hosting reports <code>net:disconnected</code></td><td></td><td>Joining</td><td></td></tr></tbody></table></div>
+<div class="table"><table><thead><tr><th></th><th>Hosting, joining and Network Objects</th><th>Finding LAN games</th><th>Join codes</th><th>Dedicated server</th><th>Steam</th></tr></thead><tbody><tr><td>Oberon Play</td><td>✓ (Players: 2 to 4 opens a window per extra player)</td><td>✓</td><td>✓</td><td><code>ctx.net.host(..., dedicated=True)</code></td><td></td></tr><tr><td><code>run_scene</code> and exported desktop games</td><td>✓</td><td>✓</td><td>✓</td><td>✓ (<code>--server</code>)</td><td>✓ (started by Steam, or after <code>steam.init</code>)</td></tr><tr><td><code>automata-cli build --target server</code></td><td></td><td></td><td></td><td>✓ (x86-64 Linux, Docker, systemd)</td><td></td></tr><tr><td>Android</td><td>✓</td><td>✓</td><td>✓</td><td></td><td></td></tr><tr><td>The browser</td><td>Joining, over WebSockets (<a href="#players-in-a-web-browser">see above</a>). Hosting reports <code>net:disconnected</code></td><td></td><td>Joining</td><td></td><td></td></tr></tbody></table></div>
     </article>
     <footer class="pager"><a class="prev" href="prefabs-and-attributes.html"><small>Previous</small>Prefabs &amp; attributes</a><a class="next" href="editor-workflow.html"><small>Next</small>Editor workflow</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/oberon/multiplayer.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#play-with-several-players-in-oberon">Play with several players in Oberon</a></li><li class="l3"><a href="#the-profilers-network-view">The Profiler's Network view</a></li><li class="l3"><a href="#the-same-without-oberon">The same without Oberon</a></li><li class="l2"><a href="#host-and-join">Host and join</a></li><li class="l2"><a href="#find-games-on-your-network">Find games on your network</a></li><li class="l2"><a href="#whos-playing">Who's playing</a></li><li class="l2"><a href="#events">Events</a></li><li class="l2"><a href="#messages">Messages</a></li><li class="l2"><a href="#shared-objects">Shared objects</a></li><li class="l3"><a href="#objects-in-the-scene">Objects in the scene</a></li><li class="l3"><a href="#spawning-for-everyone">Spawning for everyone</a></li><li class="l3"><a href="#what-happens-on-the-wire">What happens on the wire</a></li><li class="l2"><a href="#dedicated-servers">Dedicated servers</a></li><li class="l2"><a href="#players-in-a-web-browser">Players in a web browser</a></li><li class="l3"><a href="#wss-a-game-on-itchio-or-any-https-page">wss://: a game on itch.io (or any HTTPS page)</a></li><li class="l2"><a href="#join-codes-no-ports-to-open">Join codes: no ports to open</a></li><li class="l2"><a href="#try-a-bad-connection">Try a bad connection</a></li><li class="l2"><a href="#testing">Testing</a></li><li class="l2"><a href="#where-it-works">Where it works</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#play-with-several-players-in-oberon">Play with several players in Oberon</a></li><li class="l3"><a href="#the-profilers-network-view">The Profiler's Network view</a></li><li class="l3"><a href="#the-same-without-oberon">The same without Oberon</a></li><li class="l2"><a href="#host-and-join">Host and join</a></li><li class="l2"><a href="#find-games-on-your-network">Find games on your network</a></li><li class="l2"><a href="#whos-playing">Who's playing</a></li><li class="l2"><a href="#events">Events</a></li><li class="l2"><a href="#messages">Messages</a></li><li class="l2"><a href="#shared-objects">Shared objects</a></li><li class="l3"><a href="#objects-in-the-scene">Objects in the scene</a></li><li class="l3"><a href="#spawning-for-everyone">Spawning for everyone</a></li><li class="l3"><a href="#what-happens-on-the-wire">What happens on the wire</a></li><li class="l2"><a href="#dedicated-servers">Dedicated servers</a></li><li class="l2"><a href="#players-in-a-web-browser">Players in a web browser</a></li><li class="l3"><a href="#wss-a-game-on-itchio-or-any-https-page">wss://: a game on itch.io (or any HTTPS page)</a></li><li class="l2"><a href="#join-codes-no-ports-to-open">Join codes: no ports to open</a></li><li class="l2"><a href="#steam-lobbies-friends-and-invites">Steam: lobbies, friends and invites</a></li><li class="l2"><a href="#try-a-bad-connection">Try a bad connection</a></li><li class="l2"><a href="#testing">Testing</a></li><li class="l2"><a href="#where-it-works">Where it works</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

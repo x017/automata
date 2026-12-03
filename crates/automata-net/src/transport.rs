@@ -31,6 +31,8 @@ pub enum Addr {
     /// A slot on a relay ([`crate::relay`]): on a host, a player who
     /// joined with its code; for a player, `0`, the host.
     Relay(u32),
+    /// A Steam user, by 64-bit Steam ID ([`crate::steam`]).
+    Steam(u64),
 }
 
 impl fmt::Display for Addr {
@@ -41,6 +43,7 @@ impl fmt::Display for Addr {
             Addr::Ws(a) => write!(f, "ws://{a}"),
             Addr::Page(n) => write!(f, "page:{n}"),
             Addr::Relay(n) => write!(f, "relay:{n}"),
+            Addr::Steam(id) => write!(f, "steam:{id}"),
         }
     }
 }

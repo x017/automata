@@ -5,6 +5,8 @@
 - the Steam overlay,
 - Steam Cloud for save games,
 - button labels that match the player's controller, Steam Deck included.
+- multiplayer over Steam: lobbies, friends, invites and Steam networking,
+  through `ctx.net` (see [Multiplayer](multiplayer.md#steam-lobbies-friends-and-invites)).
 
 It's safe to call everywhere. In Oberon's Play, on the web, on Android, or
 when Steam isn't running, achievements and stats are kept for that session

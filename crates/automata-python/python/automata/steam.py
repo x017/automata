@@ -1,5 +1,6 @@
-"""Steam: achievements, stats, the overlay, and whether the game runs on a
-Steam Deck, through the Steamworks API.
+"""Steam: achievements, stats, the overlay, whether the game runs on a
+Steam Deck, and multiplayer (lobbies, invites and Steam's networking),
+through the Steamworks API.
 
 Scripts use ``ctx.steam``; code-first games ``automata.steam.client()``.
 Both are the same :class:`Steam` object, one per process.
@@ -26,6 +27,7 @@ everything when the game ends.
 from __future__ import annotations
 
 import atexit
+import collections
 import ctypes
 import os
 import sys
@@ -47,11 +49,48 @@ _VERSIONS = {
     "Utils": ("v011", "v010"),
     "Apps": ("v009", "v008"),
     "RemoteStorage": ("v016", "v014"),
+    "User": ("v023", "v022", "v021"),
+    "Matchmaking": ("v009",),
+    "NetworkingMessages_SteamAPI": ("v002",),
+    "NetworkingUtils_SteamAPI": ("v004",),
 }
+
+#: ``Steam.create_lobby`` kinds: who can find and join the lobby.
+#: ``"friends"``: the host's Steam friends (and anyone invited);
+#: ``"public"``: anyone, in lobby searches; ``"private"``: only those
+#: invited; ``"invisible"``: joinable, but never listed.
+LOBBY_TYPES = {"private": 0, "friends": 1, "public": 2, "invisible": 3}
+
+# EChatRoomEnterResponse: why joining a lobby failed.
+_ENTER_RESPONSES = {
+    2: "the lobby is gone",
+    3: "you're not allowed in",
+    4: "the lobby is full",
+    5: "Steam had an error",
+    6: "you're banned from it",
+    7: "limited Steam accounts can't join",
+    9: "your account is banned from the Steam community",
+    10: "a member of the lobby blocked you",
+    11: "you blocked a member of the lobby",
+    15: "too many tries; wait a moment",
+}
+
+# Sending: unreliable, without Nagle's delay, and restarting a session
+# Steam gave up on (the engine resends what has to arrive itself).
+_SEND_FLAGS = 1 | 32
+# k_ESteamNetworkingIdentityType_SteamID
+_IDENTITY_STEAM_ID = 16
 
 # Callback ids (steam_api_internal.h: k_iSteamFriendsCallbacks = 300, …).
 _OVERLAY_ACTIVATED = 331  # GameOverlayActivated_t
 _STATS_RECEIVED = 1101  # UserStatsReceived_t
+_LOBBY_JOIN_REQUESTED = 333  # GameLobbyJoinRequested_t: an invite accepted
+_CALL_COMPLETED = 703  # SteamAPICallCompleted_t: an asynchronous call's answer
+_LOBBY_ENTER = 504  # LobbyEnter_t
+_LOBBY_MATCH_LIST = 510  # LobbyMatchList_t
+_LOBBY_CREATED = 513  # LobbyCreated_t
+_SESSION_REQUEST = 1251  # SteamNetworkingMessagesSessionRequest_t
+_SESSION_FAILED = 1252  # SteamNetworkingMessagesSessionFailed_t
 
 # Callback structures are packed to 4 bytes on Linux and macOS, 8 on Windows.
 _PACK = 8 if sys.platform == "win32" else 4
@@ -61,6 +100,44 @@ class _CallbackMsg(ctypes.Structure):
     _pack_ = _PACK
     _fields_ = [("user", ctypes.c_int32), ("callback", ctypes.c_int32),
                 ("param", ctypes.POINTER(ctypes.c_uint8)), ("size", ctypes.c_int32)]
+
+
+class _Identity(ctypes.Structure):
+    """SteamNetworkingIdentity: who a message is to or from (136 bytes)."""
+    _fields_ = [("type", ctypes.c_int32), ("size", ctypes.c_int32), ("steam_id", ctypes.c_uint64),
+                ("rest", ctypes.c_uint8 * 120)]
+
+
+class _NetMessage(ctypes.Structure):
+    """SteamNetworkingMessage_t, as far as the engine reads it."""
+    _fields_ = [("data", ctypes.c_void_p), ("size", ctypes.c_int), ("conn", ctypes.c_uint32),
+                ("peer", _Identity), ("conn_user_data", ctypes.c_int64),
+                ("time_received", ctypes.c_int64), ("number", ctypes.c_int64),
+                ("free_data", ctypes.c_void_p), ("release", ctypes.c_void_p),
+                ("channel", ctypes.c_int), ("flags", ctypes.c_int), ("user_data", ctypes.c_int64),
+                ("lane", ctypes.c_uint16), ("pad", ctypes.c_uint16)]
+
+
+def _u64(raw: bytes, at: int) -> int:
+    return int.from_bytes(raw[at:at + 8], sys.byteorder)
+
+
+def _u32(raw: bytes, at: int) -> int:
+    return int.from_bytes(raw[at:at + 4], sys.byteorder)
+
+
+def connect_lobby_argument(argv: list[str] | None = None) -> int:
+    """The lobby in ``+connect_lobby <id>`` on the command line (Steam
+    starts a game that way when a player accepts an invite while it isn't
+    running), or 0."""
+    args = list(sys.argv if argv is None else argv)
+    for i, a in enumerate(args[:-1]):
+        if a == "+connect_lobby":
+            try:
+                return int(args[i + 1])
+            except ValueError:
+                return 0
+    return 0
 
 
 def library_names() -> tuple[str, ...]:
@@ -119,6 +196,14 @@ class Steam:
         self._local_stats: dict[str, int | float] = {}
         self._told_offline = False
         self._on_overlay: list[Callable[[bool], Any]] = []
+        # Multiplayer: asynchronous calls waiting for their answer, lobbies
+        # this game is in, invites accepted, and networking news.
+        self._calls: dict[int, Callable[[bytes | None], Any]] = {}
+        self._lobbies: set[int] = set()
+        self._invites: collections.deque = collections.deque(maxlen=16)
+        self._requests: collections.deque = collections.deque(maxlen=256)
+        self._failures: collections.deque = collections.deque(maxlen=256)
+        self._accepted: set[int] = set()
 
     # --- state ------------------------------------------------------------
 
@@ -357,6 +442,266 @@ class Steam:
             self._ifaces["Friends"], _c(str(url)), 1 if modal else 0)
         return True
 
+    # --- multiplayer: who you are --------------------------------------------
+
+    @property
+    def steam_id(self) -> int:
+        """The player's 64-bit Steam ID (0 without Steam)."""
+        fn = self._fn("SteamAPI_ISteamUser_GetSteamID", "User")
+        return int(fn(self._ifaces["User"])) if fn is not None else 0
+
+    def friend_name(self, steam_id: int) -> str | None:
+        """Another player's Steam name, if Steam knows it (a friend, or
+        someone in the same lobby)."""
+        fn = self._fn("SteamAPI_ISteamFriends_GetFriendPersonaName", "Friends")
+        if fn is None:
+            return None
+        raw = fn(self._ifaces["Friends"], int(steam_id))
+        return raw.decode("utf-8", "replace") if raw else None
+
+    @property
+    def networking(self) -> bool:
+        """Whether games can be hosted and joined over Steam here."""
+        return (self._lib is not None and "NetworkingMessages_SteamAPI" in self._ifaces
+                and "User" in self._ifaces)
+
+    @property
+    def lobbies_available(self) -> bool:
+        """Whether this Steam library makes and finds lobbies."""
+        return self._lib is not None and self._manual and "Matchmaking" in self._ifaces
+
+    def networking_status(self) -> str:
+        """Why games can't go over Steam here (``""`` when they can)."""
+        if self._lib is None:
+            if self.status == "not started":
+                return ("this game didn't start Steam (an exported game with a Steam app id in "
+                        "build.ron does, or automata.steam.init)")
+            return self.status
+        if not self.networking:
+            return "this steam_api library has no networking the engine knows"
+        return ""
+
+    # --- multiplayer: lobbies ---------------------------------------------------
+
+    def _mm(self) -> int:
+        return self._ifaces.get("Matchmaking", 0)
+
+    def _call(self, handle: int, done: Callable[[bytes | None], Any]) -> bool:
+        if not handle:
+            done(None)
+            return False
+        self._calls[int(handle)] = done
+        return True
+
+    def create_lobby(self, kind: str = "friends", max_members: int = 4,
+                     done: Callable[[int | None, str], Any] | None = None) -> bool:
+        """Makes a lobby of ``kind`` (see :data:`LOBBY_TYPES`) for up to
+        ``max_members`` and enters it; a frame or so later ``done(lobby,
+        "")`` gets its id, or ``done(None, reason)``. False without
+        lobbies."""
+        done = done or (lambda lobby, why: None)
+        if kind not in LOBBY_TYPES:
+            raise ValueError(f"a lobby is one of {', '.join(LOBBY_TYPES)}, not {kind!r}")
+        if not self.lobbies_available:
+            done(None, self.status if self._lib is None else "this Steam has no lobbies")
+            return False
+
+        def answer(raw: bytes | None) -> None:
+            at = 8 if _PACK == 8 else 4
+            if raw is None or len(raw) < at + 8:
+                done(None, "Steam didn't answer")
+                return
+            result = int.from_bytes(raw[0:4], sys.byteorder, signed=True)
+            if result != 1:
+                done(None, f"Steam couldn't make a lobby (result {result})")
+                return
+            lobby = _u64(raw, at)
+            self._lobbies.add(lobby)
+            done(lobby, "")
+
+        handle = self._lib.SteamAPI_ISteamMatchmaking_CreateLobby(self._mm(), LOBBY_TYPES[kind],
+                                                                  max(1, int(max_members)))
+        return self._call(handle, answer)
+
+    def find_lobbies(self, filters: dict[str, str] | None = None,
+                     done: Callable[[list[int]], Any] | None = None) -> bool:
+        """Asks Steam for this game's lobbies whose data matches
+        ``filters`` (``{"key": "value"}``), worldwide; ``done(lobbies)``
+        gets their ids. False without lobbies."""
+        done = done or (lambda lobbies: None)
+        if not self.lobbies_available:
+            done([])
+            return False
+        lib, mm = self._lib, self._mm()
+        for key, value in (filters or {}).items():
+            lib.SteamAPI_ISteamMatchmaking_AddRequestLobbyListStringFilter(mm, _c(key), _c(value), 0)
+        lib.SteamAPI_ISteamMatchmaking_AddRequestLobbyListDistanceFilter(mm, 3)  # worldwide
+
+        def answer(raw: bytes | None) -> None:
+            n = _u32(raw, 0) if raw and len(raw) >= 4 else 0
+            done([int(lib.SteamAPI_ISteamMatchmaking_GetLobbyByIndex(mm, i)) for i in range(n)])
+
+        return self._call(lib.SteamAPI_ISteamMatchmaking_RequestLobbyList(mm), answer)
+
+    def join_lobby(self, lobby: int, done: Callable[[bool, str], Any] | None = None) -> bool:
+        """Enters the lobby ``lobby``; ``done(True, "")`` once in, or
+        ``done(False, reason)``. False without lobbies."""
+        done = done or (lambda ok, why: None)
+        if not self.lobbies_available:
+            done(False, self.status if self._lib is None else "this Steam has no lobbies")
+            return False
+        lobby = int(lobby)
+
+        def answer(raw: bytes | None) -> None:
+            if raw is None or len(raw) < 20:
+                done(False, "Steam didn't answer")
+                return
+            response = _u32(raw, 16)
+            if response != 1:
+                done(False, _ENTER_RESPONSES.get(response, f"Steam said no ({response})"))
+                return
+            self._lobbies.add(lobby)
+            done(True, "")
+
+        return self._call(self._lib.SteamAPI_ISteamMatchmaking_JoinLobby(self._mm(), lobby), answer)
+
+    def leave_lobby(self, lobby: int) -> None:
+        """Leaves the lobby ``lobby`` (it goes away when the last member
+        leaves)."""
+        lobby = int(lobby)
+        self._lobbies.discard(lobby)
+        if self.lobbies_available:
+            self._lib.SteamAPI_ISteamMatchmaking_LeaveLobby(self._mm(), lobby)
+
+    def lobby_data(self, lobby: int, key: str) -> str:
+        """A lobby's data under ``key`` (``""`` if none)."""
+        if not self.lobbies_available:
+            return ""
+        raw = self._lib.SteamAPI_ISteamMatchmaking_GetLobbyData(self._mm(), int(lobby), _c(key))
+        return raw.decode("utf-8", "replace") if raw else ""
+
+    def set_lobby_data(self, lobby: int, key: str, value: str) -> bool:
+        """Sets a lobby's data (only its owner can); searches can filter
+        on it."""
+        if not self.lobbies_available:
+            return False
+        return bool(self._lib.SteamAPI_ISteamMatchmaking_SetLobbyData(self._mm(), int(lobby),
+                                                                      _c(key), _c(str(value))))
+
+    def lobby_members(self, lobby: int) -> list[int]:
+        """The Steam IDs in a lobby you're in."""
+        if not self.lobbies_available:
+            return []
+        lib, mm, lobby = self._lib, self._mm(), int(lobby)
+        n = int(lib.SteamAPI_ISteamMatchmaking_GetNumLobbyMembers(mm, lobby))
+        return [int(lib.SteamAPI_ISteamMatchmaking_GetLobbyMemberByIndex(mm, lobby, i))
+                for i in range(max(0, n))]
+
+    def lobby_size(self, lobby: int) -> tuple[int, int]:
+        """``(members, limit)`` of a lobby (one found by a search too)."""
+        if not self.lobbies_available:
+            return 0, 0
+        lib, mm, lobby = self._lib, self._mm(), int(lobby)
+        return (max(0, int(lib.SteamAPI_ISteamMatchmaking_GetNumLobbyMembers(mm, lobby))),
+                max(0, int(lib.SteamAPI_ISteamMatchmaking_GetLobbyMemberLimit(mm, lobby))))
+
+    def lobby_owner(self, lobby: int) -> int:
+        """The Steam ID owning a lobby you're in (0 if unknown)."""
+        if not self.lobbies_available:
+            return 0
+        return int(self._lib.SteamAPI_ISteamMatchmaking_GetLobbyOwner(self._mm(), int(lobby)))
+
+    def invite(self, lobby: int) -> bool:
+        """Opens the overlay's invite dialog for ``lobby``: the player
+        picks friends, who get an invite to join it. False without Steam."""
+        fn = self._fn("SteamAPI_ISteamFriends_ActivateGameOverlayInviteDialog", "Friends")
+        if fn is None or not lobby:
+            return False
+        fn(self._ifaces["Friends"], int(lobby))
+        return True
+
+    def take_invites(self) -> list[tuple[int, int]]:
+        """Invites the player accepted since the last call, as ``(lobby,
+        friend)``: in the overlay or the friends list (a running game), or
+        ``+connect_lobby`` on the command line (friend 0)."""
+        out = list(self._invites)
+        self._invites.clear()
+        return out
+
+    # --- multiplayer: networking --------------------------------------------
+
+    def _identity(self, steam_id: int) -> _Identity:
+        ident = _Identity()
+        setter = getattr(self._lib, "SteamAPI_SteamNetworkingIdentity_SetSteamID64", None)
+        if setter is not None:
+            setter(ctypes.byref(ident), int(steam_id))
+        else:
+            ident.type, ident.size, ident.steam_id = _IDENTITY_STEAM_ID, 8, int(steam_id)
+        return ident
+
+    def send_packet(self, to: int, data: bytes) -> bool:
+        """Sends ``data`` to the Steam user ``to`` (unreliably: the engine
+        resends what has to arrive). Steam opens the session, peer to peer
+        or through its relays. False if Steam refused it."""
+        if not self.networking:
+            return False
+        nm = self._ifaces["NetworkingMessages_SteamAPI"]
+        to = int(to)
+        self._accepted.add(to)  # sending to someone accepts their answers
+        result = self._lib.SteamAPI_ISteamNetworkingMessages_SendMessageToUser(
+            nm, ctypes.byref(self._identity(to)), data, len(data), _SEND_FLAGS, 0)
+        return result == 1
+
+    def receive_packets(self, limit: int = 256) -> list[tuple[int, bytes]]:
+        """What arrived since the last call, as ``(sender, data)``."""
+        if not self.networking:
+            return []
+        lib, nm = self._lib, self._ifaces["NetworkingMessages_SteamAPI"]
+        out: list[tuple[int, bytes]] = []
+        batch = (ctypes.POINTER(_NetMessage) * 32)()
+        while len(out) < limit:
+            n = int(lib.SteamAPI_ISteamNetworkingMessages_ReceiveMessagesOnChannel(nm, 0, batch, 32))
+            for i in range(max(0, n)):
+                msg = batch[i]
+                m = msg.contents
+                getter = getattr(lib, "SteamAPI_SteamNetworkingIdentity_GetSteamID64", None)
+                sender = int(getter(ctypes.byref(m.peer))) if getter is not None else int(m.peer.steam_id)
+                out.append((sender, ctypes.string_at(m.data, m.size) if m.size > 0 else b""))
+                lib.SteamAPI_SteamNetworkingMessage_t_Release(msg)
+            if n < 32:
+                break
+        return out
+
+    def accept_session(self, user: int) -> bool:
+        """Lets the Steam user ``user``'s messages in (see
+        :meth:`take_session_requests`)."""
+        if not self.networking:
+            return False
+        self._accepted.add(int(user))
+        return bool(self._lib.SteamAPI_ISteamNetworkingMessages_AcceptSessionWithUser(
+            self._ifaces["NetworkingMessages_SteamAPI"], ctypes.byref(self._identity(int(user)))))
+
+    def close_session(self, user: int) -> None:
+        """Ends the session with ``user``."""
+        self._accepted.discard(int(user))
+        if self.networking:
+            self._lib.SteamAPI_ISteamNetworkingMessages_CloseSessionWithUser(
+                self._ifaces["NetworkingMessages_SteamAPI"], ctypes.byref(self._identity(int(user))))
+
+    def take_session_requests(self) -> list[int]:
+        """Steam users who sent a first message since the last call; it
+        waits until :meth:`accept_session` (or is dropped)."""
+        out = list(self._requests)
+        self._requests.clear()
+        return out
+
+    def take_session_failures(self) -> list[tuple[int, str]]:
+        """Sessions Steam gave up on since the last call: ``(user,
+        reason)``."""
+        out = list(self._failures)
+        self._failures.clear()
+        return out
+
     # --- the engine's side ------------------------------------------------
 
     def _frame(self) -> None:
@@ -394,6 +739,33 @@ class Steam:
                     getattr(self, call)(*args)
             else:
                 self._log("warn", f"steam: couldn't get this player's stats (result {result})")
+        elif kind == _CALL_COMPLETED and size >= 16:
+            raw = bytes(param[:16])
+            handle, expected, length = _u64(raw, 0), _u32(raw, 8), _u32(raw, 12)
+            done = self._calls.pop(handle, None)
+            if done is None:
+                return
+            buf = (ctypes.c_uint8 * max(1, length))()
+            failed = ctypes.c_bool(False)
+            ok = self._lib.SteamAPI_ManualDispatch_GetAPICallResult(
+                self._pipe, handle, buf, length, expected, ctypes.byref(failed))
+            try:
+                done(bytes(buf)[:length] if ok and not failed.value else None)
+            except Exception as exc:  # noqa: BLE001 - keep Steam's events going
+                self._log("error", f"steam: {exc!r}")
+        elif kind == _LOBBY_JOIN_REQUESTED and size >= 16:
+            raw = bytes(param[:16])
+            self._invites.append((_u64(raw, 0), _u64(raw, 8)))
+        elif kind == _SESSION_REQUEST and size >= 16:
+            user = _u64(bytes(param[:16]), 8)
+            self._requests.append(user)
+        elif kind == _SESSION_FAILED and size >= 16:
+            raw = bytes(param[:min(size, 312)])
+            user = _u64(raw, 8)
+            why = raw[184:312].split(b"\0", 1)[0].decode("utf-8", "replace").strip() \
+                if len(raw) >= 312 else ""
+            self._accepted.discard(user)
+            self._failures.append((user, why or "Steam lost the connection"))
 
     def _flush(self, final: bool = False) -> None:
         """End of a frame: sends what changed (see the module's notes)."""
@@ -409,6 +781,8 @@ class Steam:
             return
         try:
             self._flush(final=True)
+            for lobby in list(self._lobbies):
+                self.leave_lobby(lobby)
             self._lib.SteamAPI_Shutdown()
         finally:
             self._lib = None
@@ -499,6 +873,33 @@ def _declare(lib: Any) -> None:
         "SteamAPI_ISteamApps_GetCurrentGameLanguage": (s, [p]),
         "SteamAPI_ISteamRemoteStorage_IsCloudEnabledForAccount": (b, [p]),
         "SteamAPI_ISteamRemoteStorage_IsCloudEnabledForApp": (b, [p]),
+        "SteamAPI_ManualDispatch_GetAPICallResult": (b, [ctypes.c_int32, ctypes.c_uint64, p, i, i,
+                                                         ctypes.POINTER(b)]),
+        "SteamAPI_ISteamUser_GetSteamID": (ctypes.c_uint64, [p]),
+        "SteamAPI_ISteamFriends_GetFriendPersonaName": (s, [p, ctypes.c_uint64]),
+        "SteamAPI_ISteamFriends_ActivateGameOverlayInviteDialog": (None, [p, ctypes.c_uint64]),
+        "SteamAPI_ISteamMatchmaking_CreateLobby": (ctypes.c_uint64, [p, i, i]),
+        "SteamAPI_ISteamMatchmaking_RequestLobbyList": (ctypes.c_uint64, [p]),
+        "SteamAPI_ISteamMatchmaking_AddRequestLobbyListStringFilter": (None, [p, s, s, i]),
+        "SteamAPI_ISteamMatchmaking_AddRequestLobbyListDistanceFilter": (None, [p, i]),
+        "SteamAPI_ISteamMatchmaking_GetLobbyByIndex": (ctypes.c_uint64, [p, i]),
+        "SteamAPI_ISteamMatchmaking_JoinLobby": (ctypes.c_uint64, [p, ctypes.c_uint64]),
+        "SteamAPI_ISteamMatchmaking_LeaveLobby": (None, [p, ctypes.c_uint64]),
+        "SteamAPI_ISteamMatchmaking_GetLobbyData": (s, [p, ctypes.c_uint64, s]),
+        "SteamAPI_ISteamMatchmaking_SetLobbyData": (b, [p, ctypes.c_uint64, s, s]),
+        "SteamAPI_ISteamMatchmaking_GetNumLobbyMembers": (i, [p, ctypes.c_uint64]),
+        "SteamAPI_ISteamMatchmaking_GetLobbyMemberByIndex": (ctypes.c_uint64, [p, ctypes.c_uint64, i]),
+        "SteamAPI_ISteamMatchmaking_GetLobbyMemberLimit": (i, [p, ctypes.c_uint64]),
+        "SteamAPI_ISteamMatchmaking_GetLobbyOwner": (ctypes.c_uint64, [p, ctypes.c_uint64]),
+        "SteamAPI_ISteamNetworkingMessages_SendMessageToUser": (i, [p, p, ctypes.c_char_p, u, i, i]),
+        "SteamAPI_ISteamNetworkingMessages_ReceiveMessagesOnChannel": (
+            i, [p, i, ctypes.POINTER(ctypes.POINTER(_NetMessage)), i]),
+        "SteamAPI_ISteamNetworkingMessages_AcceptSessionWithUser": (b, [p, p]),
+        "SteamAPI_ISteamNetworkingMessages_CloseSessionWithUser": (b, [p, p]),
+        "SteamAPI_SteamNetworkingMessage_t_Release": (None, [ctypes.POINTER(_NetMessage)]),
+        "SteamAPI_SteamNetworkingIdentity_SetSteamID64": (None, [p, ctypes.c_uint64]),
+        "SteamAPI_SteamNetworkingIdentity_GetSteamID64": (ctypes.c_uint64, [p]),
+        "SteamAPI_ISteamNetworkingUtils_InitRelayNetworkAccess": (None, [p]),
     }
     for iface, versions in _VERSIONS.items():
         for v in versions:
@@ -579,6 +980,15 @@ def init(app_id: int | None = None, *, folders: list[str] | tuple[str, ...] = ()
     request = getattr(lib, "SteamAPI_ISteamUserStats_RequestCurrentStats", None)
     if request is not None and "UserStats" in steam._ifaces and steam._manual:
         steam._stats_ready = not request(steam._ifaces["UserStats"])
+    # Multiplayer: get Steam's relay network ready now, so the first
+    # connection doesn't wait for it; an invite that started the game.
+    relays = steam._fn("SteamAPI_ISteamNetworkingUtils_InitRelayNetworkAccess",
+                       "NetworkingUtils_SteamAPI")
+    if relays is not None:
+        relays(steam._ifaces["NetworkingUtils_SteamAPI"])
+    lobby = connect_lobby_argument()
+    if lobby:
+        steam._invites.append((lobby, 0))
     steam.status = "running"
     steam._last_store = time.monotonic()
     atexit.register(steam.shutdown)

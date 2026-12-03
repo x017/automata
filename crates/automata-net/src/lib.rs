@@ -59,6 +59,7 @@ pub mod page;
 pub mod relay;
 pub mod replication;
 mod session;
+pub mod steam;
 mod transport;
 // The web build reaches servers through the page (`page`) and can't host,
 // so it leaves the sockets' side of WebSockets out.
@@ -75,6 +76,7 @@ pub use session::{
     Identity, Mode, NetError, NetEvent, Player, Session, Target, DEFAULT_PORT, HOST_ID,
     MAX_MESSAGE, MAX_MESSAGE_NAME, MAX_PLAYERS, MAX_PLAYER_NAME, MAX_SYSTEM_MESSAGE,
 };
+pub use steam::{SteamLink, SteamTransport};
 pub use transport::{
     resolve, Addr, MemoryNetwork, MemoryTransport, Transport, UdpTransport, MAX_PACKET,
 };

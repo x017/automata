@@ -1276,3 +1276,127 @@ fn hosts_and_players_meet_through_a_relay_over_udp_and_websockets() {
     }
     assert_eq!(left, Some((3, "left".to_string())));
 }
+
+/// Steam, as far as these tests need it: carries every link's packets to
+/// the link of the user they're for, and tells the sender when that user
+/// isn't there.
+fn steam_carry(links: &[SteamLink]) {
+    for from in links {
+        for (to, packet) in from.take() {
+            match links.iter().find(|l| l.me() == to) {
+                Some(link) => link.deliver(from.me(), &packet),
+                None => from.failed(to, "that Steam user isn't online"),
+            }
+        }
+    }
+}
+
+fn steam_run(links: &[SteamLink], sessions: &mut [&mut Session], frames: usize) {
+    for _ in 0..frames {
+        step(sessions);
+        steam_carry(links);
+    }
+}
+
+const ANN: u64 = 76_561_197_960_287_930;
+const BO: u64 = ANN + 1;
+const CY: u64 = ANN + 2;
+
+#[test]
+fn players_join_a_host_over_steam_and_trade_messages() {
+    let mut host = Session::new();
+    let ann = host.host_steam(ANN, id("Ann"), 4).unwrap();
+    assert_eq!(host.steam_link().map(SteamLink::me), Some(ANN));
+    assert_eq!(host.port(), Some(0));
+    let mut bo = Session::new();
+    let bo_link = bo.join_steam(BO, ANN, id("Bo"));
+    assert_eq!(bo.steam_host(), Some(ANN));
+    let mut cy = Session::new();
+    let cy_link = cy.join_steam(CY, ANN, id("Cy"));
+    let links = [ann, bo_link, cy_link];
+    steam_run(&links, &mut [&mut host, &mut bo, &mut cy], 30);
+    for s in [&host, &bo, &cy] {
+        assert_eq!(
+            names(s),
+            vec![(1, "Ann".into()), (2, "Bo".into()), (3, "Cy".into())]
+        );
+    }
+    bo.drain_events();
+    cy.drain_events();
+    host.send("hi", b"over steam", Target::All, true).unwrap();
+    cy.send("back", b"!", Target::Server, true).unwrap();
+    steam_run(&links, &mut [&mut host, &mut bo, &mut cy], 10);
+    assert_eq!(
+        messages(&mut bo),
+        vec![(1, "hi".into(), b"over steam".to_vec())]
+    );
+    let got = messages(&mut host);
+    assert!(got.contains(&(3, "back".into(), b"!".to_vec())), "{got:?}");
+    // Bo leaves: the host and Cy see it; the host closes: Cy is told.
+    bo.leave();
+    steam_run(&links, &mut [&mut host, &mut bo, &mut cy], 10);
+    assert_eq!(names(&cy), vec![(1, "Ann".into()), (3, "Cy".into())]);
+    host.leave();
+    steam_run(&links, &mut [&mut host, &mut cy], 10);
+    assert_eq!(cy.mode(), Mode::Offline);
+    assert!(disconnects(&mut cy).contains(&"server closed".to_string()));
+}
+
+#[test]
+fn steam_giving_up_on_a_player_or_the_host_ends_their_part() {
+    // Nobody hosts as that Steam user: Steam can't reach them.
+    let mut lost = Session::new();
+    let lost_link = lost.join_steam(BO, ANN, id("Bo"));
+    steam_run(&[lost_link], &mut [&mut lost], 3);
+    let why = disconnects(&mut lost);
+    assert_eq!(
+        why,
+        vec!["couldn't connect: that Steam user isn't online".to_string()]
+    );
+    // In a game, Steam gives up on a player: the host drops them at once;
+    // on the host: the player's game ends.
+    let mut host = Session::new();
+    let ann = host.host_steam(ANN, id("Ann"), 4).unwrap();
+    let mut bo = Session::new();
+    let bo_link = bo.join_steam(BO, ANN, id("Bo"));
+    let links = [ann.clone(), bo_link.clone()];
+    steam_run(&links, &mut [&mut host, &mut bo], 20);
+    assert_eq!(host.players().len(), 2);
+    host.drain_events();
+    ann.failed(BO, "");
+    step(&mut [&mut host]);
+    let left = host.drain_events().into_iter().find_map(|e| match e {
+        NetEvent::PlayerLeft { id, reason, .. } => Some((id, reason)),
+        _ => None,
+    });
+    assert_eq!(left, Some((2, "left".to_string())));
+    bo_link.failed(ANN, "Steam lost the connection");
+    step(&mut [&mut bo]);
+    assert_eq!(disconnects(&mut bo), vec!["server closed".to_string()]);
+    // Hosting again over Steam ends the game, and its goodbyes still go
+    // out: the new game reuses the link.
+    let mut cy = Session::new();
+    let cy_link = cy.join_steam(CY, ANN, id("Cy"));
+    steam_run(&[ann.clone(), cy_link], &mut [&mut host, &mut cy], 20);
+    assert_eq!(host.players().len(), 2);
+    let again = host.host_steam(ANN, id("Ann"), 4).unwrap();
+    let out = again.take();
+    assert!(
+        !out.is_empty() && out.iter().all(|(to, _)| *to == CY),
+        "{out:?}"
+    );
+    assert_eq!(Addr::Steam(ANN).to_string(), "steam:76561197960287930");
+    // Leaving quietly: the goodbyes, but no event.
+    host.drain_events();
+    host.leave_quietly();
+    assert_eq!(host.mode(), Mode::Offline);
+    assert_eq!(host.drain_events(), Vec::new());
+    // Without Steam's binding, a Steam address can't be joined.
+    let mut plain = Session::new();
+    plain.join_address("steam:76561197960287930", id("Bo"));
+    let why = disconnects(&mut plain);
+    assert!(
+        why[0].starts_with("couldn't join steam:76561197960287930: Steam players"),
+        "{why:?}"
+    );
+}

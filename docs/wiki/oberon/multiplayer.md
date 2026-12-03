@@ -2,20 +2,21 @@
 
 Play with friends over a LAN or the internet. One player **hosts** (their
 game is the *server*) and the others **join** it, by picking it from the
-games on their network, by address, or with a short **join code** through
-a relay. A game can also run on a
+games on their network, by address, with a short **join code** through
+a relay, or through **Steam** (lobbies, friends and invites). A game can
+also run on a
 **dedicated server**: a headless copy that hosts without playing. Everyone runs
 the same scenes and the same scripts, and `ctx.net` tells each script who's
 playing and carries messages between machines.
 
-> **What's here so far (ROADMAP F1b to F1g):** connections, the player
+> **What's here so far (ROADMAP F1b to F1h):** connections, the player
 > list, join and leave events, messages, objects that copy themselves to
 > every machine (**Network Objects**), Play with 2 to 4 players in Oberon,
 > over a simulated bad connection if you like, with the traffic in the
 > Profiler, finding games on the LAN, dedicated servers
 > (`automata-cli build --target server`), players in a web browser, and
-> join codes through a relay you run (`automata-cli relay`). Steam comes
-> next. See the ROADMAP (F1).
+> join codes through a relay you run (`automata-cli relay`), and Steam
+> lobbies, invites and networking. See the ROADMAP (F1).
 
 Three examples:
 
@@ -576,6 +577,77 @@ and Network Objects, and players must have the same game and version.
 - **Latency:** every packet takes a detour through the relay, so pick a
   machine near your players.
 
+## Steam: lobbies, friends and invites
+
+A game on Steam can go over **Steam networking** instead of a port or a
+relay. Steam carries the packets, peer to peer when it can and through
+Valve's relays when it can't. They're encrypted, and nobody opens a port
+or runs a server. The host's game also gets a **Steam lobby**: friends
+see it in the game's lobby list and in their friends list ("Join Game"),
+and the host can invite them through the overlay.
+
+It works in an exported desktop game started with Steam running, set up
+as in [Steam](steam.md#set-up) (an app ID in `build.ron` and the
+Steamworks SDK). The scripts are the same as for any other game:
+
+```python
+# scripts/lobby.py
+def update(entity, ctx):
+    net = ctx.net
+    if net.offline:
+        if net.steam and ctx.input.just_pressed("h"):
+            net.host(steam=True, max_players=4)    # a lobby for friends
+        for i, lobby in enumerate(net.steam_lobbies[:9]):
+            ctx.hud.text(f"{i + 1}: {lobby.name} ({lobby.players}/{lobby.max_players})",
+                         24, 80 + 30 * i)
+            if ctx.input.just_pressed(str(i + 1)) and lobby.compatible and not lobby.full:
+                net.join(lobby)
+    elif net.lobby and ctx.input.just_pressed("i"):
+        net.invite()                                # the overlay's invite dialog
+
+def start(entity, ctx):
+    # A friend's invite accepted in Steam: the game joins it by itself.
+    ctx.subscribe("net:invite", lambda m: ctx.log(f"joining {m.data['name']}'s game"))
+```
+
+- **`ctx.net.steam`** says whether games can go over Steam here. It's
+  False in Oberon's Play, the browser, Android, and a game Steam didn't
+  start. `host(steam=True)` and joining a lobby there end at once in
+  `net:disconnected`, with the reason (`"couldn't host on Steam: …"`).
+- **`host(steam=...)`**: `True` or `"friends"` makes a lobby that friends
+  can find. `"public"` lets everyone playing the game see it, `"private"`
+  is by invite only, and `"invisible"` isn't listed at all. Players play
+  under their Steam names unless you give `name=`. `steam=` doesn't go
+  with `relay=` or `dedicated=` (a dedicated server isn't anyone's Steam
+  account).
+- **`ctx.net.lobby`** is the lobby's ID once Steam has made it (a frame
+  or so after hosting) or once you're in it.
+- **`ctx.net.steam_lobbies`** lists this game's lobbies as `SteamLobby`
+  entries: `id`, `name` (the host's), `players`, `max_players`, `version`,
+  `compatible` and `full`, with your version first. As with `lan_games`,
+  reading it while offline asks Steam, every few seconds, until you stop
+  reading it or host or join. `search_steam_lobbies()` and
+  `stop_steam_lobby_search()` do it by hand.
+- **`join(...)`** takes a `SteamLobby`, `"lobby:<id>"`, or
+  `"steam:<steam id>"` to join a friend's game straight from their 64-bit
+  Steam ID, with no lobby needed.
+- **Invites.** `ctx.net.invite()` opens the overlay's invite dialog (it
+  returns False without a lobby). When a player accepts an invite, or
+  clicks "Join Game" in the friends list, the game gets `net:invite`
+  (`{"lobby", "friend", "name"}`) and joins the lobby if it's offline. If
+  the game wasn't running, Steam starts it with `+connect_lobby <id>`, and
+  the same happens on its second frame, once the scripts have subscribed.
+- **`AUTOMATA_NET_HOST=steam`** hosts over Steam as the game starts.
+- Everything else is as for any other game: events, messages, Network
+  Objects, and the same game and version to join.
+
+Under the hood this uses `ISteamMatchmaking` for lobbies and
+`ISteamNetworkingMessages` for the packets, through the same `steam_api`
+library as achievements. The tests run against a fake `steam_api`
+(`crates/automata-python/tests/python/fake_steam/`), whose players meet
+in a shared folder and talk over UDP on one machine. To try a game with
+it, see `test_steam.py`.
+
 ## Try a bad connection
 
 `ctx.net.simulate(latency=0.1, jitter=0.02, loss=0.05)` makes your
@@ -620,10 +692,10 @@ The Net Lobby's tests also find a host with a LAN search over UDP, and
 
 ## Where it works
 
-| | Hosting, joining and Network Objects | Finding LAN games | Join codes | Dedicated server |
-|---|---|---|---|---|
-| Oberon Play | ✓ (Players: 2 to 4 opens a window per extra player) | ✓ | ✓ | `ctx.net.host(..., dedicated=True)` |
-| `run_scene` and exported desktop games | ✓ | ✓ | ✓ | ✓ (`--server`) |
-| `automata-cli build --target server` | | | | ✓ (x86-64 Linux, Docker, systemd) |
-| Android | ✓ | ✓ | ✓ | |
-| The browser | Joining, over WebSockets ([see above](#players-in-a-web-browser)). Hosting reports `net:disconnected` | | Joining | |
+| | Hosting, joining and Network Objects | Finding LAN games | Join codes | Dedicated server | Steam |
+|---|---|---|---|---|---|
+| Oberon Play | ✓ (Players: 2 to 4 opens a window per extra player) | ✓ | ✓ | `ctx.net.host(..., dedicated=True)` | |
+| `run_scene` and exported desktop games | ✓ | ✓ | ✓ | ✓ (`--server`) | ✓ (started by Steam, or after `steam.init`) |
+| `automata-cli build --target server` | | | | ✓ (x86-64 Linux, Docker, systemd) | |
+| Android | ✓ | ✓ | ✓ | | |
+| The browser | Joining, over WebSockets ([see above](#players-in-a-web-browser)). Hosting reports `net:disconnected` | | Joining | | |
