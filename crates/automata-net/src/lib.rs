@@ -55,6 +55,9 @@ pub mod page;
 pub mod replication;
 mod session;
 mod transport;
+// The web build reaches servers through the page (`page`) and can't host,
+// so it leaves the sockets' side of WebSockets out.
+#[cfg(not(target_os = "emscripten"))]
 mod websocket;
 pub mod wire;
 
@@ -67,6 +70,7 @@ pub use session::{
 pub use transport::{
     resolve, Addr, MemoryNetwork, MemoryTransport, Transport, UdpTransport, MAX_PACKET,
 };
+#[cfg(not(target_os = "emscripten"))]
 pub use websocket::{HostTransport, WsClient, WsListener};
 
 #[cfg(test)]

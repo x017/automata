@@ -17,7 +17,6 @@ use renet::{ConnectionConfig, RenetClient, RenetServer};
 use crate::conditioner::{Conditioned, LinkConditions};
 use crate::lan::{LanGame, LanSearch};
 use crate::transport::{resolve, Addr, MemoryNetwork, Transport, UdpTransport, MAX_PACKET};
-use crate::websocket::{HostTransport, WsClient};
 use crate::wire::{
     stable_hash, App, Reader, Reason, Writer, ACCEPT, CHALLENGE, DATA, DENY, DISCONNECT, DISCOVER,
     DISCOVER_SIZE, INFO, INFO_DEDICATED, KEEPALIVE, MAGIC, PROTOCOL, REQUEST, REQUEST_SIZE,
@@ -597,7 +596,7 @@ impl Session {
                 .bind(port)
                 .map(|t| Box::new(t) as Box<dyn Transport>)
         } else {
-            HostTransport::bind(port).map(|t| Box::new(t) as Box<dyn Transport>)
+            bind_host(port)
         };
         match bound {
             Ok(t) => self.host(t, identity, max_players),
@@ -632,14 +631,7 @@ impl Session {
                     Box::new(MemoryNetwork::global().bind(0).map_err(|e| e.to_string())?)
                 }
                 Addr::Udp(a) => Box::new(UdpTransport::bind_for(a).map_err(|e| e.to_string())?),
-                Addr::Ws(a) => {
-                    let rest = crate::transport::split_scheme(text).map_or(text, |(_, r)| r);
-                    let (host, path) = rest.split_once('/').map_or((rest, ""), |(h, p)| (h, p));
-                    Box::new(
-                        WsClient::connect(a, host, &format!("/{path}"))
-                            .map_err(|e| e.to_string())?,
-                    )
-                }
+                Addr::Ws(a) => connect_ws(a, text)?,
                 Addr::Page(_) => return Err("that address is the web page's".into()),
             };
             Ok((addr, t))
@@ -1349,6 +1341,34 @@ impl Session {
             self.fail(Reason::TimedOut.text());
         }
     }
+}
+
+/// What [`Session::host_on`] listens on: UDP, and WebSockets on the same
+/// port ([`crate::HostTransport`]). The web build can't host at all (no
+/// sockets in a browser), so it only tries UDP, which says why.
+fn bind_host(port: u16) -> std::io::Result<Box<dyn Transport>> {
+    #[cfg(not(target_os = "emscripten"))]
+    let t = crate::websocket::HostTransport::bind(port)?;
+    #[cfg(target_os = "emscripten")]
+    let t = UdpTransport::bind(port)?;
+    Ok(Box::new(t))
+}
+
+/// A native WebSocket to `server`, for a `ws://` address (`text`, as the
+/// player gave it: its host name and path go in the request).
+#[cfg(not(target_os = "emscripten"))]
+fn connect_ws(server: std::net::SocketAddr, text: &str) -> Result<Box<dyn Transport>, String> {
+    let rest = crate::transport::split_scheme(text).map_or(text, |(_, r)| r);
+    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+    let client = crate::websocket::WsClient::connect(server, host, &format!("/{path}"))
+        .map_err(|e| e.to_string())?;
+    Ok(Box::new(client))
+}
+
+/// In the browser the page opens WebSockets (see [`crate::page`]).
+#[cfg(target_os = "emscripten")]
+fn connect_ws(_server: std::net::SocketAddr, _text: &str) -> Result<Box<dyn Transport>, String> {
+    Err("in a browser, the page opens WebSockets".into())
 }
 
 fn send_data(link: &mut Conditioned, to: Addr, payload: &[u8]) {
