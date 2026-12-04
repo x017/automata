@@ -39,6 +39,8 @@ mod code_view;
 pub mod dialogs;
 pub mod file_browser;
 pub mod graphics;
+pub mod key_editor;
+mod key_sheet;
 mod layers_ui;
 mod level_layers;
 pub mod material_editor;
@@ -189,6 +191,8 @@ pub enum BottomTab {
     Assets,
     /// Per-frame timings: scripts, physics, rendering, editor UI.
     Profiler,
+    /// The dope sheet for the selected entity's keyframe clips.
+    Animation,
 }
 
 /// The editor's panel rectangles for a window of a given logical size.
@@ -1047,6 +1051,8 @@ enum EditTarget {
     MatProp(material_editor::MatProp),
     /// An animation graph editor field.
     AnimProp(anim_editor::AnimProp),
+    /// An Animation panel field.
+    KeyProp(key_editor::KeyProp),
     /// A 2D component's text (a sprite clip's name).
     Text2D(sprite2d::Text2D),
     /// A collision layer's name in Physics Settings (its place in the
@@ -1334,6 +1340,8 @@ pub struct Ui {
     mated: material_editor::MaterialEditor,
     /// The animation graph editor (for `.anim.ron` tabs).
     animed: anim_editor::AnimEditor,
+    /// The Animation panel (dope sheet).
+    keyed: key_editor::KeyEditor,
     /// Drag-selecting text (`true` = whole lines from the gutter).
     code_drag: Option<bool>,
     /// The completion popup's rectangle this frame.
@@ -1450,6 +1458,7 @@ impl Ui {
             uied: ui_editor::UiEditor::default(),
             mated: material_editor::MaterialEditor::default(),
             animed: anim_editor::AnimEditor::default(),
+            keyed: key_editor::KeyEditor::default(),
             code_drag: None,
             code_popup: None,
             code_clicks: None,
@@ -1695,6 +1704,10 @@ impl Ui {
             }
             EditTarget::AnimProp(prop) => {
                 self.commit_anim_prop(prop, &edit.buffer);
+                None
+            }
+            EditTarget::KeyProp(prop) => {
+                self.commit_key_prop(prop, &edit.buffer);
                 None
             }
             EditTarget::Setting(which) => self.commit_setting(which, &edit.buffer),
@@ -5165,7 +5178,7 @@ impl Ui {
                 self.tip(
                     r,
                     &if ok {
-                        format!("{rel} · plays as \"{name}\" · double-click to edit")
+                        format!("{rel} · plays as \"{name}\" · double-click to open in the Animation panel")
                     } else {
                         format!("{rel} is missing or doesn't read")
                     },
@@ -5173,7 +5186,7 @@ impl Ui {
                 if hot {
                     self.cursor = CursorHint::Pointer;
                     if self.p.double_click && file.exists() {
-                        self.out.push(Intent::OpenScript(file.clone()));
+                        self.open_key_clip(e.id, &file);
                     }
                 }
                 let clear = Rect::new(r.x + r.w + 2.0, y, 24.0, layout::FIELD_H);
@@ -6899,6 +6912,7 @@ impl Ui {
             BottomTab::Console => self.console_body(canvas, body),
             BottomTab::Assets => self.assets_body(canvas, doc, body),
             BottomTab::Profiler => self.profiler_body(canvas, body),
+            BottomTab::Animation => self.key_sheet(canvas, doc, body),
         }
         // Tab strip.
         canvas.fill_rect(
@@ -6934,6 +6948,14 @@ impl Ui {
             (BottomTab::Console, console_label),
             (BottomTab::Assets, "Assets".to_string()),
             (BottomTab::Profiler, "Profiler".to_string()),
+            (
+                BottomTab::Animation,
+                if self.key_recording() {
+                    "Animation · ●".to_string()
+                } else {
+                    "Animation".to_string()
+                },
+            ),
         ] {
             let tw = canvas.measure_text(layout::TITLE_SIZE, &label) + 22.0;
             let r = Rect::new(x, rect.y, tw, layout::TITLEBAR_H);

@@ -1795,11 +1795,31 @@ Python has `at.Clip` and `Animation(clip_files=)`. The `keyframes`
 conformance scenario runs the same lift in both runners. Guide:
 [Keyframe clips](docs/wiki/oberon/keyframe-clips.md).
 
-#### G1b. Oberon Animation panel ⬜ L
+#### G1b. Oberon Animation panel ✅ L
 A dope sheet with a scrubbing playhead that previews in the scene view,
 **Record** (changes become keys), key editing, a curve view, an events row,
 undo and Edit as Text, and the live state during Play. Example: a door, a
 lift and a pulsing light.
+
+Done: **View → Animation** opens a bottom-dock tab that follows the
+selected entity's clips. It has a track list, a ruler, a row of diamonds
+for each track (coloured by ease) and an events row. Clicking, box select,
+dragging with frame snapping (**Alt** for free), copy/cut/paste at the
+playhead, **K** to key every track, double-click to key a row or add an
+event, a right-click menu, and a side panel for a key's time, value and
+ease, an event's name and the clip's length and loop. **Curves** draws a
+track's parts over time and drags points in time and value. The panel
+keeps the clip's text and its own undo (a drag is one step). It saves on
+scene save, Play, switching clips or **Save**, and reloads when the file
+changes on disk. **Edit as Text** opens the file in the code editor. The
+playhead poses the scene through a pose layer on the document, which
+shows values without changing the scene: saving, Play, snapshots and
+undo use the entity's own values. **Record** turns gizmo and Inspector
+changes to keyable properties into keys at the playhead and gives the
+scene its own value back. A recorded edit leaves no scene undo step. In
+Play the playhead follows the clip when the entity plays it. Example:
+[Key Yard](examples/oberon/key_yard/README.md) (a gate on a hinge, a lift
+and a pulsing lamp).
 
 #### G1c. Bone posing ⬜ M
 Pose a rigged model's bones in the viewport and key them into a clip, with
@@ -2618,7 +2638,7 @@ Reorder any time by telling me.
 | 66 | F1h Steam | M | ✅ |
 | 67 | F1i Competitive: server-checked movement | L | ✅ |
 | 68 | G1a Keyframe clips | M | ✅ |
-| 69 | G1b Oberon Animation panel | L | ⬜ |
+| 69 | G1b Oberon Animation panel | L | ✅ |
 | 70 | G1c Bone posing | M | ⬜ |
 | 71 | G2a Cutscene runtime | M | ⬜ |
 | 72 | G2b Oberon Timeline | L | ⬜ |

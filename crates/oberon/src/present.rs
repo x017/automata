@@ -193,6 +193,17 @@ enum Pads {
     Open(Box<automata_input::Gamepads>),
 }
 
+/// The scene before an edit while recording (see
+/// `EditorApp::record_before`).
+struct RecordBefore {
+    entities: Vec<(
+        u64,
+        automata_core::EntityData,
+        Option<automata_core::EntityData>,
+    )>,
+    dirty: bool,
+}
+
 /// The running editor: document, UI state, and the window/GPU once resumed.
 struct EditorApp {
     doc: Document,
@@ -462,10 +473,102 @@ impl EditorApp {
         {
             return; // the scene is read-only while simulating
         }
+        // While recording, edits to animated entities become keys.
+        let edit = intent.edits_document() && !matches!(intent, Intent::Undo | Intent::Redo);
+        let recording = self.ui.key_recording() && edit;
+        let before = recording.then(|| self.record_before());
         if self.fan_out(&intent) {
+            if let Some(before) = before {
+                self.record_after(&before);
+            }
             return;
         }
+        let posed = !recording && self.doc.is_posing() && edit;
         self.apply_edit(intent);
+        if let Some(before) = before {
+            self.record_after(&before);
+        }
+        if posed {
+            self.hint_animated();
+        }
+    }
+
+    /// What recording compares an edit against: each entity's id, data as
+    /// shown, own values, and whether the scene had unsaved changes.
+    fn record_before(&self) -> RecordBefore {
+        RecordBefore {
+            entities: self
+                .doc
+                .entities
+                .iter()
+                .map(|e| (e.id, e.data.clone(), self.doc.rest_data(e.id)))
+                .collect(),
+            dirty: self.doc.dirty(),
+        }
+    }
+
+    /// Turns what an edit changed on entities' keyable properties into
+    /// keys at the Animation panel's playhead, and gives the scene its own
+    /// values back (the edit's undo step goes if nothing else changed).
+    fn record_after(&mut self, before: &RecordBefore) {
+        let mut edits = Vec::new();
+        let mut restore: Vec<(u64, Vec<(String, automata_assets::key_clip::KeyValue)>)> =
+            Vec::new();
+        for (id, shown, rest) in &before.entities {
+            let Some(i) = self.doc.index_of(*id) else {
+                continue;
+            };
+            let now = &self.doc.entities[i].data;
+            if now == shown {
+                continue;
+            }
+            let mut back = Vec::new();
+            for (prop, value) in crate::keyed_props::changes(shown, now) {
+                let Some(was) = rest
+                    .as_ref()
+                    .and_then(|r| crate::keyed_props::read(r, &prop))
+                else {
+                    continue;
+                };
+                if crate::keyed_props::read(shown, &prop).is_none() {
+                    continue; // a component added: not a key
+                }
+                edits.push((*id, prop.clone(), value));
+                back.push((prop, was));
+            }
+            if !back.is_empty() {
+                restore.push((*id, back));
+            }
+        }
+        if edits.is_empty() {
+            return;
+        }
+        let n = self.ui.key_record(&self.doc, &edits);
+        if n == 0 {
+            return;
+        }
+        for (id, values) in &restore {
+            self.doc.set_rest_props(*id, values);
+        }
+        self.doc.forget_noop_edit(before.dirty);
+    }
+
+    /// Hints at Record when an edit changed a property the panel's clip
+    /// shows (the clip's value stays on screen).
+    fn hint_animated(&mut self) {
+        let poses = self.ui.key_poses(&self.doc);
+        let touched = poses.iter().any(|(id, posed)| {
+            self.doc.index_of(*id).is_some_and(|i| {
+                let shown = &self.doc.entities[i].data;
+                posed.iter().any(|(prop, value)| {
+                    crate::keyed_props::read(shown, prop)
+                        .is_some_and(|v| crate::keyed_props::differs(v, *value))
+                })
+            })
+        });
+        if touched {
+            self.ui.key_hint_record();
+        }
     }
 
     /// Applies an edit aimed at one of several selected entities to every
@@ -731,7 +834,10 @@ impl EditorApp {
                     self.ui.log(LogLevel::Warn, "Nothing to redo");
                 }
             }
-            Intent::Save => self.save(),
+            Intent::Save => {
+                self.ui.key_save_if_dirty();
+                self.save();
+            }
             Intent::New => {
                 self.doc = Document::starter();
                 self.viewport.invalidate();
@@ -741,6 +847,8 @@ impl EditorApp {
                 if self.ui.prefs.editor.save_before_play && self.ui.code.dirty_count() > 0 {
                     self.ui.code.save_all();
                 }
+                // Play reads clip files from disk.
+                self.ui.key_save_if_dirty();
                 self.play();
             }
             Intent::RestartLanguageServer => {
@@ -1263,7 +1371,10 @@ impl EditorApp {
                     self.ui.log(LogLevel::Error, e);
                 }
             }
-            Intent::Quit => self.quit = true,
+            Intent::Quit => {
+                self.ui.key_save_if_dirty();
+                self.quit = true;
+            }
             Intent::SetEnvironment(id, env) => {
                 doc.modify(id, false, |d| d.environment = Some(*env));
             }
@@ -2176,6 +2287,14 @@ impl EditorApp {
             })
         });
         self.ui.set_anim_live(live);
+        // The Animation panel follows its clip while it runs.
+        let key_live = self.play.as_ref().and_then(|play| {
+            let owner = self.ui.key_editor_owner()?;
+            let name = self.ui.key_clip_name()?;
+            let (clip, time) = play.clip_time(owner)?;
+            (clip == name).then_some(time)
+        });
+        self.ui.set_key_live(key_live);
     }
 
     /// Creates a UI document from a template unless it exists: a HUD for
@@ -3410,6 +3529,34 @@ impl EditorApp {
             }
         }
 
+        // The Animation panel, after a click in it, takes its keys.
+        if self.ui.key_editor_focused() {
+            use crate::ui::key_editor::KeyAction;
+            let key = match (code, ctrl) {
+                (KeyCode::Delete | KeyCode::Backspace, false) => Some(KeyAction::Delete),
+                (KeyCode::KeyC, true) => Some(KeyAction::Copy),
+                (KeyCode::KeyX, true) => Some(KeyAction::Cut),
+                (KeyCode::KeyV, true) => Some(KeyAction::Paste),
+                (KeyCode::KeyA, true) => Some(KeyAction::SelectAll),
+                (KeyCode::KeyZ, true) if shift => Some(KeyAction::Redo),
+                (KeyCode::KeyZ, true) => Some(KeyAction::Undo),
+                (KeyCode::KeyY, true) => Some(KeyAction::Redo),
+                (KeyCode::KeyS, true) if !shift => Some(KeyAction::Save),
+                (KeyCode::Space, false) => Some(KeyAction::PlayPause),
+                (KeyCode::Home, false) => Some(KeyAction::ToStart),
+                (KeyCode::End, false) => Some(KeyAction::ToEnd),
+                (KeyCode::ArrowLeft, false) => Some(KeyAction::Step(-1)),
+                (KeyCode::ArrowRight, false) => Some(KeyAction::Step(1)),
+                (KeyCode::KeyK, false) => Some(KeyAction::KeyHere(None)),
+                _ => None,
+            };
+            if let Some(key) = key {
+                let doc = self.play.as_ref().map_or(&self.doc, |p| &p.doc);
+                self.ui.key_editor_key(key, doc);
+                return;
+            }
+        }
+
         let selected = self.doc.selected_index().map(|i| self.doc.entities[i].id);
 
         // Nudging repeats while held.
@@ -3838,6 +3985,10 @@ impl EditorApp {
                 None => {
                     let t = Instant::now();
                     viewport.tick_particles(dt);
+                    // The Animation panel poses what its clip animates.
+                    ui.key_tick(dt);
+                    let poses = ui.key_poses(doc);
+                    doc.set_pose(&poses);
                     // The Inspector's animation preview follows the
                     // selection, and plays without pressing Play.
                     if ui.anim_preview.is_some_and(|p| Some(p.id) != doc.selected) {

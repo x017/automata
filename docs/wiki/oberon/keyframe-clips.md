@@ -41,13 +41,77 @@ Animation's **Clip**, **Loop**, **Play On Start** and **Speed**,
 2. Under **Keyframes**, click **Add Clip File…**. Pick an existing
    `.clip.ron`, or type a new name and Oberon creates an empty clip.
    You can also drag a `.clip.ron` from **Files** onto the entity.
-3. Double-click the clip's row to open the file in the code editor. Write
-   its tracks, then save. Play picks up the change when you next press it.
+3. Double-click the clip's row. The clip opens in the
+   [Animation panel](#the-animation-panel) at the bottom of the window.
+   Add tracks and keys there, or with **Edit as Text** in the code editor.
 4. Choose the clip in the **Clip** menu. Its menu lists the model's clips
    and your keyframe clips together. Press Play.
 
 The **×** button on a row takes that clip off the Animation. The file
 itself stays in your project.
+
+## The Animation panel
+
+**View → Animation** shows the panel. It shows the first clip of the
+selected entity's Animation. Pick another of its clips in the menu at the
+toolbar's left.
+
+* **The dope sheet.** Each track gets a row, with its keys drawn as
+  diamonds. The diamond's colour shows its ease. The top row holds the
+  clip's events. The ruler across the top counts seconds, and the shaded
+  part after the clip's end is past its length.
+* **The playhead.** Drag along the ruler to scrub. The scene view shows the clip at that moment, on every entity it
+  animates. Your scene doesn't change: the clip's values are only shown
+  while the panel is open, and saving, Play and undo all use the scene's
+  own values. The transport buttons, or **Space**, **Home**, **End** and
+  **←** / **→** (one frame), play and step the clip in the editor.
+* **Keys.** Click a diamond to select it. **Shift**- or **Ctrl**-click adds
+  to the selection, and dragging over empty space draws a box. Drag
+  selected keys left or right to move them. Keys snap to frames (30 a
+  second); hold **Alt** to place them freely. A key moved onto another key
+  replaces it. **Del** deletes, and **Ctrl+C** / **Ctrl+X** / **Ctrl+V**
+  copy, cut and paste at the playhead. **Ctrl+A** selects everything.
+* **Adding keys.** **◆ Key** (or **K**) keys every track at the playhead
+  with the value it has there. Double-click a track's row to key just that
+  track, or the events row to add an event. **+ Track** lists what the
+  clip's entity, and the entities its tracks name, can animate.
+* **The side panel** edits the selection: a key's time, value and ease
+  (or pick a common ease from the buttons), an event's name and time, and
+  the clip's **Length** and **Loop**. Right-click a key for its ease, too.
+* **Curves.** **Curves** in the toolbar draws the selected track's values
+  over time, a line for each part of a vector or colour. Drag a point to
+  change a key's time and value.
+* **Undo.** **Ctrl+Z** and **Ctrl+Y** undo the panel's own edits, once you
+  have clicked in it. A whole drag is one step. The wheel scrolls the
+  rows, **Ctrl**+wheel zooms, and **Shift**+wheel or a middle-button drag
+  pans along the time.
+* **Save.** Edits are saved to the clip file when you save the scene,
+  press Play, open another clip, or press **Save** in the panel (or
+  **Ctrl+S** in it).
+
+### Recording
+
+Turn on **Record** (the round button) and the playhead becomes a place
+to put keys. Move, turn or scale an entity the clip animates with the
+gizmo, or change one of its keyable properties in the Inspector, and the
+change becomes a key at the playhead. The scene keeps its own value, so a
+recorded move leaves nothing to save in the scene and no step in the
+scene's undo. The **Animation** tab reads **Animation · ●** while
+Record is on.
+
+Recording keys any entity you change. One that isn't the clip's own
+entity gets a track with its name as the `target`.
+
+Without Record, the scene view goes on showing the clip's values for
+properties the clip animates. A change to one of them shows for a moment,
+then snaps back to the clip's value (Oberon says so once). Turn Record on
+to key the change, or close the panel to edit the scene's value.
+
+### During Play
+
+While the game runs, the panel's playhead follows its clip if the entity
+plays that clip, so you can see which key the game is at. Editing waits
+until you stop.
 
 ## What a clip holds
 
@@ -158,6 +222,12 @@ frame = at.Entity("Door").add(at.Transform()).add(
 and `clip.problems()` lists what `automata check` would say about the clip.
 The [API reference](../api-reference.md#animation) has the full list.
 
+## Example
+
+[Key Yard](../../../examples/oberon/key_yard/README.md) has a gate, a lift and
+a pulsing lamp, each on its own clip and with no scripts. Open it in
+Oberon and select each one to see its clip in the Animation panel.
+
 ## Checking clips
 
 `automata check` (and **Export**) reads every clip file a scene uses. It
@@ -171,7 +241,11 @@ Point Light.
 
 * **Nothing moves.** Check that the **Clip** is the clip's file name without
   `.clip.ron`, and that **Play On Start** is ticked, or that a script plays
-  the clip. In the editor, clips only play when you press Play.
+  the clip. In the editor, clips only play when you press Play, or with
+  the Animation panel's own play button.
+* **An entity won't stay where I put it.** The Animation panel is showing
+  a clip that animates that property. Turn on **Record** to key the new
+  value, or close the panel to change the scene's own value.
 * **A track does nothing.** Run `automata check`. Usually the property is
   misspelt, or the target is missing the component the track keys.
 * **The object snaps back when the clip ends.** A clip that loops starts

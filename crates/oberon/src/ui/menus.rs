@@ -140,6 +140,8 @@ pub enum UiAction {
     ShowAssets,
     /// Show (or hide) the Profiler tab of the bottom dock.
     ShowProfiler,
+    /// Show (or hide) the Animation tab of the bottom dock.
+    ShowAnimation,
     /// Turn gizmo snapping on or off.
     ToggleSnap,
     /// Switch the scene view between 3D and the flat 2D view.
@@ -177,6 +179,8 @@ pub enum UiAction {
     UiDoc(super::ui_editor::UiDocAction),
     /// An animation graph editor command.
     Anim(super::anim_editor::AnimAction),
+    /// An Animation panel (dope sheet) command.
+    Key(super::key_editor::KeyAction),
 }
 
 /// Commands from a script tab's context menu (VS Code's set).
@@ -695,6 +699,16 @@ impl Ui {
                         UiAction::ShowProfiler,
                         true,
                     ),
+                    MenuItem::ui(
+                        check(
+                            self.panels.show_bottom
+                                && self.bottom_tab == super::BottomTab::Animation,
+                            "Animation",
+                        ),
+                        "",
+                        UiAction::ShowAnimation,
+                        true,
+                    ),
                     MenuItem::separator(),
                     MenuItem::ui("Reset Layout", "", UiAction::ResetLayout, true),
                 ]
@@ -941,6 +955,7 @@ impl Ui {
             UiAction::Gizmo(mode) => self.gizmo = mode,
             UiAction::UiDoc(a) => self.ui_doc_action(a),
             UiAction::Anim(a) => self.anim_action(a),
+            UiAction::Key(a) => self.key_action(a, doc),
             UiAction::TogglePanel(panel) => {
                 let p = &mut self.panels;
                 match panel {
@@ -965,6 +980,14 @@ impl Ui {
                 } else {
                     self.panels.show_bottom = true;
                     self.bottom_tab = super::BottomTab::Profiler;
+                }
+            }
+            UiAction::ShowAnimation => {
+                if self.panels.show_bottom && self.bottom_tab == super::BottomTab::Animation {
+                    self.panels.show_bottom = false;
+                } else {
+                    self.panels.show_bottom = true;
+                    self.bottom_tab = super::BottomTab::Animation;
                 }
             }
             UiAction::DuplicateAlong(id) => self.open_duplicate_along(doc, id),

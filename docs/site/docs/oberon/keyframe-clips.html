@@ -66,11 +66,59 @@ Animation's <strong>Clip</strong>, <strong>Loop</strong>, <strong>Play On Start<
 no Animation, add one with <strong>Add Component → Animation</strong>. A plain cube or
 an empty entity is fine.</li><li>Under <strong>Keyframes</strong>, click <strong>Add Clip File…</strong>. Pick an existing
 <code>.clip.ron</code>, or type a new name and Oberon creates an empty clip.
-You can also drag a <code>.clip.ron</code> from <strong>Files</strong> onto the entity.</li><li>Double-click the clip's row to open the file in the code editor. Write
-its tracks, then save. Play picks up the change when you next press it.</li><li>Choose the clip in the <strong>Clip</strong> menu. Its menu lists the model's clips
+You can also drag a <code>.clip.ron</code> from <strong>Files</strong> onto the entity.</li><li>Double-click the clip's row. The clip opens in the
+<a href="#the-animation-panel">Animation panel</a> at the bottom of the window.
+Add tracks and keys there, or with <strong>Edit as Text</strong> in the code editor.</li><li>Choose the clip in the <strong>Clip</strong> menu. Its menu lists the model's clips
 and your keyframe clips together. Press Play.</li></ol>
 <p>The <strong>×</strong> button on a row takes that clip off the Animation. The file
 itself stays in your project.</p>
+<h2 id="the-animation-panel">The Animation panel<a class="anchor" href="#the-animation-panel" aria-label="Link to this section">#</a></h2>
+<p><strong>View → Animation</strong> shows the panel. It shows the first clip of the
+selected entity's Animation. Pick another of its clips in the menu at the
+toolbar's left.</p>
+<ul><li><strong>The dope sheet.</strong> Each track gets a row, with its keys drawn as
+diamonds. The diamond's colour shows its ease. The top row holds the
+clip's events. The ruler across the top counts seconds, and the shaded
+part after the clip's end is past its length.</li><li><strong>The playhead.</strong> Drag along the ruler to scrub. The scene view shows the clip at that moment, on every entity it
+animates. Your scene doesn't change: the clip's values are only shown
+while the panel is open, and saving, Play and undo all use the scene's
+own values. The transport buttons, or <strong>Space</strong>, <strong>Home</strong>, <strong>End</strong> and
+<strong>←</strong> / <strong>→</strong> (one frame), play and step the clip in the editor.</li><li><strong>Keys.</strong> Click a diamond to select it. <strong>Shift</strong>- or <strong>Ctrl</strong>-click adds
+to the selection, and dragging over empty space draws a box. Drag
+selected keys left or right to move them. Keys snap to frames (30 a
+second); hold <strong>Alt</strong> to place them freely. A key moved onto another key
+replaces it. <strong>Del</strong> deletes, and <strong>Ctrl+C</strong> / <strong>Ctrl+X</strong> / <strong>Ctrl+V</strong>
+copy, cut and paste at the playhead. <strong>Ctrl+A</strong> selects everything.</li><li><strong>Adding keys.</strong> <strong>◆ Key</strong> (or <strong>K</strong>) keys every track at the playhead
+with the value it has there. Double-click a track's row to key just that
+track, or the events row to add an event. <strong>+ Track</strong> lists what the
+clip's entity, and the entities its tracks name, can animate.</li><li><strong>The side panel</strong> edits the selection: a key's time, value and ease
+(or pick a common ease from the buttons), an event's name and time, and
+the clip's <strong>Length</strong> and <strong>Loop</strong>. Right-click a key for its ease, too.</li><li><strong>Curves.</strong> <strong>Curves</strong> in the toolbar draws the selected track's values
+over time, a line for each part of a vector or colour. Drag a point to
+change a key's time and value.</li><li><strong>Undo.</strong> <strong>Ctrl+Z</strong> and <strong>Ctrl+Y</strong> undo the panel's own edits, once you
+have clicked in it. A whole drag is one step. The wheel scrolls the
+rows, <strong>Ctrl</strong>+wheel zooms, and <strong>Shift</strong>+wheel or a middle-button drag
+pans along the time.</li><li><strong>Save.</strong> Edits are saved to the clip file when you save the scene,
+press Play, open another clip, or press <strong>Save</strong> in the panel (or
+<strong>Ctrl+S</strong> in it).</li></ul>
+<h3 id="recording">Recording<a class="anchor" href="#recording" aria-label="Link to this section">#</a></h3>
+<p>Turn on <strong>Record</strong> (the round button) and the playhead becomes a place
+to put keys. Move, turn or scale an entity the clip animates with the
+gizmo, or change one of its keyable properties in the Inspector, and the
+change becomes a key at the playhead. The scene keeps its own value, so a
+recorded move leaves nothing to save in the scene and no step in the
+scene's undo. The <strong>Animation</strong> tab reads <strong>Animation · ●</strong> while
+Record is on.</p>
+<p>Recording keys any entity you change. One that isn't the clip's own
+entity gets a track with its name as the <code>target</code>.</p>
+<p>Without Record, the scene view goes on showing the clip's values for
+properties the clip animates. A change to one of them shows for a moment,
+then snaps back to the clip's value (Oberon says so once). Turn Record on
+to key the change, or close the panel to edit the scene's value.</p>
+<h3 id="during-play">During Play<a class="anchor" href="#during-play" aria-label="Link to this section">#</a></h3>
+<p>While the game runs, the panel's playhead follows its clip if the entity
+plays that clip, so you can see which key the game is at. Editing waits
+until you stop.</p>
 <h2 id="what-a-clip-holds">What a clip holds<a class="anchor" href="#what-a-clip-holds" aria-label="Link to this section">#</a></h2>
 <div class="table"><table><thead><tr><th>Field</th><th>What it is</th></tr></thead><tbody><tr><td><code>tracks</code></td><td>One per animated property: <code>property</code> (a path, below), an optional <code>target</code>, and its <code>keys</code></td></tr><tr><td><code>keys</code></td><td><code>(time, value, ease)</code>. <code>time</code> is in seconds. <code>ease</code> is how the value travels <strong>to the next key</strong>. It's <code>&quot;linear&quot;</code> unless you say otherwise</td></tr><tr><td><code>events</code></td><td><code>(time, name)</code>: named moments that scripts hear, like a model clip's <a href="models.html#animation-events">animation events</a></td></tr><tr><td><code>length</code></td><td>How long the clip lasts, in seconds. Leave it out to end at the last key or event</td></tr><tr><td><code>looping</code></td><td><code>false</code> makes the clip play once and hold its last frame, however the Animation is set. The default, <code>true</code>, lets the Animation's <strong>Loop</strong> decide</td></tr></tbody></table></div>
 <p>Before the first key, a track holds the first key's value. After the last
@@ -125,6 +173,10 @@ frame = at.Entity(<span class="tok-s">&quot;Door&quot;</span>).add(at.Transform(
 <p><code>clip.sample(prop, time, target=&quot;&quot;)</code> gives the value the engine would play,
 and <code>clip.problems()</code> lists what <code>automata check</code> would say about the clip.
 The <a href="../api-reference.html#animation">API reference</a> has the full list.</p>
+<h2 id="example">Example<a class="anchor" href="#example" aria-label="Link to this section">#</a></h2>
+<p><a href="https://github.com/x017/automata/blob/main/examples/oberon/key_yard/README.md" rel="noopener">Key Yard</a> has a gate, a lift and
+a pulsing lamp, each on its own clip and with no scripts. Open it in
+Oberon and select each one to see its clip in the Animation panel.</p>
 <h2 id="checking-clips">Checking clips<a class="anchor" href="#checking-clips" aria-label="Link to this section">#</a></h2>
 <p><code>automata check</code> (and <strong>Export</strong>) reads every clip file a scene uses. It
 reports clip files that are missing, unreadable, or outside the project.
@@ -135,7 +187,10 @@ Point Light.</p>
 <h2 id="troubleshooting">Troubleshooting<a class="anchor" href="#troubleshooting" aria-label="Link to this section">#</a></h2>
 <ul><li><strong>Nothing moves.</strong> Check that the <strong>Clip</strong> is the clip's file name without
 <code>.clip.ron</code>, and that <strong>Play On Start</strong> is ticked, or that a script plays
-the clip. In the editor, clips only play when you press Play.</li><li><strong>A track does nothing.</strong> Run <code>automata check</code>. Usually the property is
+the clip. In the editor, clips only play when you press Play, or with
+the Animation panel's own play button.</li><li><strong>An entity won't stay where I put it.</strong> The Animation panel is showing
+a clip that animates that property. Turn on <strong>Record</strong> to key the new
+value, or close the panel to change the scene's own value.</li><li><strong>A track does nothing.</strong> Run <code>automata check</code>. Usually the property is
 misspelt, or the target is missing the component the track keys.</li><li><strong>The object snaps back when the clip ends.</strong> A clip that loops starts
 over. Set <code>looping: false</code> in the file, or untick <strong>Loop</strong>, so it holds
 its last frame.</li></ul>
@@ -143,7 +198,7 @@ its last frame.</li></ul>
     <footer class="pager"><a class="prev" href="animation-graphs.html"><small>Previous</small>Animation graphs</a><a class="next" href="attachments-and-ik.html"><small>Next</small>Attachments &amp; IK</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/oberon/keyframe-clips.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#in-oberon">In Oberon</a></li><li class="l2"><a href="#what-a-clip-holds">What a clip holds</a></li><li class="l3"><a href="#values">Values</a></li><li class="l3"><a href="#what-can-be-keyed">What can be keyed</a></li><li class="l3"><a href="#targets">Targets</a></li><li class="l3"><a href="#eases">Eases</a></li><li class="l2"><a href="#playing-clips">Playing clips</a></li><li class="l2"><a href="#from-python">From Python</a></li><li class="l2"><a href="#checking-clips">Checking clips</a></li><li class="l2"><a href="#troubleshooting">Troubleshooting</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#in-oberon">In Oberon</a></li><li class="l2"><a href="#the-animation-panel">The Animation panel</a></li><li class="l3"><a href="#recording">Recording</a></li><li class="l3"><a href="#during-play">During Play</a></li><li class="l2"><a href="#what-a-clip-holds">What a clip holds</a></li><li class="l3"><a href="#values">Values</a></li><li class="l3"><a href="#what-can-be-keyed">What can be keyed</a></li><li class="l3"><a href="#targets">Targets</a></li><li class="l3"><a href="#eases">Eases</a></li><li class="l2"><a href="#playing-clips">Playing clips</a></li><li class="l2"><a href="#from-python">From Python</a></li><li class="l2"><a href="#example">Example</a></li><li class="l2"><a href="#checking-clips">Checking clips</a></li><li class="l2"><a href="#troubleshooting">Troubleshooting</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

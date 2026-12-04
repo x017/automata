@@ -11,6 +11,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use automata_assets::key_clip::KeyValue;
 use automata_core::prefab::{self, PrefabLink};
 use automata_core::{EntityData, MeshVisualData, PrimitiveData, SceneFile, TransformData};
 
@@ -73,6 +74,36 @@ pub struct Document {
     /// and rotation), by entity id, as the viewport last posed them: an
     /// attached entity's transform is its offset from that.
     attach_frames: HashMap<u64, glam::Mat4>,
+    /// Entities the Animation panel poses (see [`Document::set_pose`]),
+    /// by id.
+    posed: HashMap<u64, Posed>,
+}
+
+/// An entity shown in a keyframe clip's pose: its own values, the
+/// properties the pose sets and what was shown.
+#[derive(Debug, Clone)]
+struct Posed {
+    rest: EntityData,
+    props: Vec<String>,
+    shown: EntityData,
+}
+
+impl Posed {
+    /// The entity's own values given what it holds now: edits made since
+    /// it was posed are kept, except to the posed properties (the clip
+    /// shows those).
+    fn rest_from(&self, now: &EntityData) -> EntityData {
+        if *now == self.shown {
+            return self.rest.clone();
+        }
+        let mut rest = now.clone();
+        for prop in &self.props {
+            if let Some(v) = crate::keyed_props::read(&self.rest, prop) {
+                crate::keyed_props::write(&mut rest, prop, v);
+            }
+        }
+        rest
+    }
 }
 
 /// The local bounding box `(center, size)` of an entity's mesh, before the
@@ -1231,6 +1262,7 @@ impl Document {
             prefab_bases: HashMap::new(),
             notes: Vec::new(),
             attach_frames: HashMap::new(),
+            posed: HashMap::new(),
         }
     }
 
@@ -1514,7 +1546,7 @@ impl Document {
     #[must_use]
     pub fn play_copy(&self) -> Self {
         Self {
-            entities: self.entities.clone(),
+            entities: self.saved_entities(),
             next_id: self.next_id,
             path: self.path.clone(),
             selected: self.selected,
@@ -1528,13 +1560,140 @@ impl Document {
             prefab_bases: self.prefab_bases.clone(),
             notes: Vec::new(),
             attach_frames: HashMap::new(),
+            posed: HashMap::new(),
+        }
+    }
+
+    /// The entities with their own values (not a clip's pose).
+    fn saved_entities(&self) -> Vec<EntityEntry> {
+        self.entities
+            .iter()
+            .map(|e| EntityEntry {
+                id: e.id,
+                data: self.saved_data(e),
+            })
+            .collect()
+    }
+
+    /// An entity's own values (not a clip's pose).
+    fn saved_data(&self, e: &EntityEntry) -> EntityData {
+        self.posed
+            .get(&e.id)
+            .map_or_else(|| e.data.clone(), |p| p.rest_from(&e.data))
+    }
+
+    /// Shows keyframe clip values on entities, without an undo step or
+    /// marking the scene changed: `poses` lists, per entity id, property
+    /// paths and their values (see [`crate::keyed_props`]). Entities posed
+    /// before and not listed get their own values back. Edits made to a
+    /// posed entity are kept, except to the posed properties. Saving,
+    /// undo snapshots and Play see the entities' own values. Returns
+    /// whether anything shown changed.
+    pub fn set_pose(&mut self, poses: &[(u64, Vec<(String, KeyValue)>)]) -> bool {
+        let mut changed = false;
+        let stale: Vec<u64> = self
+            .posed
+            .keys()
+            .copied()
+            .filter(|id| !poses.iter().any(|(p, _)| p == id))
+            .collect();
+        for id in stale {
+            let Some(p) = self.posed.remove(&id) else {
+                continue;
+            };
+            if let Some(i) = self.index_of(id) {
+                let rest = p.rest_from(&self.entities[i].data);
+                if rest != self.entities[i].data {
+                    self.entities[i].data = rest;
+                    changed = true;
+                }
+            }
+        }
+        for (id, values) in poses {
+            let Some(i) = self.index_of(*id) else {
+                continue;
+            };
+            let now = &self.entities[i].data;
+            let rest = self
+                .posed
+                .get(id)
+                .map_or_else(|| now.clone(), |p| p.rest_from(now));
+            let mut shown = rest.clone();
+            let mut props = Vec::new();
+            for (prop, value) in values {
+                if crate::keyed_props::write(&mut shown, prop, *value) {
+                    props.push(prop.clone());
+                }
+            }
+            if shown != self.entities[i].data {
+                self.entities[i].data = shown.clone();
+                changed = true;
+            }
+            self.posed.insert(*id, Posed { rest, props, shown });
+        }
+        if changed {
+            self.change_counter += 1;
+        }
+        changed
+    }
+
+    /// Gives every posed entity its own values back (see
+    /// [`Self::set_pose`]). Returns whether anything shown changed.
+    pub fn end_pose(&mut self) -> bool {
+        self.set_pose(&[])
+    }
+
+    /// Whether a clip's pose is shown on any entity.
+    #[must_use]
+    pub fn is_posing(&self) -> bool {
+        !self.posed.is_empty()
+    }
+
+    /// Entity `id`'s own values (not a clip's pose).
+    #[must_use]
+    pub fn rest_data(&self, id: u64) -> Option<EntityData> {
+        self.index_of(id)
+            .map(|i| self.saved_data(&self.entities[i]))
+    }
+
+    /// Puts properties of entity `id`'s own values back to `values`
+    /// (recording turned the edit into keys instead), without an undo
+    /// step.
+    pub fn set_rest_props(&mut self, id: u64, values: &[(String, KeyValue)]) {
+        let Some(i) = self.index_of(id) else {
+            return;
+        };
+        if let Some(p) = self.posed.get_mut(&id) {
+            let mut rest = p.rest_from(&self.entities[i].data);
+            for (prop, v) in values {
+                crate::keyed_props::write(&mut rest, prop, *v);
+            }
+            p.rest = rest;
+            // What's shown stays until the next pose.
+            p.shown = self.entities[i].data.clone();
+        } else {
+            for (prop, v) in values {
+                crate::keyed_props::write(&mut self.entities[i].data, prop, *v);
+            }
+        }
+        self.change_counter += 1;
+    }
+
+    /// Drops the undo step the last edit took if it changed nothing in
+    /// the saved scene (an edit recording made into keys), and puts the
+    /// changed flag back to `was_dirty`.
+    pub fn forget_noop_edit(&mut self, was_dirty: bool) {
+        if self.undo.last().is_some_and(|top| *top == self.snapshot()) {
+            self.undo.pop();
+            self.dirty = was_dirty;
+            self.mid_gesture = false;
         }
     }
 
     fn snapshot(&self) -> String {
         SceneFile {
             version: automata_core::SCENE_FILE_VERSION,
-            entities: self.entities.iter().map(|e| e.data.clone()).collect(),
+            entities: self.saved_entities().into_iter().map(|e| e.data).collect(),
         }
         .to_ron()
         .unwrap_or_default()
@@ -2669,6 +2828,9 @@ impl Document {
         if self.selected.and_then(|id| self.index_of(id)).is_none() {
             self.select(self.entities.first().map(|e| e.id));
         }
+        // The snapshot holds the entities' own values: a pose is shown
+        // again from them.
+        self.posed.clear();
     }
 
     /// Resolves a scene-relative path (scripts, prefabs) against the scene
@@ -3227,13 +3389,14 @@ impl Document {
     /// instance's overrides listed as they are now.
     #[must_use]
     pub fn to_scene_file(&self) -> SceneFile {
+        self.scene_file_from(self.entities.iter().map(|e| e.data.clone()))
+    }
+
+    fn scene_file_from(&self, entities: impl Iterator<Item = EntityData>) -> SceneFile {
         SceneFile {
             version: automata_core::SCENE_FILE_VERSION,
-            entities: self
-                .entities
-                .iter()
-                .map(|e| {
-                    let mut data = e.data.clone();
+            entities: entities
+                .map(|mut data| {
                     let base = data.prefab.as_ref().and_then(|l| self.prefab_base(l));
                     if let Some(base) = base {
                         let ov = prefab::overrides(base, &data);
@@ -3247,9 +3410,14 @@ impl Document {
         }
     }
 
-    /// Serializes the document to RON text.
+    /// Serializes the document to RON text (the entities' own values, not
+    /// a clip's pose).
     pub fn to_ron(&self) -> Result<String, automata_core::SceneFileError> {
-        self.to_scene_file().to_ron()
+        if self.posed.is_empty() {
+            return self.to_scene_file().to_ron();
+        }
+        self.scene_file_from(self.saved_entities().into_iter().map(|e| e.data))
+            .to_ron()
     }
 
     /// Saves the document to `path` (or its current path).
@@ -4409,5 +4577,89 @@ pub(crate) mod tests {
         assert!(doc.entities[doc.index_of(b).unwrap()].data.prefab.is_none());
         assert_eq!(mesh(&doc, b).color, green);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ----- the Animation panel's pose layer -----------------------------
+
+    fn posed_doc() -> (Document, u64) {
+        let mut doc = Document::new();
+        let i = doc.add_entity_named("Lift");
+        doc.dirty = false;
+        doc.undo.clear();
+        let id = doc.entities[i].id;
+        (doc, id)
+    }
+
+    fn y_pose(id: u64, y: f32) -> Vec<(u64, Vec<(String, KeyValue)>)> {
+        vec![(
+            id,
+            vec![("transform.position".into(), KeyValue::Vec3([0.0, y, 0.0]))],
+        )]
+    }
+
+    #[test]
+    fn a_pose_shows_without_changing_the_scene() {
+        let (mut doc, id) = posed_doc();
+        let saved = doc.to_ron().unwrap();
+        let counter = doc.change_counter();
+        assert!(doc.set_pose(&y_pose(id, 3.0)));
+        assert!(doc.is_posing());
+        assert!(doc.change_counter() > counter, "the view redraws");
+        assert_eq!(doc.entities[0].data.transform.unwrap().position[1], 3.0);
+        assert_eq!(doc.to_ron().unwrap(), saved, "the file keeps own values");
+        assert_eq!(
+            doc.play_copy().entities[0].data.transform.unwrap().position[1],
+            0.0
+        );
+        assert!(!doc.dirty && doc.undo.is_empty());
+        // The same pose again changes nothing.
+        assert!(!doc.set_pose(&y_pose(id, 3.0)));
+        // An edit to something else on a posed entity sticks; the posed
+        // property goes back to its own value afterwards.
+        doc.entities[0].data.name = Some("Big Lift".into());
+        doc.entities[0].data.transform.as_mut().unwrap().scale = [2.0; 3];
+        assert!(doc.end_pose());
+        let t = doc.entities[0].data.transform.unwrap();
+        assert_eq!((t.position[1], t.scale), (0.0, [2.0; 3]));
+        assert!(!doc.is_posing());
+    }
+
+    #[test]
+    fn a_recorded_edit_leaves_no_undo_step_and_no_changes() {
+        let (mut doc, id) = posed_doc();
+        doc.set_pose(&y_pose(id, 3.0));
+        // A gizmo nudge on the posed lift, turned into a key by Record:
+        // its own value is put back and the step goes.
+        let was = doc.dirty;
+        assert!(doc.nudge_entity(id, [0.0, 1.0, 0.0]));
+        assert!(doc.can_undo() && doc.dirty);
+        doc.set_rest_props(
+            id,
+            &[("transform.position".into(), KeyValue::Vec3([0.0; 3]))],
+        );
+        doc.forget_noop_edit(was);
+        assert!(!doc.can_undo() && !doc.dirty);
+        assert_eq!(
+            doc.rest_data(id).unwrap().transform.unwrap().position[1],
+            0.0
+        );
+        // The view keeps what was dragged to until the clip poses again.
+        assert_eq!(doc.entities[0].data.transform.unwrap().position[1], 4.0);
+        doc.set_pose(&y_pose(id, 4.0));
+        doc.end_pose();
+        assert_eq!(doc.entities[0].data.transform.unwrap().position[1], 0.0);
+        // An edit that also changed the scene keeps its step.
+        doc.set_pose(&y_pose(id, 3.0));
+        assert!(doc.nudge_entity(id, [1.0, 1.0, 0.0]));
+        doc.set_rest_props(
+            id,
+            &[("transform.position".into(), KeyValue::Vec3([1.0, 0.0, 0.0]))],
+        );
+        doc.forget_noop_edit(false);
+        assert!(doc.can_undo() && doc.dirty);
+        // Undo drops the pose (the clip poses again next frame).
+        assert!(doc.undo());
+        assert!(!doc.is_posing());
+        assert_eq!(doc.entities[0].data.transform.unwrap().position, [0.0; 3]);
     }
 }

@@ -52,6 +52,7 @@ pub mod fields_zone;
 pub mod files;
 pub mod fonts;
 pub mod json;
+pub mod keyed_props;
 pub mod layers;
 pub mod level_layers;
 pub mod lsp;

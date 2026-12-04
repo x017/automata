@@ -1190,6 +1190,20 @@ impl PlaySession {
             .collect()
     }
 
+    /// The clip entity `id` is playing and how far into it it is (`None`
+    /// when it isn't animated or the entity is gone).
+    #[must_use]
+    pub fn clip_time(&self, id: u64) -> Option<(String, f32)> {
+        let world = self.scene.world();
+        let &(_, entity) = self
+            .map
+            .iter()
+            .find(|(i, _)| self.doc.entities.get(*i).is_some_and(|e| e.id == id))?;
+        let animator = world.get::<&automata_scene::Animator>(entity).ok()?;
+        let state = animator.state();
+        Some((state.clip?, state.time))
+    }
+
     /// Applies what scripts changed (transforms, character velocities,
     /// attributes) to the simulation and the display document.
     pub fn apply_script_writes(&mut self, writes: &[EntityWrite]) {
