@@ -164,6 +164,14 @@ pub enum KeyAction {
     Undo,
     /// Redo the last undone clip edit.
     Redo,
+    /// Choose a bone of the entity's model to pose with the gizmo.
+    PickBone,
+    /// Mirror the whole pose at the playhead.
+    MirrorPose,
+    /// Copy the picked bone's limb, mirrored, to the other side.
+    MirrorBone,
+    /// Key the keyed bones (or the picked one) back to their rest.
+    RestPose,
 }
 
 /// The panel's state.
@@ -1124,6 +1132,10 @@ impl Ui {
             KeyAction::Redo => {
                 self.key_redo();
             }
+            KeyAction::PickBone => self.open_pose_bone_picker(doc),
+            KeyAction::MirrorPose => self.mirror_pose(doc, true),
+            KeyAction::MirrorBone => self.mirror_pose(doc, false),
+            KeyAction::RestPose => self.rest_pose(doc),
         }
     }
 

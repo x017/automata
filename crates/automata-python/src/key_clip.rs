@@ -122,8 +122,8 @@ impl PyClip {
                 "{prop:?} can't be keyed: use transform.position / rotation / scale, \
                  mesh_visual.color / emissive, point_light / spot_light .color / \
                  .intensity / .range, directional_light.color / .ambient, camera.position \
-                 / .target / .fov, audio_source.volume, attributes.<name> or \
-                 material.p0 / p1 (.x .y .z .w)"
+                 / .target / .fov, audio_source.volume, attributes.<name>, \
+                 material.p0 / p1 (.x .y .z .w) or bone.<bone name>.rotation / .position"
             )));
         };
         if !time.is_finite() || time < 0.0 {

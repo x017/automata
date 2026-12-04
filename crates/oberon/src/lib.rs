@@ -36,6 +36,7 @@
 )]
 
 pub mod bench;
+pub mod bone_pose;
 pub mod bridge;
 pub mod build;
 pub mod canvas;

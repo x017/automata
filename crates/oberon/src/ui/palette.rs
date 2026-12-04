@@ -50,6 +50,9 @@ pub enum PaletteAction {
         /// Chain or collider.
         pick: super::springs::SpringPick,
     },
+    /// Pose a bone of the Animation panel's model with the gizmo (`None`:
+    /// move the entity again).
+    PoseBone(Option<String>),
     /// Add a glTF file's animations to a model's clips.
     ClipFile {
         /// The model file (its import settings get the clip file).
@@ -369,7 +372,7 @@ impl Ui {
         }
     }
 
-    fn run_palette(&mut self, action: PaletteAction, doc: &Document) {
+    pub(super) fn run_palette(&mut self, action: PaletteAction, doc: &Document) {
         match action {
             PaletteAction::Menu(Action::Intent(i)) => self.out.push(i),
             PaletteAction::Menu(Action::Ui(a)) => self.run_action(a, doc),
@@ -394,10 +397,25 @@ impl Ui {
             PaletteAction::SpringBone { model, bone, pick } => {
                 self.out.push(super::springs::add_bone(model, bone, pick));
             }
+            PaletteAction::PoseBone(bone) => self.pose_bone(bone),
             PaletteAction::ClipFile { model, file } => {
                 self.out.push(super::clip_files::add_file(model, &file));
             }
         }
+    }
+
+    /// A picker over `items` (searchable, like the palette) with
+    /// `placeholder` in its search box.
+    pub(super) fn open_item_picker(&mut self, items: Vec<PaletteItem>, placeholder: &'static str) {
+        self.menu = None;
+        self.picker = None;
+        self.palette = Some(Palette {
+            query: String::new(),
+            selected: 0,
+            items,
+            files_only: true,
+            placeholder: Some(placeholder),
+        });
     }
 
     /// The bone picker: `rig`'s bones, likely ones first, to start a

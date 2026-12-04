@@ -444,8 +444,13 @@ impl Ui {
             event,
             "Add an event at the playhead (scripts hear Entity:animation:<name>)",
         );
+        x += event.w + 8.0;
         // Right: Edit as Text and Save.
         let text = Rect::new(bar.x + bar.w - 100.0, y, 92.0, h);
+        // A rigged model's posing tools, where there's room.
+        if let Some(scene) = self.bone_scene(doc).filter(|_| x + 300.0 < text.x - 66.0) {
+            self.key_pose_tools(canvas, doc, &scene, Rect::new(x, y, 300.0, h), style);
+        }
         if self.button(canvas, text, "Edit as Text", ButtonStyle::Ghost) {
             self.key_action(KeyAction::EditText, doc);
         }
@@ -461,6 +466,53 @@ impl Ui {
         self.tip(
             save,
             "Write the clip (it also saves with the scene and on Play)",
+        );
+    }
+
+    /// The posing tools: the bone picker (its menu also mirrors the bone),
+    /// Mirror and Rest Pose.
+    fn key_pose_tools(
+        &mut self,
+        canvas: &mut Canvas,
+        doc: &Document,
+        scene: &super::bone_posing::BoneScene,
+        r: Rect,
+        style: ButtonStyle,
+    ) {
+        let editing = self.play == PlayState::Editing;
+        let posed = self
+            .posed_bone(scene, doc)
+            .map(|n| scene.rig.nodes[n].name.clone());
+        let label = format!("Bone: {}  ▾", posed.as_deref().unwrap_or("none"));
+        let pick = Rect::new(r.x, r.y, 140.0, r.h);
+        if self.button(canvas, pick, &label, style) && editing {
+            self.key_action(KeyAction::PickBone, doc);
+        }
+        self.tip(
+            pick,
+            "Pose a bone with the gizmo (or click its dot in the scene view): turns key \
+             bone.<name>.rotation at the playhead, Move mode keys its position",
+        );
+        let mirror = Rect::new(pick.x + pick.w + 3.0, r.y, 64.0, r.h);
+        if self.button(canvas, mirror, "Mirror", style) && editing {
+            if self.raw.shift && posed.is_some() {
+                self.key_action(KeyAction::MirrorBone, doc);
+            } else {
+                self.key_action(KeyAction::MirrorPose, doc);
+            }
+        }
+        self.tip(
+            mirror,
+            "Mirror the pose at the playhead, left to right (Shift: copy the picked bone's \
+             limb to the other side)",
+        );
+        let rest = Rect::new(mirror.x + mirror.w + 3.0, r.y, 84.0, r.h);
+        if self.button(canvas, rest, "Rest Pose", style) && editing {
+            self.key_action(KeyAction::RestPose, doc);
+        }
+        self.tip(
+            rest,
+            "Key the keyed bones (or just the picked one) back to the model's rest pose",
         );
     }
 

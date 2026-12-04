@@ -845,8 +845,10 @@ queued after F1 in ROADMAP's run order and can move up at any time.
 
 ### Still open
 
-- Whether G1c should also key IK targets (a hand reaching a lever) rather
-  than bones alone.
+- Whether to key IK targets (a hand reaching a lever) as well as bones.
+  G1c shipped bones alone (`bone.<name>.rotation` / `.position`); IK
+  targets would be a later phase, and so would laying keyed bones over a
+  clip that's playing.
 - Whether a cutscene may contain another cutscene (nested sequences).
 - Letterbox bars as a track kind, or left to the Fade and Subtitles
   tracks.

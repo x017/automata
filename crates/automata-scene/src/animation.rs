@@ -902,6 +902,19 @@ impl Animator {
         &self.pose
     }
 
+    /// Holds `pose` (one local transform per rig node; missing nodes
+    /// take their rest) and stops: an editor showing a pose it's making.
+    /// Playing a clip again replaces it.
+    pub fn show_pose(&mut self, pose: &Pose) {
+        let mut shown = self.rig.rest_pose();
+        for (to, from) in shown.0.iter_mut().zip(&pose.0) {
+            *to = *from;
+        }
+        self.pose = shown;
+        self.playing = false;
+        self.fade = None;
+    }
+
     /// Where the bone (or any node) named `name` is in the model: the
     /// matrix taking the bone's space to the entity's (import settings
     /// included). Times the entity's [`GlobalTransform`], it's the bone in

@@ -119,6 +119,48 @@ to key the change, or close the panel to edit the scene's value.</p>
 <p>While the game runs, the panel's playhead follows its clip if the entity
 plays that clip, so you can see which key the game is at. Editing waits
 until you stop.</p>
+<h2 id="posing-bones">Posing bones<a class="anchor" href="#posing-bones" aria-label="Link to this section">#</a></h2>
+<p>A clip on an entity that shows a rigged model can key the model's own
+bones, so you can make short character clips (a wave, a bow, a reload)
+without Blender.</p>
+<ol><li>Select the model and open its clip in the Animation panel. If you
+need a new clip, use the clip picker's <strong>New Clip</strong>.</li><li>The model's skeleton shows in the scene view as dots joined by lines.
+Dots of keyed bones are drawn in the accent colour. <strong>Click a dot</strong> to
+pick that bone, or choose one from <strong>Bone ▾</strong> in the panel's toolbar,
+where keyed bones are listed first.</li><li>The gizmo moves to the bone. Drag a ring of the <strong>Rotate</strong> gizmo
+(<strong>E</strong>) to turn the bone about its joint. Each drag sets a key at the
+playhead, and you can undo the whole drag with one <strong>Ctrl+Z</strong>. In
+<strong>Move</strong> mode (<strong>W</strong>) the gizmo moves the bone instead, which is
+useful for the hips. Turns snap like an entity's if snapping is on, and
+<strong>Ctrl</strong> flips snapping for one drag.</li><li>Move the playhead and pose again. Press <strong>Space</strong> to play it.</li></ol>
+<p>Click the picked bone's dot again, or choose <strong>None</strong> from <strong>Bone ▾</strong>, to
+go back to moving the entity.</p>
+<p><strong>Mirror</strong> flips the pose at the playhead from left to right. Each bone
+takes its other-side bone's pose, and bones down the middle turn the
+other way. <strong>Shift+click Mirror</strong> copies only the picked bone's limb (the
+bone and the bones below it) to the other side. Bones pair up by their
+names: <code>UpperArm.L</code>/<code>.R</code>, <code>hand_l</code>/<code>_r</code>, <code>L_Thigh</code>/<code>R_Thigh</code>, <code>HandL</code>/<code>HandR</code>,
+<code>LeftFoot</code>/<code>RightFoot</code>. A model faces +Z, so its left side is +X. Mirroring
+works best on a model whose rest pose is symmetric, as most rigs are.</p>
+<p><strong>Rest Pose</strong> keys every bone the clip keys back to the model's rest pose
+(often a T-pose or A-pose) at the playhead. With a bone picked, only that
+bone goes back.</p>
+<p>The keys are ordinary tracks with no target:</p>
+<div class="codeblock" data-lang="ron"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>(property: <span class="tok-s">&quot;bone.DEF-forearm.R.rotation&quot;</span>, keys: [
+    (time: <span class="tok-n">0</span>, value: (<span class="tok-n">1.79</span>, -<span class="tok-n">0.564</span>, -<span class="tok-n">35</span>), ease: <span class="tok-s">&quot;in_out_sine&quot;</span>),
+    (time: <span class="tok-n">0.5</span>, value: (<span class="tok-n">1.237</span>, -<span class="tok-n">0.952</span>, -<span class="tok-n">75</span>), ease: <span class="tok-s">&quot;in_out_sine&quot;</span>),
+]),</code></pre></div>
+<ul><li><code>bone.&lt;name&gt;.rotation</code> is the bone's turn from its parent bone, as
+Euler degrees (X, then Y, then Z), the way a clip made in Blender
+stores it. Oberon works the numbers out from the gizmo, so you rarely
+type them. <code>(0, 0, 0)</code> means "lined up with the parent bone", which is
+usually not the rest pose.</li><li><code>bone.&lt;name&gt;.position</code> is the bone's place in its parent's space, in the
+model's units.</li><li>Bone names can contain dots and colons (<code>mixamorig:LeftArm</code>).</li></ul>
+<p>A clip with bone keys poses the model from its rest pose. Bones the clip
+doesn't key stay at rest; they don't keep the model's own <code>&quot;Idle&quot;</code>. Play
+it like any clip, crossfades included. Laying a few keyed bones over
+another clip that's playing (an arm waving over a walk) isn't possible
+yet.</p>
 <h2 id="what-a-clip-holds">What a clip holds<a class="anchor" href="#what-a-clip-holds" aria-label="Link to this section">#</a></h2>
 <div class="table"><table><thead><tr><th>Field</th><th>What it is</th></tr></thead><tbody><tr><td><code>tracks</code></td><td>One per animated property: <code>property</code> (a path, below), an optional <code>target</code>, and its <code>keys</code></td></tr><tr><td><code>keys</code></td><td><code>(time, value, ease)</code>. <code>time</code> is in seconds. <code>ease</code> is how the value travels <strong>to the next key</strong>. It's <code>&quot;linear&quot;</code> unless you say otherwise</td></tr><tr><td><code>events</code></td><td><code>(time, name)</code>: named moments that scripts hear, like a model clip's <a href="models.html#animation-events">animation events</a></td></tr><tr><td><code>length</code></td><td>How long the clip lasts, in seconds. Leave it out to end at the last key or event</td></tr><tr><td><code>looping</code></td><td><code>false</code> makes the clip play once and hold its last frame, however the Animation is set. The default, <code>true</code>, lets the Animation's <strong>Loop</strong> decide</td></tr></tbody></table></div>
 <p>Before the first key, a track holds the first key's value. After the last
@@ -127,7 +169,7 @@ key, it holds the last key's value.</p>
 <p>Write values plainly:</p>
 <div class="table"><table><thead><tr><th>Value</th><th>Example</th></tr></thead><tbody><tr><td>A number</td><td><code>1.5</code>, <code>60</code></td></tr><tr><td>A vector</td><td><code>(0, 2, 0)</code>. Rotations are in degrees</td></tr><tr><td>A colour</td><td><code>(1, 0.5, 0, 1)</code> (red, green, blue, alpha) or <code>(1, 0.5, 0)</code></td></tr><tr><td>A flag</td><td><code>true</code>, <code>false</code>. Flags always step from one key to the next</td></tr></tbody></table></div>
 <h3 id="what-can-be-keyed">What can be keyed<a class="anchor" href="#what-can-be-keyed" aria-label="Link to this section">#</a></h3>
-<div class="table"><table><thead><tr><th>Property</th><th>Value</th><th>Needs</th></tr></thead><tbody><tr><td><code>transform.position</code>, <code>.rotation</code>, <code>.scale</code></td><td>vector</td><td>Transform</td></tr><tr><td><code>mesh_visual.color</code></td><td>colour</td><td>Mesh Renderer</td></tr><tr><td><code>mesh_visual.emissive</code></td><td>colour (RGB)</td><td>Mesh Renderer</td></tr><tr><td><code>point_light.color</code>, <code>.intensity</code>, <code>.range</code></td><td>colour, number</td><td>Point Light</td></tr><tr><td><code>spot_light.color</code>, <code>.intensity</code>, <code>.range</code></td><td>colour, number</td><td>Spot Light</td></tr><tr><td><code>directional_light.color</code>, <code>.ambient</code></td><td>colour, number</td><td>Directional Light</td></tr><tr><td><code>camera.position</code>, <code>.target</code>, <code>.fov</code></td><td>vector, number</td><td>Camera</td></tr><tr><td><code>audio_source.volume</code></td><td>number</td><td>Audio Source (a playing sound gets louder or quieter as it plays)</td></tr><tr><td><code>attributes.&lt;name&gt;</code></td><td>number, flag, vector or colour</td><td>Nothing. The clip adds the attribute if it's missing. An existing attribute keeps its type, so an <code>Int</code> stays a whole number. Text can't be animated</td></tr><tr><td><code>material.p0</code>, <code>material.p1</code> (or <code>.x</code> … <code>.w</code> of either)</td><td>4 numbers, or one</td><td>A <a href="shaders.html">material file with a custom shader</a>: the shader's numbers</td></tr></tbody></table></div>
+<div class="table"><table><thead><tr><th>Property</th><th>Value</th><th>Needs</th></tr></thead><tbody><tr><td><code>transform.position</code>, <code>.rotation</code>, <code>.scale</code></td><td>vector</td><td>Transform</td></tr><tr><td><code>mesh_visual.color</code></td><td>colour</td><td>Mesh Renderer</td></tr><tr><td><code>mesh_visual.emissive</code></td><td>colour (RGB)</td><td>Mesh Renderer</td></tr><tr><td><code>point_light.color</code>, <code>.intensity</code>, <code>.range</code></td><td>colour, number</td><td>Point Light</td></tr><tr><td><code>spot_light.color</code>, <code>.intensity</code>, <code>.range</code></td><td>colour, number</td><td>Spot Light</td></tr><tr><td><code>directional_light.color</code>, <code>.ambient</code></td><td>colour, number</td><td>Directional Light</td></tr><tr><td><code>camera.position</code>, <code>.target</code>, <code>.fov</code></td><td>vector, number</td><td>Camera</td></tr><tr><td><code>audio_source.volume</code></td><td>number</td><td>Audio Source (a playing sound gets louder or quieter as it plays)</td></tr><tr><td><code>attributes.&lt;name&gt;</code></td><td>number, flag, vector or colour</td><td>Nothing. The clip adds the attribute if it's missing. An existing attribute keeps its type, so an <code>Int</code> stays a whole number. Text can't be animated</td></tr><tr><td><code>material.p0</code>, <code>material.p1</code> (or <code>.x</code> … <code>.w</code> of either)</td><td>4 numbers, or one</td><td>A <a href="shaders.html">material file with a custom shader</a>: the shader's numbers</td></tr><tr><td><code>bone.&lt;name&gt;.rotation</code>, <code>bone.&lt;name&gt;.position</code></td><td>vector</td><td>An animated model with that bone, and no <code>target</code>. See <a href="#posing-bones">Posing bones</a></td></tr></tbody></table></div>
 <h3 id="targets">Targets<a class="anchor" href="#targets" aria-label="Link to this section">#</a></h3>
 <p>A track with no <code>target</code> animates the entity that plays the clip. A
 <code>target</code> names another entity. Oberon looks for a child or grandchild with
@@ -177,13 +219,18 @@ The <a href="../api-reference.html#animation">API reference</a> has the full lis
 <p><a href="https://github.com/x017/automata/blob/main/examples/oberon/key_yard/README.md" rel="noopener">Key Yard</a> has a gate, a lift and
 a pulsing lamp, each on its own clip and with no scripts. Open it in
 Oberon and select each one to see its clip in the Animation panel.</p>
+<p><a href="https://github.com/x017/automata/blob/main/examples/oberon/pose_studio/README.md" rel="noopener">Pose Studio</a> has two
+mannequins (a CC0 53-bone rig) that wave and bow on clips made only of
+bone keys. Select one to see its skeleton and pose it.</p>
 <h2 id="checking-clips">Checking clips<a class="anchor" href="#checking-clips" aria-label="Link to this section">#</a></h2>
 <p><code>automata check</code> (and <strong>Export</strong>) reads every clip file a scene uses. It
 reports clip files that are missing, unreadable, or outside the project.
 It warns about properties that can't be keyed, values of the wrong kind,
 and targets that don't exist. It also warns when a target lacks what a
 track keys, such as a <code>point_light.intensity</code> track on an entity with no
-Point Light.</p>
+Point Light. A bone track gets a warning when the entity has no animated
+model, when its model has no bone by that name, or when the track has a
+<code>target</code>.</p>
 <h2 id="troubleshooting">Troubleshooting<a class="anchor" href="#troubleshooting" aria-label="Link to this section">#</a></h2>
 <ul><li><strong>Nothing moves.</strong> Check that the <strong>Clip</strong> is the clip's file name without
 <code>.clip.ron</code>, and that <strong>Play On Start</strong> is ticked, or that a script plays
@@ -191,14 +238,18 @@ the clip. In the editor, clips only play when you press Play, or with
 the Animation panel's own play button.</li><li><strong>An entity won't stay where I put it.</strong> The Animation panel is showing
 a clip that animates that property. Turn on <strong>Record</strong> to key the new
 value, or close the panel to change the scene's own value.</li><li><strong>A track does nothing.</strong> Run <code>automata check</code>. Usually the property is
-misspelt, or the target is missing the component the track keys.</li><li><strong>The object snaps back when the clip ends.</strong> A clip that loops starts
+misspelt, or the target is missing the component the track keys.</li><li><strong>A bone doesn't move.</strong> Bone tracks pose the entity's own model, so
+leave <code>target</code> out. Check the bone's name in <strong>Bone ▾</strong>: names are
+case-sensitive, and <code>automata check</code> warns about names the model lacks.</li><li><strong>Mirror twists a limb.</strong> The model's rest pose isn't quite symmetric,
+or its side bones aren't named in a way Oberon pairs up. Copy the limb
+with <strong>Shift+click Mirror</strong> and fix what's left with the gizmo.</li><li><strong>The object snaps back when the clip ends.</strong> A clip that loops starts
 over. Set <code>looping: false</code> in the file, or untick <strong>Loop</strong>, so it holds
 its last frame.</li></ul>
     </article>
     <footer class="pager"><a class="prev" href="animation-graphs.html"><small>Previous</small>Animation graphs</a><a class="next" href="attachments-and-ik.html"><small>Next</small>Attachments &amp; IK</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/oberon/keyframe-clips.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#in-oberon">In Oberon</a></li><li class="l2"><a href="#the-animation-panel">The Animation panel</a></li><li class="l3"><a href="#recording">Recording</a></li><li class="l3"><a href="#during-play">During Play</a></li><li class="l2"><a href="#what-a-clip-holds">What a clip holds</a></li><li class="l3"><a href="#values">Values</a></li><li class="l3"><a href="#what-can-be-keyed">What can be keyed</a></li><li class="l3"><a href="#targets">Targets</a></li><li class="l3"><a href="#eases">Eases</a></li><li class="l2"><a href="#playing-clips">Playing clips</a></li><li class="l2"><a href="#from-python">From Python</a></li><li class="l2"><a href="#example">Example</a></li><li class="l2"><a href="#checking-clips">Checking clips</a></li><li class="l2"><a href="#troubleshooting">Troubleshooting</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#in-oberon">In Oberon</a></li><li class="l2"><a href="#the-animation-panel">The Animation panel</a></li><li class="l3"><a href="#recording">Recording</a></li><li class="l3"><a href="#during-play">During Play</a></li><li class="l2"><a href="#posing-bones">Posing bones</a></li><li class="l2"><a href="#what-a-clip-holds">What a clip holds</a></li><li class="l3"><a href="#values">Values</a></li><li class="l3"><a href="#what-can-be-keyed">What can be keyed</a></li><li class="l3"><a href="#targets">Targets</a></li><li class="l3"><a href="#eases">Eases</a></li><li class="l2"><a href="#playing-clips">Playing clips</a></li><li class="l2"><a href="#from-python">From Python</a></li><li class="l2"><a href="#example">Example</a></li><li class="l2"><a href="#checking-clips">Checking clips</a></li><li class="l2"><a href="#troubleshooting">Troubleshooting</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

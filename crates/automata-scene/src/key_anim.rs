@@ -140,6 +140,25 @@ fn build(base: Option<&Rig>, files: &[(String, Arc<KeyClip>)]) -> KeyedRig {
                 );
                 continue;
             }
+            if let Some((bone, prop)) = automata_assets::key_clip::bone_property(&track.property) {
+                // The model's own bone: keyed straight into its node.
+                let node = base
+                    .filter(|_| track.target.is_empty())
+                    .and_then(|b| b.node(bone).filter(|&n| n < b.nodes.len()));
+                let Some(node) = node else {
+                    tracing::warn!(
+                        "{path}: the model has no bone {bone:?}; that track is left out"
+                    );
+                    continue;
+                };
+                keyed.push(KeyChannel {
+                    node,
+                    rotation: prop == automata_assets::key_clip::BoneProperty::Rotation,
+                    bone: true,
+                    track: Arc::new(track.clone()),
+                });
+                continue;
+            }
             let node = if let Some(b) = bindings
                 .iter()
                 .find(|b| b.target == track.target && b.property == track.property)
@@ -163,6 +182,7 @@ fn build(base: Option<&Rig>, files: &[(String, Arc<KeyClip>)]) -> KeyedRig {
             keyed.push(KeyChannel {
                 node,
                 rotation: track.property == "transform.rotation",
+                bone: false,
                 track: Arc::new(track.clone()),
             });
         }
@@ -501,6 +521,59 @@ mod tests {
             Ease::Linear,
         );
         clip
+    }
+
+    #[test]
+    fn bone_tracks_turn_and_move_the_models_own_bones() {
+        use automata_assets::anim::{RigNode, Trs};
+        let arm = Trs {
+            translation: Vec3::new(0.0, 1.0, 0.0),
+            ..Trs::IDENTITY
+        };
+        let base = Arc::new(Rig {
+            nodes: vec![
+                RigNode {
+                    name: "UpperArm.L".into(),
+                    parent: None,
+                    rest: arm,
+                },
+                RigNode {
+                    name: "Hand.L".into(),
+                    parent: Some(0),
+                    rest: arm,
+                },
+            ],
+            ..empty_rig()
+        });
+        let mut wave = KeyClip::new();
+        let deg = |z: f32| KeyValue::Vec3([0.0, 0.0, z]);
+        wave.key("", "bone.UpperArm.L.rotation", 0.0, deg(0.0), Ease::Linear);
+        wave.key("", "bone.UpperArm.L.rotation", 1.0, deg(90.0), Ease::Linear);
+        let up = KeyValue::Vec3([0.0, 1.5, 0.0]);
+        wave.key("", "bone.Hand.L.position", 0.0, up, Ease::Linear);
+        // Left out: a bone the model lacks, and a bone of another entity.
+        wave.key("", "bone.Tail.rotation", 0.0, deg(10.0), Ease::Linear);
+        wave.key(
+            "Other",
+            "bone.Hand.L.rotation",
+            0.0,
+            deg(10.0),
+            Ease::Linear,
+        );
+        assert_eq!(wave.problems().len(), 1, "{:?}", wave.problems());
+        let files = clips("bones", &[("wave", wave)]);
+        let keyed = keyed_rig(Some(&base), &files).unwrap();
+        assert!(keyed.bindings.is_empty(), "bones need no property nodes");
+        assert_eq!(keyed.rig.nodes.len(), 2);
+        let clip = keyed.rig.clip("wave").unwrap();
+        assert_eq!(clip.keyed.len(), 2);
+        let mut pose = keyed.rig.rest_pose();
+        clip.sample_into(0.5, &mut pose);
+        let (axis, angle) = pose.0[0].rotation.to_axis_angle();
+        assert!(close(angle.to_degrees(), 45.0) && close(axis.z.abs(), 1.0));
+        assert_eq!(pose.0[0].translation, arm.translation, "rotation only");
+        assert_eq!(pose.0[1].translation, Vec3::new(0.0, 1.5, 0.0));
+        assert_eq!(pose.0[1].rotation, Quat::IDENTITY);
     }
 
     #[test]

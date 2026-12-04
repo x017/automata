@@ -682,6 +682,11 @@ impl KeyClip {
                 out.push(format!("{who} has no keys"));
                 continue;
             }
+            if bone_property(&track.property).is_some() && !track.target.is_empty() {
+                out.push(format!(
+                    "{who}: bone tracks animate the clip's own model (leave the target out)"
+                ));
+            }
             let first = track.keys[0].value;
             for key in &track.keys {
                 if !key.time.is_finite() || key.time < 0.0 {
@@ -797,6 +802,47 @@ pub const KEYABLE: &[(&str, ValueKind, &str)] = &[
     ("audio_source.volume", ValueKind::Number, "Audio Source"),
 ];
 
+/// What a bone track keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum BoneProperty {
+    /// The bone's turn from its parent (Euler degrees, XYZ order).
+    Rotation,
+    /// The bone's offset from its parent (in the model's units).
+    Position,
+}
+
+impl BoneProperty {
+    /// The path's ending (`"rotation"`, `"position"`).
+    #[must_use]
+    pub fn suffix(self) -> &'static str {
+        match self {
+            Self::Rotation => "rotation",
+            Self::Position => "position",
+        }
+    }
+}
+
+/// The bone and what of it a `bone.<name>.rotation` or
+/// `bone.<name>.position` path keys (the name may hold dots, as in
+/// `bone.UpperArm.L.rotation`). These animate a bone of the clip's own
+/// model, like the model's clips do.
+#[must_use]
+pub fn bone_property(path: &str) -> Option<(&str, BoneProperty)> {
+    let rest = path.strip_prefix("bone.")?;
+    let (name, prop) = if let Some(name) = rest.strip_suffix(".rotation") {
+        (name, BoneProperty::Rotation)
+    } else {
+        (rest.strip_suffix(".position")?, BoneProperty::Position)
+    };
+    (!name.trim().is_empty()).then_some((name, prop))
+}
+
+/// The path of a bone track (see [`bone_property`]).
+#[must_use]
+pub fn bone_path(bone: &str, prop: BoneProperty) -> String {
+    format!("bone.{bone}.{}", prop.suffix())
+}
+
 /// The shader number a `material.*` path names: `material.p0` /
 /// `material.p1` (all four of `p0` / `p1`, as a 4-vector) → `(0, 4)` /
 /// `(4, 4)`; `material.p0.x` … `material.p1.w` → `(index, 1)`.
@@ -830,6 +876,9 @@ pub fn shader_param(path: &str) -> Option<(usize, usize)> {
 pub fn property_kind(path: &str) -> Option<ValueKind> {
     if let Some((_, kind, _)) = KEYABLE.iter().find(|(p, _, _)| *p == path) {
         return Some(*kind);
+    }
+    if bone_property(path).is_some() {
+        return Some(ValueKind::Vector);
     }
     if path
         .strip_prefix("attributes.")
@@ -918,6 +967,35 @@ mod tests {
 
     fn close(a: f32, b: f32) -> bool {
         (a - b).abs() < 1e-4
+    }
+
+    #[test]
+    fn bone_paths_name_any_bone_and_key_vectors() {
+        assert_eq!(
+            bone_property("bone.UpperArm.L.rotation"),
+            Some(("UpperArm.L", BoneProperty::Rotation))
+        );
+        assert_eq!(
+            bone_property("bone.mixamorig:Hips.position"),
+            Some(("mixamorig:Hips", BoneProperty::Position))
+        );
+        assert_eq!(bone_property("bone..rotation"), None);
+        assert_eq!(bone_property("bone.Arm.scale"), None);
+        assert_eq!(bone_property("transform.rotation"), None);
+        assert_eq!(property_kind("bone.Head.rotation"), Some(ValueKind::Vector));
+        assert_eq!(
+            bone_path("Arm.L", BoneProperty::Rotation),
+            "bone.Arm.L.rotation"
+        );
+        let mut clip = KeyClip::new();
+        clip.key(
+            "",
+            "bone.Head.rotation",
+            0.0,
+            KeyValue::Float(1.0),
+            Ease::Linear,
+        );
+        assert_eq!(clip.problems().len(), 1, "a bone turn is a vector");
     }
 
     #[test]

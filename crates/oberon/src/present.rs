@@ -3997,6 +3997,8 @@ impl EditorApp {
                     if let Some(r) = renderer.as_mut() {
                         viewport.sync(r, doc);
                         viewport.preview_animation(doc, ui.anim_preview.as_mut(), dt);
+                        // Bone keys pose the panel's rigged model.
+                        viewport.pose_bones(doc, &ui.bone_poses(doc));
                         // Attached entities are picked and moved where
                         // their bones hold them.
                         let frames = viewport.attach_frames(doc);

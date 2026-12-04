@@ -1,6 +1,8 @@
 """Keyframe clips from Python: building, saving and reading ``at.Clip``,
 ``at.Animation(clip_files=...)``, and a Game playing them."""
 
+from pathlib import Path
+
 import pytest
 
 import automata as at
@@ -123,3 +125,43 @@ def test_a_game_plays_clip_files(tmp_path):
     assert seen["length"] == pytest.approx(1.0)
     assert seen["panel"][1] == pytest.approx(1.5708, abs=1e-3)
     assert seen["open"] is True
+
+
+RUNNER = Path(__file__).resolve().parents[4] / "examples/oberon/meadow/models/runner.glb"
+
+
+def test_bone_tracks_pose_the_models_own_bones(tmp_path):
+    raise_arm = (
+        at.Clip(looping=False)
+        .key("bone.UpperArmL.rotation", 0.0, (0, 0, 0))
+        .key("bone.UpperArmL.rotation", 0.5, (0, 0, 120))
+    )
+    assert raise_arm.sample("bone.UpperArmL.rotation", 0.25) == pytest.approx((0, 0, 60))
+    with pytest.raises(TypeError, match="takes"):
+        raise_arm.key("bone.UpperArmL.rotation", 1.0, 30.0)
+    with pytest.raises(ValueError, match="bone"):
+        raise_arm.key("bone..rotation", 1.0, (0, 0, 0))
+    path = tmp_path / "raise_arm.clip.ron"
+    raise_arm.save(path)
+    assert "bone.UpperArmL.rotation" in path.read_text()
+    scene = at.Scene()
+    scene.add(
+        at.Entity("Runner")
+        .add(at.Transform())
+        .add(at.MeshRenderer.model(str(RUNNER)))
+        .add(at.Animation("raise_arm", clip_files=[str(path)]))
+    )
+    scene.add(at.Entity("Hand").add(at.Transform()).add(at.Attach("Runner", "HandL")))
+    game = at.Game(headless=True, fixed_delta=1 / 60)
+    game.load_scene(scene)
+    seen = {}
+
+    def update(ctx):
+        if ctx.time.frame == 2:
+            seen["start"] = ctx.scene["Hand"].transform.position
+        if ctx.time.frame == 50:
+            seen["end"] = ctx.scene["Hand"].transform.position
+
+    game.run(update, max_frames=51)
+    moved = sum((a - b) ** 2 for a, b in zip(seen["start"], seen["end"])) ** 0.5
+    assert moved > 0.3, f"the hand swung with the arm ({seen})"

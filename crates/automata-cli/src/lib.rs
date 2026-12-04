@@ -1464,6 +1464,20 @@ fn check_anim_graph(
     }
 }
 
+/// Why a bone track can't pose `entity`'s model (`None`: it can),
+/// following the entity's name.
+fn bone_lacks(
+    base: &Path,
+    entity: &automata_core::scene_file::EntityData,
+    bone: &str,
+) -> Option<String> {
+    match model_rig(base, entity) {
+        None => Some(" has no animated model".to_string()),
+        Some(rig) if rig.node(bone).is_none() => Some(format!("'s model has no bone {bone:?}")),
+        Some(_) => None,
+    }
+}
+
 /// Checks an Animation's clip files: each exists inside the project and
 /// reads, makes sense (see [`automata_assets::KeyClip::problems`]), and
 /// animates entities that exist and have what it keys.
@@ -1530,6 +1544,18 @@ fn check_clip_files(
                 continue;
             };
             let name = target.name.as_deref().unwrap_or("the entity");
+            if let Some((bone, _)) = automata_assets::key_clip::bone_property(&track.property) {
+                // A targeted bone track was already reported.
+                if track.target.is_empty() {
+                    if let Some(missing) = bone_lacks(base, entity, bone) {
+                        out.push(Message::warn(format!(
+                            "{who}: clip {rel} keys {} but {name}{missing} (that track does nothing)",
+                            track.property
+                        )));
+                    }
+                }
+                continue;
+            }
             if let Some(missing) = key_target_lacks(target, &track.property, track.keys.first()) {
                 out.push(Message::warn(format!(
                     "{who}: clip {rel} keys {} but {name} {missing} (that track does nothing)",
@@ -1565,6 +1591,20 @@ fn check_clip_files(
 
 /// What `target` lacks for a track keying `property` (with `first` its
 /// first key), as the end of a sentence, or `None` when it has it.
+/// The rig of the animated model `entity` shows, if any.
+fn model_rig(
+    base: &Path,
+    entity: &automata_core::scene_file::EntityData,
+) -> Option<std::sync::Arc<automata_assets::Rig>> {
+    let Some(automata_core::scene_file::PrimitiveData::Model { path }) =
+        entity.mesh_visual.as_ref().map(|m| &m.primitive)
+    else {
+        return None;
+    };
+    let path = automata_assets::join_relative(base, path);
+    automata_assets::load(path.to_str()?).ok()?.rig.clone()
+}
+
 fn key_target_lacks(
     target: &automata_core::scene_file::EntityData,
     property: &str,
@@ -3623,6 +3663,13 @@ mod tests {
         );
         lift.key(
             "",
+            "bone.Arm.rotation",
+            0.0,
+            KeyValue::Vec3([0.0; 3]),
+            Ease::Linear,
+        );
+        lift.key(
+            "",
             "transform.wobble",
             0.0,
             KeyValue::Float(1.0),
@@ -3681,6 +3728,7 @@ mod tests {
             "Warning Lift: clip anims/lift.clip.ron keys transform.position but Lamp has no Transform",
             "Warning Lift: clip anims/lift.clip.ron animates \"Nobody\", but no entity has that name",
             "Lift has no attribute \"floor\" (the clip adds one)",
+            "keys bone.Arm.rotation but Lift has no animated model (that track does nothing)",
             "Warning Lift: clip anims/lift.clip.ron: transform.wobble",
             "Error Broken: clip file anims/bad.clip.ron doesn't read",
             "Error Broken: clip file anims/ghost.clip.ron not found",

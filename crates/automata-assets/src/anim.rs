@@ -250,6 +250,10 @@ pub struct KeyChannel {
     /// Whether it's a rotation: Euler degrees in the keys, a quaternion in
     /// the node.
     pub rotation: bool,
+    /// Whether the node is one of the model's own bones (a
+    /// `bone.<name>.*` track): the keys set its rotation or position
+    /// directly, like a model clip's channel, instead of encoding a value.
+    pub bone: bool,
     /// The keys.
     pub track: std::sync::Arc<crate::key_clip::Track>,
 }
@@ -313,7 +317,23 @@ impl KeyChannel {
         let (Some(v), Some(trs)) = (self.track.sample(time), pose.0.get_mut(self.node)) else {
             return;
         };
+        if self.bone {
+            if self.rotation {
+                trs.rotation = Self::bone_rotation([v[0], v[1], v[2]]);
+            } else {
+                trs.translation = Vec3::new(v[0], v[1], v[2]);
+            }
+            return;
+        }
         *trs = Self::encode(v, self.rotation);
+    }
+
+    /// A bone key's turn: Euler degrees (XYZ order, like `Transform`) as
+    /// a quaternion.
+    #[must_use]
+    pub fn bone_rotation(degrees: [f32; 3]) -> Quat {
+        let [x, y, z] = degrees.map(f32::to_radians);
+        Quat::from_euler(glam::EulerRot::XYZ, x, y, z)
     }
 }
 

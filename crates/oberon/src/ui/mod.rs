@@ -33,6 +33,7 @@ mod anim_panels;
 pub mod assets_panel;
 pub mod attributes;
 mod block;
+pub mod bone_posing;
 pub mod brush;
 pub mod clip_files;
 mod code_view;
@@ -1099,6 +1100,17 @@ enum Drag {
         start: TransformData,
         free: TransformData,
     },
+    /// Dragging the gizmo on a posed bone (see [`bone_posing`]): `start`
+    /// is the bone's world transform at the press, `free` where the drag
+    /// has got to before snapping.
+    Bone {
+        node: usize,
+        mode: GizmoMode,
+        axis: usize,
+        last: (f32, f32),
+        start: TransformData,
+        free: TransformData,
+    },
     /// A foliage brush stroke on an entity.
     Brush {
         id: u64,
@@ -1342,6 +1354,8 @@ pub struct Ui {
     animed: anim_editor::AnimEditor,
     /// The Animation panel (dope sheet).
     keyed: key_editor::KeyEditor,
+    /// Bone posing in the scene view (see [`bone_posing`]).
+    posing: bone_posing::BonePosing,
     /// Drag-selecting text (`true` = whole lines from the gutter).
     code_drag: Option<bool>,
     /// The completion popup's rectangle this frame.
@@ -1459,6 +1473,7 @@ impl Ui {
             mated: material_editor::MaterialEditor::default(),
             animed: anim_editor::AnimEditor::default(),
             keyed: key_editor::KeyEditor::default(),
+            posing: bone_posing::BonePosing::default(),
             code_drag: None,
             code_popup: None,
             code_clicks: None,
@@ -6245,7 +6260,18 @@ impl Ui {
         let selected = doc.selected_index().map(|i| &doc.entities[i]);
         // The foliage brush takes the left button while it's on.
         let brushing = self.brush_target(doc);
-        let gizmo = if editing && brushing.is_none() {
+        // The Animation panel's rigged model shows its skeleton; a picked
+        // bone takes the gizmo.
+        let bones = if editing { self.bone_scene(doc) } else { None };
+        let bone_gizmo = if editing && brushing.is_none() {
+            self.bone_gizmo(bones.as_ref(), doc, &proj)
+        } else {
+            None
+        };
+        let posed = bone_gizmo.as_ref().map(|(node, g)| (*node, g.mode));
+        let gizmo = if let Some((_, g)) = bone_gizmo {
+            Some(g)
+        } else if editing && brushing.is_none() {
             selected
                 .and_then(|e| doc.world_transform(e))
                 .and_then(|t| Gizmo::build(self.gizmo, &t, &proj))
@@ -6364,6 +6390,44 @@ impl Ui {
         // --- Left button: select / gizmo drag / orbit drag. ---
         let drag = self.drag;
         match drag {
+            Drag::Bone {
+                node,
+                mode,
+                axis,
+                last,
+                start,
+                mut free,
+            } => {
+                if raw.down {
+                    let delta = (raw.x - last.0, raw.y - last.1);
+                    if delta != (0.0, 0.0) {
+                        if let Some(g) = Gizmo::build(mode, &free, &proj) {
+                            free = g.drag(axis, &free, (raw.x, raw.y), delta);
+                        }
+                        // Turns snap like an entity's (Ctrl flips it);
+                        // moves don't: the grid is far too coarse for bones.
+                        let snapping = self.prefs.snap.enabled != raw.ctrl;
+                        let world = if snapping && mode == GizmoMode::Rotate {
+                            self.prefs.snap.apply(mode, axis, &start, &free)
+                        } else {
+                            free
+                        };
+                        self.drag_bone(doc, node, mode, &world);
+                    }
+                    self.drag = Drag::Bone {
+                        node,
+                        mode,
+                        axis,
+                        last: (raw.x, raw.y),
+                        start,
+                        free,
+                    };
+                    self.cursor = CursorHint::Grabbing;
+                } else {
+                    self.drag = Drag::None;
+                    self.key_end_gesture();
+                }
+            }
             Drag::Gizmo {
                 id,
                 axis,
@@ -6690,27 +6754,56 @@ impl Ui {
                     gizmo.as_ref().and_then(|g| g.hit(p.x, p.y))
                 };
                 let held = selected.and_then(|e| Some((e.id, doc.world_transform(e)?)));
-                self.drag = match (handle, held) {
-                    (Some(axis), Some((id, t))) => Drag::Gizmo {
-                        id,
-                        axis,
-                        last: (p.x, p.y),
-                        start: t,
-                        free: t,
-                    },
-                    _ => Drag::ViewPress {
-                        start: (p.x, p.y),
-                        last: (p.x, p.y),
-                        orbiting: p.alt,
-                        double: p.double_click,
-                        adding: !p.alt && (p.ctrl || p.shift),
-                    },
+                let bone_frame =
+                    posed.and_then(|(node, mode)| Some((node, mode, bones.as_ref()?.frame(node)?)));
+                // A click on a bone's dot picks it (again: back to the
+                // entity).
+                let dot = if handle.is_none() && !p.alt && !p.ctrl && !p.shift {
+                    bones.as_ref().and_then(|s| {
+                        Some((s.id, s.rig.nodes[s.bone_at(&proj, p.x, p.y)?].name.clone()))
+                    })
+                } else {
+                    None
                 };
+                if let Some((id, name)) = dot {
+                    let again = self.posing.bone.as_deref() == Some(name.as_str())
+                        && doc.selected == Some(id);
+                    self.pose_bone((!again).then_some(name));
+                    if doc.selected != Some(id) {
+                        self.out.push(Intent::Select(Some(id)));
+                    }
+                    self.drag = Drag::None;
+                } else {
+                    self.drag = match (handle, held, bone_frame) {
+                        (Some(axis), _, Some((node, mode, t))) => Drag::Bone {
+                            node,
+                            mode,
+                            axis,
+                            last: (p.x, p.y),
+                            start: t,
+                            free: t,
+                        },
+                        (Some(axis), Some((id, t)), None) => Drag::Gizmo {
+                            id,
+                            axis,
+                            last: (p.x, p.y),
+                            start: t,
+                            free: t,
+                        },
+                        _ => Drag::ViewPress {
+                            start: (p.x, p.y),
+                            last: (p.x, p.y),
+                            orbiting: p.alt,
+                            double: p.double_click,
+                            adding: !p.alt && (p.ctrl || p.shift),
+                        },
+                    };
+                }
             }
             _ => {}
         }
         self.hover_axis = match self.drag {
-            Drag::Gizmo { axis, .. } => Some(axis),
+            Drag::Gizmo { axis, .. } | Drag::Bone { axis, .. } => Some(axis),
             Drag::None if inside => gizmo.as_ref().and_then(|g| g.hit(p.x, p.y)),
             _ => None,
         };
@@ -6784,6 +6877,16 @@ impl Ui {
                     canvas.fill_rect(x0, y0, w, h, fill);
                     canvas.stroke_rect(x0, y0, w, h, color::accent(), 1.0);
                 }
+            }
+            if let Some(s) = &bones {
+                let hover = match self.drag {
+                    Drag::None if inside && self.hover_axis.is_none() => s.bone_at(&proj, p.x, p.y),
+                    _ => None,
+                };
+                if hover.is_some() {
+                    self.cursor = CursorHint::Pointer;
+                }
+                self.draw_skeleton(canvas, s, doc, &proj, hover);
             }
             if let Some(g) = &gizmo {
                 draw_gizmo(canvas, g, self.hover_axis);

@@ -62,6 +62,8 @@ pub struct ViewportRenderer {
     entities: Vec<automata_scene::Entity>,
     /// The entity the Inspector's animation preview last posed.
     previewed: Option<automata_scene::Entity>,
+    /// The models the Animation panel's bone keys pose, by document id.
+    bone_posed: Vec<u64>,
     /// The material editor's preview.
     material: MaterialPreview,
 }
@@ -229,6 +231,7 @@ impl ViewportRenderer {
             edit_colliders: None,
             entities: Vec::new(),
             previewed: None,
+            bone_posed: Vec::new(),
             material: MaterialPreview::default(),
         }
     }
@@ -573,6 +576,55 @@ impl ViewportRenderer {
         // What's attached to it follows.
         automata_scene::attach_to_bones(world);
         self.previewed = Some(entity);
+    }
+
+    /// Shows the Animation panel's bone poses (per document id, one local
+    /// transform per rig node) on their models in the edit-time world.
+    /// Models posed before but not now go back to their clip's first
+    /// frame. Call after [`Self::preview_animation`].
+    pub fn pose_bones(&mut self, doc: &Document, poses: &[(u64, automata_assets::anim::Pose)]) {
+        if self.built_counter.is_none() {
+            return;
+        }
+        let entity_of = |id: u64| {
+            let i = doc.entities.iter().position(|e| e.id == id)?;
+            self.entities.get(i).copied()
+        };
+        let stale: Vec<automata_scene::Entity> = self
+            .bone_posed
+            .iter()
+            .filter(|id| !poses.iter().any(|(p, _)| p == *id))
+            .filter_map(|&id| entity_of(id))
+            .collect();
+        let posed: Vec<(automata_scene::Entity, &automata_assets::anim::Pose)> = poses
+            .iter()
+            .filter_map(|(id, pose)| Some((entity_of(*id)?, pose)))
+            .collect();
+        if stale.is_empty() && posed.is_empty() && self.bone_posed.is_empty() {
+            return;
+        }
+        let world = self.scene.world_mut();
+        for entity in stale {
+            let clip = world
+                .get::<&automata_scene::Animation>(entity)
+                .map(|a| a.clip.clone())
+                .unwrap_or_default();
+            pose_model(world, entity, &clip, 0.0);
+        }
+        for (entity, pose) in posed {
+            let palette = {
+                let Ok(mut animator) = world.get::<&mut automata_scene::Animator>(entity) else {
+                    continue;
+                };
+                animator.show_pose(pose);
+                animator.palette()
+            };
+            if let Ok(mut renderer) = world.get::<&mut automata_scene::MeshRenderer>(entity) {
+                renderer.joints = Some(palette);
+            }
+        }
+        automata_scene::attach_to_bones(world);
+        self.bone_posed = poses.iter().map(|(id, _)| *id).collect();
     }
 
     /// Where the bones the document's attached entities follow are in the

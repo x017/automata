@@ -113,6 +113,65 @@ While the game runs, the panel's playhead follows its clip if the entity
 plays that clip, so you can see which key the game is at. Editing waits
 until you stop.
 
+## Posing bones
+
+A clip on an entity that shows a rigged model can key the model's own
+bones, so you can make short character clips (a wave, a bow, a reload)
+without Blender.
+
+1. Select the model and open its clip in the Animation panel. If you
+   need a new clip, use the clip picker's **New Clip**.
+2. The model's skeleton shows in the scene view as dots joined by lines.
+   Dots of keyed bones are drawn in the accent colour. **Click a dot** to
+   pick that bone, or choose one from **Bone ▾** in the panel's toolbar,
+   where keyed bones are listed first.
+3. The gizmo moves to the bone. Drag a ring of the **Rotate** gizmo
+   (**E**) to turn the bone about its joint. Each drag sets a key at the
+   playhead, and you can undo the whole drag with one **Ctrl+Z**. In
+   **Move** mode (**W**) the gizmo moves the bone instead, which is
+   useful for the hips. Turns snap like an entity's if snapping is on, and
+   **Ctrl** flips snapping for one drag.
+4. Move the playhead and pose again. Press **Space** to play it.
+
+Click the picked bone's dot again, or choose **None** from **Bone ▾**, to
+go back to moving the entity.
+
+**Mirror** flips the pose at the playhead from left to right. Each bone
+takes its other-side bone's pose, and bones down the middle turn the
+other way. **Shift+click Mirror** copies only the picked bone's limb (the
+bone and the bones below it) to the other side. Bones pair up by their
+names: `UpperArm.L`/`.R`, `hand_l`/`_r`, `L_Thigh`/`R_Thigh`, `HandL`/`HandR`,
+`LeftFoot`/`RightFoot`. A model faces +Z, so its left side is +X. Mirroring
+works best on a model whose rest pose is symmetric, as most rigs are.
+
+**Rest Pose** keys every bone the clip keys back to the model's rest pose
+(often a T-pose or A-pose) at the playhead. With a bone picked, only that
+bone goes back.
+
+The keys are ordinary tracks with no target:
+
+```ron
+(property: "bone.DEF-forearm.R.rotation", keys: [
+    (time: 0, value: (1.79, -0.564, -35), ease: "in_out_sine"),
+    (time: 0.5, value: (1.237, -0.952, -75), ease: "in_out_sine"),
+]),
+```
+
+* `bone.<name>.rotation` is the bone's turn from its parent bone, as
+  Euler degrees (X, then Y, then Z), the way a clip made in Blender
+  stores it. Oberon works the numbers out from the gizmo, so you rarely
+  type them. `(0, 0, 0)` means "lined up with the parent bone", which is
+  usually not the rest pose.
+* `bone.<name>.position` is the bone's place in its parent's space, in the
+  model's units.
+* Bone names can contain dots and colons (`mixamorig:LeftArm`).
+
+A clip with bone keys poses the model from its rest pose. Bones the clip
+doesn't key stay at rest; they don't keep the model's own `"Idle"`. Play
+it like any clip, crossfades included. Laying a few keyed bones over
+another clip that's playing (an arm waving over a walk) isn't possible
+yet.
+
 ## What a clip holds
 
 | Field | What it is |
@@ -151,6 +210,7 @@ Write values plainly:
 | `audio_source.volume` | number | Audio Source (a playing sound gets louder or quieter as it plays) |
 | `attributes.<name>` | number, flag, vector or colour | Nothing. The clip adds the attribute if it's missing. An existing attribute keeps its type, so an `Int` stays a whole number. Text can't be animated |
 | `material.p0`, `material.p1` (or `.x` … `.w` of either) | 4 numbers, or one | A [material file with a custom shader](shaders.md): the shader's numbers |
+| `bone.<name>.rotation`, `bone.<name>.position` | vector | An animated model with that bone, and no `target`. See [Posing bones](#posing-bones) |
 
 ### Targets
 
@@ -228,6 +288,10 @@ The [API reference](../api-reference.md#animation) has the full list.
 a pulsing lamp, each on its own clip and with no scripts. Open it in
 Oberon and select each one to see its clip in the Animation panel.
 
+[Pose Studio](../../../examples/oberon/pose_studio/README.md) has two
+mannequins (a CC0 53-bone rig) that wave and bow on clips made only of
+bone keys. Select one to see its skeleton and pose it.
+
 ## Checking clips
 
 `automata check` (and **Export**) reads every clip file a scene uses. It
@@ -235,7 +299,9 @@ reports clip files that are missing, unreadable, or outside the project.
 It warns about properties that can't be keyed, values of the wrong kind,
 and targets that don't exist. It also warns when a target lacks what a
 track keys, such as a `point_light.intensity` track on an entity with no
-Point Light.
+Point Light. A bone track gets a warning when the entity has no animated
+model, when its model has no bone by that name, or when the track has a
+`target`.
 
 ## Troubleshooting
 
@@ -248,6 +314,12 @@ Point Light.
   value, or close the panel to change the scene's own value.
 * **A track does nothing.** Run `automata check`. Usually the property is
   misspelt, or the target is missing the component the track keys.
+* **A bone doesn't move.** Bone tracks pose the entity's own model, so
+  leave `target` out. Check the bone's name in **Bone ▾**: names are
+  case-sensitive, and `automata check` warns about names the model lacks.
+* **Mirror twists a limb.** The model's rest pose isn't quite symmetric,
+  or its side bones aren't named in a way Oberon pairs up. Copy the limb
+  with **Shift+click Mirror** and fix what's left with the gizmo.
 * **The object snaps back when the clip ends.** A clip that loops starts
   over. Set `looping: false` in the file, or untick **Loop**, so it holds
   its last frame.

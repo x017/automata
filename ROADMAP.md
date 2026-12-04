@@ -1765,7 +1765,7 @@ Planned after F1a: making animations and cutscenes in Oberon, not only
 playing them. The decisions, reasons and open questions are in
 [`NEXT_PLANS.md` #9](NEXT_PLANS.md#9-keyframe-animation-and-cutscenes--proposed).
 
-### G1. Keyframe animation 🔨 L
+### G1. Keyframe animation ✅ L
 Clips made in Oberon that animate entity properties (transforms, colours,
 lights, cameras, attributes, shader parameters) and play through the same
 Animation component and graphs as model clips.
@@ -1821,9 +1821,30 @@ Play the playhead follows the clip when the entity plays it. Example:
 [Key Yard](examples/oberon/key_yard/README.md) (a gate on a hinge, a lift
 and a pulsing lamp).
 
-#### G1c. Bone posing ⬜ M
+#### G1c. Bone posing ✅ M
 Pose a rigged model's bones in the viewport and key them into a clip, with
 mirror-pose and rest-pose, for short character clips without Blender.
+
+Done: clips key a model's own bones with `bone.<name>.rotation` (Euler
+degrees from the parent bone, like a Blender clip's channel) and
+`bone.<name>.position`. Bone names may hold dots and colons. The runtime
+binds these tracks to the real rig nodes and poses from the rest pose, so
+they crossfade and fire events like any clip. `automata check` warns about
+bone tracks with a target, on an entity without an animated model, or for a
+bone the model lacks; `at.Clip` keys them too. In Oberon, the Animation
+panel's rigged model shows its skeleton in the scene view. Clicking a dot,
+or **Bone ▾** in the toolbar, picks a bone. The gizmo then sits on the
+bone: Rotate turns it about its joint (with angle snapping) and Move moves
+it, each drag keying the playhead as one undo step. **Mirror** flips the
+pose left to right (bones pair by `.L`/`.R`, `_l`/`_r`, `L_`/`R_`,
+`HandL`/`HandR` and `Left`/`Right` names), **Shift+Mirror** copies the
+picked limb to the other side, and **Rest Pose** keys the keyed bones (or
+the picked one) back to rest. The renderer shows the pose on the model, and
+attached props follow. Example:
+[Pose Studio](examples/oberon/pose_studio/README.md), two CC0 mannequins
+(Quaternius' 53-bone Universal Animation Library rig) that wave and bow on
+bone keys. Not yet: laying keyed bones over a playing clip, and keying IK
+targets (left open in NEXT_PLANS #9).
 
 ### G2. Cutscenes ⬜ L
 A timeline of tracks bound to scene entities: camera shots, animations,
@@ -2718,7 +2739,7 @@ Reorder any time by telling me.
 | 67 | F1i Competitive: server-checked movement | L | ✅ |
 | 68 | G1a Keyframe clips | M | ✅ |
 | 69 | G1b Oberon Animation panel | L | ✅ |
-| 70 | G1c Bone posing | M | ⬜ |
+| 70 | G1c Bone posing | M | ✅ |
 | 71 | G2a Cutscene runtime | M | ⬜ |
 | 72 | G2b Oberon Timeline | L | ⬜ |
 | 73 | J1a Machine-readable engine | M | ⬜ |
