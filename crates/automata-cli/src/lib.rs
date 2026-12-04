@@ -851,6 +851,9 @@ fn check_entity(
         let who = entity.name.as_deref().unwrap_or("an entity");
         check_video(project, base, who, video, entity.mesh_visual.is_some(), out);
     }
+    if let Some(player) = &entity.cutscene_player {
+        check_cutscene(project, base, file, entity, player, out);
+    }
     if let Some(net) = &entity.network_object {
         let who = entity.name.as_deref().unwrap_or("an entity");
         check_network_object(who, net, &entity.attributes, out);
@@ -1824,6 +1827,103 @@ fn check_layer_names(
                      Settings"
                 )
             }));
+        }
+    }
+}
+
+/// Checks a Cutscene Player: a file that's set, present inside the project
+/// and reads; what's wrong in it (see
+/// [`automata_assets::cutscene::Cutscene::problems`]); the entities it
+/// names exist (and have a Video Player for its video cues); its sounds
+/// are there; and it's the only one playing on start.
+fn check_cutscene(
+    project: &Path,
+    base: &Path,
+    file: &automata_core::scene_file::SceneFile,
+    entity: &automata_core::scene_file::EntityData,
+    player: &automata_core::CutscenePlayer,
+    out: &mut Vec<Message>,
+) {
+    let who = entity.name.as_deref().unwrap_or("an entity");
+    if player.play_on_start {
+        let first = file
+            .entities
+            .iter()
+            .find(|e| e.cutscene_player.as_ref().is_some_and(|p| p.play_on_start));
+        if first.is_some_and(|e| !std::ptr::eq(e, entity)) {
+            out.push(Message::warn(format!(
+                "{who}: another Cutscene Player plays on start first, so this one waits \
+                 for a script"
+            )));
+        }
+    }
+    let rel = player.file.trim();
+    if rel.is_empty() {
+        out.push(Message::warn(format!(
+            "{who}: the Cutscene Player has no file and plays nothing"
+        )));
+        return;
+    }
+    let path = if Path::new(rel).is_absolute() {
+        PathBuf::from(rel)
+    } else {
+        automata_assets::join_relative(base, rel)
+    };
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        out.push(Message::error(format!("{who}: cutscene {rel} not found")));
+        return;
+    };
+    let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    if !canon(&path).starts_with(canon(project)) {
+        out.push(Message::error(format!(
+            "{who}: cutscene {rel} is outside the project folder and won't ship"
+        )));
+        return;
+    }
+    let cut = match automata_assets::cutscene::Cutscene::parse(&text) {
+        Ok(cut) => cut,
+        Err(e) => {
+            out.push(Message::error(format!(
+                "{who}: cutscene {rel} doesn't read: {e}"
+            )));
+            return;
+        }
+    };
+    for problem in cut.problems() {
+        out.push(Message::warn(format!("{who}: cutscene {rel}: {problem}")));
+    }
+    let named = |name: &str| {
+        file.entities
+            .iter()
+            .find(|e| e.name.as_deref() == Some(name))
+    };
+    for name in cut.entities() {
+        if named(&name).is_none() {
+            out.push(Message::warn(format!(
+                "{who}: cutscene {rel} names {name:?}, but no entity has that name"
+            )));
+        }
+    }
+    for track in &cut.tracks {
+        match track {
+            automata_assets::cutscene::CutsceneTrack::Video { entity: name, .. } => {
+                if named(name).is_some_and(|e| e.video_player.is_none()) {
+                    out.push(Message::warn(format!(
+                        "{who}: cutscene {rel} cues {name:?}'s video, but it has no Video Player"
+                    )));
+                }
+            }
+            automata_assets::cutscene::CutsceneTrack::Audio { sounds } => {
+                let mut seen: Vec<&str> = Vec::new();
+                for sound in sounds.iter().map(|s| s.sound.trim()) {
+                    if sound.is_empty() || seen.contains(&sound) {
+                        continue; // problems() says so; once per file
+                    }
+                    seen.push(sound);
+                    check_sound(project, base, &format!("{who}: cutscene {rel}"), sound, out);
+                }
+            }
+            _ => {}
         }
     }
 }
@@ -3549,6 +3649,98 @@ mod tests {
             "{texts:#?}"
         );
         assert!(!has("Plain"), "{texts:#?}");
+    }
+
+    #[test]
+    fn validation_checks_cutscene_players() {
+        use automata_assets::cutscene::{Cutscene, CutsceneTrack, EventItem, SoundItem, VisKey};
+        use automata_core::scene_file::{EntityData, SceneFile};
+        let dir = project("cutscenes");
+        std::fs::create_dir_all(dir.join("cutscenes")).unwrap();
+        let mut good = Cutscene::new();
+        good.tracks.push(CutsceneTrack::Visibility {
+            entity: "Door".into(),
+            keys: vec![VisKey {
+                time: 0.5,
+                visible: false,
+            }],
+        });
+        good.save(&dir.join("cutscenes/good.cutscene.ron")).unwrap();
+        let mut odd = Cutscene::new();
+        odd.tracks.push(CutsceneTrack::Visibility {
+            entity: "Nobody".into(),
+            keys: vec![VisKey {
+                time: 0.5,
+                visible: true,
+            }],
+        });
+        odd.tracks.push(CutsceneTrack::Video {
+            entity: "Door".into(),
+            cues: Vec::new(),
+        });
+        odd.tracks.push(CutsceneTrack::Audio {
+            sounds: vec![SoundItem::new(0.0, "sounds/missing.ogg")],
+        });
+        odd.tracks.push(CutsceneTrack::Events {
+            events: vec![EventItem {
+                time: 1.0,
+                name: "finished".into(),
+            }],
+        });
+        odd.save(&dir.join("cutscenes/odd.cutscene.ron")).unwrap();
+        std::fs::write(dir.join("cutscenes/bad.cutscene.ron"), "(tracks: oops)").unwrap();
+        let player = |name: &str, file: &str, on_start: bool| EntityData {
+            name: Some(name.into()),
+            cutscene_player: Some(automata_core::CutscenePlayer {
+                play_on_start: on_start,
+                ..automata_core::CutscenePlayer::new(file)
+            }),
+            ..Default::default()
+        };
+        let scene = SceneFile {
+            version: 1,
+            entities: vec![
+                EntityData {
+                    name: Some("Door".into()),
+                    ..Default::default()
+                },
+                player("Intro", "cutscenes/good.cutscene.ron", true),
+                player("Odd", "cutscenes/odd.cutscene.ron", true),
+                player("Bad", "cutscenes/bad.cutscene.ron", false),
+                player("Ghost", "cutscenes/ghost.cutscene.ron", false),
+                player("Empty", "", false),
+            ],
+        };
+        std::fs::write(dir.join("level.ron"), scene.to_ron().unwrap()).unwrap();
+        let cfg = BuildConfig {
+            name: "Cuts".into(),
+            start_scene: Some("level.ron".into()),
+            ..BuildConfig::default()
+        };
+        let texts: Vec<String> = validate(&dir, &cfg)
+            .iter()
+            .map(|m| format!("{:?} {}", m.level, m.text))
+            .collect();
+        let has = |s: &str| texts.iter().any(|t| t.contains(s));
+        assert!(!has("Intro"), "a good cutscene is fine: {texts:#?}");
+        for expected in [
+            "Warning Odd: another Cutscene Player plays on start first",
+            "Warning Odd: cutscene cutscenes/odd.cutscene.ron names \"Nobody\", but no entity has that name",
+            "Warning Odd: cutscene cutscenes/odd.cutscene.ron cues \"Door\"'s video, but it has no Video Player",
+            "Error Odd: cutscene cutscenes/odd.cutscene.ron: sound sounds/missing.ogg not found",
+            "Warning Odd: cutscene cutscenes/odd.cutscene.ron: ",
+            "Error Bad: cutscene cutscenes/bad.cutscene.ron doesn't read",
+            "Error Ghost: cutscene cutscenes/ghost.cutscene.ron not found",
+            "Warning Empty: the Cutscene Player has no file",
+        ] {
+            assert!(has(expected), "{expected}: {texts:#?}");
+        }
+        assert!(
+            texts
+                .iter()
+                .any(|t| t.contains("odd.cutscene.ron: ") && t.contains("finished")),
+            "reserved event names: {texts:#?}"
+        );
     }
 
     #[test]

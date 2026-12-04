@@ -173,6 +173,10 @@ impl<'a, F: FnMut(&mut AppContext<'_>)> Runtime<'a, F> {
         for event in self.state.gamepads.drain_events() {
             self.world.events_mut().send(event);
         }
+        let skip = crate::cutscene::skip_pressed(
+            &self.state.input,
+            self.world.events().read::<automata_input::GamepadEvent>(),
+        );
         if let Some(timestep) = self.config.physics_timestep {
             self.world
                 .drive_vehicles(&self.state.input, &self.state.gamepads, feed.drive);
@@ -201,7 +205,7 @@ impl<'a, F: FnMut(&mut AppContext<'_>)> Runtime<'a, F> {
                 renderer.set_quality(quality);
             }
         }
-        self.run_scene_systems(delta);
+        self.run_scene_systems(delta, skip);
 
         if *self.quit_requested {
             return FrameStep::Quit;
@@ -217,12 +221,13 @@ impl<'a, F: FnMut(&mut AppContext<'_>)> Runtime<'a, F> {
     /// scene-to-renderer bridge, after the game update. Plain-data
     /// `MeshVisual` components become GPU-backed `MeshRenderer`s here, the
     /// first frame a renderer is available.
-    fn run_scene_systems(&mut self, delta: Duration) {
+    fn run_scene_systems(&mut self, delta: Duration, skip: bool) {
         self.world.scene_mut().update();
         if let Some(renderer) = &self.state.renderer {
             automata_scene::materialize_visuals(self.world.scene_mut().world_mut(), renderer);
             automata_scene::load_particle_textures(self.world.scene_mut().world_mut(), renderer);
         }
+        self.world.run_cutscenes(delta.as_secs_f32(), skip);
         self.world.animate(delta.as_secs_f32());
         automata_scene::simulate_particles(self.world.scene_mut().world_mut(), delta.as_secs_f32());
         automata_scene::record_draw_list(self.world.scene().world(), &mut self.state.draw);

@@ -573,6 +573,8 @@ class BridgeBackend(api.Backend):
         self.snap_take = []
         self.snap_restore = None
         self.snap_forget = []
+        self.cutscene = None  # the cutscene playing and its news, from each frame
+        self.cut_ops = []  # ctx.cutscene's requests, sent back with the reply
 
     def networking(self):
         return True  # Oberon runs the session; requests go back in the reply
@@ -702,6 +704,12 @@ class BridgeBackend(api.Backend):
             self.shapes, origin, direction, max_distance, ignore_id, self.meshes, self.index,
             skip,
         )
+
+    def cutscene_state(self):
+        return self.cutscene
+
+    def cutscene_request(self, op):
+        self.cut_ops.append(list(op))
 
     def source_playing(self, entity):
         return entity.id in self.playing
@@ -895,6 +903,8 @@ class Runner:
         self.backend.net = msg.get("net")
         self.backend.water = msg.get("water", [])
         self.backend.gfx = msg.get("gfx")
+        # The cutscene playing ({"path", "time", ...}) and its recent news.
+        self.backend.cutscene = msg.get("cut")
         # [step, "hash"] as the frame starts, and the steps the last reply's
         # snapshots were taken at.
         phys = msg.get("phys")
@@ -943,6 +953,9 @@ class Runner:
             reply["lock"] = out.lock
         if out.settings:
             reply["settings"] = out.settings
+        if self.backend.cut_ops:
+            reply["cut"] = self.backend.cut_ops
+            self.backend.cut_ops = []
         if self.backend.splashes:
             reply["splashes"] = self.backend.splashes
             self.backend.splashes = []

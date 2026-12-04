@@ -12,6 +12,7 @@
 pub mod app;
 pub mod audio_source;
 pub mod config;
+pub mod cutscene;
 #[cfg(not(any(target_os = "android", target_os = "emscripten")))]
 mod driver;
 pub mod error;
@@ -31,6 +32,8 @@ pub mod winit_input;
 
 pub use app::{AppContext, AppState, Application, DriveFeed, FrameFeed, SharedAudio, WorldState};
 pub use audio_source::{AudioCommand, AudioSource, AudioSourcePlayer};
+/// Cutscene components scene files carry (see [`cutscene`]).
+pub use automata_scene::{CutsceneOptions, CutscenePlayer, Hidden};
 pub use config::EngineConfig;
 pub use error::{Error, Result};
 pub use keyed::apply_keyed_values;

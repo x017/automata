@@ -2135,6 +2135,10 @@ pub enum StagedComponent {
     AudioSource(automata_core::AudioSource),
     /// A video the entity plays, full screen or on its mesh.
     VideoPlayer(automata_core::VideoPlayer),
+    /// A cutscene the entity plays.
+    CutscenePlayer(automata_scene::CutscenePlayer),
+    /// Kept out of the picture and physics queries.
+    Hidden,
     /// Copied to every player in a network game.
     NetworkObject(automata_core::NetworkObject),
     /// Makes particles.
@@ -2190,7 +2194,7 @@ fn extract_media(obj: &Bound<'_, PyAny>) -> Option<StagedComponent> {
     if let Ok(p) = obj.cast::<PyPhysicsSettings>() {
         return Some(StagedComponent::PhysicsSettings(p.get().inner()));
     }
-    None
+    crate::cutscene::extract(obj)
 }
 
 /// Extracts a staged component from an arbitrary Python object, raising a
@@ -2310,7 +2314,7 @@ pub fn extract_component(obj: &Bound<'_, PyAny>) -> PyResult<StagedComponent> {
         "unsupported component type {typename}; expected Transform, Camera3D, Camera2D, \
          RigidBody, Collider3D, Collider2D, CharacterController, CharacterVelocity, \
          MeshRenderer, DirectionalLight, PointLight, SpotLight, Environment, PostShader, Water, \
-         AudioSource, VideoPlayer, NetworkObject, ParticleEmitter, Animation, Grass, Scatter, Terrain, Joint, ForceZone, Vehicle, \
+         AudioSource, VideoPlayer, CutscenePlayer, Hidden, NetworkObject, ParticleEmitter, Animation, Grass, Scatter, Terrain, Joint, ForceZone, Vehicle, \
          Attach, NavAgent, Navigation, NavLink, Ragdoll, Sprite, Tilemap, CameraFollow2D, Layers2D, Block, PrefabBrush, or SnapPoint"
     )))
 }

@@ -1278,6 +1278,32 @@ impl EditorApp {
             }
             Intent::AddSound { path, at } => self.add_sound(&path, at),
             Intent::AddVideo(path) => self.add_video(&path),
+            Intent::AddCutscene(path) => {
+                let rel = self.doc.relative(&path);
+                let name = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .map(|n| n.split('.').next().unwrap_or(n).to_string())
+                    .filter(|n| !n.is_empty())
+                    .unwrap_or_else(|| "Cutscene".into());
+                let id = self.doc.create_cutscene(&rel, &name);
+                let name = self
+                    .doc
+                    .index_of(id)
+                    .map(|i| self.doc.entities[i].name().to_string())
+                    .unwrap_or_default();
+                self.ui.log(
+                    LogLevel::Info,
+                    format!("Added {name}: plays {rel} when the game starts"),
+                );
+            }
+            Intent::SetCutscene { id, path } => {
+                let rel = self.doc.relative(&path);
+                if self.doc.set_cutscene_file(id, &rel) {
+                    self.ui
+                        .log(LogLevel::Info, format!("Cutscene set to {rel}"));
+                }
+            }
             Intent::SetVideoClip { id, path } => {
                 if let Some(rel) = self.import_video(&path) {
                     if self.doc.set_video_clip(id, &rel) {
@@ -2591,7 +2617,13 @@ impl EditorApp {
                 self.ui.play = PlayState::Playing;
                 self.input.held.clear();
                 let setup = self.ui.players;
-                if scripts > 0 || runner || setup.multiplayer() {
+                // The runner also draws cutscenes' fades and subtitles.
+                let cutscenes = self
+                    .doc
+                    .entities
+                    .iter()
+                    .any(|e| e.data.cutscene_player.is_some());
+                if scripts > 0 || runner || cutscenes || setup.multiplayer() {
                     self.start_bridge(scripts);
                 }
                 if setup.multiplayer() {
@@ -3078,7 +3110,13 @@ impl EditorApp {
         let mut pad_names = Vec::new();
         if let Pads::Open(pads) = &mut self.gamepads {
             pads.update();
-            let _ = pads.drain_events();
+            let skip = pads.drain_events().iter().any(|e| {
+                matches!(e, automata_input::GamepadEvent::Button { button, pressed: true, .. }
+                    if automata_core::cutscene::SKIP_BUTTONS.contains(button))
+            });
+            if skip {
+                play.press_skip();
+            }
             keys.extend(bridge::held_pad_keys(pads));
             pad_names = pads
                 .connected_ids()
@@ -3354,6 +3392,16 @@ impl EditorApp {
             if !event.repeat && !self.ui.is_editing_text() && !self.ui.code_has_focus() {
                 if let Some(play) = self.play.as_mut().filter(|p| p.video_covers_screen()) {
                     play.skip_video();
+                }
+                // The cutscene skip keys (automata_core::cutscene::SKIP_KEYS).
+                let skip_key =
+                    matches!(code, KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space);
+                if let Some(play) = self
+                    .play
+                    .as_mut()
+                    .filter(|p| skip_key && p.cutscene_playing())
+                {
+                    play.press_skip();
                 }
             }
             self.input.held.insert(code);

@@ -82,6 +82,7 @@ __all__ = [
     "Attributes",
     "Camera",
     "Context",
+    "Cutscene",
     "Entity",
     "EntityAnimation",
     "EntityAudio",
@@ -1288,6 +1289,17 @@ class Entity:
             self._transform.scale = value.scale
 
     @property
+    def visible(self) -> bool:
+        """Whether it's drawn (and seen by raycasts and other physics
+        queries). False hides it and everything attached under it; its
+        colliders still block. Cutscenes' Visibility tracks set it too."""
+        return not self._read("hid", False)
+
+    @visible.setter
+    def visible(self, on: bool) -> None:
+        self._write("hid", not bool(on))
+
+    @property
     def character_velocity(self) -> Vec3 | None:
         """The Character Controller's velocity, or None without one."""
         return self._read("v")
@@ -1587,6 +1599,8 @@ class Entity:
         for key in ("p", "r", "s", "v", "cam"):
             if key in d and self._vals.get(key) is not None:
                 w[key] = self._vals[key]
+        if "hid" in d:
+            w["hid"] = bool(self._vals.get("hid"))
         if "attrs" in d and self._attrs is not None:
             w["attrs"] = dict(self._attrs)
         if "att" in d:
@@ -9108,6 +9122,131 @@ class Replay:
         return f"Replay({state}, frame={self.frame})"
 
 
+class _HeldInput:
+    """An input source that reports nothing held or pressed: what scripts
+    see while a cutscene holds input. Where the cursor is, whether it's
+    captured and which gamepads are connected still come through."""
+
+    touch_from_mouse = True
+    raw = None
+
+    def __init__(self, live):
+        self._live = live
+
+    def __getattr__(self, name):
+        return getattr(self._live, name)
+
+    def touches(self):
+        return []
+
+    def key_down(self, k):
+        return False
+
+    key_pressed = key_released = button_down = button_pressed = button_released = key_down
+
+    def mouse_delta(self):
+        return (0.0, 0.0)
+
+
+class Cutscene:
+    """``ctx.cutscene``: plays ``.cutscene.ron`` files (made in Oberon's
+    Cutscene editor or with :class:`automata.Cutscene`) and tells you about
+    the one playing::
+
+        def on_enter(self, other):
+            if not self.entity.state.get("seen"):
+                self.entity.state["seen"] = True
+                ctx.cutscene.play("cutscenes/gate.cutscene.ron")
+
+        ctx.subscribe("cutscene:finished", lambda msg: open_gate())
+        ctx.subscribe("cutscene:door_slam", lambda msg: shake())  # an event
+
+    A cutscene moves the camera through its shots, plays animations,
+    sounds and videos, shows and hides entities, fades the screen and
+    shows subtitles (keys of ``ctx.tr``'s tables, or plain text). While
+    one plays that holds input, scripts see no keys, buttons or mouse
+    movement, and Play's built-in controls rest. Enter, Space, or a
+    gamepad's Start or A skips a skippable one to its end state.
+
+    Its news comes on channels, with the file as the message's data:
+    ``cutscene:started``, ``cutscene:<event>`` for each event on its Events
+    track, ``cutscene:skipped`` (then ``cutscene:finished``),
+    ``cutscene:stopped`` and ``cutscene:finished``.
+
+    Requests apply after the frame's scripts have run, so ``playing``
+    turns True in the next frame.
+    """
+
+    def __init__(self, host):
+        self._host = host
+
+    def _st(self):
+        return self._host._cutscene
+
+    def play(self, path: str, skippable: bool = True, hold_input: bool = True) -> None:
+        """Plays the cutscene in ``path`` (relative to the scene's folder),
+        stopping any playing. ``skippable=False`` ignores the skip keys;
+        ``hold_input=False`` lets scripts and the built-in controls keep
+        the input."""
+        if not isinstance(path, (str, os.PathLike)):
+            raise TypeError(f"play takes a cutscene file's path, not {path!r}")
+        text = os.fspath(path).replace("\\", "/")
+        if not text.endswith(".ron"):
+            raise ValueError(f"cutscene files end in .cutscene.ron, not {text!r}")
+        self._host.backend.cutscene_request(["play", text, bool(skippable), bool(hold_input)])
+
+    def skip(self) -> None:
+        """Jumps the playing cutscene to its end state (even an unskippable
+        one): its last pose, camera, visibility and kept sounds; events
+        it hadn't reached don't fire."""
+        self._host.backend.cutscene_request(["skip"])
+
+    def stop(self) -> None:
+        """Stops the playing cutscene where it is, without its end state."""
+        self._host.backend.cutscene_request(["stop"])
+
+    @property
+    def playing(self) -> bool:
+        """Whether a cutscene is playing."""
+        return self._st() is not None
+
+    @property
+    def path(self) -> str | None:
+        """The file playing, or None."""
+        st = self._st()
+        return None if st is None else st.get("path")
+
+    @property
+    def time(self) -> float:
+        """Seconds into the cutscene playing (0 when none is)."""
+        st = self._st()
+        return 0.0 if st is None else float(st.get("time", 0.0))
+
+    @property
+    def length(self) -> float:
+        """How long the cutscene playing is, in seconds (0 when none is)."""
+        st = self._st()
+        return 0.0 if st is None else float(st.get("length", 0.0))
+
+    @property
+    def skippable(self) -> bool:
+        """Whether the player may skip the cutscene playing."""
+        st = self._st()
+        return bool(st and st.get("skippable"))
+
+    @property
+    def holds_input(self) -> bool:
+        """Whether the cutscene playing holds the input."""
+        st = self._st()
+        return bool(st and st.get("hold"))
+
+    def __repr__(self):
+        st = self._st()
+        if st is None:
+            return "Cutscene(none playing)"
+        return f"Cutscene({st.get('path')!r} at {float(st.get('time', 0.0)):.2f}s)"
+
+
 class Context:
     """The ``ctx`` every script function receives."""
 
@@ -9127,6 +9266,8 @@ class Context:
         #: Multiplayer: hosting, joining, players and messages (see :class:`Net`).
         self.net = Net(host)
         self.audio = Audio(host)
+        #: Plays cutscenes and tells you about the one playing (see :class:`Cutscene`).
+        self.cutscene = Cutscene(host)
         self.hud = Hud()
         #: Buttons, toggles, sliders, progress bars, panels (see :class:`Ui`).
         self.ui = Ui(host, self.hud, self.input)
@@ -10835,6 +10976,20 @@ class Backend:
     def source_playing(self, entity):
         return False
 
+    def cutscene_state(self):
+        """The cutscene playing as a dict, or None: ``path``, ``time``,
+        ``length``, ``skippable``, ``hold`` (it holds input), ``fade`` (an
+        RGBA covering the screen, or None), ``sub`` (the subtitle showing:
+        a string-table key or text, or None); plus ``news``, recent
+        ``[seq, path, channel]`` (see :class:`Cutscene`), which may be there
+        with no cutscene playing (then the dict has only ``news``)."""
+        return None
+
+    def cutscene_request(self, op):
+        """``ctx.cutscene``'s requests: ``["play", path, skippable,
+        hold_input]``, ``["skip"]`` or ``["stop"]``."""
+        raise RuntimeError("cutscenes need the engine (run_scene) or Oberon's Play")
+
     def camera_3d(self, entity):
         return None
 
@@ -10939,6 +11094,8 @@ class ScriptHost:
         self._held_writes = []
         self._real_of = {}
         self._public_of = {}
+        self._cutscene = None  # the cutscene playing, from the backend
+        self._cutscene_seen = 0  # the last cutscene news delivered
 
     # --- frames -----------------------------------------------------------
 
@@ -10948,6 +11105,7 @@ class ScriptHost:
         t.delta, t.elapsed, t.frame = float(delta), float(elapsed), int(frame)
         if screen:
             self.ctx.hud.size = (int(screen[0]), int(screen[1]))
+        news = self._begin_cutscene()
         self.ctx.ui._begin()
         self.ctx.input._begin_touch()
         self.ctx.input._begin_device()
@@ -10960,6 +11118,7 @@ class ScriptHost:
         self._deliver_net()
         self.ctx.net._autostart()
         self._deliver_animation_events()
+        self._deliver_cutscene_news(news)
         self._deliver_joint_breaks()
         if self._timers:
             self._tick_timers(t.delta)
@@ -11332,6 +11491,52 @@ class ScriptHost:
                 channel = f"{e.name or e.id}:animation:{name}"
                 self.publish(Message(channel, None, e, name, clip))
 
+    def _begin_cutscene(self):
+        """Reads the cutscene playing from the backend; while it holds
+        input, scripts read from a :class:`_HeldInput`. Returns its news."""
+        try:
+            st = self.backend.cutscene_state()
+        except Exception as exc:  # a driver bug shouldn't stop the scripts
+            self.backend.log("warn", f"cutscene state: {exc}")
+            st = None
+        news = list(st.get("news") or ()) if st else []
+        self._cutscene = st if st and st.get("path") is not None else None
+        inp = self.ctx.input
+        while isinstance(inp._src, _HeldInput):
+            inp._src = inp._src._live
+        if self._cutscene is not None and self._cutscene.get("hold"):
+            inp._src = _HeldInput(inp._src)
+        return news
+
+    def _deliver_cutscene_news(self, news):
+        """Publishes new cutscene news on ``cutscene:<what>``."""
+        for seq, path, channel in news:
+            seq = int(seq)
+            if seq <= self._cutscene_seen:
+                continue
+            self._cutscene_seen = seq
+            self.publish(Message(f"cutscene:{channel}", path, None, channel))
+
+    def _draw_cutscene(self):
+        """The playing cutscene's fade and subtitle, over everything."""
+        st = self._cutscene
+        if st is None:
+            return
+        hud = self.ctx.hud
+        w, h = hud.size
+        fade = st.get("fade")
+        if fade and float(fade[3]) > 0.0:
+            hud.rect(w / 2.0, h / 2.0, float(w), float(h), tuple(fade))
+        sub = st.get("sub")
+        if sub:
+            tr = self.ctx.tr
+            try:
+                text = tr(sub) if tr.has(sub) else sub
+            except Exception:
+                text = sub
+            size = max(18.0, h / 22.0)
+            hud.text(text, w / 2.0, h - size * 2.2, size, align="center", outline=True)
+
     def _deliver_joint_breaks(self):
         """Tells each entity whose joint just snapped: its script's
         ``on_joint_broken(entity, ctx)`` and the channel
@@ -11372,6 +11577,10 @@ class ScriptHost:
         self.ctx.ui._draw_documents()
         self.ctx.ui._layer_items(self.ctx.hud._items)
         self.ctx.input.touch_controls._draw(self.ctx.hud)
+        self._draw_cutscene()
+        inp = self.ctx.input
+        while isinstance(inp._src, _HeldInput):
+            inp._src = inp._src._live
         out = FrameOutput(writes, self.ctx.audio._queue, self.ctx.hud._items,
                           self.ctx.input._lock_request, self.ctx.settings._take_apply(),
                           spawns, self.ctx.net._take_ops())

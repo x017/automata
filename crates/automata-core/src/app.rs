@@ -92,6 +92,10 @@ pub struct WorldState {
     /// The default vehicle controls the last frame used (see
     /// [`WorldState::last_drive`]).
     last_drive: Option<[f32; 3]>,
+    /// The cutscenes' sounds (see [`WorldState::run_cutscenes`]).
+    cutscene_audio: crate::cutscene::CutsceneAudio,
+    /// Cutscenes' video requests, for whoever plays the videos.
+    cutscene_videos: Vec<crate::VideoCommand>,
 }
 
 /// What a replay feeds the next frame in place of the measured clock and
@@ -249,6 +253,44 @@ impl WorldState {
         automata_physics::pose_wheels(world);
     }
 
+    /// Plays the scene's cutscenes `dt` seconds on (see
+    /// [`automata_scene::run_cutscenes`]): `skip` (a skip key went down;
+    /// see [`crate::cutscene::skip_pressed`]) skips a skippable one, its
+    /// sounds play, and its video requests wait for
+    /// [`take_cutscene_videos`](Self::take_cutscene_videos). The frame
+    /// loops call it before [`animate`](Self::animate).
+    pub fn run_cutscenes(&mut self, dt: f32, skip: bool) {
+        let frame = automata_scene::run_cutscenes(self.scene.world_mut(), dt, skip);
+        if frame.cues.is_empty() {
+            return;
+        }
+        let root = automata_assets::root();
+        let problems = {
+            let mut audio = self.audio.borrow_mut();
+            self.cutscene_audio
+                .apply(&mut audio, root.as_deref(), &frame.cues)
+        };
+        for problem in problems {
+            tracing::warn!("{problem}");
+            eprintln!("automata: {problem}");
+        }
+        self.cutscene_videos
+            .extend(frame.cues.iter().filter_map(crate::cutscene::video_command));
+    }
+
+    /// The video requests cutscenes made since the last call, for the
+    /// [`crate::VideoPlayback`] that plays the scene's videos.
+    pub fn take_cutscene_videos(&mut self) -> Vec<crate::VideoCommand> {
+        std::mem::take(&mut self.cutscene_videos)
+    }
+
+    /// Whether a cutscene playing holds input: scripts see none and the
+    /// default vehicle controls rest.
+    #[must_use]
+    pub fn cutscene_holds_input(&self) -> bool {
+        automata_scene::cutscene_holds_input(self.scene.world())
+    }
+
     /// The default vehicle controls: W/S or ↑/↓ (the right and left
     /// triggers, or the left stick) for the throttle, A/D or ←/→ (the left
     /// stick) to steer, Space (the south button) to brake. They drive
@@ -279,6 +321,11 @@ impl WorldState {
                 automata_physics::default_inputs(world, throttle, steer, brake);
                 self.last_drive = Some([throttle, steer, brake]);
             }
+            return;
+        }
+        if automata_scene::cutscene_holds_input(world) {
+            automata_physics::default_inputs(world, 0.0, 0.0, 1.0);
+            self.last_drive = Some([0.0, 0.0, 1.0]);
             return;
         }
         let key = |keys: &[KeyCode]| f32::from(u8::from(keys.iter().any(|k| input.pressed(*k))));
@@ -960,6 +1007,7 @@ impl Application {
                 &mut self.quit_requested,
             ));
             self.world.scene.update();
+            self.world.run_cutscenes(delta.as_secs_f32(), false);
             self.world.animate(delta.as_secs_f32());
             automata_scene::simulate_particles(self.world.scene.world_mut(), delta.as_secs_f32());
             // Record the scene into the throwaway draw list: headless frames

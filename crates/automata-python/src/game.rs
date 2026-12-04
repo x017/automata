@@ -301,6 +301,7 @@ struct RunQueues {
     screen: crate::screen::ScreenQueue,
     audio_commands: crate::audio::AudioCommands,
     video_commands: crate::video::VideoCommands,
+    cutscene_commands: crate::cutscene::CutsceneCommands,
     /// `Game.on_finish` callbacks, for a stepped run.
     finish_hooks: Vec<Py<PyAny>>,
     /// Replication, once scripts host or join a game.
@@ -337,6 +338,7 @@ impl RunQueues {
             screen: Rc::default(),
             audio_commands: Rc::default(),
             video_commands: Rc::default(),
+            cutscene_commands: Rc::default(),
             finish_hooks: Vec::new(),
             net: RefCell::new(None),
             run_requests: Rc::default(),
@@ -366,6 +368,7 @@ impl RunQueues {
             screen: &self.screen,
             audio_commands: &self.audio_commands,
             video_commands: &self.video_commands,
+            cutscene_commands: &self.cutscene_commands,
             net: &mut net,
             run: &self.run_requests,
             last_skip: &self.last_skip,
@@ -400,6 +403,7 @@ struct FrameExtras<'a> {
     screen: &'a crate::screen::ScreenQueue,
     audio_commands: &'a crate::audio::AudioCommands,
     video_commands: &'a crate::video::VideoCommands,
+    cutscene_commands: &'a crate::cutscene::CutsceneCommands,
     net: &'a mut Option<NetRun>,
     run: &'a RunQueue,
     last_skip: &'a Cell<bool>,
@@ -414,6 +418,30 @@ fn apply_physics(ctx: &mut AppContext<'_>, physics_queue: &crate::physics::Physi
     let debug = physics_queue.borrow_mut().debug.take();
     if let Some(on) = debug {
         ctx.world_state_mut().set_physics_debug(on);
+    }
+}
+
+/// A plain Game's cutscene fade and subtitle (as of the frame's start,
+/// like `ctx.cutscene`), unless the script host drew them.
+fn cutscene_overlay(
+    ctx: &mut AppContext<'_>,
+    commands: &crate::cutscene::CutsceneCommands,
+    size: (u32, u32),
+) -> Vec<crate::screen::HudItem> {
+    if commands
+        .borrow()
+        .contains(&crate::cutscene::CutsceneCommand::OverlayDrawn)
+    {
+        return Vec::new();
+    }
+    crate::cutscene::overlay_items(ctx.scene().world(), size)
+}
+
+/// Carries out `ctx.cutscene`'s requests, logging what went wrong.
+fn apply_cutscene_queue(ctx: &mut AppContext<'_>, commands: &crate::cutscene::CutsceneCommands) {
+    for problem in crate::cutscene::apply_cutscene_commands(ctx.scene().world_mut(), commands) {
+        tracing::warn!("{problem}");
+        eprintln!("automata: {problem}");
     }
 }
 
@@ -478,6 +506,10 @@ fn run_python_frame(
         extras.videos,
         Rc::clone(extras.video_commands),
     ))
+    .with_cutscene(crate::cutscene::PyFrameCutscene::for_frame(
+        ctx.scene().world(),
+        Rc::clone(extras.cutscene_commands),
+    ))
     .with_run(RunControl::new(
         u64::try_from(ctx.time().delta().as_nanos()).unwrap_or(u64::MAX),
         ctx.world_state().last_drive(),
@@ -497,7 +529,9 @@ fn run_python_frame(
             replicator: automata_core::Replicator::new(),
         });
     }
+    let overlay = cutscene_overlay(ctx, extras.cutscene_commands, size);
     apply_writes(ctx.scene(), writes);
+    apply_cutscene_queue(ctx, extras.cutscene_commands);
     let skip = apply_run_requests(ctx, extras, physics_queue, resources);
     replicate(ctx, extras.net.as_mut());
     PyEvents::flush(ctx.events(), outbox);
@@ -505,7 +539,8 @@ fn run_python_frame(
     run_audio_sources(ctx, extras, root.as_deref());
     run_videos(ctx, extras, root.as_deref(), skip);
     // The screen: cursor lock and this frame's HUD.
-    let frame = std::mem::take(&mut *extras.screen.borrow_mut());
+    let mut frame = std::mem::take(&mut *extras.screen.borrow_mut());
+    frame.items.extend(overlay);
     if let Some(locked) = frame.lock {
         ctx.world_state_mut().set_cursor_locked(locked);
     }
@@ -663,7 +698,8 @@ fn run_videos(
     root: Option<&std::path::Path>,
     fed_skip: Option<bool>,
 ) {
-    let commands = std::mem::take(&mut *extras.video_commands.borrow_mut());
+    let mut commands = ctx.world_state_mut().take_cutscene_videos();
+    commands.append(&mut extras.video_commands.borrow_mut());
     let dt = ctx.time().delta().as_secs_f64();
     let skip = fed_skip.unwrap_or_else(|| {
         automata_core::video::skip_pressed(

@@ -24,6 +24,8 @@
 //! - [`SnapPoint`] — where modular kit pieces join, and snapping maths.
 //! - [`Ragdoll`] — animated models going limp and blending back.
 //! - [`Sprite2D`], [`Tilemap`] and [`CameraFollow2D`] — 2D games.
+//! - [`CutscenePlayer`] and [`run_cutscenes`] — cutscenes ([`cutscene`]),
+//!   and [`Hidden`], which keeps entities out of the picture.
 //!
 //! All ECS types needed for common game code (`Entity`, queries) are
 //! re-exported; `hecs` remains available for advanced use.
@@ -33,6 +35,7 @@ mod animation;
 mod attach;
 pub mod blocks;
 pub mod csg;
+pub mod cutscene;
 mod events;
 mod foliage;
 mod handle;
@@ -65,6 +68,12 @@ pub use attach::{attach_to_bones, bone_frame, bone_world, offset_for, Attachment
 pub use automata_renderer::{ParticleBlend, ParticleSprite};
 pub use blocks::{
     bake_blocks, BakedBlock, Block, BlockFace, BlockKind, BlockMesh, BlockSide, BLOCK_COLOR,
+};
+pub use cutscene::{
+    cutscene_camera, cutscene_holds_input, cutscene_news, cutscene_overlay, cutscene_status,
+    hidden_entities, is_hidden, play_cutscene, run_cutscenes, set_visible, skip_cutscene,
+    stop_cutscene, CutsceneCue, CutsceneFrame, CutsceneNews, CutsceneNewsKind, CutsceneOptions,
+    CutsceneOverlay, CutscenePlayer, CutsceneStatus, Hidden,
 };
 pub use events::Events;
 pub use foliage::{

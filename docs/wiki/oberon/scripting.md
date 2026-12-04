@@ -129,6 +129,7 @@ for `entity` and `ctx`.
 | `entity.zone` | The entity's Force Zone, or `None`: `.kind`, `.falloff`; set `.enabled`, `.strength`, `.direction` ([Physics → Force Zones](../guides/physics.md#moving-platforms-conveyors-and-force-zones)) |
 | `entity.vehicle` | The entity's Vehicle, or `None`: set `.throttle`, `.steer`, `.brake` (or `.drive(t, s, b)`), read `.speed`, `.grounded`, `.steering`, `.wheels`. Setting an input turns its default controls off ([Physics → Vehicles](../guides/physics.md#vehicles)) |
 | `entity.zone_force`, `entity.launched`, `entity.ground` | What a character feels: the zones' push (m/s²), a jump pad's take-off velocity this frame (or `None`), and what it stands on (or `None`) |
+| `entity.visible` | Whether it's drawn and seen by raycasts; assign `False` to hide it and what's attached under it (its colliders still block). Cutscenes show and hide entities too ([Cutscenes](cutscenes.md#hidden-entities)) |
 | `entity.despawn()` | Remove the entity until Play stops |
 | `entity.state` | A dict of your own that persists between frames (not saved) |
 
@@ -177,6 +178,7 @@ for `entity` and `ctx`.
 | `ctx.scene.spawn("prefabs/coin.prefab", position=None, rotation=None, scale=None, name=None, attributes=None, owner=None)` | Add a prefab's entities to the running game; returns the new entity right away ([Spawning](prefabs-and-attributes.md#spawning-while-the-game-runs)). In a network game the server's spawns of Network Object prefabs appear for everyone, simulated by `owner` ([Spawning for everyone](multiplayer.md#spawning-for-everyone)) |
 | `entity.despawn()` | Remove the entity at the end of the frame |
 | `ctx.camera` | The camera Play renders through, or `None` |
+| `ctx.cutscene.play("cutscenes/intro.cutscene.ron")` / `.skip()` / `.stop()` | Play a cutscene, jump it to its end, or stop it; `.playing`, `.path`, `.time`, `.length`, `.holds_input`. Its news comes on `cutscene:started`, `cutscene:<event>`, `cutscene:skipped`, `cutscene:stopped` and `cutscene:finished` ([Cutscenes](cutscenes.md#from-scripts)) |
 | `ctx.get(key)`, `ctx.set(key, value)`, `ctx.scan(pattern)`, `ctx.keys(pattern)`, `ctx.ref(key)` | Other entities' state by key, like `"Player:attr:health"` ([Keys](#keys)) |
 | `ctx.subscribe(pattern, fn)`, `ctx.unsubscribe(...)`, `ctx.publish(channel, data)` | Channels: animation events and your own messages ([Channels](#channels)) |
 | `ctx.tween(entity, "position", to, seconds, ease="out_cubic")`, `ctx.tween_value(start, end, seconds)` | Move a value smoothly over time ([Tweens and timers](#tweens-and-timers)) |

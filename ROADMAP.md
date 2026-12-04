@@ -1846,15 +1846,55 @@ attached props follow. Example:
 bone keys. Not yet: laying keyed bones over a playing clip, and keying IK
 targets (left open in NEXT_PLANS #9).
 
-### G2. Cutscenes ⬜ L
+### G2. Cutscenes 🔨 L
 A timeline of tracks bound to scene entities: camera shots, animations,
 keyframes, sounds, video, show/hide, events, subtitles and fades.
 
-#### G2a. Cutscene runtime ⬜ M
+#### G2a. Cutscene runtime ✅ M
 `.cutscene.ron` with every track kind, a `Hidden` marker
 (`entity.visible`), `ctx.cutscene.play/skip`, `cutscene:*` channels, a
 Cutscene component with Play On Start, skipping to the end state, both
 runners, `at.Cutscene`, `automata check`.
+
+Done: a `.cutscene.ron` holds nine track kinds, each bound to scene
+entities by name:
+
+- **Camera**: shots with eye, target and FOV, or seen `through` an entity,
+  with eased blends.
+- **Animation**: clips or graph states, crossfaded.
+- **Keyframes**: an inline keyframe clip, bones included.
+- **Audio**: sounds, which stop at the end unless they're `keep`.
+- **Video**: cues for a Video Player.
+- **Visibility**, **Events** (`cutscene:<name>`), **Subtitles**
+  (string-table keys or text) and **Fade**.
+
+The scene crate plays them on the ECS world, so Oberon Play and `run_scene`
+match.
+
+- **Hidden**: a `Hidden` marker (the Inspector's **Hidden** row,
+  `entity.visible`, `at.Hidden`) keeps an entity and everything under it
+  out of the renderer and physics queries.
+- **Cutscene Player**: a component (File, Play On Start, Skippable, Hold
+  Input) plays one. Drop a `.cutscene.ron` into the scene view or onto an
+  entity, or use the Files menu.
+- **Scripts**: `ctx.cutscene.play/skip/stop`, `.playing`, `.time` and the
+  `cutscene:started/<event>/skipped/stopped/finished` channels. Held input
+  hides keys from scripts and rests the built-in controls.
+- **Skipping**: Enter, Space, or a gamepad's Start or A jumps to the end
+  state: last clips play on, final visibility and keyframe values, kept
+  sounds. Events the cutscene hadn't reached don't fire.
+- **Builder and checks**: `at.Cutscene` builds and saves files. `automata
+  check` reports missing files, unknown entities, video cues without a
+  Video Player, missing sounds, reserved event names and a second Play On
+  Start.
+
+Plain `at.Game` loops draw the fade and subtitle too.
+
+Example: [Curtain Call](examples/oberon/curtain_call/README.md), an
+eight-second opening on a stage (a fade in, the curtain rising, a
+mannequin who appears and waves, a blend to a close-up, subtitles, a
+thump and an applause event that a script answers). Press R for an
+encore. Guide: [Cutscenes](docs/wiki/oberon/cutscenes.md).
 
 #### G2b. Oberon Timeline ⬜ L
 The Timeline tab: tracks, bars and keys, drag, trim and snap, preview
@@ -2740,7 +2780,7 @@ Reorder any time by telling me.
 | 68 | G1a Keyframe clips | M | ✅ |
 | 69 | G1b Oberon Animation panel | L | ✅ |
 | 70 | G1c Bone posing | M | ✅ |
-| 71 | G2a Cutscene runtime | M | ⬜ |
+| 71 | G2a Cutscene runtime | M | ✅ |
 | 72 | G2b Oberon Timeline | L | ⬜ |
 | 73 | J1a Machine-readable engine | M | ⬜ |
 | 74 | J1b Oberon editor link | L | ⬜ |

@@ -144,6 +144,9 @@ pub enum AssetKind {
     /// A video (`.webm`, `.mkv`, `.ivf`): an intro or cutscene, or a
     /// picture on a mesh.
     Video,
+    /// A cutscene (`.cutscene.ron`): shots, animation, sound and
+    /// subtitles on one clock, played by a Cutscene Player.
+    Cutscene,
     /// Anything else.
     Other,
 }
@@ -173,6 +176,9 @@ pub fn asset_kind(path: &Path, dir: bool) -> AssetKind {
     }
     if automata_assets::key_clip::is_key_clip_path(path) {
         return AssetKind::KeyClip;
+    }
+    if automata_assets::cutscene::is_cutscene_path(path) {
+        return AssetKind::Cutscene;
     }
     if automata_assets::material::is_image_path(path) {
         return AssetKind::Image;
@@ -217,6 +223,7 @@ pub fn open_intent(path: &Path, dir: bool) -> Option<Intent> {
         | AssetKind::Material
         | AssetKind::AnimGraph
         | AssetKind::KeyClip
+        | AssetKind::Cutscene
         | AssetKind::Shader => Some(Intent::OpenScript(path.to_path_buf())),
         AssetKind::Model => Some(Intent::AddModel {
             path: path.to_path_buf(),
@@ -678,6 +685,27 @@ impl Ui {
                             path: Some(item.path.clone()),
                         })),
                         enabled: editing && e.data.animation.is_some(),
+                    });
+                }
+            }
+            AssetKind::Cutscene => {
+                menu.push(item_menu("Edit Cutscene", open_intent(&item.path, false)));
+                menu.push(MenuItem {
+                    label: "Play When The Game Starts".into(),
+                    shortcut: "",
+                    action: Some(Action::Intent(Intent::AddCutscene(item.path.clone()))),
+                    enabled: editing,
+                });
+                if let Some(i) = doc.selected_index() {
+                    let e = &doc.entities[i];
+                    menu.push(MenuItem {
+                        label: format!("Play From {}", e.name()),
+                        shortcut: "",
+                        action: Some(Action::Intent(Intent::SetCutscene {
+                            id: e.id,
+                            path: item.path.clone(),
+                        })),
+                        enabled: editing,
                     });
                 }
             }
@@ -1184,6 +1212,7 @@ pub fn draw_tree_icon(canvas: &mut Canvas, kind: AssetKind, cx: f32, cy: f32) {
         AssetKind::Shader => draw_shader_icon(canvas, cx, cy, color::accent_soft()),
         AssetKind::AnimGraph => draw_anim_graph_icon(canvas, cx, cy, color::accent_soft()),
         AssetKind::KeyClip => draw_anim_graph_icon(canvas, cx, cy, color::axis_y()),
+        AssetKind::Cutscene => draw_video_icon(canvas, cx, cy, color::axis_y()),
         AssetKind::Image => {
             let c = color::accent_soft();
             canvas.stroke_rounded(cx - 6.5, cy - 5.0, 13.0, 10.0, 1.5, c, 1.2);
@@ -1378,6 +1407,14 @@ mod tests {
         );
         assert!(matches!(
             open_intent(Path::new("anims/door_open.clip.ron"), false),
+            Some(Intent::OpenScript(_))
+        ));
+        assert_eq!(
+            asset_kind(Path::new("cutscenes/intro.cutscene.ron"), false),
+            AssetKind::Cutscene
+        );
+        assert!(matches!(
+            open_intent(Path::new("cutscenes/intro.cutscene.ron"), false),
             Some(Intent::OpenScript(_))
         ));
         assert!(matches!(

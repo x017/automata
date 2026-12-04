@@ -126,6 +126,8 @@ pub struct EntityState {
     pub vid: Option<VideoView>,
     /// Its place in a network game (`entity.net`), when it's copied.
     pub net: Option<automata_core::NetIdentity>,
+    /// Kept out of the picture (`entity.visible` is False).
+    pub hidden: bool,
 }
 
 /// An entity's Video Player as scripts see it (`entity.video`).
@@ -286,6 +288,83 @@ pub struct FrameInput {
     /// A command for the runner's replays (`{"do": "play", "path": ...}`,
     /// `record`, `unrecord`, `save`, `stop`), from the Replay bar.
     pub replay: Option<Json>,
+    /// The cutscene playing and its recent news, for `ctx.cutscene` (see
+    /// [`cutscene_json`]); `None` without either.
+    pub cutscene: Option<Json>,
+}
+
+/// The cutscene playing in `world` and its recent news, as the script
+/// side's `Backend.cutscene_state` gives it: `{"path", "time", "length",
+/// "skippable", "hold", "fade", "sub", "news"}` (only `news` when none
+/// plays), or `None` with neither. Files inside `base` (the scene's
+/// folder: Play pins paths to it) are given relative to it, as scripts
+/// name them.
+#[must_use]
+pub fn cutscene_json(world: &automata_scene::SceneWorld, base: &Path) -> Option<Json> {
+    let shown = |path: &str| -> String {
+        Path::new(path).strip_prefix(base).map_or_else(
+            |_| path.to_string(),
+            |rel| rel.to_string_lossy().replace('\\', "/"),
+        )
+    };
+    #[allow(clippy::cast_possible_wrap)] // news numbers stay far below i64::MAX
+    let news: Vec<Json> = automata_scene::cutscene_news(world)
+        .into_iter()
+        .map(|n| {
+            Json::Arr(vec![
+                Json::Int(n.seq as i64),
+                Json::from(shown(&n.path).as_str()),
+                Json::from(n.kind.channel()),
+            ])
+        })
+        .collect();
+    let Some(status) = automata_scene::cutscene_status(world) else {
+        return (!news.is_empty()).then(|| Json::obj([("news", Json::Arr(news))]));
+    };
+    let overlay = automata_scene::cutscene_overlay(world);
+    Some(Json::obj([
+        ("path", Json::from(shown(&status.path).as_str())),
+        ("time", Json::Float(f64::from(status.time))),
+        ("length", Json::Float(f64::from(status.length))),
+        ("skippable", Json::Bool(status.skippable)),
+        ("hold", Json::Bool(status.hold_input)),
+        (
+            "fade",
+            overlay.fade.map_or(Json::Null, |c| Json::floats(&c)),
+        ),
+        (
+            "sub",
+            overlay.subtitle.as_deref().map_or(Json::Null, Json::from),
+        ),
+        ("news", Json::Arr(news)),
+    ]))
+}
+
+/// A script's request to `ctx.cutscene`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum CutsceneRequest {
+    /// Play a file (relative to the scene folder).
+    Play(String, automata_scene::CutsceneOptions),
+    /// Jump to the end state.
+    Skip,
+    /// Stop where it is.
+    Stop,
+}
+
+fn parse_cutscene_request(v: &Json) -> Option<CutsceneRequest> {
+    let parts = v.as_arr()?;
+    match parts.first()?.as_str()? {
+        "play" => Some(CutsceneRequest::Play(
+            parts.get(1)?.as_str()?.to_string(),
+            automata_scene::CutsceneOptions {
+                skippable: parts.get(2).and_then(Json::as_bool).unwrap_or(true),
+                hold_input: parts.get(3).and_then(Json::as_bool).unwrap_or(true),
+            },
+        )),
+        "skip" => Some(CutsceneRequest::Skip),
+        "stop" => Some(CutsceneRequest::Stop),
+        _ => None,
+    }
 }
 
 /// One Play frame's own values, as replays keep them: the time step, and
@@ -606,6 +685,8 @@ pub struct FrameReply {
     pub restart: bool,
     /// Where the replays stand (boxed: only in-step frames carry it).
     pub replay: Option<Box<ReplayStatus>>,
+    /// `ctx.cutscene` requests, in order.
+    pub cutscene: Vec<CutsceneRequest>,
 }
 
 /// A frame's physics snapshot requests, applied in this order where the
@@ -765,6 +846,8 @@ pub struct EntityWrite {
     /// Fall through one-way colliders for this many seconds
     /// (`entity.drop_through()`).
     pub drop: Option<f32>,
+    /// Hide (`true`) or show it (`entity.visible`).
+    pub hidden: Option<bool>,
     /// Remove the entity from the running scene.
     pub despawn: bool,
 }
@@ -787,6 +870,9 @@ pub enum AttachWrite {
 }
 
 /// A message from the runner.
+// `Frame` is big, but there is one per frame and it is moved once, so boxing
+// it would only cost an allocation (and the tests' destructuring patterns).
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum BridgeMsg {
     /// The runner started.
@@ -1311,6 +1397,9 @@ fn frame_input_json(msg: &mut Json, input: &FrameInput) {
     if !input.graphics.is_empty() {
         msg.set("gfx", Json::from(input.graphics));
     }
+    if let Some(cut) = &input.cutscene {
+        msg.set("cut", cut.clone());
+    }
     let mut mouse = Json::obj([
         (
             "buttons",
@@ -1552,6 +1641,9 @@ fn state_json(e: &EntityState) -> Json {
     }
     if let Some(net) = &e.net {
         obj.set("net", net_state_json(net));
+    }
+    if e.hidden {
+        obj.set("hid", Json::Bool(true));
     }
     obj
 }
@@ -2133,6 +2225,7 @@ fn parse_write(w: &Json) -> Option<EntityWrite> {
             .get("drop")
             .and_then(num)
             .filter(|s| s.is_finite() && *s > 0.0),
+        hidden: w.get("hid").and_then(Json::as_bool),
         despawn: matches!(w.get("despawn"), Some(Json::Bool(true))),
     })
 }
@@ -2316,6 +2409,10 @@ pub fn parse_msg(line: &str) -> Option<BridgeMsg> {
                 run: v.get("run").and_then(RunTick::parse),
                 restart: v.get("restart").and_then(Json::as_bool).unwrap_or(false),
                 replay: v.get("replay").map(|r| Box::new(ReplayStatus::parse(r))),
+                cutscene: list("cut")
+                    .iter()
+                    .filter_map(parse_cutscene_request)
+                    .collect(),
             })
         }
         "bye" => BridgeMsg::Bye,
@@ -2446,6 +2543,56 @@ mod tests {
         assert_eq!(attrs["tint"], AttributeValue::Color([1.0, 0.0, 0.0, 1.0]));
         assert!(parse_msg("not json").is_none());
         assert!(parse_msg(r#"{"op":"???"}"#).is_none());
+    }
+
+    #[test]
+    fn cutscenes_and_visibility_cross_the_bridge() {
+        let msg = parse_msg(
+            r#"{"op":"frame","frame":1,"writes":[{"id":4,"hid":true},{"id":5,"hid":false},{"id":6}],"cut":[["play","cutscenes/a.cutscene.ron",false,true],["skip"],["stop"],["dance"],[]]}"#,
+        );
+        let Some(BridgeMsg::Frame(FrameReply {
+            writes, cutscene, ..
+        })) = msg
+        else {
+            panic!("{msg:?}");
+        };
+        let hidden: Vec<_> = writes.iter().map(|w| w.hidden).collect();
+        assert_eq!(hidden, vec![Some(true), Some(false), None]);
+        assert_eq!(
+            cutscene,
+            vec![
+                CutsceneRequest::Play(
+                    "cutscenes/a.cutscene.ron".into(),
+                    automata_scene::CutsceneOptions {
+                        skippable: false,
+                        hold_input: true,
+                    }
+                ),
+                CutsceneRequest::Skip,
+                CutsceneRequest::Stop,
+            ],
+            "malformed requests are dropped"
+        );
+        // The frame carries the cutscene's state; hidden entities say so.
+        let mut msg = Json::obj::<&str>([]);
+        frame_input_json(&mut msg, &FrameInput::default());
+        assert!(msg.get("cut").is_none());
+        let state = Json::obj([("news", Json::Arr(Vec::new()))]);
+        let input = FrameInput {
+            cutscene: Some(state.clone()),
+            ..FrameInput::default()
+        };
+        frame_input_json(&mut msg, &input);
+        assert_eq!(msg.get("cut"), Some(&state));
+        let shown = EntityState::default();
+        assert!(state_json(&shown).get("hid").is_none());
+        let gone = EntityState {
+            hidden: true,
+            ..EntityState::default()
+        };
+        assert_eq!(state_json(&gone).get("hid"), Some(&Json::Bool(true)));
+        // An empty world has nothing to say.
+        assert!(cutscene_json(&automata_scene::SceneWorld::new(), Path::new("/")).is_none());
     }
 
     #[test]

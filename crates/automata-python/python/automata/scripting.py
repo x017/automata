@@ -295,6 +295,8 @@ class _ViewRecord:
             return {"clip": vp.clip, "target": vp.target, "state": state}
         if key == "net":
             return v.net
+        if key == "hid":
+            return not v.visible
         if key == "view":
             return v
         return None
@@ -393,6 +395,8 @@ class _EngineBackend(api.Backend):
                         t.scale = w["s"]
             if "v" in w:
                 view.character_velocity = w["v"]
+            if "hid" in w:
+                view.visible = not w["hid"]
             if "cam" in w:
                 c = w["cam"]
                 view.camera_3d = _core.Camera3D(position=c[0:3], target=c[3:6], fov=c[6])
@@ -522,6 +526,35 @@ class _EngineBackend(api.Backend):
 
     def graphics(self) -> Any:
         return self.ctx.screen.graphics if self.ctx is not None else None
+
+    def cutscene_state(self) -> Any:
+        cut = getattr(self.ctx, "cutscene", None)
+        if cut is None:
+            return None
+        drawn = getattr(cut, "_overlay_drawn", None)
+        if drawn is not None:
+            drawn()  # the script host draws the fade and subtitle, translated
+        news = [list(n) for n in cut.news]
+        if not cut.playing:
+            return {"news": news} if news else None
+        fade = cut.fade
+        return {
+            "path": cut.path, "time": cut.time, "length": cut.length,
+            "skippable": cut.skippable, "hold": cut.holds_input,
+            "fade": None if fade is None else list(fade), "sub": cut.subtitle,
+            "news": news,
+        }
+
+    def cutscene_request(self, op: list) -> None:
+        cut = self.ctx.cutscene
+        if op[0] == "play":
+            # Relative to the asset root, the scene's folder, as the
+            # Cutscene Player's file is.
+            cut.play(op[1], skippable=bool(op[2]), hold_input=bool(op[3]))
+        elif op[0] == "skip":
+            cut.skip()
+        elif op[0] == "stop":
+            cut.stop()
 
     def resolve(self, script: Optional[str]) -> Optional[str]:
         """A scene's script path (relative to the scene file) made absolute."""

@@ -190,6 +190,14 @@ pub struct EntityData {
     /// [`crate::video`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub video_player: Option<crate::VideoPlayer>,
+    /// Plays a cutscene file, on start or when scripts ask (see
+    /// [`automata_scene::cutscene`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cutscene_player: Option<automata_scene::CutscenePlayer>,
+    /// Kept out of the picture and out of physics queries (see
+    /// [`automata_scene::Hidden`]); scripts show it with `entity.visible`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
     /// Copied to every player in a network game (see [`crate::net`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network_object: Option<crate::NetworkObject>,
@@ -560,6 +568,10 @@ impl SceneFile {
             if let Some(video) = eref.get::<&crate::VideoPlayer>() {
                 data.video_player = Some((*video).clone());
             }
+            if let Some(player) = eref.get::<&automata_scene::CutscenePlayer>() {
+                data.cutscene_player = Some((*player).clone());
+            }
+            data.hidden = eref.has::<automata_scene::Hidden>();
             if let Some(net) = eref.get::<&crate::NetworkObject>() {
                 data.network_object = Some((*net).clone());
             }
@@ -756,6 +768,12 @@ fn insert_media(world: &mut SceneWorld, entity: Entity, data: &EntityData) {
     if let Some(video) = &data.video_player {
         let _ = world.insert_one(entity, video.clone());
     }
+    if let Some(player) = &data.cutscene_player {
+        let _ = world.insert_one(entity, player.clone());
+    }
+    if data.hidden {
+        let _ = world.insert_one(entity, automata_scene::Hidden);
+    }
     if let Some(net) = &data.network_object {
         let _ = world.insert_one(entity, net.clone().sanitized());
     }
@@ -874,6 +892,37 @@ mod tests {
             .find(|e| e.name.as_deref() == Some("Radio"))
             .unwrap();
         assert_eq!(radio.audio_source, file.entities[0].audio_source);
+    }
+
+    #[test]
+    fn cutscene_players_and_hidden_round_trip_and_stay_terse() {
+        let file = SceneFile {
+            version: SCENE_FILE_VERSION,
+            entities: vec![EntityData {
+                name: Some("Intro".into()),
+                cutscene_player: Some(automata_scene::CutscenePlayer {
+                    play_on_start: true,
+                    ..automata_scene::CutscenePlayer::new("cutscenes/intro.cutscene.ron")
+                }),
+                hidden: true,
+                ..EntityData::default()
+            }],
+        };
+        let text = file.to_ron().unwrap();
+        assert!(text.contains("hidden: true"), "{text}");
+        assert!(!text.contains("skippable"), "defaults stay out: {text}");
+        let mut world = SceneWorld::new();
+        let back = SceneFile::from_ron(&text).unwrap();
+        back.apply_to_world(&mut world);
+        let again = SceneFile::from_world(&world);
+        assert_eq!(again.entities, file.entities);
+        let short = SceneFile::from_ron(
+            r#"(version: 1, entities: [(name: Some("Gate"), cutscene_player: Some((file: "a.cutscene.ron", hold_input: false)))])"#,
+        )
+        .unwrap();
+        let p = short.entities[0].cutscene_player.clone().unwrap();
+        assert!(p.skippable && !p.hold_input && !p.play_on_start);
+        assert!(!short.entities[0].hidden);
     }
 
     #[test]

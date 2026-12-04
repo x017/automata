@@ -876,14 +876,19 @@ fn step_emitters(world: &mut SceneWorld, dt: f32, replay: bool) {
 const PREVIEW_PAUSE: f32 = 0.8;
 
 /// Records every emitter's particles into `draw`, one batch each.
-pub(crate) fn record_particles(world: &SceneWorld, draw: &mut automata_renderer::DrawList) {
-    for (emitter, state, global, texture) in &mut world.query::<(
+pub(crate) fn record_particles(
+    world: &SceneWorld,
+    draw: &mut automata_renderer::DrawList,
+    hidden: &std::collections::HashSet<hecs::Entity>,
+) {
+    for (entity, emitter, state, global, texture) in &mut world.query::<(
+        hecs::Entity,
         &ParticleEmitter,
         &ParticleState,
         Option<&GlobalTransform>,
         Option<&ParticleTexture>,
     )>() {
-        if state.is_empty() {
+        if state.is_empty() || hidden.contains(&entity) {
             continue;
         }
         let place = global.map_or(Mat4::IDENTITY, GlobalTransform::matrix);
@@ -1030,6 +1035,7 @@ pub fn burst(world: &mut SceneWorld, entity: hecs::Entity, count: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
 
     fn run(world: &mut SceneWorld, seconds: f32) {
         let dt = 1.0 / 60.0;
@@ -1229,7 +1235,7 @@ mod tests {
             *world.get::<&mut GlobalTransform>(e).unwrap() = moved;
         }
         let mut draw = automata_renderer::DrawList::new();
-        record_particles(&world, &mut draw);
+        record_particles(&world, &mut draw, &HashSet::default());
         let xs: Vec<f32> = draw
             .particle_batches()
             .iter()
@@ -1259,7 +1265,7 @@ mod tests {
         place(&mut world, emitter, Vec3::ZERO);
         let look = |world: &SceneWorld| {
             let mut draw = automata_renderer::DrawList::new();
-            record_particles(world, &mut draw);
+            record_particles(world, &mut draw, &HashSet::default());
             draw.particle_batches()[0].instances[0]
         };
         simulate_particles(&mut world, 0.0);
@@ -1375,7 +1381,7 @@ mod tests {
         crate::propagate_transforms(&mut world);
         simulate_particles(&mut world, 0.05);
         let mut draw = automata_renderer::DrawList::new();
-        record_particles(&world, &mut draw);
+        record_particles(&world, &mut draw, &HashSet::default());
         let batch = &draw.particle_batches()[0];
         assert_eq!(batch.wrap, Some([10.0, 5.0, 10.0]));
         assert!(
@@ -1385,7 +1391,7 @@ mod tests {
         // Off, they're drawn where they are.
         world.get::<&mut ParticleEmitter>(e).unwrap().follow_camera = false;
         let mut draw = automata_renderer::DrawList::new();
-        record_particles(&world, &mut draw);
+        record_particles(&world, &mut draw, &HashSet::default());
         assert_eq!(draw.particle_batches()[0].wrap, None);
         let mut plain = ParticleEmitter::default();
         plain

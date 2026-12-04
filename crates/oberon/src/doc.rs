@@ -425,6 +425,9 @@ pub enum ComponentKind {
     AudioSource,
     /// A video the entity plays, full screen or on its mesh.
     VideoPlayer,
+    /// Plays a cutscene file (`.cutscene.ron`) on start or when scripts
+    /// ask.
+    CutscenePlayer,
     /// Copied to every player in a network game.
     Network,
     /// Scene-wide physics: steps per second and smooth motion.
@@ -453,7 +456,7 @@ pub enum ComponentKind {
 
 impl ComponentKind {
     /// Every addable component, in menu order.
-    pub const ALL: [Self; 36] = [
+    pub const ALL: [Self; 37] = [
         Self::Mesh,
         Self::Block,
         Self::Animation,
@@ -478,6 +481,7 @@ impl ComponentKind {
         Self::Vehicle,
         Self::AudioSource,
         Self::VideoPlayer,
+        Self::CutscenePlayer,
         Self::Network,
         Self::PhysicsSettings,
         Self::Attach,
@@ -520,6 +524,7 @@ impl ComponentKind {
             Self::Vehicle => "Vehicle",
             Self::AudioSource => "Audio Source",
             Self::VideoPlayer => "Video Player",
+            Self::CutscenePlayer => "Cutscene Player",
             Self::Network => "Network Object",
             Self::PhysicsSettings => "Physics Settings",
             Self::Attach => "Attach To Bone",
@@ -563,6 +568,7 @@ impl ComponentKind {
             Self::Block => data.block.is_some(),
             Self::AudioSource => data.audio_source.is_some(),
             Self::VideoPlayer => data.video_player.is_some(),
+            Self::CutscenePlayer => data.cutscene_player.is_some(),
             Self::Network => data.network_object.is_some(),
             Self::PhysicsSettings => data.physics_settings.is_some(),
             Self::Attach => data.attach.is_some(),
@@ -743,6 +749,10 @@ impl ComponentKind {
                 data.video_player
                     .get_or_insert_with(automata_core::VideoPlayer::default);
             }
+            Self::CutscenePlayer => {
+                data.cutscene_player
+                    .get_or_insert_with(automata_scene::CutscenePlayer::default);
+            }
             Self::Network => {
                 data.network_object
                     .get_or_insert_with(automata_core::NetworkObject::default);
@@ -834,6 +844,7 @@ impl ComponentKind {
             Self::Block => dst.block.clone_from(&src.block),
             Self::AudioSource => dst.audio_source.clone_from(&src.audio_source),
             Self::VideoPlayer => dst.video_player.clone_from(&src.video_player),
+            Self::CutscenePlayer => dst.cutscene_player.clone_from(&src.cutscene_player),
             Self::Network => dst.network_object.clone_from(&src.network_object),
             Self::PhysicsSettings => dst.physics_settings.clone_from(&src.physics_settings),
             Self::Attach => dst.attach.clone_from(&src.attach),
@@ -885,6 +896,7 @@ impl ComponentKind {
             }
             Self::AudioSource => data.audio_source = None,
             Self::VideoPlayer => data.video_player = None,
+            Self::CutscenePlayer => data.cutscene_player = None,
             Self::Network => data.network_object = None,
             Self::PhysicsSettings => data.physics_settings = None,
             Self::Attach => data.attach = None,
@@ -2354,6 +2366,38 @@ impl Document {
         self.select(Some(id));
         self.touch();
         id
+    }
+
+    /// Creates an entity whose Cutscene Player plays `rel` when the game
+    /// starts, named `name`, and selects it. One undo step.
+    pub fn create_cutscene(&mut self, rel: &str, name: &str) -> u64 {
+        let data = EntityData {
+            name: Some(self.unique_name(name)),
+            transform: Some(TransformData::default()),
+            cutscene_player: Some(automata_scene::CutscenePlayer {
+                play_on_start: true,
+                ..automata_scene::CutscenePlayer::new(rel.replace('\\', "/"))
+            }),
+            ..Default::default()
+        };
+        self.push_undo();
+        let id = self.alloc_id();
+        self.entities.push(EntityEntry { id, data });
+        self.select(Some(id));
+        self.touch();
+        id
+    }
+
+    /// Gives entity `id` a Cutscene Player for `rel` (keeping its other
+    /// settings when it already has one; a new one waits for a script).
+    pub fn set_cutscene_file(&mut self, id: u64, rel: &str) -> bool {
+        let rel = rel.replace('\\', "/");
+        self.modify(id, false, |d| {
+            d.cutscene_player
+                .get_or_insert_with(automata_scene::CutscenePlayer::default)
+                .file
+                .clone_from(&rel);
+        })
     }
 
     /// Gives entity `id` a Video Player playing `rel` (keeping its other

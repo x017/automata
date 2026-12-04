@@ -183,6 +183,15 @@ pub struct PlaySession {
     video_commands: Vec<automata_core::VideoCommand>,
     /// A key or click asked to skip the full-screen video this frame.
     skip_video: bool,
+    /// A skip key (Enter, Space, a pad's Start or A) asked to skip the
+    /// cutscene this frame.
+    skip_cutscene: bool,
+    /// Plays cutscenes' sounds.
+    cutscene_audio: automata_core::cutscene::CutsceneAudio,
+    /// Cutscenes' sound requests, played by [`Self::update_audio`].
+    cutscene_cues: Vec<automata_scene::CutsceneCue>,
+    /// Problems for the Console, handed over by [`Self::update_audio`].
+    problems: Vec<String>,
     /// [`Self::elapsed`] when videos last advanced (their clock).
     video_clock: f32,
     /// What scripts drew on the HUD in their latest frame.
@@ -315,6 +324,14 @@ fn pin_paths(doc: &Document, entity: &mut automata_core::EntityData) {
             *file = doc.resolve(file).to_string_lossy().into_owned();
         }
     }
+    // Scripts see it relative again (see `bridge::cutscene_json`).
+    if let Some(player) = entity
+        .cutscene_player
+        .as_mut()
+        .filter(|p| !p.file.trim().is_empty())
+    {
+        player.file = doc.resolve(&player.file).to_string_lossy().into_owned();
+    }
 }
 
 impl PlaySession {
@@ -401,6 +418,10 @@ impl PlaySession {
             videos: automata_core::VideoPlayback::new(),
             video_commands: Vec::new(),
             skip_video: false,
+            skip_cutscene: false,
+            cutscene_audio: automata_core::cutscene::CutsceneAudio::new(),
+            cutscene_cues: Vec::new(),
+            problems: Vec::new(),
             video_clock: 0.0,
             hud: Vec::new(),
             lock_request: None,
@@ -654,6 +675,7 @@ impl PlaySession {
                 automata_physics::world_hash(&self.physics, &self.physics2d),
             )),
             snapshots_taken: self.snapshots_taken.clone(),
+            cutscene: crate::bridge::cutscene_json(self.scene.world(), &self.doc.base_dir()),
             ..FrameInput::default()
         }
     }
@@ -699,6 +721,7 @@ impl PlaySession {
             })
             .collect();
         self.apply_script_writes(&reply.writes);
+        self.apply_cutscene_requests(&reply.cutscene);
         self.net.apply(&reply.net);
         self.replicate();
         for s in &reply.sounds {
@@ -744,6 +767,43 @@ impl PlaySession {
         if reply.settings.graphics.is_some() {
             self.graphics = reply.settings.graphics;
         }
+    }
+
+    /// Plays, skips and stops cutscenes as scripts asked (`ctx.cutscene`).
+    fn apply_cutscene_requests(&mut self, requests: &[crate::bridge::CutsceneRequest]) {
+        use crate::bridge::CutsceneRequest;
+        for request in requests {
+            let world = self.scene.world_mut();
+            match request {
+                CutsceneRequest::Play(path, options) => {
+                    // Relative to the scene's folder, like a Cutscene
+                    // Player's file (pinned the same way).
+                    let file = self.doc.resolve(path).to_string_lossy().into_owned();
+                    if let Err(e) = automata_scene::play_cutscene(world, &file, *options) {
+                        self.problems
+                            .push(format!("ctx.cutscene.play({path:?}): {e}"));
+                    }
+                }
+                CutsceneRequest::Skip => {
+                    automata_scene::skip_cutscene(world);
+                }
+                CutsceneRequest::Stop => {
+                    automata_scene::stop_cutscene(world);
+                }
+            }
+        }
+    }
+
+    /// Asks to skip the cutscene playing (a skip key went down);
+    /// [`Self::update`] skips it if it's skippable.
+    pub fn press_skip(&mut self) {
+        self.skip_cutscene = true;
+    }
+
+    /// Whether a cutscene is playing.
+    #[must_use]
+    pub fn cutscene_playing(&self) -> bool {
+        automata_scene::cutscene_status(self.scene.world()).is_some()
     }
 
     /// Takes, restores and drops physics snapshots, before the reply's
@@ -803,6 +863,9 @@ impl PlaySession {
         let mut messages = self
             .sources
             .update(self.scene.world(), engine, Some(root), commands);
+        let cues = std::mem::take(&mut self.cutscene_cues);
+        messages.append(&mut self.problems);
+        messages.extend(self.cutscene_audio.apply(engine, Some(root), &cues));
         let commands = std::mem::take(&mut self.video_commands);
         let skip = std::mem::take(&mut self.skip_video);
         let dt = f64::from((self.elapsed - self.video_clock).max(0.0));
@@ -867,6 +930,8 @@ impl PlaySession {
         self.sources.stop_all(engine);
         self.video_commands.clear();
         self.videos.stop_all(engine);
+        self.cutscene_cues.clear();
+        self.cutscene_audio.stop_all(engine);
         engine.set_underwater(false);
         if self.applied_volume.take().is_some() {
             engine.set_master_volume(1.0, 0.0);
@@ -882,6 +947,7 @@ impl PlaySession {
             self.sources.resume_all(engine);
             self.videos.resume_all(engine);
         }
+        self.cutscene_audio.pause_all(engine, paused);
     }
 
     /// Number of sounds this session is playing.
@@ -1164,6 +1230,7 @@ impl PlaySession {
                             target: v.target,
                             state: self.videos.state(entity),
                         }),
+                    hidden: world.satisfies::<&automata_scene::Hidden>(entity),
                 })
             })
             .collect()
@@ -1226,6 +1293,9 @@ impl PlaySession {
             }
             self.video_commands
                 .extend(w.vid.iter().map(|&op| video_command(entity, op)));
+            if let Some(hidden) = w.hidden {
+                automata_scene::set_visible(self.scene.world_mut(), entity, !hidden);
+            }
             if w.despawn {
                 despawned.push(entity);
                 continue;
@@ -1356,6 +1426,10 @@ impl PlaySession {
     #[must_use]
     pub fn scene_camera(&self) -> Option<Camera3D> {
         let world = self.scene.world();
+        // A cutscene playing looks through its shots.
+        if let Some(cam) = automata_scene::cutscene_camera(world) {
+            return Some(cam);
+        }
         let cam = world.query::<&Camera3D>().iter().next().copied();
         // A 2D scene is seen through its 2D camera (as an ortho one).
         cam.or_else(|| {
@@ -1398,6 +1472,23 @@ impl PlaySession {
     pub fn update(&mut self, dt: f32) {
         if self.paused {
             return;
+        }
+        let skip = std::mem::take(&mut self.skip_cutscene);
+        let frame =
+            automata_scene::run_cutscenes(self.scene.world_mut(), dt.clamp(0.0, 0.25), skip);
+        for cue in frame.cues {
+            if let Some(command) = automata_core::cutscene::video_command(&cue) {
+                self.video_commands.push(command);
+            } else {
+                self.cutscene_cues.push(cue);
+            }
+        }
+        if automata_scene::cutscene_holds_input(self.scene.world()) {
+            // The built-in controls rest while a cutscene holds the input.
+            self.input = PlayInput {
+                camera_yaw: self.input.camera_yaw,
+                ..PlayInput::default()
+            };
         }
         // Animation runs on real time, so it stays smooth between physics
         // steps. Feet stand on the colliders.
@@ -1639,6 +1730,11 @@ impl PlaySession {
         automata_scene::propagate_transforms(self.scene.world_mut());
         let world = self.scene.world();
         for &(i, entity) in &self.map {
+            // Scripts and cutscenes show and hide entities.
+            let hidden = world.satisfies::<&automata_scene::Hidden>(entity);
+            if let Some(e) = self.doc.entities.get_mut(i) {
+                e.data.hidden = hidden;
+            }
             let Ok(t) = world.get::<&Transform>(entity) else {
                 continue;
             };
@@ -3474,6 +3570,101 @@ pub(crate) mod tests {
         );
     }
 
+    /// Curtain Call through the real runner: the opening cutscene plays on
+    /// start, shows the Actor, hides the house lights, holds the input,
+    /// and the Stage Manager's script hears its applause and brings the
+    /// lights back up (skipped without python3).
+    #[test]
+    fn the_curtain_call_cutscene_plays_with_its_script() {
+        use crate::bridge::{BridgeMsg, ScriptBridge};
+        let python = crate::bridge::default_python();
+        if std::process::Command::new(python)
+            .arg("--version")
+            .output()
+            .is_err()
+        {
+            return;
+        }
+        let level = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/oberon/curtain_call/level.ron");
+        let doc = Document::load(&level).unwrap();
+        let mut play = PlaySession::start(&doc);
+        let runtime =
+            std::env::temp_dir().join(format!("oberon_curtain_call_{}", std::process::id()));
+        let mut bridge = ScriptBridge::start(python, &runtime, &doc.base_dir()).unwrap();
+        let id = |name: &str| doc.entities.iter().find(|e| e.name() == name).unwrap().id;
+        let (actor, house) = (id("Actor"), id("House Light L"));
+        let hidden = |play: &PlaySession, who: u64| {
+            play.script_states(|rel| doc.resolve(rel))
+                .into_iter()
+                .find(|s| s.id == who)
+                .unwrap()
+                .hidden
+        };
+        let mut errors = Vec::new();
+        let mut seen_dark = false;
+        let mut close_up = None;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        // 9 s: the whole 8 s opening and a second after.
+        while play.elapsed < 9.0 && std::time::Instant::now() < deadline {
+            for msg in bridge.poll() {
+                match msg {
+                    BridgeMsg::Frame(w) => play.apply_frame(&w),
+                    BridgeMsg::Error { msg, traceback, .. } => {
+                        errors.push(format!("{msg}\n{traceback}"));
+                    }
+                    _ => {}
+                }
+            }
+            if bridge.busy() {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+                continue;
+            }
+            let mut input = play.frame_input();
+            input.screen = [1280, 720];
+            let states = play.script_states(|rel| doc.resolve(rel));
+            if bridge.send_frame_with(TIMESTEP, play.elapsed, &[], &states, &input) {
+                play.update(TIMESTEP);
+                if (1.5..5.0).contains(&play.elapsed) {
+                    seen_dark |= hidden(&play, house);
+                }
+                if (play.elapsed - 5.2).abs() < TIMESTEP {
+                    close_up = play.scene_camera();
+                }
+            } else {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        }
+        drop(bridge.stop());
+        let _ = std::fs::remove_dir_all(&runtime);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert!(play.elapsed >= 9.0, "the runner kept up: {}", play.elapsed);
+        assert!(seen_dark, "the cutscene put the house lights out");
+        let cam = close_up.unwrap();
+        assert!(
+            (cam.position - Vec3::new(0.25, 2.0, 2.3)).length() < 0.05,
+            "the close-up looks through its marker: {cam:?}"
+        );
+        assert!(!play.cutscene_playing());
+        assert!(!hidden(&play, actor), "the Actor came on stage");
+        assert!(!hidden(&play, house), "the script brought the lights up");
+        let manager = doc
+            .entities
+            .iter()
+            .position(|e| e.name() == "Stage Manager")
+            .unwrap();
+        let applause = play.doc.entities[manager]
+            .data
+            .attributes
+            .get("applause")
+            .cloned();
+        assert_eq!(
+            applause,
+            Some(automata_core::AttributeValue::Int(1)),
+            "{applause:?}"
+        );
+    }
+
     /// `ctx.ui` through the real runner: the cursor Oberon sends lands on
     /// a button, the click reaches the script and not the game, and the
     /// button is drawn into the HUD (skipped without python3).
@@ -3891,6 +4082,154 @@ pub(crate) mod tests {
 
         play.stop_audio(&mut engine);
         assert_eq!(play.video_count(), 0);
+    }
+
+    /// A Cutscene Player plays on start: its shot drives the scene camera,
+    /// it shows a hidden entity, holds the built-in controls and tells
+    /// scripts; a skip key jumps to the end and scripts can play it again.
+    #[test]
+    fn cutscenes_play_skip_and_take_script_requests() {
+        use crate::bridge::{cutscene_json, CutsceneRequest, EntityWrite, FrameReply};
+        use crate::json::Json;
+        let dir = std::env::temp_dir().join(format!("oberon-cutscene-play-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("cutscenes")).unwrap();
+        let mut cut = automata_assets::cutscene::Cutscene::new();
+        cut.length = 1.0;
+        cut.tracks
+            .push(automata_assets::cutscene::CutsceneTrack::Camera {
+                shots: vec![automata_assets::cutscene::Shot::new(
+                    0.0,
+                    [0.0, 3.0, 7.0],
+                    [0.0, 0.0, 0.0],
+                )],
+            });
+        cut.tracks
+            .push(automata_assets::cutscene::CutsceneTrack::Visibility {
+                entity: "Ghost".into(),
+                keys: vec![automata_assets::cutscene::VisKey {
+                    time: 0.5,
+                    visible: true,
+                }],
+            });
+        let file = dir.join("cutscenes/intro.cutscene.ron");
+        cut.save(&file).unwrap();
+        let rel = file.to_string_lossy().replace('\\', "/");
+
+        let mut doc = Document::starter();
+        let i = doc.add_entity_named("Director");
+        let director = doc.entities[i].id;
+        doc.modify(director, false, |d| {
+            d.cutscene_player = Some(automata_scene::CutscenePlayer {
+                play_on_start: true,
+                ..automata_scene::CutscenePlayer::new(rel.clone())
+            });
+        });
+        let g = doc.add_entity_named("Ghost");
+        let ghost = doc.entities[g].id;
+        doc.modify(ghost, false, |d| {
+            d.transform = Some(TransformData::default());
+            d.hidden = true;
+        });
+        let mut play = PlaySession::start(&doc);
+        let hidden = |play: &PlaySession| {
+            play.script_states(|rel| PathBuf::from(rel))
+                .into_iter()
+                .find(|s| s.id == ghost)
+                .unwrap()
+                .hidden
+        };
+        assert!(hidden(&play) && !play.cutscene_playing());
+        play.input.forward = 1.0;
+        play.update(TIMESTEP);
+        assert!(play.cutscene_playing());
+        assert!(play.input.forward.abs() < f32::EPSILON, "the controls rest");
+        let cam = play.scene_camera().unwrap();
+        assert!(
+            (cam.position - Vec3::new(0.0, 3.0, 7.0)).length() < 1e-3,
+            "{cam:?}"
+        );
+        let state = cutscene_json(play.scene.world(), &dir).unwrap();
+        assert_eq!(
+            state.get("path").and_then(Json::as_str),
+            Some("cutscenes/intro.cutscene.ron"),
+            "relative to the scene's folder, as scripts name it"
+        );
+        assert_eq!(state.get("hold").and_then(Json::as_bool), Some(true));
+        let news = state.get("news").unwrap().dump();
+        assert!(news.contains("started"), "{news}");
+
+        // A skip key: the end state (the Ghost shows) and the news.
+        play.press_skip();
+        play.update(TIMESTEP);
+        play.write_back();
+        assert!(!play.cutscene_playing());
+        assert!(
+            !hidden(&play),
+            "skipping applies the Visibility track's end"
+        );
+        let display = play.doc.entities.iter().find(|e| e.id == ghost).unwrap();
+        assert!(!display.data.hidden, "the display document follows");
+        let news = cutscene_json(play.scene.world(), &dir)
+            .unwrap()
+            .get("news")
+            .unwrap()
+            .dump();
+        assert!(
+            news.contains("skipped") && news.contains("finished"),
+            "{news}"
+        );
+
+        // Scripts hide the Ghost again and play the cutscene without
+        // holding the input; a missing file is a problem, not a panic.
+        play.apply_frame(&FrameReply {
+            writes: vec![EntityWrite {
+                id: ghost,
+                hidden: Some(true),
+                ..EntityWrite::default()
+            }],
+            cutscene: vec![
+                CutsceneRequest::Play(
+                    rel.clone(),
+                    automata_scene::CutsceneOptions {
+                        skippable: true,
+                        hold_input: false,
+                    },
+                ),
+                CutsceneRequest::Play(
+                    "nope.cutscene.ron".into(),
+                    automata_scene::CutsceneOptions::default(),
+                ),
+                CutsceneRequest::Play(
+                    rel.clone(),
+                    automata_scene::CutsceneOptions {
+                        skippable: true,
+                        hold_input: false,
+                    },
+                ),
+            ],
+            ..FrameReply::default()
+        });
+        assert!(hidden(&play));
+        play.update(TIMESTEP);
+        assert!(play.cutscene_playing());
+        play.input.forward = 1.0;
+        play.update(TIMESTEP);
+        assert!((play.input.forward - 1.0).abs() < f32::EPSILON, "not held");
+        let mut engine = AudioEngine::new();
+        let problems = play.update_audio(&mut engine, &dir);
+        assert!(
+            problems.iter().any(|p| p.contains("nope.cutscene.ron")),
+            "{problems:?}"
+        );
+        play.apply_frame(&FrameReply {
+            cutscene: vec![CutsceneRequest::Stop],
+            ..FrameReply::default()
+        });
+        play.update(TIMESTEP);
+        assert!(!play.cutscene_playing());
+        play.stop_audio(&mut engine);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// `ctx.settings` volume and graphics reach the session, the master

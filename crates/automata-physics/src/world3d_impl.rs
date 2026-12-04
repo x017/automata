@@ -138,6 +138,9 @@ pub struct PhysicsWorld3D {
     max_speeds: Map<r3::dynamics::RigidBodyHandle, f32>,
     /// Force Zones, surface speeds and what characters stand on (H2a).
     zones: zone_world::ZoneState,
+    /// Entities hidden from queries (`automata_scene::Hidden`, and what's
+    /// under it), as of the last sync.
+    hidden: std::collections::HashSet<Entity>,
     /// Each vehicle's ray-cast controller (H2b).
     vehicles: Map<Entity, vehicles::VehicleSlot>,
     /// Steps taken (H3a: the step order scripts' changes land in).
@@ -233,6 +236,7 @@ impl PhysicsWorld3D {
             one_way: Map::new(),
             drops: Map::new(),
             max_speeds: Map::new(),
+            hidden: std::collections::HashSet::new(),
             zones: zone_world::ZoneState::default(),
             vehicles: Map::new(),
             steps: 0,
@@ -327,6 +331,7 @@ impl PhysicsWorld3D {
     /// block without its own [`Collider3D`] collides with its baked
     /// triangles.
     pub fn sync_from_scene(&mut self, scene: &mut SceneWorld) {
+        self.hidden = automata_scene::hidden_entities(scene);
         automata_scene::bake_blocks(scene);
         self.spawn_missing(scene);
         self.update_existing(scene);
@@ -1196,7 +1201,10 @@ impl PhysicsWorld3D {
             query_filter =
                 query_filter.groups(groups3d((u32::MAX, self.layers.query_bits(Some(names)))));
         }
-        let predicate = |handle, _: &_| filter.exclude_entity != self.entity_for_collider(handle);
+        let predicate = |handle, _: &_| {
+            let entity = self.entity_for_collider(handle);
+            filter.exclude_entity != entity && !entity.is_some_and(|e| self.hidden.contains(&e))
+        };
         query_filter = query_filter.predicate(&predicate);
         let query = self.broad_phase.as_query_pipeline(
             self.narrow_phase.query_dispatcher(),
@@ -1278,8 +1286,12 @@ impl PhysicsWorld3D {
             .iter()
             .filter(|(_, c)| c.is_enabled())
             .filter_map(|(_, c)| {
+                let entity = user_data_to_entity(c.user_data)?;
+                if self.hidden.contains(&entity) {
+                    return None;
+                }
                 Some(SnapshotCollider {
-                    entity: user_data_to_entity(c.user_data)?,
+                    entity,
                     shape: c.shared_shape().clone(),
                     pose: *c.position(),
                     sensor: c.is_sensor(),
@@ -1313,7 +1325,10 @@ impl PhysicsWorld3D {
             query_filter =
                 query_filter.groups(groups3d((u32::MAX, self.layers.query_bits(Some(names)))));
         }
-        let predicate = |handle, _: &_| filter.exclude_entity != self.entity_for_collider(handle);
+        let predicate = |handle, _: &_| {
+            let entity = self.entity_for_collider(handle);
+            filter.exclude_entity != entity && !entity.is_some_and(|e| self.hidden.contains(&e))
+        };
         query_filter = query_filter.predicate(&predicate);
         let query = self.broad_phase.as_query_pipeline(
             self.narrow_phase.query_dispatcher(),

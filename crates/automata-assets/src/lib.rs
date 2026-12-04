@@ -21,6 +21,7 @@
 
 pub mod anim;
 pub mod anim_graph;
+pub mod cutscene;
 mod gltf;
 pub mod import;
 pub mod json;
@@ -40,6 +41,7 @@ use glam::Vec3;
 
 pub use anim::{Clip, ClipEvent, ClipMotion, KeyChannel, PartSkin, Pose, Rig};
 pub use anim_graph::{anim_graph_generation, load_anim_graph, AnimGraph, AnimGraphError};
+pub use cutscene::{load_cutscene, Cutscene, CutsceneError, CutsceneTrack};
 pub use key_clip::{load_key_clip, KeyClip, KeyClipError};
 pub use material::{
     is_material_path, load_image_file, load_material, set_material_preview, sprite_texture,

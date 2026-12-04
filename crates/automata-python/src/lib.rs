@@ -22,6 +22,7 @@ mod audio;
 mod blocks;
 mod components;
 mod context;
+mod cutscene;
 mod error;
 mod events;
 mod foliage;
@@ -145,6 +146,10 @@ pub fn init_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<components::PyAudioSource>()?;
     m.add_class::<animation::PyAnimation>()?;
     m.add_class::<key_clip::PyClip>()?;
+    m.add_class::<cutscene::PyCutscene>()?;
+    m.add_class::<cutscene::PyCutscenePlayer>()?;
+    m.add_class::<cutscene::PyHidden>()?;
+    m.add_class::<cutscene::PyFrameCutscene>()?;
     m.add_class::<animation::PyAttach>()?;
     m.add_class::<nav::PyNavAgent>()?;
     m.add_class::<ragdoll::PyRagdoll>()?;

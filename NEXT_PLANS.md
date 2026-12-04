@@ -850,6 +850,11 @@ queued after F1 in ROADMAP's run order and can move up at any time.
   targets would be a later phase, and so would laying keyed bones over a
   clip that's playing.
 - Whether a cutscene may contain another cutscene (nested sequences).
+- Subtitles in a plain `at.Game` loop show as written; only behaviour
+  scripts translate string-table keys (the engine has no tables of its
+  own outside the script host).
+- Cutscenes in multiplayer: G2a plays them locally on each machine; the
+  server starting one with a net message is left to the game's scripts.
 - Letterbox bars as a track kind, or left to the Fade and Subtitles
   tracks.
 

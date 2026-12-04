@@ -162,6 +162,42 @@ fn raycast_hits_closest_collider() {
 }
 
 #[test]
+fn rays_and_snapshots_pass_through_hidden_entities() {
+    let mut scene = SceneWorld::new();
+    let parent = scene.spawn((Transform::default(),));
+    let near = scene.spawn((
+        Transform::from_position(Vec3::new(0.0, 0.0, -3.0)),
+        RigidBody::fixed(),
+        Collider3D::cuboid(1.0, 1.0, 0.2),
+        automata_scene::Parent(parent),
+    ));
+    let far = scene.spawn((
+        Transform::from_position(Vec3::new(0.0, 0.0, -8.0)),
+        RigidBody::fixed(),
+        Collider3D::cuboid(1.0, 1.0, 0.2),
+    ));
+    let mut physics = PhysicsWorld3D::new();
+    physics.sync_from_scene(&mut scene);
+    physics.step(&mut scene, DT);
+    let ray = |physics: &PhysicsWorld3D| {
+        physics
+            .cast_ray(Vec3::ZERO, Vec3::NEG_Z, 100.0, &RayFilter::everything())
+            .map(|h| h.entity)
+    };
+    assert_eq!(ray(&physics), Some(near));
+    // Hiding the parent hides its child from rays and snapshots.
+    scene.insert_one(parent, automata_scene::Hidden).unwrap();
+    physics.sync_from_scene(&mut scene);
+    assert_eq!(ray(&physics), Some(far));
+    let snap = physics.collider_snapshot();
+    let hit = snap.cast_ray(Vec3::ZERO, Vec3::NEG_Z, 100.0, &RayFilter::everything());
+    assert_eq!(hit.map(|h| h.entity), Some(far));
+    scene.remove_one::<automata_scene::Hidden>(parent).unwrap();
+    physics.sync_from_scene(&mut scene);
+    assert_eq!(ray(&physics), Some(near));
+}
+
+#[test]
 fn impulse_changes_velocity() {
     let mut scene = SceneWorld::new();
     let ball = scene.spawn((

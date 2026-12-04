@@ -292,3 +292,10 @@ impl PyClip {
         )
     }
 }
+
+impl PyClip {
+    /// The clip.
+    pub(crate) fn inner(&self) -> &KeyClip {
+        &self.inner
+    }
+}

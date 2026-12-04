@@ -228,6 +228,11 @@ impl PyEntity {
                     StagedComponent::VideoPlayer(v) => {
                         Py::new(py, crate::video::PyVideoPlayer::from_inner(v.clone()))?.into_any()
                     }
+                    StagedComponent::CutscenePlayer(v) => {
+                        Py::new(py, crate::cutscene::PyCutscenePlayer::from_inner(v.clone()))?
+                            .into_any()
+                    }
+                    StagedComponent::Hidden => Py::new(py, crate::cutscene::PyHidden)?.into_any(),
                     StagedComponent::NetworkObject(v) => {
                         Py::new(py, crate::net::PyNetworkObject::from_inner(v.clone()))?.into_any()
                     }
@@ -553,6 +558,12 @@ fn spawn_staged(scene: &mut Scene, staged: &StagedEntity) -> EntityId {
             StagedComponent::VideoPlayer(c) => {
                 let _ = scene.world_mut().insert_one(id, c.clone());
             }
+            StagedComponent::CutscenePlayer(c) => {
+                let _ = scene.world_mut().insert_one(id, c.clone());
+            }
+            StagedComponent::Hidden => {
+                let _ = scene.world_mut().insert_one(id, automata_scene::Hidden);
+            }
             StagedComponent::NetworkObject(c) => {
                 let _ = scene.world_mut().insert_one(id, c.clone());
             }
@@ -684,6 +695,8 @@ pub struct FrameWrites {
     pub sprites: Vec<(u64, automata_scene::SpriteEdit)>,
     /// Entities dropping through one-way colliders, for how many seconds.
     pub drops: Vec<(u64, f32)>,
+    /// Entities shown (`true`) or hidden, keyed by entity bits.
+    pub visibility: HashMap<u64, bool>,
 }
 
 /// Shared write buffer between the per-frame views and the game loop.
@@ -711,6 +724,11 @@ pub fn apply_writes(scene: &mut Scene, writes: &WriteQueue) {
             if let Ok(mut current) = scene.world_mut().get::<&mut Transform>(entity) {
                 *current = transform;
             }
+        }
+    }
+    for (bits, visible) in drained.visibility {
+        if let Some(entity) = EntityId::from_bits(bits) {
+            automata_scene::set_visible(scene.world_mut(), entity, visible);
         }
     }
     for (bits, velocity) in drained.character_velocities {
@@ -886,6 +904,7 @@ struct EntitySnapshot {
     nav_agent: Option<automata_nav::NavAgent>,
     ragdoll: Option<automata_scene::RagdollStatus>,
     sprite: Option<automata_scene::Sprite2D>,
+    hidden: bool,
 }
 
 /// Read access to the scene during the update callback.
@@ -976,6 +995,7 @@ impl SceneView {
                             .get::<&automata_scene::Sprite2D>(id)
                             .ok()
                             .map(|s| (*s).clone()),
+                        hidden: world.satisfies::<&automata_scene::Hidden>(id),
                     }
                 },
             )
@@ -1182,6 +1202,7 @@ pub struct EntityView {
     nav_agent: Option<automata_nav::NavAgent>,
     ragdoll: Option<automata_scene::RagdollStatus>,
     sprite: Option<automata_scene::Sprite2D>,
+    hidden: bool,
     writes: WriteQueue,
 }
 
@@ -1207,6 +1228,7 @@ impl EntityView {
             nav_agent: snapshot.nav_agent.clone(),
             ragdoll: snapshot.ragdoll.clone(),
             sprite: snapshot.sprite.clone(),
+            hidden: snapshot.hidden,
             writes,
         }
     }
@@ -1251,6 +1273,20 @@ impl EntityView {
             .transforms
             .insert(self.id, transform);
         Ok(())
+    }
+
+    /// Whether the entity is drawn and seen by physics queries (at the
+    /// start of the frame). `False` hides it and what's attached under it;
+    /// its colliders still block.
+    #[getter]
+    fn visible(&self) -> bool {
+        !self.hidden
+    }
+
+    /// Queues showing or hiding the entity (applied after the callback).
+    #[setter]
+    fn set_visible(&self, visible: bool) {
+        self.writes.borrow_mut().visibility.insert(self.id, visible);
     }
 
     /// The entity's character-controller velocity at the start of the

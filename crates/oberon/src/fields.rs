@@ -506,6 +506,15 @@ pub enum Flag {
     VideoLoop,
     /// A key press or click skips the full-screen video.
     VideoSkippable,
+    /// The cutscene plays when the game starts.
+    CutscenePlayOnStart,
+    /// Enter, Space or a gamepad's Start or A skips the cutscene.
+    CutsceneSkippable,
+    /// Scripts and the built-in controls get no input while it plays.
+    CutsceneHoldInput,
+    /// The entity is kept out of the picture and physics queries until a
+    /// script or cutscene shows it.
+    Hidden,
     /// The network object's place is copied.
     NetTransform,
     /// The network object's velocity is copied (smoother guesses).
@@ -1745,6 +1754,10 @@ pub fn get_flag(data: &EntityData, flag: Flag) -> Option<bool> {
         Flag::VideoPlayOnStart => data.video_player.as_ref()?.play_on_start,
         Flag::VideoLoop => data.video_player.as_ref()?.looping,
         Flag::VideoSkippable => data.video_player.as_ref()?.skippable,
+        Flag::CutscenePlayOnStart => data.cutscene_player.as_ref()?.play_on_start,
+        Flag::CutsceneSkippable => data.cutscene_player.as_ref()?.skippable,
+        Flag::CutsceneHoldInput => data.cutscene_player.as_ref()?.hold_input,
+        Flag::Hidden => data.hidden,
         Flag::NetTransform => data.network_object.as_ref()?.transform,
         Flag::NetVelocity => data.network_object.as_ref()?.velocity,
         Flag::NetAnimation => data.network_object.as_ref()?.animation,
@@ -1867,6 +1880,20 @@ pub fn toggle(data: &mut EntityData, flag: Flag) -> bool {
                 None => return false,
             }
         }
+        Flag::CutscenePlayOnStart | Flag::CutsceneSkippable | Flag::CutsceneHoldInput => {
+            match &mut data.cutscene_player {
+                Some(player) => {
+                    let slot = match flag {
+                        Flag::CutscenePlayOnStart => &mut player.play_on_start,
+                        Flag::CutsceneSkippable => &mut player.skippable,
+                        _ => &mut player.hold_input,
+                    };
+                    *slot = !*slot;
+                }
+                None => return false,
+            }
+        }
+        Flag::Hidden => data.hidden = !data.hidden,
         Flag::VideoPlayOnStart | Flag::VideoLoop | Flag::VideoSkippable => {
             match &mut data.video_player {
                 Some(video) => {

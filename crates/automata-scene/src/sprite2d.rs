@@ -474,11 +474,18 @@ const MAX_REPEATS: i32 = 64;
 
 /// Records sprites and tilemaps, sorted by layer then Z (called by
 /// [`crate::record_draw_list`]).
-pub(crate) fn record_sprites(world: &SceneWorld, draw: &mut DrawList) {
+pub(crate) fn record_sprites(
+    world: &SceneWorld,
+    draw: &mut DrawList,
+    hidden: &std::collections::HashSet<hecs::Entity>,
+) {
     let mut pending: Vec<Pending> = Vec::new();
-    for (sprite, global, texture) in
-        &mut world.query::<(&Sprite2D, &GlobalTransform, &SpriteTexture)>()
+    for (entity, sprite, global, texture) in
+        &mut world.query::<(hecs::Entity, &Sprite2D, &GlobalTransform, &SpriteTexture)>()
     {
+        if hidden.contains(&entity) {
+            continue;
+        }
         let (scale, rotation, translation) = global.matrix().to_scale_rotation_translation();
         let (z_rotation, _, _) = rotation.to_euler(EulerRot::ZYX);
         let tex = &texture.texture;

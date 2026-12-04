@@ -353,10 +353,19 @@ impl SpriteRenderer {
 /// [`crate::Transform`] hasn't propagated yet (the engine propagates once
 /// per frame) or they were never meant to render.
 pub fn record_draw_list(world: &SceneWorld, draw: &mut DrawList) {
-    // Cameras: the first entity with each camera component wins.
-    if let Some(camera) = (&mut world.query::<&Camera3D>()).into_iter().next() {
-        draw.set_camera_3d(*camera);
+    // Cameras: a playing cutscene's shot, else the first entity with each
+    // camera component.
+    let camera = crate::cutscene::cutscene_camera(world).or_else(|| {
+        (&mut world.query::<&Camera3D>())
+            .into_iter()
+            .next()
+            .copied()
+    });
+    if let Some(camera) = camera {
+        draw.set_camera_3d(camera);
     }
+    // Hidden entities (and what's under them) aren't drawn.
+    let hidden = crate::cutscene::hidden_entities(world);
     if let Some(camera) = crate::sprite2d::scene_camera_2d(world) {
         draw.set_camera_2d(camera);
         // A 2D scene's meshes line up with its sprites.
@@ -378,9 +387,15 @@ pub fn record_draw_list(world: &SceneWorld, draw: &mut DrawList) {
     crate::post_shader::record_post_shader(world, draw);
 
     let ground = crate::terrain::TerrainGround::of(world);
-    for (renderer, global, scatter) in
-        &mut world.query::<(&MeshRenderer, &GlobalTransform, Option<&crate::Scatter>)>()
-    {
+    for (entity, renderer, global, scatter) in &mut world.query::<(
+        hecs::Entity,
+        &MeshRenderer,
+        &GlobalTransform,
+        Option<&crate::Scatter>,
+    )>() {
+        if hidden.contains(&entity) {
+            continue;
+        }
         let model = global.matrix();
         let mut record = |model: glam::Mat4| {
             let parts = std::iter::once((&renderer.mesh, &renderer.material))
@@ -410,10 +425,20 @@ pub fn record_draw_list(world: &SceneWorld, draw: &mut DrawList) {
 
     // Placed lights: at the entity's position; spots shine along its
     // forward (-Z) axis.
-    for (light, global) in &mut world.query::<(&PointLight, &GlobalTransform)>() {
+    for (entity, light, global) in
+        &mut world.query::<(hecs::Entity, &PointLight, &GlobalTransform)>()
+    {
+        if hidden.contains(&entity) {
+            continue;
+        }
         draw.point_light(light.to_light(global.matrix().w_axis.truncate()));
     }
-    for (light, global) in &mut world.query::<(&SpotLight, &GlobalTransform)>() {
+    for (entity, light, global) in
+        &mut world.query::<(hecs::Entity, &SpotLight, &GlobalTransform)>()
+    {
+        if hidden.contains(&entity) {
+            continue;
+        }
         let m = global.matrix();
         draw.point_light(light.to_light(m.w_axis.truncate(), -m.z_axis.truncate()));
     }
@@ -423,9 +448,14 @@ pub fn record_draw_list(world: &SceneWorld, draw: &mut DrawList) {
         draw.water(*water, global.matrix());
     }
 
-    crate::particles::record_particles(world, draw);
+    crate::particles::record_particles(world, draw, &hidden);
 
-    for (renderer, global) in &mut world.query::<(&SpriteRenderer, &GlobalTransform)>() {
+    for (entity, renderer, global) in
+        &mut world.query::<(hecs::Entity, &SpriteRenderer, &GlobalTransform)>()
+    {
+        if hidden.contains(&entity) {
+            continue;
+        }
         let (scale, rotation, translation) = global.matrix().to_scale_rotation_translation();
         let (z_rotation, _, _) = rotation.to_euler(EulerRot::ZYX);
         draw.sprite(
@@ -437,7 +467,7 @@ pub fn record_draw_list(world: &SceneWorld, draw: &mut DrawList) {
                 .uv(renderer.uv),
         );
     }
-    crate::sprite2d::record_sprites(world, draw);
+    crate::sprite2d::record_sprites(world, draw, &hidden);
 }
 
 /// A plain-data request to render a built-in primitive mesh with a flat

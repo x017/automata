@@ -748,6 +748,15 @@ pub enum Intent {
     /// Create an entity playing a video file full screen when the game
     /// starts.
     AddVideo(PathBuf),
+    /// Create an entity playing a cutscene file when the game starts.
+    AddCutscene(PathBuf),
+    /// Give an entity a Cutscene Player for a cutscene file.
+    SetCutscene {
+        /// Entity id.
+        id: u64,
+        /// The `.cutscene.ron` file.
+        path: PathBuf,
+    },
     /// Give an entity a Video Player with this clip (or swap its clip).
     SetVideoClip {
         /// Entity id.
@@ -863,6 +872,7 @@ impl Intent {
             | Self::SetPostShader { id, .. }
             | Self::SetAudioClip { id, .. }
             | Self::SetVideoClip { id, .. }
+            | Self::SetCutscene { id, .. }
             | Self::AttachScript { id, .. }
             | Self::RevertPrefab { id, paths: None } => Some(*id),
             _ => None,
@@ -2091,7 +2101,7 @@ impl Ui {
                 .map_or(FileDrop::Nothing, |id| FileDrop::Entity(id, r)),
             (
                 t @ (FileDrop::Scene(_) | FileDrop::Entity(..)),
-                AssetKind::Model | AssetKind::Audio | AssetKind::Video,
+                AssetKind::Model | AssetKind::Audio | AssetKind::Video | AssetKind::Cutscene,
             )
             | (
                 t @ FileDrop::Entity(..),
@@ -2132,6 +2142,10 @@ impl Ui {
                     edit: crate::fields_prefab_brush::PaletteEdit::Add(doc.relative(&path)),
                 }),
                 (FileDrop::Scene(_), AssetKind::Video) => Some(Intent::AddVideo(path)),
+                (FileDrop::Scene(_), AssetKind::Cutscene) => Some(Intent::AddCutscene(path)),
+                (FileDrop::Entity(id, _), AssetKind::Cutscene) => {
+                    Some(Intent::SetCutscene { id, path })
+                }
                 (FileDrop::Entity(id, _), AssetKind::Video) => {
                     Some(Intent::SetVideoClip { id, path })
                 }
@@ -2182,6 +2196,7 @@ impl Ui {
                 let what = match kind {
                     AssetKind::Audio => "Add a sound here",
                     AssetKind::Video => "Play it full screen",
+                    AssetKind::Cutscene => "Play it when the game starts",
                     AssetKind::Prefab => "Instantiate the prefab",
                     _ => "Add to scene",
                 };
@@ -2192,6 +2207,7 @@ impl Ui {
                 let what = match kind {
                     AssetKind::Audio => format!("Play from {who}"),
                     AssetKind::Video => format!("Play on {who}"),
+                    AssetKind::Cutscene => format!("{who} plays it"),
                     AssetKind::Script => format!("Attach to {who}"),
                     AssetKind::AnimGraph => format!("Animate {who}"),
                     AssetKind::KeyClip => format!("Add to {who}'s Animation"),
@@ -3182,6 +3198,7 @@ impl Ui {
                 y = self.vec3_row(canvas, x, y, w, e, "Position", Field::Position);
                 y = self.vec3_row(canvas, x, y, w, e, "Rotation", Field::Rotation);
                 y = self.vec3_row(canvas, x, y, w, e, "Scale", Field::Scale);
+                y = self.flag_row(canvas, x, y, w, e, "Hidden", Flag::Hidden);
                 y += 6.0;
             }
         }
@@ -3675,6 +3692,27 @@ impl Ui {
                 y = self.flag_row(canvas, x, y, w, e, "Play On Start", Flag::VideoPlayOnStart);
                 y = self.flag_row(canvas, x, y, w, e, "Loop", Flag::VideoLoop);
                 y = self.float_row(canvas, x, y, w, e, "Volume", Field::VideoVolume);
+                y += 6.0;
+            }
+        }
+
+        if d.cutscene_player.is_some() {
+            let kind = ComponentKind::CutscenePlayer;
+            let (ny, open) = self.section(canvas, x, y, w, kind.label(), id, Some(kind), false);
+            y = ny;
+            if open {
+                y = self.cutscene_rows(canvas, doc, x, y, w, e);
+                y = self.flag_row(
+                    canvas,
+                    x,
+                    y,
+                    w,
+                    e,
+                    "Play On Start",
+                    Flag::CutscenePlayOnStart,
+                );
+                y = self.flag_row(canvas, x, y, w, e, "Skippable", Flag::CutsceneSkippable);
+                y = self.flag_row(canvas, x, y, w, e, "Hold Input", Flag::CutsceneHoldInput);
                 y += 6.0;
             }
         }
@@ -5962,6 +6000,89 @@ impl Ui {
             y += layout::ROW_STEP;
         }
         y
+    }
+
+    /// The Cutscene Player's file and its length, or why it can't play.
+    fn cutscene_rows(
+        &mut self,
+        canvas: &mut Canvas,
+        doc: &Document,
+        x: f32,
+        mut y: f32,
+        w: f32,
+        e: &EntityEntry,
+    ) -> f32 {
+        let Some(player) = e.data.cutscene_player.as_ref() else {
+            return y;
+        };
+        let rel = player.file.clone();
+        let file = doc.resolve(&rel);
+        let info = if rel.is_empty() {
+            Err("No cutscene: drop a .cutscene.ron here".to_string())
+        } else {
+            match automata_assets::cutscene::load_cutscene(&file.to_string_lossy()) {
+                Ok(cut) => {
+                    let problems = cut.problems();
+                    let line = format!("{:.1} s · {} tracks", cut.duration(), cut.tracks.len());
+                    Ok((line, problems.into_iter().next()))
+                }
+                Err(err) => Err(err.to_string()),
+            }
+        };
+        if self.row_visible(Rect::new(x, y, w, layout::FIELD_H)) {
+            self.row_label(canvas, x, y, "File");
+            let r = Rect::new(x + layout::LABEL_W, y, w - layout::LABEL_W, layout::FIELD_H);
+            canvas.fill_rounded(r.x, r.y, r.w, r.h, 3.0, color::field());
+            canvas.stroke_rounded(r.x, r.y, r.w, r.h, 3.0, color::border(), 1.0);
+            let shown = if rel.is_empty() { "None" } else { rel.as_str() };
+            let c = if info.is_ok() {
+                color::accent_soft()
+            } else {
+                color::danger()
+            };
+            canvas.text_clipped(
+                r.x + 6.0,
+                r.y + 3.0,
+                layout::FONT_SIZE,
+                shown,
+                c,
+                r.w - 12.0,
+            );
+            self.tip(
+                r,
+                "Double-click to edit it · drop a .cutscene.ron here to swap",
+            );
+            if self.hot(r) {
+                self.cursor = CursorHint::Pointer;
+                if self.p.double_click && file.exists() {
+                    self.out.push(Intent::OpenScript(file.clone()));
+                }
+            }
+        }
+        y += layout::ROW_STEP;
+        let label_w = w - layout::LABEL_W;
+        let (lines, c) = match &info {
+            Ok((line, None)) => (vec![line.clone()], color::text_dim()),
+            Ok((line, Some(problem))) => {
+                let mut lines = vec![line.clone()];
+                lines.extend(wrap_words(canvas, problem, label_w).into_iter().take(3));
+                (lines, color::warn())
+            }
+            Err(err) => (
+                wrap_words(canvas, err, label_w)
+                    .into_iter()
+                    .take(4)
+                    .collect(),
+                color::danger(),
+            ),
+        };
+        for line in lines {
+            if self.row_visible(Rect::new(x, y, w, 16.0)) {
+                canvas.text(x + layout::LABEL_W, y, layout::SMALL_SIZE, &line, c);
+            }
+            y += 16.0;
+        }
+        y + 4.0
     }
 
     /// The Video Player's clip: file, size, length and codecs (or why it

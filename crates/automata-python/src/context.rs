@@ -528,6 +528,9 @@ pub struct FrameContext {
     /// Video Players: play, pause, skip, and where each video is.
     #[pyo3(get)]
     pub video: crate::video::PyVideo,
+    /// The cutscene playing; play, skip and stop requests.
+    #[pyo3(get)]
+    pub cutscene: crate::cutscene::PyFrameCutscene,
     /// Named Python-object storage.
     #[pyo3(get)]
     pub resources: PyResources,
@@ -562,6 +565,7 @@ impl FrameContext {
             audio,
             screen,
             video: crate::video::PyVideo::empty(),
+            cutscene: crate::cutscene::PyFrameCutscene::empty(),
             resources,
             run: None,
             quit,
@@ -572,6 +576,13 @@ impl FrameContext {
     #[must_use]
     pub fn with_run(mut self, run: RunControl) -> Self {
         self.run = Some(run);
+        self
+    }
+
+    /// Gives the frame its `ctx.cutscene`.
+    #[must_use]
+    pub fn with_cutscene(mut self, cutscene: crate::cutscene::PyFrameCutscene) -> Self {
+        self.cutscene = cutscene;
         self
     }
 

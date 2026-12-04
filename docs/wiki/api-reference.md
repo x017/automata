@@ -991,6 +991,42 @@ device output requires the `audio-cpal` build feature (`scripts/build.py`
 enables it automatically when ALSA headers are present). If a device build
 finds no output device, it falls back to silent rather than failing.
 
+### Cutscenes (ctx.cutscene)
+
+Cutscene files, the `CutscenePlayer` and `Hidden` components, and the one
+playing (see [Cutscenes](oberon/cutscenes.md)):
+
+```python
+cut = (at.Cutscene(length=0.0)                   # 0: up to its last item
+    .shot(time, eye=(0, 0, 0), target=(0, 0, -1), fov=60, through="", blend=0, ease="linear")
+    .play(time, entity, clip="", state="", layer="", fade=0, speed=1, looping=False)
+    .keyframes(clip, entity="", start=0)         # an at.Clip, inline
+    .sound(time, sound, volume=1, pitch=1, fade_in=0, fade_out=0, duration=0, looping=False, keep=False)
+    .video(time, entity, op="play")              # play | pause | resume | stop
+    .show(time, entity).hide(time, entity)
+    .event(time, name)                           # scripts hear cutscene:<name>
+    .subtitle(time, text, duration)              # text or a string-table key
+    .fade(time, (r, g, b, a), ease="linear"))
+cut.save("cutscenes/intro.cutscene.ron");  at.Cutscene.load(path)
+cut.problems(); cut.fade_at(t); cut.subtitle_at(t)
+cut.length; cut.duration; cut.tracks; cut.entities
+
+at.CutscenePlayer("cutscenes/intro.cutscene.ron", play_on_start=False, skippable=True, hold_input=True)
+at.Hidden()                                      # starts hidden; view.visible = True shows it
+
+ctx.cutscene.play(path, skippable=True, hold_input=True)   # ValueError if it doesn't load
+ctx.cutscene.skip() / stop()
+ctx.cutscene.playing / path / time / length / skippable / holds_input
+ctx.cutscene.fade -> (r, g, b, a) | None;  ctx.cutscene.subtitle -> str | None
+ctx.cutscene.news -> [(seq, path, what)]         # started, <event>, skipped, stopped, finished
+view.visible                                     # read; assign to show or hide
+```
+
+Requests apply after the frame's update. The engine draws the fade and
+subtitle over the game. While a cutscene that holds input plays, the
+built-in player and vehicle controls rest; Enter, Space, or a gamepad's
+Start or A skips a skippable one.
+
 ## Input mapping
 
 ```text
