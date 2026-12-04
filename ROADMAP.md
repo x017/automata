@@ -2470,6 +2470,73 @@ Guides for Claude Code, Cursor, Codex, VS Code and Claude Desktop;
 game-making tasks run by a scripted client in CI; published to PyPI and
 the MCP registry.
 
+## Track K: Effects
+
+Asked for after G1a: a better particle system, weather (wind, sand, rain,
+snow, fog) that stays fast, and a visual shader creator. They build on each
+other, since weather uses the new particles and both gain from the shader
+graph. Each one has to run on WebGL2 and Android as well as on desktop. The
+plan is in [`NEXT_PLANS.md` #13](NEXT_PLANS.md#13-effects-particles-weather-shader-graph--proposed).
+
+### K1. Particles 2.0 ⬜ L
+
+#### K1a. Richer particles ⬜ L
+Curves and gradients over life (size, colour, speed, opacity), flipbook
+sprites, sub-emitters (on birth, death and collision: rain that splashes,
+sparks that smoke), collisions with the ground and colliders (bounce, die,
+stick), force fields (turbulence noise, vortex, attract, and Environment
+wind), trails and ribbons, mesh particles, and sparks that light their
+surroundings. Scene files, `at.ParticleEmitter`, the presets, and
+`automata check` all cover it.
+
+#### K1b. Big effects and the Particle editor ⬜ L
+GPU simulation by ping-pong float textures (a render pass, not compute, so
+it runs on WebGL2 and GLES). There's an optimized CPU path where float
+targets are missing, and culling, distance LOD and per-preset particle
+budgets everywhere. Oberon gets a **Particle** panel: curve and gradient
+editors, a live preview that loops, a gallery of presets, and an emitter
+debug overlay. Example: a campfire, a waterfall and a spell.
+
+### K2. Weather ⬜ L
+
+#### K2a. Weather runtime ⬜ L
+A **Weather** setting on the Environment with presets (clear, rain, storm,
+snow, sandstorm, fog, windy) that blend over time
+(`ctx.weather.set("storm", fade=10)`). Rain and snow fill a box that
+follows the camera, with positions worked out in the vertex shader from a
+seed and the time, so there's nothing to simulate. A top-down depth map
+keeps rain out from under roofs. Gusty wind drives grass, trees, water,
+spring bones and particles. Sandstorms and fog banks scroll noise through
+the height fog, and there are placeable fog volumes. Surfaces get wet
+(darker, glossier, with puddles and ripples) and snow covers what faces up,
+in the standard material. Lightning flashes, and weather sounds are
+included. Quality tiers scale all of it, and Low swaps rain for streaks
+on the screen.
+
+#### K2b. Weather in Oberon ⬜ M
+Weather rows in the Environment section, with a preview of every preset
+in the scene view without pressing Play. Weather keys in keyframe clips
+and cutscenes, `at.Weather`, a performance check on the Lagoon and FPS
+views, and an example: a storm rolling over the island.
+
+### K3. Shader graph ⬜ L
+
+#### K3a. Graph shaders ⬜ M
+`.shader.ron` node graphs that compile to the WGSL a material shader
+already accepts (`fn material`), and to post shaders (`fn post`). That
+means they get the same validation, hot reload, `file:line` errors and
+export to web and Android. The nodes are maths, texture, time, UV,
+noise, fresnel, panner, mix, remap and the scene inputs. Exposed parameters
+show on the material and can be keyed. `automata check` reports graph
+errors by node.
+
+#### K3b. Oberon Shader Graph editor ⬜ L
+A node canvas (add, connect, group and comment nodes) with a live preview
+on a sphere, cube or the selected mesh, and per-node previews. It has
+**View Code**, which shows the generated WGSL and can turn it into a normal
+shader, plus undo and Edit as Text. Example: the Shader Lab's hologram,
+dissolve and lava materials rebuilt as graphs.
+
 ## Run order
 
 The order "proceed" follows. It finishes the graphics request first (as
@@ -2560,6 +2627,12 @@ Reorder any time by telling me.
 | 75 | J2a MCP project tools | L | ⬜ |
 | 76 | J2b MCP live editor tools | M | ⬜ |
 | 77 | J2c MCP setup, tests and publishing | M | ⬜ |
+| 78 | K1a Richer particles | L | ⬜ |
+| 79 | K1b Big effects and the Particle editor | L | ⬜ |
+| 80 | K2a Weather runtime | L | ⬜ |
+| 81 | K2b Weather in Oberon | M | ⬜ |
+| 82 | K3a Graph shaders | M | ⬜ |
+| 83 | K3b Oberon Shader Graph editor | L | ⬜ |
 
 Large phases may span several "proceed"s. Each one ends with a pushed,
 working step and a report on what's left in that phase.

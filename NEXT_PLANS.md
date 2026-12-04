@@ -1029,6 +1029,39 @@ under its own name.
 - Whether the release (v0.1.0) should include the MCP server, or the
   server gets its own first release right after.
 
+## 13. Effects: particles, weather, shader graph 🟡 proposed
+
+ROADMAP K1–K3. Asked for after G1a: "a better particle system", "windy
+environment like sand, rain, fog … that is actually well optimized", and a
+"custom shader creator … with a UI". Queued after the current list (G, J);
+they can move up at any time.
+
+### What the engine has today, and what that means
+
+| Fact | Consequence |
+|---|---|
+| Particles are simulated on the CPU and drawn as instanced quads (64 bytes each), sorted per batch, soft, lit or additive, with presets and `follow_camera`. | A good base for small effects. Big ones (storms, waterfalls) need a GPU path, and the look needs curves, sub-emitters, collisions and trails. |
+| The renderer avoids compute shaders and storage buffers, because the web build draws through WebGL2 and Android through GLES. | GPU particles simulate in **float textures with a render pass** (ping-pong). Rain and snow need no simulation at all: the vertex shader works out each drop from a seed and the time. |
+| Wind (`Environment.wind`, `wind_direction`) already moves grass, trees, water and spring bones. Height fog, god rays and motes exist. | Weather is mostly **orchestration**: one setting that drives what's there, plus rain, snow, wet surfaces, fog noise and occlusion. |
+| Custom shaders are WGSL behind a fixed, validated interface (`fn material`, `fn post`), with hot reload and errors. | A shader graph only has to **generate that WGSL**. Validation, export, the material editor and keyframes come for free. |
+
+### Decisions (proposed)
+
+| Question | Proposal |
+|---|---|
+| Particles | One `ParticleEmitter` component, extended. Curves are (time, value) keys like keyframe clips. Sub-emitters name another emitter's preset or file. GPU simulation is a per-emitter choice (`gpu=True`), and the engine falls back to the CPU path when float render targets are missing. |
+| Weather | A `weather` block on the Environment, so there's no new component. Presets blend over time. Precipitation fills a box that follows the camera and costs the same in any level size. A top-down depth map, rendered only when the camera moves far, keeps rain out from under roofs. Wetness and snow are standard-material inputs. |
+| Optimisation | Every effect has a cost per quality tier and a particle budget. Low uses cheap screen streaks and no occlusion map. Each phase reports frame times before and after on the Lagoon and FPS views. |
+| Shader graph | `.shader.ron` graphs that compile to WGSL. The generated code is visible and can be turned into a normal shader. Graph files stay readable text, like the other assets. |
+
+### Still open
+
+- Whether K should run before J (the MCP server), or after as queued.
+- Whether particles should collide with the depth buffer on the GPU (cheap,
+  but only with what's on screen) as well as with colliders on the CPU.
+- Whether weather should replicate in multiplayer (the server sets it), or
+  stay local.
+
 ## Order
 
 Agreed: **quick wins first.**
