@@ -1062,43 +1062,46 @@ they can move up at any time.
 - Whether weather should replicate in multiplayer (the server sets it), or
   stay local.
 
-## 14. Action games: combat and open worlds 🟡 proposed
+## 14. Building blocks for bigger games 🟡 proposed
 
-ROADMAP L1–L3. Asked for after G1b, for the user's own game: "an openworld
-hack and slash game like nier automata, not that size". Their answers:
-put it at the bottom of the roadmap, after K. The player is "a 2b style or
-someone else": melee, guns, bows, and a drone gun like NieR's. Single
-player. Their own game will use their own models, but the example should
-use models that aren't cartoony.
+ROADMAP L1–L3. It came up after G1b, when the user said they plan "an
+openworld hack and slash game like nier automata, not that size". The
+first draft of Track L was full of genre features. The user corrected it:
+"i do not want a hack and slash game engine". **The engine stays
+general-purpose.** It gets only blocks that many genres share, and their
+own game builds its mechanics (combos, a drone, bosses, quests) in
+scripts. Order: at the bottom of the roadmap, after K. Single player and
+desktop first for their game. The example uses models that aren't
+cartoony.
 
-### What the engine has today, and what that means
+### The test for what goes in the engine
 
-| Fact | Consequence |
+A feature goes in when several unrelated genres need it, and when it's
+slow or hard to do well in a script (sweeps, thousands of movers, loading
+on a background thread). Everything else is game code, or an example.
+
+| Engine (Track L) | Game code (built with it) |
 |---|---|
-| Animation graphs, root motion, animation events, foot IK, Attach To Bone, spring bones and ragdolls exist. | Characters, weapon sockets, 2B-style hair and skirts, and deaths are covered. Combat needs **hit windows driven by those events**, not a new animation system. |
-| Physics has overlaps, shape casts, collision layers, continuous collision for fast bodies, and character controllers. | Hitboxes are overlap queries with a team and a layer, swept between frames. Projectiles reuse fast bodies. |
-| `ctx.ai` has state machines, behaviour trees, sight and hearing. Navmeshes are baked. | Enemy kits (attack tokens, telegraphs, phases) sit on top. |
-| Culling, instancing, LOD, terrain, grass, and the NieR style preset exist. A scene is loaded whole. | The look and density are there. The missing piece is **streaming**: cells, background loading, stand-ins for far cells, and per-cell saves. |
-| Python scripts run behaviour and Rust runs the systems. | Per-frame combat work (sweeps, projectiles, bullet patterns) goes in Rust. Scripts decide what to do, and are told when hits land. |
+| Hit volumes active during part of an animation, swept, reporting once | Attacks, combos, parries, damage and health |
+| Time scale with entities left out; short freezes | Hit-stop, bullet time, a perfect-dodge slow-down |
+| Input buffering; how long an action has been held | Jump buffering, queued attacks, charge shots |
+| Pooled, swept projectiles in Rust | Guns, bows, a companion that shoots, bullet patterns |
+| Target groups and picking what's in view | Lock-on, split framing, aim assist |
+| World streaming and far stand-ins | An open world, a long level |
 
 ### Decisions (proposed)
 
 | Question | Proposal |
 |---|---|
-| Where combos live | In animation graphs, as states with combo conditions (buffered input, cancel windows), so one editor shows movement and attacks. |
-| Hit detection | Hitbox and Hurtbox components queried in Rust each fixed step, swept from the last pose, one hit per target per activation. |
-| Time effects | Hit-stop and slow-mo through a world time scale that can leave entities out (the player during a perfect dodge). |
-| Streaming | A `.world.ron` grid of cell scenes, loaded on a background thread. f32 positions are fine within a few kilometres, which is the "not that size" scale. Moving the world's origin is only worth doing if a world grows past that. |
-| Platforms | Desktop first. Combat (L1) works everywhere, including the web and Android. Streaming large worlds (L2) is aimed at desktop. |
-| Example models | Semi-realistic and redistributable (CC0 or CC-BY, credited). Mixamo characters and animations can be used in a game but not redistributed in this repository. |
+| Hits | Hit volumes are queried in Rust each fixed step and swept from the last pose. They report through `on_hit` with the volume's name, so a game decides what a hit means. There's no health or damage in the engine; attributes already hold numbers. |
+| Time | One world time scale that every system follows, plus a per-entity override. |
+| Streaming | A `.world.ron` grid of cell scenes loaded on a background thread. f32 positions are fine within a few kilometres. Moving the world's origin is only worth doing if worlds grow past that. |
 
 ### Still open
 
-- The example's setting and name (proposed: city ruins and a forest).
-- Whether combos also get their own `.combo.ron` files if graphs get
-  crowded.
-- Whether perfect dodges and parries are separate mechanics or one
-  (NieR treats them separately).
+- The example's name.
+- Whether streaming should also load cells around points other than the
+  camera (for a second player, or a vehicle far away).
 
 ## Order
 
