@@ -1062,6 +1062,44 @@ they can move up at any time.
 - Whether weather should replicate in multiplayer (the server sets it), or
   stay local.
 
+## 14. Action games: combat and open worlds 🟡 proposed
+
+ROADMAP L1–L3. Asked for after G1b, for the user's own game: "an openworld
+hack and slash game like nier automata, not that size". Their answers:
+put it at the bottom of the roadmap, after K. The player is "a 2b style or
+someone else": melee, guns, bows, and a drone gun like NieR's. Single
+player. Their own game will use their own models, but the example should
+use models that aren't cartoony.
+
+### What the engine has today, and what that means
+
+| Fact | Consequence |
+|---|---|
+| Animation graphs, root motion, animation events, foot IK, Attach To Bone, spring bones and ragdolls exist. | Characters, weapon sockets, 2B-style hair and skirts, and deaths are covered. Combat needs **hit windows driven by those events**, not a new animation system. |
+| Physics has overlaps, shape casts, collision layers, continuous collision for fast bodies, and character controllers. | Hitboxes are overlap queries with a team and a layer, swept between frames. Projectiles reuse fast bodies. |
+| `ctx.ai` has state machines, behaviour trees, sight and hearing. Navmeshes are baked. | Enemy kits (attack tokens, telegraphs, phases) sit on top. |
+| Culling, instancing, LOD, terrain, grass, and the NieR style preset exist. A scene is loaded whole. | The look and density are there. The missing piece is **streaming**: cells, background loading, stand-ins for far cells, and per-cell saves. |
+| Python scripts run behaviour and Rust runs the systems. | Per-frame combat work (sweeps, projectiles, bullet patterns) goes in Rust. Scripts decide what to do, and are told when hits land. |
+
+### Decisions (proposed)
+
+| Question | Proposal |
+|---|---|
+| Where combos live | In animation graphs, as states with combo conditions (buffered input, cancel windows), so one editor shows movement and attacks. |
+| Hit detection | Hitbox and Hurtbox components queried in Rust each fixed step, swept from the last pose, one hit per target per activation. |
+| Time effects | Hit-stop and slow-mo through a world time scale that can leave entities out (the player during a perfect dodge). |
+| Streaming | A `.world.ron` grid of cell scenes, loaded on a background thread. f32 positions are fine within a few kilometres, which is the "not that size" scale. Moving the world's origin is only worth doing if a world grows past that. |
+| Platforms | Desktop first. Combat (L1) works everywhere, including the web and Android. Streaming large worlds (L2) is aimed at desktop. |
+| Example models | Semi-realistic and redistributable (CC0 or CC-BY, credited). Mixamo characters and animations can be used in a game but not redistributed in this repository. |
+
+### Still open
+
+- The example's setting and name (proposed: city ruins and a forest).
+- Whether combos also get their own `.combo.ron` files if graphs get
+  crowded.
+- Whether perfect dodges and parries are separate mechanics or one
+  (NieR treats them separately).
+
 ## Order
 
 Agreed: **quick wins first.**

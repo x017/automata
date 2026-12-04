@@ -2557,6 +2557,98 @@ on a sphere, cube or the selected mesh, and per-node previews. It has
 shader, plus undo and Edit as Text. Example: the Shader Lab's hologram,
 dissolve and lava materials rebuilt as graphs.
 
+## Track L: Action games
+
+Asked for after G1b, for the user's own game: a smaller open-world hack
+and slash in the spirit of NieR:Automata. It's single player and desktop
+first (Steam), since an open world won't fit the web's 15 MB budget. The
+player is a 2B-style fighter with melee weapons, guns, bows and a drone
+that shoots. Every phase also helps other action games: Souls-likes,
+character action, and shooters with melee. The plan is in
+[`NEXT_PLANS.md` #14](NEXT_PLANS.md#14-action-games-combat-and-open-worlds--proposed).
+
+### L1. Combat ⬜ L
+
+#### L1a. Hits and health ⬜ M
+**Hitbox** and **Hurtbox** components: shapes on bones (through Attach To
+Bone) or on the entity, with collision layers and a team. Animation events
+and keyframe clips switch hitboxes on and off (`hitbox_on` / `hitbox_off`),
+so a swing only hurts during its active frames. A swing hits each target
+once, and sweeps between frames so fast blades don't pass through.
+`on_hit(entity, ctx, hit)` gets the damage, the point, the direction and
+the attacker. A **Health** component holds the maximum, the current value,
+invincibility after a hit, poise (how much it takes to stagger), and
+`on_death`. Game feel: hit-stop (`ctx.time.hitstop(0.06)`), knockback,
+stagger and launch reactions, camera shake, flashes on hit, and damage
+numbers as a UI widget. Oberon draws hitboxes and hurtboxes in the scene
+view, coloured by whether they're active, and in Play.
+
+#### L1b. Combos, dodge and lock-on ⬜ L
+**Input buffering** and **cancel windows**: a press made just before an
+attack can be cancelled is kept and played when the window opens
+(`ctx.input.buffered("attack", 0.2)`). Combos are written as data: light
+and heavy chains, branches on timing (a pause in the chain), attacks in
+the air and while dashing, and charged attacks. They're animation graph
+states with combo conditions, so the graph editor shows and edits them.
+**Dodge** gives invincibility frames, and a perfect dodge slows the world
+for a moment while the player keeps full speed (`ctx.time.scale` with
+entities left out). **Lock-on**: pick the target nearest the centre of the
+screen, switch with the stick, a camera that frames the player and the
+target, and soft aim for attacks when nothing is locked. **Weapon sets**:
+two weapons on light and heavy, switched mid-combo.
+
+#### L1c. Ranged weapons and the drone ⬜ M
+Pooled **projectiles** with continuous collision: bullets, arrows that
+stick where they land, and energy orbs. **Guns**: hitscan or projectile,
+spread, recoil, fire rate, heat or ammo, and muzzle flashes. **Bows**: draw
+to charge, an arc, and aiming over the shoulder. A **companion drone**
+floats at the shoulder, aims at the lock-on target or the crosshair, fires
+while held, and has special moves on a cooldown (a laser, a shield, a
+missile). All of it works with the hits and health from L1a.
+
+#### L1d. Enemies and bosses ⬜ L
+Built on `ctx.ai`. **Attack tokens** let only a few enemies attack at once,
+while the rest circle. **Telegraphs** flash or glow before an attack, and
+attacks can be parried. Enemies aggro and alert each other in groups.
+**Arenas** lock until their waves are cleared. **Bosses** change phase at
+health thresholds by switching graphs, and have a boss health bar.
+**Bullet patterns** like NieR's (`ctx.patterns.ring/spiral/aimed`): orbs
+the player can shoot down and orbs that can't be destroyed. Deaths use
+ragdolls and particles, and enemies drop loot. A performance check: 30
+active enemies in an arena on the bench.
+
+### L2. Open world ⬜ L
+
+#### L2a. World streaming ⬜ L
+A `.world.ron` divides the world into cells, each one a scene file.
+Cells around the player load on a background thread and unload behind
+them, with no hitch. Terrain tiles join up seamlessly, with heights and
+paint matching across their edges. Far cells show as cheap stand-in meshes
+(baked automatically), so the skyline is always there. Each cell remembers
+what changed in it (opened chests, enemies killed) through the save game.
+Oberon gets a **World** view: a grid of cells to open, edit side by side
+and paint terrain across. The performance target is steady frame times
+while running across the world on the bench.
+
+#### L2b. World structure ⬜ M
+**Save points** with fast travel between them. A **world map** with
+explored areas, markers and the player's position. **Quests**:
+`.quest.ron` steps with objectives, markers and rewards, read with
+`ctx.quests`, and a quest log. **Dialogue**: simple branching
+conversations with NPCs in game UI. **Inventory and equipment**: weapons,
+items, and upgrade chips with limited slots, all written as data, plus
+shops.
+
+### L3. Example: a small action RPG ⬜ L
+A playable slice in `examples/oberon/`: two streamed zones (city ruins
+and a forest), a 2B-style android fighter with a sword and greatsword
+combo, a bow, and a drone, and three enemy types and a boss with a bullet
+pattern phase. It has a save point, a map, and one quest. The models are
+semi-realistic, not cartoony low-poly, and redistributable (CC0 or CC-BY,
+credited in the example). Mixamo files can't be redistributed, so the
+guide shows how to use them in your own game instead. Guide: **Making an
+action game**, from the combat toolkit to streaming a world.
+
 ## Run order
 
 The order "proceed" follows. It finishes the graphics request first (as
@@ -2565,7 +2657,9 @@ projects the user asked for (spring bones, grass), then the rest by value
 per effort. Before release, the user asked for physics (Track H) and a
 level editor (Track I) too, and for the whole roadmap to be finished
 first; physics runs next, then the level editor, multiplayer and
-animation. The MCP server (Track J) was added last, after animation.
+animation. The MCP server (Track J) was added last, after animation. Then
+effects (Track K) went at the bottom, followed by action games (Track L),
+which the user asked to come after everything else.
 Reorder any time by telling me.
 
 | # | Phase | Size | Status |
@@ -2653,6 +2747,13 @@ Reorder any time by telling me.
 | 81 | K2b Weather in Oberon | M | ⬜ |
 | 82 | K3a Graph shaders | M | ⬜ |
 | 83 | K3b Oberon Shader Graph editor | L | ⬜ |
+| 84 | L1a Hits and health | M | ⬜ |
+| 85 | L1b Combos, dodge and lock-on | L | ⬜ |
+| 86 | L1c Ranged weapons and the drone | M | ⬜ |
+| 87 | L1d Enemies and bosses | L | ⬜ |
+| 88 | L2a World streaming | L | ⬜ |
+| 89 | L2b World structure | M | ⬜ |
+| 90 | L3 Example: a small action RPG | L | ⬜ |
 
 Large phases may span several "proceed"s. Each one ends with a pushed,
 working step and a report on what's left in that phase.
