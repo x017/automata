@@ -475,7 +475,7 @@ impl EditorApp {
         }
         // While recording, edits to animated entities become keys.
         let edit = intent.edits_document() && !matches!(intent, Intent::Undo | Intent::Redo);
-        let recording = self.ui.key_recording() && edit;
+        let recording = (self.ui.key_recording() || self.ui.timeline_recording()) && edit;
         let before = recording.then(|| self.record_before());
         if self.fan_out(&intent) {
             if let Some(before) = before {
@@ -511,6 +511,8 @@ impl EditorApp {
     /// keys at the Animation panel's playhead, and gives the scene its own
     /// values back (the edit's undo step goes if nothing else changed).
     fn record_after(&mut self, before: &RecordBefore) {
+        // The Timeline records when it's the one recording.
+        let timeline = self.ui.timeline_recording();
         let mut edits = Vec::new();
         let mut restore: Vec<(u64, Vec<(String, automata_assets::key_clip::KeyValue)>)> =
             Vec::new();
@@ -523,7 +525,15 @@ impl EditorApp {
                 continue;
             }
             let mut back = Vec::new();
-            for (prop, value) in crate::keyed_props::changes(shown, now) {
+            let mut changes = crate::keyed_props::changes(shown, now);
+            if timeline && shown.hidden != now.hidden {
+                // Ticking Hidden keys the cutscene's Visibility track.
+                changes.push((
+                    crate::keyed_props::VISIBLE.to_string(),
+                    automata_assets::key_clip::KeyValue::Bool(!now.hidden),
+                ));
+            }
+            for (prop, value) in changes {
                 let Some(was) = rest
                     .as_ref()
                     .and_then(|r| crate::keyed_props::read(r, &prop))
@@ -543,7 +553,11 @@ impl EditorApp {
         if edits.is_empty() {
             return;
         }
-        let n = self.ui.key_record(&self.doc, &edits);
+        let n = if timeline {
+            self.ui.timeline_record(&self.doc, &edits)
+        } else {
+            self.ui.key_record(&self.doc, &edits)
+        };
         if n == 0 {
             return;
         }
@@ -556,18 +570,25 @@ impl EditorApp {
     /// Hints at Record when an edit changed a property the panel's clip
     /// shows (the clip's value stays on screen).
     fn hint_animated(&mut self) {
-        let poses = self.ui.key_poses(&self.doc);
-        let touched = poses.iter().any(|(id, posed)| {
-            self.doc.index_of(*id).is_some_and(|i| {
-                let shown = &self.doc.entities[i].data;
-                posed.iter().any(|(prop, value)| {
-                    crate::keyed_props::read(shown, prop)
-                        .is_some_and(|v| crate::keyed_props::differs(v, *value))
+        let doc = &self.doc;
+        let touched = |poses: &[(u64, Vec<(String, automata_assets::key_clip::KeyValue)>)]| {
+            poses.iter().any(|(id, posed)| {
+                doc.index_of(*id).is_some_and(|i| {
+                    let shown = &doc.entities[i].data;
+                    posed.iter().any(|(prop, value)| {
+                        crate::keyed_props::read(shown, prop)
+                            .is_some_and(|v| crate::keyed_props::differs(v, *value))
+                    })
                 })
             })
-        });
-        if touched {
+        };
+        let keys = touched(&self.ui.key_poses(doc));
+        let cut = touched(&self.ui.timeline_poses(doc));
+        if keys {
             self.ui.key_hint_record();
+        }
+        if cut {
+            self.ui.timeline_hint_record();
         }
     }
 
@@ -836,6 +857,7 @@ impl EditorApp {
             }
             Intent::Save => {
                 self.ui.key_save_if_dirty();
+                self.ui.timeline_save_if_dirty();
                 self.save();
             }
             Intent::New => {
@@ -849,6 +871,7 @@ impl EditorApp {
                 }
                 // Play reads clip files from disk.
                 self.ui.key_save_if_dirty();
+                self.ui.timeline_save_if_dirty();
                 self.play();
             }
             Intent::RestartLanguageServer => {
@@ -1278,6 +1301,7 @@ impl EditorApp {
             }
             Intent::AddSound { path, at } => self.add_sound(&path, at),
             Intent::AddVideo(path) => self.add_video(&path),
+            Intent::OpenCutscene(path) => self.ui.open_cutscene(&path),
             Intent::AddCutscene(path) => {
                 let rel = self.doc.relative(&path);
                 let name = path
@@ -1399,6 +1423,7 @@ impl EditorApp {
             }
             Intent::Quit => {
                 self.ui.key_save_if_dirty();
+                self.ui.timeline_save_if_dirty();
                 self.quit = true;
             }
             Intent::SetEnvironment(id, env) => {
@@ -2321,6 +2346,15 @@ impl EditorApp {
             (clip == name).then_some(time)
         });
         self.ui.set_key_live(key_live);
+        // The Timeline follows its cutscene while it plays.
+        let canonical =
+            |p: &std::path::Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        let cut_live = self.play.as_ref().and_then(|play| {
+            let path = self.ui.timeline_path()?;
+            let (playing, time) = play.cutscene_time()?;
+            (canonical(std::path::Path::new(&playing)) == canonical(path)).then_some(time)
+        });
+        self.ui.set_timeline_live(cut_live);
     }
 
     /// Creates a UI document from a template unless it exists: a HUD for
@@ -3605,6 +3639,35 @@ impl EditorApp {
             }
         }
 
+        // So does the Timeline.
+        if self.ui.timeline_focused() {
+            use crate::ui::timeline::TimeAction;
+            let key = match (code, ctrl) {
+                (KeyCode::Delete | KeyCode::Backspace, false) => Some(TimeAction::Delete),
+                (KeyCode::KeyC, true) => Some(TimeAction::Copy),
+                (KeyCode::KeyX, true) => Some(TimeAction::Cut),
+                (KeyCode::KeyV, true) => Some(TimeAction::Paste),
+                (KeyCode::KeyA, true) => Some(TimeAction::SelectAll),
+                (KeyCode::KeyZ, true) if shift => Some(TimeAction::Redo),
+                (KeyCode::KeyZ, true) => Some(TimeAction::Undo),
+                (KeyCode::KeyY, true) => Some(TimeAction::Redo),
+                (KeyCode::KeyS, true) if !shift => Some(TimeAction::Save),
+                (KeyCode::Space, false) => Some(TimeAction::PlayPause),
+                (KeyCode::Home, false) => Some(TimeAction::ToStart),
+                (KeyCode::End, false) => Some(TimeAction::ToEnd),
+                (KeyCode::ArrowLeft, false) => Some(TimeAction::Step(-1)),
+                (KeyCode::ArrowRight, false) => Some(TimeAction::Step(1)),
+                (KeyCode::KeyL, false) => Some(TimeAction::LookThrough),
+                (KeyCode::KeyK, false) => Some(TimeAction::AddShotFromView),
+                _ => None,
+            };
+            if let Some(key) = key {
+                let doc = self.play.as_ref().map_or(&self.doc, |p| &p.doc);
+                self.ui.timeline_key(key, doc);
+                return;
+            }
+        }
+
         let selected = self.doc.selected_index().map(|i| self.doc.entities[i].id);
 
         // Nudging repeats while held.
@@ -4035,7 +4098,11 @@ impl EditorApp {
                     viewport.tick_particles(dt);
                     // The Animation panel poses what its clip animates.
                     ui.key_tick(dt);
-                    let poses = ui.key_poses(doc);
+                    ui.timeline_tick(dt);
+                    let mut poses = ui.key_poses(doc);
+                    // So does the Timeline: what its cutscene keys and
+                    // shows or hides at the playhead.
+                    poses.extend(ui.timeline_poses(doc));
                     doc.set_pose(&poses);
                     // The Inspector's animation preview follows the
                     // selection, and plays without pressing Play.
@@ -4045,6 +4112,8 @@ impl EditorApp {
                     if let Some(r) = renderer.as_mut() {
                         viewport.sync(r, doc);
                         viewport.preview_animation(doc, ui.anim_preview.as_mut(), dt);
+                        // The Timeline's characters in their clips.
+                        viewport.pose_clips(doc, &ui.timeline_clips(doc));
                         // Bone keys pose the panel's rigged model.
                         viewport.pose_bones(doc, &ui.bone_poses(doc));
                         // Attached entities are picked and moved where

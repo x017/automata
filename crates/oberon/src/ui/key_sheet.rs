@@ -76,7 +76,7 @@ pub fn sheet_layout(body: Rect) -> SheetLayout {
 
 /// A good ruler step (seconds) for `zoom` pixels per second: labels at
 /// least 56 px apart.
-fn ruler_step(zoom: f32) -> f32 {
+pub(super) fn ruler_step(zoom: f32) -> f32 {
     const STEPS: [f32; 11] = [
         1.0 / FPS,
         0.1,
@@ -97,7 +97,7 @@ fn ruler_step(zoom: f32) -> f32 {
 }
 
 /// A key's colour on the sheet by its ease.
-fn ease_ink(ease: Ease) -> Color {
+pub(super) fn ease_ink(ease: Ease) -> Color {
     match ease {
         Ease::Step => color::text_dim(),
         Ease::Linear => color::text(),
@@ -119,7 +119,7 @@ fn part_ink(part: usize, parts: usize) -> Color {
     }
 }
 
-fn diamond(canvas: &mut Canvas, x: f32, y: f32, r: f32, fill: Color) {
+pub(super) fn diamond(canvas: &mut Canvas, x: f32, y: f32, r: f32, fill: Color) {
     canvas.fill_polygon(&[(x, y - r), (x + r, y), (x, y + r), (x - r, y)], fill);
 }
 
@@ -253,7 +253,7 @@ impl Ui {
     }
 
     /// Draws a small square button with `draw` inside; returns a click.
-    fn key_tool(
+    pub(super) fn key_tool(
         &mut self,
         canvas: &mut Canvas,
         r: Rect,

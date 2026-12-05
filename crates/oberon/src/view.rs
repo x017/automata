@@ -27,7 +27,13 @@ pub struct ViewCamera {
     /// 2D: looks straight down -Z without perspective (sprites and
     /// tilemaps lie in the XY plane); dragging pans instead of orbiting.
     pub two_d: bool,
+    /// Vertical field of view in degrees (60; the Timeline's Look
+    /// Through sets a shot's).
+    pub fov: f32,
 }
+
+/// The scene view's usual field of view (degrees).
+pub const VIEW_FOV: f32 = 60.0;
 
 impl Default for ViewCamera {
     fn default() -> Self {
@@ -37,6 +43,7 @@ impl Default for ViewCamera {
             distance: 11.0,
             target: [0.0, 0.5, 0.0],
             two_d: false,
+            fov: VIEW_FOV,
         }
     }
 }
@@ -62,6 +69,7 @@ impl ViewCamera {
     #[must_use]
     pub fn to_camera3d(&self) -> automata_renderer::Camera3D {
         let mut cam = automata_renderer::Camera3D::new(self.eye(), Vec3::from(self.target));
+        cam.fov_y_degrees = self.fov.clamp(1.0, 179.0);
         // Keep near/far proportional to the zoom so close-ups don't clip and
         // far views keep depth precision.
         cam.near = (self.distance * 0.01).clamp(0.01, 1.0);
@@ -114,6 +122,7 @@ impl ViewCamera {
             distance,
             target: cam.target.to_array(),
             two_d: false,
+            fov: VIEW_FOV,
         }
     }
 

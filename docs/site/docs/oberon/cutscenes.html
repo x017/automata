@@ -41,15 +41,49 @@ game starts, or a script plays it with <code>ctx.cutscene.play(...)</code>.</p>
 entities with those names. While a cutscene plays, it can hold the input,
 and the player can skip it.</p>
 <p>The <a href="https://github.com/x017/automata/blob/main/examples/oberon/curtain_call/README.md" rel="noopener">Curtain Call</a>
-example has an eight-second opening that uses every track except Video.</p>
+example has an eight-second opening that uses every track except Video.
+<a href="https://github.com/x017/automata/blob/main/examples/oberon/lantern_gate/README.md" rel="noopener">Lantern Gate</a> has an
+intro that hands over to the game: it ends where the game's camera is,
+and the player walks off.</p>
 <h2 id="play-a-cutscene">Play a cutscene<a class="anchor" href="#play-a-cutscene" aria-label="Link to this section">#</a></h2>
 <ul><li><strong>Drag a <code>.cutscene.ron</code> from the Files panel into the scene view.</strong> A
 new entity plays it when the game starts.</li><li><strong>Drag it onto an entity</strong> in the Hierarchy or the Inspector. That
-entity gets a Cutscene Player that waits for a script to play it.</li><li>Right-click it in Files for <strong>Edit Cutscene</strong>, <strong>Play When The Game
-Starts</strong>, and <strong>Play From &lt;selected entity&gt;</strong>.</li><li>Or use <strong>Add Component → Cutscene Player</strong>, then drop a file onto its
+entity gets a Cutscene Player that waits for a script to play it.</li><li>Right-click it in Files for <strong>Edit in Timeline</strong>, <strong>Edit as Text</strong>,
+<strong>Play When The Game Starts</strong>, and <strong>Play From &lt;selected entity&gt;</strong>.
+Double-clicking it opens the <a href="#the-timeline">Timeline</a>.</li><li>Or use <strong>Add Component → Cutscene Player</strong>, then drop a file onto its
 File row.</li></ul>
-<div class="table"><table><thead><tr><th>Row</th><th>What it does</th></tr></thead><tbody><tr><td><strong>File</strong></td><td>The cutscene, relative to the scene. Underneath are its length and track count, or what's wrong with it. Double-click to open it in the code editor.</td></tr><tr><td><strong>Play On Start</strong></td><td>Plays it as soon as the scene runs. Only the first such player in a scene plays; <code>automata check</code> warns about the others.</td></tr><tr><td><strong>Skippable</strong></td><td><strong>Enter</strong>, <strong>Space</strong>, or a gamepad's <strong>Start</strong> or <strong>A</strong> skips it.</td></tr><tr><td><strong>Hold Input</strong></td><td>Scripts see no keys, buttons or mouse movement while it plays, and Play's built-in player and vehicle controls rest.</td></tr></tbody></table></div>
+<div class="table"><table><thead><tr><th>Row</th><th>What it does</th></tr></thead><tbody><tr><td><strong>File</strong></td><td>The cutscene, relative to the scene. Underneath are its length and track count, or what's wrong with it. Double-click to open it in the Timeline.</td></tr><tr><td><strong>Play On Start</strong></td><td>Plays it as soon as the scene runs. Only the first such player in a scene plays; <code>automata check</code> warns about the others.</td></tr><tr><td><strong>Skippable</strong></td><td><strong>Enter</strong>, <strong>Space</strong>, or a gamepad's <strong>Start</strong> or <strong>A</strong> skips it.</td></tr><tr><td><strong>Hold Input</strong></td><td>Scripts see no keys, buttons or mouse movement while it plays, and Play's built-in player and vehicle controls rest.</td></tr></tbody></table></div>
 <p>Playing a cutscene stops the one already playing.</p>
+<h2 id="the-timeline">The Timeline<a class="anchor" href="#the-timeline" aria-label="Link to this section">#</a></h2>
+<p>The <strong>Timeline</strong> tab in the bottom dock edits a cutscene. Open one by
+double-clicking it in Files, with <strong>Window → Timeline</strong>, or from the
+tab's <strong>Open or New Cutscene…</strong> (a new one goes in <code>cutscenes/</code>). With an
+entity selected whose Cutscene Player names a file, the tab opens that
+file.</p>
+<p>Each track is a row under a time ruler. Shots, clips and sounds are
+bars; keys, cues, events and lines are diamonds. Selecting an item shows
+its fields on the right: time, blend and ease, clip, volume, text and so
+on, with a ▾ menu of eases, the project's sounds or video cues.</p>
+<div class="table"><table><thead><tr><th>To</th><th>Do</th></tr></thead><tbody><tr><td>Move the playhead</td><td>Drag in the ruler, type a time, or <strong>←</strong> / <strong>→</strong> a frame, <strong>Home</strong> / <strong>End</strong>.</td></tr><tr><td>Preview</td><td><strong>▶</strong> (or <strong>Space</strong>) plays the cutscene in the scene view, without pressing Play.</td></tr><tr><td>See the shot</td><td><strong>Look Through</strong> (<strong>L</strong>) makes the scene view the cutscene camera at the playhead, with the fade and subtitle over it. Orbiting the view turns it off.</td></tr><tr><td>Key the camera</td><td><strong>+ Shot From View</strong> (<strong>K</strong>) adds a shot where the scene view is, at the playhead. A shot's <strong>Set From View</strong> moves it there.</td></tr><tr><td>Add a track</td><td><strong>+ Track</strong>. Animation, Keyframes, Video and Visibility tracks drive the selected entity, by name.</td></tr><tr><td>Add an item</td><td>Double-click a row, or right-click → <strong>Add to … Here</strong>.</td></tr><tr><td>Move items</td><td>Drag them (a box selects several). They snap to frames, other items and the playhead; hold <strong>Alt</strong> not to.</td></tr><tr><td>Blend or trim</td><td>Drag the handle at the end of a bar: a shot's or clip's blend, a sound's length, a Keyframes clip's length.</td></tr><tr><td>Copy and paste</td><td><strong>Ctrl+C</strong>, <strong>Ctrl+X</strong>, <strong>Ctrl+V</strong> (at the playhead), <strong>Del</strong>, <strong>Ctrl+A</strong>.</td></tr><tr><td>Undo</td><td><strong>Ctrl+Z</strong>, <strong>Ctrl+Shift+Z</strong> or <strong>Ctrl+Y</strong>: each edit or drag is one step.</td></tr></tbody></table></div>
+<p>Scrubbing poses the scene as the cutscene would at that moment:
+keyframed properties, visibility and characters' clips. Leaving the
+Timeline puts it back as saved, so the pose never ends up in the scene
+file.</p>
+<p><strong>Record</strong> (the <strong>●</strong> beside the playhead) turns edits into keys: move,
+turn or scale a named entity with the gizmo, or change it in the
+Inspector, and the change is keyed at the playhead in a Keyframes track
+(a new one starts there if the entity has none). Ticking <strong>Hidden</strong> keys a
+Visibility track. Without Record, editing an entity the cutscene poses
+says so, rather than being lost on the next scrub.</p>
+<p>The file stays plain RON: <strong>Edit as Text</strong> opens it in a code tab. It
+saves with the scene (<strong>Ctrl+S</strong> in the panel saves just the cutscene), on
+Play, and when another cutscene opens. During Play, the playhead follows
+the cutscene that's playing.</p>
+<h3 id="hand-over-to-the-game">Hand over to the game<a class="anchor" href="#hand-over-to-the-game" aria-label="Link to this section">#</a></h3>
+<p>To end a cutscene in the game's own view, key its last shot where the
+game camera will be, with the same field of view, and let its blend land
+on the cutscene's last moment. With <strong>Hold Input</strong> on, player scripts need
+no checks: they read no keys until it ends. Lantern Gate does both.</p>
 <h2 id="hidden-entities">Hidden entities<a class="anchor" href="#hidden-entities" aria-label="Link to this section">#</a></h2>
 <p>Ticking <strong>Hidden</strong> (in the Transform section) keeps an entity out of the
 picture until something shows it. That covers its mesh, lights, particles
@@ -136,7 +170,7 @@ missing sounds, reserved event names, and a second Play On Start player.</p>
     <footer class="pager"><a class="prev" href="keyframe-clips.html"><small>Previous</small>Keyframe clips</a><a class="next" href="attachments-and-ik.html"><small>Next</small>Attachments &amp; IK</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/oberon/cutscenes.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#play-a-cutscene">Play a cutscene</a></li><li class="l2"><a href="#hidden-entities">Hidden entities</a></li><li class="l2"><a href="#the-file">The file</a></li><li class="l2"><a href="#skipping">Skipping</a></li><li class="l2"><a href="#from-scripts">From scripts</a></li><li class="l2"><a href="#write-one-in-python">Write one in Python</a></li><li class="l2"><a href="#checks">Checks</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#play-a-cutscene">Play a cutscene</a></li><li class="l2"><a href="#the-timeline">The Timeline</a></li><li class="l3"><a href="#hand-over-to-the-game">Hand over to the game</a></li><li class="l2"><a href="#hidden-entities">Hidden entities</a></li><li class="l2"><a href="#the-file">The file</a></li><li class="l2"><a href="#skipping">Skipping</a></li><li class="l2"><a href="#from-scripts">From scripts</a></li><li class="l2"><a href="#write-one-in-python">Write one in Python</a></li><li class="l2"><a href="#checks">Checks</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

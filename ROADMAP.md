@@ -1846,7 +1846,7 @@ attached props follow. Example:
 bone keys. Not yet: laying keyed bones over a playing clip, and keying IK
 targets (left open in NEXT_PLANS #9).
 
-### G2. Cutscenes 🔨 L
+### G2. Cutscenes ✅ L
 A timeline of tracks bound to scene entities: camera shots, animations,
 keyframes, sounds, video, show/hide, events, subtitles and fades.
 
@@ -1896,10 +1896,38 @@ mannequin who appears and waves, a blend to a close-up, subtitles, a
 thump and an applause event that a script answers). Press R for an
 encore. Guide: [Cutscenes](docs/wiki/oberon/cutscenes.md).
 
-#### G2b. Oberon Timeline ⬜ L
+#### G2b. Oberon Timeline ✅ L
 The Timeline tab: tracks, bars and keys, drag, trim and snap, preview
 through the cutscene camera, play without pressing Play, **Add Shot From
 View**, Record. Example: an intro cutscene that hands over to the game.
+
+Done: a **Timeline** tab in the bottom dock (Window → Timeline,
+double-clicking a `.cutscene.ron` in Files or the Cutscene Player's File
+row, or Files → **Edit in Timeline**; **Edit as Text** still opens the
+code tab). A row per track under a time ruler: shots, clips, Keyframes
+clips and sounds (with their waveform) are bars, other items diamonds,
+and the Fade row draws its curve. Items select (click, Shift, box), move
+by dragging as one undo step, snapping to frames, other items and the
+playhead (Alt: free), and trim by a bar's handle (a shot's or clip's
+blend, a sound's length). Double-click or right-click adds an item there;
+copy, cut, paste at the playhead, delete, undo and redo work on items, and
+the side panel edits the selection's fields (eases, the project's sounds,
+video cues and text through ▾ menus). Scrubbing or ▶ (Space) poses the
+scene view without Play (keyframed properties, visibility, characters'
+clips), and leaving the tab gives entities back their saved values.
+**Look Through** (L) sees the shot at the playhead with its fade and
+subtitle; orbiting stops it. **+ Shot From View** (K) keys the camera where
+the view is, and **Set From View** moves a shot there. **Record** turns
+gizmo and Inspector edits of named entities into keys in a Keyframes track
+at the playhead, and ticking Hidden into Visibility keys. Saves go with
+the scene, on Play and with Ctrl+S in the panel, and during Play the
+playhead follows the cutscene that's playing. Dropdown buttons now draw
+their ▾ (the UI font lacks the glyph). Example:
+[Lantern Gate](examples/oberon/lantern_gate/README.md), a 7.5-second intro
+that shows the goal, raises a gate, lights a lantern and ends on the
+follow camera's pose, so the player walks off without a cut (Hold Input
+does the waiting). Its mannequin adds Walk and Jog from the same CC0
+library, packed by `pose_studio/pack_mannequin.py`.
 
 ## Track H: Physics
 
@@ -2781,7 +2809,7 @@ Reorder any time by telling me.
 | 69 | G1b Oberon Animation panel | L | ✅ |
 | 70 | G1c Bone posing | M | ✅ |
 | 71 | G2a Cutscene runtime | M | ✅ |
-| 72 | G2b Oberon Timeline | L | ⬜ |
+| 72 | G2b Oberon Timeline | L | ✅ |
 | 73 | J1a Machine-readable engine | M | ⬜ |
 | 74 | J1b Oberon editor link | L | ⬜ |
 | 75 | J2a MCP project tools | L | ⬜ |

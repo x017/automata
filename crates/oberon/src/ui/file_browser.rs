@@ -148,6 +148,7 @@ impl FileDialog {
             DialogKind::ChooseShader(_) => "Shader — pick one or name a new one",
             DialogKind::ChooseAnimGraph(_) => "Animation Graph — pick one or name a new one",
             DialogKind::AddKeyClip(_) => "Keyframe Clip — pick one or name a new one",
+            DialogKind::ChooseCutscene => "Cutscene — pick one or name a new one",
             DialogKind::ChooseMaterialMap(_) => "Choose Texture",
             DialogKind::AttachScript(_) => "Attach Script — pick one or name a new .py",
             DialogKind::ImportModel(None) => "Import Model",
@@ -182,6 +183,7 @@ impl FileDialog {
             | DialogKind::ChooseBlockMaterial(..) => "mat.ron",
             DialogKind::ChooseAnimGraph(_) => "anim.ron",
             DialogKind::AddKeyClip(_) => "clip.ron",
+            DialogKind::ChooseCutscene => "cutscene.ron",
             DialogKind::NewShader(_) | DialogKind::ChooseShader(_) => "wgsl",
             DialogKind::ChooseMaterialMap(_) | DialogKind::ImportHeightmap(_) => "png",
             DialogKind::BuildOutput | DialogKind::BuildSteamSdk | DialogKind::PythonInterpreter => {
@@ -205,6 +207,7 @@ impl FileDialog {
             | DialogKind::ChooseBlockMaterial(..) => ".mat.ron",
             DialogKind::ChooseAnimGraph(_) => ".anim.ron",
             DialogKind::AddKeyClip(_) => ".clip.ron",
+            DialogKind::ChooseCutscene => ".cutscene.ron",
             DialogKind::NewShader(_) | DialogKind::ChooseShader(_) => ".wgsl",
             DialogKind::ChooseMaterialMap(_) | DialogKind::ImportHeightmap(_) => ".png .jpg",
             DialogKind::SavePrefab(_) | DialogKind::InstantiatePrefab => ".prefab",
@@ -244,6 +247,9 @@ impl FileDialog {
             }
             DialogKind::AddKeyClip(_) => {
                 automata_assets::key_clip::is_key_clip_path(Path::new(name))
+            }
+            DialogKind::ChooseCutscene => {
+                automata_assets::cutscene::is_cutscene_path(Path::new(name))
             }
             DialogKind::NewShader(_) | DialogKind::ChooseShader(_) => {
                 automata_assets::shader::is_shader_path(Path::new(name))
@@ -309,7 +315,7 @@ impl FileDialog {
 
     fn action_label(&self) -> &'static str {
         match self.kind {
-            DialogKind::OpenScene | DialogKind::OpenScript => "Open",
+            DialogKind::OpenScene | DialogKind::OpenScript | DialogKind::ChooseCutscene => "Open",
             DialogKind::InstantiatePrefab => "Instantiate",
             DialogKind::NewScript
             | DialogKind::NewUiScreen
@@ -708,6 +714,10 @@ impl Ui {
             DialogKind::ChooseAnimGraph(_) | DialogKind::AddKeyClip(_) => {
                 Some(automata_assets::anim_graph::ANIMS_DIR)
             }
+            DialogKind::ChooseCutscene => {
+                let _ = std::fs::create_dir_all(root.join(super::timeline::CUTSCENES_DIR));
+                Some(super::timeline::CUTSCENES_DIR)
+            }
             DialogKind::NewShader(_) | DialogKind::ChooseShader(ShaderTarget::Post(_)) => {
                 if matches!(kind, DialogKind::NewShader(_)) {
                     let _ = std::fs::create_dir_all(root.join(SHADERS_DIR));
@@ -865,6 +875,10 @@ impl Ui {
                     unique_child(&self.start_dir_for(kind), &format!("{stem}.anim.ron"))
                 };
                 (name, current)
+            }
+            DialogKind::ChooseCutscene => {
+                let name = unique_child(&self.start_dir_for(kind), "scene.cutscene.ron");
+                (name, None)
             }
             DialogKind::AddKeyClip(id) => {
                 let stem = entity(id).map_or("clip", |e| e.name()).to_lowercase();
@@ -1489,6 +1503,28 @@ impl Ui {
                 path: Some(path),
             },
             DialogKind::AddKeyClip(id) => Intent::AddKeyClip { id, path },
+            DialogKind::ChooseCutscene => {
+                self.close_file_dialog();
+                if !path.exists() {
+                    if let Err(e) = automata_assets::cutscene::Cutscene::new().save(&path) {
+                        self.log(
+                            super::LogLevel::Error,
+                            format!("Couldn't create {}: {e}", path.display()),
+                        );
+                        return None;
+                    }
+                    self.files_changed(Some(&path));
+                    self.log(
+                        super::LogLevel::Info,
+                        format!(
+                            "Created {}: drag it onto the scene (or onto an entity) to play it",
+                            path.file_name().unwrap_or_default().to_string_lossy()
+                        ),
+                    );
+                }
+                self.open_cutscene(&path);
+                return None;
+            }
             DialogKind::ChooseMaterialMap(slot) => {
                 self.close_file_dialog();
                 self.set_material_map(slot, Some(&path));

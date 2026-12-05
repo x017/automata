@@ -60,6 +60,8 @@ mod snapping_ui;
 pub mod springs;
 pub mod sprite2d;
 pub mod tile_tools;
+pub mod timeline;
+mod timeline_sheet;
 pub mod ui_editor;
 mod vehicle;
 
@@ -194,6 +196,8 @@ pub enum BottomTab {
     Profiler,
     /// The dope sheet for the selected entity's keyframe clips.
     Animation,
+    /// The cutscene editor: shots, clips, sounds and cues on tracks.
+    Timeline,
 }
 
 /// The editor's panel rectangles for a window of a given logical size.
@@ -750,6 +754,8 @@ pub enum Intent {
     AddVideo(PathBuf),
     /// Create an entity playing a cutscene file when the game starts.
     AddCutscene(PathBuf),
+    /// Open a cutscene file in the Timeline.
+    OpenCutscene(PathBuf),
     /// Give an entity a Cutscene Player for a cutscene file.
     SetCutscene {
         /// Entity id.
@@ -1064,6 +1070,8 @@ enum EditTarget {
     AnimProp(anim_editor::AnimProp),
     /// An Animation panel field.
     KeyProp(key_editor::KeyProp),
+    /// A Timeline field.
+    CutProp(timeline::CutProp),
     /// A 2D component's text (a sprite clip's name).
     Text2D(sprite2d::Text2D),
     /// A collision layer's name in Physics Settings (its place in the
@@ -1364,6 +1372,8 @@ pub struct Ui {
     animed: anim_editor::AnimEditor,
     /// The Animation panel (dope sheet).
     keyed: key_editor::KeyEditor,
+    /// The Timeline (cutscene editor) panel's state.
+    timeline: timeline::Timeline,
     /// Bone posing in the scene view (see [`bone_posing`]).
     posing: bone_posing::BonePosing,
     /// Drag-selecting text (`true` = whole lines from the gutter).
@@ -1483,6 +1493,7 @@ impl Ui {
             mated: material_editor::MaterialEditor::default(),
             animed: anim_editor::AnimEditor::default(),
             keyed: key_editor::KeyEditor::default(),
+            timeline: timeline::Timeline::default(),
             posing: bone_posing::BonePosing::default(),
             code_drag: None,
             code_popup: None,
@@ -1735,6 +1746,10 @@ impl Ui {
                 self.commit_key_prop(prop, &edit.buffer);
                 None
             }
+            EditTarget::CutProp(prop) => {
+                self.commit_cut_prop(prop, &edit.buffer);
+                None
+            }
             EditTarget::Setting(which) => self.commit_setting(which, &edit.buffer),
             EditTarget::AssetQuery => {
                 self.assets.query = edit.buffer.trim().to_string();
@@ -1894,6 +1909,7 @@ impl Ui {
         self.p = pointer;
         self.clip = (0.0, h);
         self.bar_click_consumed = false;
+        self.timeline_frame(doc);
 
         // Clicking outside the focused text field commits it.
         if pointer.pressed {
@@ -2449,15 +2465,37 @@ impl Ui {
         if bg.alpha() > 0.0 {
             canvas.fill_rounded(r.x, r.y, r.w, r.h, layout::RADIUS, bg);
         }
-        let tw = canvas.measure_text(layout::FONT_SIZE, label).min(r.w - 6.0);
+        // A trailing "▾" (a dropdown) is drawn as a triangle: the UI font
+        // has no glyph for it.
+        let (label, arrow) = match label.strip_suffix('▾') {
+            Some(rest) => (
+                rest.trim_end(),
+                if rest.trim_end().is_empty() {
+                    8.0
+                } else {
+                    14.0
+                },
+            ),
+            None => (label, 0.0),
+        };
+        let room = r.w - 6.0 - arrow;
+        let tw = canvas.measure_text(layout::FONT_SIZE, label).min(room);
+        let tx = r.x + (r.w - tw - arrow) / 2.0;
         canvas.text_clipped(
-            r.x + (r.w - tw) / 2.0,
+            tx,
             r.y + (r.h - layout::FONT_SIZE) / 2.0 - 1.0,
             layout::FONT_SIZE,
             label,
             fg,
-            r.w - 6.0,
+            room,
         );
+        if arrow > 0.0 {
+            let (cx, cy) = (tx + tw + arrow - 4.0, r.y + r.h / 2.0);
+            canvas.fill_polygon(
+                &[(cx - 4.0, cy - 2.0), (cx + 4.0, cy - 2.0), (cx, cy + 3.0)],
+                fg,
+            );
+        }
         if hot {
             self.cursor = CursorHint::Pointer;
         }
@@ -6050,12 +6088,12 @@ impl Ui {
             );
             self.tip(
                 r,
-                "Double-click to edit it · drop a .cutscene.ron here to swap",
+                "Double-click to edit it in the Timeline · drop a .cutscene.ron here to swap",
             );
             if self.hot(r) {
                 self.cursor = CursorHint::Pointer;
                 if self.p.double_click && file.exists() {
-                    self.out.push(Intent::OpenScript(file.clone()));
+                    self.out.push(Intent::OpenCutscene(file.clone()));
                 }
             }
         }
@@ -7023,6 +7061,7 @@ impl Ui {
         }
 
         if editing {
+            self.draw_timeline_overlay(canvas, rect);
             self.tool_group(canvas, rect);
             self.draw_camera_preview(canvas, selected, rect);
         } else {
@@ -7137,6 +7176,7 @@ impl Ui {
             BottomTab::Assets => self.assets_body(canvas, doc, body),
             BottomTab::Profiler => self.profiler_body(canvas, body),
             BottomTab::Animation => self.key_sheet(canvas, doc, body),
+            BottomTab::Timeline => self.timeline_sheet(canvas, doc, body),
         }
         // Tab strip.
         canvas.fill_rect(
@@ -7178,6 +7218,14 @@ impl Ui {
                     "Animation · ●".to_string()
                 } else {
                     "Animation".to_string()
+                },
+            ),
+            (
+                BottomTab::Timeline,
+                if self.timeline_recording() {
+                    "Timeline · ●".to_string()
+                } else {
+                    "Timeline".to_string()
                 },
             ),
         ] {

@@ -64,6 +64,8 @@ pub struct ViewportRenderer {
     previewed: Option<automata_scene::Entity>,
     /// The models the Animation panel's bone keys pose, by document id.
     bone_posed: Vec<u64>,
+    /// The models the Timeline's Animation tracks pose, by document id.
+    clip_posed: Vec<u64>,
     /// The material editor's preview.
     material: MaterialPreview,
 }
@@ -232,6 +234,7 @@ impl ViewportRenderer {
             entities: Vec::new(),
             previewed: None,
             bone_posed: Vec::new(),
+            clip_posed: Vec::new(),
             material: MaterialPreview::default(),
         }
     }
@@ -576,6 +579,55 @@ impl ViewportRenderer {
         // What's attached to it follows.
         automata_scene::attach_to_bones(world);
         self.previewed = Some(entity);
+    }
+
+    /// Shows the Timeline's characters in their clips: per document id, a
+    /// clip name, seconds into it and whether it loops (else it holds its
+    /// last frame). Models posed before but not now go back to their own
+    /// clip's first frame. Call after [`Self::preview_animation`].
+    pub fn pose_clips(&mut self, doc: &Document, clips: &[crate::ui::timeline::ClipPose]) {
+        if self.built_counter.is_none() || (clips.is_empty() && self.clip_posed.is_empty()) {
+            return;
+        }
+        let entity_of = |id: u64| {
+            let i = doc.entities.iter().position(|e| e.id == id)?;
+            self.entities.get(i).copied()
+        };
+        let stale: Vec<automata_scene::Entity> = self
+            .clip_posed
+            .iter()
+            .filter(|id| !clips.iter().any(|(p, ..)| p == *id))
+            .filter_map(|&id| entity_of(id))
+            .collect();
+        let posed: Vec<(automata_scene::Entity, &str, f32, bool)> = clips
+            .iter()
+            .filter_map(|(id, clip, time, looping)| {
+                Some((entity_of(*id)?, clip.as_str(), *time, *looping))
+            })
+            .collect();
+        let world = self.scene.world_mut();
+        for entity in stale {
+            let clip = world
+                .get::<&automata_scene::Animation>(entity)
+                .map(|a| a.clip.clone())
+                .unwrap_or_default();
+            pose_model(world, entity, &clip, 0.0);
+        }
+        for (entity, clip, time, looping) in posed {
+            let duration = world
+                .get::<&automata_scene::Animator>(entity)
+                .ok()
+                .and_then(|a| a.rig().clip(clip).map(|c| c.duration))
+                .unwrap_or(0.0);
+            let time = if looping && duration > 0.0 {
+                time.rem_euclid(duration)
+            } else {
+                time.clamp(0.0, duration.max(0.0))
+            };
+            pose_model(world, entity, clip, time);
+        }
+        automata_scene::attach_to_bones(world);
+        self.clip_posed = clips.iter().map(|(id, ..)| *id).collect();
     }
 
     /// Shows the Animation panel's bone poses (per document id, one local

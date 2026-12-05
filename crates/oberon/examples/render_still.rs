@@ -71,6 +71,7 @@ fn main() {
             distance,
             target: [tx, ty, tz],
             two_d: false,
+            ..Default::default()
         };
     }
 

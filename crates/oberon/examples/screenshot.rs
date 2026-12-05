@@ -64,6 +64,7 @@ fn main() {
                 target: [x, y, z],
                 two_d: std::env::var("OBERON_2D").is_ok_and(|v| v == "1")
                     || oberon::doc::scene_is_2d(&doc),
+                ..Default::default()
             };
         }
     }
@@ -84,11 +85,12 @@ fn main() {
     let mut gpu = pollster::block_on(automata_renderer::Renderer::new_offscreen((vw, vh))).ok();
     let mut viewport = oberon::render::ViewportRenderer::new();
     let (frame, fw, fh) = viewport.render(gpu.as_mut(), &doc, ui.camera, vw, vh);
-    let frame = frame.to_vec();
+    let mut frame = frame.to_vec();
 
     // Optional scene: `picker`, `menu`, `dialog`, `project`, `code`,
     // `code-complete`, `code-api`, `settings`, `build`, `build-menu`, `palette`,
-    // `assets`, `assets-sounds`, `assets-fonts`, `bone-picker`, `clip-picker`, `workflow`.
+    // `assets`, `assets-sounds`, `assets-fonts`, `bone-picker`, `clip-picker`, `workflow`,
+    // `timeline`, `timeline-look`.
     let scene = std::env::args().nth(2).unwrap_or_default();
     let selected = doc.selected;
     let pointer = Pointer {
@@ -356,6 +358,32 @@ fn main() {
                     ph,
                 );
                 ui.set_camera_preview(Some((&px, pw, ph)));
+            }
+        }
+        "timeline" | "timeline-look" => {
+            // The Timeline on the scene's first cutscene, 2 s in (with
+            // `timeline-look`, seen through its camera), the stage posed.
+            let file = doc
+                .entities
+                .iter()
+                .find_map(|e| e.data.cutscene_player.as_ref().map(|c| c.file.clone()));
+            if let Some(file) = file {
+                ui.open_cutscene(&doc.resolve(&file));
+                let at = std::env::var("OBERON_TIME")
+                    .ok()
+                    .and_then(|t| t.parse().ok())
+                    .unwrap_or(2.0);
+                ui.timeline_seek(at);
+                if scene == "timeline-look" {
+                    ui.timeline_action(oberon::ui::timeline::TimeAction::LookThrough, &doc);
+                }
+                let _ = ui.frame(&mut canvas, &doc, pointer, Some((&frame, fw, fh)));
+                let poses = ui.timeline_poses(&doc);
+                doc.set_pose(&poses);
+                frame = viewport
+                    .render(gpu.as_mut(), &doc, ui.camera, vw, vh)
+                    .0
+                    .to_vec();
             }
         }
         "settings" => {

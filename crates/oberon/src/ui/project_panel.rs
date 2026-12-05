@@ -223,8 +223,8 @@ pub fn open_intent(path: &Path, dir: bool) -> Option<Intent> {
         | AssetKind::Material
         | AssetKind::AnimGraph
         | AssetKind::KeyClip
-        | AssetKind::Cutscene
         | AssetKind::Shader => Some(Intent::OpenScript(path.to_path_buf())),
+        AssetKind::Cutscene => Some(Intent::OpenCutscene(path.to_path_buf())),
         AssetKind::Model => Some(Intent::AddModel {
             path: path.to_path_buf(),
             at: None,
@@ -689,7 +689,14 @@ impl Ui {
                 }
             }
             AssetKind::Cutscene => {
-                menu.push(item_menu("Edit Cutscene", open_intent(&item.path, false)));
+                menu.push(item_menu(
+                    "Edit in Timeline",
+                    open_intent(&item.path, false),
+                ));
+                menu.push(item_menu(
+                    "Edit as Text",
+                    Some(Intent::OpenScript(item.path.clone())),
+                ));
                 menu.push(MenuItem {
                     label: "Play When The Game Starts".into(),
                     shortcut: "",
@@ -1415,7 +1422,7 @@ mod tests {
         );
         assert!(matches!(
             open_intent(Path::new("cutscenes/intro.cutscene.ron"), false),
-            Some(Intent::OpenScript(_))
+            Some(Intent::OpenCutscene(_))
         ));
         assert!(matches!(
             open_intent(Path::new("x.py"), false),

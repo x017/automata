@@ -806,6 +806,13 @@ impl PlaySession {
         automata_scene::cutscene_status(self.scene.world()).is_some()
     }
 
+    /// The cutscene playing (its file, as Play pinned it) and how far in
+    /// it is (seconds).
+    #[must_use]
+    pub fn cutscene_time(&self) -> Option<(String, f32)> {
+        automata_scene::cutscene_status(self.scene.world()).map(|s| (s.path, s.time))
+    }
+
     /// Takes, restores and drops physics snapshots, before the reply's
     /// other changes (so they land on the restored world).
     fn apply_snapshots(&mut self, ops: &crate::bridge::SnapshotOps) {

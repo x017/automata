@@ -11,6 +11,11 @@
 use automata_assets::key_clip::{KeyValue, KEYABLE};
 use automata_core::scene_file::{AttributeValue, EntityData};
 
+/// Whether the entity is shown (not Hidden): what the Timeline's
+/// Visibility tracks pose. Clips can't key it, so [`keyable`] leaves it
+/// out.
+pub const VISIBLE: &str = "visible";
+
 /// The keyable properties `data` has the components for, in
 /// [`KEYABLE`] order, then its attributes (text attributes can't be
 /// keyed).
@@ -91,6 +96,7 @@ pub fn read(data: &EntityData, property: &str) -> Option<KeyValue> {
         };
     }
     Some(match property {
+        VISIBLE => KeyValue::Bool(!data.hidden),
         "transform.position" => KeyValue::Vec3(data.transform?.position),
         "transform.rotation" => KeyValue::Vec3(data.transform?.rotation_euler.map(f32::to_degrees)),
         "transform.scale" => KeyValue::Vec3(data.transform?.scale),
@@ -130,6 +136,10 @@ pub fn write(data: &mut EntityData, property: &str, value: KeyValue) -> bool {
             AttributeValue::Color(_) => AttributeValue::Color(a),
             AttributeValue::Text(_) => return false,
         };
+        return true;
+    }
+    if property == VISIBLE {
+        data.hidden = a[0] <= 0.5;
         return true;
     }
     let (component, field) = property.split_once('.').unwrap_or((property, ""));

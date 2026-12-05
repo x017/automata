@@ -79,6 +79,8 @@ pub enum DialogKind {
     ChooseAnimGraph(u64),
     /// Pick (or name a new) keyframe clip to add to an entity's Animation.
     AddKeyClip(u64),
+    /// Pick (or name a new) cutscene to open in the Timeline.
+    ChooseCutscene,
     /// Pick the image for a texture slot of the material being edited
     /// (index into [`automata_assets::MapSlot::ALL`]).
     ChooseMaterialMap(usize),
@@ -142,6 +144,8 @@ pub enum UiAction {
     ShowProfiler,
     /// Show (or hide) the Animation tab of the bottom dock.
     ShowAnimation,
+    /// Show (or hide) the Timeline tab.
+    ShowTimeline,
     /// Turn gizmo snapping on or off.
     ToggleSnap,
     /// Switch the scene view between 3D and the flat 2D view.
@@ -181,6 +185,8 @@ pub enum UiAction {
     Anim(super::anim_editor::AnimAction),
     /// An Animation panel (dope sheet) command.
     Key(super::key_editor::KeyAction),
+    /// A Timeline command.
+    Time(super::timeline::TimeAction),
 }
 
 /// Commands from a script tab's context menu (VS Code's set).
@@ -709,6 +715,16 @@ impl Ui {
                         UiAction::ShowAnimation,
                         true,
                     ),
+                    MenuItem::ui(
+                        check(
+                            self.panels.show_bottom
+                                && self.bottom_tab == super::BottomTab::Timeline,
+                            "Timeline",
+                        ),
+                        "",
+                        UiAction::ShowTimeline,
+                        true,
+                    ),
                     MenuItem::separator(),
                     MenuItem::ui("Reset Layout", "", UiAction::ResetLayout, true),
                 ]
@@ -956,6 +972,7 @@ impl Ui {
             UiAction::UiDoc(a) => self.ui_doc_action(a),
             UiAction::Anim(a) => self.anim_action(a),
             UiAction::Key(a) => self.key_action(a, doc),
+            UiAction::Time(a) => self.timeline_action(a, doc),
             UiAction::TogglePanel(panel) => {
                 let p = &mut self.panels;
                 match panel {
@@ -988,6 +1005,14 @@ impl Ui {
                 } else {
                     self.panels.show_bottom = true;
                     self.bottom_tab = super::BottomTab::Animation;
+                }
+            }
+            UiAction::ShowTimeline => {
+                if self.timeline_shown() {
+                    self.panels.show_bottom = false;
+                } else {
+                    self.panels.show_bottom = true;
+                    self.bottom_tab = super::BottomTab::Timeline;
                 }
             }
             UiAction::DuplicateAlong(id) => self.open_duplicate_along(doc, id),

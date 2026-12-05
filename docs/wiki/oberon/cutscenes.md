@@ -11,6 +11,9 @@ and the player can skip it.
 
 The [Curtain Call](../../../examples/oberon/curtain_call/README.md)
 example has an eight-second opening that uses every track except Video.
+[Lantern Gate](../../../examples/oberon/lantern_gate/README.md) has an
+intro that hands over to the game: it ends where the game's camera is,
+and the player walks off.
 
 ## Play a cutscene
 
@@ -18,19 +21,70 @@ example has an eight-second opening that uses every track except Video.
   new entity plays it when the game starts.
 - **Drag it onto an entity** in the Hierarchy or the Inspector. That
   entity gets a Cutscene Player that waits for a script to play it.
-- Right-click it in Files for **Edit Cutscene**, **Play When The Game
-  Starts**, and **Play From <selected entity>**.
+- Right-click it in Files for **Edit in Timeline**, **Edit as Text**,
+  **Play When The Game Starts**, and **Play From <selected entity>**.
+  Double-clicking it opens the [Timeline](#the-timeline).
 - Or use **Add Component → Cutscene Player**, then drop a file onto its
   File row.
 
 | Row | What it does |
 |---|---|
-| **File** | The cutscene, relative to the scene. Underneath are its length and track count, or what's wrong with it. Double-click to open it in the code editor. |
+| **File** | The cutscene, relative to the scene. Underneath are its length and track count, or what's wrong with it. Double-click to open it in the Timeline. |
 | **Play On Start** | Plays it as soon as the scene runs. Only the first such player in a scene plays; `automata check` warns about the others. |
 | **Skippable** | **Enter**, **Space**, or a gamepad's **Start** or **A** skips it. |
 | **Hold Input** | Scripts see no keys, buttons or mouse movement while it plays, and Play's built-in player and vehicle controls rest. |
 
 Playing a cutscene stops the one already playing.
+
+## The Timeline
+
+The **Timeline** tab in the bottom dock edits a cutscene. Open one by
+double-clicking it in Files, with **Window → Timeline**, or from the
+tab's **Open or New Cutscene…** (a new one goes in `cutscenes/`). With an
+entity selected whose Cutscene Player names a file, the tab opens that
+file.
+
+Each track is a row under a time ruler. Shots, clips and sounds are
+bars; keys, cues, events and lines are diamonds. Selecting an item shows
+its fields on the right: time, blend and ease, clip, volume, text and so
+on, with a ▾ menu of eases, the project's sounds or video cues.
+
+| To | Do |
+|---|---|
+| Move the playhead | Drag in the ruler, type a time, or **←** / **→** a frame, **Home** / **End**. |
+| Preview | **▶** (or **Space**) plays the cutscene in the scene view, without pressing Play. |
+| See the shot | **Look Through** (**L**) makes the scene view the cutscene camera at the playhead, with the fade and subtitle over it. Orbiting the view turns it off. |
+| Key the camera | **+ Shot From View** (**K**) adds a shot where the scene view is, at the playhead. A shot's **Set From View** moves it there. |
+| Add a track | **+ Track**. Animation, Keyframes, Video and Visibility tracks drive the selected entity, by name. |
+| Add an item | Double-click a row, or right-click → **Add to … Here**. |
+| Move items | Drag them (a box selects several). They snap to frames, other items and the playhead; hold **Alt** not to. |
+| Blend or trim | Drag the handle at the end of a bar: a shot's or clip's blend, a sound's length, a Keyframes clip's length. |
+| Copy and paste | **Ctrl+C**, **Ctrl+X**, **Ctrl+V** (at the playhead), **Del**, **Ctrl+A**. |
+| Undo | **Ctrl+Z**, **Ctrl+Shift+Z** or **Ctrl+Y**: each edit or drag is one step. |
+
+Scrubbing poses the scene as the cutscene would at that moment:
+keyframed properties, visibility and characters' clips. Leaving the
+Timeline puts it back as saved, so the pose never ends up in the scene
+file.
+
+**Record** (the **●** beside the playhead) turns edits into keys: move,
+turn or scale a named entity with the gizmo, or change it in the
+Inspector, and the change is keyed at the playhead in a Keyframes track
+(a new one starts there if the entity has none). Ticking **Hidden** keys a
+Visibility track. Without Record, editing an entity the cutscene poses
+says so, rather than being lost on the next scrub.
+
+The file stays plain RON: **Edit as Text** opens it in a code tab. It
+saves with the scene (**Ctrl+S** in the panel saves just the cutscene), on
+Play, and when another cutscene opens. During Play, the playhead follows
+the cutscene that's playing.
+
+### Hand over to the game
+
+To end a cutscene in the game's own view, key its last shot where the
+game camera will be, with the same field of view, and let its blend land
+on the cutscene's last moment. With **Hold Input** on, player scripts need
+no checks: they read no keys until it ends. Lantern Gate does both.
 
 ## Hidden entities
 

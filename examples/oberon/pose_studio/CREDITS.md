@@ -12,6 +12,14 @@ mesh, materials and 53-bone skeleton and one of its animations
 (`Idle_Loop`), packed into a single `.glb`. The other 45 animations were
 left out to keep the file small (about 0.7 MB).
 
+[`pack_mannequin.py`](pack_mannequin.py) makes it from that glTF (and its
+`.bin`) and can keep other animations too:
+
+```bash
+python examples/oberon/pose_studio/pack_mannequin.py \
+    AnimationLibrary_Godot_Standard.gltf models/mannequin.glb Idle_Loop
+```
+
 It is released under
 [Creative Commons Zero (CC0 1.0)](https://creativecommons.org/publicdomain/zero/1.0/).
 You may use it in any project, commercial or not, without attribution.
