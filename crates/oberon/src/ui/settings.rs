@@ -20,15 +20,18 @@ pub enum SettingsPage {
     Files,
     /// Game export (this project's `build.ron`).
     Build,
+    /// The editor link for AI tools.
+    AiLink,
 }
 
 impl SettingsPage {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::Appearance,
         Self::Editor,
         Self::Python,
         Self::Files,
         Self::Build,
+        Self::AiLink,
     ];
 
     fn title(self) -> &'static str {
@@ -38,6 +41,7 @@ impl SettingsPage {
             Self::Python => "Python",
             Self::Files => "Files",
             Self::Build => "Build",
+            Self::AiLink => "AI Link",
         }
     }
 
@@ -48,6 +52,7 @@ impl SettingsPage {
             Self::Python => "The interpreter that runs Play mode scripts and the language server behind completions.",
             Self::Files => "Autosave and recently opened scenes.",
             Self::Build => "Export this project as a game for Windows, Linux, macOS, Android and the web. Saved to build.ron in the project folder.",
+            Self::AiLink => "Lets AI assistants (through an MCP server) and scripts on this computer read and edit the open scene, press Play and see the view.",
         }
     }
 }
@@ -83,6 +88,8 @@ pub enum SettingText {
     BuildSteamAppId,
     /// Build: the Steamworks SDK folder.
     BuildSteamSdk,
+    /// The editor link's port.
+    LinkPort,
 }
 
 const ROW: f32 = 52.0;
@@ -122,6 +129,22 @@ impl Ui {
         let slot = match which {
             SettingText::Python => &mut self.prefs.python,
             SettingText::LanguageServer => &mut self.prefs.language_server,
+            SettingText::LinkPort => {
+                match text.trim().parse::<u16>() {
+                    Ok(port) if port >= 1024 => {
+                        self.prefs.ai_link_port = port;
+                        self.prefs_dirty = true;
+                    }
+                    _ => self.log(
+                        super::LogLevel::Warn,
+                        format!(
+                            "\"{}\" isn't a port Oberon can use (1024 to 65535)",
+                            text.trim()
+                        ),
+                    ),
+                }
+                return None;
+            }
             SettingText::BuildName
             | SettingText::BuildVersion
             | SettingText::BuildScene
@@ -250,6 +273,7 @@ impl Ui {
             SettingsPage::Python => self.page_python(canvas, body, &mut y),
             SettingsPage::Files => self.page_files(canvas, body, &mut y),
             SettingsPage::Build => self.page_build(canvas, body, &mut y),
+            SettingsPage::AiLink => self.page_ai_link(canvas, body, &mut y),
         }
 
         // Footer.
@@ -297,6 +321,11 @@ impl Ui {
                 self.prefs.language_server = None;
             }
             SettingsPage::Files => self.prefs.autosave_secs = d.autosave_secs,
+            // The token stays: tools set up with it keep working.
+            SettingsPage::AiLink => {
+                self.prefs.ai_link = d.ai_link;
+                self.prefs.ai_link_port = d.ai_link_port;
+            }
             SettingsPage::Build => {
                 let cfg = self.build_settings();
                 let fresh = crate::build::BuildConfig {
@@ -346,6 +375,75 @@ impl Ui {
             *y,
             "Theme",
             "AUTOMATA Black — neutral blacks, paper-white accents.",
+        );
+    }
+
+    fn page_ai_link(&mut self, canvas: &mut Canvas, body: Rect, y: &mut f32) {
+        let on = self.prefs.ai_link;
+        if self.setting_toggle(
+            canvas,
+            body,
+            *y,
+            "Editor link",
+            "Off until you turn it on. Only programs on this computer that know the token can connect.",
+            on,
+        ) {
+            self.prefs.ai_link = !on;
+            self.prefs_dirty = true;
+        }
+        *y += ROW;
+        let status = self.ai_link.describe();
+        self.setting_info(canvas, body, *y, "Status", &status);
+        *y += ROW;
+        let port = self.prefs.ai_link_port.to_string();
+        self.setting_text(
+            canvas,
+            body,
+            *y,
+            "Port",
+            "On 127.0.0.1. Change it when another program uses 7850.",
+            SettingText::LinkPort,
+            &port,
+            "7850",
+        );
+        *y += ROW + 22.0;
+        // The token: shown in part, copied whole.
+        let token = self.prefs.ai_link_token.clone();
+        let shown = if token.is_empty() {
+            "Made when the link first starts".to_string()
+        } else {
+            format!("••••••••{}", &token[token.len().saturating_sub(4)..])
+        };
+        Self::setting_label(canvas, body, *y, "Token", &shown, 200.0);
+        let copy = Rect::new(body.x + body.w - 196.0, *y + 2.0, 80.0, 26.0);
+        let fresh = Rect::new(body.x + body.w - 108.0, *y + 2.0, 108.0, 26.0);
+        if !token.is_empty() && self.button(canvas, copy, "Copy", ButtonStyle::Normal) {
+            self.code.clipboard.set(&token);
+            self.log(super::LogLevel::Info, "AI link token copied");
+        }
+        self.tip(fresh, "Tools using the old token are disconnected");
+        if self.button(canvas, fresh, "New token", ButtonStyle::Normal) {
+            self.prefs.ai_link_token = automata_net::new_token();
+            self.prefs_dirty = true;
+            self.log(super::LogLevel::Info, "AI link token replaced");
+        }
+        *y += ROW;
+        let file = crate::editor_link::EditorLink::default_file()
+            .map_or_else(|| "(no config folder)".into(), |p| p.display().to_string());
+        self.setting_info(
+            canvas,
+            body,
+            *y,
+            "Connection file",
+            &format!("While the link runs, tools find its port and token in {file}"),
+        );
+        *y += ROW;
+        self.setting_info(
+            canvas,
+            body,
+            *y,
+            "Safety",
+            "Web pages are refused. Changes are normal undo steps, and the scene can't be edited while it plays.",
         );
     }
 
@@ -633,7 +731,7 @@ impl Ui {
                 cfg.steam.app_id = value.and_then(|v| v.parse().ok()).unwrap_or(0);
             }
             SettingText::BuildSteamSdk => cfg.steam.sdk = value.unwrap_or_default(),
-            SettingText::Python | SettingText::LanguageServer => return,
+            SettingText::Python | SettingText::LanguageServer | SettingText::LinkPort => return,
         }
         self.save_build_settings();
     }

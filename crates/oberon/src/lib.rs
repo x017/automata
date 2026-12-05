@@ -44,6 +44,7 @@ pub mod cli;
 pub mod code;
 pub mod crash;
 pub mod doc;
+pub mod editor_link;
 pub mod fields;
 pub mod fields2d;
 pub mod fields_block;

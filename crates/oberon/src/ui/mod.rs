@@ -408,6 +408,14 @@ pub enum Intent {
         /// The new transform.
         transform: TransformData,
     },
+    /// Replace an entity's whole data (an editor link edit; one undo
+    /// step).
+    SetEntity {
+        /// Entity id.
+        id: u64,
+        /// What it becomes.
+        data: Box<EntityData>,
+    },
     /// Rename an entity.
     Rename {
         /// Entity id.
@@ -1230,6 +1238,10 @@ pub struct Ui {
     /// The running export / template download, for the status bar (set by
     /// the app).
     pub build_status: Option<String>,
+    /// How the editor link is doing (the status bar's badge, Settings).
+    pub ai_link: crate::editor_link::LinkState,
+    /// Console lines ever logged (numbers lines for the editor link).
+    console_logged: u64,
     /// The last finished build: success and summary (set by the app).
     pub build_last: Option<(bool, String)>,
     /// Build Settings being edited: the project folder and its `build.ron`.
@@ -1360,7 +1372,7 @@ pub struct Ui {
     /// Editor preferences (owned here so Settings can edit them live).
     pub prefs: crate::project::Prefs,
     /// Set when Settings changed `prefs` (the app saves and applies them).
-    prefs_dirty: bool,
+    pub(crate) prefs_dirty: bool,
     /// The built-in script editor.
     pub code: crate::code::CodeEditor,
     /// Editor requests waiting for the app (language server, …).
@@ -1416,6 +1428,8 @@ impl Ui {
             play: PlayState::Editing,
             replay: replay_bar::ReplayBar::default(),
             console: Vec::new(),
+            console_logged: 0,
+            ai_link: crate::editor_link::LinkState::Off,
             drag: Drag::None,
             snapped: None,
             right_last: None,
@@ -1525,9 +1539,31 @@ impl Ui {
             level,
             text: text.into(),
         });
+        self.console_logged += 1;
         if self.console.len() > 500 {
             self.console.drain(..100);
         }
+    }
+
+    /// Console lines from number `since` on (lines are numbered from 0 in
+    /// the order logged; cleared and dropped ones are skipped), at most
+    /// `limit`, with the number to ask from next.
+    #[must_use]
+    pub fn console_since(&self, since: u64, limit: usize) -> (Vec<(u64, &LogLine)>, u64) {
+        let first = self.console_logged - self.console.len() as u64;
+        let skip = usize::try_from(since.saturating_sub(first)).unwrap_or(usize::MAX);
+        let lines: Vec<(u64, &LogLine)> = self
+            .console
+            .iter()
+            .enumerate()
+            .skip(skip)
+            .take(limit)
+            .map(|(i, line)| (first + i as u64, line))
+            .collect();
+        let next = lines
+            .last()
+            .map_or(self.console_logged.max(since), |(n, _)| n + 1);
+        (lines, next)
     }
 
     /// The camera the scene view wants a preview of, with the preview's
@@ -7426,6 +7462,7 @@ impl Ui {
             &left,
             color::text_dim(),
         );
+        let rect = self.ai_link_badge(canvas, rect, lw);
         if let Some(status) = self.build_status.clone() {
             let tw = canvas.measure_text(layout::SMALL_SIZE, &status);
             let x = rect.x + rect.w - tw - layout::PAD;
@@ -7459,6 +7496,72 @@ impl Ui {
                 room,
             );
         }
+    }
+}
+
+impl Ui {
+    /// The editor link's badge at the status bar's right end (when the
+    /// link is on); returns the bar left of it. Clicking it opens Settings
+    /// ▸ AI Link.
+    fn ai_link_badge(&mut self, canvas: &mut Canvas, rect: Rect, used: f32) -> Rect {
+        use crate::editor_link::LinkState;
+        if !self.prefs.ai_link {
+            return rect;
+        }
+        let (label, dot, tip) = match &self.ai_link {
+            LinkState::Listening { clients: 0, port } => (
+                "AI link".to_string(),
+                color::text_dim(),
+                format!("Listening on 127.0.0.1:{port}; no tool connected"),
+            ),
+            LinkState::Listening { clients, port } => (
+                format!("AI link · {clients}"),
+                color::success(),
+                format!("{clients} tool(s) connected on 127.0.0.1:{port}"),
+            ),
+            LinkState::Failed(why) => (
+                "AI link".to_string(),
+                color::danger(),
+                format!("Couldn't start: {why}"),
+            ),
+            LinkState::Off => (
+                "AI link".to_string(),
+                color::text_faint(),
+                "Starting…".into(),
+            ),
+        };
+        let tw = canvas.measure_text(layout::SMALL_SIZE, &label);
+        let w = tw + 26.0;
+        let x = rect.x + rect.w - w - layout::PAD / 2.0;
+        if x < rect.x + used + 2.0 * layout::PAD {
+            return rect;
+        }
+        let badge = Rect::new(x, rect.y + 3.0, w, rect.h - 6.0);
+        let hot = self.hot(badge);
+        if hot {
+            canvas.fill_rounded(
+                badge.x,
+                badge.y,
+                badge.w,
+                badge.h,
+                layout::RADIUS,
+                color::hover(),
+            );
+            self.cursor = CursorHint::Pointer;
+            if self.p.pressed {
+                self.open_settings_page(settings::SettingsPage::AiLink);
+            }
+        }
+        self.tip(badge, &tip);
+        canvas.fill_circle(x + 10.0, rect.y + 11.5, 3.0, dot);
+        canvas.text(
+            x + 18.0,
+            rect.y + 5.0,
+            layout::SMALL_SIZE,
+            &label,
+            color::text_dim(),
+        );
+        Rect::new(rect.x, rect.y, x - rect.x, rect.h)
     }
 }
 

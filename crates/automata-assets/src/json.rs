@@ -6,6 +6,10 @@
 
 use std::fmt::Write as _;
 
+mod serde_bridge;
+
+pub use serde_bridge::{from_json, to_json, JsonError};
+
 /// A JSON value. Integers and floats stay distinct so attribute types
 /// survive the round trip (`3` is an Int, `3.0` a Float).
 #[derive(Debug, Clone, PartialEq, Default)]

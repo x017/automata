@@ -47,6 +47,8 @@ use crate::replay::{PlayReplay, Seek};
 use crate::ui::{CursorHint, DialogKind, EditKey, Intent, LogLevel, PlayState, Pointer, Ui};
 use crate::view::{GizmoMode, ViewCamera};
 
+mod link;
+
 /// The editor window's initial logical size.
 pub const WINDOW_SIZE: (u32, u32) = (1600, 950);
 
@@ -263,6 +265,9 @@ struct EditorApp {
     preview_sound: Option<(u64, PathBuf)>,
     /// Panics caught since the last good frame (see [`crate::crash`]).
     panics_in_a_row: u32,
+    /// The editor link for AI tools (Settings ▸ AI Link; see
+    /// [`crate::editor_link`]).
+    link: crate::editor_link::EditorLink,
 }
 
 impl EditorApp {
@@ -326,6 +331,9 @@ impl EditorApp {
             lock_active: false,
             preview_sound: None,
             panics_in_a_row: 0,
+            link: crate::editor_link::EditorLink::new(
+                crate::editor_link::EditorLink::default_file(),
+            ),
         })
     }
 
@@ -806,6 +814,9 @@ impl EditorApp {
             }
             Intent::SetTransform { id, transform } => {
                 doc.modify(id, true, |d| d.transform = Some(transform));
+            }
+            Intent::SetEntity { id, data } => {
+                doc.modify(id, false, |d| *d = *data);
             }
             Intent::Rename { id, name } => {
                 if name.contains(':') {
@@ -3953,6 +3964,9 @@ impl EditorApp {
         self.poll_build();
         self.ui.profiler.since("Build: checking the job", t);
         let t = Instant::now();
+        self.serve_link();
+        self.ui.profiler.since("AI link: answering tools", t);
+        let t = Instant::now();
         self.watch_models();
         self.ui.profiler.since("Assets: watching files", t);
         let t = Instant::now();
@@ -4388,6 +4402,11 @@ impl ApplicationHandler for EditorApp {
             self.save_prefs();
             event_loop.exit();
             return;
+        }
+        // Tools get answers while the window is minimized or throttled
+        // (no frames are drawn then).
+        if self.ui.prefs.ai_link || self.link.port().is_some() {
+            self.serve_link();
         }
         // Redraw continuously so play mode, hover and drags stay live. V-Sync
         // (when on) paces frames to the display; the optional FPS limit

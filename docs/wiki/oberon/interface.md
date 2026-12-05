@@ -261,7 +261,9 @@ thrown away on Stop.
 
 The left side shows the entity count and the current selection. The right
 side shows shortcut hints for whatever has focus. You can turn the hints
-off in **Settings → Appearance**.
+off in **Settings → Appearance**. While the [editor link](editor-link.md)
+is on, an **AI link** badge sits at the right end. Its dot shows whether a
+tool is connected, and clicking it opens **Settings → AI Link**.
 
 ## When something goes wrong
 

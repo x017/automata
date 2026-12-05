@@ -236,6 +236,7 @@ impl Ui {
             SettingsPage::Editor,
             SettingsPage::Python,
             SettingsPage::Files,
+            SettingsPage::AiLink,
         ] {
             items.push(PaletteItem {
                 label: format!("Settings: {}", settings_title(page)),
@@ -703,6 +704,7 @@ fn settings_title(page: SettingsPage) -> &'static str {
         SettingsPage::Python => "Python",
         SettingsPage::Files => "Files",
         SettingsPage::Build => "Build",
+        SettingsPage::AiLink => "AI Link",
     }
 }
 

@@ -28,25 +28,25 @@ use std::time::Duration;
 use crate::transport::{Addr, Transport, UdpTransport, MAX_PACKET};
 
 /// Appended to the client's key before hashing (RFC 6455, section 1.3).
-const GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+pub(crate) const GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 /// The longest opening request or response accepted.
-const MAX_HEADER: usize = 8 * 1024;
+pub(crate) const MAX_HEADER: usize = 8 * 1024;
 /// Bytes waiting to go to one peer before it's given up on: a browser
 /// that stopped reading (a frozen tab) mustn't use up the server's memory.
-const MAX_BACKLOG: usize = 512 * 1024;
+pub(crate) const MAX_BACKLOG: usize = 512 * 1024;
 /// How long a connection may take to finish its opening handshake.
-const HANDSHAKE_TIME: Duration = Duration::from_secs(5);
+pub(crate) const HANDSHAKE_TIME: Duration = Duration::from_secs(5);
 /// Connections a host keeps at once (players and those still opening).
 const MAX_CONNECTIONS: usize = 512;
 /// How long a native client waits for the server's TCP connection.
-const CONNECT_TIME: Duration = Duration::from_secs(3);
+pub(crate) const CONNECT_TIME: Duration = Duration::from_secs(3);
 
-const OP_CONTINUATION: u8 = 0x0;
-const OP_TEXT: u8 = 0x1;
-const OP_BINARY: u8 = 0x2;
-const OP_CLOSE: u8 = 0x8;
-const OP_PING: u8 = 0x9;
-const OP_PONG: u8 = 0xA;
+pub(crate) const OP_CONTINUATION: u8 = 0x0;
+pub(crate) const OP_TEXT: u8 = 0x1;
+pub(crate) const OP_BINARY: u8 = 0x2;
+pub(crate) const OP_CLOSE: u8 = 0x8;
+pub(crate) const OP_PING: u8 = 0x9;
+pub(crate) const OP_PONG: u8 = 0xA;
 
 // --- SHA-1 and Base64, for the handshake --------------------------------
 
@@ -107,7 +107,8 @@ pub(crate) fn sha1(data: &[u8]) -> [u8; 20] {
 }
 
 /// Standard Base64 with padding.
-pub(crate) fn base64(data: &[u8]) -> String {
+#[must_use]
+pub fn base64(data: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
     for chunk in data.chunks(3) {
@@ -135,7 +136,7 @@ pub(crate) fn accept_key(key: &str) -> String {
 
 /// Random bits (std's hasher keys are random per process), for masks and
 /// handshake keys.
-fn random_u64(salt: u64) -> u64 {
+pub(crate) fn random_u64(salt: u64) -> u64 {
     RandomState::new().hash_one(salt)
 }
 
@@ -153,9 +154,19 @@ pub(crate) struct Frame {
 /// `Ok(None)` if it hasn't all arrived yet, or what's wrong with it.
 /// Clients must mask what they send and servers mustn't (`masked`); no
 /// frame may carry more than a packet.
+#[cfg(test)]
 pub(crate) fn parse_frame(
     buf: &[u8],
     masked: bool,
+) -> Result<Option<(Frame, usize)>, &'static str> {
+    parse_frame_up_to(buf, masked, MAX_PACKET)
+}
+
+/// [`parse_frame`] for frames of up to `max` bytes.
+pub(crate) fn parse_frame_up_to(
+    buf: &[u8],
+    masked: bool,
+    max: usize,
 ) -> Result<Option<(Frame, usize)>, &'static str> {
     if buf.len() < 2 {
         return Ok(None);
@@ -191,13 +202,13 @@ pub(crate) fn parse_frame(
         }
         n => u64::from(n),
     };
-    if len > MAX_PACKET as u64 {
+    if len > max as u64 {
         return Err("message too big");
     }
     if opcode >= 0x8 && (len > 125 || !fin) {
         return Err("bad control frame");
     }
-    #[allow(clippy::cast_possible_truncation)] // at most MAX_PACKET
+    #[allow(clippy::cast_possible_truncation)] // at most `max`
     let len = len as usize;
     let mask = if masked {
         if buf.len() < at + 4 {
@@ -258,13 +269,13 @@ pub(crate) fn write_frame(out: &mut Vec<u8>, opcode: u8, payload: &[u8], mask: O
 
 /// The headers of an HTTP request or response: the first line, and the
 /// fields with lower-case names.
-struct Head {
-    first: String,
+pub(crate) struct Head {
+    pub(crate) first: String,
     fields: HashMap<String, String>,
 }
 
 impl Head {
-    fn parse(text: &str) -> Self {
+    pub(crate) fn parse(text: &str) -> Self {
         let mut lines = text.split("\r\n");
         let first = lines.next().unwrap_or_default().to_string();
         let fields = lines
@@ -274,11 +285,11 @@ impl Head {
         Self { first, fields }
     }
 
-    fn get(&self, name: &str) -> &str {
+    pub(crate) fn get(&self, name: &str) -> &str {
         self.fields.get(name).map_or("", String::as_str)
     }
 
-    fn has_token(&self, name: &str, token: &str) -> bool {
+    pub(crate) fn has_token(&self, name: &str, token: &str) -> bool {
         self.get(name)
             .split(',')
             .any(|t| t.trim().eq_ignore_ascii_case(token))
@@ -286,33 +297,39 @@ impl Head {
 }
 
 /// Where `\r\n\r\n` ends, if the head has all arrived.
-fn head_end(buf: &[u8]) -> Option<usize> {
+pub(crate) fn head_end(buf: &[u8]) -> Option<usize> {
     buf.windows(4).position(|w| w == b"\r\n\r\n").map(|i| i + 4)
 }
 
 /// One TCP connection carrying a WebSocket, either end.
 #[allow(clippy::struct_excessive_bools)] // states, each its own
-struct Conn {
+pub(crate) struct Conn {
     stream: TcpStream,
     /// The opening handshake is done: frames flow.
-    open: bool,
+    pub(crate) open: bool,
     /// Finish sending what's queued, then hang up.
-    closing: bool,
+    pub(crate) closing: bool,
     /// Gone: it can be forgotten.
-    dead: Option<String>,
-    inbuf: Vec<u8>,
-    outbuf: Vec<u8>,
+    pub(crate) dead: Option<String>,
+    pub(crate) inbuf: Vec<u8>,
+    pub(crate) outbuf: Vec<u8>,
     /// The fragments of a message so far.
     message: Vec<u8>,
     in_message: bool,
     /// When it connected, on the session's clock.
-    since: Duration,
+    pub(crate) since: Duration,
     /// Masks what it sends (a client), and expects unmasked frames back.
     client: bool,
+    /// The biggest message taken (a packet, for games).
+    pub(crate) max_message: usize,
+    /// Bytes waiting to go out before the peer is given up on.
+    pub(crate) max_backlog: usize,
+    /// Text messages count too (games skip them).
+    pub(crate) text: bool,
 }
 
 impl Conn {
-    fn new(stream: TcpStream, since: Duration, client: bool) -> Self {
+    pub(crate) fn new(stream: TcpStream, since: Duration, client: bool) -> Self {
         let _ = stream.set_nodelay(true);
         Self {
             stream,
@@ -325,10 +342,13 @@ impl Conn {
             in_message: false,
             since,
             client,
+            max_message: MAX_PACKET,
+            max_backlog: MAX_BACKLOG,
+            text: false,
         }
     }
 
-    fn die(&mut self, why: impl Into<String>) {
+    pub(crate) fn die(&mut self, why: impl Into<String>) {
         if self.dead.is_none() {
             self.dead = Some(why.into());
             let _ = self.stream.shutdown(Shutdown::Both);
@@ -336,14 +356,14 @@ impl Conn {
     }
 
     /// Reads what has arrived (never blocks).
-    fn read(&mut self) {
+    pub(crate) fn read(&mut self) {
         let mut chunk = [0u8; 16 * 1024];
         while self.dead.is_none() {
             match self.stream.read(&mut chunk) {
                 Ok(0) => self.die("closed"),
                 Ok(n) => {
                     self.inbuf.extend_from_slice(&chunk[..n]);
-                    if self.inbuf.len() > 4 * (MAX_HEADER + MAX_PACKET) {
+                    if self.inbuf.len() > 4 * (MAX_HEADER + self.max_message) {
                         break; // the rest after these are handled
                     }
                 }
@@ -355,7 +375,7 @@ impl Conn {
     }
 
     /// Sends what's queued, as far as the socket takes it.
-    fn flush(&mut self) {
+    pub(crate) fn flush(&mut self) {
         while self.dead.is_none() && !self.outbuf.is_empty() {
             match self.stream.write(&self.outbuf) {
                 Ok(0) => self.die("closed"),
@@ -372,11 +392,11 @@ impl Conn {
         }
     }
 
-    fn frame(&mut self, opcode: u8, payload: &[u8]) {
+    pub(crate) fn frame(&mut self, opcode: u8, payload: &[u8]) {
         if self.dead.is_some() || self.closing {
             return;
         }
-        if self.outbuf.len() > MAX_BACKLOG {
+        if self.outbuf.len() > self.max_backlog {
             self.die("not reading what it's sent");
             return;
         }
@@ -388,17 +408,17 @@ impl Conn {
     }
 
     /// Starts closing: a close frame, then hanging up once it's sent.
-    fn close(&mut self, code: u16) {
+    pub(crate) fn close(&mut self, code: u16) {
         self.frame(OP_CLOSE, &code.to_be_bytes());
         self.closing = true;
     }
 
-    /// The complete binary messages in what has arrived; answers pings and
-    /// closes.
-    fn messages(&mut self, out: &mut impl FnMut(Vec<u8>)) {
+    /// The complete binary messages (and text ones, with [`Self::text`])
+    /// in what has arrived; answers pings and closes.
+    pub(crate) fn messages(&mut self, out: &mut impl FnMut(Vec<u8>)) {
         let mut used = 0;
         while self.dead.is_none() && !self.closing {
-            match parse_frame(&self.inbuf[used..], !self.client) {
+            match parse_frame_up_to(&self.inbuf[used..], !self.client, self.max_message) {
                 Ok(None) => break,
                 Err(why) => {
                     // A close frame says why, then the line is cut.
@@ -438,10 +458,11 @@ impl Conn {
                 if starts {
                     self.message.clear();
                     self.in_message = true;
-                    // Text isn't ours: kept only to skip it whole.
-                    self.message.push(u8::from(frame.opcode == OP_BINARY));
+                    // Games skip text: kept only to skip it whole.
+                    self.message
+                        .push(u8::from(frame.opcode == OP_BINARY || self.text));
                 }
-                if self.message.len() + frame.payload.len() > MAX_PACKET + 1 {
+                if self.message.len() + frame.payload.len() > self.max_message + 1 {
                     self.close(1009);
                     return;
                 }

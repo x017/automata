@@ -2581,11 +2581,40 @@ writes `docs/site/llms.txt` and `llms-full.txt`, and the new wiki page
 [Tools, JSON & headless runs](docs/wiki/oberon/tools-and-json.md) documents
 all of it.
 
-#### J1b. Oberon editor link ⬜ L
+#### J1b. Oberon editor link ✅ L
 A local, versioned JSON-RPC link (WebSocket, localhost, token, off by
 default): read the scene tree, select, inspect, edit through the normal
 undo, add and remove, paint tiles, Play and Stop, read the console, and get
 a picture of the view.
+
+Done: **Settings → AI Link** turns on a JSON-RPC 2.0 server (22 methods,
+`hello` reports protocol 1) on `127.0.0.1:7850`. It is off by default, and
+the port can be changed. A new `automata-net` layer, `LocalServer` /
+`LocalClient`, reuses the game WebSockets' frames and handshake, with
+handshake refusals that say why. It refuses web pages (any `Origin`),
+non-loopback `Host` headers, missing or wrong tokens (compared in constant
+time) and unknown subprotocols, and allows 8 MB messages.
+
+While the link runs, `~/.config/oberon/link.json` (mode 600) gives tools
+the port and token. Edits go through the editor's `Intent`s, including a
+new `SetEntity` that applies a checked JSON merge patch of the entity's
+scene data. Each call is one undo step, the scene is read-only during Play,
+and link edits never fan out over the selection.
+
+A new serde bridge in `automata-assets` (`to_json` / `from_json`) turns any
+engine type into JSON and back, with errors that name the field
+(`transform.scale[1]: …`). A test round-trips every Create menu entity.
+Undo snapshots now keep entity ids, so an entity brought back by undo or
+redo keeps its id. That matters for tools, and it keeps the editor's
+selection too.
+
+`view.picture` returns a PNG of the Scene view: GPU, or the wireframe
+without one. `console.read` pages through the console by line number.
+`view.camera` aims the view. A status-bar badge shows the link's state and
+opens the settings. Tests drive every method in-process, plus a real
+WebSocket client against the running editor. The wiki page
+[The editor link](docs/wiki/oberon/editor-link.md) documents the protocol,
+with a complete Python client.
 
 ### J2. The MCP server (own repository) ⬜ L
 
@@ -2835,7 +2864,7 @@ Reorder any time by telling me.
 | 71 | G2a Cutscene runtime | M | ✅ |
 | 72 | G2b Oberon Timeline | L | ✅ |
 | 73 | J1a Machine-readable engine | M | ✅ |
-| 74 | J1b Oberon editor link | L | ⬜ |
+| 74 | J1b Oberon editor link | L | ✅ |
 | 75 | J2a MCP project tools | L | ⬜ |
 | 76 | J2b MCP live editor tools | M | ⬜ |
 | 77 | J2c MCP setup, tests and publishing | M | ⬜ |

@@ -64,11 +64,15 @@ mod transport;
 // The web build reaches servers through the page (`page`) and can't host,
 // so it leaves the sockets' side of WebSockets out.
 #[cfg(not(target_os = "emscripten"))]
+pub mod local;
+#[cfg(not(target_os = "emscripten"))]
 mod websocket;
 pub mod wire;
 
 pub use conditioner::{Conditioned, LinkConditions};
 pub use lan::{LanGame, LanSearch, LAN_PORTS};
+#[cfg(not(target_os = "emscripten"))]
+pub use local::{new_token, LocalClient, LocalConfig, LocalEvent, LocalServer};
 pub use relay::{JoinCode, RelayClient, RELAY_PORT};
 #[cfg(not(target_os = "emscripten"))]
 pub use relay::{Relay, RelayHost};
@@ -81,7 +85,7 @@ pub use transport::{
     resolve, Addr, MemoryNetwork, MemoryTransport, Transport, UdpTransport, MAX_PACKET,
 };
 #[cfg(not(target_os = "emscripten"))]
-pub use websocket::{HostTransport, WsClient, WsListener};
+pub use websocket::{base64, HostTransport, WsClient, WsListener};
 
 #[cfg(test)]
 mod tests;

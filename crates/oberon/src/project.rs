@@ -54,6 +54,13 @@ pub struct Prefs {
     pub fps_limit: u32,
     /// Gizmo snapping (grid, angle and scale steps).
     pub snap: crate::view::Snap,
+    /// Run the editor link for AI tools (Settings ▸ AI Link). Off by
+    /// default.
+    pub ai_link: bool,
+    /// The port the editor link listens on (on 127.0.0.1).
+    pub ai_link_port: u16,
+    /// The token tools must give (made the first time the link starts).
+    pub ai_link_token: String,
 }
 
 impl Default for Prefs {
@@ -77,6 +84,9 @@ impl Default for Prefs {
             vsync: true,
             fps_limit: 0,
             snap: crate::view::Snap::default(),
+            ai_link: false,
+            ai_link_port: crate::editor_link::DEFAULT_PORT,
+            ai_link_token: String::new(),
         }
     }
 }

@@ -54,8 +54,8 @@ pub struct Document {
     /// The other selected entities (multi-select), oldest first.
     also_selected: Vec<u64>,
     dirty: bool,
-    undo: Vec<String>,
-    redo: Vec<String>,
+    undo: Vec<Snapshot>,
+    redo: Vec<Snapshot>,
     /// Monotonic counter bumped on every structural edit. The viewport
     /// compares it to rebuild the GPU world only when the scene changed,
     /// instead of clearing + respawning the ECS world (and re-uploading every
@@ -77,6 +77,13 @@ pub struct Document {
     /// Entities the Animation panel poses (see [`Document::set_pose`]),
     /// by id.
     posed: HashMap<u64, Posed>,
+}
+
+/// An undo step: the scene as RON, and each entity's id.
+#[derive(Debug, Clone, PartialEq)]
+struct Snapshot {
+    ron: String,
+    ids: Vec<u64>,
 }
 
 /// An entity shown in a keyframe clip's pose: its own values, the
@@ -1702,13 +1709,16 @@ impl Document {
         }
     }
 
-    fn snapshot(&self) -> String {
-        SceneFile {
+    fn snapshot(&self) -> Snapshot {
+        let saved = self.saved_entities();
+        let ids = saved.iter().map(|e| e.id).collect();
+        let ron = SceneFile {
             version: automata_core::SCENE_FILE_VERSION,
-            entities: self.saved_entities().into_iter().map(|e| e.data).collect(),
+            entities: saved.into_iter().map(|e| e.data).collect(),
         }
         .to_ron()
-        .unwrap_or_default()
+        .unwrap_or_default();
+        Snapshot { ron, ids }
     }
 
     fn push_undo(&mut self) {
@@ -2805,32 +2815,52 @@ impl Document {
 
     /// Undoes the last edit, restoring the prior snapshot.
     pub fn undo(&mut self) -> bool {
-        let Some(ron) = self.undo.pop() else {
+        let Some(snap) = self.undo.pop() else {
             return false;
         };
         self.redo.push(self.snapshot());
-        self.restore(&ron);
+        self.restore(&snap);
         self.touch();
         true
     }
 
     /// Redoes the last undone edit.
     pub fn redo(&mut self) -> bool {
-        let Some(ron) = self.redo.pop() else {
+        let Some(snap) = self.redo.pop() else {
             return false;
         };
         self.undo.push(self.snapshot());
-        self.restore(&ron);
+        self.restore(&snap);
         self.touch();
         true
     }
 
-    /// Replaces the document contents from a RON snapshot, keeping ids stable
-    /// by name so the selection survives.
-    fn restore(&mut self, ron: &str) {
-        let Ok(file) = SceneFile::from_ron(ron) else {
+    /// Replaces the document contents from a snapshot, with the ids the
+    /// entities had then (so an entity deleted and brought back by undo,
+    /// or created again by redo, keeps its id, and tools holding ids keep
+    /// working); ids are matched by name for snapshots without them.
+    fn restore(&mut self, snap: &Snapshot) {
+        let Ok(file) = SceneFile::from_ron(&snap.ron) else {
             return;
         };
+        let mut unique = snap.ids.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        if snap.ids.len() == file.entities.len() && unique.len() == snap.ids.len() {
+            self.entities = snap
+                .ids
+                .iter()
+                .zip(file.entities)
+                .map(|(&id, data)| EntityEntry { id, data })
+                .collect();
+            self.next_id = self.next_id.max(unique.last().map_or(0, |m| m + 1));
+            if self.selected.and_then(|id| self.index_of(id)).is_none() {
+                self.select(self.entities.first().map(|e| e.id));
+            }
+            self.also_selected.retain(|id| snap.ids.contains(id));
+            self.posed.clear();
+            return;
+        }
         let old_ids: Vec<(String, u64)> = self
             .entities
             .iter()

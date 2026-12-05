@@ -227,6 +227,13 @@ like `check`'s), and `log` holds the progress lines:
 }
 ```
 
+## Working in the open editor
+
+Everything above works on files, without Oberon open. To change the scene
+that's open in Oberon while you watch, and see its view, use the
+[editor link](editor-link.md): a local WebSocket that speaks JSON-RPC,
+switched on in **Settings → AI Link**.
+
 ## For language models
 
 The documentation site has an
