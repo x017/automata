@@ -47,6 +47,7 @@ impl EditorApp {
             "scene.tree" => Ok(link::scene_tree(self.shown_doc(), self.play.is_some())),
             "scene.select" => self.link_select(call),
             "scene.save" => self.link_save(call),
+            "scene.open" => self.link_open(call),
             "scene.kinds" => Ok(link::scene_kinds()),
             "entity.inspect" => {
                 let doc = self.shown_doc();
@@ -159,10 +160,7 @@ impl EditorApp {
             ("protocol", Json::Int(link::PROTOCOL.into())),
             ("methods", link::methods_json()),
             ("scene", scene),
-            (
-                "project",
-                Json::str(self.ui.project_root.display().to_string()),
-            ),
+            ("project", Json::str(self.link_root().display().to_string())),
             ("playing", Json::Bool(self.play.is_some())),
         ])
     }
@@ -214,22 +212,67 @@ impl EditorApp {
                 "\"{key}\" must be a .{ext} file inside the project, relative to it (like \"folder/name.{ext}\")"
             )));
         }
-        Ok(self.ui.project_root.join(path))
+        Ok(self.link_root().join(path))
+    }
+
+    /// The folder link paths are relative to: the project holding the
+    /// scene (the nearest folder up with a pyproject.toml, .venv or
+    /// build.ron), else the scene's folder.
+    fn link_root(&self) -> std::path::PathBuf {
+        crate::pyenv::project_root(&self.ui.project_root)
+            .unwrap_or_else(|| self.ui.project_root.clone())
+    }
+
+    /// `scene.open`: opens another scene of the project, refusing while
+    /// the open one has unsaved changes (unless `discard`) or plays.
+    fn link_open(&mut self, call: &Call) -> Answer {
+        if self.play.is_some() {
+            return Err(LinkError::read_only());
+        }
+        let path = self.project_path(call, "path", "ron")?;
+        if !path.is_file() {
+            return Err(LinkError::params(format!(
+                "there's no scene at {}",
+                path.display()
+            )));
+        }
+        let discard = call.get("discard").and_then(Json::as_bool) == Some(true);
+        if self.doc.dirty() && !discard {
+            return Err(LinkError::failed(
+                "the open scene has unsaved changes: scene.save them first, or pass \"discard\": true",
+            ));
+        }
+        crate::doc::Document::load(&path).map_err(LinkError::failed)?;
+        self.open_scene(&path);
+        Ok(Json::obj([
+            ("scene", Json::str(path.display().to_string())),
+            (
+                "entities",
+                Json::Int(i64::try_from(self.doc.entities.len()).unwrap_or(0)),
+            ),
+        ]))
     }
 
     fn link_select(&mut self, call: &Call) -> Answer {
         let ids: Vec<u64> = if let Some(list) = call.get("ids") {
-            let list = list
-                .as_arr()
-                .ok_or_else(|| LinkError::params("\"ids\" must be a list of entity ids"))?;
+            let list = list.as_arr().ok_or_else(|| {
+                LinkError::params("\"ids\" must be a list of entity ids or names")
+            })?;
+            let doc = self.shown_doc();
             list.iter()
-                .map(|v| {
-                    v.as_i64()
+                .map(|v| match v.as_str() {
+                    Some(name) => crate::editor_link::entity_named(doc, name),
+                    None => v
+                        .as_i64()
                         .and_then(|i| u64::try_from(i).ok())
-                        .ok_or_else(|| LinkError::params("\"ids\" must be whole numbers"))
+                        .ok_or_else(|| {
+                            LinkError::params("\"ids\" must be entity ids (whole numbers) or names")
+                        }),
                 })
                 .collect::<Result<_, _>>()?
-        } else if call.get("id").is_some() {
+        } else if let Some(name) = call.get("id").and_then(Json::as_str) {
+            vec![crate::editor_link::entity_named(self.shown_doc(), name)?]
+        } else if call.get("id").is_some_and(|v| !matches!(v, Json::Null)) {
             vec![call.id("id")?]
         } else {
             Vec::new() // {"id": null} or nothing: clear
@@ -627,6 +670,87 @@ mod tests {
 
     fn int(j: &Json, key: &str) -> i64 {
         j.get(key).and_then(Json::as_i64).unwrap()
+    }
+
+    #[test]
+    fn a_tool_selects_by_name_and_opens_scenes() {
+        let dir = std::env::temp_dir().join(format!("oberon-link-open-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("levels")).unwrap();
+        std::fs::write(dir.join("pyproject.toml"), "[project]\nname = \"g\"\n").unwrap();
+        crate::doc::Document::starter()
+            .save(Some(&dir.join("level.ron")))
+            .unwrap();
+        crate::doc::Document::new()
+            .save(Some(&dir.join("levels/two.ron")))
+            .unwrap();
+        let mut app = EditorApp::new(Some(&dir.join("level.ron"))).unwrap();
+        app.link = EditorLink::new(None);
+        let hello = ok(&mut app, "hello", "{}");
+        let project = hello
+            .get("project")
+            .and_then(Json::as_str)
+            .unwrap()
+            .to_string();
+        assert_eq!(
+            std::fs::canonicalize(project).unwrap(),
+            std::fs::canonicalize(&dir).unwrap()
+        );
+
+        // Names wherever an id goes, scene.select's list too.
+        let crate_id = int(
+            &ok(
+                &mut app,
+                "entity.create",
+                r#"{"kind": "cube", "name": "Crate"}"#,
+            ),
+            "id",
+        );
+        let picked = ok(&mut app, "scene.select", r#"{"ids": ["Crate"]}"#);
+        assert_eq!(
+            picked.get("selected").unwrap().dump(),
+            format!("[{crate_id}]")
+        );
+        ok(&mut app, "scene.select", r#"{"id": null}"#);
+        assert_eq!(app.doc.selection(), Vec::<u64>::new());
+        ok(&mut app, "scene.select", r#"{"id": "Crate"}"#);
+        assert_eq!(app.doc.selection(), vec![u64::try_from(crate_id).unwrap()]);
+        let missing = ask(&mut app, "scene.select", r#"{"ids": ["Crate", "Nope"]}"#).unwrap_err();
+        assert_eq!(missing.code, LinkError::NOT_FOUND);
+
+        // Not over unsaved changes, unless told to; never outside the project.
+        let refused = ask(&mut app, "scene.open", r#"{"path": "levels/two.ron"}"#).unwrap_err();
+        assert!(refused.message.contains("unsaved"), "{}", refused.message);
+        let outside = ask(
+            &mut app,
+            "scene.open",
+            r#"{"path": "../x.ron", "discard": true}"#,
+        );
+        assert!(outside.is_err());
+        let gone = ask(
+            &mut app,
+            "scene.open",
+            r#"{"path": "levels/nope.ron", "discard": true}"#,
+        );
+        assert_eq!(gone.unwrap_err().code, LinkError::INVALID_PARAMS);
+        let opened = ok(
+            &mut app,
+            "scene.open",
+            r#"{"path": "levels/two.ron", "discard": true}"#,
+        );
+        assert!(opened
+            .get("scene")
+            .and_then(Json::as_str)
+            .unwrap()
+            .ends_with("two.ron"));
+        assert_eq!(
+            app.doc.path.as_deref(),
+            Some(dir.join("levels/two.ron").as_path())
+        );
+        // Paths stay relative to the project, not the new scene's folder.
+        ok(&mut app, "scene.open", r#"{"path": "level.ron"}"#);
+        assert!(app.doc.entities.iter().all(|e| e.name() != "Crate"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

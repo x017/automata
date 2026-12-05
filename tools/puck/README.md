@@ -44,6 +44,7 @@ Options:
 | `--project DIR` | the current folder | The folder Puck works in. It acts on the project there, or on a project folder directly inside it. |
 | `--oberon PATH` | `$PUCK_OBERON`, then the PATH | The `oberon` program. |
 | `--docs DIR` | found, else online | An engine checkout's `docs/` folder. Without one, Puck downloads the pages it needs from GitHub and caches them in `~/.cache/puck`. |
+| `--link FILE` | `$PUCK_LINK`, then Oberon's | The running editor's `link.json`. |
 | `--check` | | Print the setup and exit. |
 
 ## What the assistant gets
@@ -59,6 +60,7 @@ Options:
 | Running | `run_game`, `screenshot` |
 | Building | `export_game` |
 | Docs | `docs_search`, `docs_read` |
+| The open editor | `editor_status`, `start_editor`, `stop_editor`, `editor_scene_tree`, `editor_inspect`, `editor_select`, `editor_add_entity`, `editor_edit_entity`, `editor_remove_entity`, `editor_calls`, `editor_undo`, `editor_save`, `editor_open_scene`, `editor_play`, `editor_console`, `editor_view` |
 
 - **Scene tools edit through the editor's own document model**, via
   `oberon scene`, so every value is checked, a mistake names the field
@@ -76,6 +78,14 @@ Options:
   - the log
   - every entity's position, rotation, scale and attributes at the end
   - pictures of chosen frames, when the machine has a GPU
+- **The `editor_*` tools drive a running Oberon**, live, over its editor
+  link. Turn it on in Oberon (Settings → AI Link). Puck finds the editor
+  through the `link.json` it writes (port and token). Every change is a
+  normal undo step in the editor. `editor_play`, `editor_console` and
+  `editor_view` play the game there, read its console and look at the
+  view. With no editor open (or no display), `start_editor` runs
+  `oberon serve`, the editor without a window, owned by Puck. The link
+  client uses only the standard library.
 
 ### Resources
 
@@ -118,7 +128,9 @@ PUCK_OBERON=/path/to/oberon pytest   # plus the tests that drive the real engine
 
 The integration tests drive Puck through a real MCP client: in-process and
 over stdio. They need `oberon`, and a Python with the engine's `automata`
-package.
+package. The editor tests start `oberon serve` and drive it. The link
+client is also tested against a small fake server, so those tests run
+anywhere.
 
 Puck is a self-contained package. It lives in the engine's repository under
 `tools/puck` for now, and can move to its own repository unchanged.

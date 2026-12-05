@@ -33,7 +33,7 @@ pub const SUBPROTOCOL: &str = "oberon-link.1";
 pub const DEFAULT_PORT: u16 = 7850;
 
 /// Every method, with its parameters, as `hello` lists them.
-pub const METHODS: [(&str, &str); 26] = [
+pub const METHODS: [(&str, &str); 27] = [
     (
         "hello",
         "{} → name, version, protocol, methods, scene, playing",
@@ -42,8 +42,15 @@ pub const METHODS: [(&str, &str); 26] = [
         "scene.tree",
         "{} → scene, dirty, playing, selected, entities",
     ),
-    ("scene.select", "{ids: [id]} or {id: id|null} → selected"),
+    (
+        "scene.select",
+        "{ids: [id or name]} or {id: id|name|null} → selected",
+    ),
     ("scene.save", "{path?: relative path} → path"),
+    (
+        "scene.open",
+        "{path, discard?} → scene, entities (refused with unsaved changes unless discard)",
+    ),
     ("entity.inspect", "{id} → id, name, components, data"),
     ("entity.edit", "{id, set: {merge patch of data}} → id, data"),
     (
@@ -860,22 +867,31 @@ pub const FILE_METHODS: [&str; 15] = [
 /// Missing, no such entity, or a name more than one entity has.
 pub fn entity_ref(doc: &Document, call: &Call, key: &str) -> Result<u64, LinkError> {
     if let Some(name) = call.get(key).and_then(Json::as_str) {
-        let mut matches = doc.entities.iter().filter(|e| e.name() == name);
-        return match (matches.next(), matches.next()) {
-            (Some(e), None) => Ok(e.id),
-            (None, _) => Err(LinkError::new(
-                LinkError::NOT_FOUND,
-                format!("there's no entity called \"{name}\" (scene.tree lists them)"),
-            )),
-            (Some(_), Some(_)) => Err(LinkError::params(format!(
-                "more than one entity is called \"{name}\"; use its id"
-            ))),
-        };
+        return entity_named(doc, name);
     }
     let id = call.id(key)?;
     doc.index_of(id)
         .map(|_| id)
         .ok_or_else(|| LinkError::no_entity(id))
+}
+
+/// The id of the one entity called `name`.
+///
+/// # Errors
+///
+/// No entity has that name, or more than one has.
+pub fn entity_named(doc: &Document, name: &str) -> Result<u64, LinkError> {
+    let mut matches = doc.entities.iter().filter(|e| e.name() == name);
+    match (matches.next(), matches.next()) {
+        (Some(e), None) => Ok(e.id),
+        (None, _) => Err(LinkError::new(
+            LinkError::NOT_FOUND,
+            format!("there's no entity called \"{name}\" (scene.tree lists them)"),
+        )),
+        (Some(_), Some(_)) => Err(LinkError::params(format!(
+            "more than one entity is called \"{name}\"; use its id"
+        ))),
+    }
 }
 
 /// `scene.kinds`: what `entity.create` makes and what `component.add`

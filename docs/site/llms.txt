@@ -20,8 +20,13 @@ answer in JSON (protocol version 1, from `oberon --version --json`):
 - `oberon scene level.ron --calls '[{"method": "entity.create", ...}]'`:
   changes a scene file through the editor's own document (checked values,
   all or nothing), with the editor link's calls.
+- The editor link (Settings → AI Link) drives the open editor live over a
+  local WebSocket, with JSON-RPC: the same calls, plus Play, the console
+  and pictures of the view. `oberon serve` runs the editor without a
+  window, with the link on, for machines with no display.
 - Puck (`pip install puck-mcp`) is an MCP server that wraps all of this as
-  tools for Claude Code, Cursor, Codex and other MCP clients.
+  tools for Claude Code, Cursor, Codex and other MCP clients, including
+  the open editor (its `editor_*` tools).
 
 The full text of every page below is in [llms-full.txt](llms-full.txt).
 

@@ -32,6 +32,7 @@ lists them all.
 | `oberon doctor` | Checks the GPU, the bundled Python, the project's `.venv` and the language server, and says how to fix what's missing. |
 | `oberon schema [COMPONENT] [--list]` | Prints the JSON Schema of scene files: every component and field with its type, default, range and description. |
 | `oberon scene [FILE] [--calls JSON] [--new empty\|starter] [--dry-run]` | Reads or changes a scene file with the [editor link](editor-link.md#without-the-editor-oberon-scene)'s calls, without opening the editor. It always answers in JSON. |
+| `oberon serve [SCENE\|FOLDER] [--port N] [--link-file PATH] [--until-stdin-closes]` | Runs the editor without a window, with its [editor link](editor-link.md#without-a-window-oberon-serve) on, for tools and AI assistants on machines with no display. |
 | `oberon --version [--json]` | Prints the version. `--json` adds the tool protocol version. |
 
 Commands that work on a project find it from the current folder. The

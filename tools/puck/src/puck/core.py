@@ -7,6 +7,7 @@ message for the assistant), so it can be tested without an MCP client.
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
@@ -19,7 +20,8 @@ from typing import Any
 from urllib.parse import unquote
 
 from .docs import Docs, DocsError, find_local_docs
-from .engine import Engine, EngineError
+from .engine import SUPPORTED_PROTOCOLS, Engine, EngineError
+from .link import Editor, LinkError
 from .project import ASSET_FOLDERS, PathError, Workspace, check_name, is_project, kind_of
 from .scripts import ApiIndex, check_source, type_check
 
@@ -38,6 +40,18 @@ MAX_FRAMES = 36_000
 #: The most pictures one run takes.
 MAX_PICTURES = 8
 
+#: `editor_play` actions.
+PLAY_ACTIONS = ("start", "pause", "stop", "state")
+
+#: The biggest picture of the editor's view (pixels a side).
+MAX_VIEW = 2048
+
+#: What to do about each editor link error code, for the assistant.
+_LINK_HINTS = {
+    -32002: " (stop the game first: editor_play with action stop)",
+    -32601: " (this Oberon doesn't have that call; an older version? editor_status shows its calls)",
+}
+
 #: The biggest asset `import_asset` copies (bytes).
 MAX_ASSET = 512 * 1024 * 1024
 
@@ -52,10 +66,11 @@ class ToolFailure(Exception):
 class Puck:
     """The workspace, the engine and the docs, with everything the tools do."""
 
-    def __init__(self, workspace: Workspace, engine: Engine, docs: Docs) -> None:
+    def __init__(self, workspace: Workspace, engine: Engine, docs: Docs, editor: Editor | None = None) -> None:
         self.ws = workspace
         self.engine = engine
         self.docs = docs
+        self.editor = editor or Editor()
         self._lock = threading.Lock()
         self._api: ApiIndex | None = None
         self._api_package: Path | None = None
@@ -63,10 +78,18 @@ class Puck:
         self._schema: dict[str, Any] | None = None
 
     @classmethod
-    def open(cls, folder: str | Path = ".", *, oberon: str | None = None, docs: str | None = None) -> Puck:
-        """Puck for `folder`, the `oberon` program and the docs found as documented."""
+    def open(
+        cls,
+        folder: str | Path = ".",
+        *,
+        oberon: str | None = None,
+        docs: str | None = None,
+        link: str | None = None,
+    ) -> Puck:
+        """Puck for `folder`, the `oberon` program, the docs and the editor's
+        ``link.json``, each found as documented when not given."""
         ws = Workspace.open(folder)
-        return cls(ws, Engine(oberon), Docs(find_local_docs(ws.project, docs)))
+        return cls(ws, Engine(oberon), Docs(find_local_docs(ws.project, docs)), Editor(link))
 
     # --- helpers ---------------------------------------------------------------
 
@@ -497,6 +520,184 @@ class Puck:
             raise ToolFailure(f"target is one of {', '.join(TARGETS)}")
         return self._json(["export", "--target", target, "--json"], timeout=3600)
 
+    # --- the running editor ------------------------------------------------------
+
+    def live(self, method: str, params: dict[str, Any] | None = None) -> Any:
+        """One editor-link call on the running Oberon."""
+        try:
+            return self.editor.call(method, params)
+        except LinkError as e:
+            hint = _LINK_HINTS.get(e.code or 0, "")
+            raise ToolFailure(f"{e}{hint}") from None
+
+    def editor_status(self) -> dict[str, Any]:
+        """Whether an Oberon is reachable, and what it has open."""
+        started = self.editor.process is not None and self.editor.process.poll() is None
+        try:
+            hello = self.editor.call("hello")
+        except LinkError as e:
+            return {"running": False, "why": str(e), "link_file": _str(self.editor.link_file)}
+        project = hello.get("project")
+        out = {
+            "running": True,
+            "started_by_puck": started,
+            "window": not started,
+            "editor": f"{hello.get('name')} {hello.get('version')}",
+            "protocol": hello.get("protocol"),
+            "scene": hello.get("scene"),
+            "project": project,
+            "playing": hello.get("playing"),
+            "calls": {
+                m.get("name"): m.get("params") for m in hello.get("methods", []) if isinstance(m, dict) and m.get("name")
+            },
+        }
+        if hello.get("protocol") not in SUPPORTED_PROTOCOLS:
+            out["warning"] = (
+                f"this Oberon speaks link protocol {hello.get('protocol')}; Puck knows {list(SUPPORTED_PROTOCOLS)}. "
+                "Update the older one"
+            )
+        elif project and Path(project).resolve() != self.ws.project.resolve():
+            out["warning"] = (
+                f"the editor has another project open ({project}); Puck's project is {self.ws.project}. "
+                "Live calls change the editor's scene; the file tools change Puck's project"
+            )
+        return out
+
+    def start_editor(self, scene: str | None = None) -> dict[str, Any]:
+        """Starts Oberon without a window (`oberon serve`), owned by Puck."""
+        status = self.editor_status()
+        if status.get("running"):
+            status["note"] = (
+                "an editor is already running and Puck is using it"
+                if not status.get("started_by_puck")
+                else "Puck already started an editor"
+            )
+            return status
+        project = self._need_project()
+        target = str(self._path(scene, suffixes=(".ron",), exists=True)) if scene else str(project)
+        try:
+            command = self.engine._need_command()
+        except EngineError as e:
+            raise ToolFailure(str(e)) from None
+        try:
+            self.editor.serve(command, target, cwd=project)
+        except LinkError as e:
+            raise ToolFailure(str(e)) from None
+        status = self.editor_status()
+        status["note"] = (
+            "Oberon is running without a window; the editor_* tools drive it. "
+            "view pictures are wireframes unless there's a GPU. stop_editor stops it"
+        )
+        return status
+
+    def stop_editor(self) -> dict[str, Any]:
+        """Stops the editor start_editor started (never the user's)."""
+        if not self.editor.stop_serving():
+            raise ToolFailure("Puck didn't start an editor that's still running; it never stops one you opened")
+        return {"stopped": True}
+
+    def editor_scene_tree(self) -> dict[str, Any]:
+        return dict(self.live("scene.tree"))
+
+    def editor_inspect(self, entity: str | int) -> dict[str, Any]:
+        return dict(self.live("entity.inspect", {"id": entity}))
+
+    def editor_select(self, entities: list[str | int]) -> dict[str, Any]:
+        return dict(self.live("scene.select", {"ids": list(entities)}))
+
+    def editor_edit_entity(self, entity: str | int, set: dict[str, Any]) -> dict[str, Any]:  # noqa: A002
+        return dict(self.live("entity.edit", {"id": entity, "set": set}))
+
+    def editor_add_entity(
+        self,
+        kind: str | None = None,
+        name: str | None = None,
+        position: list[float] | None = None,
+        data: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {}
+        for key, value in (("kind", kind), ("name", name), ("position", position), ("data", data)):
+            if value is not None:
+                params[key] = value
+        return dict(self.live("entity.create", params))
+
+    def editor_remove_entity(self, entity: str | int) -> dict[str, Any]:
+        return dict(self.live("entity.delete", {"id": entity}))
+
+    def editor_calls(self, calls: list[dict[str, Any]]) -> dict[str, Any]:
+        """Editor-link calls one after another, stopping at the first error
+        (each one done is a normal undo step)."""
+        if not calls:
+            raise ToolFailure("calls is empty")
+        results: list[Any] = []
+        for i, call in enumerate(calls):
+            method = call.get("method") if isinstance(call, dict) else None
+            if not isinstance(method, str):
+                raise ToolFailure(f'call {i} needs a "method"')
+            params = call.get("params", {})
+            if not isinstance(params, dict):
+                raise ToolFailure(f'call {i} ({method}): "params" must be an object')
+            try:
+                results.append(self.live(method, params))
+            except ToolFailure as e:
+                done = ""
+                if i == 1:
+                    done = "; call 0 was done (editor_undo takes it back)"
+                elif i > 1:
+                    done = f"; calls 0 to {i - 1} were done (editor_undo takes them back)"
+                raise ToolFailure(f"call {i} ({method}): {e}{done}") from None
+        return {"results": results}
+
+    def editor_undo(self, steps: int = 1, redo: bool = False) -> dict[str, Any]:
+        method, key = ("edit.redo", "redone") if redo else ("edit.undo", "undone")
+        done = 0
+        for _ in range(steps):
+            if not self.live(method).get(key):
+                break
+            done += 1
+        return {key: done}
+
+    def editor_save(self, path: str | None = None) -> dict[str, Any]:
+        return dict(self.live("scene.save", {"path": path} if path else {}))
+
+    def editor_open_scene(self, path: str, discard: bool = False) -> dict[str, Any]:
+        return dict(self.live("scene.open", {"path": path, "discard": discard}))
+
+    def editor_play(self, action: str = "start") -> dict[str, Any]:
+        if action not in PLAY_ACTIONS:
+            raise ToolFailure(f"action must be one of {', '.join(PLAY_ACTIONS)}")
+        out = dict(self.live(f"play.{action}"))
+        if action == "start":
+            # Where the console is now: editor_console(since=…) reads what
+            # the game logs from here on.
+            out["console_since"] = self.live("console.read", {"since": 1 << 62, "limit": 1}).get("next")
+        return out
+
+    def editor_console(self, since: int = 0, limit: int = 100, level: str | None = None) -> dict[str, Any]:
+        answer = dict(self.live("console.read", {"since": since, "limit": limit}))
+        if level:
+            keep = {"error": {"error"}, "warn": {"warn", "error"}}.get(level, {"info", "warn", "error"})
+            answer["lines"] = [line for line in answer.get("lines", []) if line.get("level") in keep]
+        return answer
+
+    def editor_view(
+        self,
+        width: int | None = None,
+        height: int | None = None,
+        camera: dict[str, Any] | None = None,
+    ) -> tuple[dict[str, Any], bytes]:
+        """Moves the editor camera (when `camera` says how), then a picture of
+        the view: (camera and picture details, the PNG)."""
+        cam = self.live("view.camera", camera or {})
+        params = {k: v for k, v in (("width", width), ("height", height)) if v is not None}
+        picture = dict(self.live("view.picture", params))
+        try:
+            png = base64.b64decode(picture.pop("data", ""), validate=True)
+        except ValueError as e:
+            raise ToolFailure(f"the editor sent a picture Puck can't read ({e})") from None
+        picture["camera"] = cam
+        return picture, png
+
     # --- docs ------------------------------------------------------------------
 
     def docs_search(self, query: str, limit: int = 8) -> dict[str, Any]:
@@ -544,6 +745,10 @@ def _input_step(index: int, step: Any, frames: int) -> dict[str, Any]:
     if unknown:
         raise ToolFailure(f"inputs[{index}] has unknown keys {sorted(unknown)} (pictures go in `pictures`)")
     return dict(step)
+
+
+def _str(path: Path | None) -> str | None:
+    return None if path is None else str(path)
 
 
 def _summarise(report: dict[str, Any], names: list[str] | None, log_lines: int) -> dict[str, Any]:

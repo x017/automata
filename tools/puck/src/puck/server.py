@@ -18,7 +18,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from . import __version__, prompts
-from .core import MAX_FRAMES, Puck, ToolFailure
+from .core import MAX_FRAMES, MAX_VIEW, Puck, ToolFailure
 from .engine import SUPPORTED_PROTOCOLS, EngineError
 
 INSTRUCTIONS = """\
@@ -42,6 +42,15 @@ How to work:
    ended up, plus pictures when there's a GPU. run_tests runs the
    project's tests; check_project finds broken references.
 Paths are relative to the project folder; Puck only writes inside it.
+
+The running editor: when the user has Oberon open with its AI link on
+(Settings → AI Link), the editor_* tools work on the scene open in it, live:
+the user sees each change, and each is a normal undo step (editor_undo).
+editor_status says whether one is reachable. With no editor (or no display),
+start_editor runs one without a window. Use the editor_* tools while the user
+works in Oberon (the file tools would change the file under the open
+editor); editor_save writes the scene. editor_play runs the game in the
+editor; editor_console reads its log; editor_view shows the view.
 """
 
 Entity = Annotated[
@@ -343,7 +352,7 @@ def build_server(puck: Puck) -> MCPServer:
         """Runs the project's tests headless; every test's outcome and failure message."""
         return _guard(lambda: puck.run_tests(match, path))
 
-    @server.tool(annotations=RUN)
+    @server.tool(annotations=RUN, structured_output=False)
     def run_game(
         scene: Annotated[str | None, Field(description="The scene (default: the project's main scene)")] = None,
         frames: Annotated[int, Field(ge=1, le=MAX_FRAMES, description="How many frames to play (60 a second)")] = 120,
@@ -366,7 +375,7 @@ def build_server(puck: Puck) -> MCPServer:
         report, shots = _guard(lambda: puck.run_game(scene, frames, inputs, pictures, picture_at_end, size, entities, log_lines))
         return [report, *(Image(data=png, format="png") for png in shots)]
 
-    @server.tool(annotations=RUN)
+    @server.tool(annotations=RUN, structured_output=False)
     def screenshot(
         scene: Annotated[str | None, Field(description="The scene (default: the main scene)")] = None,
         frame: Annotated[int, Field(ge=1, le=MAX_FRAMES, description="Which frame to show")] = 30,
@@ -390,6 +399,160 @@ def build_server(puck: Puck) -> MCPServer:
         """Builds the game into build/ with the project's build settings; reports
         problems and what was built."""
         return _guard(lambda: puck.export_game(target))
+
+    # --- the running editor ---------------------------------------------------------
+
+    @server.tool(annotations=READ)
+    def editor_status() -> dict[str, Any]:
+        """Whether a running Oberon editor is reachable over its AI link, and what it
+        has open (scene, project, playing), with every call editor_calls takes. When
+        none is, says why and how to turn the link on."""
+        return _guard(puck.editor_status)
+
+    @server.tool(annotations=RUN)
+    def start_editor(
+        scene: Annotated[str | None, Field(description="The scene to open (default: the project's main scene)")] = None,
+    ) -> dict[str, Any]:
+        """Starts Oberon without a window (for machines with no display, or when the
+        user isn't running it), for the editor_* tools. Uses the user's editor
+        instead when one is already running. It stops when Puck does."""
+        return _guard(lambda: puck.start_editor(scene))
+
+    @server.tool(annotations=RUN)
+    def stop_editor() -> dict[str, Any]:
+        """Stops the editor start_editor started (never one the user opened). Save first."""
+        return _guard(puck.stop_editor)
+
+    @server.tool(annotations=READ)
+    def editor_scene_tree() -> dict[str, Any]:
+        """The scene open in the editor, live: every entity (id, name, parent,
+        components), what's selected, unsaved changes, and whether it's playing."""
+        return _guard(puck.editor_scene_tree)
+
+    @server.tool(annotations=READ)
+    def editor_inspect(entity: Entity) -> dict[str, Any]:
+        """One entity in the editor, live: its components and every value."""
+        return _guard(lambda: puck.editor_inspect(entity))
+
+    @server.tool(annotations=ADD)
+    def editor_select(
+        entities: Annotated[list[str | int], Field(description="Entities to select (names or ids); [] clears")],
+    ) -> dict[str, Any]:
+        """Selects entities in the editor, to show the user what you mean."""
+        return _guard(lambda: puck.editor_select(entities))
+
+    @server.tool(annotations=CHANGE)
+    def editor_edit_entity(
+        entity: Entity,
+        set: Annotated[  # noqa: A002
+            dict[str, Any],
+            Field(description='A merge patch of the entity\'s data, like {"transform": {"position": [0, 1, 0]}}; null removes'),
+        ],
+    ) -> dict[str, Any]:
+        """Changes an entity in the editor, live (one undo step)."""
+        return _guard(lambda: puck.editor_edit_entity(entity, set))
+
+    @server.tool(annotations=ADD)
+    def editor_add_entity(
+        kind: Annotated[str | None, Field(description="What to make, from scene_kinds (Cube, Light, Sprite, …)")] = None,
+        name: str | None = None,
+        position: Vec3 | None = None,
+        data: Annotated[dict[str, Any] | None, Field(description="Component data to start with")] = None,
+    ) -> dict[str, Any]:
+        """Adds an entity to the scene in the editor, live (one undo step)."""
+        return _guard(lambda: puck.editor_add_entity(kind, name, position, data))
+
+    @server.tool(annotations=CHANGE)
+    def editor_remove_entity(entity: Entity) -> dict[str, Any]:
+        """Deletes an entity (and its children) in the editor (one undo step)."""
+        return _guard(lambda: puck.editor_remove_entity(entity))
+
+    @server.tool(annotations=CHANGE)
+    def editor_calls(
+        calls: Annotated[
+            list[dict[str, Any]],
+            Field(
+                description='Editor link calls in order, like [{"method": "component.add", "params": {"id": "Crate", '
+                '"component": "rigid_body"}}, {"method": "tiles.paint", "params": {…}}]. editor_status lists them all'
+            ),
+        ],
+    ) -> dict[str, Any]:
+        """Any editor link calls on the running editor (components, tiles, terrain,
+        prefabs, duplicating, the camera…), one after another, stopping at the first
+        that fails. Each is its own undo step."""
+        return _guard(lambda: puck.editor_calls(calls))
+
+    @server.tool(annotations=CHANGE)
+    def editor_undo(
+        steps: Annotated[int, Field(ge=1, le=100)] = 1,
+        redo: Annotated[bool, Field(description="Redo instead")] = False,
+    ) -> dict[str, Any]:
+        """Undoes (or redoes) changes in the editor, as Ctrl+Z does."""
+        return _guard(lambda: puck.editor_undo(steps, redo))
+
+    @server.tool(annotations=CHANGE)
+    def editor_save(
+        path: Annotated[str | None, Field(description="Save as this file in the editor's project (default: its own)")] = None,
+    ) -> dict[str, Any]:
+        """Saves the scene open in the editor."""
+        return _guard(lambda: puck.editor_save(path))
+
+    @server.tool(annotations=CHANGE)
+    def editor_open_scene(
+        path: Annotated[str, Field(description="A scene in the editor's project, like levels/level2.ron")],
+        discard: Annotated[bool, Field(description="Throw away unsaved changes to the open scene")] = False,
+    ) -> dict[str, Any]:
+        """Opens another scene in the editor (refused with unsaved changes unless discard)."""
+        return _guard(lambda: puck.editor_open_scene(path, discard))
+
+    @server.tool(annotations=RUN)
+    def editor_play(
+        action: Annotated[
+            Literal["start", "pause", "stop", "state"],
+            Field(description="start (or resume), pause, stop (back to the scene as it was), or just ask"),
+        ] = "start",
+    ) -> dict[str, Any]:
+        """Plays the game in the editor, as its Play button does. start also says
+        where the console is, for editor_console(since=…)."""
+        return _guard(lambda: puck.editor_play(action))
+
+    @server.tool(annotations=READ)
+    def editor_console(
+        since: Annotated[int, Field(ge=0, description="Only lines from this number on (from next or console_since)")] = 0,
+        limit: Annotated[int, Field(ge=1, le=500)] = 100,
+        level: Annotated[Literal["info", "warn", "error"] | None, Field(description="Only this bad or worse")] = None,
+    ) -> dict[str, Any]:
+        """The editor's console: script errors, print() output, warnings. next is
+        the number to pass as since next time."""
+        return _guard(lambda: puck.editor_console(since, limit, level))
+
+    @server.tool(annotations=READ, structured_output=False)
+    def editor_view(
+        width: Annotated[int | None, Field(ge=16, le=MAX_VIEW)] = None,
+        height: Annotated[int | None, Field(ge=16, le=MAX_VIEW)] = None,
+        yaw: Annotated[float | None, Field(description="Turn the camera to this yaw (degrees)")] = None,
+        pitch: Annotated[float | None, Field(description="Tilt (degrees)")] = None,
+        distance: Annotated[float | None, Field(gt=0)] = None,
+        target: Vec3 | None = None,
+        focus: Annotated[Entity | None, Field(description="Frame this entity")] = None,
+        two_d: Annotated[bool | None, Field(description="The 2D view")] = None,
+    ) -> list[Any]:
+        """A picture of the editor's view (the game while playing), after moving the
+        camera if asked. Without a GPU the picture is a wireframe."""
+        camera = {
+            k: v
+            for k, v in (
+                ("yaw", yaw),
+                ("pitch", pitch),
+                ("distance", distance),
+                ("target", target),
+                ("focus", focus),
+                ("two_d", two_d),
+            )
+            if v is not None
+        }
+        info, png = _guard(lambda: puck.editor_view(width, height, camera))
+        return [info, Image(data=png, format="png")]
 
     # --- docs ---------------------------------------------------------------------
 
@@ -453,21 +616,26 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--project", default=".", help="the folder Puck works in (default: the current folder)")
     parser.add_argument("--oberon", help="the oberon program (default: $PUCK_OBERON, then the PATH)")
+    parser.add_argument("--link", help="the editor's link.json (default: $PUCK_LINK, then where Oberon writes it)")
     parser.add_argument("--docs", help="an engine checkout's docs/ folder (default: found, else online)")
     parser.add_argument("--check", action="store_true", help="check the setup, print it as JSON and exit")
     parser.add_argument("--version", action="version", version=f"puck-mcp {__version__}")
     args = parser.parse_args(argv)
     try:
-        puck = Puck.open(args.project, oberon=args.oberon, docs=args.docs)
+        puck = Puck.open(args.project, oberon=args.oberon, docs=args.docs, link=args.link)
     except (OSError, ValueError) as e:
         print(f"puck-mcp: {e}", file=sys.stderr)
         return 2
     if args.check:
         info = puck.project_info()
         info["puck"] = {"version": __version__, "protocols": list(SUPPORTED_PROTOCOLS)}
+        info["editor"] = puck.editor_status()
         print(json.dumps(info, indent=2))
         return 0 if "error" not in info.get("engine", {}) else 1
-    build_server(puck).run("stdio")
+    try:
+        build_server(puck).run("stdio")
+    finally:
+        puck.editor.stop_serving()
     return 0
 
 

@@ -92,7 +92,7 @@ def entity(tree: dict[str, Any], name: str) -> dict[str, Any]:
 def test_tools_resources_and_prompts_are_offered(puck: Puck) -> None:
     async def script(s: Session) -> None:
         tools = {t.name: t for t in (await s.client.list_tools()).tools}
-        assert len(tools) == 31
+        assert len(tools) == 47
         assert tools["scene_tree"].annotations.read_only_hint is True
         assert tools["remove_entity"].annotations.destructive_hint is True
         assert tools["add_entity"].annotations.destructive_hint is False

@@ -75,6 +75,101 @@ pub fn run(scene: Option<&std::path::Path>) -> Result<(), String> {
     Ok(())
 }
 
+/// What [`serve`] reports once its link listens.
+#[derive(Debug, Clone)]
+pub struct Serving {
+    /// The port.
+    pub port: u16,
+    /// The `link.json` with the port and token, when there is one.
+    pub link_file: Option<std::path::PathBuf>,
+    /// The open scene.
+    pub scene: Option<std::path::PathBuf>,
+}
+
+/// How [`serve`] runs.
+#[derive(Debug, Clone, Default)]
+pub struct ServeOptions {
+    /// The port (0: a free one).
+    pub port: u16,
+    /// Where to write `link.json` (`None`: where the editor writes it).
+    pub link_file: Option<std::path::PathBuf>,
+    /// Stop when stdin closes.
+    pub until_stdin_closes: bool,
+}
+
+/// Runs the editor **without a window**, with its AI link on (`oberon
+/// serve`): tools drive it exactly as they drive the windowed editor, with
+/// undo, Play, the console and the view (drawn as the wireframe without a
+/// GPU). Calls `ready` once it listens, prints the console to stderr as
+/// it grows, and runs until the process is stopped, or
+/// ([`ServeOptions::until_stdin_closes`]) until its stdin closes: a parent
+/// process holding the pipe stops it cleanly, `link.json` removed, by
+/// closing it or by exiting. Nothing it does changes the user's
+/// preferences.
+///
+/// # Errors
+///
+/// The scene can't be opened, or the link can't listen.
+pub fn serve(
+    scene: Option<&std::path::Path>,
+    options: &ServeOptions,
+    ready: impl FnOnce(&Serving),
+) -> Result<(), String> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let closed = std::sync::Arc::new(AtomicBool::new(false));
+    if options.until_stdin_closes {
+        let closed = closed.clone();
+        std::thread::spawn(move || {
+            let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+            closed.store(true, Ordering::Relaxed);
+        });
+    }
+    let mut app = EditorApp::new(scene)?;
+    app.headless = true;
+    if let Some(file) = &options.link_file {
+        app.link = crate::editor_link::EditorLink::new(Some(file.clone()));
+    }
+    app.ui.prefs.ai_link = true;
+    app.ui.prefs.ai_link_port = options.port;
+    if app.ui.prefs.ai_link_token.is_empty() {
+        app.ui.prefs.ai_link_token = automata_net::new_token();
+    }
+    app.serve_link();
+    let Some(port) = app.link.port() else {
+        let why = match app.link.state() {
+            crate::editor_link::LinkState::Failed(why) => why,
+            _ => "it didn't start".to_string(),
+        };
+        return Err(format!("the AI link can't listen: {why}"));
+    };
+    ready(&Serving {
+        port,
+        link_file: options
+            .link_file
+            .clone()
+            .or_else(crate::editor_link::EditorLink::default_file),
+        scene: app.doc.path.clone(),
+    });
+    let mut printed = 0_u64;
+    let mut last = Instant::now();
+    while !closed.load(Ordering::Relaxed) {
+        let now = Instant::now();
+        let dt = now.duration_since(last).as_secs_f32().min(0.1);
+        last = now;
+        app.headless_step(dt);
+        let (lines, next) = app.ui.console_since(printed, 500);
+        for (_, line) in lines {
+            eprintln!("[{:?}] {}", line.level, line.text);
+        }
+        printed = next;
+        // About 60 steps a second while playing; otherwise just stay
+        // responsive to tools.
+        let pause = if app.play.is_some() { 16 } else { 5 };
+        std::thread::sleep(Duration::from_millis(pause).saturating_sub(now.elapsed()));
+    }
+    Ok(())
+}
+
 /// Mouse and keyboard state accumulated between frames.
 #[derive(Debug, Default)]
 struct Input {
@@ -253,6 +348,9 @@ struct EditorApp {
     web_server: Option<crate::build::WebServer>,
     /// The app should exit at the next opportunity.
     quit: bool,
+    /// Running without a window (`oberon serve`): the user's preferences
+    /// are never saved, so the link it turns on stays off in the editor.
+    headless: bool,
     /// When model files were last checked for changes (hot reload).
     last_model_check: Instant,
     /// The sound output (opened on first use: Play or a clip preview).
@@ -325,6 +423,7 @@ impl EditorApp {
             play_in_browser: false,
             web_server: None,
             quit: false,
+            headless: false,
             last_model_check: Instant::now(),
             audio: None,
             lock_wanted: false,
@@ -2437,6 +2536,9 @@ impl EditorApp {
     }
 
     fn save_prefs(&mut self) {
+        if self.headless {
+            return;
+        }
         self.ui.prefs.capture_panels(&self.ui.panels);
         if let Err(e) = self.ui.prefs.save() {
             tracing::warn!(error = %e, "could not save preferences");
@@ -3941,6 +4043,22 @@ impl EditorApp {
     }
 
     // ----- frame ---------------------------------------------------------
+
+    /// One step without a window ([`serve`]): scripts, builds, the link
+    /// and play mode, as [`Self::render_frame`] runs them, without drawing.
+    fn headless_step(&mut self, dt: f32) {
+        self.tick_scripts(dt);
+        self.poll_build();
+        self.serve_link();
+        if self.bridge.is_none() {
+            if let Some(input) = self.live_play_input() {
+                if let Some(play) = &mut self.play {
+                    play.input = input;
+                    play.update(dt);
+                }
+            }
+        }
+    }
 
     /// Steps play mode, renders one frame, applies the UI's intents, and
     /// presents.

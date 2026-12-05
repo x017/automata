@@ -64,6 +64,11 @@ the handshake fails with a message that says which one it speaks.
 A refused handshake gets an HTTP status with a plain-text reason, such as
 401 "wrong token for Oberon" or 403 "web pages can't connect to Oberon".
 
+[Puck](puck.md#the-open-editor) connects exactly this way, so an AI
+assistant can drive the open editor with nothing to set up but the
+Settings switch. If an editor is killed, its `link.json` can stay behind;
+its `pid` tells a tool whether that editor is still running.
+
 A complete client in Python, using the `websockets` package:
 
 ```python
@@ -174,8 +179,9 @@ Cube, as `entity.inspect` returns it:
 | `hello` | none | `name`, `version`, `protocol`, `methods` (each method with its parameters), `scene`, `project`, `playing` |
 | `scene.kinds` | none | `kinds` (what `entity.create` makes) and `components`: each with its `name` and `adds`, the scene data `component.add` gives it |
 | `scene.tree` | none | `scene` (its file or `null`), `dirty`, `playing`, `selected` (ids), `entities`: each with `id`, `name`, `components` (labels), `position`, and `hidden`, `prefab` or `selected` when they apply |
-| `scene.select` | `ids: [id, …]`, or `id: id`, or `id: null` to clear | `selected` |
+| `scene.select` | `ids: [id or name, …]`, or `id: id or name`, or `id: null` to clear | `selected` |
 | `scene.save` | `path?`: a `.ron` path relative to the project, needed if the scene was never saved | `path` |
+| `scene.open` | `path`: a `.ron` scene in the project; `discard?`: throw away unsaved changes (otherwise refused while there are any) | `scene`, `entities` (how many) |
 | `entity.inspect` | `id` | `id`, `name`, `components`, `data`, `world_position` |
 | `entity.edit` | `id`, `set`: the fields to change | the entity, as `entity.inspect` returns it |
 | `entity.create` | `kind` (a Create menu entry: `"Cube"`, `"Point Light"`, `"Tilemap"`, …) **or** `data` (a whole entity); optional `name` and `position: [x, y, z]` | `id`, `name` |
@@ -259,8 +265,38 @@ oberon scene level.ron --calls '[
 - It answers with one JSON object: `protocol`, `ok`, `scene`, `saved`,
   `results` (one per call) and, when a call failed, `error` with `call`
   (its index), `method`, `code` and `message`. The exit code is 0 or 1.
-- Every method except Play, the console, the view, selection, saving and
-  undo works. Those need the open editor, and say so.
+- Every method except Play, the console, the view, selection, saving,
+  opening another scene and undo works. Those need the open editor, and
+  say so.
+
+## Without a window: `oberon serve`
+
+`oberon serve` runs the editor with no window and the link on. It's for
+machines with no display (a server, CI) and for tools that want an editor
+of their own. Every method works, Play, the console and the view
+included. Without a GPU, `view.picture` draws the wireframe.
+
+```sh
+oberon serve level.ron --port 0
+{"protocol":1,"name":"oberon serve","port":40613,"url":"ws://127.0.0.1:40613","link_file":"/home/me/.config/oberon/link.json","scene":"/home/me/game/level.ron"}
+```
+
+- It takes what `oberon open` takes: a scene, a project folder, or
+  nothing for the current project's main scene.
+- `--port` picks the port. The default is the one in Settings → AI Link,
+  7850; `0` picks a free one.
+- Once the link listens, it prints one JSON line on stdout: `protocol`,
+  `name`, `port`, `url`, `link_file` and `scene`. The console goes to
+  stderr.
+- It writes `link.json` where the editor does, so tools find it the same
+  way. With `--link-file PATH` it writes there instead, which leaves a
+  running editor's file alone. That's what [Puck](puck.md)'s
+  `start_editor` does.
+- It runs until it's stopped. With `--until-stdin-closes`, it stops
+  cleanly and deletes its `link.json` when its stdin closes, which happens
+  when the program that started it closes the pipe or exits.
+- It never changes your settings, and the link it turns on stays off in
+  the windowed editor.
 
 ## Versions
 

@@ -44,6 +44,21 @@ pub fn init(filter: &str) {
     });
 }
 
+/// Like [`init`], but the log goes to stderr, keeping stdout for a
+/// program's own output (a machine-readable line a tool reads, …).
+pub fn init_stderr(filter: &str) {
+    INIT.call_once(|| {
+        let env_filter = EnvFilter::try_from_default_env()
+            .or_else(|_| EnvFilter::try_new(filter))
+            .unwrap_or_else(|_| EnvFilter::new(DEFAULT_LOG_FILTER));
+        let _ = tracing_subscriber::fmt()
+            .with_env_filter(env_filter)
+            .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stderr()))
+            .with_writer(std::io::stderr)
+            .try_init();
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -44,6 +44,7 @@ For clients set up with JSON:
 | `--project DIR` | the current folder | The folder Puck works in. It acts on the project there, or on a project folder directly inside it. `new_project` makes new ones inside it. |
 | `--oberon PATH` | `$PUCK_OBERON`, then the `PATH` | The `oberon` program. |
 | `--docs DIR` | found, else online | An engine checkout's `docs/` folder. Without one, Puck downloads the pages it needs and caches them in `~/.cache/puck`. |
+| `--link FILE` | `$PUCK_LINK`, then Oberon's | The open editor's `link.json` (see [The open editor](#the-open-editor)). |
 
 ## What it can do
 
@@ -56,6 +57,7 @@ For clients set up with JSON:
 | Running | `run_game`, `screenshot` |
 | Building | `export_game` |
 | Docs | `docs_search`, `docs_read` |
+| The open editor | `editor_status`, `start_editor`, `stop_editor`, `editor_scene_tree`, `editor_inspect`, `editor_select`, `editor_add_entity`, `editor_edit_entity`, `editor_remove_entity`, `editor_calls`, `editor_undo`, `editor_save`, `editor_open_scene`, `editor_play`, `editor_console`, `editor_view` |
 
 **Scenes.** The scene tools use [`oberon scene`](editor-link.md#without-the-editor-oberon-scene),
 the editor link's calls applied to the file. So:
@@ -121,6 +123,41 @@ refuses with a message saying which one to update.
 
 ## The open editor
 
-The tools on this page work on files. To change the scene that's open in
-Oberon while you watch, use the [editor link](editor-link.md). Its calls
-are the same ones `oberon scene` takes.
+The scene tools above work on files. The `editor_*` tools work on the
+scene **open in Oberon**, while you watch. Each change shows up in the
+editor straight away, and each is a normal undo step, so Ctrl+Z takes back
+what the assistant did.
+
+To let Puck in, turn on the [editor link](editor-link.md): in Oberon,
+**Settings → AI Link**. The editor then writes `link.json` next to its
+settings, with the port and a secret token, readable only by you. Puck
+reads that file to find the editor, so there's nothing to copy or
+configure. `editor_status` says whether Puck can reach an editor. If it
+can't, it says why: the link is off, the editor has quit, or the token is
+wrong.
+
+| Tool | What it does |
+|---|---|
+| `editor_status` | Whether an editor is reachable, what it has open, and every call it takes. |
+| `editor_scene_tree`, `editor_inspect` | The live scene and one entity's values. |
+| `editor_select` | Selects entities, to show you what the assistant means. |
+| `editor_add_entity`, `editor_edit_entity`, `editor_remove_entity` | Changes, one undo step each. |
+| `editor_calls` | Any other [editor link call](editor-link.md#methods), in order: components, tiles, terrain, prefabs. It stops at the first one that fails. |
+| `editor_undo` | Undo or redo, as Ctrl+Z and Ctrl+Y do. |
+| `editor_save`, `editor_open_scene` | Save the scene, or open another. It won't open over unsaved changes unless told to discard them. |
+| `editor_play` | Play, pause and stop, like the Play button. |
+| `editor_console` | The console: script errors, `print()` output, warnings. |
+| `editor_view` | A picture of the view (of the game, while it plays), after turning the camera if asked. |
+
+While you work in Oberon, the assistant should use these tools rather
+than the file tools. The file tools would change the file underneath the
+open editor.
+
+**Without a display.** `start_editor` runs Oberon without a window
+([`oberon serve`](command-line.md#commands)) for the `editor_*` tools: on a
+server, in CI, or when you just don't have the editor open. It gets its
+own private `link.json`, so it doesn't get in the way of an editor you
+open yourself. It stops when Puck stops, or with `stop_editor`. Without a
+GPU, `editor_view` draws a wireframe. If an editor is already running,
+`start_editor` uses that one instead, and Puck never stops an editor it
+didn't start.

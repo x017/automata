@@ -40,6 +40,8 @@ usage:
                                  every scene component and field, as JSON Schema
   oberon scene [FILE] [--calls JSON] [--new empty|starter] [--dry-run]
                                  read or change a scene file with editor link calls
+  oberon serve [SCENE|FOLDER] [--port N] [--link-file PATH] [--until-stdin-closes]
+                                 the editor without a window, for tools (AI link on)
   oberon python [ARGS…]          the project's own Python
   oberon pip [ARGS…]             install packages into the project's Python
   oberon doctor                  check the GPU, Python, .venv and editor support
@@ -156,6 +158,25 @@ usage: oberon bench SCENE [--frames N] [--warmup N] [--seconds S] [--python P] [
 Runs SCENE the way Play does, without a window, and prints frame-time
 statistics as JSON."
         }
+        "serve" => {
+            "\
+usage: oberon serve [SCENE|FOLDER] [--port N] [--link-file PATH] [--until-stdin-closes]
+
+Runs the editor without a window, with its AI link (the editor link) on, so
+tools and AI assistants can build, play and look at a scene on a machine
+with no display, or in CI. Everything the link does works: edits with undo,
+Play and Stop, the console, and view.picture (the wireframe without a GPU).
+
+SCENE or FOLDER is what `oberon open` takes (default: the current project's
+main scene). --port picks the port (default: the one in Settings → AI Link,
+7850; 0 picks a free one). It writes link.json (port and token) where the
+editor does, so tools find it the same way, or at --link-file PATH (a tool
+that starts it for itself, leaving a running editor's file alone). When the
+link listens it prints one JSON line: protocol, name, port, url, link_file
+and scene. The console goes to stderr. It runs until stopped (Ctrl+C), or with
+--until-stdin-closes until its stdin closes (how a tool that started it
+stops it cleanly). It never changes your settings."
+        }
         "scene" => {
             "\
 usage: oberon scene [FILE] [--calls JSON] [--new empty|starter] [--dry-run]
@@ -257,6 +278,17 @@ pub enum Command {
     Schema(Vec<String>),
     /// Editor link calls on a scene file.
     Scene(Vec<String>),
+    /// The editor without a window, its link on.
+    Serve {
+        /// The scene or project folder.
+        path: Option<PathBuf>,
+        /// `--port`.
+        port: Option<u16>,
+        /// `--link-file`.
+        link_file: Option<PathBuf>,
+        /// `--until-stdin-closes`.
+        until_stdin_closes: bool,
+    },
     /// The project's Python.
     Python(Vec<String>),
     /// The project's pip.
@@ -354,6 +386,22 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         "run" => parse_run(rest),
         "test" => Ok(Command::Test(rest.to_vec())),
         "schema" => Ok(Command::Schema(rest.to_vec())),
+        "serve" => {
+            let (pos, flags) = split(rest, &["port", "link-file"], &["until-stdin-closes"])?;
+            at_most(&pos, 1, "serve")?;
+            let port = flag(&flags, "port")
+                .map(|p| {
+                    p.parse::<u16>()
+                        .map_err(|_| format!("--port takes a number from 0 to 65535, not {p}"))
+                })
+                .transpose()?;
+            Ok(Command::Serve {
+                path: pos.first().map(PathBuf::from),
+                port,
+                link_file: flag(&flags, "link-file").map(PathBuf::from),
+                until_stdin_closes: flag(&flags, "until-stdin-closes").is_some(),
+            })
+        }
         "scene" => {
             let (pos, flags) = split(rest, &["calls", "new"], &["dry-run"])?;
             at_most(&pos, 1, "scene")?;
@@ -561,6 +609,19 @@ pub fn main(args: &[String]) -> ExitCode {
             automata_cli::cli::run(full, "oberon").map(|()| ExitCode::SUCCESS)
         }
         Command::Scene(args) => Ok(scene_command(&args)),
+        Command::Serve {
+            path,
+            port,
+            link_file,
+            until_stdin_closes,
+        } => serve(
+            path.as_deref(),
+            &crate::present::ServeOptions {
+                port: port.unwrap_or_else(|| crate::project::Prefs::load().ai_link_port),
+                link_file,
+                until_stdin_closes,
+            },
+        ),
         Command::Python(args) => python(&args),
         Command::Pip(args) => pip(&args),
         Command::Doctor(project) => Ok(doctor(project.as_deref())),
@@ -616,7 +677,9 @@ fn spawn(cmd: &mut Process) -> CliResult {
     Ok(exit_code(status))
 }
 
-fn open(path: Option<&Path>) -> CliResult {
+/// The scene `oberon open` / `oberon serve` start with: a scene file, a
+/// project folder's main scene, or (no path) the current project's.
+fn scene_to_open(path: Option<&Path>) -> Result<Option<PathBuf>, String> {
     let scene = match path {
         Some(p) if p.is_dir() => {
             let root = pyenv::project_root(p).unwrap_or_else(|| p.to_path_buf());
@@ -639,11 +702,39 @@ fn open(path: Option<&Path>) -> CliResult {
             .map_err(|e| format!("cannot open {}: {e}", path.display()))?;
         tracing::info!(path = %path.display(), "opening scene");
     }
+    Ok(scene)
+}
+
+fn open(path: Option<&Path>) -> CliResult {
+    let scene = scene_to_open(path)?;
     crate::present::run(scene.as_deref()).map_err(|e| {
         format!(
             "{e}\na window needs a display server (X11/Wayland). On a headless machine, \
              `oberon run --headless` plays a scene and `oberon test` runs the tests"
         )
+    })?;
+    Ok(ExitCode::SUCCESS)
+}
+
+/// `oberon serve`: the editor without a window, its AI link on.
+fn serve(path: Option<&Path>, options: &crate::present::ServeOptions) -> CliResult {
+    use crate::json::Json;
+    let scene = scene_to_open(path)?;
+    crate::present::serve(scene.as_deref(), options, |s| {
+        let path = |p: &Option<PathBuf>| {
+            p.as_ref()
+                .map_or(Json::Null, |p| Json::str(p.display().to_string()))
+        };
+        let ready = Json::obj([
+            ("protocol", Json::Int(crate::editor_link::PROTOCOL.into())),
+            ("name", Json::str("oberon serve")),
+            ("port", Json::Int(i64::from(s.port))),
+            ("url", Json::str(format!("ws://127.0.0.1:{}", s.port))),
+            ("link_file", path(&s.link_file)),
+            ("scene", path(&s.scene)),
+        ]);
+        println!("{}", ready.dump());
+        let _ = std::io::Write::flush(&mut std::io::stdout());
     })?;
     Ok(ExitCode::SUCCESS)
 }
@@ -1343,6 +1434,26 @@ mod tests {
     #[test]
     fn commands_parse() {
         assert_eq!(parse(&[]).unwrap(), Command::Open(None));
+        assert_eq!(
+            parse(&args("serve game --port 0 --until-stdin-closes")).unwrap(),
+            Command::Serve {
+                path: Some(PathBuf::from("game")),
+                port: Some(0),
+                link_file: None,
+                until_stdin_closes: true,
+            }
+        );
+        assert_eq!(
+            parse(&args("serve --link-file /tmp/l.json")).unwrap(),
+            Command::Serve {
+                path: None,
+                port: None,
+                link_file: Some(PathBuf::from("/tmp/l.json")),
+                until_stdin_closes: false,
+            }
+        );
+        assert!(parse(&args("serve --port 99999")).is_err());
+        assert!(parse(&args("serve a b")).is_err());
         assert_eq!(
             parse(&args("open game/level.ron")).unwrap(),
             Command::Open(Some("game/level.ron".into()))

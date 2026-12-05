@@ -978,11 +978,15 @@ after physics.
 
 ## 12. AI game-making through MCP 🟢 in progress
 
-Status: J1a, J1b and J2a are done. The server is **Puck** (`puck-mcp`).
-It lives in this repository as the self-contained package `tools/puck`
-for now (the user's choice), ready to move to its own repository. J2b
-(live editor tools over the link) and J2c (setup guides, scripted game
-tasks in CI, publishing) are next.
+Status: J1a, J1b, J2a and J2b are done. The server is **Puck**
+(`puck-mcp`). It lives in this repository as the self-contained package
+`tools/puck` for now (the user's choice), ready to move to its own
+repository.
+- It works on files (`oberon scene`, `oberon run`).
+- It also drives the open editor live over the link (its `editor_*`
+  tools), or an editor without a window (`oberon serve`).
+
+J2c is next: setup guides, scripted game tasks in CI, and publishing.
 
 ROADMAP J1–J2. Asked for after H1c: "a full fledged MCP capable of
 creating games with Claude Code, Cursor and other harnesses", added to the

@@ -18,7 +18,12 @@
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    automata_core::logging::init("oberon=info,automata=info");
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // `oberon serve` keeps stdout for the line tools read.
+    if args.first().is_some_and(|a| a == "serve") {
+        automata_core::logging::init_stderr("oberon=info,automata=info");
+    } else {
+        automata_core::logging::init("oberon=info,automata=info");
+    }
     oberon::cli::main(&args)
 }

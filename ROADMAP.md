@@ -2676,9 +2676,63 @@ tests. CI runs them all, and also runs the units on Python 3.10 and 3.13.
 The wiki page [AI assistants (Puck)](docs/wiki/oberon/puck.md) covers
 setup and every tool.
 
-#### J2b. Live editor tools ⬜ M
+#### J2b. Live editor tools ✅ M
 The same assistant drives the open Oberon over J1b, so its changes appear
 on screen and it sees the view.
+
+Done:
+- **16 `editor_*` tools in Puck** (47 in all) that work on the scene open
+  in Oberon, live:
+  - `editor_status`, `editor_scene_tree`, `editor_inspect`, `editor_select`
+  - `editor_add_entity`, `editor_edit_entity`, `editor_remove_entity`
+  - `editor_calls`: any link call, in order, stopping at the first failure
+  - `editor_undo` (and redo), `editor_save`, `editor_open_scene`
+  - `editor_play`, `editor_console`, `editor_view` (an MCP image)
+  - `start_editor`, `stop_editor`
+
+  Every change is a normal undo step in the editor.
+- **Finding the editor.** Puck reads `link.json`: `--link`, then
+  `$PUCK_LINK`, then where Oberon writes it. It connects with the token
+  and the `oberon-link.1` subprotocol, and reconnects when the editor
+  restarts. When it can't connect, the error says what to do: the link is
+  off (Settings → AI Link), the file was left behind by an editor that
+  quit (checked by `pid`), the token is wrong, or the server isn't Oberon.
+  Error codes come with hints: "stop the game first" for -32002, "an older
+  Oberon?" for -32601. `editor_status` warns when the editor has a
+  different project open than Puck.
+- **A stdlib WebSocket client** (`puck/link.py`), so Puck adds no
+  dependency. It handles masked frames, fragments, pings, closes and
+  messages up to 16 MB.
+- **`oberon serve [SCENE|FOLDER] [--port N] [--link-file PATH]
+  [--until-stdin-closes]`: the editor without a window**, with the link
+  on. It runs the same step as a frame (scripts, builds, the link, Play)
+  without drawing, prints one JSON ready line (logs go to stderr for this
+  command), streams the console to stderr, and never saves preferences.
+  `start_editor` runs it as Puck's child with a private `link.json`, so a
+  user's editor keeps its own file, and stops it by closing stdin, which
+  removes the file. If an editor is already running, `start_editor` uses
+  it, and Puck never stops an editor it didn't start. Without a GPU,
+  pictures are the wireframe, which made Puck's image path testable here
+  for the first time.
+- **Link additions:** `scene.open {path, discard?}`, which refuses while
+  there are unsaved changes or the game plays (27 methods now).
+  `scene.select` takes names, as every other id parameter already did.
+  Link paths and `hello.project` are relative to the project folder (the
+  nearest `pyproject.toml`, `.venv` or `build.ron`), not the scene's own
+  folder.
+- **Fix found by the new tests:** `run_game`, `screenshot` and
+  `editor_view` returned images inside structured output, which the MCP
+  SDK can't serialise. Each now returns plain content (text, then images).
+- **Tests:**
+  - Puck: 39 tests. The link client runs against a fake server on every
+    Python. The editor tools drive a real `oberon serve`: one Puck
+    started, and a "user's" editor it must use but never stop. The MCP
+    tests check that images come back.
+  - Rust: `a_tool_selects_by_name_and_opens_scenes`, plus `serve` parser
+    cases.
+- **Docs:** puck.md ("The open editor"), editor-link.md (`scene.open`,
+  "Without a window: `oberon serve`"), command-line.md, the Puck README
+  and the llms intro.
 
 #### J2c. Setup, tests and publishing ⬜ M
 Guides for Claude Code, Cursor, Codex, VS Code and Claude Desktop;
@@ -2919,7 +2973,7 @@ Reorder any time by telling me.
 | 73 | J1a Machine-readable engine | M | ✅ |
 | 74 | J1b Oberon editor link | L | ✅ |
 | 75 | J2a MCP project tools | L | ✅ |
-| 76 | J2b MCP live editor tools | M | ⬜ |
+| 76 | J2b MCP live editor tools | M | ✅ |
 | 77 | J2c MCP setup, tests and publishing | M | ⬜ |
 | 78 | K1a Richer particles | L | ⬜ |
 | 79 | K1b Big effects and the Particle editor | L | ⬜ |

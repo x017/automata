@@ -20,8 +20,13 @@ answer in JSON (protocol version 1, from `oberon --version --json`):
 - `oberon scene level.ron --calls '[{"method": "entity.create", ...}]'`:
   changes a scene file through the editor's own document (checked values,
   all or nothing), with the editor link's calls.
+- The editor link (Settings → AI Link) drives the open editor live over a
+  local WebSocket, with JSON-RPC: the same calls, plus Play, the console
+  and pictures of the view. `oberon serve` runs the editor without a
+  window, with the link on, for machines with no display.
 - Puck (`pip install puck-mcp`) is an MCP server that wraps all of this as
-  tools for Claude Code, Cursor, Codex and other MCP clients.
+  tools for Claude Code, Cursor, Codex and other MCP clients, including
+  the open editor (its `editor_*` tools).
 
 Every documentation page follows, one after another.
 
@@ -3694,6 +3699,7 @@ lists them all.
 | `oberon doctor` | Checks the GPU, the bundled Python, the project's `.venv` and the language server, and says how to fix what's missing. |
 | `oberon schema [COMPONENT] [--list]` | Prints the JSON Schema of scene files: every component and field with its type, default, range and description. |
 | `oberon scene [FILE] [--calls JSON] [--new empty\|starter] [--dry-run]` | Reads or changes a scene file with the [editor link](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/editor-link.md#without-the-editor-oberon-scene)'s calls, without opening the editor. It always answers in JSON. |
+| `oberon serve [SCENE\|FOLDER] [--port N] [--link-file PATH] [--until-stdin-closes]` | Runs the editor without a window, with its [editor link](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/editor-link.md#without-a-window-oberon-serve) on, for tools and AI assistants on machines with no display. |
 | `oberon --version [--json]` | Prints the version. `--json` adds the tool protocol version. |
 
 Commands that work on a project find it from the current folder. The
@@ -4149,6 +4155,11 @@ the handshake fails with a message that says which one it speaks.
 A refused handshake gets an HTTP status with a plain-text reason, such as
 401 "wrong token for Oberon" or 403 "web pages can't connect to Oberon".
 
+[Puck](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/puck.md#the-open-editor) connects exactly this way, so an AI
+assistant can drive the open editor with nothing to set up but the
+Settings switch. If an editor is killed, its `link.json` can stay behind;
+its `pid` tells a tool whether that editor is still running.
+
 A complete client in Python, using the `websockets` package:
 
 ```python
@@ -4259,8 +4270,9 @@ Cube, as `entity.inspect` returns it:
 | `hello` | none | `name`, `version`, `protocol`, `methods` (each method with its parameters), `scene`, `project`, `playing` |
 | `scene.kinds` | none | `kinds` (what `entity.create` makes) and `components`: each with its `name` and `adds`, the scene data `component.add` gives it |
 | `scene.tree` | none | `scene` (its file or `null`), `dirty`, `playing`, `selected` (ids), `entities`: each with `id`, `name`, `components` (labels), `position`, and `hidden`, `prefab` or `selected` when they apply |
-| `scene.select` | `ids: [id, …]`, or `id: id`, or `id: null` to clear | `selected` |
+| `scene.select` | `ids: [id or name, …]`, or `id: id or name`, or `id: null` to clear | `selected` |
 | `scene.save` | `path?`: a `.ron` path relative to the project, needed if the scene was never saved | `path` |
+| `scene.open` | `path`: a `.ron` scene in the project; `discard?`: throw away unsaved changes (otherwise refused while there are any) | `scene`, `entities` (how many) |
 | `entity.inspect` | `id` | `id`, `name`, `components`, `data`, `world_position` |
 | `entity.edit` | `id`, `set`: the fields to change | the entity, as `entity.inspect` returns it |
 | `entity.create` | `kind` (a Create menu entry: `"Cube"`, `"Point Light"`, `"Tilemap"`, …) **or** `data` (a whole entity); optional `name` and `position: [x, y, z]` | `id`, `name` |
@@ -4344,8 +4356,38 @@ oberon scene level.ron --calls '[
 - It answers with one JSON object: `protocol`, `ok`, `scene`, `saved`,
   `results` (one per call) and, when a call failed, `error` with `call`
   (its index), `method`, `code` and `message`. The exit code is 0 or 1.
-- Every method except Play, the console, the view, selection, saving and
-  undo works. Those need the open editor, and say so.
+- Every method except Play, the console, the view, selection, saving,
+  opening another scene and undo works. Those need the open editor, and
+  say so.
+
+## Without a window: `oberon serve`
+
+`oberon serve` runs the editor with no window and the link on. It's for
+machines with no display (a server, CI) and for tools that want an editor
+of their own. Every method works, Play, the console and the view
+included. Without a GPU, `view.picture` draws the wireframe.
+
+```sh
+oberon serve level.ron --port 0
+{"protocol":1,"name":"oberon serve","port":40613,"url":"ws://127.0.0.1:40613","link_file":"/home/me/.config/oberon/link.json","scene":"/home/me/game/level.ron"}
+```
+
+- It takes what `oberon open` takes: a scene, a project folder, or
+  nothing for the current project's main scene.
+- `--port` picks the port. The default is the one in Settings → AI Link,
+  7850; `0` picks a free one.
+- Once the link listens, it prints one JSON line on stdout: `protocol`,
+  `name`, `port`, `url`, `link_file` and `scene`. The console goes to
+  stderr.
+- It writes `link.json` where the editor does, so tools find it the same
+  way. With `--link-file PATH` it writes there instead, which leaves a
+  running editor's file alone. That's what [Puck](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/puck.md)'s
+  `start_editor` does.
+- It runs until it's stopped. With `--until-stdin-closes`, it stops
+  cleanly and deletes its `link.json` when its stdin closes, which happens
+  when the program that started it closes the pipe or exits.
+- It never changes your settings, and the link it turns on stays off in
+  the windowed editor.
 
 ## Versions
 
@@ -4405,6 +4447,7 @@ For clients set up with JSON:
 | `--project DIR` | the current folder | The folder Puck works in. It acts on the project there, or on a project folder directly inside it. `new_project` makes new ones inside it. |
 | `--oberon PATH` | `$PUCK_OBERON`, then the `PATH` | The `oberon` program. |
 | `--docs DIR` | found, else online | An engine checkout's `docs/` folder. Without one, Puck downloads the pages it needs and caches them in `~/.cache/puck`. |
+| `--link FILE` | `$PUCK_LINK`, then Oberon's | The open editor's `link.json` (see [The open editor](#the-open-editor)). |
 
 ## What it can do
 
@@ -4417,6 +4460,7 @@ For clients set up with JSON:
 | Running | `run_game`, `screenshot` |
 | Building | `export_game` |
 | Docs | `docs_search`, `docs_read` |
+| The open editor | `editor_status`, `start_editor`, `stop_editor`, `editor_scene_tree`, `editor_inspect`, `editor_select`, `editor_add_entity`, `editor_edit_entity`, `editor_remove_entity`, `editor_calls`, `editor_undo`, `editor_save`, `editor_open_scene`, `editor_play`, `editor_console`, `editor_view` |
 
 **Scenes.** The scene tools use [`oberon scene`](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/editor-link.md#without-the-editor-oberon-scene),
 the editor link's calls applied to the file. So:
@@ -4482,9 +4526,44 @@ refuses with a message saying which one to update.
 
 ## The open editor
 
-The tools on this page work on files. To change the scene that's open in
-Oberon while you watch, use the [editor link](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/editor-link.md). Its calls
-are the same ones `oberon scene` takes.
+The scene tools above work on files. The `editor_*` tools work on the
+scene **open in Oberon**, while you watch. Each change shows up in the
+editor straight away, and each is a normal undo step, so Ctrl+Z takes back
+what the assistant did.
+
+To let Puck in, turn on the [editor link](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/editor-link.md): in Oberon,
+**Settings → AI Link**. The editor then writes `link.json` next to its
+settings, with the port and a secret token, readable only by you. Puck
+reads that file to find the editor, so there's nothing to copy or
+configure. `editor_status` says whether Puck can reach an editor. If it
+can't, it says why: the link is off, the editor has quit, or the token is
+wrong.
+
+| Tool | What it does |
+|---|---|
+| `editor_status` | Whether an editor is reachable, what it has open, and every call it takes. |
+| `editor_scene_tree`, `editor_inspect` | The live scene and one entity's values. |
+| `editor_select` | Selects entities, to show you what the assistant means. |
+| `editor_add_entity`, `editor_edit_entity`, `editor_remove_entity` | Changes, one undo step each. |
+| `editor_calls` | Any other [editor link call](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/editor-link.md#methods), in order: components, tiles, terrain, prefabs. It stops at the first one that fails. |
+| `editor_undo` | Undo or redo, as Ctrl+Z and Ctrl+Y do. |
+| `editor_save`, `editor_open_scene` | Save the scene, or open another. It won't open over unsaved changes unless told to discard them. |
+| `editor_play` | Play, pause and stop, like the Play button. |
+| `editor_console` | The console: script errors, `print()` output, warnings. |
+| `editor_view` | A picture of the view (of the game, while it plays), after turning the camera if asked. |
+
+While you work in Oberon, the assistant should use these tools rather
+than the file tools. The file tools would change the file underneath the
+open editor.
+
+**Without a display.** `start_editor` runs Oberon without a window
+([`oberon serve`](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/command-line.md#commands)) for the `editor_*` tools: on a
+server, in CI, or when you just don't have the editor open. It gets its
+own private `link.json`, so it doesn't get in the way of an editor you
+open yourself. It stops when Puck stops, or with `stop_editor`. Without a
+GPU, `editor_view` draws a wireframe. If an editor is already running,
+`start_editor` uses that one instead, and Puck never stops an editor it
+didn't start.
 
 
 ---
