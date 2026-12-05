@@ -37,6 +37,8 @@ at.Game(
 | `state` | property | `"created"` / `"running"` / `"shutdown"` |
 | `update(fn)` | decorator | registers the per-frame callback |
 | `on_event(name)` | decorator | registers a handler for events named `name` |
+| `headless_script(input=None, screenshots=None, size=(1280, 720))` | method | before `run`, headless only: `input` is `(frame, "down"\|"up"\|"move", key, x, y)` events (frames from 1), `screenshots` are `(frame, path)` PNGs drawn offscreen at `size` |
+| `captures` | property | after `run`: `(frame, path, error)` for each screenshot; `error` is `None` when saved, else why (`"no GPU for screenshots"`) |
 
 OOP subclass hooks: `on_start()`, `on_update(ctx)`, `on_<event>(payload)`.
 Class attributes mirror every constructor option; kwargs win over them.
@@ -1069,10 +1071,26 @@ All are `str` enums — members work anywhere the plain string does.
 
 ```python
 at.run_scene(path, *, max_frames=None, update=None, save_dir=None, record=None,
-             replay=None, **game_options) -> int
+             replay=None, before_run=None, **game_options) -> int
 at.replay_info(path) -> dict   # frames, seconds, scene, build, runner, made, windowed
 at.build_hash(folder) -> str   # the build a replay must match (16 hex digits)
 ```
+
+`before_run(game)` is called just before the game runs.
+
+```python
+from automata.headless import run_report, load_input, summary, InputError
+run_report(path, *, frames, input=None, report=None, screenshot=None,
+           size=(1280, 720), echo="same", **run_options) -> dict
+```
+
+`run_report` plays a scene headless at 1/60 s per frame with scripted
+input (a list of events, or the path of a JSON file of them) and returns
+the [run report](oberon/tools-and-json.md#the-report): how it ended, the
+first script error with its file and line, the log, and every named
+entity's transform and attributes. `report` also writes it as JSON. A bad
+input event raises `InputError`; a script error doesn't raise, it goes in
+the report. `summary(report)` is the same in a few lines of text.
 
 `record` saves the run as a [replay](guides/physics.md#replays) when it
 ends (a path, or `True` for `replays/<scene>-<date>-<time>.replay`).

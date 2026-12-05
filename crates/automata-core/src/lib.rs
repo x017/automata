@@ -16,6 +16,7 @@ pub mod cutscene;
 #[cfg(not(any(target_os = "android", target_os = "emscripten")))]
 mod driver;
 pub mod error;
+pub mod headless;
 pub mod keyed;
 pub mod logging;
 pub mod net;

@@ -78,6 +78,12 @@ game's tests work the same way:
 python -m pytest tests/ -q
 ```
 
+To play a whole scene with scripted key presses and check where things
+end up, use `automata.headless.run_report` (or `oberon run --input
+moves.json --report out.json`). It returns every entity's position and
+attributes, and any script error with its file and line. See
+[Tools, JSON & headless runs](../oberon/tools-and-json.md).
+
 GPU rendering is covered separately by the engine's offscreen tests (they
 run under lavapipe in CI); your game tests never need a GPU.
 

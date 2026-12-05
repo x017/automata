@@ -29,20 +29,26 @@ usage:
                                  make a project, with its own Python in .venv
   oberon setup [--upgrade]       make or repair the project's .venv
   oberon run [SCENE]             play a scene in a window, without the editor
-  oberon test [ARGS…]            run the project's tests/ headless
+                                 (--headless --frames N --input --report
+                                 --screenshot for tools and CI)
+  oberon test [ARGS…] [--json]   run the project's tests/ headless
   oberon export [--target linux|windows|macos|android|all]
                                  build the game (also: export check|init|templates)
   oberon bench SCENE [--frames N] [--out stats.json]
                                  time a scene in headless Play
+  oberon schema [COMPONENT] [--list]
+                                 every scene component and field, as JSON Schema
   oberon python [ARGS…]          the project's own Python
   oberon pip [ARGS…]             install packages into the project's Python
   oberon doctor                  check the GPU, Python, .venv and editor support
   oberon help [COMMAND]          this, or a command's details (also COMMAND --help)
-  oberon --version
+  oberon --version [--json]
 
 Commands that work on a project find it from the current folder: the nearest
 folder upwards with a pyproject.toml, .venv or build.ron.
-Exit codes: 0 success, 1 failure, 2 bad usage.";
+Exit codes: 0 success, 1 failure, 2 bad usage.
+--json (run, test, export, export check, --version) prints one JSON object
+on stdout for tools and AI assistants; its \"protocol\" says its shape.";
 
 /// The help text of one command.
 #[must_use]
@@ -90,20 +96,41 @@ Oberon carries them. Offline when Oberon has bundled wheels.
         "run" => {
             "\
 usage: oberon run [SCENE] [--headless] [--frames N]
+       oberon run [SCENE] --headless --frames N [--input moves.json]
+                  [--report out.json] [--screenshot out.png] [--size 1280x720] [--json]
 
 Plays SCENE (default: the project's main scene) in a window with the
 project's Python, like an exported game.
 
-  --headless   no window (for CI); implies a fixed 1/60 s step
-  --frames N   stop after N frames"
+  --headless    no window (for CI); implies a fixed 1/60 s step
+  --frames N    stop after N frames
+
+For tools and AI assistants (these imply --headless and need --frames):
+  --input F     press keys and buttons on chosen frames, and take pictures:
+                a JSON list like [{\"frame\": 1, \"hold\": \"d\", \"frames\": 60},
+                {\"frame\": 90, \"tap\": \"space\"}, {\"frame\": 120, \"screenshot\": \"jump.png\"}]
+                (also \"down\", \"up\", and \"move\": [x, y] for the mouse)
+  --report F    write what happened as JSON: frames run, the script error
+                with its file and line, the log, every entity's position,
+                rotation, scale and attributes, and the pictures
+  --screenshot F  save the last frame as a PNG (needs a GPU; without one
+                the report says so and the run still passes)
+  --size WxH    the picture size, and what ctx.screen.size reports (1280x720)
+  --json        print the report on stdout (the game's own output goes to
+                stderr)
+Exits 1 when a script raised an error."
         }
         "test" => {
             "\
-usage: oberon test [ARGS…]
+usage: oberon test [ARGS…] [--json]
 
 Runs the project's tests/ with its own Python: pytest when the project has it
 (ARGS go to pytest), else Oberon's small runner, which calls every test_*
-function in tests/test_*.py. Exits non-zero when a test fails."
+function in tests/test_*.py. Exits non-zero when a test fails.
+
+  --json   print the results on stdout as one JSON object (every test's id,
+           outcome, seconds and failure message); the usual output goes to
+           stderr"
         }
         "export" => {
             "\
@@ -116,7 +143,8 @@ usage: oberon export [PROJECT] [--target linux|windows|macos|android|web|all] [-
        oberon export templates path|list|download|install|dev|pack …
 
 Builds the game into build/ using the project's build.ron (what
-automata-cli does)."
+automata-cli does). `--json` (on export and export check) prints the result
+as JSON: the problems found, with their file and entity, and what was built."
         }
         "bench" => {
             "\
@@ -124,6 +152,15 @@ usage: oberon bench SCENE [--frames N] [--warmup N] [--seconds S] [--python P] [
 
 Runs SCENE the way Play does, without a window, and prints frame-time
 statistics as JSON."
+        }
+        "schema" => {
+            "\
+usage: oberon schema [COMPONENT] [--list]
+
+Prints the JSON Schema of scene files: every component and field, with its
+type, default, range and description, made from the engine's own types (so
+it matches this Oberon). COMPONENT prints just that one (point_light,
+rigid_body…); --list names them all. What automata-cli schema does."
         }
         "python" => {
             "\
@@ -186,6 +223,8 @@ pub enum Command {
         headless: bool,
         /// Stop after this many frames.
         frames: Option<u64>,
+        /// A run for tools: scripted input, a report, pictures.
+        report: Option<RunReport>,
     },
     /// Run the tests.
     Test(Vec<String>),
@@ -193,6 +232,8 @@ pub enum Command {
     Export(Vec<String>),
     /// Headless Play timing.
     Bench(Vec<String>),
+    /// The scene format as JSON Schema.
+    Schema(Vec<String>),
     /// The project's Python.
     Python(Vec<String>),
     /// The project's pip.
@@ -201,8 +242,27 @@ pub enum Command {
     Doctor(Option<PathBuf>),
     /// Help, for everything or one command.
     Help(Option<String>),
-    /// The version.
-    Version,
+    /// The version (as JSON for tools).
+    Version {
+        /// Print `{"name", "version", "protocol"}`.
+        json: bool,
+    },
+}
+
+/// What a headless run for tools does besides running (`oberon run
+/// --input/--report/--screenshot/--json`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunReport {
+    /// The scripted input (JSON).
+    pub input: Option<PathBuf>,
+    /// Where to write the report.
+    pub report: Option<PathBuf>,
+    /// Where to save the last frame.
+    pub screenshot: Option<PathBuf>,
+    /// The picture size.
+    pub size: (u32, u32),
+    /// Print the report on stdout.
+    pub json: bool,
 }
 
 /// Parses a command line (without the program name).
@@ -226,7 +286,13 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
     }
     match first.as_str() {
         "-h" | "--help" | "help" => Ok(Command::Help(rest.first().cloned())),
-        "-V" | "--version" | "version" => Ok(Command::Version),
+        "-V" | "--version" | "version" => {
+            let (pos, flags) = split(rest, &[], &["json"])?;
+            at_most(&pos, 0, "--version")?;
+            Ok(Command::Version {
+                json: flag(&flags, "json").is_some(),
+            })
+        }
         // The old spelling.
         "--bench" | "bench" => Ok(Command::Bench(rest.to_vec())),
         "open" => {
@@ -262,22 +328,9 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
                 no_uv: flag(&flags, "no-uv").is_some(),
             })
         }
-        "run" => {
-            let (pos, flags) = split(rest, &["frames"], &["headless"])?;
-            at_most(&pos, 1, "run")?;
-            let frames = flag(&flags, "frames")
-                .map(|n| {
-                    n.parse::<u64>()
-                        .map_err(|_| format!("--frames needs a whole number, not {n:?}"))
-                })
-                .transpose()?;
-            Ok(Command::Run {
-                scene: pos.first().map(PathBuf::from),
-                headless: flag(&flags, "headless").is_some(),
-                frames,
-            })
-        }
+        "run" => parse_run(rest),
         "test" => Ok(Command::Test(rest.to_vec())),
+        "schema" => Ok(Command::Schema(rest.to_vec())),
         "export" => Ok(Command::Export(rest.to_vec())),
         "python" => Ok(Command::Python(rest.to_vec())),
         "pip" => Ok(Command::Pip(rest.to_vec())),
@@ -299,6 +352,57 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         }
         other => Err(format!("unknown command {other:?}")),
     }
+}
+
+/// `oberon run …`.
+fn parse_run(rest: &[String]) -> Result<Command, String> {
+    let (pos, flags) = split(
+        rest,
+        &["frames", "input", "report", "screenshot", "size"],
+        &["headless", "json"],
+    )?;
+    at_most(&pos, 1, "run")?;
+    let frames = flag(&flags, "frames")
+        .map(|n| {
+            n.parse::<u64>()
+                .ok()
+                .filter(|n| *n > 0)
+                .ok_or_else(|| format!("--frames needs a whole number from 1, not {n:?}"))
+        })
+        .transpose()?;
+    let path = |name| flag(&flags, name).map(PathBuf::from);
+    let tooling = ["input", "report", "screenshot", "size", "json"];
+    let report = if tooling.iter().any(|n| flag(&flags, n).is_some()) {
+        if frames.is_none() {
+            return Err(
+                "--input, --report, --screenshot and --json need --frames N (how long to run)"
+                    .into(),
+            );
+        }
+        let size = match flag(&flags, "size") {
+            None => (1280, 720),
+            Some(s) => s
+                .split_once(['x', 'X'])
+                .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
+                .filter(|&(w, h): &(u32, u32)| w > 0 && h > 0 && w <= 8192 && h <= 8192)
+                .ok_or_else(|| format!("--size needs WIDTHxHEIGHT like 1280x720, not {s:?}"))?,
+        };
+        Some(RunReport {
+            input: path("input"),
+            report: path("report"),
+            screenshot: path("screenshot"),
+            size,
+            json: flag(&flags, "json").is_some(),
+        })
+    } else {
+        None
+    };
+    Ok(Command::Run {
+        scene: pos.first().map(PathBuf::from),
+        headless: flag(&flags, "headless").is_some() || report.is_some(),
+        frames,
+        report,
+    })
 }
 
 type Flags = Vec<(String, Option<String>)>;
@@ -380,8 +484,12 @@ pub fn main(args: &[String]) -> ExitCode {
                 return ExitCode::from(USAGE_ERROR);
             }
         },
-        Command::Version => {
+        Command::Version { json: false } => {
             println!("oberon {ENGINE_VERSION}");
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Version { json: true } => {
+            println!("{}", version_json());
             Ok(ExitCode::SUCCESS)
         }
         Command::Open(path) => open(path.as_deref()),
@@ -401,10 +509,16 @@ pub fn main(args: &[String]) -> ExitCode {
             scene,
             headless,
             frames,
-        } => run(scene.as_deref(), headless, frames),
+            report,
+        } => run(scene.as_deref(), headless, frames, report.as_ref()),
         Command::Test(args) => test(&args),
         Command::Export(args) => export(&args),
         Command::Bench(args) => Ok(bench(&args)),
+        Command::Schema(args) => {
+            let mut full = vec!["schema".to_string()];
+            full.extend(args);
+            automata_cli::cli::run(full, "oberon").map(|()| ExitCode::SUCCESS)
+        }
         Command::Python(args) => python(&args),
         Command::Pip(args) => pip(&args),
         Command::Doctor(project) => Ok(doctor(project.as_deref())),
@@ -570,9 +684,73 @@ if headless:
     print(f"ran {ran} frames")
 "#;
 
-fn run(scene: Option<&Path>, headless: bool, frames: Option<u64>) -> CliResult {
+/// `oberon run` for tools: [`automata.headless.run_report`] with the
+/// arguments as JSON, the report printed or written, exit 1 on a script
+/// error.
+const RUN_REPORT: &str = r#"
+import json, sys
+try:
+    from automata.headless import InputError, run_report, summary
+except ImportError as e:
+    sys.exit(f"oberon run: this Python has no automata-engine with run reports ({e}); run `oberon setup --upgrade`")
+o = json.loads(sys.argv[1])
+try:
+    report = run_report(o["scene"], frames=o["frames"], input=o["input"], report=o["report"],
+                        screenshot=o["screenshot"], size=tuple(o["size"]),
+                        echo="stderr" if o["json"] else "same")
+except InputError as e:
+    sys.exit(f"oberon run: {e}")
+if o["json"]:
+    print(json.dumps(report, indent=2))
+else:
+    print(summary(report), file=sys.stderr)
+sys.exit(0 if report["ok"] else 1)
+"#;
+
+/// `oberon --version --json`.
+fn version_json() -> String {
+    format!(
+        "{{\"name\": \"oberon\", \"version\": {}, \"protocol\": {}}}",
+        automata_cli::json_string(ENGINE_VERSION),
+        automata_cli::TOOL_PROTOCOL
+    )
+}
+
+/// `{"scene": …, "frames": …, …}` for [`RUN_REPORT`].
+fn report_args(scene: &Path, frames: u64, r: &RunReport) -> String {
+    let path = |p: &Option<PathBuf>| {
+        p.as_ref().map_or("null".to_string(), |p| {
+            automata_cli::json_string(
+                &std::path::absolute(p)
+                    .unwrap_or_else(|_| p.clone())
+                    .to_string_lossy(),
+            )
+        })
+    };
+    format!(
+        "{{\"scene\": {}, \"frames\": {frames}, \"input\": {}, \"report\": {}, \"screenshot\": {}, \"size\": [{}, {}], \"json\": {}}}",
+        automata_cli::json_string(&scene.to_string_lossy()),
+        path(&r.input),
+        path(&r.report),
+        path(&r.screenshot),
+        r.size.0,
+        r.size.1,
+        r.json
+    )
+}
+
+fn run(
+    scene: Option<&Path>,
+    headless: bool,
+    frames: Option<u64>,
+    report: Option<&RunReport>,
+) -> CliResult {
     let (root, scene) = match scene {
-        Some(s) => (project(s.parent()), s.to_path_buf()),
+        // `level.ron` alone has the parent "", which isn't a folder.
+        Some(s) => {
+            let s = std::fs::canonicalize(s).map_err(|e| format!("{}: {e}", s.display()))?;
+            (project(s.parent()), s)
+        }
         None => {
             let root = project(None);
             let scene = newproject::main_scene(&root).ok_or_else(|| {
@@ -586,6 +764,13 @@ fn run(scene: Option<&Path>, headless: bool, frames: Option<u64>) -> CliResult {
     };
     let scene = std::fs::canonicalize(&scene).map_err(|e| format!("{}: {e}", scene.display()))?;
     let mut cmd = Process::new(python_for(&root));
+    if let (Some(r), Some(frames)) = (report, frames) {
+        cmd.arg("-c")
+            .arg(RUN_REPORT)
+            .arg(report_args(&scene, frames, r))
+            .current_dir(&root);
+        return spawn(&mut cmd);
+    }
     cmd.arg("-c")
         .arg(RUN_SCENE)
         .arg(&scene)
@@ -598,14 +783,49 @@ fn run(scene: Option<&Path>, headless: bool, frames: Option<u64>) -> CliResult {
 /// pytest when it's installed, else a small runner for plain `test_*`
 /// functions.
 const RUN_TESTS: &str = r#"
-import importlib.util, inspect, os, sys, traceback
+import importlib.util, inspect, json, os, sys, time, traceback
 args = sys.argv[1:]
+as_json = "--json" in args
+args = [a for a in args if a != "--json"]
+results = []
+real_stdout = sys.stdout
+if as_json:
+    sys.stdout = sys.stderr  # the usual output; stdout is for the JSON
+def report(runner, code):
+    if not as_json:
+        return code
+    count = lambda o: sum(1 for r in results if r["outcome"] == o)
+    out = {"protocol": 1, "ok": code == 0, "runner": runner, "exit_code": code,
+           "passed": count("passed"), "failed": count("failed") + count("error"),
+           "skipped": count("skipped"), "tests": results}
+    real_stdout.write(json.dumps(out, indent=2) + "\n")
+    real_stdout.flush()
+    return code
 try:
     import pytest
 except ImportError:
     pytest = None
 if pytest is not None:
-    sys.exit(pytest.main(args or ["tests"]))
+    class Collect:
+        def pytest_runtest_logreport(self, report):
+            if report.when == "call" or report.outcome != "passed":
+                if report.when != "call" and report.outcome == "skipped":
+                    outcome = "skipped"
+                elif report.when != "call":
+                    outcome = "error"
+                else:
+                    outcome = report.outcome
+                entry = {"id": report.nodeid, "outcome": outcome,
+                         "seconds": round(report.duration, 4)}
+                if report.outcome != "passed":
+                    entry["message"] = str(report.longrepr)[-4000:]
+                results.append(entry)
+        def pytest_collectreport(self, report):
+            if report.failed:
+                results.append({"id": report.nodeid, "outcome": "error", "seconds": 0,
+                                "message": str(report.longrepr)[-4000:]})
+    code = int(pytest.main(args or ["tests"], plugins=[Collect()] if as_json else []))
+    sys.exit(report("pytest", code))
 if args:
     print("oberon test: pytest isn't installed, so arguments are ignored", file=sys.stderr)
 root = os.getcwd()
@@ -622,26 +842,37 @@ for name in files:
         failed += 1
         print(f"ERROR {name}")
         traceback.print_exc()
+        results.append({"id": f"tests/{name}", "outcome": "error", "seconds": 0,
+                        "message": traceback.format_exc()[-4000:]})
         continue
     for attr, fn in list(vars(module).items()):
         if not attr.startswith("test_") or not callable(fn):
             continue
+        test_id = f"tests/{name}::{attr}"
         if inspect.signature(fn).parameters:
             skipped += 1
             print(f"SKIP  {name}::{attr} (uses fixtures; install pytest)")
+            results.append({"id": test_id, "outcome": "skipped", "seconds": 0,
+                            "message": "uses fixtures; install pytest"})
             continue
+        started = time.perf_counter()
         try:
             fn()
         except Exception:
             failed += 1
             print(f"FAIL  {name}::{attr}")
             traceback.print_exc()
+            results.append({"id": test_id, "outcome": "failed",
+                            "seconds": round(time.perf_counter() - started, 4),
+                            "message": traceback.format_exc()[-4000:]})
         else:
             passed += 1
             print(f"PASS  {name}::{attr}")
+            results.append({"id": test_id, "outcome": "passed",
+                            "seconds": round(time.perf_counter() - started, 4)})
 total = passed + failed
 print(f"\n{passed} passed, {failed} failed" + (f", {skipped} skipped" if skipped else ""))
-sys.exit(1 if failed else (5 if total == 0 else 0))
+sys.exit(report("oberon", 1 if failed else (5 if total == 0 else 0)))
 "#;
 
 fn test(args: &[String]) -> CliResult {
@@ -1022,8 +1253,28 @@ mod tests {
             Command::Run {
                 scene: None,
                 headless: true,
-                frames: Some(30)
+                frames: Some(30),
+                report: None
             }
+        );
+        assert_eq!(
+            parse(&args(
+                "run lvl.ron --frames 9 --input in.json --screenshot a.png --size 64x32 --json"
+            ))
+            .unwrap(),
+            Command::Run {
+                scene: Some("lvl.ron".into()),
+                headless: true,
+                frames: Some(9),
+                report: Some(RunReport {
+                    input: Some("in.json".into()),
+                    report: None,
+                    screenshot: Some("a.png".into()),
+                    size: (64, 32),
+                    json: true
+                })
+            },
+            "tool options imply --headless"
         );
         assert_eq!(
             parse(&args("setup --upgrade")).unwrap(),
@@ -1060,7 +1311,14 @@ mod tests {
             Command::Bench(args("a.ron"))
         );
         assert_eq!(parse(&args("doctor")).unwrap(), Command::Doctor(None));
-        assert_eq!(parse(&args("--version")).unwrap(), Command::Version);
+        assert_eq!(
+            parse(&args("--version")).unwrap(),
+            Command::Version { json: false }
+        );
+        assert_eq!(
+            parse(&args("--version --json")).unwrap(),
+            Command::Version { json: true }
+        );
     }
 
     #[test]
@@ -1079,7 +1337,8 @@ mod tests {
             Command::Help(Some("run".into()))
         );
         for c in [
-            "open", "new", "setup", "run", "test", "export", "bench", "python", "pip", "doctor",
+            "open", "new", "setup", "run", "test", "export", "bench", "schema", "python", "pip",
+            "doctor",
         ] {
             let text = command_help(c).unwrap_or_else(|| panic!("no help for {c}"));
             assert!(text.starts_with(&format!("usage: oberon {c}")), "{c}");
@@ -1102,6 +1361,12 @@ mod tests {
         assert!(parse(&args("run --frames many"))
             .unwrap_err()
             .contains("whole number"));
+        assert!(parse(&args("run --report r.json"))
+            .unwrap_err()
+            .contains("need --frames"));
+        assert!(parse(&args("run --frames 5 --json --size big"))
+            .unwrap_err()
+            .contains("WIDTHxHEIGHT"));
         assert!(parse(&args("run --fast"))
             .unwrap_err()
             .contains("unknown option --fast"));
@@ -1114,5 +1379,86 @@ mod tests {
         assert!(parse(&args("setup --python"))
             .unwrap_err()
             .contains("needs a value"));
+    }
+
+    /// `oberon test --json` puts one JSON report on stdout (the usual
+    /// output goes to stderr), from pytest or, without it, from Oberon's
+    /// own runner, which skips tests that need fixtures.
+    #[test]
+    fn test_json_reports_each_test() {
+        use crate::json::Json;
+        let python = crate::bridge::default_python();
+        if Process::new(python).arg("--version").output().is_err() {
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("oberon_test_json_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("tests")).unwrap();
+        std::fs::write(
+            root.join("tests/test_a.py"),
+            "def test_good():\n    print('noise')\n\n\
+             def test_bad():\n    assert 2 + 2 == 5, 'maths broke'\n\n\
+             def test_fixture(tmp_path):\n    assert tmp_path\n",
+        )
+        .unwrap();
+        // A `pytest` that won't import, for the fallback runner.
+        let blocker = root.join("no_pytest");
+        std::fs::create_dir_all(&blocker).unwrap();
+        std::fs::write(blocker.join("pytest.py"), "raise ImportError('blocked')\n").unwrap();
+        let command = |block: bool| {
+            let mut cmd = Process::new(python);
+            cmd.current_dir(&root);
+            if block {
+                cmd.env("PYTHONPATH", &blocker);
+            }
+            cmd
+        };
+        let has_pytest = |block: bool| {
+            command(block)
+                .args(["-c", "import pytest"])
+                .output()
+                .is_ok_and(|o| o.status.success())
+        };
+        let outcome = |report: &Json, name: &str| {
+            let id = format!("tests/test_a.py::{name}");
+            let tests = report.get("tests").and_then(Json::as_arr).unwrap();
+            let test = tests
+                .iter()
+                .find(|t| t.get("id").and_then(Json::as_str) == Some(id.as_str()))
+                .unwrap_or_else(|| panic!("{name} in {}", report.dump()));
+            test.get("outcome")
+                .and_then(Json::as_str)
+                .unwrap()
+                .to_string()
+        };
+        let mut runs = vec![("oberon", true)];
+        if has_pytest(false) {
+            runs.push(("pytest", false));
+        }
+        for (runner, block) in runs {
+            assert_eq!(has_pytest(block), !block);
+            let out = command(block)
+                .args(["-c", RUN_TESTS, "--json", "-p", "no:cacheprovider"])
+                .output()
+                .unwrap();
+            assert_eq!(out.status.code(), Some(1), "a test failed");
+            let text = String::from_utf8(out.stdout).unwrap();
+            let report = Json::parse(&text).unwrap_or_else(|e| panic!("{e}: {text}"));
+            assert_eq!(report.get("runner").and_then(Json::as_str), Some(runner));
+            assert_eq!(report.get("protocol").and_then(Json::as_i64), Some(1));
+            assert_eq!(report.get("ok").and_then(Json::as_bool), Some(false));
+            assert_eq!(report.get("failed").and_then(Json::as_i64), Some(1));
+            assert_eq!(outcome(&report, "test_good"), "passed");
+            assert_eq!(outcome(&report, "test_bad"), "failed");
+            let fixture = if block { "skipped" } else { "passed" };
+            assert_eq!(outcome(&report, "test_fixture"), fixture, "{runner}");
+            // pytest keeps a passing test's prints to itself.
+            let usual = if block { "noise" } else { "1 failed" };
+            assert!(
+                String::from_utf8_lossy(&out.stderr).contains(usual),
+                "{runner}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

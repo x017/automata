@@ -3,7 +3,8 @@
 
 Renders the Markdown wiki (``docs/wiki``) plus the engine docs into static
 HTML under ``docs/site/docs/``, next to the landing page
-(``docs/site/index.html``). Standard library only, so it runs anywhere:
+(``docs/site/index.html``), and writes ``docs/site/llms.txt`` and
+``llms-full.txt`` for language models. Standard library only, so it runs anywhere:
 
     python scripts/build_site.py          # (re)build docs/site/docs
     python scripts/build_site.py --check  # CI: fail if the output is stale
@@ -24,6 +25,7 @@ import argparse
 import html
 import json
 import os
+import posixpath
 import re
 import sys
 from dataclasses import dataclass, field
@@ -35,6 +37,8 @@ SITE = DOCS / "site"
 OUT = SITE / "docs"
 REPO_URL = "https://github.com/x017/automata"
 BRANCH = "main"
+# Plain Markdown for tools (llms.txt links here, not to the HTML pages).
+RAW_URL = f"https://raw.githubusercontent.com/x017/automata/{BRANCH}/"
 
 # Navigation: (group, [(source relative to docs/, label), ...]). Every page
 # listed here is rendered; order drives the sidebar and prev / next links.
@@ -59,6 +63,7 @@ NAV: list[tuple[str, list[tuple[str, str]]]] = [
         ("wiki/oberon/README.md", "Introduction"),
         ("wiki/oberon/interface.md", "The interface"),
         ("wiki/oberon/command-line.md", "The oberon command"),
+        ("wiki/oberon/tools-and-json.md", "Tools, JSON & headless runs"),
         ("wiki/oberon/scripting.md", "Scripting"),
         ("wiki/oberon/cameras.md", "Cameras"),
         ("wiki/oberon/graphics.md", "Graphics"),
@@ -678,6 +683,70 @@ def describe(body: str) -> str:
     return ""
 
 
+LLMS_INTRO = """\
+# AUTOMATA
+
+> AUTOMATA is a 2D and 3D game engine with a Rust core and a Python
+> gameplay API, plus Oberon, a native editor: build the scene, attach
+> Python behaviour scripts, press Play. Scenes are RON files; games are
+> ordinary Python.
+
+Tools and agents can drive it without a window, and every command can
+answer in JSON (protocol version 1, from `oberon --version --json`):
+
+- `oberon schema [COMPONENT]` (or `automata-cli schema`): every scene
+  component and field as JSON Schema, with types, ranges, defaults and
+  descriptions. `--list` names the components.
+- `oberon run level.ron --frames N --input moves.json --report out.json
+  --screenshot out.png`: runs headless, plays scripted input, and writes a
+  report of the log, the first script error (file, line, frame) and every
+  entity's position and attributes. `--json` prints the report instead.
+- `oberon test --json`, `oberon export --json` and `automata-cli check
+  --json`: results, build outcomes and problems (with file and entity).
+
+The full text of every page below is in [llms-full.txt](llms-full.txt).
+"""
+
+
+def raw_links(text: str, src: str) -> str:
+    """Relative links and images in a page's Markdown, made absolute
+    (raw files on GitHub), so the text reads on its own."""
+    base = posixpath.dirname("docs/" + src)
+
+    def fix(m: re.Match[str]) -> str:
+        target = m.group(2)
+        if re.match(r"^([a-z][a-z0-9+.-]*:|#|/)", target):
+            return m.group(0)
+        path, _, anchor = target.partition("#")
+        full = posixpath.normpath(posixpath.join(base, path))
+        if full.startswith(".."):
+            return m.group(0)
+        return f"{m.group(1)}({RAW_URL}{full}{'#' + anchor if anchor else ''})"
+
+    return re.sub(r"(!?\[[^\]]*\])\(([^)\s]+)\)", fix, text)
+
+
+def llms_files(entries: list[tuple[str, str, str, str]]) -> dict[Path, str]:
+    """`llms.txt` (an index for language models, llmstxt.org) and
+    `llms-full.txt` (every page's Markdown in one file), beside the
+    landing page. `entries` are (group, source, title, description)."""
+    short = [LLMS_INTRO]
+    full = [LLMS_INTRO.replace(
+        "The full text of every page below is in [llms-full.txt](llms-full.txt).\n",
+        "Every documentation page follows, one after another.\n",
+    )]
+    for group, _ in NAV:
+        short.append(f"\n## {group}\n\n")
+        for g, src, title, description in entries:
+            if g != group:
+                continue
+            note = f": {description}" if description else ""
+            short.append(f"- [{title}]({RAW_URL}docs/{src}){note}\n")
+            text = (DOCS / src).read_text(encoding="utf-8").strip()
+            full.append(f"\n\n---\n\nSource: {RAW_URL}docs/{src}\n\n{raw_links(text, src)}\n")
+    return {SITE / "llms.txt": "".join(short), SITE / "llms-full.txt": "".join(full)}
+
+
 def build() -> dict[Path, str]:
     """Returns {output path: contents} for every generated file."""
     flat = [(src, label) for _, pages in NAV for src, label in pages]
@@ -689,6 +758,7 @@ def build() -> dict[Path, str]:
         raise SystemExit(f"wiki pages missing from NAV in {Path(__file__).name}: {', '.join(missing)}")
     files: dict[Path, str] = {}
     index = []
+    llms: list[tuple[str, str, str, str]] = []
     for i, (src, label) in enumerate(flat):
         source = DOCS / src
         out = OUT / output_path(src)
@@ -722,9 +792,11 @@ def build() -> dict[Path, str]:
             "h": [[slug, re.sub(r"<[^>]+>", "", h)] for lvl, slug, h in ctx.headings if lvl <= 3],
             "x": text[:6000],
         })
+        llms.append((group, src, ctx.title or label, describe(body)))
     files[OUT / "_static" / "search-index.js"] = (
         "window.SEARCH_INDEX = " + json.dumps(index, ensure_ascii=False, separators=(",", ":")) + ";\n"
     )
+    files.update(llms_files(llms))
     for name in ("docs.css", "docs.js"):
         files[OUT / "_static" / name] = (Path(__file__).parent / "site" / name).read_text(encoding="utf-8")
     return files

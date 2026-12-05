@@ -242,6 +242,7 @@ dependencies = [
  "automata-scene",
  "automata-video",
  "glam 0.33.12",
+ "image",
  "pollster",
  "ron",
  "serde",

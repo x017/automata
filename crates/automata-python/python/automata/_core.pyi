@@ -2913,6 +2913,23 @@ class Game:
     ) -> None: ...
     @property
     def state(self) -> str: ...
+    def headless_script(
+        self,
+        input: Optional[list[tuple[int, str, str, float, float]]] = None,
+        screenshots: Optional[list[tuple[int, str]]] = None,
+        size: tuple[int, int] = (1280, 720),
+    ) -> None:
+        """Scripts a headless run, before `run`: `input` is `(frame, kind,
+        what, x, y)` events (frame 1 is the first; kind "down", "up" or
+        "move"; `what` a key like "w" or a button like "mouse_left"; `x, y`
+        the cursor for "move"); `screenshots` are `(frame, path)` PNGs drawn
+        `size` pixels big on an offscreen GPU. See `captures`."""
+        ...
+    @property
+    def captures(self) -> list[tuple[int, str, Optional[str]]]:
+        """How `headless_script`'s screenshots went after `run`: `(frame,
+        path, error)`, `error` None when saved (else why: no GPU, say)."""
+        ...
     def load_scene(self, scene: Scene) -> None: ...
     def run(
         self,

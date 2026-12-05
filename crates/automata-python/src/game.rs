@@ -25,6 +25,9 @@ use crate::scene::{apply_writes, load_staged, FrameWrites, PyScene, SceneView, W
 ///
 /// A game runs once: after `run` returns, the engine is shut down and a
 /// second `run` raises `automata.Error`.
+/// One `Game.headless_script` input event: `(frame, kind, what, x, y)`.
+type ScriptedEvent = (u64, String, String, f64, f64);
+
 #[pyclass(name = "Game", unsendable, module = "automata._core", subclass)]
 pub struct PyGame {
     app: Application,
@@ -125,6 +128,60 @@ impl PyGame {
             automata_core::AppState::Running => "running",
             automata_core::AppState::Shutdown => "shutdown",
         }
+    }
+
+    /// Scripts a headless run, before `run`: `input` is a list of
+    /// `(frame, kind, what, x, y)` events (frame 1 is the first; kind
+    /// `"down"`, `"up"` or `"move"`; `what` a key name like `"w"` or
+    /// `"space"`, or a mouse button like `"mouse_left"`; `x, y` the cursor
+    /// for `"move"`), pressed before that frame's update as if from the
+    /// keyboard. `screenshots` is a list of `(frame, path)` PNGs to save,
+    /// drawn `size` pixels big by an offscreen renderer (the game's
+    /// `ctx.screen.size` then reports `size` too). See `captures` for how
+    /// they went: without a GPU each says so and the run goes on.
+    ///
+    /// This is what `oberon run --headless --input … --screenshot …` uses.
+    #[pyo3(signature = (input=None, screenshots=None, size=(1280, 720)))]
+    fn headless_script(
+        &mut self,
+        input: Option<Vec<ScriptedEvent>>,
+        screenshots: Option<Vec<(u64, std::path::PathBuf)>>,
+        size: (u32, u32),
+    ) -> PyResult<()> {
+        use automata_core::headless::{Capture, InputAction, Screenshot, ScriptedInput};
+        let bad = |m: String| pyo3::exceptions::PyValueError::new_err(m);
+        if self.app.state() != automata_core::AppState::Created {
+            return Err(bad("headless_script must be called before run".into()));
+        }
+        if size.0 == 0 || size.1 == 0 {
+            return Err(bad("size must be at least 1x1 pixels".into()));
+        }
+        let mut script = Vec::new();
+        for (frame, kind, what, x, y) in input.unwrap_or_default() {
+            let action = InputAction::parse(&kind, &what, Some((x, y)))
+                .map_err(|e| bad(format!("input on frame {frame}: {e}")))?;
+            script.push(ScriptedInput { frame, action });
+        }
+        let shots: Vec<_> = screenshots
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(frame, path)| Screenshot { frame, path })
+            .collect();
+        let config = self.app.config_mut();
+        config.input_script = script;
+        config.capture = (!shots.is_empty()).then_some(Capture { size, shots });
+        Ok(())
+    }
+
+    /// How the screenshots asked for by `headless_script` went, once `run`
+    /// returns: `(frame, path, error)` with `error` `None` when saved.
+    #[getter]
+    fn captures(&self) -> Vec<(u64, std::path::PathBuf, Option<String>)> {
+        self.app
+            .captures()
+            .iter()
+            .map(|c| (c.frame, c.path.clone(), c.error.clone()))
+            .collect()
     }
 
     /// Loads a staged scene into the engine, replacing the current one.

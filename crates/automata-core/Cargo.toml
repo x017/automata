@@ -28,6 +28,7 @@ automata-renderer.workspace = true
 automata-scene.workspace = true
 automata-video.workspace = true
 glam.workspace = true
+image.workspace = true
 pollster.workspace = true
 ron.workspace = true
 serde.workspace = true

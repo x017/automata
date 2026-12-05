@@ -28,10 +28,13 @@ pub mod android;
 pub mod archive;
 pub mod cli;
 pub mod macos;
+pub mod schema;
 pub mod serve;
 pub mod server;
 pub mod steam;
 pub mod web;
+
+pub use schema::TOOL_PROTOCOL;
 
 use std::fmt;
 use std::fmt::Write as _;
@@ -708,25 +711,45 @@ pub struct Message {
     pub level: Level,
     /// The text.
     pub text: String,
+    /// The project file it's about (relative to the project), when known.
+    pub file: Option<String>,
+    /// The entity it's about (its name), when known.
+    pub entity: Option<String>,
 }
 
 impl Message {
-    fn info(text: impl Into<String>) -> Self {
+    fn new(level: Level, text: impl Into<String>) -> Self {
         Self {
-            level: Level::Info,
+            level,
             text: text.into(),
+            file: None,
+            entity: None,
         }
+    }
+    fn info(text: impl Into<String>) -> Self {
+        Self::new(Level::Info, text)
     }
     fn warn(text: impl Into<String>) -> Self {
-        Self {
-            level: Level::Warning,
-            text: text.into(),
-        }
+        Self::new(Level::Warning, text)
     }
     fn error(text: impl Into<String>) -> Self {
-        Self {
-            level: Level::Error,
-            text: text.into(),
+        Self::new(Level::Error, text)
+    }
+    /// Says which file it's about.
+    fn in_file(mut self, file: &str) -> Self {
+        self.file = Some(file.to_string());
+        self
+    }
+}
+
+/// Tags `out[from..]` with `file` and `entity` where they say nothing yet.
+fn tag(out: &mut [Message], from: usize, file: &str, entity: Option<&str>) {
+    for m in out.iter_mut().skip(from) {
+        if m.file.is_none() {
+            m.file = Some(file.to_string());
+        }
+        if m.entity.is_none() {
+            m.entity = entity.map(str::to_string);
         }
     }
 }
@@ -744,23 +767,30 @@ pub fn validate(project: &Path, cfg: &BuildConfig) -> Vec<Message> {
         (Some(main), _) => {
             let path = project.join(main);
             if !path.is_file() {
-                out.push(Message::error(format!("Main script not found: {main}")));
+                out.push(Message::error(format!("Main script not found: {main}")).in_file(main));
             }
         }
         (None, Some(scene)) => {
             let path = project.join(scene);
             match std::fs::read_to_string(&path) {
-                Err(e) => out.push(Message::error(format!("Start scene {scene}: {e}"))),
+                Err(e) => {
+                    out.push(Message::error(format!("Start scene {scene}: {e}")).in_file(scene));
+                }
                 Ok(text) => match automata_core::scene_file::SceneFile::from_ron(&text) {
-                    Err(e) => out.push(Message::error(format!(
-                        "Start scene {scene} doesn't load: {e}"
-                    ))),
+                    Err(e) => out.push(
+                        Message::error(format!("Start scene {scene} doesn't load: {e}"))
+                            .in_file(scene),
+                    ),
                     Ok(file) => {
                         let base = path.parent().unwrap_or(project);
                         for entity in &file.entities {
+                            let from = out.len();
                             check_entity(project, base, &file, entity, &mut out);
+                            tag(&mut out, from, scene, entity.name.as_deref());
                         }
+                        let from = out.len();
                         check_physics_settings(&file, &mut out);
+                        tag(&mut out, from, scene, None);
                     }
                 },
             }
@@ -2625,7 +2655,9 @@ pub(crate) fn copy_tree(
     Ok(count)
 }
 
-pub(crate) fn json_string(s: &str) -> String {
+/// `s` as a JSON string literal (quoted and escaped).
+#[must_use]
+pub fn json_string(s: &str) -> String {
     let mut out = String::from("\"");
     for c in s.chars() {
         match c {

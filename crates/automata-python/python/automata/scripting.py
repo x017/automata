@@ -877,6 +877,7 @@ def run_scene(
     record: "str | bool | None" = None,
     replay: Optional[str] = None,
     base_dir: Optional[str] = None,
+    before_run: Optional[Callable[[Any], None]] = None,
     **game_options: Any,
 ) -> int:
     """Loads an Oberon scene file and runs it with its behaviour scripts.
@@ -915,6 +916,9 @@ def run_scene(
     scripts' first frame, with `AUTOMATA_NET_SIMULATE` (`"latency=100ms,
     loss=2%"`) making the connection worse on purpose: see
     `ctx.net.started_for_you`.
+
+    `before_run`, if given, is called with the `Game` just before it runs:
+    `automata.headless.run_report` uses it to script input and pictures.
     """
     scene = _core.Scene.load(path)
 
@@ -957,6 +961,8 @@ def run_scene(
             stats.write()
 
     try:
+        if before_run is not None:
+            before_run(game)
         frames = game.run(tick, max_frames=max_frames)
     except BaseException:
         finish()

@@ -66,6 +66,15 @@ pub struct EngineConfig {
     /// [`physics_timestep`](Self::physics_timestep). Benchmarks use it so a
     /// slow frame doesn't trigger catch-up physics steps.
     pub fixed_delta: Option<f32>,
+
+    /// Headless only: keys and mouse buttons pressed on chosen frames
+    /// (default none). See [`crate::headless`].
+    pub input_script: Vec<crate::headless::ScriptedInput>,
+
+    /// Headless only: pictures of chosen frames, saved as PNG (default
+    /// none). The run makes an offscreen renderer for them, so the game
+    /// sees a screen of [`Capture::size`](crate::headless::Capture::size).
+    pub capture: Option<crate::headless::Capture>,
 }
 
 impl EngineConfig {
@@ -97,6 +106,8 @@ impl Default for EngineConfig {
             graphics_quality: automata_renderer::GraphicsQuality::default(),
             physics_timestep: Some(1.0 / 60.0),
             fixed_delta: None,
+            input_script: Vec::new(),
+            capture: None,
         }
     }
 }

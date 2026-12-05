@@ -2550,12 +2550,36 @@ own name. The plan is in [`NEXT_PLANS.md` #12](NEXT_PLANS.md#12-ai-game-making-t
 
 ### J1. Engine side ⬜ L
 
-#### J1a. Machine-readable engine ⬜ M
+#### J1a. Machine-readable engine ✅ M
 `--json` output for `check`, `test` and `export`; `automata schema` (every
 component and field with types, ranges and defaults, as JSON Schema);
 `automata run --headless` with scripted input, a JSON report (log, script
 errors, entity positions and attributes) and a **screenshot**; `llms.txt`
 docs for language models built with the site.
+
+Done: every JSON answer carries `"protocol": 1`, which `oberon --version
+--json` and `automata-cli --version --json` also print. `oberon schema` and
+`automata-cli schema [COMPONENT] [--list]` print JSON Schema 2020-12 for all
+45 entity fields of a scene file (`name`, `transform`, every component). The schema is traced from the engine's own serde types:
+required fields, enums as `oneOf`, `additionalProperties: false`, defaults
+from each type's `Default`, descriptions from its doc comments (collected by
+`automata-cli/build.rs`) and ranges from integer types and documented
+`a..b` spans. A test checks that every component and enum variant traces
+with a default. `automata-cli check --json` names each problem's file and
+entity; `build --json` (and `oberon export --json`) reports every target;
+`oberon test --json` reports every test from pytest or, without it, from
+Oberon's own runner. `oberon run --frames N --input moves.json --report
+out.json --screenshot out.png [--size WxH] [--json]` runs headless at a fixed
+step, plays scripted input (`down`, `up`, `tap`, `hold`, `move`, and
+`screenshot` on any frame) through new `EngineConfig` input and capture
+scripts in the core, and reports how the run ended, the first script error
+with its project file, line and frame, the log, and every named entity's
+transform, visibility, script and attributes. Pictures are drawn offscreen;
+with no GPU each one says so and the run still passes. Python tests get the
+same run as `automata.headless.run_report`. `scripts/build_site.py` now
+writes `docs/site/llms.txt` and `llms-full.txt`, and the new wiki page
+[Tools, JSON & headless runs](docs/wiki/oberon/tools-and-json.md) documents
+all of it.
 
 #### J1b. Oberon editor link ⬜ L
 A local, versioned JSON-RPC link (WebSocket, localhost, token, off by
@@ -2810,7 +2834,7 @@ Reorder any time by telling me.
 | 70 | G1c Bone posing | M | ✅ |
 | 71 | G2a Cutscene runtime | M | ✅ |
 | 72 | G2b Oberon Timeline | L | ✅ |
-| 73 | J1a Machine-readable engine | M | ⬜ |
+| 73 | J1a Machine-readable engine | M | ✅ |
 | 74 | J1b Oberon editor link | L | ⬜ |
 | 75 | J2a MCP project tools | L | ⬜ |
 | 76 | J2b MCP live editor tools | M | ⬜ |

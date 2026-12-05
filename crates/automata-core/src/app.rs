@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use automata_input::InputState;
 use automata_scene::{Events, Resources, Scene};
-use tracing::{debug, info};
+use tracing::{debug, info, warn};
 
 use crate::config::EngineConfig;
 use crate::error::{Error, Result};
@@ -752,6 +752,8 @@ pub struct Application {
     world: WorldState,
     /// A stepped run's window settings and frame-to-frame state.
     stepped: Option<(crate::window::WindowConfig, crate::runtime::RunState)>,
+    /// How a headless run's screenshots went (see [`Self::captures`]).
+    captures: Vec<crate::headless::CaptureResult>,
 }
 
 impl Application {
@@ -772,7 +774,16 @@ impl Application {
             quit_requested: false,
             world,
             stepped: None,
+            captures: Vec::new(),
         }
+    }
+
+    /// How the screenshots [`EngineConfig::capture`] asked for went, in
+    /// frame order, once a headless run has ended: saved, or why not (no
+    /// GPU, the run ended first, the file couldn't be written).
+    #[must_use]
+    pub fn captures(&self) -> &[crate::headless::CaptureResult] {
+        &self.captures
     }
 
     /// The configuration this application was created with.
@@ -797,6 +808,14 @@ impl Application {
     #[must_use]
     pub fn world(&self) -> &WorldState {
         &self.world
+    }
+
+    /// The configuration, to change before [`Self::run`] (the headless
+    /// [`EngineConfig::input_script`] and [`EngineConfig::capture`], say).
+    /// Logging was set up by [`Self::new`], so the log filter is fixed.
+    #[must_use]
+    pub fn config_mut(&mut self) -> &mut EngineConfig {
+        &mut self.config
     }
 
     /// The engine's world state, mutably.
@@ -957,13 +976,18 @@ impl Application {
     }
 
     /// The headless main loop: frames as fast as [`EngineConfig::target_fps`]
-    /// allows, without a window, GPU, or input events. Draw commands are
-    /// recorded into a throwaway list so game code runs identically.
+    /// allows, without a window or input events. Draw commands are recorded
+    /// into a list each frame so game code runs identically; the list is
+    /// only drawn (on an offscreen GPU) for [`EngineConfig::capture`], and
+    /// the only input is [`EngineConfig::input_script`].
     fn run_headless(&mut self, mut update: impl FnMut(&mut AppContext<'_>)) {
         let mut input = InputState::new();
         let mut gamepads = automata_input::Gamepads::new();
         let mut draw = automata_renderer::DrawList::new();
+        draw.set_clear_color(self.config.clear_color);
         let mut frame_start = Instant::now();
+        let script = std::mem::take(&mut self.config.input_script);
+        let (mut shots, mut camera) = self.headless_capture();
 
         let fixed = self
             .config
@@ -996,17 +1020,27 @@ impl Application {
                     .step_physics(delta.as_secs_f32(), timestep, headless_clock);
             }
             self.world.pump_audio(delta.as_secs_f64());
+            let frame = self.time.frame_count();
+            for action in crate::headless::due(&script, frame) {
+                action.apply(&mut input);
+            }
 
+            let renderer = camera.as_ref().and_then(HeadlessCamera::renderer);
             update(&mut AppContext::new(
                 &self.time,
                 &input,
                 &gamepads,
                 &mut draw,
-                None, // no renderer in headless mode
+                renderer, // only when taking pictures
                 &mut self.world,
                 &mut self.quit_requested,
             ));
             self.world.scene.update();
+            if let Some(renderer) = camera.as_ref().and_then(HeadlessCamera::renderer) {
+                let world = self.world.scene.world_mut();
+                automata_scene::materialize_visuals(world, renderer);
+                automata_scene::load_particle_textures(world, renderer);
+            }
             self.world.run_cutscenes(delta.as_secs_f32(), false);
             self.world.animate(delta.as_secs_f32());
             automata_scene::simulate_particles(self.world.scene.world_mut(), delta.as_secs_f32());
@@ -1024,6 +1058,9 @@ impl Application {
             if let Some(ripples) = self.world.physics3d.ripples() {
                 draw.set_ripples(ripples);
             }
+            self.take_screenshots(&mut shots, camera.as_mut(), &draw, frame);
+            // The frame is over: nothing presents it (or it was captured).
+            draw.clear();
             input.end_frame();
 
             if let Some(fps) = self.config.target_fps {
@@ -1033,6 +1070,112 @@ impl Application {
                 }
             }
         }
+        let last = self.time.frame_count();
+        for shot in shots {
+            self.captures.push(crate::headless::CaptureResult {
+                frame: shot.frame,
+                path: shot.path,
+                error: Some(format!(
+                    "the run ended at frame {last}, before frame {}",
+                    shot.frame
+                )),
+            });
+        }
+    }
+}
+
+impl Application {
+    /// The screenshots to take, in frame order, and the offscreen renderer
+    /// for them. Pictures need a GPU: the game also draws its HUD with it,
+    /// as in a window. Without one, each picture says why.
+    fn headless_capture(&self) -> (Vec<crate::headless::Screenshot>, Option<HeadlessCamera>) {
+        let Some(capture) = self.config.capture.as_ref().filter(|c| !c.shots.is_empty()) else {
+            return (Vec::new(), None);
+        };
+        let mut shots = capture.shots.clone();
+        shots.sort_by_key(|s| s.frame);
+        let camera = HeadlessCamera::new(capture.size, self.config.graphics_quality);
+        (shots, Some(camera))
+    }
+
+    /// Saves the screenshots due by `frame` (taking them off `shots`).
+    fn take_screenshots(
+        &mut self,
+        shots: &mut Vec<crate::headless::Screenshot>,
+        mut camera: Option<&mut HeadlessCamera>,
+        draw: &automata_renderer::DrawList,
+        frame: u64,
+    ) {
+        while shots.first().is_some_and(|s| s.frame <= frame) {
+            let shot = shots.remove(0);
+            let error = match camera.as_deref_mut() {
+                Some(camera) => camera.shoot(draw, &shot.path).err(),
+                None => Some("no capture was set up".into()),
+            };
+            if let (Some(e), true) = (&error, camera.as_deref().is_some_and(HeadlessCamera::works))
+            {
+                warn!(frame = shot.frame, path = %shot.path.display(), "no screenshot: {e}");
+            }
+            self.captures.push(crate::headless::CaptureResult {
+                frame: shot.frame,
+                path: shot.path,
+                error,
+            });
+        }
+    }
+}
+
+/// A headless run's offscreen renderer and target, for screenshots.
+struct HeadlessCamera {
+    /// The renderer and its target, or why there's none.
+    gpu:
+        std::result::Result<(automata_renderer::Renderer, automata_renderer::RenderTarget), String>,
+    size: (u32, u32),
+}
+
+impl HeadlessCamera {
+    fn new(size: (u32, u32), quality: automata_renderer::GraphicsQuality) -> Self {
+        let size = (size.0.max(1), size.1.max(1));
+        let gpu = pollster::block_on(automata_renderer::Renderer::new_offscreen_with_quality(
+            size, quality,
+        ))
+        .map(|renderer| {
+            let target = renderer.create_render_target(size);
+            (renderer, target)
+        })
+        .map_err(|e| {
+            warn!("no GPU for screenshots: {e}");
+            "no GPU for screenshots".to_string()
+        });
+        if gpu.is_ok() {
+            info!(
+                width = size.0,
+                height = size.1,
+                "offscreen renderer ready for screenshots"
+            );
+        }
+        Self { gpu, size }
+    }
+
+    /// Whether there's a GPU (if not, that was said once already).
+    fn works(&self) -> bool {
+        self.gpu.is_ok()
+    }
+
+    fn renderer(&self) -> Option<&automata_renderer::Renderer> {
+        self.gpu.as_ref().ok().map(|(r, _)| r)
+    }
+
+    /// Draws `draw` and saves it to `path`.
+    fn shoot(
+        &mut self,
+        draw: &automata_renderer::DrawList,
+        path: &std::path::Path,
+    ) -> std::result::Result<(), String> {
+        let (renderer, target) = self.gpu.as_mut().map_err(|e| e.clone())?;
+        renderer.render_offscreen(draw, target);
+        let pixels = renderer.read_texture_rgba(target, self.size);
+        crate::headless::save_png(path, &pixels, self.size)
     }
 }
 
@@ -1071,6 +1214,84 @@ mod tests {
             target_fps: None,
             ..EngineConfig::new("test")
         }
+    }
+
+    #[test]
+    fn a_headless_run_presses_scripted_keys_on_their_frames() {
+        use crate::headless::{InputAction, ScriptedInput};
+        use automata_input::KeyCode;
+        let mut app = Application::new(EngineConfig {
+            input_script: vec![
+                ScriptedInput {
+                    frame: 2,
+                    action: InputAction::KeyDown(KeyCode::Space),
+                },
+                ScriptedInput {
+                    frame: 4,
+                    action: InputAction::KeyUp(KeyCode::Space),
+                },
+            ],
+            ..test_config()
+        });
+        let mut seen = Vec::new();
+        app.run(|ctx| {
+            let input = ctx.input();
+            seen.push((
+                ctx.time().frame_count(),
+                input.pressed(KeyCode::Space),
+                input.just_pressed(KeyCode::Space),
+            ));
+            if ctx.time().frame_count() == 5 {
+                ctx.request_quit();
+            }
+        })
+        .unwrap();
+        assert_eq!(
+            seen,
+            [
+                (1, false, false),
+                (2, true, true),
+                (3, true, false),
+                (4, false, false),
+                (5, false, false)
+            ]
+        );
+    }
+
+    #[test]
+    fn headless_screenshots_are_saved_or_say_why_not() {
+        use crate::headless::{Capture, Screenshot};
+        let dir = std::env::temp_dir().join(format!("automata-shots-{}", std::process::id()));
+        let shot = |frame| Screenshot {
+            frame,
+            path: dir.join(format!("f{frame}.png")),
+        };
+        let mut app = Application::new(EngineConfig {
+            capture: Some(Capture {
+                size: (32, 16),
+                shots: vec![shot(9), shot(2)],
+            }),
+            ..test_config()
+        });
+        app.run(|ctx| {
+            if ctx.time().frame_count() == 3 {
+                ctx.request_quit();
+            }
+        })
+        .unwrap();
+        let results = app.captures();
+        assert_eq!(results.len(), 2);
+        assert_eq!(results[0].frame, 2, "in frame order");
+        match &results[0].error {
+            None => {
+                let img = image::open(&results[0].path).unwrap();
+                assert_eq!((img.width(), img.height()), (32, 16));
+            }
+            Some(e) => assert!(e.contains("no GPU"), "{e}"),
+        }
+        let late = results[1].error.as_deref().unwrap();
+        assert!(late.contains("ended at frame 3"), "{late}");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

@@ -165,6 +165,10 @@ automata-cli serve my_game                  # play the web build in your browser
 automata-cli relay                          # a relay for join codes (port 7778)
 ```
 
+`check` and `build` take `--json` for scripts and CI: one JSON object on
+stdout, with each problem's file and entity, and each target's result. See
+[Tools, JSON & headless runs](tools-and-json.md).
+
 A code-first game, written in Python with `at.Game` and no scene file,
 starts from a script instead of a scene:
 
