@@ -2548,7 +2548,7 @@ commands, headless pictures, a component schema, an editor link) lives in
 this repository; the server itself goes in its own repository under its
 own name. The plan is in [`NEXT_PLANS.md` #12](NEXT_PLANS.md#12-ai-game-making-through-mcp--proposed).
 
-### J1. Engine side ⬜ L
+### J1. Engine side ✅ L
 
 #### J1a. Machine-readable engine ✅ M
 `--json` output for `check`, `test` and `export`; `automata schema` (every
@@ -2616,12 +2616,65 @@ WebSocket client against the running editor. The wiki page
 [The editor link](docs/wiki/oberon/editor-link.md) documents the protocol,
 with a complete Python client.
 
-### J2. The MCP server (own repository) ⬜ L
+### J2. The MCP server (Puck) ⬜ L
 
-#### J2a. Project tools ⬜ L
+#### J2a. Project tools ✅ L
 The server in Python with the official MCP SDK: new projects, scenes,
 prefabs, scripts, checking, headless runs with pictures, exports; the docs
 and schema as resources; starting-point prompts. Works without Oberon.
+
+Done: **Puck** (`puck-mcp`) is a self-contained package in
+[`tools/puck`](tools/puck/README.md). It has its own `pyproject.toml`,
+tests, README and CI jobs, so it can move to its own repository unchanged.
+It is built on the official MCP Python SDK (2.x) and talks to the engine
+only through `oberon`'s JSON. It checks the tool protocol first and
+refuses a mismatch, saying which side to update.
+
+It offers 31 tools:
+- **Project:** `project_info`, `new_project`, `list_files`, `read_file`,
+  `import_asset` (a `.gltf` brings its `.bin` and textures).
+- **Scenes** (16 tools): `scene_tree`, `add_entity`, `edit_entity`,
+  `paint_tiles`, `sculpt_terrain`, `make_prefab`, `instantiate_prefab`,
+  the all-or-nothing `edit_scene`, and the rest.
+- **Scripts:** `script_api`, `write_script`, `check_script`.
+- **Checking:** `check_project`, `run_tests`.
+- **Running:** `run_game`, `screenshot`.
+- **Building:** `export_game`.
+- **Docs:** `docs_search`, `docs_read`.
+
+It also has six resources (the docs, the schema, the API, the project) and
+four prompts (a 2D platformer, a 3D walk, a top-down shooter, fix my game).
+
+New engine side:
+- **`oberon scene FILE`** runs the editor link's calls on a scene file
+  through the editor's own document: checked values, all or nothing, the
+  same errors.
+- **New link methods**, live and on files: `scene.kinds`,
+  `terrain.sculpt` (the editor's brushes, one undo step per call),
+  `prefab.instantiate` and `prefab.make`.
+- **Names in place of ids** wherever a method takes an entity.
+
+How Puck works:
+- **Script checks.** `write_script` refuses syntax errors. It flags names
+  that aren't in the engine's API (`at.Sprite2D`, with close matches) and
+  hooks with the wrong parameters, and adds the project's own
+  basedpyright errors. `script_api` reads the API from the project's own
+  `automata` package (stubs, sources and `#:`-documented attributes), so
+  it matches the engine in use.
+- **Headless runs.** `run_game` plays a scene with scripted input and
+  returns the report (script error with file and line, the log, the
+  entities) plus pictures as image content when there's a GPU.
+- **Safety.** Puck writes only inside its folder. `..`, absolute paths and
+  symlinks pointing out are refused.
+- **Docs.** They come from an engine checkout when one is found, and are
+  otherwise downloaded once and cached.
+
+Tests: 26 unit tests run anywhere. Five more drive Puck through a real MCP
+client against the real engine, in-process and over stdio: they make a
+2D game, edit it, play it with input, read its script error and run its
+tests. CI runs them all, and also runs the units on Python 3.10 and 3.13.
+The wiki page [AI assistants (Puck)](docs/wiki/oberon/puck.md) covers
+setup and every tool.
 
 #### J2b. Live editor tools ⬜ M
 The same assistant drives the open Oberon over J1b, so its changes appear
@@ -2865,7 +2918,7 @@ Reorder any time by telling me.
 | 72 | G2b Oberon Timeline | L | ✅ |
 | 73 | J1a Machine-readable engine | M | ✅ |
 | 74 | J1b Oberon editor link | L | ✅ |
-| 75 | J2a MCP project tools | L | ⬜ |
+| 75 | J2a MCP project tools | L | ✅ |
 | 76 | J2b MCP live editor tools | M | ⬜ |
 | 77 | J2c MCP setup, tests and publishing | M | ⬜ |
 | 78 | K1a Richer particles | L | ⬜ |

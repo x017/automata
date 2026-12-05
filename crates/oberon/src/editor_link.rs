@@ -33,7 +33,7 @@ pub const SUBPROTOCOL: &str = "oberon-link.1";
 pub const DEFAULT_PORT: u16 = 7850;
 
 /// Every method, with its parameters, as `hello` lists them.
-pub const METHODS: [(&str, &str); 22] = [
+pub const METHODS: [(&str, &str); 26] = [
     (
         "hello",
         "{} → name, version, protocol, methods, scene, playing",
@@ -62,6 +62,19 @@ pub const METHODS: [(&str, &str); 22] = [
         "tiles.move",
         "{id, from: [x, y], to: [x, y], by: [dx, dy]} → changed",
     ),
+    (
+        "scene.kinds",
+        "{} → kinds (for entity.create), components (for component.add, with what each adds)",
+    ),
+    (
+        "terrain.sculpt",
+        "{id, tool: raise|lower|smooth|flatten|noise|grass|rock|sand|dirt, at: [x, z], radius?, strength?, dabs?, level?} → changed, height, height_range",
+    ),
+    (
+        "prefab.instantiate",
+        "{path, position?, name?} → id, name, ids (linked to the prefab)",
+    ),
+    ("prefab.make", "{id, path} → path, link, entities"),
     ("edit.undo", "{} → undone"),
     ("edit.redo", "{} → redone"),
     ("play.start", "{} → state"),
@@ -79,7 +92,8 @@ pub const METHODS: [(&str, &str); 22] = [
     ),
 ];
 
-/// A request a client sent, for the editor to answer.
+/// A request a client sent, for the editor to answer. Wherever a method
+/// takes an entity `id`, a string is taken as the entity's name.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Call {
     /// The connection it came on.
@@ -663,7 +677,7 @@ pub fn patched(doc: &Document, id: u64, patch: &Json) -> Result<EntityData, Link
     merge_patch(&mut data, patch);
     from_json(&data).map_err(|err| {
         LinkError::params(format!(
-            "{err} (automata schema lists every component's fields)"
+            "{err} (`oberon schema` lists every component's fields)"
         ))
     })
 }
@@ -815,6 +829,554 @@ pub fn methods_json() -> Json {
             })
             .collect(),
     )
+}
+
+// --- calls that work on a scene file (`oberon scene`) -------------------------
+
+/// The methods [`file_call`] answers: everything that reads or changes the
+/// scene itself (Play, the console and the view need the open editor).
+pub const FILE_METHODS: [&str; 15] = [
+    "hello",
+    "scene.tree",
+    "scene.kinds",
+    "entity.inspect",
+    "entity.edit",
+    "entity.create",
+    "entity.duplicate",
+    "entity.delete",
+    "component.add",
+    "component.remove",
+    "tiles.paint",
+    "tiles.move",
+    "terrain.sculpt",
+    "prefab.instantiate",
+    "prefab.make",
+];
+
+/// The entity parameter `key` names: an id, or a name when it is a string.
+///
+/// # Errors
+///
+/// Missing, no such entity, or a name more than one entity has.
+pub fn entity_ref(doc: &Document, call: &Call, key: &str) -> Result<u64, LinkError> {
+    if let Some(name) = call.get(key).and_then(Json::as_str) {
+        let mut matches = doc.entities.iter().filter(|e| e.name() == name);
+        return match (matches.next(), matches.next()) {
+            (Some(e), None) => Ok(e.id),
+            (None, _) => Err(LinkError::new(
+                LinkError::NOT_FOUND,
+                format!("there's no entity called \"{name}\" (scene.tree lists them)"),
+            )),
+            (Some(_), Some(_)) => Err(LinkError::params(format!(
+                "more than one entity is called \"{name}\"; use its id"
+            ))),
+        };
+    }
+    let id = call.id(key)?;
+    doc.index_of(id)
+        .map(|_| id)
+        .ok_or_else(|| LinkError::no_entity(id))
+}
+
+/// `scene.kinds`: what `entity.create` makes and what `component.add`
+/// adds, with each component's scene-file key and default value.
+#[must_use]
+pub fn scene_kinds() -> Json {
+    let kinds = CreateKind::ALL
+        .iter()
+        .map(|k| Json::str(k.label()))
+        .collect();
+    let empty = to_json(&EntityData::default()).unwrap_or(Json::Null);
+    let components = ComponentKind::ALL
+        .iter()
+        .map(|k| {
+            let mut data = EntityData::default();
+            k.add_to(&mut data);
+            let added = match to_json(&data) {
+                Ok(Json::Obj(pairs)) => pairs
+                    .into_iter()
+                    .filter(|(key, _)| empty.get(key).is_none())
+                    .collect(),
+                _ => Vec::new(),
+            };
+            Json::obj([("name", Json::str(k.label())), ("adds", Json::Obj(added))])
+        })
+        .collect();
+    Json::obj([
+        ("kinds", Json::Arr(kinds)),
+        ("components", Json::Arr(components)),
+    ])
+}
+
+fn name_param(call: &Call) -> Result<Option<String>, LinkError> {
+    match call.get("name") {
+        None => Ok(None),
+        Some(v) => v
+            .as_str()
+            .filter(|n| !n.is_empty() && !n.contains(':'))
+            .map(|n| Some(n.to_string()))
+            .ok_or_else(|| LinkError::params("\"name\" must be a non-empty string without ':'")),
+    }
+}
+
+fn position_param(call: &Call) -> Result<Option<[f32; 3]>, LinkError> {
+    call.get("position")
+        .map(|v| {
+            v.as_floats::<3>()
+                .ok_or_else(|| LinkError::params("\"position\" must be [x, y, z]"))
+        })
+        .transpose()
+}
+
+/// Names and places a just-made entity (`name`, `position` parameters).
+fn finish_new(doc: &mut Document, id: u64, call: &Call) -> Result<(), LinkError> {
+    if let Some(name) = name_param(call)? {
+        doc.rename_entity(id, &name);
+    }
+    if let Some(position) = position_param(call)? {
+        doc.modify(id, false, |d| {
+            d.transform.get_or_insert_with(Default::default).position = position;
+        });
+    }
+    Ok(())
+}
+
+fn created(doc: &Document, id: u64) -> Json {
+    let name = doc.index_of(id).map(|i| doc.entities[i].name().to_string());
+    Json::obj([
+        ("id", id_json(id)),
+        ("name", name.map_or(Json::Null, Json::str)),
+    ])
+}
+
+/// A path parameter.
+fn path_param<'a>(call: &'a Call, key: &str) -> Result<&'a str, LinkError> {
+    call.get(key)
+        .and_then(Json::as_str)
+        .filter(|p| !p.is_empty())
+        .ok_or_else(|| LinkError::params(format!("needs \"{key}\" (a file path)")))
+}
+
+/// Reads a prefab file.
+///
+/// # Errors
+///
+/// It can't be read or isn't a prefab.
+pub fn read_prefab(path: &Path) -> Result<automata_core::SceneFile, LinkError> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| LinkError::failed(format!("can't read {}: {e}", path.display())))?;
+    automata_core::SceneFile::from_ron(&text)
+        .map_err(|e| LinkError::failed(format!("{} isn't a prefab: {e}", path.display())))
+}
+
+/// Puts a copy of the prefab at `path` (linked to it) in `doc`, at the
+/// call's `position` (default: where the prefab has it), renamed when it
+/// gives a `name`. One undo step.
+///
+/// # Errors
+///
+/// The prefab can't be read, or is empty.
+pub fn instantiate_prefab(doc: &mut Document, path: &Path, call: &Call) -> Result<Json, LinkError> {
+    let prefab = read_prefab(path)?;
+    let name = name_param(call)?;
+    let at = match position_param(call)? {
+        Some(p) => p,
+        None => prefab
+            .entities
+            .first()
+            .and_then(|e| e.transform)
+            .map_or([0.0; 3], |t| t.position),
+    };
+    let rel = doc.relative(path);
+    doc.begin_batch();
+    let ids = doc.instantiate_linked(&rel, &prefab, at);
+    if let (Some(&root), Some(name)) = (ids.first(), &name) {
+        doc.rename_entity(root, name);
+    }
+    doc.end_batch();
+    let root = ids
+        .first()
+        .copied()
+        .ok_or_else(|| LinkError::failed("the prefab has no entities"))?;
+    let mut out = created(doc, root);
+    out.set("ids", Json::Arr(ids.iter().map(|&i| id_json(i)).collect()));
+    Ok(out)
+}
+
+/// Saves entity `id` (with what rides on it) as a prefab at `path`, and
+/// makes it the prefab's first instance.
+///
+/// # Errors
+///
+/// No such entity, or the file can't be written.
+pub fn make_prefab(doc: &mut Document, id: u64, path: &Path) -> Result<Json, LinkError> {
+    let prefab = doc.prefab_of(id).ok_or_else(|| LinkError::no_entity(id))?;
+    let text = prefab
+        .to_ron()
+        .map_err(|e| LinkError::failed(e.to_string()))?;
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir).map_err(|e| LinkError::failed(e.to_string()))?;
+    }
+    std::fs::write(path, text)
+        .map_err(|e| LinkError::failed(format!("can't write {}: {e}", path.display())))?;
+    let rel = doc.relative(path);
+    doc.link_prefab_parts(id, &rel);
+    Ok(Json::obj([
+        ("path", Json::str(path.display().to_string())),
+        ("link", Json::str(rel)),
+        (
+            "entities",
+            Json::Int(i64::try_from(prefab.entities.len()).unwrap_or(0)),
+        ),
+    ]))
+}
+
+/// The most brush dabs one `terrain.sculpt` call lays.
+pub const MAX_DABS: i64 = 200;
+
+/// `terrain.sculpt`: lays `dabs` brush dabs (default 1) on entity `id`'s
+/// Terrain at world `at` (`[x, z]`, or `[x, y, z]`), `radius` metres
+/// (default 4), `strength` 0..1 (default 0.5), with `tool`: raise, lower,
+/// smooth, flatten (to `level`, default the ground's height at `at`),
+/// noise, or a layer to paint (grass, rock, sand, dirt). One undo step.
+///
+/// # Errors
+///
+/// No such entity, no Terrain, or bad parameters.
+pub fn terrain_sculpt(doc: &mut Document, call: &Call) -> Result<Json, LinkError> {
+    use crate::doc::BrushTool;
+    let id = entity_ref(doc, call, "id")?;
+    let data = &entry(doc, id)?.data;
+    let terrain = data.terrain.as_ref().ok_or_else(|| {
+        LinkError::params(format!(
+            "entity {id} has no Terrain (create one with entity.create {{\"kind\": \"Terrain\"}})"
+        ))
+    })?;
+    let name = call
+        .get("tool")
+        .and_then(Json::as_str)
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let tool = match name.as_str() {
+        "raise" => BrushTool::Raise,
+        "lower" => BrushTool::Lower,
+        "smooth" => BrushTool::Smooth,
+        "flatten" => BrushTool::Flatten,
+        "noise" => BrushTool::Noise,
+        "grass" => BrushTool::Layer(0),
+        "rock" => BrushTool::Layer(1),
+        "sand" => BrushTool::Layer(2),
+        "dirt" => BrushTool::Layer(3),
+        _ => {
+            return Err(LinkError::params(
+                "\"tool\" is raise, lower, smooth, flatten, noise, grass, rock, sand or dirt",
+            ))
+        }
+    };
+    let at = call
+        .get("at")
+        .ok_or_else(|| LinkError::params("needs \"at\": [x, z]"))?;
+    let ((Some([x, z]), _) | (_, Some([x, _, z]))) = (at.as_floats::<2>(), at.as_floats::<3>())
+    else {
+        return Err(LinkError::params("\"at\" must be [x, z] (or [x, y, z])"));
+    };
+    let number = |key: &str, default: f32, lo: f32, hi: f32| -> Result<f32, LinkError> {
+        match call.get(key) {
+            None => Ok(default),
+            Some(v) => v
+                .as_f64()
+                .map(|n| n as f32)
+                .filter(|n| n.is_finite() && (lo..=hi).contains(n))
+                .ok_or_else(|| {
+                    LinkError::params(format!("\"{key}\" must be a number from {lo} to {hi}"))
+                }),
+        }
+    };
+    let radius = number("radius", 4.0, 0.05, 10_000.0)?;
+    let strength = number("strength", 0.5, 0.0, 1.0)?;
+    let dabs = match call.get("dabs") {
+        None => 1,
+        Some(v) => v
+            .as_i64()
+            .filter(|n| (1..=MAX_DABS).contains(n))
+            .ok_or_else(|| LinkError::params(format!("\"dabs\" must be 1 to {MAX_DABS}")))?,
+    };
+    let model = data
+        .transform
+        .map_or(glam::Mat4::IDENTITY, |t| crate::view::model_matrix(&t));
+    let local = model.inverse().transform_point3(glam::Vec3::new(x, 0.0, z));
+    let ground = model.transform_point3(glam::Vec3::new(
+        local.x,
+        terrain.height_at(local.x, local.z),
+        local.z,
+    ));
+    let point = [x, ground.y, z];
+    let anchor = match call.get("level") {
+        None => point,
+        Some(_) => [x, number("level", 0.0, -1.0e6, 1.0e6)?, z],
+    };
+    let before = doc.change_counter();
+    doc.begin_batch();
+    // One stroke: its first dab records the undo step.
+    doc.end_gesture();
+    for _ in 0..dabs {
+        doc.brush(id, tool, point, [0.0, 1.0, 0.0], radius, strength, anchor);
+    }
+    doc.end_gesture();
+    doc.end_batch();
+    let terrain = entry(doc, id)?.data.terrain.as_ref();
+    let (lo, hi) = terrain.map_or((0.0, 0.0), automata_scene::Terrain::height_range);
+    let centre = terrain.map_or(0.0, |t| t.height_at(local.x, local.z));
+    Ok(Json::obj([
+        ("changed", Json::Bool(doc.change_counter() != before)),
+        ("height", Json::Float(f64::from(centre))),
+        (
+            "height_range",
+            Json::Arr(vec![Json::Float(f64::from(lo)), Json::Float(f64::from(hi))]),
+        ),
+    ]))
+}
+
+fn create_in_file(doc: &mut Document, call: &Call) -> Result<Json, LinkError> {
+    let id = if let Some(data) = call.get("data") {
+        let data = entity_from(data)?;
+        doc.paste_entities(&[data], [0.0; 3])
+            .pop()
+            .ok_or_else(|| LinkError::failed("nothing was created"))?
+    } else {
+        let kind = call.get("kind").and_then(Json::as_str).ok_or_else(|| {
+            LinkError::params("needs \"kind\" (like \"Cube\") or \"data\" (an entity)")
+        })?;
+        doc.create(create_kind(kind)?)
+    };
+    finish_new(doc, id, call)?;
+    Ok(created(doc, id))
+}
+
+fn component_in_file(doc: &mut Document, call: &Call) -> Result<Json, LinkError> {
+    let id = entity_ref(doc, call, "id")?;
+    let name = call
+        .get("component")
+        .and_then(Json::as_str)
+        .ok_or_else(|| LinkError::params("needs \"component\" (like \"Rigidbody\")"))?;
+    let kind = component_kind(name)?;
+    let adding = call.method == "component.add";
+    let has = kind.present_in(&entry(doc, id)?.data);
+    if adding == has {
+        return Err(LinkError::failed(if has {
+            format!("it already has {}", kind.label())
+        } else {
+            format!("it has no {}", kind.label())
+        }));
+    }
+    if adding {
+        doc.add_component(id, kind);
+    } else {
+        doc.remove_component(id, kind);
+    }
+    let data = &entry(doc, id)?.data;
+    Ok(Json::obj([
+        ("id", id_json(id)),
+        ("components", components_json(data)),
+    ]))
+}
+
+/// Answers a call against a scene file's document (`oberon scene`): the
+/// same methods and answers as the editor link, for the scene parts.
+/// Prefab paths are used as given (relative ones from the current folder).
+///
+/// # Errors
+///
+/// What the call got wrong, or a method that needs the open editor.
+pub fn file_call(doc: &mut Document, call: &Call) -> Result<Json, LinkError> {
+    match call.method.as_str() {
+        "hello" => Ok(Json::obj([
+            ("name", Json::str("oberon scene")),
+            ("version", Json::str(env!("CARGO_PKG_VERSION"))),
+            ("protocol", Json::Int(PROTOCOL.into())),
+            (
+                "methods",
+                Json::Arr(FILE_METHODS.iter().map(|m| Json::str(*m)).collect()),
+            ),
+        ])),
+        "scene.tree" => Ok(scene_tree(doc, false)),
+        "scene.kinds" => Ok(scene_kinds()),
+        "entity.inspect" => inspect(doc, entity_ref(doc, call, "id")?),
+        "entity.edit" => {
+            let id = entity_ref(doc, call, "id")?;
+            let set = call
+                .get("set")
+                .ok_or_else(|| LinkError::params("needs \"set\": the fields to change"))?;
+            let data = patched(doc, id, set)?;
+            doc.modify(id, false, |d| *d = data);
+            inspect(doc, id)
+        }
+        "entity.create" => {
+            doc.begin_batch();
+            let made = create_in_file(doc, call);
+            doc.end_batch();
+            made
+        }
+        "entity.duplicate" => {
+            let id = entity_ref(doc, call, "id")?;
+            let copy = doc
+                .duplicate_entity(id)
+                .ok_or_else(|| LinkError::failed("it couldn't be duplicated"))?;
+            Ok(created(doc, copy))
+        }
+        "entity.delete" => {
+            let id = entity_ref(doc, call, "id")?;
+            Ok(Json::obj([("deleted", Json::Bool(doc.delete_entity(id)))]))
+        }
+        "component.add" | "component.remove" => component_in_file(doc, call),
+        "tiles.paint" | "tiles.move" => {
+            let id = entity_ref(doc, call, "id")?;
+            if entry(doc, id)?.data.tilemap.is_none() {
+                return Err(LinkError::params(format!("entity {id} has no Tilemap")));
+            }
+            let edit = tile_edit(call)?;
+            Ok(Json::obj([(
+                "changed",
+                Json::Bool(doc.edit_tiles(id, &edit, false)),
+            )]))
+        }
+        "terrain.sculpt" => terrain_sculpt(doc, call),
+        "prefab.instantiate" => {
+            let path = PathBuf::from(path_param(call, "path")?);
+            instantiate_prefab(doc, &path, call)
+        }
+        "prefab.make" => {
+            let id = entity_ref(doc, call, "id")?;
+            let path = PathBuf::from(path_param(call, "path")?);
+            make_prefab(doc, id, &path)
+        }
+        other if METHODS.iter().any(|(m, _)| *m == other) => Err(LinkError::new(
+            LinkError::UNKNOWN_METHOD,
+            format!("{other} needs the open editor (the editor link); a scene file can't do it"),
+        )),
+        other => Err(LinkError::new(
+            LinkError::UNKNOWN_METHOD,
+            format!("there's no method \"{other}\"; hello lists them"),
+        )),
+    }
+}
+
+/// What `oberon scene` did: the results of the calls in order, and the
+/// first error (later calls are skipped and nothing is saved).
+#[derive(Debug)]
+pub struct SceneRun {
+    /// Each call's result, up to the first error.
+    pub results: Vec<Json>,
+    /// The first failing call's index, method and error.
+    pub error: Option<(usize, String, LinkError)>,
+    /// Whether the file was written.
+    pub saved: bool,
+}
+
+/// Runs `calls` on the scene at `path` (`None`: an unsaved empty scene, for
+/// `hello` and `scene.kinds`), saving it when they changed it, all
+/// succeeded and `dry_run` is off. `new` starts a missing file: empty, or
+/// as the starter scene (`"starter"`: a sun, ground and a cube).
+///
+/// # Errors
+///
+/// The scene can't be read or written.
+pub fn run_scene_calls(
+    path: Option<&Path>,
+    new: Option<&str>,
+    calls: &[Call],
+    dry_run: bool,
+) -> Result<SceneRun, String> {
+    let fresh = path.is_some_and(|p| !p.exists());
+    let mut doc = match path {
+        Some(p) if !fresh => Document::load(p).map_err(|e| format!("{}: {e}", p.display()))?,
+        Some(p) => {
+            let Some(template) = new else {
+                return Err(format!("{} doesn't exist (--new makes it)", p.display()));
+            };
+            let mut doc = if template == "starter" {
+                Document::starter()
+            } else {
+                Document::new()
+            };
+            doc.path = Some(p.to_path_buf());
+            doc
+        }
+        None => Document::new(),
+    };
+    let mut run = SceneRun {
+        results: Vec::new(),
+        error: None,
+        saved: false,
+    };
+    for (i, call) in calls.iter().enumerate() {
+        match file_call(&mut doc, call) {
+            Ok(result) => run.results.push(result),
+            Err(e) => {
+                run.error = Some((i, call.method.clone(), e));
+                return Ok(run);
+            }
+        }
+    }
+    if let Some(p) = path {
+        if !dry_run && (doc.dirty() || fresh) {
+            if let Some(dir) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
+                std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+            }
+            doc.save(Some(p))
+                .map_err(|e| format!("{}: {e}", p.display()))?;
+            run.saved = true;
+        }
+    }
+    Ok(run)
+}
+
+/// Reads `oberon scene`'s calls: one request object or a list of them, in
+/// the editor link's shape (`jsonrpc` and `id` optional).
+///
+/// # Errors
+///
+/// Not JSON, or not requests.
+pub fn parse_calls(text: &str) -> Result<Vec<Call>, String> {
+    let value = Json::parse(text).map_err(|e| format!("the calls aren't JSON: {e}"))?;
+    let items = match value {
+        Json::Arr(items) => items,
+        one => vec![one],
+    };
+    items
+        .iter()
+        .enumerate()
+        .map(|(i, item)| {
+            parse_call(0, &item.dump()).map_err(|(_, e)| format!("call {i}: {}", e.message))
+        })
+        .collect()
+}
+
+/// `oberon scene`'s JSON answer.
+#[must_use]
+pub fn scene_report(path: Option<&Path>, run: &SceneRun) -> Json {
+    let mut out = Json::obj([
+        ("protocol", Json::Int(PROTOCOL.into())),
+        ("ok", Json::Bool(run.error.is_none())),
+        (
+            "scene",
+            path.map_or(Json::Null, |p| Json::str(p.display().to_string())),
+        ),
+        ("saved", Json::Bool(run.saved)),
+        ("results", Json::Arr(run.results.clone())),
+    ]);
+    if let Some((index, method, e)) = &run.error {
+        out.set(
+            "error",
+            Json::obj([
+                ("call", Json::Int(i64::try_from(*index).unwrap_or(0))),
+                ("method", Json::str(method.clone())),
+                ("code", Json::Int(e.code)),
+                ("message", Json::str(e.message.clone())),
+            ]),
+        );
+    }
+    out
 }
 
 #[cfg(test)]
@@ -1012,5 +1574,129 @@ mod tests {
         assert!(!file.exists());
         assert_eq!(link.state(), LinkState::Off);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn scene_files_take_the_same_calls() {
+        let dir = std::env::temp_dir().join(format!("oberon-scene-cmd-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let scene = dir.join("level.ron");
+        let prefab = dir.join("prefabs").join("crate.prefab");
+        let calls = parse_calls(&format!(
+            r#"[{{"method": "entity.create", "params": {{"kind": "Cube", "name": "Crate", "position": [0, 1, 0]}}}},
+               {{"method": "component.add", "params": {{"id": "Crate", "component": "rigid body"}}}},
+               {{"method": "entity.edit", "params": {{"id": "Crate", "set": {{"hidden": true}}}}}},
+               {{"method": "prefab.make", "params": {{"id": "Crate", "path": "{}"}}}},
+               {{"method": "prefab.instantiate", "params": {{"path": "{}", "position": [4, 0, 0], "name": "Crate 2"}}}}]"#,
+            prefab.display(),
+            prefab.display()
+        ))
+        .unwrap();
+        let missing = run_scene_calls(Some(&scene), None, &calls, false).unwrap_err();
+        assert!(missing.contains("--new"), "{missing}");
+        let run = run_scene_calls(Some(&scene), Some("empty"), &calls, false).unwrap();
+        assert!(run.error.is_none(), "{:?}", run.error);
+        assert!(run.saved && prefab.exists());
+        let doc = Document::load(&scene).unwrap();
+        let names: Vec<&str> = doc.entities.iter().map(EntityEntry::name).collect();
+        assert_eq!(names, ["Crate", "Crate 2"]);
+        assert!(doc.entities[0].data.hidden && doc.entities[0].data.rigid_body.is_some());
+        assert!(doc.entities[1].data.prefab.is_some());
+
+        // The first error stops the rest, and nothing is saved.
+        let before = std::fs::read_to_string(&scene).unwrap();
+        let bad = parse_calls(
+            r#"[{"method": "entity.delete", "params": {"id": "Crate"}},
+                {"method": "entity.edit", "params": {"id": "Crate 2", "set": {"transform": {"scale": "big"}}}},
+                {"method": "entity.delete", "params": {"id": "Crate 2"}}]"#,
+        )
+        .unwrap();
+        let run = run_scene_calls(Some(&scene), None, &bad, false).unwrap();
+        let (index, method, e) = run.error.clone().unwrap();
+        assert_eq!((index, method.as_str()), (1, "entity.edit"));
+        assert!(e.message.starts_with("transform.scale"), "{}", e.message);
+        assert_eq!(run.results.len(), 1);
+        assert!(!run.saved);
+        assert_eq!(std::fs::read_to_string(&scene).unwrap(), before);
+        let report = scene_report(Some(&scene), &run);
+        assert_eq!(report.get("ok"), Some(&Json::Bool(false)));
+        assert_eq!(
+            report.get("error").unwrap().get("call").unwrap().as_i64(),
+            Some(1)
+        );
+
+        // Names that two entities share need the id; editor-only methods say so.
+        let mut doc = Document::new();
+        doc.create(CreateKind::Cube);
+        doc.paste_entities(&[doc.entities[0].data.clone()], [0.0; 3]);
+        doc.rename_entity(doc.entities[1].id, "Cube");
+        let ask = |doc: &mut Document, text: &str| file_call(doc, &parse_calls(text).unwrap()[0]);
+        let twice = ask(
+            &mut doc,
+            r#"{"method": "entity.inspect", "params": {"id": "Cube"}}"#,
+        )
+        .unwrap_err();
+        assert!(twice.message.contains("use its id"), "{}", twice.message);
+        let play = ask(&mut doc, r#"{"method": "play.start"}"#).unwrap_err();
+        assert!(play.message.contains("open editor"), "{}", play.message);
+        let kinds = ask(&mut doc, r#"{"method": "scene.kinds"}"#).unwrap();
+        let comps = kinds.get("components").unwrap().as_arr().unwrap();
+        let body = comps
+            .iter()
+            .find(|c| c.get("name").unwrap().as_str() == Some("Rigidbody"))
+            .unwrap();
+        assert!(
+            body.get("adds").unwrap().get("rigid_body").is_some(),
+            "{}",
+            body.dump()
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn terrain_sculpt_raises_flattens_and_undoes_in_one_step() {
+        let mut doc = Document::new();
+        let id = doc.create(CreateKind::Terrain);
+        let ask = |doc: &mut Document, params: &str| {
+            let call = parse_calls(&format!(
+                r#"{{"method": "terrain.sculpt", "params": {params}}}"#
+            ))
+            .unwrap()
+            .remove(0);
+            file_call(doc, &call)
+        };
+        let up = ask(&mut doc, &format!(r#"{{"id": {id}, "tool": "raise", "at": [0, 0], "radius": 6, "strength": 1, "dabs": 40}}"#)).unwrap();
+        let high = up.get("height").unwrap().as_f64().unwrap();
+        assert!(high > 1.0, "{}", up.dump());
+        let flat = ask(&mut doc, &format!(r#"{{"id": {id}, "tool": "flatten", "at": [0, 0], "radius": 2, "strength": 1, "dabs": 30, "level": 0.5}}"#)).unwrap();
+        let level = flat.get("height").unwrap().as_f64().unwrap();
+        assert!((level - 0.5).abs() < 0.05, "{}", flat.dump());
+        doc.undo();
+        let back = doc.entities[0]
+            .data
+            .terrain
+            .as_ref()
+            .unwrap()
+            .height_at(0.0, 0.0);
+        assert!(
+            (f64::from(back) - high).abs() < 1e-3,
+            "one undo step per call"
+        );
+        for bad in [
+            r#""tool": "dig", "at": [0, 0]"#,
+            r#""tool": "raise", "at": [0]"#,
+            r#""tool": "raise", "at": [0, 0], "dabs": 0"#,
+            r#""tool": "raise", "at": [0, 0], "strength": 2"#,
+        ] {
+            let params = format!(r#"{{"id": {id}, {bad}}}"#);
+            assert!(ask(&mut doc, &params).is_err(), "{bad}");
+        }
+        let cube = doc.create(CreateKind::Cube);
+        let none = ask(
+            &mut doc,
+            &format!(r#"{{"id": {cube}, "tool": "raise", "at": [0, 0]}}"#),
+        )
+        .unwrap_err();
+        assert!(none.message.contains("no Terrain"), "{}", none.message);
     }
 }

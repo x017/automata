@@ -139,6 +139,10 @@ Each entity has a number, its `id`, which stays the same while Oberon is
 open, through undo and redo. Ids aren't saved in the scene file, so a scene
 opened again gets new ones. Ask `scene.tree` for them.
 
+Wherever a method takes an entity (`id`, or `focus` in `view.camera`), you
+can give the entity's **name** instead, as a string: `{"id": "Player"}`. A
+name that two entities share is refused with a message to use the id.
+
 An entity's `data` is exactly what the scene file holds for it, in JSON:
 the optional `name`, the `transform`, and one key per component (for
 example `point_light`, `mesh_visual`, `rigid_body`, `collider_3d`). Components it doesn't
@@ -168,6 +172,7 @@ Cube, as `entity.inspect` returns it:
 | Method | Parameters | Result |
 |---|---|---|
 | `hello` | none | `name`, `version`, `protocol`, `methods` (each method with its parameters), `scene`, `project`, `playing` |
+| `scene.kinds` | none | `kinds` (what `entity.create` makes) and `components`: each with its `name` and `adds`, the scene data `component.add` gives it |
 | `scene.tree` | none | `scene` (its file or `null`), `dirty`, `playing`, `selected` (ids), `entities`: each with `id`, `name`, `components` (labels), `position`, and `hidden`, `prefab` or `selected` when they apply |
 | `scene.select` | `ids: [id, …]`, or `id: id`, or `id: null` to clear | `selected` |
 | `scene.save` | `path?`: a `.ron` path relative to the project, needed if the scene was never saved | `path` |
@@ -180,6 +185,9 @@ Cube, as `entity.inspect` returns it:
 | `component.remove` | `id`, `component` | `id`, `components` |
 | `tiles.paint` | `id` (a Tilemap), `value` (the tile, 0 erases), and `cells: [[x, y], …]` or a rectangle `from: [x, y], to: [x, y]` | `changed` |
 | `tiles.move` | `id`, `from: [x, y]`, `to: [x, y]`, `by: [dx, dy]` | `changed` |
+| `terrain.sculpt` | `id` (a Terrain), `tool` (`raise`, `lower`, `smooth`, `flatten`, `noise`, or a layer to paint: `grass`, `rock`, `sand`, `dirt`), `at: [x, z]` in world space, `radius?` (metres, default 4), `strength?` (0 to 1, default 0.5), `dabs?` (1 to 200, default 1; one dab raises about 2% of the radius), `level?` (the height `flatten` levels to; default the ground's height at `at`) | `changed`, `height` (the ground's height at `at` now), `height_range` |
+| `prefab.instantiate` | `path` (a `.prefab` file in the project), `position?`, `name?` | `id` and `name` of the copy's root, `ids` of every entity it brought; the copy is linked to the prefab |
+| `prefab.make` | `id`, `path` (a new `.prefab` file in the project) | `path`, `link` (the path as the scene stores it), `entities`; the entity becomes the prefab's first linked copy |
 | `edit.undo` / `edit.redo` | none | `undone` / `redone` (false when there was nothing to undo or redo) |
 | `play.start` / `play.pause` / `play.stop` | none | `state`: `"editing"`, `"playing"` or `"paused"` (`play.pause` toggles pause) |
 | `play.state` | none | `state` |
@@ -207,7 +215,8 @@ the entity's `data`:
 
 Oberon checks the result against the scene format before applying it, so
 a bad edit changes nothing and the error names the field. One `entity.edit`
-is one undo step. So is `entity.create`, with its `name` and `position`.
+is one undo step. So is `entity.create`, with its `name` and `position`,
+and so are `terrain.sculpt` (all its dabs) and `prefab.instantiate`.
 
 ### What the link doesn't do
 
@@ -220,6 +229,38 @@ is one undo step. So is `entity.create`, with its `name` and `position`.
 - `view.picture` renders through the Scene view's camera (or the game's
   camera during Play). Without a GPU it draws the software wireframe the
   Scene view would show.
+
+## Without the editor: `oberon scene`
+
+The same calls work on a scene file, without Oberon open. `oberon scene`
+loads the file into the editor's own document, runs the calls, and saves
+it. This is how [Puck](puck.md) and scripts change scenes safely, with the
+same checks and error messages as the link:
+
+```sh
+oberon scene level.ron --calls '[
+  {"method": "entity.create", "params": {"kind": "Cube", "name": "Crate", "position": [0, 1, 0]}},
+  {"method": "component.add", "params": {"id": "Crate", "component": "Rigidbody"}},
+  {"method": "prefab.make",   "params": {"id": "Crate", "path": "prefabs/crate.prefab"}}
+]'
+```
+
+- The calls come from `--calls`, or from standard input. Give one
+  `{"method", "params"}` object or a list of them; `jsonrpc` and `id` are
+  optional. Without calls, it prints the scene tree.
+- They run in order on one copy of the scene. If they all succeed and
+  changed something, the file is saved. The first error stops the rest,
+  and nothing is saved.
+- `--new empty` or `--new starter` makes the file when it's missing (the
+  starter scene has a sun, ground and a cube). `--dry-run` never saves.
+  Without a file, only `hello` and `scene.kinds` work.
+- Prefab paths are used as given, so relative ones start from the current
+  folder.
+- It answers with one JSON object: `protocol`, `ok`, `scene`, `saved`,
+  `results` (one per call) and, when a call failed, `error` with `call`
+  (its index), `method`, `code` and `message`. The exit code is 0 or 1.
+- Every method except Play, the console, the view, selection, saving and
+  undo works. Those need the open editor, and say so.
 
 ## Versions
 

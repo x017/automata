@@ -1,0 +1,12 @@
+# AUTOMATA
+
+> A test copy of the docs index.
+
+## Start
+
+- [AUTOMATA Wiki](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/README.md): Welcome to the wiki.
+
+## Guides
+
+- [Tilemaps](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/tilemaps.md): Paint 2D levels from a tileset, with collision.
+- [Testing](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/testing.md): Headless tests for your game.

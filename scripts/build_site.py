@@ -65,6 +65,7 @@ NAV: list[tuple[str, list[tuple[str, str]]]] = [
         ("wiki/oberon/command-line.md", "The oberon command"),
         ("wiki/oberon/tools-and-json.md", "Tools, JSON & headless runs"),
         ("wiki/oberon/editor-link.md", "The editor link"),
+        ("wiki/oberon/puck.md", "AI assistants (Puck)"),
         ("wiki/oberon/scripting.md", "Scripting"),
         ("wiki/oberon/cameras.md", "Cameras"),
         ("wiki/oberon/graphics.md", "Graphics"),
@@ -704,6 +705,11 @@ answer in JSON (protocol version 1, from `oberon --version --json`):
   entity's position and attributes. `--json` prints the report instead.
 - `oberon test --json`, `oberon export --json` and `automata-cli check
   --json`: results, build outcomes and problems (with file and entity).
+- `oberon scene level.ron --calls '[{"method": "entity.create", ...}]'`:
+  changes a scene file through the editor's own document (checked values,
+  all or nothing), with the editor link's calls.
+- Puck (`pip install puck-mcp`) is an MCP server that wraps all of this as
+  tools for Claude Code, Cursor, Codex and other MCP clients.
 
 The full text of every page below is in [llms-full.txt](llms-full.txt).
 """

@@ -215,3 +215,69 @@ jobs:
           cp -r examples/oberon/fps "$RUNNER_TEMP/fps"
           ./target/release/automata-cli build "$RUNNER_TEMP/fps" --target linux
           AUTOMATA_PYTHON="$(command -v python)" "$RUNNER_TEMP/fps/build/linux/Blaster Arena/Blaster Arena" --headless --frames 120
+
+  # Puck, the MCP server (tools/puck): a self-contained package, driven by a
+  # real MCP client against the real engine (oberon + the automata wheel).
+  puck:
+    name: Puck (MCP server)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Rust (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install system libraries
+        run: |
+          for i in 1 2 3; do
+            sudo apt-get update && \
+            sudo apt-get install -y --no-install-recommends libudev-dev libasound2-dev && break
+            echo "apt attempt $i failed; retrying in 10s"
+            sleep 10
+          done
+
+      - name: Build the automata wheel and oberon
+        run: |
+          pip install maturin
+          maturin build --release --manifest-path crates/automata-python/Cargo.toml
+          pip install target/wheels/automata_engine-*.whl
+          cargo build -p oberon --no-default-features
+
+      - name: Install Puck
+        run: pip install "./tools/puck[test]"
+
+      - name: Puck tests (unit + the real engine over MCP)
+        env:
+          PUCK_OBERON: ${{ github.workspace }}/target/debug/oberon
+        run: |
+          set -o pipefail
+          cd tools/puck
+          pytest -v -rs | tee /tmp/puck.log
+          # The tests that drive the engine must have run, not skipped.
+          ! grep -q "SKIPPED" /tmp/puck.log
+
+  # The package on its own, on the oldest and newest Pythons it supports
+  # (the tests that need the engine skip themselves).
+  puck-python:
+    name: Puck on Python ${{ matrix.python }}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install and test
+        run: |
+          pip install "./tools/puck[test]"
+          cd tools/puck && pytest -q -rs

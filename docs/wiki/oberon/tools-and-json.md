@@ -227,6 +227,16 @@ like `check`'s), and `log` holds the progress lines:
 }
 ```
 
+## Changing scene files
+
+`oberon scene FILE` changes a scene file with the editor link's calls,
+without opening the editor: `entity.create`, `entity.edit`, `component.add`,
+`tiles.paint`, `terrain.sculpt`, `prefab.instantiate` and the rest. They go
+through the editor's own document, so every value is checked, a mistake
+names the field, and the file stays valid. A list of calls is all or
+nothing. See
+[Without the editor](editor-link.md#without-the-editor-oberon-scene).
+
 ## Working in the open editor
 
 Everything above works on files, without Oberon open. To change the scene
@@ -242,3 +252,6 @@ index and an
 [`llms-full.txt`](https://raw.githubusercontent.com/x017/automata/main/docs/site/llms-full.txt)
 with the text of every page, so an assistant can read the whole manual in
 one go. `scripts/build_site.py` writes both with the rest of the site.
+
+For assistants that speak MCP (Claude Code, Cursor, Codex, VS Code, Claude
+Desktop), [Puck](puck.md) wraps everything on this page as tools.

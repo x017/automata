@@ -47,7 +47,39 @@ impl EditorApp {
             "scene.tree" => Ok(link::scene_tree(self.shown_doc(), self.play.is_some())),
             "scene.select" => self.link_select(call),
             "scene.save" => self.link_save(call),
-            "entity.inspect" => link::inspect(self.shown_doc(), call.id("id")?),
+            "scene.kinds" => Ok(link::scene_kinds()),
+            "entity.inspect" => {
+                let doc = self.shown_doc();
+                link::inspect(doc, link::entity_ref(doc, call, "id")?)
+            }
+            "terrain.sculpt" => {
+                if self.ui.play != PlayState::Editing {
+                    return Err(LinkError::read_only());
+                }
+                link::terrain_sculpt(&mut self.doc, call)
+            }
+            "prefab.instantiate" => {
+                if self.ui.play != PlayState::Editing {
+                    return Err(LinkError::read_only());
+                }
+                let path = self.project_path(call, "path", "prefab")?;
+                let made = link::instantiate_prefab(&mut self.doc, &path, call)?;
+                self.ui
+                    .log(LogLevel::Info, format!("Instantiated {}", path.display()));
+                Ok(made)
+            }
+            "prefab.make" => {
+                if self.ui.play != PlayState::Editing {
+                    return Err(LinkError::read_only());
+                }
+                let id = self.existing(call)?;
+                let path = self.project_path(call, "path", "prefab")?;
+                let made = link::make_prefab(&mut self.doc, id, &path)?;
+                self.ui.files_changed(Some(&path));
+                self.ui
+                    .log(LogLevel::Info, format!("Saved prefab {}", path.display()));
+                Ok(made)
+            }
             "entity.edit" => self.link_edit(call),
             "entity.create" => self.link_create(call),
             "entity.duplicate" => {
@@ -155,13 +187,34 @@ impl EditorApp {
         Ok(())
     }
 
-    /// The call's `"id"`, if that entity exists.
+    /// The entity the call's `"id"` names (an id, or a name), if it exists.
     fn existing(&self, call: &Call) -> Result<u64, LinkError> {
-        let id = call.id("id")?;
-        self.doc
-            .index_of(id)
-            .map(|_| id)
-            .ok_or_else(|| LinkError::no_entity(id))
+        link::entity_ref(&self.doc, call, "id")
+    }
+
+    /// A path parameter for a file with extension `ext` inside the project:
+    /// relative to the project folder, without `..`.
+    fn project_path(
+        &self,
+        call: &Call,
+        key: &str,
+        ext: &str,
+    ) -> Result<std::path::PathBuf, LinkError> {
+        let rel = call
+            .get(key)
+            .and_then(Json::as_str)
+            .ok_or_else(|| LinkError::params(format!("needs \"{key}\" (a path in the project)")))?;
+        let path = std::path::Path::new(rel);
+        let inside = path.is_relative()
+            && path
+                .components()
+                .all(|c| matches!(c, std::path::Component::Normal(_)));
+        if !inside || path.extension().is_none_or(|e| e != ext) {
+            return Err(LinkError::params(format!(
+                "\"{key}\" must be a .{ext} file inside the project, relative to it (like \"folder/name.{ext}\")"
+            )));
+        }
+        Ok(self.ui.project_root.join(path))
     }
 
     fn link_select(&mut self, call: &Call) -> Answer {
@@ -211,21 +264,8 @@ impl EditorApp {
             return Err(LinkError::read_only());
         }
         match call.get("path") {
-            Some(path) => {
-                let rel = path
-                    .as_str()
-                    .ok_or_else(|| LinkError::params("\"path\" must be a string"))?;
-                let path = std::path::Path::new(rel);
-                let inside = path.is_relative()
-                    && path
-                        .components()
-                        .all(|c| matches!(c, std::path::Component::Normal(_)));
-                if !inside || path.extension().is_none_or(|e| e != "ron") {
-                    return Err(LinkError::params(
-                        "\"path\" must be a .ron file inside the project, relative to it (like \"scenes/level2.ron\")",
-                    ));
-                }
-                let full = self.ui.project_root.join(path);
+            Some(_) => {
+                let full = self.project_path(call, "path", "ron")?;
                 if let Some(dir) = full.parent() {
                     std::fs::create_dir_all(dir).map_err(|e| LinkError::failed(e.to_string()))?;
                 }
@@ -526,8 +566,8 @@ impl EditorApp {
                 .ok_or_else(|| LinkError::params("\"two_d\" must be true or false"))?;
         }
         if call.get("focus").is_some() {
-            let id = call.id("focus")?;
             let doc = self.shown_doc();
+            let id = link::entity_ref(doc, call, "focus")?;
             let e = doc
                 .index_of(id)
                 .map(|i| &doc.entities[i])

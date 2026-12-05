@@ -38,6 +38,8 @@ usage:
                                  time a scene in headless Play
   oberon schema [COMPONENT] [--list]
                                  every scene component and field, as JSON Schema
+  oberon scene [FILE] [--calls JSON] [--new empty|starter] [--dry-run]
+                                 read or change a scene file with editor link calls
   oberon python [ARGS…]          the project's own Python
   oberon pip [ARGS…]             install packages into the project's Python
   oberon doctor                  check the GPU, Python, .venv and editor support
@@ -48,7 +50,8 @@ Commands that work on a project find it from the current folder: the nearest
 folder upwards with a pyproject.toml, .venv or build.ron.
 Exit codes: 0 success, 1 failure, 2 bad usage.
 --json (run, test, export, export check, --version) prints one JSON object
-on stdout for tools and AI assistants; its \"protocol\" says its shape.";
+on stdout for tools and AI assistants; its \"protocol\" says its shape.
+`oberon scene` always answers in JSON.";
 
 /// The help text of one command.
 #[must_use]
@@ -153,6 +156,24 @@ usage: oberon bench SCENE [--frames N] [--warmup N] [--seconds S] [--python P] [
 Runs SCENE the way Play does, without a window, and prints frame-time
 statistics as JSON."
         }
+        "scene" => {
+            "\
+usage: oberon scene [FILE] [--calls JSON] [--new empty|starter] [--dry-run]
+
+Reads or changes a scene (or prefab) file with the editor link's calls, so a
+tool edits files exactly as it would edit the open editor: entity.create,
+entity.edit, component.add, tiles.paint, prefab.instantiate… The calls come
+from --calls or stdin: one {\"method\": …, \"params\": {…}} object or a list of
+them, run in order on one copy of the scene. Entities can be named by id or
+by name. When they all succeed and changed something, the file is saved; the
+first error stops the rest and nothing is saved. --new makes FILE when it is
+missing (empty, or the starter scene); --dry-run never saves. Without calls
+it prints the scene tree; without FILE only hello and scene.kinds work.
+
+Prints one JSON object: protocol, ok, scene, saved, results (one per call),
+and error (call, method, code, message) when one failed. Exit 0 or 1.
+See the wiki page \"The editor link\" for every method."
+        }
         "schema" => {
             "\
 usage: oberon schema [COMPONENT] [--list]
@@ -234,6 +255,8 @@ pub enum Command {
     Bench(Vec<String>),
     /// The scene format as JSON Schema.
     Schema(Vec<String>),
+    /// Editor link calls on a scene file.
+    Scene(Vec<String>),
     /// The project's Python.
     Python(Vec<String>),
     /// The project's pip.
@@ -331,6 +354,24 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         "run" => parse_run(rest),
         "test" => Ok(Command::Test(rest.to_vec())),
         "schema" => Ok(Command::Schema(rest.to_vec())),
+        "scene" => {
+            let (pos, flags) = split(rest, &["calls", "new"], &["dry-run"])?;
+            at_most(&pos, 1, "scene")?;
+            let new = flag(&flags, "new").map(str::to_string);
+            if let Some(n) = new
+                .as_deref()
+                .filter(|n| !matches!(*n, "empty" | "starter"))
+            {
+                return Err(format!("--new takes empty or starter, not {n}"));
+            }
+            let mut out = vec![pos.first().cloned().unwrap_or_default()];
+            out.push(new.unwrap_or_default());
+            out.push(flag(&flags, "dry-run").map_or("", |_| "1").to_string());
+            if let Some(calls) = flag(&flags, "calls") {
+                out.push(calls.to_string());
+            }
+            Ok(Command::Scene(out))
+        }
         "export" => Ok(Command::Export(rest.to_vec())),
         "python" => Ok(Command::Python(rest.to_vec())),
         "pip" => Ok(Command::Pip(rest.to_vec())),
@@ -519,6 +560,7 @@ pub fn main(args: &[String]) -> ExitCode {
             full.extend(args);
             automata_cli::cli::run(full, "oberon").map(|()| ExitCode::SUCCESS)
         }
+        Command::Scene(args) => Ok(scene_command(&args)),
         Command::Python(args) => python(&args),
         Command::Pip(args) => pip(&args),
         Command::Doctor(project) => Ok(doctor(project.as_deref())),
@@ -1176,6 +1218,65 @@ fn doctor(project_dir: Option<&Path>) -> ExitCode {
     }
 }
 
+/// `oberon scene`: `args` are the file (or ""), `--new` (or ""), "1" for
+/// `--dry-run` (or ""), then `--calls` when given.
+fn scene_command(args: &[String]) -> ExitCode {
+    use std::io::{IsTerminal, Read};
+
+    use crate::editor_link as link;
+    use crate::json::Json;
+    let path = args.first().filter(|p| !p.is_empty()).map(PathBuf::from);
+    let new = args.get(1).filter(|n| !n.is_empty()).map(String::as_str);
+    let dry_run = args.get(2).is_some_and(|d| !d.is_empty());
+    let text = match args.get(3) {
+        Some(calls) => Ok(calls.clone()),
+        None if std::io::stdin().is_terminal() => Ok(String::new()),
+        None => {
+            let mut text = String::new();
+            std::io::stdin()
+                .read_to_string(&mut text)
+                .map(|_| text)
+                .map_err(|e| format!("can't read the calls: {e}"))
+        }
+    };
+    let text = text.map(|t| {
+        if t.trim().is_empty() {
+            r#"{"method": "scene.tree"}"#.to_string()
+        } else {
+            t
+        }
+    });
+    let answer = text
+        .and_then(|t| link::parse_calls(&t))
+        .and_then(|calls| link::run_scene_calls(path.as_deref(), new, &calls, dry_run));
+    match answer {
+        Ok(run) => {
+            println!("{}", link::scene_report(path.as_deref(), &run).dump());
+            if run.error.is_none() {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            }
+        }
+        Err(message) => {
+            let out = Json::obj([
+                ("protocol", Json::Int(link::PROTOCOL.into())),
+                ("ok", Json::Bool(false)),
+                (
+                    "scene",
+                    path.as_ref()
+                        .map_or(Json::Null, |p| Json::str(p.display().to_string())),
+                ),
+                ("saved", Json::Bool(false)),
+                ("results", Json::Arr(Vec::new())),
+                ("error", Json::obj([("message", Json::str(message))])),
+            ]);
+            println!("{}", out.dump());
+            ExitCode::FAILURE
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1212,6 +1313,27 @@ mod tests {
         );
         assert_eq!(args(&["keygen", "k.keystore"]), ["keygen", "k.keystore"]);
         assert_eq!(args(&["templates", "list"]), ["templates", "list"]);
+    }
+
+    #[test]
+    fn scene_takes_a_file_calls_and_a_template() {
+        assert_eq!(
+            parse(&args("scene level.ron --new starter --dry-run")).unwrap(),
+            Command::Scene(vec!["level.ron".into(), "starter".into(), "1".into()])
+        );
+        assert_eq!(
+            parse(&args("scene --calls={}")).unwrap(),
+            Command::Scene(vec![
+                String::new(),
+                String::new(),
+                String::new(),
+                "{}".into()
+            ])
+        );
+        assert!(parse(&args("scene a.ron --new bogus"))
+            .unwrap_err()
+            .contains("empty or starter"));
+        assert!(parse(&args("scene a.ron b.ron")).is_err());
     }
 
     fn args(s: &str) -> Vec<String> {

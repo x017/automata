@@ -17,6 +17,11 @@ answer in JSON (protocol version 1, from `oberon --version --json`):
   entity's position and attributes. `--json` prints the report instead.
 - `oberon test --json`, `oberon export --json` and `automata-cli check
   --json`: results, build outcomes and problems (with file and entity).
+- `oberon scene level.ron --calls '[{"method": "entity.create", ...}]'`:
+  changes a scene file through the editor's own document (checked values,
+  all or nothing), with the editor link's calls.
+- Puck (`pip install puck-mcp`) is an MCP server that wraps all of this as
+  tools for Claude Code, Cursor, Codex and other MCP clients.
 
 Every documentation page follows, one after another.
 
@@ -3688,6 +3693,7 @@ lists them all.
 | `oberon pip [ARGS…]` | Installs packages into the project's Python. |
 | `oberon doctor` | Checks the GPU, the bundled Python, the project's `.venv` and the language server, and says how to fix what's missing. |
 | `oberon schema [COMPONENT] [--list]` | Prints the JSON Schema of scene files: every component and field with its type, default, range and description. |
+| `oberon scene [FILE] [--calls JSON] [--new empty\|starter] [--dry-run]` | Reads or changes a scene file with the [editor link](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/editor-link.md#without-the-editor-oberon-scene)'s calls, without opening the editor. It always answers in JSON. |
 | `oberon --version [--json]` | Prints the version. `--json` adds the tool protocol version. |
 
 Commands that work on a project find it from the current folder. The
@@ -4043,6 +4049,16 @@ like `check`'s), and `log` holds the progress lines:
 }
 ```
 
+## Changing scene files
+
+`oberon scene FILE` changes a scene file with the editor link's calls,
+without opening the editor: `entity.create`, `entity.edit`, `component.add`,
+`tiles.paint`, `terrain.sculpt`, `prefab.instantiate` and the rest. They go
+through the editor's own document, so every value is checked, a mistake
+names the field, and the file stays valid. A list of calls is all or
+nothing. See
+[Without the editor](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/editor-link.md#without-the-editor-oberon-scene).
+
 ## Working in the open editor
 
 Everything above works on files, without Oberon open. To change the scene
@@ -4058,6 +4074,9 @@ index and an
 [`llms-full.txt`](https://raw.githubusercontent.com/x017/automata/main/docs/site/llms-full.txt)
 with the text of every page, so an assistant can read the whole manual in
 one go. `scripts/build_site.py` writes both with the rest of the site.
+
+For assistants that speak MCP (Claude Code, Cursor, Codex, VS Code, Claude
+Desktop), [Puck](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/puck.md) wraps everything on this page as tools.
 
 
 ---
@@ -4205,6 +4224,10 @@ Each entity has a number, its `id`, which stays the same while Oberon is
 open, through undo and redo. Ids aren't saved in the scene file, so a scene
 opened again gets new ones. Ask `scene.tree` for them.
 
+Wherever a method takes an entity (`id`, or `focus` in `view.camera`), you
+can give the entity's **name** instead, as a string: `{"id": "Player"}`. A
+name that two entities share is refused with a message to use the id.
+
 An entity's `data` is exactly what the scene file holds for it, in JSON:
 the optional `name`, the `transform`, and one key per component (for
 example `point_light`, `mesh_visual`, `rigid_body`, `collider_3d`). Components it doesn't
@@ -4234,6 +4257,7 @@ Cube, as `entity.inspect` returns it:
 | Method | Parameters | Result |
 |---|---|---|
 | `hello` | none | `name`, `version`, `protocol`, `methods` (each method with its parameters), `scene`, `project`, `playing` |
+| `scene.kinds` | none | `kinds` (what `entity.create` makes) and `components`: each with its `name` and `adds`, the scene data `component.add` gives it |
 | `scene.tree` | none | `scene` (its file or `null`), `dirty`, `playing`, `selected` (ids), `entities`: each with `id`, `name`, `components` (labels), `position`, and `hidden`, `prefab` or `selected` when they apply |
 | `scene.select` | `ids: [id, …]`, or `id: id`, or `id: null` to clear | `selected` |
 | `scene.save` | `path?`: a `.ron` path relative to the project, needed if the scene was never saved | `path` |
@@ -4246,6 +4270,9 @@ Cube, as `entity.inspect` returns it:
 | `component.remove` | `id`, `component` | `id`, `components` |
 | `tiles.paint` | `id` (a Tilemap), `value` (the tile, 0 erases), and `cells: [[x, y], …]` or a rectangle `from: [x, y], to: [x, y]` | `changed` |
 | `tiles.move` | `id`, `from: [x, y]`, `to: [x, y]`, `by: [dx, dy]` | `changed` |
+| `terrain.sculpt` | `id` (a Terrain), `tool` (`raise`, `lower`, `smooth`, `flatten`, `noise`, or a layer to paint: `grass`, `rock`, `sand`, `dirt`), `at: [x, z]` in world space, `radius?` (metres, default 4), `strength?` (0 to 1, default 0.5), `dabs?` (1 to 200, default 1; one dab raises about 2% of the radius), `level?` (the height `flatten` levels to; default the ground's height at `at`) | `changed`, `height` (the ground's height at `at` now), `height_range` |
+| `prefab.instantiate` | `path` (a `.prefab` file in the project), `position?`, `name?` | `id` and `name` of the copy's root, `ids` of every entity it brought; the copy is linked to the prefab |
+| `prefab.make` | `id`, `path` (a new `.prefab` file in the project) | `path`, `link` (the path as the scene stores it), `entities`; the entity becomes the prefab's first linked copy |
 | `edit.undo` / `edit.redo` | none | `undone` / `redone` (false when there was nothing to undo or redo) |
 | `play.start` / `play.pause` / `play.stop` | none | `state`: `"editing"`, `"playing"` or `"paused"` (`play.pause` toggles pause) |
 | `play.state` | none | `state` |
@@ -4273,7 +4300,8 @@ the entity's `data`:
 
 Oberon checks the result against the scene format before applying it, so
 a bad edit changes nothing and the error names the field. One `entity.edit`
-is one undo step. So is `entity.create`, with its `name` and `position`.
+is one undo step. So is `entity.create`, with its `name` and `position`,
+and so are `terrain.sculpt` (all its dabs) and `prefab.instantiate`.
 
 ### What the link doesn't do
 
@@ -4287,12 +4315,176 @@ is one undo step. So is `entity.create`, with its `name` and `position`.
   camera during Play). Without a GPU it draws the software wireframe the
   Scene view would show.
 
+## Without the editor: `oberon scene`
+
+The same calls work on a scene file, without Oberon open. `oberon scene`
+loads the file into the editor's own document, runs the calls, and saves
+it. This is how [Puck](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/puck.md) and scripts change scenes safely, with the
+same checks and error messages as the link:
+
+```sh
+oberon scene level.ron --calls '[
+  {"method": "entity.create", "params": {"kind": "Cube", "name": "Crate", "position": [0, 1, 0]}},
+  {"method": "component.add", "params": {"id": "Crate", "component": "Rigidbody"}},
+  {"method": "prefab.make",   "params": {"id": "Crate", "path": "prefabs/crate.prefab"}}
+]'
+```
+
+- The calls come from `--calls`, or from standard input. Give one
+  `{"method", "params"}` object or a list of them; `jsonrpc` and `id` are
+  optional. Without calls, it prints the scene tree.
+- They run in order on one copy of the scene. If they all succeed and
+  changed something, the file is saved. The first error stops the rest,
+  and nothing is saved.
+- `--new empty` or `--new starter` makes the file when it's missing (the
+  starter scene has a sun, ground and a cube). `--dry-run` never saves.
+  Without a file, only `hello` and `scene.kinds` work.
+- Prefab paths are used as given, so relative ones start from the current
+  folder.
+- It answers with one JSON object: `protocol`, `ok`, `scene`, `saved`,
+  `results` (one per call) and, when a call failed, `error` with `call`
+  (its index), `method`, `code` and `message`. The exit code is 0 or 1.
+- Every method except Play, the console, the view, selection, saving and
+  undo works. Those need the open editor, and say so.
+
 ## Versions
 
 `hello` reports `protocol` (1), the same number as `oberon --version
 --json`, and the subprotocol is `oberon-link.1`. The number changes only
 when a method or field is removed or changes its meaning. New methods and
 fields can appear at any time, so ignore the ones you don't know.
+
+
+---
+
+Source: https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/puck.md
+
+# AI assistants (Puck)
+
+**Puck** is an [MCP](https://modelcontextprotocol.io) server that lets an
+AI assistant make games with AUTOMATA. It works with Claude Code, Cursor,
+Codex, VS Code, Claude Desktop, or any MCP client.
+
+With Puck, the assistant can:
+- make a project and build its scenes
+- write scripts that are checked against the engine's real API
+- play the game headless with scripted input, and read what happened
+- run your tests, and export the game
+
+You don't need Oberon open for any of it.
+
+Puck uses only the `oberon` command's JSON output (see
+[Tools, JSON & headless runs](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/tools-and-json.md)), so anything it can do,
+a script can do too. Its source is in
+[`tools/puck`](https://github.com/x017/automata/tree/main/tools/puck).
+
+## Setting it up
+
+You need Oberon (for the `oberon` command) and Python 3.10 or newer.
+
+```sh
+pip install puck-mcp       # or run it straight away: uvx puck-mcp
+puck-mcp --check           # shows what it found: oberon, the project, the docs
+```
+
+Add it to your assistant as a **stdio** server, started in the folder with
+your game (or the folder your games go in). For Claude Code:
+
+```sh
+claude mcp add puck -- puck-mcp
+```
+
+For clients set up with JSON:
+
+```json
+{ "mcpServers": { "puck": { "command": "puck-mcp", "args": ["--project", "/home/me/games"] } } }
+```
+
+| Option | Default | |
+|---|---|---|
+| `--project DIR` | the current folder | The folder Puck works in. It acts on the project there, or on a project folder directly inside it. `new_project` makes new ones inside it. |
+| `--oberon PATH` | `$PUCK_OBERON`, then the `PATH` | The `oberon` program. |
+| `--docs DIR` | found, else online | An engine checkout's `docs/` folder. Without one, Puck downloads the pages it needs and caches them in `~/.cache/puck`. |
+
+## What it can do
+
+| Group | Tools |
+|---|---|
+| Project | `project_info`, `new_project`, `list_files`, `read_file`, `import_asset` |
+| Scenes | `new_scene`, `scene_tree`, `scene_kinds`, `component_schema`, `inspect_entity`, `add_entity`, `edit_entity`, `duplicate_entity`, `remove_entity`, `add_component`, `remove_component`, `paint_tiles`, `sculpt_terrain`, `instantiate_prefab`, `make_prefab`, `edit_scene` |
+| Scripts | `script_api`, `write_script`, `check_script` |
+| Checking | `check_project`, `run_tests` |
+| Running | `run_game`, `screenshot` |
+| Building | `export_game` |
+| Docs | `docs_search`, `docs_read` |
+
+**Scenes.** The scene tools use [`oberon scene`](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/editor-link.md#without-the-editor-oberon-scene),
+the editor link's calls applied to the file. So:
+- The assistant changes scenes through the editor's own document, never
+  by rewriting text.
+- Every value is checked against the scene format, and a mistake names
+  the field.
+- Entities can be named by id or by name.
+- `edit_scene` makes several changes in one go and saves only if all of
+  them work.
+- `component_schema` and `scene_kinds` tell the assistant what exists
+  before it guesses.
+
+**Scripts.** `write_script` checks a script before saving it:
+- **Syntax:** nothing is written while there's a syntax error.
+- **Names that aren't in the engine's API**, with close matches:
+  `automata has no Sprite2D; did you mean Sprite?`.
+- **Hook parameters:** `update(entity, ctx)`.
+- **Type errors** from your project's own basedpyright, when its `.venv`
+  has it (`oberon new` installs it).
+
+It can attach the script to an entity in the same call. `script_api` shows
+the engine's classes and functions with their signatures and docs. They're
+read from the engine your project uses, so they're never out of date.
+
+**Running.** `run_game` plays a scene headless for a number of frames, with
+input on chosen frames: hold, tap, press and release keys and buttons, or
+move the mouse. It reports:
+- whether a script raised, with the file, line and frame
+- the log
+- every entity's position, rotation, scale and attributes at the end
+
+On a machine with a GPU, it also returns pictures of the frames you ask
+for, which the assistant can look at. Without a GPU, the report says no
+picture was taken and the run still counts. `run_tests` runs your
+project's tests and `check_project` finds broken references. That way the
+assistant checks its own work before telling you it's done.
+
+**Resources and prompts.**
+- **Resources:**
+  - the docs: `automata://docs` and `automata://docs/{page}`
+  - the scene schema: `automata://schema` and `automata://schema/{component}`
+  - the Python API overview: `automata://api`
+  - the current project: `automata://project`
+- **Prompts** (starting points): `make_2d_platformer`, `make_3d_walk`,
+  `make_top_down_shooter` and `fix_game`. Each one walks the assistant
+  from an empty folder (or a broken game) to something checked and working.
+
+## Safety
+
+- Puck writes only inside its folder. Paths that leave it are refused:
+  `..`, absolute paths elsewhere, and symlinks pointing out.
+- `import_asset` copies in a file you name. A `.gltf` brings the `.bin`
+  and textures next to it.
+- Nothing is sent anywhere. The only network use is downloading
+  documentation pages when Puck can't find them on disk.
+
+## Versions
+
+Puck checks `oberon --version --json` before doing anything. This Puck
+speaks tool protocol **1**. If your Oberon reports a different one, Puck
+refuses with a message saying which one to update.
+
+## The open editor
+
+The tools on this page work on files. To change the scene that's open in
+Oberon while you watch, use the [editor link](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/editor-link.md). Its calls
+are the same ones `oberon scene` takes.
 
 
 ---
