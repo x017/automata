@@ -1,0 +1,30 @@
+(
+    version: 1,
+    entities: [
+        (
+            name: Some("Owner"),
+            transform: Some((
+                position: (0.0, 0.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            script: Some((
+                path: "owner.py",
+            )),
+        ),
+        (
+            name: Some("Lamp"),
+            transform: Some((
+                position: (0.0, 0.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            network_object: Some((
+                authority: Server,
+                attributes: [
+                    "lit",
+                ],
+            )),
+        ),
+    ],
+)

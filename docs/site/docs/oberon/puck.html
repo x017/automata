@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI assistants (Puck) · AUTOMATA docs</title>
+<meta name="description" content="Puck is an MCP server that lets an AI assistant make games with AUTOMATA. It works with Claude Code, Cursor, Codex, VS Code, Claude Desktop, or any MCP client.">
+<meta name="theme-color" content="#000000">
+<link rel="stylesheet" href="../_static/docs.css">
+<script>window.DOCS_ROOT = "../";</script>
+<script defer src="../_static/search-index.js"></script>
+<script defer src="../../dither.js"></script>
+<script defer src="../_static/docs.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+  <button class="menu" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="sidebar">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+  </button>
+  <a class="wordmark" href="../../index.html">AUTOMATA</a>
+  <a class="section" href="../index.html">Docs</a>
+  <div class="search" role="search">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.6" fill="none"/><path d="M13.2 13.2 17 17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    <input id="search" type="search" placeholder="Search docs" autocomplete="off" spellcheck="false" aria-label="Search docs" aria-controls="results" aria-autocomplete="list">
+    <kbd>/</kbd>
+    <ul id="results" role="listbox" hidden></ul>
+  </div>
+  <a class="gh" href="https://github.com/x017/automata" rel="noopener">GitHub</a>
+</header>
+<div class="layout">
+  <nav class="sidebar" id="sidebar" aria-label="Documentation"><div class="nav-group"><h2>Start</h2><ul><li><a href="../index.html">Overview</a></li><li><a href="../getting-started.html">Getting started</a></li><li><a href="../tutorials/index.html">All tutorials</a></li></ul></div><div class="nav-group"><h2>Tutorials</h2><ul><li><a href="../tutorials/first-scene.html">Your first scene</a></li><li><a href="../tutorials/coin-collector.html">Coin collector</a></li><li><a href="../tutorials/third-person-camera.html">Third-person camera</a></li><li><a href="../tutorials/camera-rail.html">Camera rail &amp; intro shot</a></li><li><a href="../tutorials/lighting-and-mood.html">Lighting &amp; mood</a></li><li><a href="../tutorials/oberon-to-python.html">From Oberon to Python</a></li><li><a href="../tutorials/fps.html">A first-person shooter</a></li><li><a href="../tutorials/platformer.html">A 2D platformer</a></li><li><a href="../zero-to-hero.html">Zero to hero (Python)</a></li></ul></div><div class="nav-group"><h2>Oberon</h2><ul><li><a href="index.html">Introduction</a></li><li><a href="interface.html">The interface</a></li><li><a href="command-line.html">The oberon command</a></li><li><a href="tools-and-json.html">Tools, JSON &amp; headless runs</a></li><li><a href="editor-link.html">The editor link</a></li><li><a href="puck.html" aria-current="page">AI assistants (Puck)</a></li><li><a href="scripting.html">Scripting</a></li><li><a href="cameras.html">Cameras</a></li><li><a href="graphics.html">Graphics</a></li><li><a href="code-editor.html">The code editor</a></li><li><a href="ui-editor.html">The UI editor</a></li><li><a href="materials.html">Materials</a></li><li><a href="shaders.html">Custom shaders</a></li><li><a href="models.html">Models</a></li><li><a href="animation-graphs.html">Animation graphs</a></li><li><a href="keyframe-clips.html">Keyframe clips</a></li><li><a href="cutscenes.html">Cutscenes</a></li><li><a href="attachments-and-ik.html">Attachments &amp; IK</a></li><li><a href="ragdolls.html">Ragdolls</a></li><li><a href="navigation.html">Navigation</a></li><li><a href="ai.html">AI</a></li><li><a href="2d.html">2D games</a></li><li><a href="blockout.html">Blockout</a></li><li><a href="modular-snapping.html">Modular snapping</a></li><li><a href="terrain.html">Terrain</a></li><li><a href="foliage.html">Grass &amp; foliage</a></li><li><a href="prefab-brush.html">Prefab brush</a></li><li><a href="audio.html">Audio</a></li><li><a href="video.html">Video</a></li><li><a href="prefabs-and-attributes.html">Prefabs &amp; attributes</a></li><li><a href="multiplayer.html">Multiplayer</a></li><li><a href="editor-workflow.html">Editor workflow</a></li><li><a href="exporting.html">Exporting your game</a></li><li><a href="steam.html">Steam</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li></ul></div><div class="nav-group"><h2>Python guides</h2><ul><li><a href="../guides/game-loop.html">The game loop</a></li><li><a href="../guides/scenes-and-entities.html">Scenes &amp; entities</a></li><li><a href="../guides/rendering-and-lights.html">Rendering &amp; lights</a></li><li><a href="../guides/grass-and-foliage.html">Grass &amp; foliage</a></li><li><a href="../guides/cameras.html">Cameras</a></li><li><a href="../guides/input.html">Input</a></li><li><a href="../guides/touch-controls.html">Touch controls</a></li><li><a href="../guides/physics.html">Physics</a></li><li><a href="../guides/events-and-resources.html">Events &amp; resources</a></li><li><a href="../guides/oop-style.html">OOP style</a></li><li><a href="../guides/scene-files.html">Scene files</a></li><li><a href="../guides/project-structure.html">Project structure</a></li><li><a href="../guides/testing.html">Testing</a></li><li><a href="../guides/performance.html">Performance</a></li></ul></div><div class="nav-group"><h2>Reference</h2><ul><li><a href="../api-reference.html">API reference</a></li><li><a href="../cookbook.html">Cookbook</a></li></ul></div><div class="nav-group"><h2>Engine</h2><ul><li><a href="../engine/architecture.html">Architecture</a></li><li><a href="../engine/development.html">Development</a></li><li><a href="../engine/api.html">API design</a></li><li><a href="../engine/oberon-design.html">Oberon design</a></li></ul></div></nav>
+  <main id="content" class="article">
+    <article class="prose">
+<h1>AI assistants (Puck)</h1>
+<p><strong>Puck</strong> is an <a href="https://modelcontextprotocol.io" rel="noopener">MCP</a> server that lets an
+AI assistant make games with AUTOMATA. It works with Claude Code, Cursor,
+Codex, VS Code, Claude Desktop, or any MCP client.</p>
+<p>With Puck, the assistant can:</p>
+<ul><li>make a project and build its scenes</li><li>write scripts that are checked against the engine's real API</li><li>play the game headless with scripted input, and read what happened</li><li>run your tests, and export the game</li></ul>
+<p>You don't need Oberon open for any of it.</p>
+<p>Puck uses only the <code>oberon</code> command's JSON output (see
+<a href="tools-and-json.html">Tools, JSON &amp; headless runs</a>), so anything it can do,
+a script can do too. Its source is in
+<a href="https://github.com/x017/automata/tree/main/tools/puck" rel="noopener"><code>tools/puck</code></a>.</p>
+<h2 id="setting-it-up">Setting it up<a class="anchor" href="#setting-it-up" aria-label="Link to this section">#</a></h2>
+<p>You need Oberon (for the <code>oberon</code> command) and Python 3.10 or newer.</p>
+<div class="codeblock" data-lang="sh"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>pip install puck-mcp       # or run it straight away: uvx puck-mcp
+puck-mcp --check           # shows what it found: oberon, the project, the docs</code></pre></div>
+<p>Add it to your assistant as a <strong>stdio</strong> server, started in the folder with
+your game (or the folder your games go in). For Claude Code:</p>
+<div class="codeblock" data-lang="sh"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>claude mcp add puck -- puck-mcp</code></pre></div>
+<p>For clients set up with JSON:</p>
+<div class="codeblock" data-lang="json"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>{ &quot;mcpServers&quot;: { &quot;puck&quot;: { &quot;command&quot;: &quot;puck-mcp&quot;, &quot;args&quot;: [&quot;--project&quot;, &quot;/home/me/games&quot;] } } }</code></pre></div>
+<div class="table"><table><thead><tr><th>Option</th><th>Default</th><th></th></tr></thead><tbody><tr><td><code>--project DIR</code></td><td>the current folder</td><td>The folder Puck works in. It acts on the project there, or on a project folder directly inside it. <code>new_project</code> makes new ones inside it.</td></tr><tr><td><code>--oberon PATH</code></td><td><code>$PUCK_OBERON</code>, then the <code>PATH</code></td><td>The <code>oberon</code> program.</td></tr><tr><td><code>--docs DIR</code></td><td>found, else online</td><td>An engine checkout's <code>docs/</code> folder. Without one, Puck downloads the pages it needs and caches them in <code>~/.cache/puck</code>.</td></tr></tbody></table></div>
+<h2 id="what-it-can-do">What it can do<a class="anchor" href="#what-it-can-do" aria-label="Link to this section">#</a></h2>
+<div class="table"><table><thead><tr><th>Group</th><th>Tools</th></tr></thead><tbody><tr><td>Project</td><td><code>project_info</code>, <code>new_project</code>, <code>list_files</code>, <code>read_file</code>, <code>import_asset</code></td></tr><tr><td>Scenes</td><td><code>new_scene</code>, <code>scene_tree</code>, <code>scene_kinds</code>, <code>component_schema</code>, <code>inspect_entity</code>, <code>add_entity</code>, <code>edit_entity</code>, <code>duplicate_entity</code>, <code>remove_entity</code>, <code>add_component</code>, <code>remove_component</code>, <code>paint_tiles</code>, <code>sculpt_terrain</code>, <code>instantiate_prefab</code>, <code>make_prefab</code>, <code>edit_scene</code></td></tr><tr><td>Scripts</td><td><code>script_api</code>, <code>write_script</code>, <code>check_script</code></td></tr><tr><td>Checking</td><td><code>check_project</code>, <code>run_tests</code></td></tr><tr><td>Running</td><td><code>run_game</code>, <code>screenshot</code></td></tr><tr><td>Building</td><td><code>export_game</code></td></tr><tr><td>Docs</td><td><code>docs_search</code>, <code>docs_read</code></td></tr></tbody></table></div>
+<p><strong>Scenes.</strong> The scene tools use <a href="editor-link.html#without-the-editor-oberon-scene"><code>oberon scene</code></a>,
+the editor link's calls applied to the file. So:</p>
+<ul><li>The assistant changes scenes through the editor's own document, never
+by rewriting text.</li><li>Every value is checked against the scene format, and a mistake names
+the field.</li><li>Entities can be named by id or by name.</li><li><code>edit_scene</code> makes several changes in one go and saves only if all of
+them work.</li><li><code>component_schema</code> and <code>scene_kinds</code> tell the assistant what exists
+before it guesses.</li></ul>
+<p><strong>Scripts.</strong> <code>write_script</code> checks a script before saving it:</p>
+<ul><li><strong>Syntax:</strong> nothing is written while there's a syntax error.</li><li><strong>Names that aren't in the engine's API</strong>, with close matches:
+<code>automata has no Sprite2D; did you mean Sprite?</code>.</li><li><strong>Hook parameters:</strong> <code>update(entity, ctx)</code>.</li><li><strong>Type errors</strong> from your project's own basedpyright, when its <code>.venv</code>
+has it (<code>oberon new</code> installs it).</li></ul>
+<p>It can attach the script to an entity in the same call. <code>script_api</code> shows
+the engine's classes and functions with their signatures and docs. They're
+read from the engine your project uses, so they're never out of date.</p>
+<p><strong>Running.</strong> <code>run_game</code> plays a scene headless for a number of frames, with
+input on chosen frames: hold, tap, press and release keys and buttons, or
+move the mouse. It reports:</p>
+<ul><li>whether a script raised, with the file, line and frame</li><li>the log</li><li>every entity's position, rotation, scale and attributes at the end</li></ul>
+<p>On a machine with a GPU, it also returns pictures of the frames you ask
+for, which the assistant can look at. Without a GPU, the report says no
+picture was taken and the run still counts. <code>run_tests</code> runs your
+project's tests and <code>check_project</code> finds broken references. That way the
+assistant checks its own work before telling you it's done.</p>
+<p><strong>Resources and prompts.</strong></p>
+<ul><li><strong>Resources:</strong>
+<ul><li>the docs: <code>automata://docs</code> and <code>automata://docs/{page}</code></li><li>the scene schema: <code>automata://schema</code> and <code>automata://schema/{component}</code></li><li>the Python API overview: <code>automata://api</code></li><li>the current project: <code>automata://project</code></li></ul></li><li><strong>Prompts</strong> (starting points): <code>make_2d_platformer</code>, <code>make_3d_walk</code>,
+<code>make_top_down_shooter</code> and <code>fix_game</code>. Each one walks the assistant
+from an empty folder (or a broken game) to something checked and working.</li></ul>
+<h2 id="safety">Safety<a class="anchor" href="#safety" aria-label="Link to this section">#</a></h2>
+<ul><li>Puck writes only inside its folder. Paths that leave it are refused:
+<code>..</code>, absolute paths elsewhere, and symlinks pointing out.</li><li><code>import_asset</code> copies in a file you name. A <code>.gltf</code> brings the <code>.bin</code>
+and textures next to it.</li><li>Nothing is sent anywhere. The only network use is downloading
+documentation pages when Puck can't find them on disk.</li></ul>
+<h2 id="versions">Versions<a class="anchor" href="#versions" aria-label="Link to this section">#</a></h2>
+<p>Puck checks <code>oberon --version --json</code> before doing anything. This Puck
+speaks tool protocol <strong>1</strong>. If your Oberon reports a different one, Puck
+refuses with a message saying which one to update.</p>
+<h2 id="the-open-editor">The open editor<a class="anchor" href="#the-open-editor" aria-label="Link to this section">#</a></h2>
+<p>The tools on this page work on files. To change the scene that's open in
+Oberon while you watch, use the <a href="editor-link.html">editor link</a>. Its calls
+are the same ones <code>oberon scene</code> takes.</p>
+    </article>
+    <footer class="pager"><a class="prev" href="editor-link.html"><small>Previous</small>The editor link</a><a class="next" href="scripting.html"><small>Next</small>Scripting</a></footer>
+    <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/oberon/puck.md" rel="noopener">Edit this page on GitHub</a></p>
+  </main>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#setting-it-up">Setting it up</a></li><li class="l2"><a href="#what-it-can-do">What it can do</a></li><li class="l2"><a href="#safety">Safety</a></li><li class="l2"><a href="#versions">Versions</a></li><li class="l2"><a href="#the-open-editor">The open editor</a></li></ul></nav></aside>
+</div>
+</body>
+</html>

@@ -1,0 +1,62 @@
+(
+    version: 1,
+    entities: [
+        (
+            name: Some("Lift"),
+            transform: Some((
+                position: (0.0, 0.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            animation: Some((
+                clip: "lift",
+                speed: 1.0,
+                looping: true,
+                play_on_start: true,
+                clip_files: [
+                    "anims/lift.clip.ron",
+                    "anims/sink.clip.ron",
+                ],
+            )),
+            attributes: {
+                "floor": Float(0.0),
+            },
+            script: Some((
+                path: "lift.py",
+            )),
+        ),
+        (
+            name: Some("Lamp"),
+            transform: Some((
+                position: (3.0, 0.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+        ),
+        (
+            name: Some("Cam"),
+            transform: Some((
+                position: (0.0, 2.0, 10.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            camera_3d: Some((
+                position: (0.0, 2.0, 10.0),
+                target: (0.0, 0.0, 0.0),
+                up: (0.0, 1.0, 0.0),
+                fov_y_degrees: 60.0,
+                near: 0.1,
+                far: 1000.0,
+            )),
+            animation: Some((
+                clip: "zoom",
+                speed: 1.0,
+                looping: true,
+                play_on_start: true,
+                clip_files: [
+                    "anims/zoom.clip.ron",
+                ],
+            )),
+        ),
+    ],
+)

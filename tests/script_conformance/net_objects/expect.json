@@ -1,0 +1,13 @@
+{
+  "frames": 4,
+  "entities": {
+    "Owner": {
+      "attributes": {
+        "mine": true, "networked": false, "lamp_mine": true, "lamp_offline": true,
+        "bad_owner_raises": true
+      }
+    },
+    "Lamp": {"position": [0.0, 0.0, 0.0]},
+    "Buddy": {"position": [3.0, 0.0, 3.0]}
+  }
+}

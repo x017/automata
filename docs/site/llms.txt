@@ -1,0 +1,111 @@
+# AUTOMATA
+
+> AUTOMATA is a 2D and 3D game engine with a Rust core and a Python
+> gameplay API, plus Oberon, a native editor: build the scene, attach
+> Python behaviour scripts, press Play. Scenes are RON files; games are
+> ordinary Python.
+
+Tools and agents can drive it without a window, and every command can
+answer in JSON (protocol version 1, from `oberon --version --json`):
+
+- `oberon schema [COMPONENT]` (or `automata-cli schema`): every scene
+  component and field as JSON Schema, with types, ranges, defaults and
+  descriptions. `--list` names the components.
+- `oberon run level.ron --frames N --input moves.json --report out.json
+  --screenshot out.png`: runs headless, plays scripted input, and writes a
+  report of the log, the first script error (file, line, frame) and every
+  entity's position and attributes. `--json` prints the report instead.
+- `oberon test --json`, `oberon export --json` and `automata-cli check
+  --json`: results, build outcomes and problems (with file and entity).
+- `oberon scene level.ron --calls '[{"method": "entity.create", ...}]'`:
+  changes a scene file through the editor's own document (checked values,
+  all or nothing), with the editor link's calls.
+- Puck (`pip install puck-mcp`) is an MCP server that wraps all of this as
+  tools for Claude Code, Cursor, Codex and other MCP clients.
+
+The full text of every page below is in [llms-full.txt](llms-full.txt).
+
+## Start
+
+- [AUTOMATA Wiki](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/README.md): Welcome to the AUTOMATA documentation wiki — the complete guide to making 2D and 3D games with a Rust engine core and Python gameplay code.
+- [Getting Started](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/getting-started.md): This page takes you from a fresh checkout to a window on screen, and ends with the two problems everyone hits once.
+- [Tutorials](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/tutorials/README.md): These are hands-on walkthroughs, and each one ends with something that runs. Do them in order the first time; later tutorials assume the earlier ones.
+
+## Tutorials
+
+- [Tutorial: Your first scene](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/tutorials/first-scene.md): Goal: build a small level in Oberon, light it, place a camera, play it, and save it. No code yet.
+- [Tutorial: Coin collector](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/tutorials/coin-collector.md): Goal: turn your first scene into a game. Coins spin and bob, the player collects them, a score counts up, and you win when they're all gone.
+- [Tutorial: Third-person camera](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/tutorials/third-person-camera.md): Goal: a camera that chases the player smoothly, orbits with Q / E, looks ahead when moving, and widens its view while sprinting. You'll build it in four small steps, playing after each one.
+- [Tutorial: Camera rail & intro shot](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/tutorials/camera-rail.md): Goal: when Play starts, the camera flies over the level for a few seconds, showing off the coins, and then hands control to the third-person follow camera smoothly.
+- [Tutorial: Lighting & mood](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/tutorials/lighting-and-mood.md): Goal: give the same level three very different moods (bright afternoon, golden dusk, and moonlit night) using only Oberon's Graphics tab. Then reproduce one of them in plain Python.
+- [Tutorial: From Oberon to Python](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/tutorials/oberon-to-python.md): Goal: run your Oberon game outside the editor, test it automatically, and package it to share.
+- [Tutorial: a first-person shooter](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/tutorials/fps.md): Time: 40 minutes · You'll need: the first scene and coin collector tutorials, or some time in Oberon
+- [Tutorial: a 2D platformer](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/tutorials/platformer.md): Time: 35 minutes · You'll need: the first scene and coin collector tutorials, or some time in Oberon
+- [Zero to Hero: The Complete AUTOMATA Tutorial](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/zero-to-hero.md): A twelve-module masterclass. You start with an empty window and end with Coin Runner — a playable 3D platformer with physics, shadows, collectibles, a follow camera, and a headless test suite.…
+
+## Oberon
+
+- [Oberon](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/README.md): Oberon is the AUTOMATA editor. It's a native desktop app written in Rust. You build scenes visually and attach Python behaviour scripts. Then you press Play to run the scene inside the editor.…
+- [The interface](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/interface.md): All panel borders can be dragged. Window → Reset Layout restores the default sizes.
+- [The oberon command](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/command-line.md): Every command has --help, for example oberon new --help. oberon help lists them all.
+- [Tools, JSON & headless runs](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/tools-and-json.md): Scripts, CI jobs and AI assistants can use AUTOMATA without opening a window and without parsing text meant for people. The commands below answer in JSON, describe the scene format as JSON Schema,…
+- [The editor link](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/editor-link.md): The editor link lets a program on your computer work in the open Oberon while you watch. It can read the scene, select, change and create entities, paint tiles, press Play and Stop, read the…
+- [AI assistants (Puck)](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/puck.md): Puck is an MCP server that lets an AI assistant make games with AUTOMATA. It works with Claude Code, Cursor, Codex, VS Code, Claude Desktop, or any MCP client.
+- [Scripting in Oberon](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/scripting.md): You write gameplay as behaviour scripts. A behaviour script is a Python file with up to three functions, and you attach it to an entity. Oberon calls those functions while the scene plays.
+- [Cameras](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/cameras.md): A new camera is placed where you're currently looking from, aimed at the same point, so it starts with a sensible view.
+- [Graphics](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/graphics.md): The Graphics tab sits next to the Inspector in the right dock. It collects everything that decides how the frame looks, plus tools for testing it. Every edit is undoable and saved with the scene,…
+- [The code editor](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/code-editor.md): Oberon has a native code editor built in, so you can write scripts without leaving the scene. Scripts open as tabs next to the Scene tab. Press Esc to go back to the scene view; the tab stays open.
+- [The UI editor](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/ui-editor.md): The documents draw the same way in Play, under run_scene and in exported games (an export copies the whole project, ui/ included). The script side is in Scripting.
+- [Materials](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/materials.md): A material is a look saved as a file: a colour, a surface (roughness, metalness, glow) and up to four textures, with tiling. It's a materials/<name>.mat.ron file in the project. Objects name it on…
+- [Custom shaders](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/shaders.md): Write your own WGSL to change how a surface looks (material shaders) or how the whole frame looks (post shaders). Both are plain .wgsl files in your project. Save one and the scene changes at once.
+- [Models](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/models.md): From each glTF material Oberon takes the full PBR set: base colour and its texture, roughness and metallic (factors and the metallic-roughness map), the normal map, and emission (colour, map and…
+- [Animation graphs](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/animation-graphs.md): An animation graph decides which clips a character plays, so your scripts don't have to. The script says what's going on: how fast the character moves, whether it's on the ground, that the player…
+- [Keyframe clips](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/keyframe-clips.md): A keyframe clip animates an entity's properties over time. It can open a door, pulse a light, fade a sound, float a platform up and down, or count an attribute up. You don't need a model or a…
+- [Cutscenes](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/cutscenes.md): A cutscene puts camera shots, animation, keyframes, sounds, videos, show/hide, events, subtitles and fades on one clock. The cutscene is a .cutscene.ron file. A Cutscene Player component plays it…
+- [Attachments and IK](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/attachments-and-ik.md): They work on any animated model with a skeleton: glTF files from Blender, Mixamo, Quaternius and others. Bones are found by their usual names, so a rig that calls its shin LowerLeg.L,…
+- [Ragdolls](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/ragdolls.md): A Ragdoll lets an animated character go limp: its animation stops and physics takes over every bone, so it falls over, tumbles down steps and lands however the hit sends it. When you switch it…
+- [Navigation](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/navigation.md): The FPS example uses all three: once a drone sees you or hears a shot (AI), it chases you round the walls and down the platforms until you're in range.
+- [AI](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/ai.md): It's all plain Python in the shared script API, so it works the same in Play, in exported games, in run_scene and in tests.
+- [2D games](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/2d.md): The picture is the whole level of Pixel Peaks (examples/oberon/platformer), built from its own tileset and sprite sheets. The platformer tutorial walks through it.
+- [Blockout](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/blockout.md): Blocks are quick level geometry: boxes, ramps, stairs, pillars and arches you drop in, drag to size and cut holes in. You don't need a modelling program for them. A block is solid on its own,…
+- [Modular snapping](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/modular-snapping.md): Grid, angle and scale steps (Snap) still apply while you drag. The Modular Keep example was built this way.
+- [Terrain](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/terrain.md): A Terrain is ground you sculpt: hills, valleys, beaches and cliffs over a square of heights, painted with four blended layers (grass, rock, sand and dirt to start with). It's solid, so characters…
+- [Grass & foliage](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/foliage.md): Oberon paints grass and scattered models (rocks, flowers, trees) straight onto the ground with a brush. What the components do and how they look is in the Grass & Foliage guide. This page is about…
+- [Prefab brush](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/prefab-brush.md): The Prefab Brush paints copies of prefabs onto the ground: rocks along a path, trees on a hillside, crates around a warehouse. Each copy is a real entity, a linked instance of its prefab. Its…
+- [Audio](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/audio.md): Sounds work the same way as models. Put a sound file in the project and drop it into the scene. The entity that's created plays it, and scripts can start and stop it.
+- [Video](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/video.md): Play intro videos and cutscenes over the whole screen, or show a video on a mesh: a TV, a cinema screen, a billboard. A Video Player component plays one video file, with its sound, and scripts can…
+- [Prefabs & attributes](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/prefabs-and-attributes.md): Attributes are named values that you set per entity in the Inspector and read from scripts. Use them to tune gameplay without touching code: a coin's value, an enemy's speed, a door's key colour.
+- [Multiplayer](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/multiplayer.md): Play with friends over a LAN or the internet. One player hosts (their game is the server) and the others join it, by picking it from the games on their network, by address, with a short join code…
+- [Editor workflow](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/editor-workflow.md): Tools for building a level quickly: edit many objects at once, place them on a grid, lay out copies in a row, and see where each frame's time goes.
+- [Exporting your game](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/exporting.md): An export turns your project into a game other people can run. They don't need Oberon, Rust or Python installed. AUTOMATA exports to Windows and Linux (64-bit), to macOS as one app for Apple…
+- [Steam](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/steam.md): So you can write the Steam code now and test it in Play before the game has a Steam page.
+- [Keyboard shortcuts](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/shortcuts.md): Press F1 inside Oberon to see this list in the app. On macOS, Ctrl means ⌘.
+
+## Python guides
+
+- [Guide: The Game Loop](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/game-loop.md): The loop is the engine's heartbeat. This guide is the mental model the rest of the wiki assumes.
+- [Guide: Scenes & Entities](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/scenes-and-entities.md): AUTOMATA is an ECS engine with a Pythonic face: entities are bags of components, and a scene is the set of entities alive in your world. You never touch the ECS directly — you stage plain Python…
+- [Guide: Rendering & Lights](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/rendering-and-lights.md): How things get on screen: primitives, cameras, the sun, the environment (ambient, fog, tone mapping), and quality presets.
+- [Guide: Grass & Foliage](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/grass-and-foliage.md): Both grow over an area and then take brush strokes: paint adds more, erase cuts some away. In Oberon you paint them with a brush in the scene view (see Oberon → Grass & foliage); in code you call…
+- [Guide: Cameras](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/cameras.md): How the engine picks a view, the two camera types, and the patterns almost every game needs: follow, orbit, rails, shake, and zoom.
+- [Guide: Input](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/input.md): Keyboard, mouse, touch screens and gamepads — polled raw for toys, bound to named actions for games.
+- [Guide: Touch controls](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/touch-controls.md): A phone has no keyboard. Touch controls put a game's keys on the screen as thumbsticks and buttons, so a game written for the keyboard plays on a touch screen without touch code. Scripts keep…
+- [Guide: Physics](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/physics.md): Rapier-powered rigid bodies in 3D and 2D, a character controller, and raycasts — stepped at a fixed rate (60 a second by default) so gameplay is identical at any frame rate, and drawn smoothly…
+- [Guide: Events & Resources](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/events-and-resources.md): Two small systems that replace a lot of architecture: events for things that happen, resources for things that are.
+- [Guide: OOP Style](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/oop-style.md): Three coding styles, one engine. Pick per project — they mix freely.
+- [Scene Files: Saving and Loading Worlds](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/scene-files.md): Every scene can be written to disk as a .ron file — a plain-text, hand-editable, git-diffable snapshot of the world. This is the format the Oberon editor saves, but it works just as well for…
+- [Guide: Project Structure](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/project-structure.md): One file is right until it isn't. When the platformer passes ~300 lines, split it the Django way: each concern in one obvious home.
+- [Guide: Testing](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/testing.md): Your game is a Python program; test it like one. Headless mode runs the real engine — physics, events, resources, your logic — with no window and no GPU.
+- [Guide: Performance](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/performance.md): How many scripted entities fit in a frame? This page answers that with measured numbers, explains what the numbers include, and shows how to measure on your own machine.
+
+## Reference
+
+- [API Reference](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/api-reference.md): Every public name in the automata package. Conventions: angles are radians (Transform) or degrees (Camera3D.fov); colors are float tuples in 0.0..=1.0; Vec3 = tuple[float, float, float].
+- [Cookbook](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/cookbook.md): Small recipes for problems every game hits. Each is complete enough to paste into the capstone platformer (examples/python/oop_platformer.py) and adapt. The names (WALK_SPEED, GRAVITY, JUMP_SPEED,…
+
+## Engine
+
+- [Architecture](https://raw.githubusercontent.com/x017/automata/main/docs/architecture.md): This document describes the engine's architecture as it is actually implemented. The target design is specified in build.md section 3; this file tracks what exists and why.
+- [Development Guide](https://raw.githubusercontent.com/x017/automata/main/docs/development.md): Run the bootstrap-toolchain workflow (.github/workflows/bootstrap-toolchain.yml). It packages the stable toolchain (with rustfmt and clippy) and the cargo vendor output as workflow artifacts.
+- [API Reference](https://raw.githubusercontent.com/x017/automata/main/docs/api.md): The decorator and procedural styles keep working unchanged; constructor keyword arguments override class attributes. See examples/python/oop_platformer.py for a complete game.
+- [Oberon — Design Document](https://raw.githubusercontent.com/x017/automata/main/docs/design/oberon.md): Oberon is the visual editor for AUTOMATA: a standalone desktop application in the style of Unity's editor — viewport, hierarchy, inspector, play controls — for building scenes, placing entities,…

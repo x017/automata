@@ -1,0 +1,986 @@
+//! Cutscenes: `.cutscene.ron` files.
+//!
+//! A cutscene is a timeline of **tracks**, each bound to scene entities by
+//! name, that play together from second 0 to the cutscene's length:
+//!
+//! | Track | What it does |
+//! |---|---|
+//! | [`CutsceneTrack::Camera`] | Shots: an eye, a target and a field of view (or "look through camera X"), cut to or blended from the previous shot. |
+//! | [`CutsceneTrack::Animation`] | Plays clips (or graph states) on a character at set times, with crossfades. |
+//! | [`CutsceneTrack::Keyframes`] | An inline keyframe clip ([`KeyClip`]) that moves, colours or lights entities. |
+//! | [`CutsceneTrack::Audio`] | Sounds at set times, with fades; music can carry on into the game. |
+//! | [`CutsceneTrack::Video`] | Starts, pauses and stops an entity's Video Player. |
+//! | [`CutsceneTrack::Visibility`] | Shows and hides an entity. |
+//! | [`CutsceneTrack::Events`] | Named moments, published to scripts as `cutscene:<name>`. |
+//! | [`CutsceneTrack::Subtitles`] | Lines of text (string-table keys) shown for a while. |
+//! | [`CutsceneTrack::Fade`] | A full-screen colour fading in and out. |
+//!
+//! `automata_scene` plays them on the ECS world (both runners share it);
+//! scripts start, skip and watch them with `ctx.cutscene`.
+//! [`load_cutscene`] reads one through a cache that rereads changed files;
+//! [`Cutscene::problems`] lists what's wrong with one.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::SystemTime;
+
+use serde::{Deserialize, Serialize};
+
+use crate::key_clip::{Ease, KeyClip};
+
+/// Channel names a cutscene's own news takes (`cutscene:started`…), which
+/// events can't be called.
+pub const RESERVED_EVENTS: [&str; 4] = ["started", "skipped", "stopped", "finished"];
+
+/// The file extension of cutscenes (after the name: `intro.cutscene.ron`).
+pub const EXTENSION: &str = ".cutscene.ron";
+
+/// Whether `path` names a cutscene (`*.cutscene.ron`).
+#[must_use]
+pub fn is_cutscene_path(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.to_ascii_lowercase().ends_with(EXTENSION))
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde's signature
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde's signature
+fn is_one(v: &f32) -> bool {
+    (*v - 1.0).abs() < f32::EPSILON
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde's signature
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde's signature
+fn is_linear(e: &Ease) -> bool {
+    *e == Ease::Linear
+}
+
+fn one() -> f32 {
+    1.0
+}
+
+fn sixty() -> f32 {
+    60.0
+}
+
+/// One camera shot: from `time` the cutscene looks from `eye` at
+/// `target` with `fov` (or through the camera of the entity `through`),
+/// arriving there from the previous shot over `blend` seconds.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Shot {
+    /// When the shot starts (seconds into the cutscene).
+    pub time: f32,
+    /// Where the camera is.
+    #[serde(default)]
+    pub eye: [f32; 3],
+    /// The point it looks at.
+    #[serde(default)]
+    pub target: [f32; 3],
+    /// Vertical field of view, in degrees.
+    #[serde(default = "sixty")]
+    pub fov: f32,
+    /// Look through this entity instead: its Camera 3D (followed as it
+    /// moves), or, without one, from its position along its forward (-Z)
+    /// axis. Empty: use `eye`, `target` and `fov`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub through: String,
+    /// Seconds to travel from the previous shot to this one (0 cuts).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub blend: f32,
+    /// How the blend travels.
+    #[serde(default, skip_serializing_if = "is_linear")]
+    pub ease: Ease,
+}
+
+impl Shot {
+    /// A shot from `eye` looking at `target` with a 60° field of view,
+    /// cut to at `time`.
+    #[must_use]
+    pub fn new(time: f32, eye: [f32; 3], target: [f32; 3]) -> Self {
+        Self {
+            time,
+            eye,
+            target,
+            fov: 60.0,
+            through: String::new(),
+            blend: 0.0,
+            ease: Ease::Linear,
+        }
+    }
+}
+
+/// One clip (or graph state) an Animation track plays.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AnimItem {
+    /// When it starts.
+    pub time: f32,
+    /// The clip's name (a model clip or a clip file's).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub clip: String,
+    /// Or a state of the entity's animation graph to go to.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub state: String,
+    /// The graph layer `state` is on (empty: the first).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub layer: String,
+    /// Seconds to crossfade from what was playing (0 cuts).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub fade: f32,
+    /// Playback rate.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub speed: f32,
+    /// Whether the clip starts over when it ends (off: it holds its last
+    /// frame).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub looping: bool,
+}
+
+/// One sound an Audio track plays.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SoundItem {
+    /// When it starts.
+    pub time: f32,
+    /// The sound file.
+    pub sound: String,
+    /// Linear volume (1 = as recorded).
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub volume: f32,
+    /// Speed and pitch multiplier.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub pitch: f32,
+    /// Seconds to fade in.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub fade_in: f32,
+    /// Seconds to fade out when it's stopped.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub fade_out: f32,
+    /// Stop it after this many seconds (0: when it ends, or when the
+    /// cutscene does).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub duration: f32,
+    /// Start over when it ends (until stopped).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub looping: bool,
+    /// Carry on after the cutscene ends (music into the game). Off, the
+    /// cutscene's end (or a skip) stops it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub keep: bool,
+}
+
+impl SoundItem {
+    /// `sound` at `time`, at full volume.
+    #[must_use]
+    pub fn new(time: f32, sound: &str) -> Self {
+        Self {
+            time,
+            sound: sound.to_string(),
+            volume: 1.0,
+            pitch: 1.0,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            duration: 0.0,
+            looping: false,
+            keep: false,
+        }
+    }
+}
+
+/// What a Video track does to its entity's Video Player.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum VideoOp {
+    /// Start (or restart) the video.
+    Play,
+    /// Hold it at the current frame.
+    Pause,
+    /// Carry on after a pause.
+    Resume,
+    /// Stop it.
+    Stop,
+}
+
+impl VideoOp {
+    /// The op's name (`"play"`).
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            VideoOp::Play => "play",
+            VideoOp::Pause => "pause",
+            VideoOp::Resume => "resume",
+            VideoOp::Stop => "stop",
+        }
+    }
+
+    /// The op called `name`.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        [Self::Play, Self::Pause, Self::Resume, Self::Stop]
+            .into_iter()
+            .find(|op| op.name() == name)
+    }
+}
+
+/// A Video track's request at a time.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct VideoCue {
+    /// When.
+    pub time: f32,
+    /// What.
+    pub op: VideoOp,
+}
+
+/// A Visibility track's key: from `time` the entity is shown or hidden.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct VisKey {
+    /// When.
+    pub time: f32,
+    /// Shown (`true`) or hidden.
+    pub visible: bool,
+}
+
+/// A named moment.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EventItem {
+    /// When.
+    pub time: f32,
+    /// Its name: scripts hear `cutscene:<name>`.
+    pub name: String,
+}
+
+/// A subtitle line.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Line {
+    /// When it appears.
+    pub time: f32,
+    /// How long it stays (seconds).
+    pub duration: f32,
+    /// A string-table key (`intro.line1`; see `ctx.tr`), or the text
+    /// itself when no table has the key.
+    pub text: String,
+}
+
+/// A Fade track's key: at `time` the screen is covered by `color` (its
+/// alpha says how much), travelling to the next key's with `ease`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct FadeKey {
+    /// When.
+    pub time: f32,
+    /// The colour, RGBA (alpha 0: clear, 1: covered).
+    pub color: [f32; 4],
+    /// How it travels to the next key.
+    #[serde(default, skip_serializing_if = "is_linear")]
+    pub ease: Ease,
+}
+
+/// One track of a cutscene.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum CutsceneTrack {
+    /// Camera shots (the cutscene looks through them while it plays).
+    Camera {
+        /// The shots, by time.
+        #[serde(default)]
+        shots: Vec<Shot>,
+    },
+    /// Clips (or graph states) played on an entity.
+    Animation {
+        /// The entity, by name.
+        entity: String,
+        /// What it plays, by time.
+        #[serde(default)]
+        clips: Vec<AnimItem>,
+    },
+    /// An inline keyframe clip.
+    Keyframes {
+        /// The entity its `""` tracks animate (other tracks name their
+        /// own targets). Empty: every track names its target.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        entity: String,
+        /// When the clip starts.
+        #[serde(default, skip_serializing_if = "is_zero")]
+        start: f32,
+        /// The clip (a `.clip.ron` file's contents).
+        clip: KeyClip,
+    },
+    /// Sounds.
+    Audio {
+        /// The sounds, by time.
+        #[serde(default)]
+        sounds: Vec<SoundItem>,
+    },
+    /// Requests to an entity's Video Player.
+    Video {
+        /// The entity, by name.
+        entity: String,
+        /// The requests, by time.
+        #[serde(default)]
+        cues: Vec<VideoCue>,
+    },
+    /// Shows and hides an entity.
+    Visibility {
+        /// The entity, by name.
+        entity: String,
+        /// The keys, by time.
+        #[serde(default)]
+        keys: Vec<VisKey>,
+    },
+    /// Named moments for scripts.
+    Events {
+        /// The events, by time.
+        #[serde(default)]
+        events: Vec<EventItem>,
+    },
+    /// Subtitle lines.
+    Subtitles {
+        /// The lines, by time.
+        #[serde(default)]
+        lines: Vec<Line>,
+    },
+    /// A full-screen colour.
+    Fade {
+        /// The keys, by time.
+        #[serde(default)]
+        keys: Vec<FadeKey>,
+    },
+}
+
+impl CutsceneTrack {
+    /// The track kind's name (`"Camera"`).
+    #[must_use]
+    pub fn kind(&self) -> &'static str {
+        match self {
+            CutsceneTrack::Camera { .. } => "Camera",
+            CutsceneTrack::Animation { .. } => "Animation",
+            CutsceneTrack::Keyframes { .. } => "Keyframes",
+            CutsceneTrack::Audio { .. } => "Audio",
+            CutsceneTrack::Video { .. } => "Video",
+            CutsceneTrack::Visibility { .. } => "Visibility",
+            CutsceneTrack::Events { .. } => "Events",
+            CutsceneTrack::Subtitles { .. } => "Subtitles",
+            CutsceneTrack::Fade { .. } => "Fade",
+        }
+    }
+
+    /// The entity the track is bound to (`""` for none).
+    #[must_use]
+    pub fn entity(&self) -> &str {
+        match self {
+            CutsceneTrack::Animation { entity, .. }
+            | CutsceneTrack::Keyframes { entity, .. }
+            | CutsceneTrack::Video { entity, .. }
+            | CutsceneTrack::Visibility { entity, .. } => entity,
+            _ => "",
+        }
+    }
+
+    /// When the track's last item ends.
+    #[must_use]
+    pub fn end(&self) -> f32 {
+        let max =
+            |it: &mut dyn Iterator<Item = f32>| it.filter(|t| t.is_finite()).fold(0.0, f32::max);
+        match self {
+            CutsceneTrack::Camera { shots } => max(&mut shots.iter().map(|s| s.time)),
+            CutsceneTrack::Animation { clips, .. } => max(&mut clips.iter().map(|c| c.time)),
+            CutsceneTrack::Keyframes { start, clip, .. } => start + clip.duration(),
+            CutsceneTrack::Audio { sounds } => max(&mut sounds.iter().map(|s| s.time + s.duration)),
+            CutsceneTrack::Video { cues, .. } => max(&mut cues.iter().map(|c| c.time)),
+            CutsceneTrack::Visibility { keys, .. } => max(&mut keys.iter().map(|k| k.time)),
+            CutsceneTrack::Events { events } => max(&mut events.iter().map(|e| e.time)),
+            CutsceneTrack::Subtitles { lines } => {
+                max(&mut lines.iter().map(|l| l.time + l.duration))
+            }
+            CutsceneTrack::Fade { keys } => max(&mut keys.iter().map(|k| k.time)),
+        }
+    }
+
+    /// Puts the track's items in time order.
+    fn tidy(&mut self) {
+        fn by<T>(items: &mut [T], time: impl Fn(&T) -> f32) {
+            items.sort_by(|a, b| time(a).total_cmp(&time(b)));
+        }
+        match self {
+            CutsceneTrack::Camera { shots } => by(shots, |s| s.time),
+            CutsceneTrack::Animation { clips, .. } => by(clips, |c| c.time),
+            CutsceneTrack::Keyframes { clip, .. } => clip.tidy(),
+            CutsceneTrack::Audio { sounds } => by(sounds, |s| s.time),
+            CutsceneTrack::Video { cues, .. } => by(cues, |c| c.time),
+            CutsceneTrack::Visibility { keys, .. } => by(keys, |k| k.time),
+            CutsceneTrack::Events { events } => by(events, |e| e.time),
+            CutsceneTrack::Subtitles { lines } => by(lines, |l| l.time),
+            CutsceneTrack::Fade { keys } => by(keys, |k| k.time),
+        }
+    }
+
+    /// Every item's time, for checks.
+    fn times(&self) -> Vec<f32> {
+        match self {
+            CutsceneTrack::Camera { shots } => shots.iter().map(|s| s.time).collect(),
+            CutsceneTrack::Animation { clips, .. } => clips.iter().map(|c| c.time).collect(),
+            CutsceneTrack::Keyframes { start, .. } => vec![*start],
+            CutsceneTrack::Audio { sounds } => sounds.iter().map(|s| s.time).collect(),
+            CutsceneTrack::Video { cues, .. } => cues.iter().map(|c| c.time).collect(),
+            CutsceneTrack::Visibility { keys, .. } => keys.iter().map(|k| k.time).collect(),
+            CutsceneTrack::Events { events } => events.iter().map(|e| e.time).collect(),
+            CutsceneTrack::Subtitles { lines } => lines.iter().map(|l| l.time).collect(),
+            CutsceneTrack::Fade { keys } => keys.iter().map(|k| k.time).collect(),
+        }
+    }
+}
+
+/// A cutscene: what a `.cutscene.ron` file holds. See the module docs.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Cutscene {
+    /// How long it plays, in seconds; 0 runs to the end of the last item.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub length: f32,
+    /// The tracks.
+    pub tracks: Vec<CutsceneTrack>,
+}
+
+/// Which camera shot (or blend between two) shows at a time.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CameraSample<'a> {
+    /// The shot blended from (`None`: no blend).
+    pub from: Option<&'a Shot>,
+    /// The shot blended to (or shown).
+    pub to: &'a Shot,
+    /// How far from `from` to `to`, 0 to 1 (eased).
+    pub weight: f32,
+}
+
+const HEADER: &str = "// A cutscene: tracks of shots, clips, keys, sounds, video, show/hide,\n\
+// events, subtitles and fades, bound to scene entities by name. Played by\n\
+// a Cutscene Player component or ctx.cutscene.play(path).\n";
+
+fn ron_options() -> ron::Options {
+    ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+}
+
+/// Mixes two values (`w` 0: `a`, 1: `b`).
+#[must_use]
+pub fn lerp(a: f32, b: f32, w: f32) -> f32 {
+    a + (b - a) * w
+}
+
+impl Cutscene {
+    /// An empty cutscene.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Reads a cutscene file's text (items are put in time order).
+    ///
+    /// # Errors
+    /// The text isn't a cutscene (the message says where and why).
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let mut cutscene: Cutscene = ron_options().from_str(text).map_err(|e| e.to_string())?;
+        cutscene.tidy();
+        Ok(cutscene)
+    }
+
+    /// Puts every track's items in time order.
+    pub fn tidy(&mut self) {
+        for track in &mut self.tracks {
+            track.tidy();
+        }
+    }
+
+    /// The file's text, with a header.
+    #[must_use]
+    pub fn to_ron(&self) -> String {
+        let config = ron::ser::PrettyConfig::new()
+            .indentor("    ".into())
+            .separate_tuple_members(false)
+            .struct_names(false)
+            .extensions(ron::extensions::Extensions::IMPLICIT_SOME);
+        let body = ron_options()
+            .to_string_pretty(self, config)
+            .unwrap_or_default();
+        format!("{HEADER}{body}\n")
+    }
+
+    /// Writes the file (creating its folder).
+    ///
+    /// # Errors
+    /// The file can't be written.
+    pub fn save(&self, path: &Path) -> std::io::Result<()> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(path, self.to_ron())
+    }
+
+    /// How long it plays: [`Self::length`], or the end of its last item.
+    #[must_use]
+    pub fn duration(&self) -> f32 {
+        if self.length > 0.0 && self.length.is_finite() {
+            return self.length;
+        }
+        self.tracks
+            .iter()
+            .map(CutsceneTrack::end)
+            .filter(|t| t.is_finite())
+            .fold(0.0, f32::max)
+    }
+
+    /// The names of the entities its tracks are bound to, camera shots look
+    /// through, and keyframe tracks target, each once, in order.
+    #[must_use]
+    pub fn entities(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        let mut add = |name: &str| {
+            if !name.is_empty() && !out.iter().any(|n| n == name) {
+                out.push(name.to_string());
+            }
+        };
+        for track in &self.tracks {
+            add(track.entity());
+            match track {
+                CutsceneTrack::Camera { shots } => shots.iter().for_each(|s| add(&s.through)),
+                CutsceneTrack::Keyframes { clip, .. } => {
+                    clip.tracks.iter().for_each(|t| add(&t.target));
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// The camera at `time`: the last shot started by then, blending from
+    /// the one before while its blend lasts. `None` before the first shot
+    /// (the game's camera shows) or without a Camera track.
+    #[must_use]
+    pub fn camera_at(&self, time: f32) -> Option<CameraSample<'_>> {
+        let shots = self.tracks.iter().find_map(|t| match t {
+            CutsceneTrack::Camera { shots } if !shots.is_empty() => Some(shots),
+            _ => None,
+        })?;
+        let i = shots.partition_point(|s| s.time <= time);
+        if i == 0 {
+            return None;
+        }
+        let to = &shots[i - 1];
+        let into = time - to.time;
+        if i >= 2 && to.blend > 0.0 && into < to.blend {
+            let w = to.ease.apply((into / to.blend).clamp(0.0, 1.0));
+            return Some(CameraSample {
+                from: Some(&shots[i - 2]),
+                to,
+                weight: w,
+            });
+        }
+        Some(CameraSample {
+            from: None,
+            to,
+            weight: 1.0,
+        })
+    }
+
+    /// The fade colour at `time` (from the first Fade track): before its
+    /// first key, clear; after its last, the last key's colour. `None`
+    /// when the screen is clear.
+    #[must_use]
+    pub fn fade_at(&self, time: f32) -> Option<[f32; 4]> {
+        let keys = self.tracks.iter().find_map(|t| match t {
+            CutsceneTrack::Fade { keys } if !keys.is_empty() => Some(keys),
+            _ => None,
+        })?;
+        let i = keys.partition_point(|k| k.time <= time);
+        let color = if i == 0 {
+            return None;
+        } else if i >= keys.len() {
+            keys[keys.len() - 1].color
+        } else {
+            let (a, b) = (&keys[i - 1], &keys[i]);
+            let span = b.time - a.time;
+            let w = if span > 0.0 {
+                a.ease.apply(((time - a.time) / span).clamp(0.0, 1.0))
+            } else {
+                1.0
+            };
+            std::array::from_fn(|c| lerp(a.color[c], b.color[c], w))
+        };
+        (color[3] > 0.001).then_some(color)
+    }
+
+    /// The subtitle showing at `time` (the latest line still up), if any.
+    #[must_use]
+    pub fn subtitle_at(&self, time: f32) -> Option<&str> {
+        let mut best: Option<&Line> = None;
+        for track in &self.tracks {
+            if let CutsceneTrack::Subtitles { lines } = track {
+                for line in lines {
+                    if line.time <= time
+                        && time < line.time + line.duration
+                        && best.is_none_or(|b| line.time >= b.time)
+                    {
+                        best = Some(line);
+                    }
+                }
+            }
+        }
+        best.map(|l| l.text.as_str())
+    }
+
+    /// What's wrong with the cutscene, for `automata check` and editors:
+    /// items at odd times, tracks missing their entity, animations with
+    /// nothing to play, sounds without a file, keyframe clip problems.
+    #[must_use]
+    #[allow(clippy::too_many_lines)]
+    pub fn problems(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        if !self.length.is_finite() || self.length < 0.0 {
+            out.push(format!("its length ({}) isn't a time", self.length));
+        }
+        let duration = self.duration();
+        let mut cameras = 0;
+        let mut fades = 0;
+        for (n, track) in self.tracks.iter().enumerate() {
+            let who = if track.entity().is_empty() {
+                format!("track {} ({})", n + 1, track.kind())
+            } else {
+                format!("track {} ({} of {})", n + 1, track.kind(), track.entity())
+            };
+            for t in track.times() {
+                if !t.is_finite() || t < 0.0 {
+                    out.push(format!("{who}: an item at {t} isn't a time"));
+                } else if self.length > 0.0 && t > self.length + 1e-4 {
+                    out.push(format!(
+                        "{who}: an item at {t}s is after the end ({}s)",
+                        self.length
+                    ));
+                }
+            }
+            let needs_entity = matches!(
+                track,
+                CutsceneTrack::Animation { .. }
+                    | CutsceneTrack::Video { .. }
+                    | CutsceneTrack::Visibility { .. }
+            );
+            if needs_entity && track.entity().trim().is_empty() {
+                out.push(format!("{who} has no entity"));
+            }
+            match track {
+                CutsceneTrack::Camera { shots } => {
+                    cameras += 1;
+                    for s in shots {
+                        let numbers = s.eye.iter().chain(&s.target).chain([&s.fov, &s.blend]);
+                        if numbers.into_iter().any(|v| !v.is_finite()) {
+                            out.push(format!("{who}: the shot at {}s isn't all numbers", s.time));
+                        } else if s.through.is_empty()
+                            && s.eye
+                                .iter()
+                                .zip(&s.target)
+                                .all(|(a, b)| (a - b).abs() < 1e-6)
+                        {
+                            out.push(format!(
+                                "{who}: the shot at {}s looks at its own eye",
+                                s.time
+                            ));
+                        } else if s.through.is_empty() && !(1.0..=179.0).contains(&s.fov) {
+                            out.push(format!(
+                                "{who}: the shot at {}s has a field of view of {}° (1 to 179)",
+                                s.time, s.fov
+                            ));
+                        }
+                        if s.blend < 0.0 {
+                            out.push(format!(
+                                "{who}: the shot at {}s blends for {}s",
+                                s.time, s.blend
+                            ));
+                        }
+                    }
+                }
+                CutsceneTrack::Animation { clips, .. } => {
+                    for c in clips {
+                        if c.clip.trim().is_empty() == c.state.trim().is_empty() {
+                            out.push(format!(
+                                "{who}: the item at {}s needs a clip or a state (one of them)",
+                                c.time
+                            ));
+                        }
+                        if !c.speed.is_finite() || !c.fade.is_finite() || c.fade < 0.0 {
+                            out.push(format!(
+                                "{who}: the item at {}s has a bad speed or fade",
+                                c.time
+                            ));
+                        }
+                    }
+                }
+                CutsceneTrack::Keyframes { clip, start, .. } => {
+                    for p in clip.problems() {
+                        out.push(format!("{who}: {p}"));
+                    }
+                    if clip
+                        .tracks
+                        .iter()
+                        .any(|t| crate::key_clip::bone_property(&t.property).is_some())
+                    {
+                        out.push(format!(
+                            "{who}: bone tracks don't play in cutscenes (key them into a clip \
+                             file and play it on an Animation track)"
+                        ));
+                    }
+                    if !start.is_finite() {
+                        out.push(format!("{who}: its start isn't a time"));
+                    }
+                }
+                CutsceneTrack::Audio { sounds } => {
+                    for s in sounds {
+                        if s.sound.trim().is_empty() {
+                            out.push(format!("{who}: the sound at {}s has no file", s.time));
+                        }
+                        let numbers = [s.volume, s.pitch, s.fade_in, s.fade_out, s.duration];
+                        if numbers.iter().any(|v| !v.is_finite() || *v < 0.0) {
+                            out.push(format!(
+                                "{who}: the sound at {}s has a bad volume, pitch, fade or \
+                                 duration",
+                                s.time
+                            ));
+                        }
+                    }
+                }
+                CutsceneTrack::Video { .. } | CutsceneTrack::Visibility { .. } => {}
+                CutsceneTrack::Events { events } => {
+                    for e in events {
+                        if e.name.trim().is_empty() {
+                            out.push(format!("{who}: the event at {}s has no name", e.time));
+                        } else if e.name.contains(':') {
+                            out.push(format!(
+                                "{who}: event names can't contain ':' ({:?})",
+                                e.name
+                            ));
+                        } else if RESERVED_EVENTS.contains(&e.name.trim()) {
+                            out.push(format!(
+                                "{who}: {:?} is the cutscene's own news (cutscene:{}); name the \
+                                 event something else",
+                                e.name, e.name
+                            ));
+                        }
+                    }
+                }
+                CutsceneTrack::Subtitles { lines } => {
+                    for l in lines {
+                        if l.text.trim().is_empty() {
+                            out.push(format!("{who}: the line at {}s has no text", l.time));
+                        }
+                        if !(l.duration.is_finite() && l.duration > 0.0) {
+                            out.push(format!(
+                                "{who}: the line at {}s shows for {}s",
+                                l.time, l.duration
+                            ));
+                        }
+                    }
+                }
+                CutsceneTrack::Fade { keys } => {
+                    fades += 1;
+                    for k in keys {
+                        if k.color
+                            .iter()
+                            .any(|c| !c.is_finite() || !(0.0..=1.0).contains(c))
+                        {
+                            out.push(format!(
+                                "{who}: the key at {}s has a colour outside 0 to 1",
+                                k.time
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        if cameras > 1 {
+            out.push("only the first Camera track is used".into());
+        }
+        if fades > 1 {
+            out.push("only the first Fade track is used".into());
+        }
+        if duration <= 0.0 && !self.tracks.is_empty() {
+            out.push("it lasts 0 seconds (give it a length or items later on)".into());
+        }
+        out
+    }
+}
+
+/// Why a cutscene didn't load.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CutsceneError {
+    /// No file at the path.
+    NotFound(String),
+    /// The file isn't a cutscene.
+    Invalid {
+        /// The path asked for.
+        path: String,
+        /// What's wrong.
+        message: String,
+    },
+}
+
+impl std::fmt::Display for CutsceneError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            CutsceneError::NotFound(p) => write!(f, "cutscene not found: {p}"),
+            CutsceneError::Invalid { path, message } => {
+                write!(f, "{path} isn't a cutscene: {message}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for CutsceneError {}
+
+type Entry = (Option<SystemTime>, Result<Arc<Cutscene>, String>);
+
+static CUTSCENES: Mutex<BTreeMap<PathBuf, Entry>> = Mutex::new(BTreeMap::new());
+
+/// Loads a cutscene through the shared cache: relative paths resolve like
+/// model paths (against the asset root, then the working directory); a
+/// file that changed on disk is read again.
+///
+/// # Errors
+/// The file is missing or isn't a cutscene.
+pub fn load_cutscene(path: &str) -> Result<Arc<Cutscene>, CutsceneError> {
+    let resolved = crate::resolve(path);
+    let key = std::fs::canonicalize(&resolved).unwrap_or(resolved);
+    let stamp = crate::modified(&key);
+    if stamp.is_none() {
+        return Err(CutsceneError::NotFound(path.to_string()));
+    }
+    let invalid = |message: String| CutsceneError::Invalid {
+        path: path.to_string(),
+        message,
+    };
+    if let Some((t, result)) = CUTSCENES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&key)
+    {
+        if *t == stamp {
+            return result.clone().map_err(invalid);
+        }
+    }
+    let result = std::fs::read_to_string(&key)
+        .map_err(|e| e.to_string())
+        .and_then(|text| Cutscene::parse(&text))
+        .map(Arc::new);
+    CUTSCENES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(key, (stamp, result.clone()));
+    result.map_err(invalid)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::key_clip::KeyValue;
+
+    const SAMPLE: &str = r#"(
+        length: 6.0,
+        tracks: [
+            Camera(shots: [
+                (time: 0.0, eye: (0, 2, 8), target: (0, 1, 0)),
+                (time: 3.0, eye: (4, 2, 4), target: (0, 1, 0), fov: 40, blend: 2.0, ease: "in_out_sine"),
+                (time: 5.0, through: "Cam"),
+            ]),
+            Animation(entity: "Hero", clips: [(time: 0.5, clip: "Wave", fade: 0.2), (time: 4, state: "Idle")]),
+            Keyframes(entity: "Door", start: 1.0, clip: (looping: false, tracks: [
+                (property: "transform.position", keys: [(time: 0, value: (0, 0, 0)), (time: 2, value: (0, 3, 0))]),
+            ])),
+            Audio(sounds: [(time: 0, sound: "music.ogg", fade_in: 1.0, keep: true)]),
+            Video(entity: "Screen", cues: [(time: 2, op: Play), (time: 4, op: Stop)]),
+            Visibility(entity: "Ghost", keys: [(time: 0, visible: false), (time: 2.5, visible: true)]),
+            Events(events: [(time: 2.0, name: "boom")]),
+            Subtitles(lines: [(time: 1, duration: 2, text: "intro.hello")]),
+            Fade(keys: [(time: 0, color: (0, 0, 0, 1)), (time: 1, color: (0, 0, 0, 0)), (time: 5, color: (0, 0, 0, 0)), (time: 6, color: (0, 0, 0, 1))]),
+        ],
+    )"#;
+
+    #[test]
+    fn a_cutscene_file_parses_samples_and_round_trips() {
+        let c = Cutscene::parse(SAMPLE).unwrap();
+        assert_eq!(c.tracks.len(), 9);
+        assert!(c.problems().is_empty(), "{:?}", c.problems());
+        assert!((c.duration() - 6.0).abs() < 1e-6);
+        assert_eq!(c.entities(), ["Cam", "Hero", "Door", "Screen", "Ghost"]);
+        // Camera: a cut, then a blend, then a look through.
+        let s = c.camera_at(1.0).unwrap();
+        assert!(s.from.is_none());
+        assert_eq!(
+            s.to.eye.map(f32::to_bits),
+            [0.0_f32, 2.0, 8.0].map(f32::to_bits)
+        );
+        let s = c.camera_at(4.0).unwrap();
+        assert!(s.from.is_some() && (s.weight - 0.5).abs() < 1e-4);
+        assert_eq!(c.camera_at(5.5).unwrap().to.through, "Cam");
+        // Fades and subtitles.
+        assert_eq!(c.fade_at(0.0), Some([0.0, 0.0, 0.0, 1.0]));
+        assert!((c.fade_at(0.5).unwrap()[3] - 0.5).abs() < 1e-4);
+        assert_eq!(c.fade_at(3.0), None);
+        assert_eq!(c.subtitle_at(2.0), Some("intro.hello"));
+        assert_eq!(c.subtitle_at(3.5), None);
+        let text = c.to_ron();
+        assert!(text.starts_with("// A cutscene"), "{text}");
+        assert_eq!(Cutscene::parse(&text).unwrap(), c, "{text}");
+    }
+
+    #[test]
+    fn problems_name_the_track_and_the_item() {
+        let mut c = Cutscene::new();
+        c.tracks.push(CutsceneTrack::Animation {
+            entity: String::new(),
+            clips: vec![AnimItem {
+                time: -1.0,
+                clip: String::new(),
+                state: String::new(),
+                layer: String::new(),
+                fade: 0.0,
+                speed: 1.0,
+                looping: false,
+            }],
+        });
+        let mut clip = KeyClip::new();
+        clip.key(
+            "",
+            "transform.nope",
+            0.0,
+            KeyValue::Float(1.0),
+            Ease::Linear,
+        );
+        c.tracks.push(CutsceneTrack::Keyframes {
+            entity: "Door".into(),
+            start: 0.0,
+            clip,
+        });
+        c.tracks.push(CutsceneTrack::Events {
+            events: vec![EventItem {
+                time: 1.0,
+                name: "a:b".into(),
+            }],
+        });
+        let p = c.problems();
+        let all = p.join("\n");
+        assert!(
+            all.contains("track 1 (Animation): an item at -1 isn't a time"),
+            "{all}"
+        );
+        assert!(all.contains("track 1 (Animation) has no entity"), "{all}");
+        assert!(all.contains("needs a clip or a state"), "{all}");
+        assert!(all.contains("track 2 (Keyframes of Door)"), "{all}");
+        assert!(all.contains("can't contain ':'"), "{all}");
+    }
+
+    #[test]
+    fn cutscene_paths_are_recognised() {
+        assert!(is_cutscene_path(Path::new("cutscenes/Intro.Cutscene.ron")));
+        assert!(!is_cutscene_path(Path::new("anims/door.clip.ron")));
+    }
+}

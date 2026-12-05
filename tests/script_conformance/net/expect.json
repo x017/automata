@@ -1,0 +1,12 @@
+{
+  "frames": 5,
+  "entities": {
+    "Talker": {
+      "attributes": {
+        "mode": "offline", "offline": true, "me": 1, "players": 0,
+        "bad_name_raises": true, "bad_data_raises": true,
+        "heard": 2, "last": 3, "sender": 1, "heard_on": 3
+      }
+    }
+  }
+}

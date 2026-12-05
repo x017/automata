@@ -1,0 +1,164 @@
+// A keyframe clip: tracks of keys by property path, played by an
+// Animation component that lists it in clip_files (as "bow").
+(
+    length: 3.0,
+    looping: true,
+    tracks: [
+        (
+            property: "bone.DEF-upper_arm.L.rotation",
+            keys: [
+                (
+                    time: 0.0,
+                    value: (91.921, 59.737, -167.625),
+                    ease: "in_out_sine",
+                ),
+                (
+                    time: 1.0,
+                    value: (68.108, 10.484, -132.821),
+                    ease: "in_out_sine",
+                ),
+                (
+                    time: 1.8,
+                    value: (68.108, 10.484, -132.821),
+                    ease: "in_out_sine",
+                ),
+                (
+                    time: 2.8,
+                    value: (91.921, 59.737, -167.625),
+                    ease: "in_out_sine",
+                ),
+                (
+                    time: 3.0,
+                    value: (91.921, 59.737, -167.625),
+                    ease: "in_out_sine",
+                ),
+            ],
+        ),
+        (
+            property: "bone.DEF-upper_arm.R.rotation",
+            keys: [
+                (
+                    time: 0.0,
+                    value: (91.921, -59.737, 167.625),
+                    ease: "in_out_sine",
+                ),
+                (
+                    time: 1.0,
+                    value: (68.108, -10.484, 132.821),
+                    ease: "in_out_sine",
+                ),
+                (
+                    time: 1.8,
+                    value: (68.108, -10.484, 132.821),
+                    ease: "in_out_sine",
+                ),
+                (
+                    time: 2.8,
+                    value: (91.921, -59.737, 167.625),
+                    ease: "in_out_sine",
+                ),
+                (
+                    time: 3.0,
+                    value: (91.921, -59.737, 167.625),
+                    ease: "in_out_sine",
+                ),
+            ],
+        ),
+        (
+            property: "bone.DEF-spine.001.rotation",
+            keys: [
+                (
+                    time: 0.0,
+                    value: (-7.42, 0.0, 0.0),
+                    ease: "in_out_sine",
+                ),
+                (
+                    time: 1.0,
+                    value: (20.58, 0.0, 0.0),
+                    ease: "in_out_sine",
+                ),
+                (
+                    time: 1.8,
+                    value: (20.58, 0.0, 0.0),
+                    ease: "in_out_sine",
+                ),
+                (
+                    time: 2.8,
+                    value: (-7.42, 0.0, 0.0),
+                    ease: "in_out_sine",
+                ),
+                (
+                    time: 3.0,
+                    value: (-7.42, 0.0, 0.0),
+                    ease: "in_out_sine",
+                ),
+            ],
+        ),
+        (
+            property: "bone.DEF-spine.002.rotation",
+            keys: [
+                (
+                    time: 0.0,
+                    value: (-8.864, 0.0, 0.0),
+                    ease: "in_out_sine",
+                ),
+                (
+                    time: 1.0,
+                    value: (9.136, 0.0, 0.0),
+                    ease: "in_out_sine",
+                ),
+                (
+                    time: 1.8,
+                    value: (9.136, 0.0, 0.0),
+                    ease: "in_out_sine",
+                ),
+                (
+                    time: 2.8,
+                    value: (-8.864, 0.0, 0.0),
+                    ease: "in_out_sine",
+                ),
+                (
+                    time: 3.0,
+                    value: (-8.864, 0.0, 0.0),
+                    ease: "in_out_sine",
+                ),
+            ],
+        ),
+        (
+            property: "bone.DEF-neck.rotation",
+            keys: [
+                (
+                    time: 0.0,
+                    value: (12.744, 0.0, 0.0),
+                    ease: "in_out_sine",
+                ),
+                (
+                    time: 1.0,
+                    value: (24.744, 0.0, 0.0),
+                    ease: "in_out_sine",
+                ),
+                (
+                    time: 1.8,
+                    value: (24.744, 0.0, 0.0),
+                    ease: "in_out_sine",
+                ),
+                (
+                    time: 2.8,
+                    value: (12.744, 0.0, 0.0),
+                    ease: "in_out_sine",
+                ),
+                (
+                    time: 3.0,
+                    value: (12.744, 0.0, 0.0),
+                    ease: "in_out_sine",
+                ),
+            ],
+        ),
+    ],
+    events: [
+        (
+            time: 1.0,
+            name: "bowed",
+        ),
+    ],
+)

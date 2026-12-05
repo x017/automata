@@ -1,0 +1,18 @@
+{
+  "frames": 9,
+  "entities": {
+    "Hero": {
+      "attributes": {
+        "push": [3.0, 0.0, 0.0], "ground": "Ground",
+        "kind": "directional", "strength": 3.0, "falloff": "none", "has_zone": false,
+        "seen_off": false, "fan_on": false, "still_pushed": false, "launched": false
+      }
+    },
+    "Jumper": {
+      "attributes": {
+        "launch": [0.0, 8.0, 0.0], "launches": 1,
+        "pad_strength": 5.0, "pad_dir": [0.0, 1.0, 0.0]
+      }
+    }
+  }
+}

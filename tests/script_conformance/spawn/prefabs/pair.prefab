@@ -1,0 +1,21 @@
+(
+    version: 1,
+    entities: [
+        (
+            name: Some("Left"),
+            transform: Some((
+                position: (0.0, 0.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+        ),
+        (
+            name: Some("Right"),
+            transform: Some((
+                position: (1.0, 0.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+        ),
+    ],
+)

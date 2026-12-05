@@ -1,0 +1,704 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guide: Physics · AUTOMATA docs</title>
+<meta name="description" content="Rapier-powered rigid bodies in 3D and 2D, a character controller, and raycasts — stepped at a fixed rate (60 a second by default) so gameplay is identical at any frame rate, and drawn smoothly…">
+<meta name="theme-color" content="#000000">
+<link rel="stylesheet" href="../_static/docs.css">
+<script>window.DOCS_ROOT = "../";</script>
+<script defer src="../_static/search-index.js"></script>
+<script defer src="../../dither.js"></script>
+<script defer src="../_static/docs.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+  <button class="menu" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="sidebar">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+  </button>
+  <a class="wordmark" href="../../index.html">AUTOMATA</a>
+  <a class="section" href="../index.html">Docs</a>
+  <div class="search" role="search">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.6" fill="none"/><path d="M13.2 13.2 17 17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    <input id="search" type="search" placeholder="Search docs" autocomplete="off" spellcheck="false" aria-label="Search docs" aria-controls="results" aria-autocomplete="list">
+    <kbd>/</kbd>
+    <ul id="results" role="listbox" hidden></ul>
+  </div>
+  <a class="gh" href="https://github.com/x017/automata" rel="noopener">GitHub</a>
+</header>
+<div class="layout">
+  <nav class="sidebar" id="sidebar" aria-label="Documentation"><div class="nav-group"><h2>Start</h2><ul><li><a href="../index.html">Overview</a></li><li><a href="../getting-started.html">Getting started</a></li><li><a href="../tutorials/index.html">All tutorials</a></li></ul></div><div class="nav-group"><h2>Tutorials</h2><ul><li><a href="../tutorials/first-scene.html">Your first scene</a></li><li><a href="../tutorials/coin-collector.html">Coin collector</a></li><li><a href="../tutorials/third-person-camera.html">Third-person camera</a></li><li><a href="../tutorials/camera-rail.html">Camera rail &amp; intro shot</a></li><li><a href="../tutorials/lighting-and-mood.html">Lighting &amp; mood</a></li><li><a href="../tutorials/oberon-to-python.html">From Oberon to Python</a></li><li><a href="../tutorials/fps.html">A first-person shooter</a></li><li><a href="../tutorials/platformer.html">A 2D platformer</a></li><li><a href="../zero-to-hero.html">Zero to hero (Python)</a></li></ul></div><div class="nav-group"><h2>Oberon</h2><ul><li><a href="../oberon/index.html">Introduction</a></li><li><a href="../oberon/interface.html">The interface</a></li><li><a href="../oberon/command-line.html">The oberon command</a></li><li><a href="../oberon/tools-and-json.html">Tools, JSON &amp; headless runs</a></li><li><a href="../oberon/editor-link.html">The editor link</a></li><li><a href="../oberon/puck.html">AI assistants (Puck)</a></li><li><a href="../oberon/scripting.html">Scripting</a></li><li><a href="../oberon/cameras.html">Cameras</a></li><li><a href="../oberon/graphics.html">Graphics</a></li><li><a href="../oberon/code-editor.html">The code editor</a></li><li><a href="../oberon/ui-editor.html">The UI editor</a></li><li><a href="../oberon/materials.html">Materials</a></li><li><a href="../oberon/shaders.html">Custom shaders</a></li><li><a href="../oberon/models.html">Models</a></li><li><a href="../oberon/animation-graphs.html">Animation graphs</a></li><li><a href="../oberon/keyframe-clips.html">Keyframe clips</a></li><li><a href="../oberon/cutscenes.html">Cutscenes</a></li><li><a href="../oberon/attachments-and-ik.html">Attachments &amp; IK</a></li><li><a href="../oberon/ragdolls.html">Ragdolls</a></li><li><a href="../oberon/navigation.html">Navigation</a></li><li><a href="../oberon/ai.html">AI</a></li><li><a href="../oberon/2d.html">2D games</a></li><li><a href="../oberon/blockout.html">Blockout</a></li><li><a href="../oberon/modular-snapping.html">Modular snapping</a></li><li><a href="../oberon/terrain.html">Terrain</a></li><li><a href="../oberon/foliage.html">Grass &amp; foliage</a></li><li><a href="../oberon/prefab-brush.html">Prefab brush</a></li><li><a href="../oberon/audio.html">Audio</a></li><li><a href="../oberon/video.html">Video</a></li><li><a href="../oberon/prefabs-and-attributes.html">Prefabs &amp; attributes</a></li><li><a href="../oberon/multiplayer.html">Multiplayer</a></li><li><a href="../oberon/editor-workflow.html">Editor workflow</a></li><li><a href="../oberon/exporting.html">Exporting your game</a></li><li><a href="../oberon/steam.html">Steam</a></li><li><a href="../oberon/shortcuts.html">Keyboard shortcuts</a></li></ul></div><div class="nav-group"><h2>Python guides</h2><ul><li><a href="game-loop.html">The game loop</a></li><li><a href="scenes-and-entities.html">Scenes &amp; entities</a></li><li><a href="rendering-and-lights.html">Rendering &amp; lights</a></li><li><a href="grass-and-foliage.html">Grass &amp; foliage</a></li><li><a href="cameras.html">Cameras</a></li><li><a href="input.html">Input</a></li><li><a href="touch-controls.html">Touch controls</a></li><li><a href="physics.html" aria-current="page">Physics</a></li><li><a href="events-and-resources.html">Events &amp; resources</a></li><li><a href="oop-style.html">OOP style</a></li><li><a href="scene-files.html">Scene files</a></li><li><a href="project-structure.html">Project structure</a></li><li><a href="testing.html">Testing</a></li><li><a href="performance.html">Performance</a></li></ul></div><div class="nav-group"><h2>Reference</h2><ul><li><a href="../api-reference.html">API reference</a></li><li><a href="../cookbook.html">Cookbook</a></li></ul></div><div class="nav-group"><h2>Engine</h2><ul><li><a href="../engine/architecture.html">Architecture</a></li><li><a href="../engine/development.html">Development</a></li><li><a href="../engine/api.html">API design</a></li><li><a href="../engine/oberon-design.html">Oberon design</a></li></ul></div></nav>
+  <main id="content" class="article">
+    <article class="prose">
+<h1>Guide: Physics</h1>
+<p>Rapier-powered rigid bodies in 3D and 2D, a character controller, and
+raycasts — stepped at a fixed rate (60 a second by default) so gameplay is
+identical at any frame rate, and drawn smoothly between steps.</p>
+<h2 id="bodies">Bodies<a class="anchor" href="#bodies" aria-label="Link to this section">#</a></h2>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>at.RigidBody.dynamic()              <span class="tok-c"># gravity, forces, collisions — crates, balls</span>
+at.RigidBody.fixed()                <span class="tok-c"># never moves — floors, walls, platforms</span>
+at.RigidBody.kinematic_velocity()   <span class="tok-c"># you set velocity; physics resolves collisions</span>
+at.RigidBody.kinematic_position()   <span class="tok-c"># you set position; it pushes dynamic bodies</span></code></pre></div>
+<p>Fine-tuning: `at.RigidBody(body_type="dynamic", gravity_scale=1.0,
+linear_damping=0.0, angular_damping=0.0, enabled=True)`, plus the
+<a href="#body-settings">body settings</a> below.</p>
+<h3 id="body-settings">Body settings<a class="anchor" href="#body-settings" aria-label="Link to this section">#</a></h3>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>at.RigidBody(<span class="tok-s">&quot;dynamic&quot;</span>, lock_rotation=<span class="tok-s">&quot;z&quot;</span>)         <span class="tok-c"># slides, never tips over</span>
+at.RigidBody(<span class="tok-s">&quot;dynamic&quot;</span>, lock_position=<span class="tok-s">&quot;z&quot;</span>)         <span class="tok-c"># stays on a 2D-style plane</span>
+at.RigidBody(<span class="tok-s">&quot;dynamic&quot;</span>, lock_rotation=<span class="tok-s">&quot;xyz&quot;</span>)       <span class="tok-c"># never turns at all</span>
+at.RigidBody(<span class="tok-s">&quot;dynamic&quot;</span>, fast=<span class="tok-b">True</span>)                 <span class="tok-c"># bullets, pellets, thrown spears</span>
+at.RigidBody(<span class="tok-s">&quot;dynamic&quot;</span>, max_speed=<span class="tok-n">4.0</span>)             <span class="tok-c"># floats down, never runs away</span></code></pre></div>
+<ul><li><strong>Locks</strong> freeze movement or turning along the named axes (letters
+<code>&quot;x&quot;</code>, <code>&quot;y&quot;</code>, <code>&quot;z&quot;</code>, or a tuple of three booleans). A locked axis
+ignores gravity, hits and impulses alike. In 2D only <code>lock_rotation=&quot;z&quot;</code>
+means anything for turning.</li><li><strong>Fast</strong> (continuous collision) sweeps the body along its whole path
+every step, so it can't skip past something thin between two steps.
+Fixed walls and floors already stop every dynamic body this way, Fast or
+not. Fast is for hitting things that <strong>move</strong>: kinematic doors and
+platforms, and other bodies. It costs a little time per body, so tick
+it only on small fast things.</li><li><strong>Max Speed</strong> caps the body's speed in units a second (0, the default,
+means no cap). A crate with <code>max_speed=4</code> falls at 4 a second whatever
+the gravity.</li></ul>
+<p>In Oberon the Rigidbody section has <strong>Lock Move</strong> and <strong>Lock Turn</strong> rows
+(X, Y, Z boxes; in 2D, Lock Move X Y and <strong>Lock Rotation</strong>), a <strong>Fast</strong>
+box and <strong>Max Speed</strong>. <a href="https://github.com/x017/automata/blob/main/examples/oberon/cloud_tower/README.md" rel="noopener">Cloud Tower</a>
+shows all three: crates that never tip and float down, and a hopper of
+Fast pellets that never skip past a sliding gate.</p>
+<h2 id="colliders">Colliders<a class="anchor" href="#colliders" aria-label="Link to this section">#</a></h2>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>at.Collider3D.cuboid(x, y, z)   <span class="tok-c"># FULL sizes — match Transform.scale exactly</span>
+at.Collider3D.ball(radius)
+at.Collider3D.capsule(half_height, radius)
+at.Collider3D.mesh(<span class="tok-s">&quot;models/platform.glb&quot;</span>)         <span class="tok-c"># the model&#x27;s own triangles</span>
+at.Collider3D.convex_hull(<span class="tok-s">&quot;models/crate.glb&quot;</span>)     <span class="tok-c"># shrink-wrapped around it</span>
+
+at.Collider2D.cuboid(x, y)
+at.Collider2D.ball(radius)
+at.Collider2D.capsule(half_height, radius)
+at.Collider2D.polygon(points) / .segment(a, b) / .polyline(points, closed=<span class="tok-b">False</span>)
+at.Collider2D.outline(<span class="tok-s">&quot;sprites/rock.png&quot;</span>, size=(<span class="tok-n">1</span>, <span class="tok-n">1</span>))   <span class="tok-c"># traced from a picture</span></code></pre></div>
+<p>2D also has polygons, segments and polylines; see <a href="#2d-shapes">2D shapes</a>.</p>
+<p>Chainable material modifiers: <code>.friction(0.8)</code>, <code>.restitution(0.3)</code>
+(bounciness), <code>.density(2.0)</code>, <code>.sensor(True)</code> (detect overlap without
+blocking movement — pickups, triggers).</p>
+<aside class="note"><p><strong>Collider sizes are full sizes.</strong> <code>Transform(scale=(40, 1, 40))</code> pairs
+with <code>Collider3D.cuboid(40, 1, 40)</code>. Get this wrong and things float or
+sink by exactly half.</p></aside>
+<h3 id="colliders-from-models">Colliders from models<a class="anchor" href="#colliders-from-models" aria-label="Link to this section">#</a></h3>
+<p><code>mesh</code> and <code>convex_hull</code> take a model file (relative to the scene, like
+<code>MeshRenderer.model</code>) and build the shape from it when the scene starts,
+after the model's import settings and at the entity's scale. The scene
+stores only the path.</p>
+<ul><li><strong>Mesh</strong> is exact: rays and characters hit the real triangles, so
+ramps, arches and bevelled platforms behave as they look. Use it for
+static scenery (no rigid body, or a static or kinematic one). A triangle
+mesh has no inside, so it can't give a dynamic body mass: on a dynamic
+body it plays as its convex hull, and Oberon and <strong>Build Game</strong> flag it.</li><li><strong>Convex hull</strong> wraps the model like shrink-film: no dents or holes. Use
+it for dynamic bodies a box or capsule fits badly.</li><li>Boxes, balls and capsules are still the cheapest. Prefer them when they
+fit.</li></ul>
+<p>An empty path, <code>Collider3D.mesh(&quot;&quot;)</code>, means the entity's own mesh: the
+triangles its <code>MeshRenderer</code> draws (a custom mesh, or a model). Oberon's
+<strong>Convert to Mesh</strong> sets this up for converted blocks.</p>
+<p><a href="../oberon/blockout.html">Blocks</a> need no collider at all: they're static
+scenery with their exact shape, holes from subtract blocks included. A
+block with its own <code>Collider3D</code> collides with that collider instead.</p>
+<aside class="note"><p><strong>2D and 3D are separate worlds.</strong> A <code>Collider2D</code> never touches a
+<code>Collider3D</code>. Pick one per game; per entity, use the matching family.</p></aside>
+<h2 id="physics-rate-and-smooth-motion">Physics rate and smooth motion<a class="anchor" href="#physics-rate-and-smooth-motion" aria-label="Link to this section">#</a></h2>
+<p>Physics runs in fixed steps, 60 a second unless the scene says otherwise,
+whatever the screen's refresh rate. A frame runs as many steps as the
+time since the last one holds (at most five; after a long stall the
+backlog is dropped). So a 30 FPS phone and a 240 Hz monitor run the game
+at the same speed.</p>
+<p>A scene can set its own rate and smoothing with one <strong>Physics Settings</strong>
+component (in Oberon: add it to any entity, usually an empty one called
+"Physics"):</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>scene.add(at.Entity(<span class="tok-s">&quot;Physics&quot;</span>).add(at.PhysicsSettings(rate=<span class="tok-n">60</span>, smooth=<span class="tok-b">True</span>)))</code></pre></div>
+<div class="table"><table><thead><tr><th>Setting</th><th>What it does</th></tr></thead><tbody><tr><td><code>rate</code></td><td>Steps per second, 10 to 240 (Oberon offers 30, 60 and 120). <strong>30</strong> halves the physics cost (phones, hundreds of bodies). <strong>120</strong> is steadier for fast objects and tall stacks.</td></tr><tr><td><code>smooth</code></td><td><strong>Smooth Motion</strong> (on by default): each drawn frame shows dynamic bodies and characters part-way between their last two steps, so they move as smoothly as the screen draws instead of stuttering between 60 positions a second. It costs one step of delay (17 ms at 60). Off shows each step as it is.</td></tr></tbody></table></div>
+<p>With smoothing on, an entity's <code>transform</code> holds the smoothed pose during
+the frame, so cameras and labels that follow it don't jitter against it.
+Physics itself always uses the true pose. Setting a position from a script
+still teleports the body there at once, unsmoothed. Kinematic and fixed
+bodies move when your script moves them, so they aren't smoothed.</p>
+<p>Headless runs (<code>headless=True</code> with no <code>target_fps</code> and no <code>fixed_delta</code>)
+take exactly one step per frame, since there's no real time to follow, so
+tests can count frames. Give them <code>fixed_delta=1/60</code> to follow game time
+instead.</p>
+<h2 id="collision-layers">Collision layers<a class="anchor" href="#collision-layers" aria-label="Link to this section">#</a></h2>
+<p>By default everything collides with everything. <strong>Collision layers</strong> let a
+scene say otherwise: bullets that pass through their shooter, coins that
+only the player touches, a ghost that walks through walls, or a ray that
+only looks for enemies.</p>
+<p>A scene names up to 15 layers after <strong>Default</strong> in its Physics Settings,
+and lists the pairs that pass through each other:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>scene.add(at.Entity(<span class="tok-s">&quot;Physics&quot;</span>).add(at.PhysicsSettings(
+    layers=[<span class="tok-s">&quot;Player&quot;</span>, <span class="tok-s">&quot;Enemies&quot;</span>, <span class="tok-s">&quot;Bullets&quot;</span>, <span class="tok-s">&quot;World&quot;</span>],
+    ignore=[(<span class="tok-s">&quot;Bullets&quot;</span>, <span class="tok-s">&quot;Bullets&quot;</span>), (<span class="tok-s">&quot;Enemies&quot;</span>, <span class="tok-s">&quot;Enemies&quot;</span>)],
+)))</code></pre></div>
+<p>Every collider is on one layer (Default unless it says otherwise), and
+tilemaps and terrain have one too:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>at.Collider3D.ball(<span class="tok-n">0.2</span>).layer(<span class="tok-s">&quot;Bullets&quot;</span>)
+at.Collider2D.cuboid(<span class="tok-n">0.6</span>, <span class="tok-n">0.9</span>).layer(<span class="tok-s">&quot;Player&quot;</span>)
+at.Tilemap.from_rows(rows, legend, collision_layer=<span class="tok-s">&quot;World&quot;</span>)
+at.Terrain(size=<span class="tok-n">64</span>, collision_layer=<span class="tok-s">&quot;World&quot;</span>)</code></pre></div>
+<p>Two colliders touch when their layers aren't an ignored pair. A collider
+can narrow that further with <code>collides_with</code>: it then only touches the
+layers it lists (and only those whose own layer lets it):</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>at.Collider3D.ball(<span class="tok-n">0.35</span>).collides_with([<span class="tok-s">&quot;World&quot;</span>])   <span class="tok-c"># only the level</span>
+at.Collider3D.ball(<span class="tok-n">0.35</span>).collides_with(<span class="tok-b">None</span>)        <span class="tok-c"># back to its layer&#x27;s say</span></code></pre></div>
+<p>Layers apply to everything physical: bodies, triggers (a sensor only
+reports what its layer touches), characters (a character walks through
+what its layer ignores), joints' bodies, tilemaps and terrain. Rays take
+<code>layers=</code> to see only those layers, Default included by name:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>hit = ctx.physics.raycast(eye, forward, <span class="tok-n">30</span>, ignore=entity, layers=[<span class="tok-s">&quot;Enemies&quot;</span>, <span class="tok-s">&quot;World&quot;</span>])
+key = ctx.physics.cast_ray(origin, direction, layers=[<span class="tok-s">&quot;World&quot;</span>])</code></pre></div>
+<p>Layer names match exactly ("Default" in any case). A name that isn't in
+the scene's Physics Settings counts as Default, and <code>automata check</code>
+warns about it. Renaming or removing a layer in Oberon updates every
+collider, tilemap and terrain in the scene.</p>
+<p>In Oberon, the <strong>Physics Settings</strong> section has a <strong>Collision Layers</strong>
+list. Click a name to rename it; the menu beside it ticks the layers it
+collides with; <strong>✕</strong> removes it (whatever was on it goes to Default) and
+<strong>+ Add Layer</strong> adds one. Colliders, solid tilemaps and solid terrain get
+a <strong>Layer</strong> row, and colliders a <strong>Collides With</strong> row once the scene has
+layers. <a href="https://github.com/x017/automata/blob/main/examples/oberon/sorting_yard/README.md" rel="noopener">Sorting Yard</a>
+sorts falling balls with layers.</p>
+<h2 id="one-way-platforms">One-way platforms<a class="anchor" href="#one-way-platforms" aria-label="Link to this section">#</a></h2>
+<p>A one-way collider is solid from one side only: jump up through a ledge
+from below and land on it from above.</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>at.Collider2D.cuboid(<span class="tok-n">4</span>, <span class="tok-n">0.25</span>).one_way()            <span class="tok-c"># solid from above (0, 1)</span>
+at.Collider2D.cuboid(<span class="tok-n">0.25</span>, <span class="tok-n">4</span>).one_way((<span class="tok-n">1</span>, <span class="tok-n">0</span>))      <span class="tok-c"># solid from the right</span>
+at.Collider3D.cuboid(<span class="tok-n">4</span>, <span class="tok-n">0.25</span>, <span class="tok-n">4</span>).one_way()         <span class="tok-c"># solid from above (0, 1, 0)</span>
+at.Collider3D.cuboid(<span class="tok-n">4</span>, <span class="tok-n">0.25</span>, <span class="tok-n">4</span>).one_way(<span class="tok-b">None</span>)     <span class="tok-c"># solid all round again</span>
+
+at.Tilemap(<span class="tok-s">&quot;sprites/props.png&quot;</span>, <span class="tok-n">16</span>, <span class="tok-n">16</span>, cells, one_way=[<span class="tok-n">1</span>])  <span class="tok-c"># cell value 1 is one-way</span></code></pre></div>
+<p>The direction is the <strong>solid side</strong>, in the collider's own axes (turn the
+entity and the platform turns with it). Things moving into the platform
+from that side land on it; things coming from anywhere else pass through,
+until they're clear of it. On a tilemap, <code>one_way</code> lists cell values whose
+tiles are one-way from above (<code>-n</code> for auto-tile n-1, as in the cells); the
+rest of the map stays solid.</p>
+<p>To fall through the platform you stand on, call <code>drop_through</code> from a
+script:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">if</span> entity.grounded <span class="tok-k">and</span> ctx.input.just_pressed(<span class="tok-s">&quot;s&quot;</span>):
+    entity.drop_through(<span class="tok-n">0.25</span>)   <span class="tok-c"># ignore every one-way platform for 0.25 s</span></code></pre></div>
+<p>It works for character controllers and for dynamic bodies. Solid colliders
+stay solid. Calling it again while dropping keeps the longer time.</p>
+<p>In Oberon, a collider has a <strong>One-Way</strong> box and a <strong>Solid Side</strong> row. For
+a tilemap, pick a tile (or auto-tile) in its palette and tick <strong>One-Way
+Tile</strong>; the list under it names every one-way tile.
+<a href="https://github.com/x017/automata/blob/main/examples/oberon/cloud_tower/README.md" rel="noopener">Cloud Tower</a> is a tower
+of one-way planks and clouds.</p>
+<h2 id="2d-shapes">2D shapes<a class="anchor" href="#2d-shapes" aria-label="Link to this section">#</a></h2>
+<p>Besides boxes, circles and capsules, a 2D collider can be any outline:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>at.Collider2D.polygon([(<span class="tok-n">0</span>, <span class="tok-n">0</span>), (<span class="tok-n">2</span>, <span class="tok-n">0</span>), (<span class="tok-n">2</span>, <span class="tok-n">1</span>), (<span class="tok-n">1</span>, <span class="tok-n">0.4</span>), (<span class="tok-n">0</span>, <span class="tok-n">1</span>)])  <span class="tok-c"># solid; concave is fine</span>
+at.Collider2D.segment((<span class="tok-n">0</span>, <span class="tok-n">0</span>), (<span class="tok-n">4</span>, <span class="tok-n">2</span>))                              <span class="tok-c"># one thin line</span>
+at.Collider2D.polyline([(<span class="tok-n">0</span>, <span class="tok-n">0</span>), (<span class="tok-n">3</span>, <span class="tok-n">1</span>), (<span class="tok-n">6</span>, <span class="tok-n">0</span>)])                   <span class="tok-c"># thin lines through points</span>
+at.Collider2D.polyline(corners, closed=<span class="tok-b">True</span>)                      <span class="tok-c"># ...joined back to the first</span>
+
+<span class="tok-c"># A polygon traced round a picture&#x27;s opaque pixels, sized like a sprite:</span>
+at.Collider2D.outline(<span class="tok-s">&quot;sprites/props.png&quot;</span>, size=(<span class="tok-n">1</span>, <span class="tok-n">1</span>), columns=<span class="tok-n">8</span>, frame=<span class="tok-n">1</span>,
+                      flip_x=<span class="tok-b">False</span>, alpha=<span class="tok-n">0.5</span>, tolerance=<span class="tok-n">1.0</span>)</code></pre></div>
+<p>Points are in the collider's own axes (it turns with the entity and its
+<strong>Offset</strong> moves it), at most 256 of them.</p>
+<div class="table"><table><thead><tr><th>Shape</th><th>Inside</th><th>Use it for</th></tr></thead><tbody><tr><td><strong>Polygon</strong></td><td>Solid</td><td>Rocks, crates, anything that falls and tumbles</td></tr><tr><td><strong>Segment</strong></td><td>A line</td><td>Ramps, slopes, thin walls</td></tr><tr><td><strong>Polyline</strong></td><td>Lines only</td><td>Ground, tracks, hills, walls that stay put</td></tr></tbody></table></div>
+<p>A <strong>concave</strong> polygon (one with dents) is split into convex parts for you,
+so it falls and rests like any other body. A polyline is hollow: it is
+solid from either side, and something inside a closed polyline stays
+inside (a cage) instead of being pushed out. Give moving bodies polygons,
+not polylines.</p>
+<p><code>outline</code> traces round the pixels whose alpha is at least <code>alpha</code> (0 to</p>
+<ol><li>in one frame of a sprite sheet (<code>columns</code>, <code>rows</code>, <code>frame</code>), keeping the
+biggest opaque shape if there are several, then simplifies
+the outline so no point is more than <code>tolerance</code> pixels off. It raises
+<code>OSError</code> for a missing file and <code>ValueError</code> for a frame with nothing
+opaque in it.</li></ol>
+<p>A shape that can't collide (a polygon with fewer than 3 points or with all
+of them on a line, a zero-length segment) collides as a small ball and logs
+a warning saying why; the <code>polygon</code>/<code>segment</code>/<code>polyline</code> builders raise
+<code>ValueError</code> instead. <code>collider.shape</code> names the shape (<code>&quot;Polygon&quot;</code>, ...),
+<code>collider.points</code> lists its points and <code>collider.closed</code> says whether a
+polyline is closed.</p>
+<p><strong>Tilemaps</strong> collide as outlines too: the solid cells' edges are joined
+into closed polylines round each solid area. Bodies slide and roll across
+the cells without catching on the seams between them. (One-way tiles stay
+one box per row, as above.)</p>
+<p>In Oberon, the 2D view draws the selected entity's 2D collider. For a
+polygon, segment or polyline, drag a point's handle to move it, double-click
+a line to add a point and right-click a handle to remove one. <strong>Outline From
+Sprite</strong> in the Collider 2D section traces the entity's sprite. See
+<a href="../oberon/2d.html#collider-shapes">Oberon's 2D page</a>.
+<a href="https://github.com/x017/automata/blob/main/examples/oberon/pebble_hills/README.md" rel="noopener">Pebble Hills</a> uses every
+shape.</p>
+<h2 id="the-per-frame-toolbox">The per-frame toolbox<a class="anchor" href="#the-per-frame-toolbox" aria-label="Link to this section">#</a></h2>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>ctx.physics.grounded(player)                       <span class="tok-c"># standing on something?</span>
+ctx.physics.velocity(entity)                       <span class="tok-c"># current (vx, vy, vz)</span>
+ctx.physics.set_velocity(entity, (<span class="tok-n">0</span>, <span class="tok-n">5</span>, <span class="tok-n">0</span>))
+ctx.physics.apply_impulse(entity, (<span class="tok-n">0</span>, <span class="tok-n">300</span>, <span class="tok-n">0</span>))     <span class="tok-c"># one-shot kick</span>
+ctx.physics.apply_force(entity, (<span class="tok-n">10</span>, <span class="tok-n">0</span>, <span class="tok-n">0</span>))        <span class="tok-c"># continuous push</span>
+ctx.physics.gravity() / ctx.physics.set_gravity((<span class="tok-n">0</span>, -<span class="tok-n">9.81</span>, <span class="tok-n">0</span>))
+ctx.physics.body_count()
+
+key = ctx.physics.cast_ray(origin, direction, max_distance=<span class="tok-n">100.0</span>, exclude=player,
+                           layers=<span class="tok-b">None</span>)     <span class="tok-c"># layers=[&quot;World&quot;]: only those layers</span>
+hit = ctx.physics.ray_result(key)   <span class="tok-c"># (entity_id, point, normal, distance) or None</span>
+ctx.physics.water_height(x, z)      <span class="tok-c"># water surface height there, or None</span>
+ctx.water.splash(entity, <span class="tok-n">2.0</span>)       <span class="tok-c"># rings and foam (scene scripts; see Water)</span></code></pre></div>
+<p><code>ctx.physics2d</code> mirrors the essentials for the 2D world (<code>apply_impulse</code>,
+<code>grounded</code>, <code>body_count</code>).</p>
+<h2 id="asking-about-shapes">Asking about shapes<a class="anchor" href="#asking-about-shapes" aria-label="Link to this section">#</a></h2>
+<p>A ray is a thin line. To ask "would something this big fit there?" or
+"what's around me?", sweep or place a whole shape. Behaviour scripts
+(<code>update(entity, ctx)</code>) get these on <code>ctx.physics</code>, the same in Oberon's
+Play and in the game:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-c"># Sweeps: the first collider the shape would touch, or None.</span>
+hit = ctx.physics.cast_sphere(origin, <span class="tok-n">0.5</span>, direction, <span class="tok-n">20</span>, ignore=entity)
+hit = ctx.physics.cast_box(origin, (<span class="tok-n">1</span>, <span class="tok-n">2</span>, <span class="tok-n">1</span>), direction, <span class="tok-n">20</span>, rotation=(<span class="tok-n">0</span>, <span class="tok-n">0.5</span>, <span class="tok-n">0</span>))
+hit = ctx.physics.cast_circle((x, y), <span class="tok-n">0.3</span>, (<span class="tok-n">0</span>, <span class="tok-n">1</span>), <span class="tok-n">16</span>, ignore=entity)   <span class="tok-c"># 2D</span>
+hit = ctx.physics.cast_box((x, y), (<span class="tok-n">2</span>, <span class="tok-n">1</span>), (<span class="tok-n">0</span>, -<span class="tok-n">1</span>), <span class="tok-n">10</span>, rotation=<span class="tok-n">0.3</span>)  <span class="tok-c"># 2D (two sizes)</span>
+<span class="tok-k">if</span> hit:
+    hit.entity, hit.point, hit.normal, hit.distance
+
+<span class="tok-c"># Overlaps: every entity whose collider overlaps the shape, nearest first.</span>
+near = ctx.physics.overlap_sphere(entity, <span class="tok-n">3.0</span>)          <span class="tok-c"># an entity stands for its position</span>
+inside = ctx.physics.overlap_box((<span class="tok-n">0</span>, <span class="tok-n">1</span>, <span class="tok-n">0</span>), (<span class="tok-n">4</span>, <span class="tok-n">2</span>, <span class="tok-n">4</span>), layers=[<span class="tok-s">&quot;Enemies&quot;</span>])
+ctx.physics.overlap_circle((x, y), <span class="tok-n">0.7</span>)                 <span class="tok-c"># 2D</span>
+
+<span class="tok-c"># Points: every entity whose collider contains the point (3D, then 2D).</span>
+ctx.physics.point((x, y, z))</code></pre></div>
+<ul><li><strong>Sizes are full sizes</strong>, like colliders: <code>cast_box(origin, (1, 2, 1), ...)</code>
+sweeps a box 1 wide, 2 tall and 1 deep. Spheres and circles take a radius.</li><li><strong>3D or 2D:</strong> spheres and boxes with three sizes ask the 3D world;
+circles and boxes with two sizes ask the 2D one (its X and Y; hits have
+z = 0).</li><li><strong><code>rotation</code></strong> turns a box: XYZ Euler angles in radians in 3D, one
+angle in radians in 2D.</li><li><strong><code>distance</code></strong> is how far the shape moved before touching. A shape that
+starts out touching something hits it at distance 0, with the normal
+pointing out of it. <code>point</code> is where the two touch, on the collider hit.</li><li><strong><code>ignore</code></strong> skips one entity (usually the asker), <strong><code>layers</code></strong> only sees
+colliders on those <a href="#collision-layers">collision layers</a> (a name or a
+list; <code>&quot;Default&quot;</code> included). Sensors are never seen.</li><li><strong>Every question sees the colliders as they were at the start of the
+frame</strong>, like <code>raycast</code>: things moved earlier in the same frame haven't
+moved yet as far as the questions know.</li><li>Mesh colliders, open polylines and segments are only their surface:
+<code>point</code> inside a mesh room finds nothing, a sweep through its wall stops
+at the wall.</li></ul>
+<p>The engine's lower-level form, in <code>Game</code> callbacks, is
+<code>ctx.physics.cast_shape(shape, size, origin, direction, ...)</code>,
+<code>ctx.physics.overlap(shape, size, center, ...)</code> and
+<code>ctx.physics.point(point, ...)</code> with shapes named <code>&quot;sphere&quot;</code>, <code>&quot;box&quot;</code>,
+<code>&quot;circle&quot;</code> and <code>&quot;box2d&quot;</code> and half sizes; they return entity ids.</p>
+<h2 id="show-colliders">Show Colliders<a class="anchor" href="#show-colliders" aria-label="Link to this section">#</a></h2>
+<p>Turn on <strong>View → Show Colliders</strong> in Oberon, or set
+<code>ctx.physics.debug = True</code> in a script (a debug key is handy), to see
+every collider drawn over the game:</p>
+<ul><li><strong>Colour = collision layer.</strong> Default is green; each layer you add in
+Physics Settings gets its own colour, in order.</li><li><strong>Shade = body type:</strong> full colour for dynamic bodies, pale (washed
+towards white) for kinematic ones, dark for fixed ones and colliders
+without a Rigidbody.</li><li><strong>Faint = sensor.</strong> <strong>Dimmed = asleep:</strong> a body at rest that the physics
+has stopped simulating until something touches it.</li><li><strong>Red dots = contacts:</strong> where colliders touch this step.</li></ul>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">def</span> <span class="tok-f">update</span>(entity, ctx):
+    <span class="tok-k">if</span> ctx.input.just_pressed(<span class="tok-s">&quot;c&quot;</span>):
+        ctx.physics.debug = <span class="tok-k">not</span> ctx.physics.debug</code></pre></div>
+<p>It works in Play, in <code>run_scene</code> and in exported games, and while editing
+(Oberon shows the colliders where they stand). The outlines are drawn
+under the HUD and aren't part of the game, so turn it off before
+shipping, or leave the key in as a cheat.</p>
+<h2 id="water">Water<a class="anchor" href="#water" aria-label="Link to this section">#</a></h2>
+<p>Every entity with a <a href="rendering-and-lights.html#water"><code>Water</code></a> component is
+also a volume of water. Dynamic bodies in it get two things each step:</p>
+<ul><li><strong>Buoyancy</strong>: an upward push of `water density × gravity × submerged
+volume`, applied where the body is under, so a body settles at the depth
+its density gives and tilts with the waves. A body floats when its
+collider <code>density</code> is below the water's, with that fraction under.</li><li><strong>Drag</strong>: it loses speed and spin in proportion to how much of it is
+under (<code>drag</code>, default 1.0; 0 turns it off).</li></ul>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>scene.add(at.Entity(<span class="tok-s">&quot;sea&quot;</span>).add(at.Transform()).add(
+    at.Water(size=(<span class="tok-n">80</span>, <span class="tok-n">80</span>), wave_height=<span class="tok-n">0.4</span>, wave_length=<span class="tok-n">20.0</span>)))  <span class="tok-c"># density=2.0</span>
+scene.add(at.Entity(<span class="tok-s">&quot;crate&quot;</span>)
+    .add(at.Transform(position=(<span class="tok-n">0</span>, <span class="tok-n">2</span>, <span class="tok-n">0</span>)))
+    .add(at.MeshRenderer.cube(size=<span class="tok-n">1.0</span>))
+    .add(at.RigidBody.dynamic())
+    .add(at.Collider3D.cuboid(<span class="tok-n">1</span>, <span class="tok-n">1</span>, <span class="tok-n">1</span>)))              <span class="tok-c"># density 1.0: half under</span>
+scene.add(at.Entity(<span class="tok-s">&quot;anchor&quot;</span>)
+    .add(at.Transform(position=(<span class="tok-n">3</span>, <span class="tok-n">2</span>, <span class="tok-n">0</span>)))
+    .add(at.MeshRenderer.cube(size=<span class="tok-n">0.5</span>))
+    .add(at.RigidBody.dynamic())
+    .add(at.Collider3D.cuboid(<span class="tok-n">0.5</span>, <span class="tok-n">0.5</span>, <span class="tok-n">0.5</span>).density(<span class="tok-n">6.0</span>)))  <span class="tok-c"># sinks, slowly</span></code></pre></div>
+<p>Bodies ride exactly the waves that are drawn: physics samples the same
+Gerstner waves on the CPU, on the same clock. A long wave over a large
+surface moves the geometry. Waves shorter than about four of the surface's
+128 grid cells only ripple the shading, so they don't move bodies either.
+In Oberon, set <strong>Density</strong> and <strong>Drag</strong> in the Water section of the
+Inspector.</p>
+<p>It's built to be cheap:</p>
+<ul><li>Without water it costs nothing.</li><li>Sleeping bodies are skipped, and bodies that settle on calm water fall
+asleep.</li><li>Awake bodies away from the water cost a couple of comparisons.</li><li>A body in the water is sampled at 1 point if small, or 8 if not (so long
+hulls pitch and roll). About 0.25 µs per floating body per step on waves,
+measured on one core.</li></ul>
+<p>The surface isn't solid: give the water a floor if sinking things should
+stop. The <a href="https://github.com/x017/automata/blob/main/examples/oberon/lagoon/README.md" rel="noopener">Lagoon example</a>
+floats crates and buoys, and runs a boat round the island.</p>
+<h3 id="ripples-and-wakes">Ripples and wakes<a class="anchor" href="#ripples-and-wakes" aria-label="Link to this section">#</a></h3>
+<p>On top of the waves, a small wave simulation runs around the camera: a
+256 × 256 grid, a quarter metre per cell (64 m across), that follows the
+view. Anything crossing the surface pushes it about, dynamic and kinematic
+bodies alike:</p>
+<ul><li>A body that <strong>drops in</strong> splashes: rings spread out from it, and foam.
+The harder and bigger, the bigger the splash.</li><li>A body that <strong>bobs</strong> sends out small rings as it bobs.</li><li>A body that <strong>moves</strong> pushes ripples ahead and leaves a V-shaped
+<strong>wake</strong> behind it, with a trail of foam. Ripples spread at 1.6 m/s, so
+anything faster than that (a boat) gets a proper V.</li><li>Scripts make their own: <code>ctx.water.splash(position, strength)</code> (scene
+scripts, Oberon included) or <code>ctx.physics.splash((x, y, z), strength)</code>
+(engine scripts). <code>position</code> can be an entity; <code>strength</code> runs from 0 to
+10, and 1 is about a crate dropped from a couple of metres.</li></ul>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">def</span> <span class="tok-f">update</span>(entity, ctx):
+    <span class="tok-k">if</span> ctx.input.just_pressed(<span class="tok-s">&quot;space&quot;</span>):
+        ctx.water.splash(entity, <span class="tok-n">3.0</span>)   <span class="tok-c"># a cannonball lands here</span></code></pre></div>
+<p>Ripples are only drawn; they don't move bodies (those ride the waves).
+They fade over about ten seconds. Beyond the 64 m around the view there are
+none, and the field fades out toward its edges so it never ends in a seam.</p>
+<h3 id="splashes-and-spray">Splashes and spray<a class="anchor" href="#splashes-and-spray" aria-label="Link to this section">#</a></h3>
+<p>A body that hits the water faster than 1.5 m/s also throws up a <strong>splash</strong>:
+a burst of droplets (the <code>&quot;splash&quot;</code> particle preset) where it went in.
+Its size follows the entry speed. A crate dropped from a metre makes a
+few droplets; a dive off a pier sends up a white crown. Characters splash
+too, although they're moved by teleporting rather than by velocity.</p>
+<p>On a <code>Water</code> with <code>wind</code> above 0.5, <strong>spray</strong> blows off the wave crests
+within 25 m of the camera, carried downwind (<code>wave_direction</code>). It gets
+more frequent and denser as <code>wind</code> goes up to 1. Calm water never sprays.</p>
+<p>Both are ordinary particle entities that remove themselves once they're
+done. In Rust, <code>PhysicsTick::splashes</code> lists each step's splashes (where,
+how fast and how big), and <code>set_water_particles(false)</code> stops the
+particles but keeps the rings.</p>
+<p>It costs nothing until something disturbs the water and nothing again once
+it calms down. While it runs, about 0.25 ms per physics step in a release
+build. The engine and Oberon point it at the camera that draws the frame;
+with your own <code>PhysicsWorld3D</code> in Rust, call `set_ripple_view(eye,
+target)<code>each frame and hand</code>ripples()<code>to</code>DrawList::set_ripples`.</p>
+<h2 id="joints">Joints<a class="anchor" href="#joints" aria-label="Link to this section">#</a></h2>
+<p><img src="../../../assets/physics/joint_yard.jpg" alt="A door on a hinge, a rope bridge of hinged planks, and a chain of ball joints swinging a wrecking ball through a sign" loading="lazy" decoding="async"></p>
+<p>A <strong>Joint</strong> holds an entity's body to another entity's (<code>connected</code>, by
+name) or to the world (<code>connected=None</code>). Both need a rigid body. An entity
+has at most one joint, so a chain is each link joined to the one before it.</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>door.add(at.Joint.hinge(axis=(<span class="tok-n">0</span>, <span class="tok-n">1</span>, <span class="tok-n">0</span>), connected=<span class="tok-s">&quot;Door Frame&quot;</span>,
+                        anchor=(-<span class="tok-n">0.54</span>, <span class="tok-n">0</span>, <span class="tok-n">0</span>),            <span class="tok-c"># the hinge edge, in the door&#x27;s space</span>
+                        limits=(-<span class="tok-n">1.7</span>, <span class="tok-n">1.7</span>),              <span class="tok-c"># radians</span>
+                        motor=at.JointMotor(target=<span class="tok-n">0.0</span>)))  <span class="tok-c"># pulls shut</span>
+link.add(at.Joint.ball(connected=<span class="tok-s">&quot;Link 3&quot;</span>, anchor=(<span class="tok-n">0.2</span>, <span class="tok-n">0</span>, <span class="tok-n">0</span>)))
+sign.add(at.Joint.fixed(connected=<span class="tok-s">&quot;Post&quot;</span>, break_force=<span class="tok-n">120.0</span>))  <span class="tok-c"># snaps past 120 N</span>
+lamp.add(at.Joint.spring(<span class="tok-n">1.2</span>, stiffness=<span class="tok-n">30.0</span>, damping=<span class="tok-n">1.0</span>, connected=<span class="tok-s">&quot;Beam&quot;</span>))
+crate.add(at.Joint.rope(<span class="tok-n">3.0</span>))                             <span class="tok-c"># hangs from the world</span></code></pre></div>
+<div class="table"><table><thead><tr><th>Kind</th><th>Moves</th><th>Limits</th><th>Motor</th><th>Use</th></tr></thead><tbody><tr><td><code>hinge</code></td><td>turns around <code>axis</code></td><td>angle (rad)</td><td>✓</td><td>doors, wheels, bridge planks</td></tr><tr><td><code>ball</code></td><td>swivels freely</td><td>cone (rad)</td><td></td><td>chain links, ragdoll shoulders</td></tr><tr><td><code>slider</code></td><td>slides along <code>axis</code></td><td>position (m)</td><td>✓</td><td>drawers, lifts, pistons</td></tr><tr><td><code>fixed</code></td><td>nothing</td><td></td><td></td><td>welds — give it a <code>break_force</code></td></tr><tr><td><code>rope</code></td><td>up to <code>length</code> apart, slack closer</td><td></td><td></td><td>ropes, leashes</td></tr><tr><td><code>spring</code></td><td>pulled towards <code>length</code> apart</td><td></td><td></td><td>bouncy lamps, suspension</td></tr></tbody></table></div>
+<ul><li><strong><code>anchor</code></strong> is where the joint sits, in this entity's local space;
+<code>connected_anchor</code> is the same point in the other's. Leave that out and
+the joint holds the bodies as they were placed; a rope or spring is then
+tied to the other's centre (joined to the world: to a point above it).</li><li><strong><code>length=0</code></strong> (ropes and springs) means "the distance they start at".</li><li><strong><code>JointMotor(speed)</code></strong> turns (or slides) at <code>speed</code> rad/s (m/s);
+<strong><code>JointMotor(target=1.2)</code></strong> pulls to an angle and holds it.
+<code>stiffness=400, damping=80</code> settle in about half a second with no
+overshoot; <code>max_force=0</code> means as strong as needed.</li><li><strong><code>break_force</code></strong> (newtons, 0 = never) snaps the joint when it's pulled
+harder. <strong><code>collide_connected</code></strong> lets the two bodies bump each other
+(off by default, so a hinge's door and frame can overlap).</li><li>2D works the same with <code>Collider2D</code> bodies: hinges and balls turn around Z.</li></ul>
+<h3 id="joints-in-scripts">Joints in scripts<a class="anchor" href="#joints-in-scripts" aria-label="Link to this section">#</a></h3>
+<p>A running joint is <code>entity.joint</code> (or <code>view.joint</code>), and <code>None</code> without one:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">def</span> <span class="tok-f">update</span>(entity, ctx):
+    j = entity.joint
+    j.angle          <span class="tok-c"># hinge angle from where it started (radians); .value for any kind</span>
+    j.force          <span class="tok-c"># newtons pulling on it at the last step</span>
+    j.attached, j.broken
+    j.motor_target = <span class="tok-n">1.4</span> <span class="tok-k">if</span> ctx.input.pressed(<span class="tok-s">&quot;e&quot;</span>) <span class="tok-k">else</span> <span class="tok-n">0.0</span>   <span class="tok-c"># or motor_speed</span>
+    j.limits = (-<span class="tok-n">0.5</span>, <span class="tok-n">0.5</span>)      <span class="tok-c"># None to free it</span>
+    j.enabled = <span class="tok-b">False</span>           <span class="tok-c"># let go; True joins again</span>
+    j.connected = <span class="tok-s">&quot;Hook&quot;</span>        <span class="tok-c"># join something else</span>
+
+<span class="tok-k">def</span> <span class="tok-f">on_joint_broken</span>(entity, ctx):          <span class="tok-c"># once, when break_force snaps it</span>
+    <span class="tok-b">print</span>(<span class="tok-s">&quot;snapped at&quot;</span>, entity.joint.force, <span class="tok-s">&quot;N&quot;</span>)</code></pre></div>
+<p>The key store reaches other entities' joints — <code>ctx.get(&quot;Door:joint:angle&quot;)</code>
+— and a break also publishes <code>&quot;&lt;name&gt;:joint:broken&quot;</code> with the force.</p>
+<h3 id="joints-in-oberon">Joints in Oberon<a class="anchor" href="#joints-in-oberon" aria-label="Link to this section">#</a></h3>
+<p><strong>Add Component → Joint</strong> adds a hinge, and a Rigidbody and Collider if the
+entity has none. The Inspector's Joint section picks the <strong>Type</strong>, what it's
+<strong>Connected To</strong> (World or any named entity), the <strong>Anchor</strong>, and only the
+settings that type uses: hinge and ball angles in degrees, slider distances
+in metres. Renaming an entity keeps joints pointed at it. The
+<code>examples/oberon/joint_yard</code> example has a door, a rope bridge and a chain
+to take apart.</p>
+<h2 id="moving-platforms-conveyors-and-force-zones">Moving platforms, conveyors and Force Zones<a class="anchor" href="#moving-platforms-conveyors-and-force-zones" aria-label="Link to this section">#</a></h2>
+<p><strong>Platforms carry what stands on them.</strong> Give a lift, a ferry or a
+turntable a kinematic Rigidbody and move it (a script, an animation, a
+slider joint's motor): characters standing on it go along with it, turning
+with a spinning platform, and dynamic crates ride it by friction. Nothing
+to switch on.</p>
+<p><strong>Conveyors</strong> are colliders with a <strong>surface speed</strong>: what touches them is
+carried along it, in the collider's own axes (so a belt turned 90° carries
+the other way). The collider itself doesn't move.</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>belt = at.Entity(<span class="tok-s">&quot;Belt&quot;</span>).add(at.Collider3D.cuboid(<span class="tok-n">8</span>, <span class="tok-n">0.5</span>, <span class="tok-n">2</span>).surface_speed((<span class="tok-n">2</span>, <span class="tok-n">0</span>, <span class="tok-n">0</span>)))
+treadmill = at.Entity(<span class="tok-s">&quot;Treadmill&quot;</span>).add(at.Collider2D.cuboid(<span class="tok-n">6</span>, <span class="tok-n">0.5</span>).surface_speed((-<span class="tok-n">3</span>, <span class="tok-n">0</span>)))</code></pre></div>
+<p><strong>Force Zones</strong> push what's inside a trigger collider on the same entity:</p>
+<div class="table"><table><thead><tr><th>Kind</th><th>Does</th><th>Strength</th></tr></thead><tbody><tr><td><code>ForceZone.directional(direction, strength)</code></td><td>Steady push along the direction: wind, a current, an updraft</td><td>m/s²</td></tr><tr><td><code>ForceZone.radial(strength)</code></td><td>Pull toward the zone's centre (a gravity well); negative pushes away</td><td>m/s²</td></tr><tr><td><code>ForceZone.impulse(direction, strength)</code></td><td>Launch on entering: a jump pad. Tops speed up to <code>strength</code>, doesn't add to it</td><td>m/s</td></tr></tbody></table></div>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>updraft = (
+    at.Entity(<span class="tok-s">&quot;Updraft&quot;</span>)
+    .add(at.Transform(position=(<span class="tok-n">0</span>, <span class="tok-n">3</span>, <span class="tok-n">0</span>)))
+    .add(at.Collider3D.cuboid(<span class="tok-n">2</span>, <span class="tok-n">6</span>, <span class="tok-n">2</span>).sensor(<span class="tok-b">True</span>))       <span class="tok-c"># the zone&#x27;s shape</span>
+    .add(at.ForceZone.directional((<span class="tok-n">0</span>, <span class="tok-n">1</span>, <span class="tok-n">0</span>), <span class="tok-n">15.0</span>, falloff=<span class="tok-s">&quot;linear&quot;</span>))
+)
+pad = (
+    at.Entity(<span class="tok-s">&quot;Pad&quot;</span>)
+    .add(at.Collider2D.cuboid(<span class="tok-n">1</span>, <span class="tok-n">0.2</span>).sensor(<span class="tok-b">True</span>))
+    .add(at.ForceZone.impulse((<span class="tok-n">0</span>, <span class="tok-n">1</span>), <span class="tok-n">12.0</span>))
+)</code></pre></div>
+<p>Directions are in the entity's own axes. <code>falloff</code> (<code>&quot;none&quot;</code>, <code>&quot;linear&quot;</code>,
+<code>&quot;smooth&quot;</code>) fades the push toward the zone's edge. The trigger collider's
+<a href="#collision-layers">layers</a> choose what a zone affects. A push is the same
+whatever a body weighs. Zones leave fixed bodies and other triggers alone.</p>
+<p><strong>Characters</strong> move as their script says, so they <em>read</em> zones rather than
+being shoved:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">def</span> <span class="tok-f">update</span>(entity, ctx):
+    s = entity.state
+    fx, fy, _ = entity.zone_force          <span class="tok-c"># m/s² from the zones it&#x27;s in</span>
+    s[<span class="tok-s">&quot;vx&quot;</span>] += fx * ctx.time.delta
+    s[<span class="tok-s">&quot;vy&quot;</span>] += (fy - GRAVITY) * ctx.time.delta
+    <span class="tok-k">if</span> entity.launched:                    <span class="tok-c"># a jump pad, this frame only</span>
+        s[<span class="tok-s">&quot;vx&quot;</span>], s[<span class="tok-s">&quot;vy&quot;</span>] = entity.launched[<span class="tok-n">0</span>], entity.launched[<span class="tok-n">1</span>]
+    <span class="tok-k">if</span> entity.ground <span class="tok-k">is</span> <span class="tok-k">not</span> <span class="tok-b">None</span> <span class="tok-k">and</span> entity.ground.name == <span class="tok-s">&quot;Lift&quot;</span>:
+        ...                                <span class="tok-c"># what it stands on</span>
+    entity.character_velocity = (s[<span class="tok-s">&quot;vx&quot;</span>], s[<span class="tok-s">&quot;vy&quot;</span>], <span class="tok-n">0</span>)</code></pre></div>
+<p>The engine's own controls in Oberon's Play (characters without a script)
+do this for you: wind drifts the hero, pads throw it.</p>
+<h3 id="force-zones-in-scripts">Force Zones in scripts<a class="anchor" href="#force-zones-in-scripts" aria-label="Link to this section">#</a></h3>
+<p><code>entity.zone</code> is a zone's settings while the game runs: <code>kind</code>, <code>falloff</code>,
+and settable <code>enabled</code>, <code>strength</code> and <code>direction</code>. Switch a fan off with
+<code>ctx.scene[&quot;Fan&quot;].zone.enabled = False</code>, or turn a current round with
+<code>zone.direction = (-1, 0, 0)</code>. The key store reaches them too:
+<code>ctx.get(&quot;Fan:zone:enabled&quot;)</code>.</p>
+<h3 id="force-zones-in-oberon">Force Zones in Oberon<a class="anchor" href="#force-zones-in-oberon" aria-label="Link to this section">#</a></h3>
+<p><strong>Add Component → Force Zone</strong> makes the entity's collider a trigger (and
+adds one if it has none) with an updraft. The Force Zone section picks the
+<strong>Type</strong>, <strong>Direction</strong> (not for radial zones), <strong>Strength</strong>, <strong>Falloff</strong> and
+<strong>Enabled</strong>, with a line saying what the strength means. Colliders (3D and
+2D) have a <strong>Surface Speed</strong> row for conveyors. <code>automata check</code> warns about
+a zone without a collider, or whose collider isn't a trigger.</p>
+<h2 id="vehicles">Vehicles<a class="anchor" href="#vehicles" aria-label="Link to this section">#</a></h2>
+<p>A <strong>Vehicle</strong> drives the entity's dynamic Rigidbody like a car. Its
+collider is the chassis (its size and density give the weight). Every
+physics step the Vehicle turns three inputs into forces: <code>throttle</code>
+(-1 to 1, negative brakes and then reverses), <code>steer</code> (-1 to 1, positive
+turns right) and <code>brake</code> (0 to 1).</p>
+<ul><li><strong>In 3D</strong> it rides on its <strong>wheels</strong>. Each wheel casts a ray down from
+its place on the chassis. A spring and damper hold the chassis up, and
+the tyre's grip drives, brakes and corners. The chassis faces -Z with
++Y up, as cameras and nav agents do.</li><li><strong>In 2D</strong> it's a top-down car with no wheels to simulate. The engine
+pushes along the body's +Y (the top of its sprite), <strong>grip</strong> stops
+sideways sliding (lower grip drifts), and it turns faster the faster it
+goes (a shorter <strong>wheelbase</strong> turns tighter). Seen from above, the car
+ignores gravity.</li></ul>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>kart = (
+    at.Entity(<span class="tok-s">&quot;Kart&quot;</span>)
+    .add(at.Transform(position=(<span class="tok-n">0</span>, <span class="tok-n">0.6</span>, <span class="tok-n">0</span>)))
+    .add(at.MeshRenderer.model(<span class="tok-s">&quot;models/kart.glb&quot;</span>))
+    .add(at.RigidBody.dynamic())
+    .add(at.Collider3D.cuboid(<span class="tok-n">1.2</span>, <span class="tok-n">0.4</span>, <span class="tok-n">2.0</span>))
+    <span class="tok-c"># Four wheels at the corners of a 1.3 x 1.6 m rectangle, their centres</span>
+    <span class="tok-c"># 0.25 m below the chassis&#x27; centre: the front pair steers, the rear drives.</span>
+    .add(at.Vehicle.four_wheels(track=<span class="tok-n">1.3</span>, length=<span class="tok-n">1.6</span>, drop=<span class="tok-n">0.25</span>, radius=<span class="tok-n">0.3</span>,
+                                acceleration=<span class="tok-n">11</span>, top_speed=<span class="tok-n">17</span>))
+)
+car = at.Entity(<span class="tok-s">&quot;Car&quot;</span>).add(at.RigidBody.dynamic()).add(at.Collider2D.cuboid(<span class="tok-n">1</span>, <span class="tok-n">2</span>)) \
+    .add(at.Vehicle(top_speed=<span class="tok-n">10</span>, grip=<span class="tok-n">20</span>))   <span class="tok-c"># a top-down 2D car</span></code></pre></div>
+<div class="table"><table><thead><tr><th>Setting</th><th>Means</th></tr></thead><tbody><tr><td><code>acceleration</code></td><td>The engine's pull at full throttle (m/s²). Accelerations don't depend on weight, so a light kart and a heavy truck with the same settings drive alike</td></tr><tr><td><code>braking</code></td><td>Full brakes (m/s²), as far as the tyres grip</td></tr><tr><td><code>top_speed</code>, <code>reverse_speed</code></td><td>Fastest forward and backward (m/s; 0 means no limit, or no reverse)</td></tr><tr><td><code>steer_angle</code></td><td>How far the steering wheels turn at full lock (degrees). Steering eases toward its input instead of snapping</td></tr><tr><td><code>grip</code>, <code>wheelbase</code></td><td>2D only: how quickly sideways sliding stops, and the distance between the axles</td></tr><tr><td><code>controls</code></td><td>Whether the default keys and gamepad drive it (below)</td></tr></tbody></table></div>
+<p>Each <code>Wheel(position, radius, ...)</code> hangs from <code>position</code> (the top of its
+suspension, in the chassis' axes) by <code>suspension</code> metres at rest, moving
+<code>travel</code> either way. <code>stiffness</code> and <code>damping</code> are the spring and damper
+(per unit of chassis mass, so they suit any weight), <code>grip</code> is the tyre's
+friction, and <code>steers</code> / <code>drives</code> say whether it turns with the steering
+and whether the engine turns it. Use as many wheels as you like: three
+for a trike, six for a truck. Tanks and bikes aren't covered yet.</p>
+<p><strong>Wheels you can see.</strong> A wheel's <code>node</code> names what it turns. That's
+either a node of the chassis' own model (<code>four_wheels</code> names them
+<code>wheel_fl</code>, <code>wheel_fr</code>, <code>wheel_rl</code> and <code>wheel_rr</code>), or another entity with
+that name that's <a href="../oberon/attachments-and-ik.html">attached</a> to the chassis
+or is its child. Wheels spin as they roll, turn as they steer and ride up
+and down with the suspension. A static model needs <strong>Movable Nodes</strong> in its
+<a href="../oberon/models.html#import-settings">import settings</a> to keep its wheels
+apart; animated models have it anyway.</p>
+<p><strong>Default controls.</strong> With <code>controls</code> on (the default), the game's keys
+and gamepad drive the car: W/S or ↑/↓ (the right and left triggers, or the
+left stick) for the throttle, A/D or ←/→ (the stick) to steer, Space (the
+south button) to brake. Every Vehicle with controls on listens, so turn
+them off on cars a script drives. A script setting any input takes the car
+over: its controls switch off until it sets <code>controls = True</code>.</p>
+<h3 id="vehicles-in-scripts">Vehicles in scripts<a class="anchor" href="#vehicles-in-scripts" aria-label="Link to this section">#</a></h3>
+<p><code>entity.vehicle</code> is the car while the game runs:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">def</span> <span class="tok-f">update</span>(entity, ctx):
+    car = entity.vehicle
+    car.throttle = <span class="tok-n">1.0</span>                   <span class="tok-c"># stays as set until changed</span>
+    car.steer = -<span class="tok-n">0.5</span>                     <span class="tok-c"># left</span>
+    <span class="tok-k">if</span> car.speed &gt; <span class="tok-n">15</span>:                   <span class="tok-c"># m/s along its forward</span>
+        car.drive(throttle=<span class="tok-n">0.0</span>, steer=-<span class="tok-n">0.5</span>, brake=<span class="tok-n">0.6</span>)   <span class="tok-c"># all three at once</span>
+    <span class="tok-k">if</span> <span class="tok-k">not</span> car.grounded:                 <span class="tok-c"># every wheel off the ground</span>
+        ...
+    <span class="tok-k">for</span> wheel <span class="tok-k">in</span> car.wheels:             <span class="tok-c"># .grounded, .spin, .steer (degrees), .suspension</span>
+        ...</code></pre></div>
+<p><code>car.steering</code> is where the steering is now (-1 to 1), easing toward
+<code>steer</code>. Inputs are clamped to their ranges. The
+<a href="https://github.com/x017/automata/blob/main/examples/oberon/kart_track/README.md" rel="noopener">Kart Track</a> example's
+rival is a racing line followed this way.</p>
+<h3 id="vehicles-in-oberon">Vehicles in Oberon<a class="anchor" href="#vehicles-in-oberon" aria-label="Link to this section">#</a></h3>
+<p><strong>Add Component → Vehicle</strong> gives the entity a dynamic Rigidbody and a
+collider if it lacks them, and in 3D four wheels under a 1.6 × 2.6 m
+chassis. The Vehicle section edits the engine, brakes, speeds and steering
+(and grip and wheelbase for 2D cars), <strong>Default Controls</strong>, and each
+wheel's <strong>Position</strong>, <strong>Radius</strong>, <strong>Suspension</strong>, <strong>Travel</strong>,
+<strong>Stiffness</strong>, <strong>Damping</strong>, <strong>Grip</strong>, <strong>Steers</strong> and <strong>Drives</strong>. <strong>Add
+Wheel</strong> copies the last wheel mirrored across the chassis, for quick
+pairs; <strong>Remove Wheel</strong> drops the last. A line under the settings says
+what's missing (a dynamic body, a collider, wheels, a driven wheel) or how
+it's driven. In Play the keys and a gamepad drive cars with Default
+Controls on. <code>automata check</code> warns about a vehicle without a dynamic body
+or collider, or a 3D one with no wheels or none driven.</p>
+<h2 id="deterministic-physics-and-snapshots">Deterministic physics and snapshots<a class="anchor" href="#deterministic-physics-and-snapshots" aria-label="Link to this section">#</a></h2>
+<p>The physics is <strong>deterministic</strong>: the same scene fed the same inputs ends
+in bit-for-bit the same state on every platform the engine runs on —
+Windows, Linux, macOS (Intel and Apple Silicon), Android and the web.
+Rapier's enhanced-determinism mode is always on, the engine's own physics
+code avoids the platform's maths library and hash-map ordering, and every
+CI run plays the same long scene (a crate pyramid, thrown balls, a chain,
+floating crates, a fan, a kart, a walking character and a 2D stack, with
+bodies spawned and despawned along the way) on each platform and checks the
+fingerprint against the committed one (<code>tests/determinism/expected.txt</code>).
+It costs nothing you can measure (within 2 % on the Lagoon, FPS and
+1000/5000-body benchmarks), so there is no switch for it.</p>
+<p>What scripts get, on <code>ctx.physics</code>:</p>
+<div class="table"><table><thead><tr><th></th><th></th></tr></thead><tbody><tr><td><code>ctx.physics.step</code></td><td>The physics step number: how many fixed steps the world has taken. A restore rewinds it.</td></tr><tr><td><code>ctx.physics.hash()</code></td><td>A 16-hex-digit fingerprint of the world as the frame starts: the step number and every body's pose and velocity, bit for bit. Two machines (or a replay and the run it recorded) that agree on it are in the same state.</td></tr><tr><td><code>ctx.physics.snapshot()</code></td><td>Saves the whole physics world in memory — bodies, colliders, joints, contacts, characters, vehicles, water ripples — 3D and 2D.</td></tr><tr><td><code>ctx.physics.restore(snap)</code></td><td>Rewinds the physics world to a snapshot.</td></tr></tbody></table></div>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">def</span> <span class="tok-f">update</span>(entity, ctx):
+    s = entity.state
+    <span class="tok-k">if</span> ctx.input.pressed(<span class="tok-s">&quot;f5&quot;</span>):
+        s[<span class="tok-s">&quot;save&quot;</span>] = ctx.physics.snapshot()        <span class="tok-c"># opaque, in memory</span>
+    <span class="tok-k">if</span> ctx.input.pressed(<span class="tok-s">&quot;f9&quot;</span>) <span class="tok-k">and</span> <span class="tok-s">&quot;save&quot;</span> <span class="tok-k">in</span> s:
+        ctx.physics.restore(s[<span class="tok-s">&quot;save&quot;</span>])            <span class="tok-c"># everything jumps back</span>
+    ctx.hud.text(<span class="tok-s">f&quot;step {ctx.physics.step}  {ctx.physics.hash()}&quot;</span>, (<span class="tok-n">10</span>, <span class="tok-n">10</span>))</code></pre></div>
+<p><strong>Step order.</strong> Everything a frame's scripts change in the physics lands
+at one point: after the scripts run and before the next step. Snapshots
+are taken there first, then a restore, then the frame's impulses, forces
+and velocity changes — so a snapshot taken this frame doesn't contain this
+frame's changes, and changes made in the same frame as a restore apply to
+the restored world. <code>snap.step</code> is the step a snapshot holds; it reads
+<code>None</code> until the end of the frame that took it.</p>
+<p><strong>What a restore doesn't touch.</strong> A snapshot is the physics world, not the
+game: your scripts' variables, a character's own velocity
+(<code>character_velocity</code>), animation and particles carry on — save what you
+need next to the snapshot. Entities despawned since the snapshot stay gone;
+ones spawned since stay and keep their bodies where they are now. Colliders
+without a body (walls, the floor) don't move by themselves, so they go
+back where the scene has them. Snapshots live in memory only and only for
+the run that made them (they're the base for rollback netcode and
+replays, not a save-game format; use <a href="../oberon/scripting.html#save-games">save games</a>
+for that).</p>
+<p>From Rust, both worlds have <code>steps()</code>, <code>state_hash()</code>, <code>save_state()</code> and
+<code>restore_state(&amp;state, &amp;mut scene)</code>; <code>automata_physics::determinism::run</code>
+is the check CI runs, and <code>automata.determinism_check()</code> runs it from
+Python on any platform.</p>
+<h2 id="replays">Replays<a class="anchor" href="#replays" aria-label="Link to this section">#</a></h2>
+<p>Because the physics is deterministic, a run can be kept as just its
+<strong>input</strong> and played again exactly. <code>ctx.replay</code> records every frame's
+keys, mouse, touches, pads and screen size, plus the runner's own time
+step and controls, to a small <code>.replay</code> file (frames that repeat the one
+before take almost no room), and plays it back:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">def</span> <span class="tok-f">update</span>(entity, ctx):
+    <span class="tok-k">if</span> ctx.input.just_pressed(<span class="tok-s">&quot;f5&quot;</span>):
+        ctx.replay.save(<span class="tok-s">&quot;replays/best.replay&quot;</span>)   <span class="tok-c"># this run, from its first frame</span>
+    <span class="tok-k">if</span> ctx.input.just_pressed(<span class="tok-s">&quot;f9&quot;</span>):
+        ctx.replay.play(<span class="tok-s">&quot;replays/best.replay&quot;</span>)   <span class="tok-c"># starts the run over and replays it</span></code></pre></div>
+<div class="table"><table><thead><tr><th></th><th></th></tr></thead><tbody><tr><td><code>ctx.replay.record(path=None)</code></td><td>Save this run when it ends (or on <code>stop()</code>). A run is always kept from its first frame, so this can be called at any time. Returns the path</td></tr><tr><td><code>ctx.replay.save(path=None)</code></td><td>Write the run so far now, and keep going</td></tr><tr><td><code>ctx.replay.play(path)</code></td><td>Once this frame ends, start the run over and drive it with the replay's input. The player's input comes back when the replay ends (<code>&quot;replay:ended&quot;</code> is published with its path) or on <code>stop()</code></td></tr><tr><td><code>ctx.replay.stop()</code></td><td>End recording (writing the file) and playback (the player takes over where the replay is)</td></tr><tr><td><code>recording</code>, <code>playing</code>, <code>frame</code>, <code>length</code>, <code>path</code>, <code>drift</code></td><td>Where things stand. <code>frame</code> counts from 1 in the run and the replay alike</td></tr><tr><td><code>automata.replay_info(path)</code></td><td>What a file holds without playing it: <code>frames</code>, <code>seconds</code>, <code>scene</code>, <code>build</code>, <code>runner</code>, <code>made</code>, <code>windowed</code></td></tr></tbody></table></div>
+<p>Paths are relative to the scene's folder. Without one, a replay is
+<code>replays/&lt;scene&gt;-&lt;date&gt;-&lt;time&gt;.replay</code>. The <code>replays/</code> folder isn't part
+of the game, so it never changes the build and is never exported.</p>
+<p><strong>What a replay holds.</strong> It holds the input, not the state. It also keeps
+the run's random seed and the saves and settings the run started with.
+Playback reads those, not the player's current saves, and doesn't write
+any. Every 60 frames it stores the physics fingerprint
+(<code>ctx.physics.hash()</code>). If playback stops matching, <code>ctx.replay.drift</code> gives
+the frame where it went wrong, <code>&quot;replay:drifted&quot;</code> is published and a warning
+explains why.</p>
+<p><strong>Only on the build that made it.</strong> A replay stores the game's build: a
+fingerprint of every scene, script, prefab and asset in the project
+(<code>automata.build_hash(folder)</code>). Change any of them and old replays are
+refused with a <code>ReplayError</code> that explains it: <em>"best.replay was recorded
+with another build of the game (…). A replay holds input, not the game
+itself, so it only plays on the build that made it"</em>. They're refused the
+same way when made in another runner (Oberon's Play, <code>run_scene</code>, an
+exported game) or of another scene.</p>
+<p><strong>Keeping a game replayable.</strong> The physics already is. In scripts:</p>
+<ul><li>Use <code>ctx.random</code> (or the <code>random</code> module, which each run seeds from the
+replay) for anything left to chance. Don't use the clock, <code>time.time()</code>
+or <code>os.urandom</code>.</li><li>Use <code>ctx.time.delta</code> and <code>ctx.time.elapsed</code> for time. They come from the
+replay as recorded.</li><li>Iterate lists and dicts, not sets of strings: string hashing changes
+from one Python process to the next.</li></ul>
+<p>A script edited and hot-reloaded in the middle of a run gives a replay that
+may not play back the same, and saving one warns about it.</p>
+<p><strong>Running replays outside a script.</strong>
+<code>run_scene(path, record=&quot;run.replay&quot;)</code> saves a run, and <code>replay=&quot;run.replay&quot;</code>
+plays one from the start (<code>True</code> for <code>record</code> picks the default name). The
+<code>AUTOMATA_RECORD</code> and <code>AUTOMATA_REPLAY</code> environment variables do the same
+for exported games, which is handy for bug reports. For runners, <code>ctx.run</code>
+is the engine's side: the frame's exact time step (<code>delta_ns</code>), <code>feed()</code> to
+supply the next frame's step and vehicle controls, and <code>restart()</code> to start
+the simulation over.</p>
+<p><strong>In Oberon,</strong> the toolbar's <strong>●</strong> button plays and records. The <strong>Replay
+bar</strong> plays replays back and scrubs through them: drop the knob anywhere and
+the run starts over and runs ahead to that frame, exactly as recorded,
+scripts included. <strong>Take Over</strong> gives you the controls from that point. See
+<a href="../oberon/scripting.html#replays">Replays in Play</a>.</p>
+<h2 id="the-character-controller">The character controller<a class="anchor" href="#the-character-controller" aria-label="Link to this section">#</a></h2>
+<p>The platformer recipe — tight movement that still collides and climbs
+slopes:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>player = (
+    at.Entity(<span class="tok-s">&quot;player&quot;</span>)
+    .add(at.Transform(position=(<span class="tok-n">0</span>, <span class="tok-n">1.4</span>, <span class="tok-n">0</span>)))
+    .add(at.MeshRenderer.cube(size=<span class="tok-n">0.9</span>, color=ORANGE))
+    .add(at.RigidBody.kinematic_velocity())       <span class="tok-c"># 1. we own the velocity</span>
+    .add(at.Collider3D.capsule(<span class="tok-n">0.5</span>, <span class="tok-n">0.4</span>))         <span class="tok-c"># 2. capsule slides over edges</span>
+    .add(at.CharacterController(snap_to_ground=<span class="tok-n">0.5</span>))  <span class="tok-c"># 3. kinematic solver</span>
+    .add(at.CharacterVelocity())                  <span class="tok-c"># 4. per-frame drive input</span>
+)</code></pre></div>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">def</span> <span class="tok-f">on_update</span>(<span class="tok-b">self</span>, ctx):
+    player = ctx.scene[<span class="tok-s">&quot;player&quot;</span>]
+    dx = <span class="tok-b">self</span>.controls.axis(<span class="tok-s">&quot;move_x&quot;</span>, ctx.input)
+    <span class="tok-k">if</span> ctx.physics.grounded(player):
+        <span class="tok-b">self</span>.vy = -<span class="tok-n">1.0</span>                             <span class="tok-c"># stay snapped to ground</span>
+        <span class="tok-k">if</span> <span class="tok-b">self</span>.controls.just_pressed(<span class="tok-s">&quot;jump&quot;</span>, ctx.input):
+            <span class="tok-b">self</span>.vy = JUMP_SPEED
+    <span class="tok-k">else</span>:
+        <span class="tok-b">self</span>.vy -= GRAVITY * ctx.time.delta
+    player.character_velocity = (dx * WALK_SPEED, <span class="tok-b">self</span>.vy, <span class="tok-n">0.0</span>)</code></pre></div>
+<p><code>CharacterController</code> options (keyword-only): <code>snap_to_ground</code>,
+<code>autostep</code>, <code>max_slope_climb_angle</code>, <code>min_slope_slide_angle</code>,
+<code>offset</code>, <code>slide</code>, and <code>mode=&quot;normal&quot;</code> (or <code>&quot;autostep&quot;</code>-friendly setups).</p>
+<h2 id="common-pitfalls">Common pitfalls<a class="anchor" href="#common-pitfalls" aria-label="Link to this section">#</a></h2>
+<ul><li><strong>Bodies stutter on a fast screen:</strong> check the scene's Physics Settings
+haven't turned Smooth Motion off.</li><li><strong>Something passes through what it should hit:</strong> check the two layers
+aren't an ignored pair in Physics Settings, that the collider's
+Collides With lists the other's layer, and that <code>automata check</code>
+doesn't warn about a misspelt layer name.</li><li><strong>A bullet skips past a moving door:</strong> tick <strong>Fast</strong> on the bullet's
+Rigidbody (or make the door thicker).</li><li><strong>Can't jump up through a ledge:</strong> its collider isn't One-Way, or the
+Solid Side points the wrong way; for tiles, check the tile is ticked
+<strong>One-Way Tile</strong>.</li><li><strong>Player falls through the floor:</strong> collider sizes don't match the
+visual scale (use full sizes), or the floor lacks <code>RigidBody.fixed()</code>.</li><li><strong>Kinematic character never moves:</strong> you set <code>Transform.position</code> instead
+of <code>character_velocity</code> — the solver only sees the velocity component.</li><li><strong>A shape cast hits the asker:</strong> pass <code>ignore=entity</code>; the sweep starts
+inside your own collider otherwise, and hits it at distance 0.</li><li><strong>Not sure what's colliding with what:</strong> turn on <strong>Show Colliders</strong>
+(View menu, or <code>ctx.physics.debug = True</code>): outlines show each
+collider's real shape and layer, and red dots where things touch.</li><li><strong>A Force Zone does nothing:</strong> its collider must be a trigger (Is
+Trigger), its layers must reach what it should push, and characters only
+feel it through <code>entity.zone_force</code> / <code>entity.launched</code> in their script.</li><li><strong>A joint drifts apart or explodes:</strong> the bodies are very different in
+mass (a 1 kg link holding a 1000 kg ball). Raise the light ones' collider
+<code>density</code>, or lower the heavy one's.</li><li><strong>A joined pair pushes itself apart:</strong> they overlap and you turned on
+<code>collide_connected</code>; leave it off.</li><li><strong>Two runs drift apart:</strong> something outside the physics differs — a
+random number without a fixed seed, real time (<code>time.time()</code>) in game
+logic, or input read at a different frame. Compare
+<code>ctx.physics.hash()</code> frame by frame to find the first step that differs.</li><li><strong>Dynamic body jitters against a wall:</strong> that's restitution/friction;
+try <code>friction(0.2)</code> on the wall or clamp velocity yourself.</li></ul>
+<h2 id="see-also">See also<a class="anchor" href="#see-also" aria-label="Link to this section">#</a></h2>
+<ul><li><a href="scenes-and-entities.html">Scenes &amp; Entities</a> — component basics</li><li><a href="../cookbook.html#movement">Cookbook</a> — coyote time, jump buffering</li><li><a href="../api-reference.html#physics-ctxphysics">API Reference</a></li></ul>
+    </article>
+    <footer class="pager"><a class="prev" href="touch-controls.html"><small>Previous</small>Touch controls</a><a class="next" href="events-and-resources.html"><small>Next</small>Events &amp; resources</a></footer>
+    <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/guides/physics.md" rel="noopener">Edit this page on GitHub</a></p>
+  </main>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#bodies">Bodies</a></li><li class="l3"><a href="#body-settings">Body settings</a></li><li class="l2"><a href="#colliders">Colliders</a></li><li class="l3"><a href="#colliders-from-models">Colliders from models</a></li><li class="l2"><a href="#physics-rate-and-smooth-motion">Physics rate and smooth motion</a></li><li class="l2"><a href="#collision-layers">Collision layers</a></li><li class="l2"><a href="#one-way-platforms">One-way platforms</a></li><li class="l2"><a href="#2d-shapes">2D shapes</a></li><li class="l2"><a href="#the-per-frame-toolbox">The per-frame toolbox</a></li><li class="l2"><a href="#asking-about-shapes">Asking about shapes</a></li><li class="l2"><a href="#show-colliders">Show Colliders</a></li><li class="l2"><a href="#water">Water</a></li><li class="l3"><a href="#ripples-and-wakes">Ripples and wakes</a></li><li class="l3"><a href="#splashes-and-spray">Splashes and spray</a></li><li class="l2"><a href="#joints">Joints</a></li><li class="l3"><a href="#joints-in-scripts">Joints in scripts</a></li><li class="l3"><a href="#joints-in-oberon">Joints in Oberon</a></li><li class="l2"><a href="#moving-platforms-conveyors-and-force-zones">Moving platforms, conveyors and Force Zones</a></li><li class="l3"><a href="#force-zones-in-scripts">Force Zones in scripts</a></li><li class="l3"><a href="#force-zones-in-oberon">Force Zones in Oberon</a></li><li class="l2"><a href="#vehicles">Vehicles</a></li><li class="l3"><a href="#vehicles-in-scripts">Vehicles in scripts</a></li><li class="l3"><a href="#vehicles-in-oberon">Vehicles in Oberon</a></li><li class="l2"><a href="#deterministic-physics-and-snapshots">Deterministic physics and snapshots</a></li><li class="l2"><a href="#replays">Replays</a></li><li class="l2"><a href="#the-character-controller">The character controller</a></li><li class="l2"><a href="#common-pitfalls">Common pitfalls</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
+</div>
+</body>
+</html>

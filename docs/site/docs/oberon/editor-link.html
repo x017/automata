@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The editor link · AUTOMATA docs</title>
+<meta name="description" content="The editor link lets a program on your computer work in the open Oberon while you watch. It can read the scene, select, change and create entities, paint tiles, press Play and Stop, read the…">
+<meta name="theme-color" content="#000000">
+<link rel="stylesheet" href="../_static/docs.css">
+<script>window.DOCS_ROOT = "../";</script>
+<script defer src="../_static/search-index.js"></script>
+<script defer src="../../dither.js"></script>
+<script defer src="../_static/docs.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+  <button class="menu" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="sidebar">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+  </button>
+  <a class="wordmark" href="../../index.html">AUTOMATA</a>
+  <a class="section" href="../index.html">Docs</a>
+  <div class="search" role="search">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.6" fill="none"/><path d="M13.2 13.2 17 17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    <input id="search" type="search" placeholder="Search docs" autocomplete="off" spellcheck="false" aria-label="Search docs" aria-controls="results" aria-autocomplete="list">
+    <kbd>/</kbd>
+    <ul id="results" role="listbox" hidden></ul>
+  </div>
+  <a class="gh" href="https://github.com/x017/automata" rel="noopener">GitHub</a>
+</header>
+<div class="layout">
+  <nav class="sidebar" id="sidebar" aria-label="Documentation"><div class="nav-group"><h2>Start</h2><ul><li><a href="../index.html">Overview</a></li><li><a href="../getting-started.html">Getting started</a></li><li><a href="../tutorials/index.html">All tutorials</a></li></ul></div><div class="nav-group"><h2>Tutorials</h2><ul><li><a href="../tutorials/first-scene.html">Your first scene</a></li><li><a href="../tutorials/coin-collector.html">Coin collector</a></li><li><a href="../tutorials/third-person-camera.html">Third-person camera</a></li><li><a href="../tutorials/camera-rail.html">Camera rail &amp; intro shot</a></li><li><a href="../tutorials/lighting-and-mood.html">Lighting &amp; mood</a></li><li><a href="../tutorials/oberon-to-python.html">From Oberon to Python</a></li><li><a href="../tutorials/fps.html">A first-person shooter</a></li><li><a href="../tutorials/platformer.html">A 2D platformer</a></li><li><a href="../zero-to-hero.html">Zero to hero (Python)</a></li></ul></div><div class="nav-group"><h2>Oberon</h2><ul><li><a href="index.html">Introduction</a></li><li><a href="interface.html">The interface</a></li><li><a href="command-line.html">The oberon command</a></li><li><a href="tools-and-json.html">Tools, JSON &amp; headless runs</a></li><li><a href="editor-link.html" aria-current="page">The editor link</a></li><li><a href="puck.html">AI assistants (Puck)</a></li><li><a href="scripting.html">Scripting</a></li><li><a href="cameras.html">Cameras</a></li><li><a href="graphics.html">Graphics</a></li><li><a href="code-editor.html">The code editor</a></li><li><a href="ui-editor.html">The UI editor</a></li><li><a href="materials.html">Materials</a></li><li><a href="shaders.html">Custom shaders</a></li><li><a href="models.html">Models</a></li><li><a href="animation-graphs.html">Animation graphs</a></li><li><a href="keyframe-clips.html">Keyframe clips</a></li><li><a href="cutscenes.html">Cutscenes</a></li><li><a href="attachments-and-ik.html">Attachments &amp; IK</a></li><li><a href="ragdolls.html">Ragdolls</a></li><li><a href="navigation.html">Navigation</a></li><li><a href="ai.html">AI</a></li><li><a href="2d.html">2D games</a></li><li><a href="blockout.html">Blockout</a></li><li><a href="modular-snapping.html">Modular snapping</a></li><li><a href="terrain.html">Terrain</a></li><li><a href="foliage.html">Grass &amp; foliage</a></li><li><a href="prefab-brush.html">Prefab brush</a></li><li><a href="audio.html">Audio</a></li><li><a href="video.html">Video</a></li><li><a href="prefabs-and-attributes.html">Prefabs &amp; attributes</a></li><li><a href="multiplayer.html">Multiplayer</a></li><li><a href="editor-workflow.html">Editor workflow</a></li><li><a href="exporting.html">Exporting your game</a></li><li><a href="steam.html">Steam</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li></ul></div><div class="nav-group"><h2>Python guides</h2><ul><li><a href="../guides/game-loop.html">The game loop</a></li><li><a href="../guides/scenes-and-entities.html">Scenes &amp; entities</a></li><li><a href="../guides/rendering-and-lights.html">Rendering &amp; lights</a></li><li><a href="../guides/grass-and-foliage.html">Grass &amp; foliage</a></li><li><a href="../guides/cameras.html">Cameras</a></li><li><a href="../guides/input.html">Input</a></li><li><a href="../guides/touch-controls.html">Touch controls</a></li><li><a href="../guides/physics.html">Physics</a></li><li><a href="../guides/events-and-resources.html">Events &amp; resources</a></li><li><a href="../guides/oop-style.html">OOP style</a></li><li><a href="../guides/scene-files.html">Scene files</a></li><li><a href="../guides/project-structure.html">Project structure</a></li><li><a href="../guides/testing.html">Testing</a></li><li><a href="../guides/performance.html">Performance</a></li></ul></div><div class="nav-group"><h2>Reference</h2><ul><li><a href="../api-reference.html">API reference</a></li><li><a href="../cookbook.html">Cookbook</a></li></ul></div><div class="nav-group"><h2>Engine</h2><ul><li><a href="../engine/architecture.html">Architecture</a></li><li><a href="../engine/development.html">Development</a></li><li><a href="../engine/api.html">API design</a></li><li><a href="../engine/oberon-design.html">Oberon design</a></li></ul></div></nav>
+  <main id="content" class="article">
+    <article class="prose">
+<h1>The editor link</h1>
+<p>The editor link lets a program on your computer work in the open Oberon
+while you watch. It can read the scene, select, change and create
+entities, paint tiles, press Play and Stop, read the console and get a
+picture of the Scene view. An AI assistant connects through an MCP server.
+Your own scripts and test tools can connect too.</p>
+<p>Every change it makes is a normal undo step, so <strong>Ctrl+Z</strong> takes it back
+like any other edit.</p>
+<h2 id="turning-it-on">Turning it on<a class="anchor" href="#turning-it-on" aria-label="Link to this section">#</a></h2>
+<p>Open <strong>Settings → AI Link</strong> (Ctrl+, then <strong>AI Link</strong>) and turn on <strong>Editor
+link</strong>. It's off until you do.</p>
+<div class="table"><table><thead><tr><th>Setting</th><th>What it does</th></tr></thead><tbody><tr><td><strong>Editor link</strong></td><td>Starts and stops the link.</td></tr><tr><td><strong>Status</strong></td><td>Whether it's listening, on which port, and how many tools are connected.</td></tr><tr><td><strong>Port</strong></td><td>Where it listens on <code>127.0.0.1</code> (7850 unless you change it). Pick another port when something else uses 7850.</td></tr><tr><td><strong>Token</strong></td><td>The password tools must give. Oberon makes one the first time the link starts. <strong>Copy</strong> puts it on the clipboard. <strong>New token</strong> replaces it, and tools using the old one are disconnected.</td></tr><tr><td><strong>Connection file</strong></td><td>Where tools find the port and token (see below).</td></tr></tbody></table></div>
+<p>While the link is on, the status bar shows an <strong>AI link</strong> badge on the
+right. A grey dot means no tool is connected. A green dot with a number
+shows how many are. A red dot means the link couldn't start; hover over it
+to see why. Click the badge to open the settings.</p>
+<p>The Console notes when a tool connects or disconnects, and when a
+connection is refused and why.</p>
+<h2 id="safety">Safety<a class="anchor" href="#safety" aria-label="Link to this section">#</a></h2>
+<ul><li>It listens on <code>127.0.0.1</code> only. Other computers can't reach it.</li><li>Every connection needs the token. A missing or wrong one is refused, and
+Oberon compares tokens in constant time, so timing doesn't give it away.</li><li>Web pages are refused. A browser always sends an <code>Origin</code> header, and
+the link turns down any request that has one, so a website you visit
+can't drive your editor.</li><li>The scene can't be changed while the game plays. Edits are refused with
+"call play.stop first".</li><li><code>scene.save</code> writes only <code>.ron</code> files inside the open project.</li></ul>
+<h2 id="connecting">Connecting<a class="anchor" href="#connecting" aria-label="Link to this section">#</a></h2>
+<p>While the link runs, Oberon writes <code>link.json</code> next to its preferences:
+<code>~/.config/oberon/link.json</code>, or <code>$XDG_CONFIG_HOME/oberon/link.json</code> when
+that is set. On Unix only your user can read it, because it holds the
+token. Oberon deletes it when the link stops.</p>
+<div class="codeblock" data-lang="json"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>{&quot;name&quot;: &quot;oberon&quot;, &quot;version&quot;: &quot;0.1.0&quot;, &quot;protocol&quot;: 1,
+ &quot;subprotocol&quot;: &quot;oberon-link.1&quot;, &quot;host&quot;: &quot;127.0.0.1&quot;, &quot;port&quot;: 7850,
+ &quot;url&quot;: &quot;ws://127.0.0.1:7850/&quot;, &quot;token&quot;: &quot;3f9c…&quot;, &quot;pid&quot;: 41234,
+ &quot;scene&quot;: &quot;/home/me/game/scenes/main.ron&quot;}</code></pre></div>
+<p>Open a WebSocket to <code>url</code>. Send the token as `Authorization: Bearer
+&lt;token&gt;<code>, or add</code>?token=&lt;token&gt;` to the URL. You can also ask for the
+<code>oberon-link.1</code> subprotocol: if a later Oberon speaks a different version,
+the handshake fails with a message that says which one it speaks.</p>
+<p>A refused handshake gets an HTTP status with a plain-text reason, such as
+401 "wrong token for Oberon" or 403 "web pages can't connect to Oberon".</p>
+<p>A complete client in Python, using the <code>websockets</code> package:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">import</span> asyncio, base64, json, pathlib, websockets
+
+<span class="tok-k">async</span> <span class="tok-k">def</span> <span class="tok-f">main</span>():
+    info = json.loads((pathlib.Path.home() / <span class="tok-s">&quot;.config/oberon/link.json&quot;</span>).read_text())
+    <span class="tok-k">async</span> <span class="tok-k">with</span> websockets.connect(
+        info[<span class="tok-s">&quot;url&quot;</span>],
+        additional_headers={<span class="tok-s">&quot;Authorization&quot;</span>: <span class="tok-s">f&quot;Bearer {info[&#x27;token&#x27;]}&quot;</span>},
+        subprotocols=[info[<span class="tok-s">&quot;subprotocol&quot;</span>]],
+        max_size=<span class="tok-b">None</span>,  <span class="tok-c"># pictures can be large</span>
+    ) <span class="tok-k">as</span> ws:
+        next_id = <span class="tok-n">0</span>
+
+        <span class="tok-k">async</span> <span class="tok-k">def</span> <span class="tok-f">call</span>(method, **params):
+            <span class="tok-k">nonlocal</span> next_id
+            next_id += <span class="tok-n">1</span>
+            <span class="tok-k">await</span> ws.send(json.dumps({<span class="tok-s">&quot;jsonrpc&quot;</span>: <span class="tok-s">&quot;2.0&quot;</span>, <span class="tok-s">&quot;id&quot;</span>: next_id,
+                                      <span class="tok-s">&quot;method&quot;</span>: method, <span class="tok-s">&quot;params&quot;</span>: params}))
+            answer = json.loads(<span class="tok-k">await</span> ws.recv())
+            <span class="tok-k">if</span> <span class="tok-s">&quot;error&quot;</span> <span class="tok-k">in</span> answer:
+                <span class="tok-k">raise</span> RuntimeError(answer[<span class="tok-s">&quot;error&quot;</span>][<span class="tok-s">&quot;message&quot;</span>])
+            <span class="tok-k">return</span> answer[<span class="tok-s">&quot;result&quot;</span>]
+
+        <span class="tok-b">print</span>(<span class="tok-k">await</span> call(<span class="tok-s">&quot;hello&quot;</span>))
+        crate = <span class="tok-k">await</span> call(<span class="tok-s">&quot;entity.create&quot;</span>, kind=<span class="tok-s">&quot;Cube&quot;</span>, name=<span class="tok-s">&quot;Crate&quot;</span>, position=[<span class="tok-n">0</span>, <span class="tok-n">1</span>, <span class="tok-n">0</span>])
+        <span class="tok-k">await</span> call(<span class="tok-s">&quot;entity.edit&quot;</span>, id=crate[<span class="tok-s">&quot;id&quot;</span>],
+                   <span class="tok-b">set</span>={<span class="tok-s">&quot;transform&quot;</span>: {<span class="tok-s">&quot;scale&quot;</span>: [<span class="tok-n">2</span>, <span class="tok-n">2</span>, <span class="tok-n">2</span>]}})
+        <span class="tok-k">await</span> call(<span class="tok-s">&quot;component.add&quot;</span>, id=crate[<span class="tok-s">&quot;id&quot;</span>], component=<span class="tok-s">&quot;Rigidbody&quot;</span>)
+        picture = <span class="tok-k">await</span> call(<span class="tok-s">&quot;view.picture&quot;</span>, width=<span class="tok-n">640</span>, height=<span class="tok-n">360</span>)
+        pathlib.Path(<span class="tok-s">&quot;view.png&quot;</span>).write_bytes(base64.b64decode(picture[<span class="tok-s">&quot;data&quot;</span>]))
+
+asyncio.run(main())</code></pre></div>
+<h2 id="messages">Messages<a class="anchor" href="#messages" aria-label="Link to this section">#</a></h2>
+<p>Messages are <a href="https://www.jsonrpc.org/specification" rel="noopener">JSON-RPC 2.0</a>, one
+request per text message, with named parameters:</p>
+<div class="codeblock" data-lang="json"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>{&quot;jsonrpc&quot;: &quot;2.0&quot;, &quot;id&quot;: 1, &quot;method&quot;: &quot;entity.inspect&quot;, &quot;params&quot;: {&quot;id&quot;: 4}}</code></pre></div>
+<p>The answer has the same <code>id</code>, and either a <code>result</code> or an <code>error</code>:</p>
+<div class="codeblock" data-lang="json"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>{&quot;jsonrpc&quot;: &quot;2.0&quot;, &quot;id&quot;: 1, &quot;result&quot;: {&quot;id&quot;: 4, &quot;name&quot;: &quot;Crate&quot;, &quot;…&quot;: &quot;…&quot;}}
+{&quot;jsonrpc&quot;: &quot;2.0&quot;, &quot;id&quot;: 1, &quot;error&quot;: {&quot;code&quot;: -32001, &quot;message&quot;: &quot;there&#x27;s no entity 4 (scene.tree lists them)&quot;}}</code></pre></div>
+<p>A request without an <code>id</code> is a notification. Oberon carries it out but
+doesn't answer. Batches (arrays of requests) aren't supported.</p>
+<p>Oberon answers between frames, in the order requests arrive. It keeps
+answering while its window is minimized or in the background, just more
+slowly.</p>
+<div class="table"><table><thead><tr><th>Error code</th><th>Meaning</th></tr></thead><tbody><tr><td>-32700</td><td>The message isn't JSON.</td></tr><tr><td>-32600</td><td>It's JSON, but not a request.</td></tr><tr><td>-32601</td><td>No such method.</td></tr><tr><td>-32602</td><td>Wrong parameters. The message says which, down to the field: <code>transform.scale: invalid type: string &quot;big&quot;, expected an array of length 3</code>.</td></tr><tr><td>-32001</td><td>No entity with that id.</td></tr><tr><td>-32002</td><td>The scene can't be changed while the game plays.</td></tr><tr><td>-32003</td><td>It was understood but couldn't be done.</td></tr></tbody></table></div>
+<h3 id="entities-and-ids">Entities and ids<a class="anchor" href="#entities-and-ids" aria-label="Link to this section">#</a></h3>
+<p>Each entity has a number, its <code>id</code>, which stays the same while Oberon is
+open, through undo and redo. Ids aren't saved in the scene file, so a scene
+opened again gets new ones. Ask <code>scene.tree</code> for them.</p>
+<p>Wherever a method takes an entity (<code>id</code>, or <code>focus</code> in <code>view.camera</code>), you
+can give the entity's <strong>name</strong> instead, as a string: <code>{&quot;id&quot;: &quot;Player&quot;}</code>. A
+name that two entities share is refused with a message to use the id.</p>
+<p>An entity's <code>data</code> is exactly what the scene file holds for it, in JSON:
+the optional <code>name</code>, the <code>transform</code>, and one key per component (for
+example <code>point_light</code>, <code>mesh_visual</code>, <code>rigid_body</code>, <code>collider_3d</code>). Components it doesn't
+have are left out. <code>automata-cli schema</code> / <code>oberon schema</code> describes every
+component and field (see <a href="tools-and-json.html">Tools, JSON &amp; headless runs</a>).</p>
+<p>Enum values are a string for simple ones (<code>&quot;Dynamic&quot;</code>), and an object with
+one key for ones that carry data (<code>{&quot;Cube&quot;: {&quot;size&quot;: 1.0}}</code>). A Physics
+Cube, as <code>entity.inspect</code> returns it:</p>
+<div class="codeblock" data-lang="json"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>{&quot;id&quot;: 2, &quot;name&quot;: &quot;Physics Cube&quot;,
+ &quot;components&quot;: [&quot;Mesh Renderer&quot;, &quot;Rigidbody&quot;, &quot;Collider&quot;],
+ &quot;data&quot;: {
+   &quot;name&quot;: &quot;Physics Cube&quot;,
+   &quot;transform&quot;: {&quot;position&quot;: [0.0, 4.0, 0.0], &quot;rotation_euler&quot;: [0.0, 0.0, 0.0], &quot;scale&quot;: [1.0, 1.0, 1.0]},
+   &quot;mesh_visual&quot;: {&quot;primitive&quot;: {&quot;Cube&quot;: {&quot;size&quot;: 1.0}}, &quot;color&quot;: [0.85, 0.87, 0.92, 1.0]},
+   &quot;rigid_body&quot;: {&quot;body_type&quot;: &quot;Dynamic&quot;, &quot;gravity_scale&quot;: 1.0, &quot;linear_damping&quot;: 0.0, &quot;angular_damping&quot;: 0.0, &quot;enabled&quot;: true},
+   &quot;collider_3d&quot;: {&quot;shape&quot;: {&quot;Cuboid&quot;: {&quot;extents&quot;: [1.0, 1.0, 1.0]}}, &quot;density&quot;: 1.0, &quot;friction&quot;: 0.5, &quot;restitution&quot;: 0.0, &quot;sensor&quot;: false, &quot;enabled&quot;: true}},
+ &quot;world_position&quot;: [0.0, 4.0, 0.0]}</code></pre></div>
+<p><code>rotation_euler</code> is in radians.</p>
+<h2 id="methods">Methods<a class="anchor" href="#methods" aria-label="Link to this section">#</a></h2>
+<div class="table"><table><thead><tr><th>Method</th><th>Parameters</th><th>Result</th></tr></thead><tbody><tr><td><code>hello</code></td><td>none</td><td><code>name</code>, <code>version</code>, <code>protocol</code>, <code>methods</code> (each method with its parameters), <code>scene</code>, <code>project</code>, <code>playing</code></td></tr><tr><td><code>scene.kinds</code></td><td>none</td><td><code>kinds</code> (what <code>entity.create</code> makes) and <code>components</code>: each with its <code>name</code> and <code>adds</code>, the scene data <code>component.add</code> gives it</td></tr><tr><td><code>scene.tree</code></td><td>none</td><td><code>scene</code> (its file or <code>null</code>), <code>dirty</code>, <code>playing</code>, <code>selected</code> (ids), <code>entities</code>: each with <code>id</code>, <code>name</code>, <code>components</code> (labels), <code>position</code>, and <code>hidden</code>, <code>prefab</code> or <code>selected</code> when they apply</td></tr><tr><td><code>scene.select</code></td><td><code>ids: [id, …]</code>, or <code>id: id</code>, or <code>id: null</code> to clear</td><td><code>selected</code></td></tr><tr><td><code>scene.save</code></td><td><code>path?</code>: a <code>.ron</code> path relative to the project, needed if the scene was never saved</td><td><code>path</code></td></tr><tr><td><code>entity.inspect</code></td><td><code>id</code></td><td><code>id</code>, <code>name</code>, <code>components</code>, <code>data</code>, <code>world_position</code></td></tr><tr><td><code>entity.edit</code></td><td><code>id</code>, <code>set</code>: the fields to change</td><td>the entity, as <code>entity.inspect</code> returns it</td></tr><tr><td><code>entity.create</code></td><td><code>kind</code> (a Create menu entry: <code>&quot;Cube&quot;</code>, <code>&quot;Point Light&quot;</code>, <code>&quot;Tilemap&quot;</code>, …) <strong>or</strong> <code>data</code> (a whole entity); optional <code>name</code> and <code>position: [x, y, z]</code></td><td><code>id</code>, <code>name</code></td></tr><tr><td><code>entity.duplicate</code></td><td><code>id</code></td><td><code>id</code> of the copy</td></tr><tr><td><code>entity.delete</code></td><td><code>id</code></td><td><code>deleted</code></td></tr><tr><td><code>component.add</code></td><td><code>id</code>, <code>component</code> (<code>&quot;Rigidbody&quot;</code>, <code>&quot;Collider&quot;</code>, <code>&quot;Audio Source&quot;</code>, …)</td><td><code>id</code>, <code>components</code></td></tr><tr><td><code>component.remove</code></td><td><code>id</code>, <code>component</code></td><td><code>id</code>, <code>components</code></td></tr><tr><td><code>tiles.paint</code></td><td><code>id</code> (a Tilemap), <code>value</code> (the tile, 0 erases), and <code>cells: [[x, y], …]</code> or a rectangle <code>from: [x, y], to: [x, y]</code></td><td><code>changed</code></td></tr><tr><td><code>tiles.move</code></td><td><code>id</code>, <code>from: [x, y]</code>, <code>to: [x, y]</code>, <code>by: [dx, dy]</code></td><td><code>changed</code></td></tr><tr><td><code>terrain.sculpt</code></td><td><code>id</code> (a Terrain), <code>tool</code> (<code>raise</code>, <code>lower</code>, <code>smooth</code>, <code>flatten</code>, <code>noise</code>, or a layer to paint: <code>grass</code>, <code>rock</code>, <code>sand</code>, <code>dirt</code>), <code>at: [x, z]</code> in world space, <code>radius?</code> (metres, default 4), <code>strength?</code> (0 to 1, default 0.5), <code>dabs?</code> (1 to 200, default 1; one dab raises about 2% of the radius), <code>level?</code> (the height <code>flatten</code> levels to; default the ground's height at <code>at</code>)</td><td><code>changed</code>, <code>height</code> (the ground's height at <code>at</code> now), <code>height_range</code></td></tr><tr><td><code>prefab.instantiate</code></td><td><code>path</code> (a <code>.prefab</code> file in the project), <code>position?</code>, <code>name?</code></td><td><code>id</code> and <code>name</code> of the copy's root, <code>ids</code> of every entity it brought; the copy is linked to the prefab</td></tr><tr><td><code>prefab.make</code></td><td><code>id</code>, <code>path</code> (a new <code>.prefab</code> file in the project)</td><td><code>path</code>, <code>link</code> (the path as the scene stores it), <code>entities</code>; the entity becomes the prefab's first linked copy</td></tr><tr><td><code>edit.undo</code> / <code>edit.redo</code></td><td>none</td><td><code>undone</code> / <code>redone</code> (false when there was nothing to undo or redo)</td></tr><tr><td><code>play.start</code> / <code>play.pause</code> / <code>play.stop</code></td><td>none</td><td><code>state</code>: <code>&quot;editing&quot;</code>, <code>&quot;playing&quot;</code> or <code>&quot;paused&quot;</code> (<code>play.pause</code> toggles pause)</td></tr><tr><td><code>play.state</code></td><td>none</td><td><code>state</code></td></tr><tr><td><code>console.read</code></td><td><code>since?</code> (a line number, default 0), <code>limit?</code> (default 200, at most 500)</td><td><code>lines</code>: each with <code>n</code>, <code>level</code> (<code>info</code>, <code>warn</code>, <code>error</code>) and <code>text</code>, and <code>next</code>: the <code>since</code> to ask for next</td></tr><tr><td><code>view.picture</code></td><td><code>width?</code>, <code>height?</code> (16 to 4096; default the Scene view's size)</td><td><code>width</code>, <code>height</code>, <code>format</code> (<code>&quot;png&quot;</code>), <code>renderer</code> (<code>&quot;gpu&quot;</code> or <code>&quot;wireframe&quot;</code>), <code>data</code> (the PNG in base64)</td></tr><tr><td><code>view.camera</code></td><td>any of <code>yaw</code>, <code>pitch</code> (degrees), <code>distance</code>, <code>target: [x, y, z]</code>, <code>two_d</code>, <code>focus: id</code> (look at an entity)</td><td>the camera after the change</td></tr></tbody></table></div>
+<p>Names of kinds and components ignore case, spaces, <code>_</code> and <code>-</code>, so
+<code>&quot;point light&quot;</code>, <code>&quot;point_light&quot;</code> and <code>&quot;PointLight&quot;</code> all work. An unknown
+name gets an error that lists the valid ones.</p>
+<h3 id="editing-with-set">Editing with <code>set</code><a class="anchor" href="#editing-with-set" aria-label="Link to this section">#</a></h3>
+<p><code>set</code> is a <a href="https://www.rfc-editor.org/rfc/rfc7386" rel="noopener">JSON merge patch</a> of
+the entity's <code>data</code>:</p>
+<ul><li>Objects merge key by key, so you only send what changes.</li><li><code>null</code> removes a key. For a component, that removes the component.</li><li>Anything else, arrays included, replaces the old value.</li></ul>
+<div class="codeblock" data-lang="json"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>{&quot;id&quot;: 4, &quot;set&quot;: {&quot;name&quot;: &quot;Lamp&quot;, &quot;transform&quot;: {&quot;position&quot;: [0, 3, 0]},
+                  &quot;point_light&quot;: {&quot;intensity&quot;: 6.0}}}</code></pre></div>
+<p>Oberon checks the result against the scene format before applying it, so
+a bad edit changes nothing and the error names the field. One <code>entity.edit</code>
+is one undo step. So is <code>entity.create</code>, with its <code>name</code> and <code>position</code>,
+and so are <code>terrain.sculpt</code> (all its dabs) and <code>prefab.instantiate</code>.</p>
+<h3 id="what-the-link-doesnt-do">What the link doesn't do<a class="anchor" href="#what-the-link-doesnt-do" aria-label="Link to this section">#</a></h3>
+<ul><li>Link edits change only the entities they name. Unlike clicks in the
+Inspector, they don't spread to the rest of the selection, and they
+don't record animation keys while the Animation panel or the Timeline is
+recording.</li><li>During Play, <code>scene.tree</code>, <code>entity.inspect</code> and <code>scene.select</code> work on
+the running copy of the scene. Edits are refused until <code>play.stop</code>.</li><li><code>view.picture</code> renders through the Scene view's camera (or the game's
+camera during Play). Without a GPU it draws the software wireframe the
+Scene view would show.</li></ul>
+<h2 id="without-the-editor-oberon-scene">Without the editor: <code>oberon scene</code><a class="anchor" href="#without-the-editor-oberon-scene" aria-label="Link to this section">#</a></h2>
+<p>The same calls work on a scene file, without Oberon open. <code>oberon scene</code>
+loads the file into the editor's own document, runs the calls, and saves
+it. This is how <a href="puck.html">Puck</a> and scripts change scenes safely, with the
+same checks and error messages as the link:</p>
+<div class="codeblock" data-lang="sh"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>oberon scene level.ron --calls &#x27;[
+  {&quot;method&quot;: &quot;entity.create&quot;, &quot;params&quot;: {&quot;kind&quot;: &quot;Cube&quot;, &quot;name&quot;: &quot;Crate&quot;, &quot;position&quot;: [0, 1, 0]}},
+  {&quot;method&quot;: &quot;component.add&quot;, &quot;params&quot;: {&quot;id&quot;: &quot;Crate&quot;, &quot;component&quot;: &quot;Rigidbody&quot;}},
+  {&quot;method&quot;: &quot;prefab.make&quot;,   &quot;params&quot;: {&quot;id&quot;: &quot;Crate&quot;, &quot;path&quot;: &quot;prefabs/crate.prefab&quot;}}
+]&#x27;</code></pre></div>
+<ul><li>The calls come from <code>--calls</code>, or from standard input. Give one
+<code>{&quot;method&quot;, &quot;params&quot;}</code> object or a list of them; <code>jsonrpc</code> and <code>id</code> are
+optional. Without calls, it prints the scene tree.</li><li>They run in order on one copy of the scene. If they all succeed and
+changed something, the file is saved. The first error stops the rest,
+and nothing is saved.</li><li><code>--new empty</code> or <code>--new starter</code> makes the file when it's missing (the
+starter scene has a sun, ground and a cube). <code>--dry-run</code> never saves.
+Without a file, only <code>hello</code> and <code>scene.kinds</code> work.</li><li>Prefab paths are used as given, so relative ones start from the current
+folder.</li><li>It answers with one JSON object: <code>protocol</code>, <code>ok</code>, <code>scene</code>, <code>saved</code>,
+<code>results</code> (one per call) and, when a call failed, <code>error</code> with <code>call</code>
+(its index), <code>method</code>, <code>code</code> and <code>message</code>. The exit code is 0 or 1.</li><li>Every method except Play, the console, the view, selection, saving and
+undo works. Those need the open editor, and say so.</li></ul>
+<h2 id="versions">Versions<a class="anchor" href="#versions" aria-label="Link to this section">#</a></h2>
+<p><code>hello</code> reports <code>protocol</code> (1), the same number as `oberon --version
+--json<code>, and the subprotocol is</code>oberon-link.1`. The number changes only
+when a method or field is removed or changes its meaning. New methods and
+fields can appear at any time, so ignore the ones you don't know.</p>
+    </article>
+    <footer class="pager"><a class="prev" href="tools-and-json.html"><small>Previous</small>Tools, JSON &amp; headless runs</a><a class="next" href="puck.html"><small>Next</small>AI assistants (Puck)</a></footer>
+    <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/oberon/editor-link.md" rel="noopener">Edit this page on GitHub</a></p>
+  </main>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#turning-it-on">Turning it on</a></li><li class="l2"><a href="#safety">Safety</a></li><li class="l2"><a href="#connecting">Connecting</a></li><li class="l2"><a href="#messages">Messages</a></li><li class="l3"><a href="#entities-and-ids">Entities and ids</a></li><li class="l2"><a href="#methods">Methods</a></li><li class="l3"><a href="#editing-with-set">Editing with set</a></li><li class="l3"><a href="#what-the-link-doesnt-do">What the link doesn't do</a></li><li class="l2"><a href="#without-the-editor-oberon-scene">Without the editor: oberon scene</a></li><li class="l2"><a href="#versions">Versions</a></li></ul></nav></aside>
+</div>
+</body>
+</html>

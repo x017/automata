@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tools, JSON &amp; headless runs · AUTOMATA docs</title>
+<meta name="description" content="Scripts, CI jobs and AI assistants can use AUTOMATA without opening a window and without parsing text meant for people. The commands below answer in JSON, describe the scene format as JSON Schema,…">
+<meta name="theme-color" content="#000000">
+<link rel="stylesheet" href="../_static/docs.css">
+<script>window.DOCS_ROOT = "../";</script>
+<script defer src="../_static/search-index.js"></script>
+<script defer src="../../dither.js"></script>
+<script defer src="../_static/docs.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+  <button class="menu" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="sidebar">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+  </button>
+  <a class="wordmark" href="../../index.html">AUTOMATA</a>
+  <a class="section" href="../index.html">Docs</a>
+  <div class="search" role="search">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.6" fill="none"/><path d="M13.2 13.2 17 17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    <input id="search" type="search" placeholder="Search docs" autocomplete="off" spellcheck="false" aria-label="Search docs" aria-controls="results" aria-autocomplete="list">
+    <kbd>/</kbd>
+    <ul id="results" role="listbox" hidden></ul>
+  </div>
+  <a class="gh" href="https://github.com/x017/automata" rel="noopener">GitHub</a>
+</header>
+<div class="layout">
+  <nav class="sidebar" id="sidebar" aria-label="Documentation"><div class="nav-group"><h2>Start</h2><ul><li><a href="../index.html">Overview</a></li><li><a href="../getting-started.html">Getting started</a></li><li><a href="../tutorials/index.html">All tutorials</a></li></ul></div><div class="nav-group"><h2>Tutorials</h2><ul><li><a href="../tutorials/first-scene.html">Your first scene</a></li><li><a href="../tutorials/coin-collector.html">Coin collector</a></li><li><a href="../tutorials/third-person-camera.html">Third-person camera</a></li><li><a href="../tutorials/camera-rail.html">Camera rail &amp; intro shot</a></li><li><a href="../tutorials/lighting-and-mood.html">Lighting &amp; mood</a></li><li><a href="../tutorials/oberon-to-python.html">From Oberon to Python</a></li><li><a href="../tutorials/fps.html">A first-person shooter</a></li><li><a href="../tutorials/platformer.html">A 2D platformer</a></li><li><a href="../zero-to-hero.html">Zero to hero (Python)</a></li></ul></div><div class="nav-group"><h2>Oberon</h2><ul><li><a href="index.html">Introduction</a></li><li><a href="interface.html">The interface</a></li><li><a href="command-line.html">The oberon command</a></li><li><a href="tools-and-json.html" aria-current="page">Tools, JSON &amp; headless runs</a></li><li><a href="editor-link.html">The editor link</a></li><li><a href="puck.html">AI assistants (Puck)</a></li><li><a href="scripting.html">Scripting</a></li><li><a href="cameras.html">Cameras</a></li><li><a href="graphics.html">Graphics</a></li><li><a href="code-editor.html">The code editor</a></li><li><a href="ui-editor.html">The UI editor</a></li><li><a href="materials.html">Materials</a></li><li><a href="shaders.html">Custom shaders</a></li><li><a href="models.html">Models</a></li><li><a href="animation-graphs.html">Animation graphs</a></li><li><a href="keyframe-clips.html">Keyframe clips</a></li><li><a href="cutscenes.html">Cutscenes</a></li><li><a href="attachments-and-ik.html">Attachments &amp; IK</a></li><li><a href="ragdolls.html">Ragdolls</a></li><li><a href="navigation.html">Navigation</a></li><li><a href="ai.html">AI</a></li><li><a href="2d.html">2D games</a></li><li><a href="blockout.html">Blockout</a></li><li><a href="modular-snapping.html">Modular snapping</a></li><li><a href="terrain.html">Terrain</a></li><li><a href="foliage.html">Grass &amp; foliage</a></li><li><a href="prefab-brush.html">Prefab brush</a></li><li><a href="audio.html">Audio</a></li><li><a href="video.html">Video</a></li><li><a href="prefabs-and-attributes.html">Prefabs &amp; attributes</a></li><li><a href="multiplayer.html">Multiplayer</a></li><li><a href="editor-workflow.html">Editor workflow</a></li><li><a href="exporting.html">Exporting your game</a></li><li><a href="steam.html">Steam</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li></ul></div><div class="nav-group"><h2>Python guides</h2><ul><li><a href="../guides/game-loop.html">The game loop</a></li><li><a href="../guides/scenes-and-entities.html">Scenes &amp; entities</a></li><li><a href="../guides/rendering-and-lights.html">Rendering &amp; lights</a></li><li><a href="../guides/grass-and-foliage.html">Grass &amp; foliage</a></li><li><a href="../guides/cameras.html">Cameras</a></li><li><a href="../guides/input.html">Input</a></li><li><a href="../guides/touch-controls.html">Touch controls</a></li><li><a href="../guides/physics.html">Physics</a></li><li><a href="../guides/events-and-resources.html">Events &amp; resources</a></li><li><a href="../guides/oop-style.html">OOP style</a></li><li><a href="../guides/scene-files.html">Scene files</a></li><li><a href="../guides/project-structure.html">Project structure</a></li><li><a href="../guides/testing.html">Testing</a></li><li><a href="../guides/performance.html">Performance</a></li></ul></div><div class="nav-group"><h2>Reference</h2><ul><li><a href="../api-reference.html">API reference</a></li><li><a href="../cookbook.html">Cookbook</a></li></ul></div><div class="nav-group"><h2>Engine</h2><ul><li><a href="../engine/architecture.html">Architecture</a></li><li><a href="../engine/development.html">Development</a></li><li><a href="../engine/api.html">API design</a></li><li><a href="../engine/oberon-design.html">Oberon design</a></li></ul></div></nav>
+  <main id="content" class="article">
+    <article class="prose">
+<h1>Tools, JSON &amp; headless runs</h1>
+<p>Scripts, CI jobs and AI assistants can use AUTOMATA without opening a
+window and without parsing text meant for people. The commands below
+answer in JSON, describe the scene format as JSON Schema, and play a scene
+headless with scripted input and a report of what happened.</p>
+<div class="codeblock" data-lang="console"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>oberon --version --json                     # which tool protocol this speaks
+oberon schema point_light                   # what a component&#x27;s fields are
+automata-cli check --json                   # is the project sound?
+oberon run --frames 600 --input moves.json --report out.json
+oberon test --json                          # did the tests pass?
+oberon export --json --target linux         # did the build work?</code></pre></div>
+<p><code>automata-cli</code> has the same <code>--version --json</code>, <code>schema</code> and <code>--json</code>
+switches (<code>check</code>, <code>build</code>), so a machine without Oberon can do everything
+except <code>run</code> and <code>test</code>. Those need the project's Python.</p>
+<h2 id="the-protocol-version">The protocol version<a class="anchor" href="#the-protocol-version" aria-label="Link to this section">#</a></h2>
+<p>Every JSON answer has a <code>&quot;protocol&quot;</code> number, and <code>--version --json</code> prints
+it with the tool's name and version:</p>
+<div class="codeblock" data-lang="json"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>{&quot;name&quot;: &quot;oberon&quot;, &quot;version&quot;: &quot;0.1.0&quot;, &quot;protocol&quot;: 1}</code></pre></div>
+<p>The number changes only when a field is removed or changes its meaning. New
+fields can appear at any time, so ignore the ones you don't know.</p>
+<h2 id="exit-codes-and-streams">Exit codes and streams<a class="anchor" href="#exit-codes-and-streams" aria-label="Link to this section">#</a></h2>
+<ul><li>With <code>--json</code>, stdout holds exactly one JSON value. Everything meant for
+people, including the game's own prints, goes to stderr.</li><li>The exit code still means success (0) or failure (1), as on the
+<a href="command-line.html">command line</a>, so you can check it without reading the
+JSON.</li><li>Bad usage, like an unknown option, exits with 2 and a message on stderr.</li></ul>
+<h2 id="the-scene-schema">The scene schema<a class="anchor" href="#the-scene-schema" aria-label="Link to this section">#</a></h2>
+<p><code>oberon schema</code> (or <code>automata-cli schema</code>) prints a JSON Schema
+(draft 2020-12) for scene files. It covers every component and field, with
+its type, default and description, plus a range where the engine has one.
+It is made from the engine's own types, so it always matches the Oberon you
+have.</p>
+<div class="codeblock" data-lang="console"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>oberon schema --list            # the component names, one per line
+oberon schema rigid_body        # one component
+oberon schema &gt; scene.json      # all of them</code></pre></div>
+<div class="codeblock" data-lang="json"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>{
+  &quot;$schema&quot;: &quot;https://json-schema.org/draft/2020-12/schema&quot;,
+  &quot;title&quot;: &quot;AUTOMATA component point_light&quot;,
+  &quot;x-component&quot;: &quot;point_light&quot;,
+  &quot;default&quot;: {&quot;color&quot;: [1.0, 0.85, 0.65], &quot;intensity&quot;: 3.0, &quot;range&quot;: 0.0, &quot;radius&quot;: 0.05, &quot;shadows&quot;: true},
+  &quot;$ref&quot;: &quot;#/$defs/PointLight&quot;,
+  &quot;$defs&quot;: {&quot;PointLight&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {
+    &quot;color&quot;: {&quot;description&quot;: &quot;Light color (linear RGB, 0..1).&quot;, &quot;type&quot;: &quot;array&quot;,
+              &quot;items&quot;: {&quot;type&quot;: &quot;number&quot;, &quot;minimum&quot;: 0, &quot;maximum&quot;: 1}, &quot;minItems&quot;: 3, &quot;maxItems&quot;: 3}
+  }}}
+}</code></pre></div>
+<p>Some things to know:</p>
+<ul><li>Fields can be left out of a scene file. The value then comes from the
+component's <code>default</code>. A <code>required</code> list names the few fields that have no
+default of their own.</li><li>Objects have <code>&quot;additionalProperties&quot;: false</code>, so a misspelt field is an
+error, just as it is when the engine loads the scene.</li><li>An enum is a <code>oneOf</code>: a plain string for a simple variant (<code>&quot;Dynamic&quot;</code>),
+or an object with one key for a variant that carries data
+(<code>{&quot;Sphere&quot;: {&quot;radius&quot;: 0.5}}</code>).</li><li><code>x-protocol</code>, <code>x-engine-version</code> and <code>x-scene-version</code> say which engine
+and scene format the schema was made from.</li></ul>
+<h2 id="checking-a-project">Checking a project<a class="anchor" href="#checking-a-project" aria-label="Link to this section">#</a></h2>
+<p><code>automata-cli check --json</code> (or <code>oberon export check --json</code>) validates
+<code>build.ron</code> and every scene it starts:</p>
+<div class="codeblock" data-lang="json"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>{
+  &quot;protocol&quot;: 1, &quot;ok&quot;: false, &quot;project&quot;: &quot;/home/me/mygame&quot;, &quot;name&quot;: &quot;My Game&quot;,
+  &quot;errors&quot;: 1, &quot;warnings&quot;: 0,
+  &quot;problems&quot;: [
+    {&quot;level&quot;: &quot;error&quot;, &quot;text&quot;: &quot;Door: script scripts/door.py not found&quot;,
+     &quot;file&quot;: &quot;level.ron&quot;, &quot;entity&quot;: &quot;Door&quot;}
+  ]
+}</code></pre></div>
+<p><code>file</code> (relative to the project) and <code>entity</code> are there when a problem
+belongs to one. With errors, the command exits 1.</p>
+<h2 id="headless-runs-with-a-report">Headless runs with a report<a class="anchor" href="#headless-runs-with-a-report" aria-label="Link to this section">#</a></h2>
+<div class="codeblock" data-lang="console"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>oberon run level.ron --frames 600 --input moves.json --report out.json --screenshot end.png</code></pre></div>
+<p>This plays the scene for 600 frames at a fixed 1/60 s step, with no window.
+It presses the keys in <code>moves.json</code> on the frames they name, and writes
+<code>out.json</code>. <code>--input</code>, <code>--report</code>, <code>--screenshot</code> and <code>--json</code> all imply
+<code>--headless</code>, and they need <code>--frames</code>. <code>--json</code> prints the report on stdout
+instead of writing a file. <code>--size 1280x720</code> sets the screenshot size, which
+is also what <code>ctx.screen.size</code> reports.</p>
+<h3 id="the-input-file">The input file<a class="anchor" href="#the-input-file" aria-label="Link to this section">#</a></h3>
+<p>The input file is a JSON list of events, or <code>{&quot;events&quot;: [...]}</code>. Frames
+count from 1, and each event does exactly one thing:</p>
+<div class="codeblock" data-lang="json"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>[
+  {&quot;frame&quot;: 1,   &quot;hold&quot;: &quot;d&quot;, &quot;frames&quot;: 60},
+  {&quot;frame&quot;: 70,  &quot;tap&quot;: &quot;space&quot;},
+  {&quot;frame&quot;: 80,  &quot;down&quot;: &quot;mouse_left&quot;},
+  {&quot;frame&quot;: 85,  &quot;up&quot;: &quot;mouse_left&quot;},
+  {&quot;frame&quot;: 90,  &quot;move&quot;: [640, 360]},
+  {&quot;frame&quot;: 120, &quot;screenshot&quot;: &quot;shots/jump.png&quot;}
+]</code></pre></div>
+<div class="table"><table><thead><tr><th>Event</th><th>What it does</th></tr></thead><tbody><tr><td><code>&quot;down&quot;: KEY</code> / <code>&quot;up&quot;: KEY</code></td><td>Presses or releases a key or mouse button.</td></tr><tr><td><code>&quot;tap&quot;: KEY</code></td><td>Presses it on that frame and releases it on the next.</td></tr><tr><td><code>&quot;hold&quot;: KEY, &quot;frames&quot;: N</code></td><td>Presses it for N frames.</td></tr><tr><td><code>&quot;move&quot;: [x, y]</code></td><td>Puts the mouse cursor there, in pixels from the top left.</td></tr><tr><td><code>&quot;screenshot&quot;: PATH</code></td><td>Saves that frame as a PNG, relative to the input file.</td></tr></tbody></table></div>
+<p>Keys use the names scripts use: <code>&quot;w&quot;</code>, <code>&quot;space&quot;</code>, <code>&quot;shift_left&quot;</code>,
+<code>&quot;arrow_up&quot;</code>, <code>&quot;f1&quot;</code>. Mouse buttons are <code>&quot;mouse_left&quot;</code>, <code>&quot;mouse_right&quot;</code> and
+<code>&quot;mouse_middle&quot;</code>. A script reads them with <code>ctx.input.pressed(&quot;w&quot;)</code> or
+<code>ctx.input.mouse_pressed(&quot;left&quot;)</code>. A misspelt key stops the command before the
+first frame, naming the event's frame and the key.</p>
+<h3 id="the-report">The report<a class="anchor" href="#the-report" aria-label="Link to this section">#</a></h3>
+<div class="codeblock" data-lang="json"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>{
+  &quot;protocol&quot;: 1, &quot;ok&quot;: true, &quot;scene&quot;: &quot;/home/me/mygame/level.ron&quot;,
+  &quot;frames&quot;: 600, &quot;frames_asked&quot;: 600, &quot;seconds&quot;: 10.0, &quot;ended&quot;: &quot;frames&quot;,
+  &quot;error&quot;: null,
+  &quot;log&quot;: [{&quot;stream&quot;: &quot;stdout&quot;, &quot;level&quot;: &quot;info&quot;, &quot;text&quot;: &quot;door opened&quot;}],
+  &quot;log_truncated&quot;: false,
+  &quot;entities_frame&quot;: 600,
+  &quot;entities&quot;: {
+    &quot;Wanderer&quot;: {&quot;id&quot;: 12, &quot;position&quot;: [0.0, 0.0, 2.0], &quot;rotation&quot;: [0.0, 0.0, 0.0, 1.0],
+                 &quot;scale&quot;: [1.0, 1.0, 1.0], &quot;visible&quot;: true,
+                 &quot;script&quot;: &quot;scripts/wanderer.py&quot;, &quot;attributes&quot;: {&quot;health&quot;: 100}}
+  },
+  &quot;screenshots&quot;: [{&quot;frame&quot;: 600, &quot;path&quot;: &quot;/home/me/mygame/end.png&quot;, &quot;ok&quot;: true}]
+}</code></pre></div>
+<div class="table"><table><thead><tr><th>Field</th><th>What it holds</th></tr></thead><tbody><tr><td><code>ok</code></td><td><code>false</code> when a script raised an error (the command then exits 1).</td></tr><tr><td><code>ended</code></td><td><code>&quot;frames&quot;</code> if every frame ran, <code>&quot;quit&quot;</code> if the game called <code>ctx.quit()</code>, <code>&quot;error&quot;</code> if a script failed.</td></tr><tr><td><code>error</code></td><td>The first script error: <code>type</code>, <code>message</code>, <code>file</code> and <code>line</code> in the project's code, the <code>frame</code> it happened on, and the full <code>traceback</code>.</td></tr><tr><td><code>log</code></td><td>What the game printed and logged, line by line, up to 2000 lines. <code>log_truncated</code> says if there was more.</td></tr><tr><td><code>entities</code></td><td>Every named entity's transform, whether it's visible, its script and its attributes, as of frame <code>entities_frame</code>. Rotations are quaternions (x, y, z, w).</td></tr><tr><td><code>screenshots</code></td><td>One entry per picture asked for. A picture that couldn't be taken has <code>&quot;ok&quot;: false</code> and an <code>error</code>.</td></tr></tbody></table></div>
+<p>Screenshots need a GPU. Without one, each picture's <code>error</code> says
+<code>no GPU for screenshots</code>, but the run still passes, so the same command
+works on a CI runner with no GPU and on a desktop.</p>
+<h3 id="from-python">From Python<a class="anchor" href="#from-python" aria-label="Link to this section">#</a></h3>
+<p>The same run is available to tests as <code>automata.headless.run_report</code>:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">from</span> automata.headless <span class="tok-k">import</span> run_report
+
+report = run_report(<span class="tok-s">&quot;level.ron&quot;</span>, frames=<span class="tok-n">120</span>, input=[{<span class="tok-s">&quot;frame&quot;</span>: <span class="tok-n">1</span>, <span class="tok-s">&quot;hold&quot;</span>: <span class="tok-s">&quot;w&quot;</span>, <span class="tok-s">&quot;frames&quot;</span>: <span class="tok-n">60</span>}])
+<span class="tok-k">assert</span> report[<span class="tok-s">&quot;ok&quot;</span>], report[<span class="tok-s">&quot;error&quot;</span>]
+<span class="tok-k">assert</span> report[<span class="tok-s">&quot;entities&quot;</span>][<span class="tok-s">&quot;Wanderer&quot;</span>][<span class="tok-s">&quot;position&quot;</span>][<span class="tok-n">2</span>] &lt; <span class="tok-n">5</span></code></pre></div>
+<h2 id="test-results">Test results<a class="anchor" href="#test-results" aria-label="Link to this section">#</a></h2>
+<p><code>oberon test --json</code> runs <code>tests/</code> as usual and prints one object when it's
+done:</p>
+<div class="codeblock" data-lang="json"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>{
+  &quot;protocol&quot;: 1, &quot;ok&quot;: false, &quot;runner&quot;: &quot;pytest&quot;, &quot;exit_code&quot;: 1,
+  &quot;passed&quot;: 2, &quot;failed&quot;: 1, &quot;skipped&quot;: 0,
+  &quot;tests&quot;: [
+    {&quot;id&quot;: &quot;tests/test_door.py::test_opens&quot;, &quot;outcome&quot;: &quot;passed&quot;, &quot;seconds&quot;: 0.21},
+    {&quot;id&quot;: &quot;tests/test_door.py::test_locks&quot;, &quot;outcome&quot;: &quot;failed&quot;, &quot;seconds&quot;: 0.05,
+     &quot;message&quot;: &quot;assert door.locked ...&quot;}
+  ]
+}</code></pre></div>
+<p><code>runner</code> is <code>&quot;pytest&quot;</code> when the project has pytest, and <code>&quot;oberon&quot;</code> for
+Oberon's own small runner, which skips tests that need pytest fixtures.
+<code>failed</code> counts errors too, such as a test file that doesn't import.
+<code>message</code> is the end of the failure text, at most 4000 characters.</p>
+<h2 id="build-results">Build results<a class="anchor" href="#build-results" aria-label="Link to this section">#</a></h2>
+<p><code>oberon export --json</code> (or <code>automata-cli build --json</code>) reports each
+target. Paths are absolute, <code>problems</code> holds warnings and errors (shaped
+like <code>check</code>'s), and <code>log</code> holds the progress lines:</p>
+<div class="codeblock" data-lang="json"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>{
+  &quot;protocol&quot;: 1, &quot;ok&quot;: false, &quot;project&quot;: &quot;/home/me/mygame&quot;, &quot;name&quot;: &quot;My Game&quot;,
+  &quot;builds&quot;: [
+    {&quot;target&quot;: &quot;linux&quot;, &quot;ok&quot;: true, &quot;folder&quot;: &quot;/home/me/mygame/build/linux/My Game&quot;,
+     &quot;executable&quot;: &quot;/home/me/mygame/build/linux/My Game/My Game&quot;,
+     &quot;archive&quot;: &quot;/home/me/mygame/build/My Game-0.1.0-linux-x86_64.tar.gz&quot;},
+    {&quot;target&quot;: &quot;web&quot;, &quot;ok&quot;: false, &quot;error&quot;: &quot;no Web template installed in ...&quot;}
+  ],
+  &quot;problems&quot;: [],
+  &quot;log&quot;: [&quot;...&quot;]
+}</code></pre></div>
+<h2 id="changing-scene-files">Changing scene files<a class="anchor" href="#changing-scene-files" aria-label="Link to this section">#</a></h2>
+<p><code>oberon scene FILE</code> changes a scene file with the editor link's calls,
+without opening the editor: <code>entity.create</code>, <code>entity.edit</code>, <code>component.add</code>,
+<code>tiles.paint</code>, <code>terrain.sculpt</code>, <code>prefab.instantiate</code> and the rest. They go
+through the editor's own document, so every value is checked, a mistake
+names the field, and the file stays valid. A list of calls is all or
+nothing. See
+<a href="editor-link.html#without-the-editor-oberon-scene">Without the editor</a>.</p>
+<h2 id="working-in-the-open-editor">Working in the open editor<a class="anchor" href="#working-in-the-open-editor" aria-label="Link to this section">#</a></h2>
+<p>Everything above works on files, without Oberon open. To change the scene
+that's open in Oberon while you watch, and see its view, use the
+<a href="editor-link.html">editor link</a>: a local WebSocket that speaks JSON-RPC,
+switched on in <strong>Settings → AI Link</strong>.</p>
+<h2 id="for-language-models">For language models<a class="anchor" href="#for-language-models" aria-label="Link to this section">#</a></h2>
+<p>The documentation site has an
+<a href="https://raw.githubusercontent.com/x017/automata/main/docs/site/llms.txt" rel="noopener"><code>llms.txt</code></a>
+index and an
+<a href="https://raw.githubusercontent.com/x017/automata/main/docs/site/llms-full.txt" rel="noopener"><code>llms-full.txt</code></a>
+with the text of every page, so an assistant can read the whole manual in
+one go. <code>scripts/build_site.py</code> writes both with the rest of the site.</p>
+<p>For assistants that speak MCP (Claude Code, Cursor, Codex, VS Code, Claude
+Desktop), <a href="puck.html">Puck</a> wraps everything on this page as tools.</p>
+    </article>
+    <footer class="pager"><a class="prev" href="command-line.html"><small>Previous</small>The oberon command</a><a class="next" href="editor-link.html"><small>Next</small>The editor link</a></footer>
+    <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/oberon/tools-and-json.md" rel="noopener">Edit this page on GitHub</a></p>
+  </main>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#the-protocol-version">The protocol version</a></li><li class="l2"><a href="#exit-codes-and-streams">Exit codes and streams</a></li><li class="l2"><a href="#the-scene-schema">The scene schema</a></li><li class="l2"><a href="#checking-a-project">Checking a project</a></li><li class="l2"><a href="#headless-runs-with-a-report">Headless runs with a report</a></li><li class="l3"><a href="#the-input-file">The input file</a></li><li class="l3"><a href="#the-report">The report</a></li><li class="l3"><a href="#from-python">From Python</a></li><li class="l2"><a href="#test-results">Test results</a></li><li class="l2"><a href="#build-results">Build results</a></li><li class="l2"><a href="#changing-scene-files">Changing scene files</a></li><li class="l2"><a href="#working-in-the-open-editor">Working in the open editor</a></li><li class="l2"><a href="#for-language-models">For language models</a></li></ul></nav></aside>
+</div>
+</body>
+</html>

@@ -1,0 +1,2673 @@
+(
+    version: 1,
+    entities: [
+        (
+            name: Some("Ground"),
+            transform: Some((
+                position: (0.0, -0.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.36, 0.5, 0.3, 1.0),
+            )),
+            block: Some((
+                kind: Box,
+                size: (44.0, 1.0, 44.0),
+            )),
+        ),
+        (
+            name: Some("Paving"),
+            transform: Some((
+                position: (0.0, 0.1, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.62, 0.6, 0.56, 1.0),
+            )),
+            block: Some((
+                kind: Box,
+                size: (16.0, 0.2, 16.0),
+            )),
+        ),
+        (
+            name: Some("Dais"),
+            transform: Some((
+                position: (2.0, 0.5, -5.5),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.55, 0.5, 0.46, 1.0),
+            )),
+            block: Some((
+                kind: Box,
+                size: (5.0, 1.0, 3.0),
+            )),
+        ),
+        (
+            name: Some("Dais Stairs"),
+            transform: Some((
+                position: (2.0, 0.5, -3.25),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.55, 0.5, 0.46, 1.0),
+            )),
+            block: Some((
+                kind: Stairs(
+                    steps: 6,
+                ),
+                size: (2.0, 1.0, 1.5),
+            )),
+        ),
+        (
+            name: Some("Pillar"),
+            transform: Some((
+                position: (-8.0, 1.8, -8.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.5, 0.47, 0.44, 1.0),
+            )),
+            block: Some((
+                kind: Cylinder(
+                    sides: 16,
+                ),
+                size: (1.0, 3.6, 1.0),
+            )),
+            prefab: Some((
+                path: "prefabs/pillar.prefab",
+            )),
+        ),
+        (
+            name: Some("Pillar Foot"),
+            transform: Some((
+                position: (0.0, -1.8, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Pillar",
+            )),
+            prefab: Some((
+                path: "prefabs/pillar.prefab",
+                index: 1,
+            )),
+        ),
+        (
+            name: Some("Wall"),
+            transform: Some((
+                position: (-6.0, 1.5, -8.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.7, 0.66, 0.6, 1.0),
+            )),
+            block: Some((
+                kind: Box,
+                size: (4.0, 3.0, 0.5),
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+            )),
+        ),
+        (
+            name: Some("Wall End L"),
+            transform: Some((
+                position: (-2.0, -1.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Wall",
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+                index: 1,
+            )),
+        ),
+        (
+            name: Some("Wall End R"),
+            transform: Some((
+                position: (2.0, -1.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Wall",
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+                index: 2,
+            )),
+        ),
+        (
+            name: Some("Wall 2"),
+            transform: Some((
+                position: (-2.0, 1.5, -8.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.7, 0.66, 0.6, 1.0),
+            )),
+            block: Some((
+                kind: Box,
+                size: (4.0, 3.0, 0.5),
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+            )),
+        ),
+        (
+            name: Some("Wall End L 2"),
+            transform: Some((
+                position: (-2.0, -1.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Wall 2",
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+                index: 1,
+                overrides: [
+                    "attach.to",
+                ],
+            )),
+        ),
+        (
+            name: Some("Wall End R 2"),
+            transform: Some((
+                position: (2.0, -1.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Wall 2",
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+                index: 2,
+                overrides: [
+                    "attach.to",
+                ],
+            )),
+        ),
+        (
+            name: Some("Wall 3"),
+            transform: Some((
+                position: (2.0, 1.5, -8.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.7, 0.66, 0.6, 1.0),
+            )),
+            block: Some((
+                kind: Box,
+                size: (4.0, 3.0, 0.5),
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+            )),
+        ),
+        (
+            name: Some("Wall End L 3"),
+            transform: Some((
+                position: (-2.0, -1.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Wall 3",
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+                index: 1,
+                overrides: [
+                    "attach.to",
+                ],
+            )),
+        ),
+        (
+            name: Some("Wall End R 3"),
+            transform: Some((
+                position: (2.0, -1.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Wall 3",
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+                index: 2,
+                overrides: [
+                    "attach.to",
+                ],
+            )),
+        ),
+        (
+            name: Some("Wall 4"),
+            transform: Some((
+                position: (6.0, 1.5, -8.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.7, 0.66, 0.6, 1.0),
+            )),
+            block: Some((
+                kind: Box,
+                size: (4.0, 3.0, 0.5),
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+            )),
+        ),
+        (
+            name: Some("Wall End L 4"),
+            transform: Some((
+                position: (-2.0, -1.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Wall 4",
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+                index: 1,
+                overrides: [
+                    "attach.to",
+                ],
+            )),
+        ),
+        (
+            name: Some("Wall End R 4"),
+            transform: Some((
+                position: (2.0, -1.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Wall 4",
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+                index: 2,
+                overrides: [
+                    "attach.to",
+                ],
+            )),
+        ),
+        (
+            name: Some("Pillar 2"),
+            transform: Some((
+                position: (8.0, 1.8, -8.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.5, 0.47, 0.44, 1.0),
+            )),
+            block: Some((
+                kind: Cylinder(
+                    sides: 16,
+                ),
+                size: (1.0, 3.6, 1.0),
+            )),
+            prefab: Some((
+                path: "prefabs/pillar.prefab",
+            )),
+        ),
+        (
+            name: Some("Pillar Foot 2"),
+            transform: Some((
+                position: (0.0, -1.8, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Pillar 2",
+            )),
+            prefab: Some((
+                path: "prefabs/pillar.prefab",
+                index: 1,
+                overrides: [
+                    "attach.to",
+                ],
+            )),
+        ),
+        (
+            name: Some("Wall 5"),
+            transform: Some((
+                position: (8.0, 1.5, -6.0),
+                rotation_euler: (0.0, 1.5707964, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.7, 0.66, 0.6, 1.0),
+            )),
+            block: Some((
+                kind: Box,
+                size: (4.0, 3.0, 0.5),
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+            )),
+        ),
+        (
+            name: Some("Wall End L 5"),
+            transform: Some((
+                position: (-2.0, -1.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Wall 5",
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+                index: 1,
+                overrides: [
+                    "attach.to",
+                ],
+            )),
+        ),
+        (
+            name: Some("Wall End R 5"),
+            transform: Some((
+                position: (2.0, -1.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Wall 5",
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+                index: 2,
+                overrides: [
+                    "attach.to",
+                ],
+            )),
+        ),
+        (
+            name: Some("Wall 6"),
+            transform: Some((
+                position: (8.0, 1.5, -2.0),
+                rotation_euler: (0.0, 1.5707964, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.7, 0.66, 0.6, 1.0),
+            )),
+            block: Some((
+                kind: Box,
+                size: (4.0, 3.0, 0.5),
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+            )),
+        ),
+        (
+            name: Some("Wall End L 6"),
+            transform: Some((
+                position: (-2.0, -1.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Wall 6",
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+                index: 1,
+                overrides: [
+                    "attach.to",
+                ],
+            )),
+        ),
+        (
+            name: Some("Wall End R 6"),
+            transform: Some((
+                position: (2.0, -1.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Wall 6",
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+                index: 2,
+                overrides: [
+                    "attach.to",
+                ],
+            )),
+        ),
+        (
+            name: Some("Wall 7"),
+            transform: Some((
+                position: (8.0, 1.5, 2.0),
+                rotation_euler: (0.0, 1.5707964, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.7, 0.66, 0.6, 1.0),
+            )),
+            block: Some((
+                kind: Box,
+                size: (4.0, 3.0, 0.5),
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+            )),
+        ),
+        (
+            name: Some("Wall End L 7"),
+            transform: Some((
+                position: (-2.0, -1.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Wall 7",
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+                index: 1,
+                overrides: [
+                    "attach.to",
+                ],
+            )),
+        ),
+        (
+            name: Some("Wall End R 7"),
+            transform: Some((
+                position: (2.0, -1.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Wall 7",
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+                index: 2,
+                overrides: [
+                    "attach.to",
+                ],
+            )),
+        ),
+        (
+            name: Some("Wall 8"),
+            transform: Some((
+                position: (8.0, 1.5, 6.0),
+                rotation_euler: (0.0, 1.5707964, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.7, 0.66, 0.6, 1.0),
+            )),
+            block: Some((
+                kind: Box,
+                size: (4.0, 3.0, 0.5),
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+            )),
+        ),
+        (
+            name: Some("Wall End L 8"),
+            transform: Some((
+                position: (-2.0, -1.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Wall 8",
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+                index: 1,
+                overrides: [
+                    "attach.to",
+                ],
+            )),
+        ),
+        (
+            name: Some("Wall End R 8"),
+            transform: Some((
+                position: (2.0, -1.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Wall 8",
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+                index: 2,
+                overrides: [
+                    "attach.to",
+                ],
+            )),
+        ),
+        (
+            name: Some("Pillar 3"),
+            transform: Some((
+                position: (8.0, 1.8, 8.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.5, 0.47, 0.44, 1.0),
+            )),
+            block: Some((
+                kind: Cylinder(
+                    sides: 16,
+                ),
+                size: (1.0, 3.6, 1.0),
+            )),
+            prefab: Some((
+                path: "prefabs/pillar.prefab",
+            )),
+        ),
+        (
+            name: Some("Pillar Foot 3"),
+            transform: Some((
+                position: (0.0, -1.8, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Pillar 3",
+            )),
+            prefab: Some((
+                path: "prefabs/pillar.prefab",
+                index: 1,
+                overrides: [
+                    "attach.to",
+                ],
+            )),
+        ),
+        (
+            name: Some("Wall 9"),
+            transform: Some((
+                position: (6.0, 1.5, 8.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.7, 0.66, 0.6, 1.0),
+            )),
+            block: Some((
+                kind: Box,
+                size: (4.0, 3.0, 0.5),
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+            )),
+        ),
+        (
+            name: Some("Wall End L 9"),
+            transform: Some((
+                position: (-2.0, -1.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Wall 9",
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+                index: 1,
+                overrides: [
+                    "attach.to",
+                ],
+            )),
+        ),
+        (
+            name: Some("Wall End R 9"),
+            transform: Some((
+                position: (2.0, -1.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Wall 9",
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+                index: 2,
+                overrides: [
+                    "attach.to",
+                ],
+            )),
+        ),
+        (
+            name: Some("Doorway"),
+            transform: Some((
+                position: (2.0, 1.5, 8.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.7, 0.66, 0.6, 1.0),
+            )),
+            block: Some((
+                kind: Arch(
+                    thickness: 0.5,
+                    sides: 16,
+                ),
+                size: (4.0, 3.0, 0.5),
+            )),
+            prefab: Some((
+                path: "prefabs/doorway.prefab",
+            )),
+        ),
+        (
+            name: Some("Door End L"),
+            transform: Some((
+                position: (-2.0, -1.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Doorway",
+            )),
+            prefab: Some((
+                path: "prefabs/doorway.prefab",
+                index: 1,
+            )),
+        ),
+        (
+            name: Some("Door End R"),
+            transform: Some((
+                position: (2.0, -1.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Doorway",
+            )),
+            prefab: Some((
+                path: "prefabs/doorway.prefab",
+                index: 2,
+            )),
+        ),
+        (
+            name: Some("Wall 10"),
+            transform: Some((
+                position: (-2.0, 1.5, 8.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.7, 0.66, 0.6, 1.0),
+            )),
+            block: Some((
+                kind: Box,
+                size: (4.0, 3.0, 0.5),
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+            )),
+        ),
+        (
+            name: Some("Wall End L 10"),
+            transform: Some((
+                position: (-2.0, -1.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Wall 10",
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+                index: 1,
+                overrides: [
+                    "attach.to",
+                ],
+            )),
+        ),
+        (
+            name: Some("Wall End R 10"),
+            transform: Some((
+                position: (2.0, -1.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Wall 10",
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+                index: 2,
+                overrides: [
+                    "attach.to",
+                ],
+            )),
+        ),
+        (
+            name: Some("Wall 11"),
+            transform: Some((
+                position: (-6.0, 1.5, 8.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.7, 0.66, 0.6, 1.0),
+            )),
+            block: Some((
+                kind: Box,
+                size: (4.0, 3.0, 0.5),
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+            )),
+        ),
+        (
+            name: Some("Wall End L 11"),
+            transform: Some((
+                position: (-2.0, -1.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Wall 11",
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+                index: 1,
+                overrides: [
+                    "attach.to",
+                ],
+            )),
+        ),
+        (
+            name: Some("Wall End R 11"),
+            transform: Some((
+                position: (2.0, -1.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Wall 11",
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+                index: 2,
+                overrides: [
+                    "attach.to",
+                ],
+            )),
+        ),
+        (
+            name: Some("Pillar 4"),
+            transform: Some((
+                position: (-8.0, 1.8, 8.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.5, 0.47, 0.44, 1.0),
+            )),
+            block: Some((
+                kind: Cylinder(
+                    sides: 16,
+                ),
+                size: (1.0, 3.6, 1.0),
+            )),
+            prefab: Some((
+                path: "prefabs/pillar.prefab",
+            )),
+        ),
+        (
+            name: Some("Pillar Foot 4"),
+            transform: Some((
+                position: (0.0, -1.8, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Pillar 4",
+            )),
+            prefab: Some((
+                path: "prefabs/pillar.prefab",
+                index: 1,
+                overrides: [
+                    "attach.to",
+                ],
+            )),
+        ),
+        (
+            name: Some("Wall 12"),
+            transform: Some((
+                position: (-8.0, 1.5, 6.0),
+                rotation_euler: (0.0, 1.5707964, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.7, 0.66, 0.6, 1.0),
+            )),
+            block: Some((
+                kind: Box,
+                size: (4.0, 3.0, 0.5),
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+            )),
+        ),
+        (
+            name: Some("Wall End L 12"),
+            transform: Some((
+                position: (-2.0, -1.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Wall 12",
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+                index: 1,
+                overrides: [
+                    "attach.to",
+                ],
+            )),
+        ),
+        (
+            name: Some("Wall End R 12"),
+            transform: Some((
+                position: (2.0, -1.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Wall 12",
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+                index: 2,
+                overrides: [
+                    "attach.to",
+                ],
+            )),
+        ),
+        (
+            name: Some("Wall 13"),
+            transform: Some((
+                position: (-8.0, 1.5, 2.0),
+                rotation_euler: (0.0, 1.5707964, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.7, 0.66, 0.6, 1.0),
+            )),
+            block: Some((
+                kind: Box,
+                size: (4.0, 3.0, 0.5),
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+            )),
+        ),
+        (
+            name: Some("Wall End L 13"),
+            transform: Some((
+                position: (-2.0, -1.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Wall 13",
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+                index: 1,
+                overrides: [
+                    "attach.to",
+                ],
+            )),
+        ),
+        (
+            name: Some("Wall End R 13"),
+            transform: Some((
+                position: (2.0, -1.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Wall 13",
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+                index: 2,
+                overrides: [
+                    "attach.to",
+                ],
+            )),
+        ),
+        (
+            name: Some("Wall 14"),
+            transform: Some((
+                position: (-8.0, 1.5, -2.0),
+                rotation_euler: (0.0, 1.5707964, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.7, 0.66, 0.6, 1.0),
+            )),
+            block: Some((
+                kind: Box,
+                size: (4.0, 3.0, 0.5),
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+            )),
+        ),
+        (
+            name: Some("Wall End L 14"),
+            transform: Some((
+                position: (-2.0, -1.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Wall 14",
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+                index: 1,
+                overrides: [
+                    "attach.to",
+                ],
+            )),
+        ),
+        (
+            name: Some("Wall End R 14"),
+            transform: Some((
+                position: (2.0, -1.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Wall 14",
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+                index: 2,
+                overrides: [
+                    "attach.to",
+                ],
+            )),
+        ),
+        (
+            name: Some("Wall 15"),
+            transform: Some((
+                position: (-8.0, 1.5, -6.0),
+                rotation_euler: (0.0, 1.5707964, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.7, 0.66, 0.6, 1.0),
+            )),
+            block: Some((
+                kind: Box,
+                size: (4.0, 3.0, 0.5),
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+            )),
+        ),
+        (
+            name: Some("Wall End L 15"),
+            transform: Some((
+                position: (-2.0, -1.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Wall 15",
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+                index: 1,
+                overrides: [
+                    "attach.to",
+                ],
+            )),
+        ),
+        (
+            name: Some("Wall End R 15"),
+            transform: Some((
+                position: (2.0, -1.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Wall 15",
+            )),
+            prefab: Some((
+                path: "prefabs/wall.prefab",
+                index: 2,
+                overrides: [
+                    "attach.to",
+                ],
+            )),
+        ),
+        (
+            name: Some("Crate"),
+            transform: Some((
+                position: (-4.0, 0.6999998, 3.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.62, 0.44, 0.26, 1.0),
+            )),
+            rigid_body: Some((
+                body_type: Dynamic,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (1.0, 1.0, 1.0),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+            prefab: Some((
+                path: "prefabs/crate.prefab",
+            )),
+        ),
+        (
+            name: Some("Crate 2"),
+            transform: Some((
+                position: (-2.5, 0.6999998, 4.5),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.62, 0.44, 0.26, 1.0),
+            )),
+            rigid_body: Some((
+                body_type: Dynamic,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (1.0, 1.0, 1.0),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+            prefab: Some((
+                path: "prefabs/crate.prefab",
+            )),
+        ),
+        (
+            name: Some("Crate 3"),
+            transform: Some((
+                position: (-5.5, 0.6999998, -4.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.62, 0.44, 0.26, 1.0),
+            )),
+            rigid_body: Some((
+                body_type: Dynamic,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (1.0, 1.0, 1.0),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+            prefab: Some((
+                path: "prefabs/crate.prefab",
+            )),
+        ),
+        (
+            name: Some("Crate 4"),
+            transform: Some((
+                position: (1.1999998, 1.5, -5.799999),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.62, 0.44, 0.26, 1.0),
+            )),
+            rigid_body: Some((
+                body_type: Dynamic,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (1.0, 1.0, 1.0),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+            prefab: Some((
+                path: "prefabs/crate.prefab",
+            )),
+        ),
+        (
+            name: Some("Crate 5"),
+            transform: Some((
+                position: (11.0, 0.5, 3.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.62, 0.44, 0.26, 1.0),
+            )),
+            rigid_body: Some((
+                body_type: Dynamic,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (1.0, 1.0, 1.0),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+            prefab: Some((
+                path: "prefabs/crate.prefab",
+            )),
+        ),
+        (
+            name: Some("Rocks"),
+            transform: Some((
+                position: (0.0, 0.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            prefab_brush: Some((
+                palette: [
+                    (
+                        prefab: "prefabs/rock.prefab",
+                        weight: 2.0,
+                    ),
+                    (
+                        prefab: "prefabs/bush.prefab",
+                        weight: 1.0,
+                    ),
+                ],
+                density: 0.12,
+                spacing: 2.2,
+                turn: 360.0,
+                scale: (0.7, 1.4),
+                align: 0.0,
+                offset: 0.0,
+                max_slope: 90.0,
+            )),
+        ),
+        (
+            name: Some("Rock"),
+            transform: Some((
+                position: (12.916449, 0.0, -1.6483413),
+                rotation_euler: (0.0, -0.18003269, 0.0),
+                scale: (0.7163723, 0.7163723, 0.7163723),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.46, 0.44, 0.42, 1.0),
+            )),
+            block: Some((
+                kind: Cylinder(
+                    sides: 6,
+                ),
+                size: (1.2, 0.7, 1.0),
+            )),
+            attach: Some((
+                to: "Rocks",
+            )),
+            prefab: Some((
+                path: "prefabs/rock.prefab",
+                overrides: [
+                    "transform.scale",
+                    "attach",
+                ],
+            )),
+        ),
+        (
+            name: Some("Rock 2"),
+            transform: Some((
+                position: (14.443833, 0.0, -0.011355243),
+                rotation_euler: (-3.1415927, 0.28103885, -3.1415927),
+                scale: (0.8381562, 0.83815587, 0.8381562),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.46, 0.44, 0.42, 1.0),
+            )),
+            block: Some((
+                kind: Cylinder(
+                    sides: 6,
+                ),
+                size: (1.2, 0.7, 1.0),
+            )),
+            attach: Some((
+                to: "Rocks",
+            )),
+            prefab: Some((
+                path: "prefabs/rock.prefab",
+                overrides: [
+                    "transform.scale",
+                    "attach",
+                ],
+            )),
+        ),
+        (
+            name: Some("Bush"),
+            transform: Some((
+                position: (11.932868, 0.0, 6.9385433),
+                rotation_euler: (-3.1415927, 0.11609849, -3.1415927),
+                scale: (1.2590498, 0.8716497, 1.2590498),
+            )),
+            mesh_visual: Some((
+                primitive: Sphere(
+                    size: 1.0,
+                ),
+                color: (0.25, 0.42, 0.22, 1.0),
+            )),
+            attach: Some((
+                to: "Rocks",
+            )),
+            prefab: Some((
+                path: "prefabs/bush.prefab",
+                overrides: [
+                    "transform.scale",
+                    "attach",
+                ],
+            )),
+        ),
+        (
+            name: Some("Rock 3"),
+            transform: Some((
+                position: (11.148523, 0.0, 4.2655945),
+                rotation_euler: (-3.1415927, -1.3237731, -3.1415927),
+                scale: (1.1830081, 1.1830077, 1.1830081),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.46, 0.44, 0.42, 1.0),
+            )),
+            block: Some((
+                kind: Cylinder(
+                    sides: 6,
+                ),
+                size: (1.2, 0.7, 1.0),
+            )),
+            attach: Some((
+                to: "Rocks",
+            )),
+            prefab: Some((
+                path: "prefabs/rock.prefab",
+                overrides: [
+                    "transform.scale",
+                    "attach",
+                ],
+            )),
+        ),
+        (
+            name: Some("Rock 4"),
+            transform: Some((
+                position: (13.276497, 0.0, 3.2726533),
+                rotation_euler: (-3.1415927, 1.3435465, -3.1415927),
+                scale: (0.93392724, 0.93392724, 0.93392724),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.46, 0.44, 0.42, 1.0),
+            )),
+            block: Some((
+                kind: Cylinder(
+                    sides: 6,
+                ),
+                size: (1.2, 0.7, 1.0),
+            )),
+            attach: Some((
+                to: "Rocks",
+            )),
+            prefab: Some((
+                path: "prefabs/rock.prefab",
+                overrides: [
+                    "transform.scale",
+                    "attach",
+                ],
+            )),
+        ),
+        (
+            name: Some("Bush 2"),
+            transform: Some((
+                position: (9.926964, 0.0, 8.357336),
+                rotation_euler: (0.0, -0.9034308, 0.0),
+                scale: (1.1634924, 0.80549467, 1.1634924),
+            )),
+            mesh_visual: Some((
+                primitive: Sphere(
+                    size: 1.0,
+                ),
+                color: (0.25, 0.42, 0.22, 1.0),
+            )),
+            attach: Some((
+                to: "Rocks",
+            )),
+            prefab: Some((
+                path: "prefabs/bush.prefab",
+                overrides: [
+                    "transform.scale",
+                    "attach",
+                ],
+            )),
+        ),
+        (
+            name: Some("Rock 5"),
+            transform: Some((
+                position: (3.4294374, 0.0, 12.565203),
+                rotation_euler: (-3.1415927, -0.6185094, -3.1415927),
+                scale: (0.9395205, 0.9395205, 0.9395205),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.46, 0.44, 0.42, 1.0),
+            )),
+            block: Some((
+                kind: Cylinder(
+                    sides: 6,
+                ),
+                size: (1.2, 0.7, 1.0),
+            )),
+            attach: Some((
+                to: "Rocks",
+            )),
+            prefab: Some((
+                path: "prefabs/rock.prefab",
+                overrides: [
+                    "transform.scale",
+                    "attach",
+                ],
+            )),
+        ),
+        (
+            name: Some("Rock 6"),
+            transform: Some((
+                position: (1.3128067, 0.0, 10.965828),
+                rotation_euler: (-0.0, 0.67480487, -0.0),
+                scale: (0.74658483, 0.74658483, 0.74658483),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.46, 0.44, 0.42, 1.0),
+            )),
+            block: Some((
+                kind: Cylinder(
+                    sides: 6,
+                ),
+                size: (1.2, 0.7, 1.0),
+            )),
+            attach: Some((
+                to: "Rocks",
+            )),
+            prefab: Some((
+                path: "prefabs/rock.prefab",
+                overrides: [
+                    "transform.scale",
+                    "attach",
+                ],
+            )),
+        ),
+        (
+            name: Some("Rock 7"),
+            transform: Some((
+                position: (-1.1624218, 0.0, 11.451144),
+                rotation_euler: (-3.1415927, 1.1088624, -3.1415927),
+                scale: (1.1910313, 1.1910313, 1.1910313),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.46, 0.44, 0.42, 1.0),
+            )),
+            block: Some((
+                kind: Cylinder(
+                    sides: 6,
+                ),
+                size: (1.2, 0.7, 1.0),
+            )),
+            attach: Some((
+                to: "Rocks",
+            )),
+            prefab: Some((
+                path: "prefabs/rock.prefab",
+                overrides: [
+                    "transform.scale",
+                    "attach",
+                ],
+            )),
+        ),
+        (
+            name: Some("Rock 8"),
+            transform: Some((
+                position: (-5.2895355, 0.0, 13.179897),
+                rotation_euler: (-0.0, 0.45491824, -0.0),
+                scale: (1.3959751, 1.3959751, 1.3959751),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.46, 0.44, 0.42, 1.0),
+            )),
+            block: Some((
+                kind: Cylinder(
+                    sides: 6,
+                ),
+                size: (1.2, 0.7, 1.0),
+            )),
+            attach: Some((
+                to: "Rocks",
+            )),
+            prefab: Some((
+                path: "prefabs/rock.prefab",
+                overrides: [
+                    "transform.scale",
+                    "attach",
+                ],
+            )),
+        ),
+        (
+            name: Some("Rock 9"),
+            transform: Some((
+                position: (-7.1671243, 0.0, 10.725274),
+                rotation_euler: (-3.1415927, 0.39998493, -3.1415927),
+                scale: (0.7953571, 0.7953571, 0.7953571),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.46, 0.44, 0.42, 1.0),
+            )),
+            block: Some((
+                kind: Cylinder(
+                    sides: 6,
+                ),
+                size: (1.2, 0.7, 1.0),
+            )),
+            attach: Some((
+                to: "Rocks",
+            )),
+            prefab: Some((
+                path: "prefabs/rock.prefab",
+                overrides: [
+                    "transform.scale",
+                    "attach",
+                ],
+            )),
+        ),
+        (
+            name: Some("Rock 10"),
+            transform: Some((
+                position: (-4.0420427, 0.0, 8.694134),
+                rotation_euler: (-3.1415927, 0.36248797, -3.1415927),
+                scale: (1.03958, 1.03958, 1.03958),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.46, 0.44, 0.42, 1.0),
+            )),
+            block: Some((
+                kind: Cylinder(
+                    sides: 6,
+                ),
+                size: (1.2, 0.7, 1.0),
+            )),
+            attach: Some((
+                to: "Rocks",
+            )),
+            prefab: Some((
+                path: "prefabs/rock.prefab",
+                overrides: [
+                    "transform.scale",
+                    "attach",
+                ],
+            )),
+        ),
+        (
+            name: Some("Bush 3"),
+            transform: Some((
+                position: (-12.130068, 0.0, 8.5086155),
+                rotation_euler: (-0.0, 0.018987508, -0.0),
+                scale: (1.6762723, 1.1604962, 1.6762723),
+            )),
+            mesh_visual: Some((
+                primitive: Sphere(
+                    size: 1.0,
+                ),
+                color: (0.25, 0.42, 0.22, 1.0),
+            )),
+            attach: Some((
+                to: "Rocks",
+            )),
+            prefab: Some((
+                path: "prefabs/bush.prefab",
+                overrides: [
+                    "transform.scale",
+                    "attach",
+                ],
+            )),
+        ),
+        (
+            name: Some("Bush 4"),
+            transform: Some((
+                position: (-11.429746, 0.0, 11.866559),
+                rotation_euler: (-0.0, 0.59112495, -0.0),
+                scale: (1.8154476, 1.2568483, 1.8154476),
+            )),
+            mesh_visual: Some((
+                primitive: Sphere(
+                    size: 1.0,
+                ),
+                color: (0.25, 0.42, 0.22, 1.0),
+            )),
+            attach: Some((
+                to: "Rocks",
+            )),
+            prefab: Some((
+                path: "prefabs/bush.prefab",
+                overrides: [
+                    "transform.scale",
+                    "attach",
+                ],
+            )),
+        ),
+        (
+            name: Some("Bush 5"),
+            transform: Some((
+                position: (-9.52292, 0.0, 7.161457),
+                rotation_euler: (-3.1415927, 1.1631719, -3.1415927),
+                scale: (1.3451463, 0.9312551, 1.3451463),
+            )),
+            mesh_visual: Some((
+                primitive: Sphere(
+                    size: 1.0,
+                ),
+                color: (0.25, 0.42, 0.22, 1.0),
+            )),
+            attach: Some((
+                to: "Rocks",
+            )),
+            prefab: Some((
+                path: "prefabs/bush.prefab",
+                overrides: [
+                    "transform.scale",
+                    "attach",
+                ],
+            )),
+        ),
+        (
+            name: Some("Rock 11"),
+            transform: Some((
+                position: (-14.597928, 0.0, 7.48773),
+                rotation_euler: (-3.1415927, 0.5139962, -3.1415927),
+                scale: (1.2778735, 1.2778733, 1.2778735),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.46, 0.44, 0.42, 1.0),
+            )),
+            block: Some((
+                kind: Cylinder(
+                    sides: 6,
+                ),
+                size: (1.2, 0.7, 1.0),
+            )),
+            attach: Some((
+                to: "Rocks",
+            )),
+            prefab: Some((
+                path: "prefabs/rock.prefab",
+                overrides: [
+                    "transform.scale",
+                    "attach",
+                ],
+            )),
+        ),
+        (
+            name: Some("Rock 12"),
+            transform: Some((
+                position: (-12.297984, 0.0, 4.234998),
+                rotation_euler: (0.0, -0.90112233, 0.0),
+                scale: (1.3118701, 1.3118701, 1.3118701),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.46, 0.44, 0.42, 1.0),
+            )),
+            block: Some((
+                kind: Cylinder(
+                    sides: 6,
+                ),
+                size: (1.2, 0.7, 1.0),
+            )),
+            attach: Some((
+                to: "Rocks",
+            )),
+            prefab: Some((
+                path: "prefabs/rock.prefab",
+                overrides: [
+                    "transform.scale",
+                    "attach",
+                ],
+            )),
+        ),
+        (
+            name: Some("Rock 13"),
+            transform: Some((
+                position: (-15.608263, 0.0, -0.53799963),
+                rotation_euler: (-3.1415927, 0.15770899, -3.1415927),
+                scale: (1.0468788, 1.0468785, 1.0468788),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.46, 0.44, 0.42, 1.0),
+            )),
+            block: Some((
+                kind: Cylinder(
+                    sides: 6,
+                ),
+                size: (1.2, 0.7, 1.0),
+            )),
+            attach: Some((
+                to: "Rocks",
+            )),
+            prefab: Some((
+                path: "prefabs/rock.prefab",
+                overrides: [
+                    "transform.scale",
+                    "attach",
+                ],
+            )),
+        ),
+        (
+            name: Some("Rock 14"),
+            transform: Some((
+                position: (-12.3119335, 0.0, 0.84027386),
+                rotation_euler: (-0.0, 0.5005927, -0.0),
+                scale: (0.78791475, 0.78791475, 0.78791475),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.46, 0.44, 0.42, 1.0),
+            )),
+            block: Some((
+                kind: Cylinder(
+                    sides: 6,
+                ),
+                size: (1.2, 0.7, 1.0),
+            )),
+            attach: Some((
+                to: "Rocks",
+            )),
+            prefab: Some((
+                path: "prefabs/rock.prefab",
+                overrides: [
+                    "transform.scale",
+                    "attach",
+                ],
+            )),
+        ),
+        (
+            name: Some("Bush 6"),
+            transform: Some((
+                position: (-11.165831, 0.0, -1.5399735),
+                rotation_euler: (-3.1415927, -1.3945181, -3.1415927),
+                scale: (1.2875416, 0.89137477, 1.2875416),
+            )),
+            mesh_visual: Some((
+                primitive: Sphere(
+                    size: 1.0,
+                ),
+                color: (0.25, 0.42, 0.22, 1.0),
+            )),
+            attach: Some((
+                to: "Rocks",
+            )),
+            prefab: Some((
+                path: "prefabs/bush.prefab",
+                overrides: [
+                    "transform.scale",
+                    "attach",
+                ],
+            )),
+        ),
+        (
+            name: Some("Rock 15"),
+            transform: Some((
+                position: (-12.423211, 0.0, -5.5020347),
+                rotation_euler: (-3.1415927, 0.19004002, -3.1415927),
+                scale: (1.3076015, 1.3076015, 1.3076015),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.46, 0.44, 0.42, 1.0),
+            )),
+            block: Some((
+                kind: Cylinder(
+                    sides: 6,
+                ),
+                size: (1.2, 0.7, 1.0),
+            )),
+            attach: Some((
+                to: "Rocks",
+            )),
+            prefab: Some((
+                path: "prefabs/rock.prefab",
+                overrides: [
+                    "transform.scale",
+                    "attach",
+                ],
+            )),
+        ),
+        (
+            name: Some("Bush 7"),
+            transform: Some((
+                position: (-6.5383873, 0.19999981, -6.8069935),
+                rotation_euler: (-3.1415927, -0.5764767, -3.1415927),
+                scale: (1.594851, 1.1041276, 1.594851),
+            )),
+            mesh_visual: Some((
+                primitive: Sphere(
+                    size: 1.0,
+                ),
+                color: (0.25, 0.42, 0.22, 1.0),
+            )),
+            attach: Some((
+                to: "Rocks",
+            )),
+            prefab: Some((
+                path: "prefabs/bush.prefab",
+                overrides: [
+                    "transform.scale",
+                    "attach",
+                ],
+            )),
+        ),
+        (
+            name: Some("Bush 8"),
+            transform: Some((
+                position: (-8.256207, 0.0, -11.053978),
+                rotation_euler: (0.0, -1.2230674, 0.0),
+                scale: (1.007288, 0.6973532, 1.007288),
+            )),
+            mesh_visual: Some((
+                primitive: Sphere(
+                    size: 1.0,
+                ),
+                color: (0.25, 0.42, 0.22, 1.0),
+            )),
+            attach: Some((
+                to: "Rocks",
+            )),
+            prefab: Some((
+                path: "prefabs/bush.prefab",
+                overrides: [
+                    "transform.scale",
+                    "attach",
+                ],
+            )),
+        ),
+        (
+            name: Some("Bush 9"),
+            transform: Some((
+                position: (-5.923583, 0.0, -14.625486),
+                rotation_euler: (-0.0, 1.3435875, -0.0),
+                scale: (1.3484654, 0.93355304, 1.3484654),
+            )),
+            mesh_visual: Some((
+                primitive: Sphere(
+                    size: 1.0,
+                ),
+                color: (0.25, 0.42, 0.22, 1.0),
+            )),
+            attach: Some((
+                to: "Rocks",
+            )),
+            prefab: Some((
+                path: "prefabs/bush.prefab",
+                overrides: [
+                    "transform.scale",
+                    "attach",
+                ],
+            )),
+        ),
+        (
+            name: Some("Rock 16"),
+            transform: Some((
+                position: (-4.747071, 0.0, -11.203597),
+                rotation_euler: (0.0, -1.171896, 0.0),
+                scale: (0.74031353, 0.74031353, 0.74031353),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.46, 0.44, 0.42, 1.0),
+            )),
+            block: Some((
+                kind: Cylinder(
+                    sides: 6,
+                ),
+                size: (1.2, 0.7, 1.0),
+            )),
+            attach: Some((
+                to: "Rocks",
+            )),
+            prefab: Some((
+                path: "prefabs/rock.prefab",
+                overrides: [
+                    "transform.scale",
+                    "attach",
+                ],
+            )),
+        ),
+        (
+            name: Some("Bush 10"),
+            transform: Some((
+                position: (1.0455604, 0.0, -15.514518),
+                rotation_euler: (-3.1415927, -1.0973258, -3.1415927),
+                scale: (1.2711242, 0.8800092, 1.2711242),
+            )),
+            mesh_visual: Some((
+                primitive: Sphere(
+                    size: 1.0,
+                ),
+                color: (0.25, 0.42, 0.22, 1.0),
+            )),
+            attach: Some((
+                to: "Rocks",
+            )),
+            prefab: Some((
+                path: "prefabs/bush.prefab",
+                overrides: [
+                    "transform.scale",
+                    "attach",
+                ],
+            )),
+        ),
+        (
+            name: Some("Rock 17"),
+            transform: Some((
+                position: (0.18753603, 0.0, -12.908103),
+                rotation_euler: (-3.1415927, 1.4260576, -3.1415927),
+                scale: (1.3330077, 1.3330076, 1.3330077),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.46, 0.44, 0.42, 1.0),
+            )),
+            block: Some((
+                kind: Cylinder(
+                    sides: 6,
+                ),
+                size: (1.2, 0.7, 1.0),
+            )),
+            attach: Some((
+                to: "Rocks",
+            )),
+            prefab: Some((
+                path: "prefabs/rock.prefab",
+                overrides: [
+                    "transform.scale",
+                    "attach",
+                ],
+            )),
+        ),
+        (
+            name: Some("Rock 18"),
+            transform: Some((
+                position: (5.9495206, 0.0, -12.420001),
+                rotation_euler: (-0.0, 1.099483, -0.0),
+                scale: (0.7624037, 0.7624037, 0.7624037),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.46, 0.44, 0.42, 1.0),
+            )),
+            block: Some((
+                kind: Cylinder(
+                    sides: 6,
+                ),
+                size: (1.2, 0.7, 1.0),
+            )),
+            attach: Some((
+                to: "Rocks",
+            )),
+            prefab: Some((
+                path: "prefabs/rock.prefab",
+                overrides: [
+                    "transform.scale",
+                    "attach",
+                ],
+            )),
+        ),
+        (
+            name: Some("Rock 19"),
+            transform: Some((
+                position: (7.361862, 0.0, -14.212856),
+                rotation_euler: (-0.0, 0.9217151, -0.0),
+                scale: (1.3643528, 1.3643528, 1.3643528),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.46, 0.44, 0.42, 1.0),
+            )),
+            block: Some((
+                kind: Cylinder(
+                    sides: 6,
+                ),
+                size: (1.2, 0.7, 1.0),
+            )),
+            attach: Some((
+                to: "Rocks",
+            )),
+            prefab: Some((
+                path: "prefabs/rock.prefab",
+                overrides: [
+                    "transform.scale",
+                    "attach",
+                ],
+            )),
+        ),
+        (
+            name: Some("Bush 11"),
+            transform: Some((
+                position: (11.3522835, 0.0, -8.295178),
+                rotation_euler: (-3.1415927, 0.9953598, -3.1415927),
+                scale: (1.3349661, 0.9242073, 1.3349661),
+            )),
+            mesh_visual: Some((
+                primitive: Sphere(
+                    size: 1.0,
+                ),
+                color: (0.25, 0.42, 0.22, 1.0),
+            )),
+            attach: Some((
+                to: "Rocks",
+            )),
+            prefab: Some((
+                path: "prefabs/bush.prefab",
+                overrides: [
+                    "transform.scale",
+                    "attach",
+                ],
+            )),
+        ),
+        (
+            name: Some("Rock 20"),
+            transform: Some((
+                position: (9.209244, 0.0, -11.305234),
+                rotation_euler: (-0.0, 1.4018543, -0.0),
+                scale: (1.116522, 1.116522, 1.116522),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.46, 0.44, 0.42, 1.0),
+            )),
+            block: Some((
+                kind: Cylinder(
+                    sides: 6,
+                ),
+                size: (1.2, 0.7, 1.0),
+            )),
+            attach: Some((
+                to: "Rocks",
+            )),
+            prefab: Some((
+                path: "prefabs/rock.prefab",
+                overrides: [
+                    "transform.scale",
+                    "attach",
+                ],
+            )),
+        ),
+        (
+            name: Some("Rock 21"),
+            transform: Some((
+                position: (9.047422, 0.0, -8.301584),
+                rotation_euler: (-0.0, 0.36148062, -0.0),
+                scale: (0.953529, 0.953529, 0.953529),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.46, 0.44, 0.42, 1.0),
+            )),
+            block: Some((
+                kind: Cylinder(
+                    sides: 6,
+                ),
+                size: (1.2, 0.7, 1.0),
+            )),
+            attach: Some((
+                to: "Rocks",
+            )),
+            prefab: Some((
+                path: "prefabs/rock.prefab",
+                overrides: [
+                    "transform.scale",
+                    "attach",
+                ],
+            )),
+        ),
+        (
+            name: Some("Rock 22"),
+            transform: Some((
+                position: (11.232146, 0.0, -4.581611),
+                rotation_euler: (-0.0, 1.1548537, -0.0),
+                scale: (0.8736608, 0.87366074, 0.8736608),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.46, 0.44, 0.42, 1.0),
+            )),
+            block: Some((
+                kind: Cylinder(
+                    sides: 6,
+                ),
+                size: (1.2, 0.7, 1.0),
+            )),
+            attach: Some((
+                to: "Rocks",
+            )),
+            prefab: Some((
+                path: "prefabs/rock.prefab",
+                overrides: [
+                    "transform.scale",
+                    "attach",
+                ],
+            )),
+        ),
+        (
+            name: Some("Rock 23"),
+            transform: Some((
+                position: (10.093358, 0.0, -1.8576705),
+                rotation_euler: (-3.1415927, -1.042758, -3.1415927),
+                scale: (1.1922885, 1.1922885, 1.1922885),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.46, 0.44, 0.42, 1.0),
+            )),
+            block: Some((
+                kind: Cylinder(
+                    sides: 6,
+                ),
+                size: (1.2, 0.7, 1.0),
+            )),
+            attach: Some((
+                to: "Rocks",
+            )),
+            prefab: Some((
+                path: "prefabs/rock.prefab",
+                overrides: [
+                    "transform.scale",
+                    "attach",
+                ],
+            )),
+        ),
+        (
+            name: Some("Rock 24"),
+            transform: Some((
+                position: (9.428529, 0.0, -5.9044456),
+                rotation_euler: (-3.1415927, 1.4846917, -3.1415927),
+                scale: (1.1831685, 1.1831684, 1.1831685),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.46, 0.44, 0.42, 1.0),
+            )),
+            block: Some((
+                kind: Cylinder(
+                    sides: 6,
+                ),
+                size: (1.2, 0.7, 1.0),
+            )),
+            attach: Some((
+                to: "Rocks",
+            )),
+            prefab: Some((
+                path: "prefabs/rock.prefab",
+                overrides: [
+                    "transform.scale",
+                    "attach",
+                ],
+            )),
+        ),
+        (
+            name: Some("Sun"),
+            transform: Some((
+                position: (0.0, 12.0, 0.0),
+                rotation_euler: (-0.9, 0.5, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            directional_light: Some((
+                direction: (-0.5, -1.0, -0.35),
+                color: (1.0, 1.0, 1.0),
+                ambient: 0.3,
+                shadows: true,
+            )),
+        ),
+        (
+            name: Some("Sky"),
+            transform: Some((
+                position: (0.0, 0.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            environment: Some((
+                sky_color: (0.75, 0.85, 1.0),
+                ground_color: (0.45, 0.4, 0.35),
+                background: (0.55, 0.68, 0.85),
+                exposure: 1.1,
+                tonemapping: Aces,
+                fog: true,
+                fog_color: (0.55, 0.68, 0.85),
+                fog_density: 0.012,
+                fog_start: 10.0,
+                sky: true,
+                zenith_color: (0.16, 0.34, 0.78),
+                sun_size: 2.0,
+                sun_glow: 1.0,
+                clouds: 0.35,
+                lens_flare: 1.0,
+                ambient_occlusion: 1.0,
+                fog_height: 2.0,
+                fog_falloff: 0.15,
+                fog_sun: 0.5,
+                god_rays: 0.5,
+                depth_of_field: 0.0,
+                focus_distance: 0.0,
+                focus_range: 1.0,
+                toon_bands: 0,
+                toon_softness: 0.15,
+                shadow_tint: (1.0, 1.0, 1.0),
+                rim_light: 0.0,
+                painted_sky: false,
+                outline: 0.0,
+                outline_color: (0.05, 0.04, 0.06),
+                pixelate: 0.0,
+                palette: 0,
+                post: (
+                    bloom: 1.0,
+                    contrast: 1.0,
+                    saturation: 1.0,
+                    temperature: 0.0,
+                    tint: 0.0,
+                    lift: (0.0, 0.0, 0.0),
+                    gamma: (1.0, 1.0, 1.0),
+                    gain: (1.0, 1.0, 1.0),
+                    vignette: 0.0,
+                    grain: 0.0,
+                    chromatic_aberration: 0.0,
+                ),
+                wind: 0.0,
+                wind_direction: 0.0,
+            )),
+        ),
+        (
+            name: Some("Tour Camera"),
+            transform: Some((
+                position: (15.874571, 14.423916, 20.280403),
+                rotation_euler: (-0.50000006, 0.6, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            camera_3d: Some((
+                position: (15.874571, 14.423916, 20.280403),
+                target: (15.874571, 12.423916, 14.280403),
+                up: (0.0, 1.0, 0.0),
+                fov_y_degrees: 60.0,
+                near: 0.1,
+                far: 1000.0,
+            )),
+            attributes: {
+                "distance": Float(28.0),
+                "pitch": Float(0.5),
+                "spin": Float(0.1),
+                "target": Vec3((2.0, 1.0, 0.0)),
+                "yaw": Float(0.6000000238418579),
+            },
+            script: Some((
+                path: "scripts/tour.py",
+            )),
+        ),
+    ],
+)
