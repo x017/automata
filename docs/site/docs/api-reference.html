@@ -425,7 +425,8 @@ running game ignores snap points.</p>
 <p>Guide: <a href="oberon/modular-snapping.html">Modular snapping</a>.</p>
 <h3 id="particleemitter">ParticleEmitter<a class="anchor" href="#particleemitter" aria-label="Link to this section">#</a></h3>
 <div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>at.ParticleEmitter(**fields)                 <span class="tok-c"># any field below by keyword</span>
-at.ParticleEmitter.preset(<span class="tok-s">&quot;fire&quot;</span> | <span class="tok-s">&quot;smoke&quot;</span> | <span class="tok-s">&quot;sparks&quot;</span> | <span class="tok-s">&quot;dust&quot;</span> | <span class="tok-s">&quot;splash&quot;</span> | <span class="tok-s">&quot;magic&quot;</span> | <span class="tok-s">&quot;motes&quot;</span>, **fields)
+at.ParticleEmitter.preset(<span class="tok-s">&quot;fire&quot;</span> | <span class="tok-s">&quot;smoke&quot;</span> | <span class="tok-s">&quot;sparks&quot;</span> | <span class="tok-s">&quot;dust&quot;</span> | <span class="tok-s">&quot;splash&quot;</span> | <span class="tok-s">&quot;magic&quot;</span> | <span class="tok-s">&quot;motes&quot;</span>
+                          | <span class="tok-s">&quot;embers&quot;</span> | <span class="tok-s">&quot;fireworks&quot;</span> | <span class="tok-s">&quot;starburst&quot;</span> | <span class="tok-s">&quot;debris&quot;</span> | <span class="tok-s">&quot;swirl&quot;</span>, **fields)
 at.ParticleEmitter.presets() -&gt; <span class="tok-b">list</span>[<span class="tok-b">str</span>]
 emitter.replace(**fields) -&gt; ParticleEmitter <span class="tok-c"># a changed copy</span>
 emitter.preset_name                          <span class="tok-c"># &quot;fire&quot; … or None once changed</span></code></pre></div>
@@ -436,7 +437,18 @@ emitter.preset_name                          <span class="tok-c"># &quot;fire&qu
 <code>size_spread</code>, <code>color</code>, <code>color_end</code> (RGBA, over 1 glows), <code>fade_in</code>,
 <code>fade_out</code>, <code>spin</code>, <code>stretch</code>, <code>blend</code> (<code>&quot;alpha&quot;</code>, <code>&quot;additive&quot;</code>), <code>lit</code>,
 <code>soft</code>, <code>sprite</code> (<code>&quot;dot&quot;</code>, <code>&quot;spark&quot;</code>, <code>&quot;star&quot;</code>, <code>&quot;flame&quot;</code>, <code>&quot;puff&quot;</code>),
-<code>texture</code>, <code>sheet</code> (columns, rows), <code>world_space</code>, <code>follow_camera</code> (fill a box of <code>shape_size</code> around the camera, wrapping particles round as it moves). Pairs also take one number for both, and colours take RGB or RGBA. A bad name raises <code>KeyError</code>. A bad value raises <code>ValueError</code>. Saved in scene
+<code>texture</code>, <code>sheet</code> (columns, rows), <code>world_space</code>, <code>follow_camera</code> (fill a box of <code>shape_size</code> around the camera, wrapping particles round as it moves).</p>
+<p>Over life: <code>size_curve</code>, <code>opacity_curve</code> and <code>speed_curve</code> (lists of
+<code>(time, value)</code> keys, time 0..1), <code>gradient</code> (<code>(time, (r, g, b, a))</code> keys),
+<code>sheet_fps</code>, <code>sheet_random</code>. Forces: <code>wind</code>, <code>turbulence</code>,
+<code>turbulence_scale</code>, <code>vortex</code>, <code>attract</code>. Collisions: <code>collision</code>
+(<code>&quot;none&quot;</code>, <code>&quot;bounce&quot;</code>, <code>&quot;die&quot;</code>, <code>&quot;stick&quot;</code>), <code>bounce</code>, <code>friction</code>, <code>floor</code>
+(world Y or <code>None</code>). <code>sub_emitters</code>: a list of dicts with <code>on</code>
+(<code>&quot;birth&quot;</code>, <code>&quot;death&quot;</code>, <code>&quot;collision&quot;</code>), <code>effect</code> (a preset or a
+<code>.particles</code> file), <code>count</code>, <code>chance</code> and <code>align</code>. Trails and meshes:
+<code>trail</code>, <code>trail_width</code>, <code>ribbon</code>, <code>mesh</code> (<code>&quot;cube&quot;</code>, <code>&quot;sphere&quot;</code> or a model
+file). Light: <code>lights</code>, <code>light_intensity</code>, <code>light_range</code>.</p>
+<p>Pairs also take one number for both, and colours take RGB or RGBA. A bad name raises <code>KeyError</code>. A bad value raises <code>ValueError</code>. Saved in scene
 files. Guide: <a href="guides/rendering-and-lights.html#particles">Rendering &amp; Lights</a>.</p>
 <h3 id="animation">Animation<a class="anchor" href="#animation" aria-label="Link to this section">#</a></h3>
 <div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>at.Animation(clip=<span class="tok-s">&quot;&quot;</span>, speed=<span class="tok-n">1.0</span>, looping=<span class="tok-b">True</span>, play_on_start=<span class="tok-b">True</span>, root_motion=<span class="tok-b">False</span>,

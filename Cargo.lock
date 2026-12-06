@@ -218,6 +218,7 @@ dependencies = [
  "automata-core",
  "automata-net",
  "automata-physics",
+ "automata-scene",
  "base64",
  "crc32fast",
  "flate2",

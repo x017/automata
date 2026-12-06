@@ -3,7 +3,7 @@
 use automata_scene::{blend_label, ParticleEmitter, ParticleField};
 use pyo3::exceptions::{PyAttributeError, PyKeyError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict};
+use pyo3::types::{PyBool, PyDict, PyList, PyTuple};
 
 /// Makes particles: fire, smoke, sparks, dust, splashes, magic, motes.
 ///
@@ -30,13 +30,34 @@ use pyo3::types::{PyBool, PyDict};
 /// "star", "flame", "puff"), `texture` (image file), `sheet` (columns,
 /// rows), `world_space`, `follow_camera` (fill the air around the camera:
 /// the emitter's box repeats through space, for dust motes or snow).
+///
+/// Over a particle's life: `size_curve`, `opacity_curve` and `speed_curve`
+/// (lists of `(time, value)` keys, time 0..1), `gradient` (`(time, (r, g,
+/// b, a))` keys), `sheet_fps` (frames a second, 0 = once over its life),
+/// `sheet_random`. Forces: `wind` (how much the Environment's wind pushes),
+/// `turbulence` (m/s²) and `turbulence_scale` (m), `vortex`, `attract`.
+/// Collisions: `collision` ("none", "bounce", "die", "stick"), `bounce`,
+/// `friction`, `floor` (world Y, or None for colliders only).
+/// `sub_emitters`: a list of dicts with `on` ("birth", "death",
+/// "collision"), `effect` (a preset or `.particles` file), `count`,
+/// `chance`, `align`. Trails: `trail` (s), `trail_width`, `ribbon`. `mesh`
+/// ("cube", "sphere" or a model file). Light: `lights` (how many particles
+/// light their surroundings), `light_intensity`, `light_range` (m).
+///
+/// ```python
+/// rockets = at.ParticleEmitter.preset("fireworks")
+/// sparks = at.ParticleEmitter.preset("sparks", collision="bounce", lights=4,
+///     sub_emitters=[{"on": "collision", "effect": "smoke", "chance": 0.2}])
+/// ```
 #[pyclass(name = "ParticleEmitter", module = "automata._core", frozen)]
 #[derive(Debug, Clone)]
 pub struct PyParticleEmitter {
     inner: ParticleEmitter,
 }
 
-/// A Python value as a [`ParticleField`].
+/// A Python value as a [`ParticleField`]: lists and tuples of numbers
+/// become `Numbers`, other lists `List`s (curve and gradient keys,
+/// sub-emitters), dicts `Map`s (one sub-emitter).
 fn field_value(v: &Bound<'_, PyAny>) -> PyResult<ParticleField> {
     if let Ok(b) = v.cast::<PyBool>() {
         return Ok(ParticleField::Bool(b.is_true()));
@@ -53,10 +74,71 @@ fn field_value(v: &Bound<'_, PyAny>) -> PyResult<ParticleField> {
     if let Ok(xs) = v.extract::<Vec<f32>>() {
         return Ok(ParticleField::Numbers(xs));
     }
+    if let Ok(d) = v.cast::<PyDict>() {
+        return d
+            .iter()
+            .map(|(k, v)| Ok((k.extract::<String>()?, field_value(&v)?)))
+            .collect::<PyResult<_>>()
+            .map(ParticleField::Map);
+    }
+    if v.cast::<PyList>().is_ok() || v.cast::<PyTuple>().is_ok() {
+        return v
+            .try_iter()?
+            .map(|item| field_value(&item?))
+            .collect::<PyResult<_>>()
+            .map(ParticleField::List);
+    }
     Err(PyTypeError::new_err(format!(
-        "expected a number, tuple, bool or name, got {}",
+        "expected a number, tuple, list, dict, bool or name, got {}",
         v.get_type().name()?
     )))
+}
+
+/// Fields (and sub-emitter keys) that hold whole numbers.
+const COUNTS: [&str; 5] = ["burst", "max_particles", "lights", "sheet", "count"];
+
+/// A [`ParticleField`] as Python reads it: tuples for numbers and keys,
+/// lists for lists of keys and sub-emitters, dicts for one sub-emitter;
+/// counts as ints and no `floor` as None.
+fn py_value(py: Python<'_>, name: &str, value: &ParticleField) -> PyResult<Py<PyAny>> {
+    let whole = COUNTS.contains(&name);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // counts
+    let int = |x: f32| x as u32;
+    Ok(match value {
+        ParticleField::Bool(b) => b.into_pyobject(py)?.to_owned().into_any().unbind(),
+        ParticleField::Number(x) if whole => int(*x).into_pyobject(py)?.into_any().unbind(),
+        ParticleField::Number(x) => x.into_pyobject(py)?.into_any().unbind(),
+        ParticleField::Numbers(xs) if whole => PyTuple::new(py, xs.iter().map(|&x| int(x)))?
+            .into_any()
+            .unbind(),
+        ParticleField::Numbers(xs) => PyTuple::new(py, xs)?.into_any().unbind(),
+        ParticleField::Text(t) if t.is_empty() && name == "floor" => py.None(),
+        ParticleField::Text(t) => t.into_pyobject(py)?.into_any().unbind(),
+        ParticleField::List(items) => {
+            let items = items
+                .iter()
+                .map(|item| {
+                    // Curve and gradient keys read as tuples.
+                    if let ParticleField::List(pair) = item {
+                        let pair = pair
+                            .iter()
+                            .map(|x| py_value(py, name, x))
+                            .collect::<PyResult<Vec<_>>>()?;
+                        return Ok(PyTuple::new(py, pair)?.into_any().unbind());
+                    }
+                    py_value(py, name, item)
+                })
+                .collect::<PyResult<Vec<_>>>()?;
+            PyList::new(py, items)?.into_any().unbind()
+        }
+        ParticleField::Map(pairs) => {
+            let d = PyDict::new(py);
+            for (k, v) in pairs {
+                d.set_item(k, py_value(py, k, v)?)?;
+            }
+            d.into_any().unbind()
+        }
+    })
 }
 
 /// Sets field `name` of `e` from a Python value.
@@ -91,8 +173,9 @@ impl PyParticleEmitter {
         Ok(Self { inner })
     }
 
-    /// A built-in look: "fire", "smoke", "sparks", "dust", "splash" or
-    /// "magic" (any case), with `fields` changed.
+    /// A built-in look (any case; see `presets()`): "fire", "smoke",
+    /// "sparks", "dust", "splash", "magic", "motes", "embers", "fireworks",
+    /// "starburst", "debris" or "swirl", with `fields` changed.
     #[staticmethod]
     #[pyo3(signature = (name, **fields))]
     fn preset(name: &str, fields: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
@@ -130,71 +213,12 @@ impl PyParticleEmitter {
     }
 
     fn __getattr__(&self, py: Python<'_>, name: &str) -> PyResult<Py<PyAny>> {
-        let e = &self.inner;
-        let t2 = |v: [f32; 2]| (v[0], v[1]);
-        let t4 = |v: [f32; 4]| (v[0], v[1], v[2], v[3]);
-        let lower = |s: &str| s.to_lowercase();
-        Ok(match name {
-            "emitting" => e.emitting.into_pyobject(py)?.to_owned().into_any().unbind(),
-            "rate" => e.rate.into_pyobject(py)?.into_any().unbind(),
-            "burst" => e.burst.into_pyobject(py)?.into_any().unbind(),
-            "duration" => e.duration.into_pyobject(py)?.into_any().unbind(),
-            "one_shot" => e.one_shot.into_pyobject(py)?.to_owned().into_any().unbind(),
-            "max_particles" => e.max_particles.into_pyobject(py)?.into_any().unbind(),
-            "lifetime" => t2(e.lifetime).into_pyobject(py)?.into_any().unbind(),
-            "shape" => lower(e.shape.label())
-                .into_pyobject(py)?
-                .into_any()
-                .unbind(),
-            "shape_size" => {
-                let [x, y, z] = e.shape_size;
-                (x, y, z).into_pyobject(py)?.into_any().unbind()
-            }
-            "cone_angle" => e.cone_angle.into_pyobject(py)?.into_any().unbind(),
-            "speed" => t2(e.speed).into_pyobject(py)?.into_any().unbind(),
-            "gravity" => e.gravity.into_pyobject(py)?.into_any().unbind(),
-            "drag" => e.drag.into_pyobject(py)?.into_any().unbind(),
-            "size" => t2(e.size).into_pyobject(py)?.into_any().unbind(),
-            "size_spread" => e.size_spread.into_pyobject(py)?.into_any().unbind(),
-            "color" => t4(e.color).into_pyobject(py)?.into_any().unbind(),
-            "color_end" => t4(e.color_end).into_pyobject(py)?.into_any().unbind(),
-            "fade_in" => e.fade_in.into_pyobject(py)?.into_any().unbind(),
-            "fade_out" => e.fade_out.into_pyobject(py)?.into_any().unbind(),
-            "spin" => e.spin.into_pyobject(py)?.into_any().unbind(),
-            "stretch" => e.stretch.into_pyobject(py)?.into_any().unbind(),
-            "blend" => lower(blend_label(e.blend))
-                .into_pyobject(py)?
-                .into_any()
-                .unbind(),
-            "lit" => e.lit.into_pyobject(py)?.to_owned().into_any().unbind(),
-            "soft" => e.soft.into_pyobject(py)?.into_any().unbind(),
-            "sprite" => lower(e.sprite.label())
-                .into_pyobject(py)?
-                .into_any()
-                .unbind(),
-            "texture" => e.texture.clone().into_pyobject(py)?.into_any().unbind(),
-            "sheet" => (e.sheet[0], e.sheet[1])
-                .into_pyobject(py)?
-                .into_any()
-                .unbind(),
-            "world_space" => e
-                .world_space
-                .into_pyobject(py)?
-                .to_owned()
-                .into_any()
-                .unbind(),
-            "follow_camera" => e
-                .follow_camera
-                .into_pyobject(py)?
-                .to_owned()
-                .into_any()
-                .unbind(),
-            _ => {
-                return Err(PyAttributeError::new_err(format!(
-                    "'ParticleEmitter' object has no attribute {name:?}"
-                )))
-            }
-        })
+        match self.inner.field(name) {
+            Some(value) => py_value(py, name, &value),
+            None => Err(PyAttributeError::new_err(format!(
+                "'ParticleEmitter' object has no attribute {name:?}"
+            ))),
+        }
     }
 
     #[allow(clippy::unused_self)] // Python calls it on the instance

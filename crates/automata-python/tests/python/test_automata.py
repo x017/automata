@@ -1801,7 +1801,8 @@ def test_particle_emitter_presets_fields_and_errors():
     assert fire.blend == "additive" and fire.sprite == "flame" and fire.shape == "cone"
     assert fire.color[0] > 1.0, "fire glows"
     assert at.ParticleEmitter.presets() == [
-        "fire", "smoke", "sparks", "dust", "splash", "magic", "motes"
+        "fire", "smoke", "sparks", "dust", "splash", "magic", "motes", "embers",
+        "fireworks", "starburst", "debris", "swirl",
     ]
     calm = fire.replace(rate=10, color=(1, 0.5, 0.2))
     assert calm.preset_name is None and calm.rate == 10.0
@@ -1821,6 +1822,47 @@ def test_particle_emitter_presets_fields_and_errors():
         at.ParticleEmitter(colour=(1, 0, 0))
     with pytest.raises(AttributeError):
         fire.colour  # noqa: B018
+
+
+def test_particle_emitters_2_curves_collisions_sub_emitters_and_lights():
+    e = at.ParticleEmitter(
+        size_curve=[(0, 0), (0.5, 1), (1, 0)],
+        gradient=[(0, (1, 0.5, 0, 1)), (1, (0.2, 0.2, 0.2, 0))],
+        opacity_curve=[(1, 0), (0, 1)],
+        collision="Bounce",
+        bounce=2,
+        floor=0.5,
+        sub_emitters=[{"on": "collision", "effect": "smoke", "chance": 0.25, "count": 3}],
+        trail=0.4,
+        mesh="cube",
+        lights=40,
+        wind=1,
+        turbulence=2,
+    )
+    assert e.size_curve == [(0.0, 0.0), (0.5, 1.0), (1.0, 0.0)]
+    assert e.opacity_curve == [(0.0, 1.0), (1.0, 0.0)], "keys sort by time"
+    assert e.gradient[0] == (0.0, (1.0, 0.5, 0.0, 1.0))
+    assert e.collision == "bounce" and e.bounce == 1.0 and e.floor == 0.5
+    assert e.sub_emitters == [
+        {"on": "collision", "effect": "smoke", "count": 3, "chance": 0.25, "align": False}
+    ]
+    assert e.lights == 16 and isinstance(e.lights, int)
+    assert at.ParticleEmitter().floor is None
+    # What reads back sets back unchanged.
+    assert at.ParticleEmitter(**{k: getattr(e, k) for k in dir(e) if k in _FIELDS}) == e
+    fireworks = at.ParticleEmitter.preset("fireworks")
+    assert fireworks.sub_emitters[0]["effect"] == "starburst" and fireworks.trail > 0
+    with pytest.raises(ValueError):
+        at.ParticleEmitter(sub_emitters=[{"on": "landing", "effect": "smoke"}])
+    with pytest.raises(ValueError):
+        at.ParticleEmitter(sub_emitters=[{"on": "death"}])
+    with pytest.raises(ValueError):
+        at.ParticleEmitter(size_curve=[(0, 1, 2)])
+    with pytest.raises(ValueError):
+        at.ParticleEmitter(collision="splat")
+
+
+_FIELDS = set(at.ParticleEmitter().__dir__()) - {"replace", "preset_name", "preset", "presets"}
 
 
 def test_particle_emitters_round_trip_through_scene_files():

@@ -223,6 +223,13 @@ impl WorldState {
         &self.physics3d
     }
 
+    /// Runs the scene's particle emitters for `dt` seconds; particles that
+    /// collide hit the 3D physics world's colliders (sensors aside) as well
+    /// as their emitter's floor.
+    pub fn simulate_particles(&mut self, dt: f32) {
+        automata_physics::simulate_particles(self.scene.world_mut(), &self.physics3d, dt);
+    }
+
     /// Advances the scene's animations by `dt` seconds (see
     /// [`automata_scene::animate`]; sprite clips and 2D camera follows
     /// too), feet standing on the physics
@@ -1043,7 +1050,7 @@ impl Application {
             }
             self.world.run_cutscenes(delta.as_secs_f32(), false);
             self.world.animate(delta.as_secs_f32());
-            automata_scene::simulate_particles(self.world.scene.world_mut(), delta.as_secs_f32());
+            self.world.simulate_particles(delta.as_secs_f32());
             // Record the scene into the throwaway draw list: headless frames
             // exercise the same scene-to-renderer bridge as windowed ones.
             automata_scene::record_draw_list(self.world.scene.world(), &mut draw);

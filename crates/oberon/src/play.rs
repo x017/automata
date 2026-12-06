@@ -1568,8 +1568,9 @@ impl PlaySession {
         }
         if steps > 0 {
             #[allow(clippy::cast_precision_loss)] // a handful of steps
-            automata_scene::simulate_particles(
+            automata_physics::simulate_particles(
                 self.scene.world_mut(),
+                &self.physics,
                 steps as f32 * self.timestep,
             );
             // Vehicles' wheels spin, steer and ride their suspension.

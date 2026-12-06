@@ -333,6 +333,32 @@ pub enum Field {
     ParticleStretch,
     /// Fades particles where they meet the scene (metres; 0 = hard).
     ParticleSoft,
+    /// Plays a texture's frames at this many a second (0 = once a life).
+    ParticleSheetFps,
+    /// How much the Environment's wind pushes particles.
+    ParticleWind,
+    /// Strength of the particles' swirling, noisy push (m/s²).
+    ParticleTurbulence,
+    /// Size of the turbulence's swirls (m).
+    ParticleTurbulenceScale,
+    /// Spins particles around the emitter's up axis.
+    ParticleVortex,
+    /// Pulls particles toward the emitter (negative pushes).
+    ParticleAttract,
+    /// How much speed a particle's bounce keeps, 0..1.
+    ParticleBounce,
+    /// How much sliding speed a particle's bounce loses, 0..1.
+    ParticleFriction,
+    /// Seconds of trail behind each particle (0 = none).
+    ParticleTrail,
+    /// A trail's or ribbon's width, times the particle's size.
+    ParticleTrailWidth,
+    /// How many particles light their surroundings.
+    ParticleLights,
+    /// Those lights' brightness.
+    ParticleLightIntensity,
+    /// How far those lights reach (m).
+    ParticleLightRange,
     /// A nav agent's setting.
     Nav(NavField),
     /// How the navigation mesh is baked.
@@ -496,6 +522,10 @@ pub enum Flag {
     ParticleWorldSpace,
     /// Particles fill a box around the camera (dust in the air).
     ParticleFollowCamera,
+    /// Particles join into one ribbon instead of being drawn each.
+    ParticleRibbon,
+    /// Each particle starts on a random frame of its texture.
+    ParticleSheetRandom,
     /// Audio source starts when the game starts.
     AudioPlayOnStart,
     /// Audio source fades with distance from the camera.
@@ -584,6 +614,8 @@ pub enum Choice {
     ParticleBlend,
     /// The built-in particle picture: Dot, Spark, Star, Flame, Puff.
     ParticleSprite,
+    /// What particles do when they hit something: None, Bounce, Die, Stick.
+    ParticleCollision,
     /// Hinge → Ball → Slider → Fixed → Rope → Spring.
     JointKind,
     /// A terrain's height samples a side: 33, 65 … 1025.
@@ -809,7 +841,20 @@ pub fn get(data: &EntityData, field: Field) -> Option<f32> {
         | F::ParticleEndGlow
         | F::ParticleSpin
         | F::ParticleStretch
-        | F::ParticleSoft => particle_get(data.particle_emitter.as_ref()?, field)?,
+        | F::ParticleSoft
+        | F::ParticleSheetFps
+        | F::ParticleWind
+        | F::ParticleTurbulence
+        | F::ParticleTurbulenceScale
+        | F::ParticleVortex
+        | F::ParticleAttract
+        | F::ParticleBounce
+        | F::ParticleFriction
+        | F::ParticleTrail
+        | F::ParticleTrailWidth
+        | F::ParticleLights
+        | F::ParticleLightIntensity
+        | F::ParticleLightRange => particle_get(data.particle_emitter.as_ref()?, field)?,
         F::PointColor(i) => data.point_light?.color[axis(i)],
         F::PointIntensity => data.point_light?.intensity,
         F::PointRange => data.point_light?.range,
@@ -1065,7 +1110,9 @@ pub fn range(field: Field) -> (f32, f32) {
         | F::GrassHeightVariation
         | F::TerrainColor(_)
         | F::TerrainRoughness
-        | F::ScatterAlign => (0.0, 1.0),
+        | F::ScatterAlign
+        | F::ParticleBounce
+        | F::ParticleFriction => (0.0, 1.0),
         F::TerrainSize => (1.0, automata_scene::MAX_TERRAIN_SIZE),
         F::RagdollMass => (1.0, 10_000.0),
         F::TerrainTile(_) => (0.05, 1_000.0),
@@ -1100,7 +1147,11 @@ pub fn range(field: Field) -> (f32, f32) {
         F::ParticleGlow | F::ParticleEndGlow => (1.0, 50.0),
         F::ParticleLifetime(_) => (0.01, 600.0),
         F::ParticleConeAngle => (0.0, 180.0),
-        F::ParticleSpeed(_) | F::ParticleGravity | F::ParticleSpin => (-1_000.0, 1_000.0),
+        F::ParticleSpeed(_)
+        | F::ParticleGravity
+        | F::ParticleSpin
+        | F::ParticleVortex
+        | F::ParticleAttract => (-1_000.0, 1_000.0),
         F::ParticleMax => (1.0, 100_000.0),
         F::NavBake(NavBakeField::Cell) => (0.05, 2.0),
         F::Nav(NavField::Hover) => (-100.0, 100.0),
@@ -1114,7 +1165,11 @@ pub fn range(field: Field) -> (f32, f32) {
         | F::SpotIntensity
         | F::PointRange
         | F::SpotRange
-        | F::NetMaxSpeed => (0.0, 1_000.0),
+        | F::NetMaxSpeed
+        | F::ParticleTurbulence
+        | F::ParticleTrailWidth
+        | F::ParticleLightIntensity
+        | F::ParticleLightRange => (0.0, 1_000.0),
         F::WaterWaveDirection | F::LightAzimuth | F::EnvWindDirection => (-180.0, 180.0),
         F::LightElevation => (-89.0, 89.0),
         F::LightTimeOfDay => (5.0, 19.0),
@@ -1122,7 +1177,7 @@ pub fn range(field: Field) -> (f32, f32) {
         F::LightShadowSoftness => (0.0, 8.0),
         F::EnvExposure | F::EnvPixelate => (0.0, 16.0),
         F::MeshEmissiveStrength => (0.0, 100.0),
-        F::MeshGlowLight | F::EnvFogFalloff | F::RagdollBlend => (0.0, 10.0),
+        F::MeshGlowLight | F::EnvFogFalloff | F::RagdollBlend | F::ParticleTrail => (0.0, 10.0),
         F::EnvFogDensity
         | F::EnvAmbientOcclusion
         | F::WaterCaustics
@@ -1146,7 +1201,7 @@ pub fn range(field: Field) -> (f32, f32) {
         | F::EnvFogSun
         | F::EnvDepthOfField => (0.0, 4.0),
         F::AudioPitch => (0.05, 4.0),
-        F::AnimSpeed => (-10.0, 10.0),
+        F::AnimSpeed | F::ParticleWind => (-10.0, 10.0),
         F::AudioRange => (0.5, 10_000.0),
         F::CameraNear => (0.001, 1_000.0),
         F::CameraFar => (0.01, 1_000_000.0),
@@ -1164,6 +1219,10 @@ pub fn range(field: Field) -> (f32, f32) {
         | F::ParticleSize(_)
         | F::ParticleSoft
         | F::NetRange => (0.0, 10_000.0),
+        F::ParticleSheetFps => (0.0, 240.0),
+        #[allow(clippy::cast_precision_loss)] // 16
+        F::ParticleLights => (0.0, automata_scene::MAX_EMITTER_LIGHTS as f32),
+        F::ParticleTurbulenceScale => (0.01, 1_000.0),
         _ => (-1_000_000.0, 1_000_000.0),
     }
 }
@@ -1265,13 +1324,17 @@ pub fn scrub_step(field: Field) -> f32 {
         | F::VideoVolume
         | F::AudioPitch
         | F::AnimSpeed
-        | F::EnvExposure => 0.005,
+        | F::EnvExposure
+        | F::ParticleBounce
+        | F::ParticleFriction
+        | F::ParticleTrail => 0.005,
         F::AudioRange
         | F::LightShadowDistance
         | F::EnvToonBands
         | F::EnvPalette
         | F::NetMaxSpeed
-        | F::BodyMaxSpeed => 0.1,
+        | F::BodyMaxSpeed
+        | F::ParticleLights => 0.1,
         F::Scale(_) | F::LightDirection(_) | F::ColliderOneWayDir(_) => 0.01,
         _ => 0.02,
     }
@@ -1594,7 +1657,20 @@ pub fn set(data: &mut EntityData, field: Field, value: f32) -> bool {
         | F::ParticleEndGlow
         | F::ParticleSpin
         | F::ParticleStretch
-        | F::ParticleSoft => match &mut data.particle_emitter {
+        | F::ParticleSoft
+        | F::ParticleSheetFps
+        | F::ParticleWind
+        | F::ParticleTurbulence
+        | F::ParticleTurbulenceScale
+        | F::ParticleVortex
+        | F::ParticleAttract
+        | F::ParticleBounce
+        | F::ParticleFriction
+        | F::ParticleTrail
+        | F::ParticleTrailWidth
+        | F::ParticleLights
+        | F::ParticleLightIntensity
+        | F::ParticleLightRange => match &mut data.particle_emitter {
             Some(e) => particle_set(e, field, v),
             None => return false,
         },
@@ -1749,6 +1825,8 @@ pub fn get_flag(data: &EntityData, flag: Flag) -> Option<bool> {
         Flag::ParticleLit => data.particle_emitter.as_ref()?.lit,
         Flag::ParticleWorldSpace => data.particle_emitter.as_ref()?.world_space,
         Flag::ParticleFollowCamera => data.particle_emitter.as_ref()?.follow_camera,
+        Flag::ParticleRibbon => data.particle_emitter.as_ref()?.ribbon,
+        Flag::ParticleSheetRandom => data.particle_emitter.as_ref()?.sheet_random,
         Flag::AudioPlayOnStart => data.audio_source.as_ref()?.play_on_start,
         Flag::AudioSpatial => data.audio_source.as_ref()?.spatial,
         Flag::VideoPlayOnStart => data.video_player.as_ref()?.play_on_start,
@@ -1850,9 +1928,13 @@ pub fn toggle(data: &mut EntityData, flag: Flag) -> bool {
         | Flag::ParticleOneShot
         | Flag::ParticleLit
         | Flag::ParticleWorldSpace
-        | Flag::ParticleFollowCamera => match &mut data.particle_emitter {
+        | Flag::ParticleFollowCamera
+        | Flag::ParticleRibbon
+        | Flag::ParticleSheetRandom => match &mut data.particle_emitter {
             Some(e) => {
                 let slot = match flag {
+                    Flag::ParticleRibbon => &mut e.ribbon,
+                    Flag::ParticleSheetRandom => &mut e.sheet_random,
                     Flag::ParticleEmitting => &mut e.emitting,
                     Flag::ParticleOneShot => &mut e.one_shot,
                     Flag::ParticleLit => &mut e.lit,
@@ -2040,6 +2122,7 @@ pub fn choice_label(data: &EntityData, choice: Choice) -> Option<&'static str> {
         Choice::ParticleShape => data.particle_emitter.as_ref()?.shape.label(),
         Choice::ParticleBlend => automata_scene::blend_label(data.particle_emitter.as_ref()?.blend),
         Choice::ParticleSprite => data.particle_emitter.as_ref()?.sprite.label(),
+        Choice::ParticleCollision => data.particle_emitter.as_ref()?.collision.label(),
         Choice::JointKind => data.joint.as_ref()?.kind.label(),
         Choice::TerrainResolution => {
             let r = data.terrain.as_ref()?.resolution();
@@ -2188,7 +2271,8 @@ pub fn cycle(data: &mut EntityData, choice: Choice) -> bool {
         Choice::ParticlePreset
         | Choice::ParticleShape
         | Choice::ParticleBlend
-        | Choice::ParticleSprite => {
+        | Choice::ParticleSprite
+        | Choice::ParticleCollision => {
             let Some(e) = &mut data.particle_emitter else {
                 return false;
             };
@@ -2219,6 +2303,9 @@ pub fn cycle(data: &mut EntityData, choice: Choice) -> bool {
                             automata_scene::ParticleBlend::Alpha
                         }
                     };
+                }
+                Choice::ParticleCollision => {
+                    e.collision = next_of(&automata_scene::ParticleCollision::ALL, e.collision);
                 }
                 _ => {
                     let all = automata_scene::ParticleSprite::ALL;
@@ -2334,6 +2421,19 @@ fn particle_get(e: &automata_scene::ParticleEmitter, field: Field) -> Option<f32
         F::ParticleSpin => e.spin,
         F::ParticleStretch => e.stretch,
         F::ParticleSoft => e.soft,
+        F::ParticleSheetFps => e.sheet_fps,
+        F::ParticleWind => e.wind,
+        F::ParticleTurbulence => e.turbulence,
+        F::ParticleTurbulenceScale => e.turbulence_scale,
+        F::ParticleVortex => e.vortex,
+        F::ParticleAttract => e.attract,
+        F::ParticleBounce => e.bounce,
+        F::ParticleFriction => e.friction,
+        F::ParticleTrail => e.trail,
+        F::ParticleTrailWidth => e.trail_width,
+        F::ParticleLights => e.lights as f32,
+        F::ParticleLightIntensity => e.light_intensity,
+        F::ParticleLightRange => e.light_range,
         _ => return None,
     })
 }
@@ -2370,6 +2470,19 @@ fn particle_set(e: &mut automata_scene::ParticleEmitter, field: Field, v: f32) {
         F::ParticleEndGlow => set_glow(&mut e.color_end, v),
         F::ParticleSpin => e.spin = v,
         F::ParticleStretch => e.stretch = v,
+        F::ParticleSheetFps => e.sheet_fps = v,
+        F::ParticleWind => e.wind = v,
+        F::ParticleTurbulence => e.turbulence = v,
+        F::ParticleTurbulenceScale => e.turbulence_scale = v,
+        F::ParticleVortex => e.vortex = v,
+        F::ParticleAttract => e.attract = v,
+        F::ParticleBounce => e.bounce = v,
+        F::ParticleFriction => e.friction = v,
+        F::ParticleTrail => e.trail = v,
+        F::ParticleTrailWidth => e.trail_width = v,
+        F::ParticleLights => e.lights = v.round() as u32,
+        F::ParticleLightIntensity => e.light_intensity = v,
+        F::ParticleLightRange => e.light_range = v,
         _ => e.soft = v,
     }
 }
@@ -2926,8 +3039,19 @@ mod tests {
         assert_eq!(choice_label(&d, Choice::ParticlePreset), Some("Fire"));
         assert_eq!(
             choice_options(&d, Choice::ParticlePreset),
-            vec!["Fire", "Smoke", "Sparks", "Dust", "Splash", "Magic", "Motes"]
+            automata_scene::PARTICLE_PRESETS.to_vec()
         );
+        // Particles 2.0: forces, collisions, trails and lights.
+        assert!(set(&mut d, Field::ParticleBounce, 3.0));
+        assert_eq!(get(&d, Field::ParticleBounce), Some(1.0));
+        assert!(set(&mut d, Field::ParticleLights, 40.0));
+        assert_eq!(get(&d, Field::ParticleLights), Some(16.0));
+        assert!(set(&mut d, Field::ParticleTrail, 0.4));
+        assert!(set_choice(&mut d, Choice::ParticleCollision, "Stick"));
+        assert!(toggle(&mut d, Flag::ParticleRibbon));
+        let e = d.particle_emitter.clone().unwrap();
+        assert_eq!(e.collision, automata_scene::ParticleCollision::Stick);
+        assert!(e.ribbon && (e.trail - 0.4).abs() < 1e-6 && e.lights == 16);
         // Any change makes it Custom; picking a preset replaces it whole.
         assert!(set(&mut d, Field::ParticleRate, 80.0));
         assert_eq!(choice_label(&d, Choice::ParticlePreset), Some("Custom"));

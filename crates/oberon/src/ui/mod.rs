@@ -48,6 +48,7 @@ pub mod material_editor;
 pub mod menus;
 mod motion_ui;
 pub mod palette;
+mod particles_ui;
 pub mod picker;
 mod prefab_brush_ui;
 pub mod prefab_panel;
@@ -3636,6 +3637,7 @@ impl Ui {
                     "Follow Camera",
                     Flag::ParticleFollowCamera,
                 );
+                y = self.particle_more_rows(canvas, (x, y, w), e, emitter);
                 y += 6.0;
             }
         }

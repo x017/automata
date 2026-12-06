@@ -2801,9 +2801,9 @@ other, since weather uses the new particles and both gain from the shader
 graph. Each one has to run on WebGL2 and Android as well as on desktop. The
 plan is in [`NEXT_PLANS.md` #13](NEXT_PLANS.md#13-effects-particles-weather-shader-graph--proposed).
 
-### K1. Particles 2.0 ⬜ L
+### K1. Particles 2.0 🟡 L
 
-#### K1a. Richer particles ⬜ L
+#### K1a. Richer particles ✅ L
 Curves and gradients over life (size, colour, speed, opacity), flipbook
 sprites, sub-emitters (on birth, death and collision: rain that splashes,
 sparks that smoke), collisions with the ground and colliders (bounce, die,
@@ -2811,6 +2811,101 @@ stick), force fields (turbulence noise, vortex, attract, and Environment
 wind), trails and ribbons, mesh particles, and sparks that light their
 surroundings. Scene files, `at.ParticleEmitter`, the presets, and
 `automata check` all cover it.
+
+Done:
+- **One component, extended.** `ParticleEmitter` went from 29 fields to
+  52. The code moved from one file to `automata-scene/src/particles/`:
+  - `mod.rs`: the component, presets and fields.
+  - `curves.rs`: curve sampling and value noise.
+  - `state.rs`: the simulation.
+  - `effects.rs`: effect files.
+  - `draw.rs`: drawing.
+  - `tests.rs`.
+- **Over life:**
+  - `size_curve`, `opacity_curve` and `speed_curve` are lists of
+    `(time, value)` keys, and `gradient` is a list of `(time, rgba)` keys.
+    All of them blend smoothly between keys.
+  - A curve has at most 32 keys. Keys are sorted by time on the way in.
+  - Flipbooks: `sheet_fps` plays a sheet's frames in a loop, and
+    `sheet_random` starts each particle on a random frame (or keeps one
+    frame as a variant).
+- **Forces:** `wind` follows the Environment's wind. Also `turbulence`
+  (curl-like value noise, with `turbulence_scale`), `vortex` and
+  `attract`.
+- **Collisions:**
+  - `collision` is none, bounce, die or stick, set with `bounce` and
+    `friction`.
+  - Particles hit a flat `floor` and the 3D physics world's colliders.
+    The colliders are found by a ray cast along each step's motion,
+    sensors excluded.
+  - `automata_physics::simulate_particles` steps particles with the
+    colliders, in the game loop (both runtimes) and in Oberon's Play. The
+    editor preview uses only the floor.
+  - Particles that follow the camera don't collide.
+- **Sub-emitters:**
+  - Up to 8 per emitter, each fired on birth, death or collision. A
+    sub-emitter has a `chance` and a `count`, and `align` makes it fly
+    along the particle's motion.
+  - The effect is a preset or a `.particles` file: one emitter in RON,
+    looked up from the scene's folder and read again when it changes.
+  - Sub-effects run inside their emitter, not as new entities, with at
+    most 64 bursts alive at once.
+- **Trails and ribbons:**
+  - `trail` gives each particle a trail that narrows and fades to its end.
+    Points are spaced evenly at any frame rate, and the newest stretch
+    always reaches the particle.
+  - `ribbon` joins the particles into one strip. `trail_width` sets the
+    width of both.
+- **Mesh particles:**
+  - `mesh` can be "cube", "sphere" or a model file. Mesh particles tumble
+    by `spin`, take their colour from `color`, and shrink instead of
+    fading.
+  - Each emitter's look is built once, when it changes.
+- **Lights:**
+  - Up to `lights` particles (at most 16) light their surroundings through
+    the frame's point lights. Their colour comes from the particle's
+    colour and opacity, set with `light_intensity` and `light_range`.
+  - They share the quality tier's point-light budget.
+- **Presets:** `embers`, `fireworks` (rockets with trails that burst into
+  a `starburst` sub-emitter), `starburst`, `debris` (tumbling cubes that
+  bounce) and `swirl` bring the total to 12.
+- **Everywhere:**
+  - Scene files save the new fields only when they differ from the
+    defaults, so files written before K1a are unchanged when saved again.
+    A hand-written file may set just a few fields; the rest take their
+    defaults.
+  - `ParticleEmitter::field(name)` reads any field the way
+    `set_field` takes it. A test reads and sets back all 52 on every
+    preset.
+  - Python's `at.ParticleEmitter` reads every field through it. It takes
+    lists for curves and dicts for sub-emitters, and so do
+    `ctx.particles.burst` and the editor bridge.
+  - `_core.pyi` lists the new fields.
+  - The Oberon Inspector gained Wind, Turbulence, Swirl Size, Vortex,
+    Attract, Collision, Bounce, Friction, Trail, Ribbon, Trail Width,
+    Lights, Light Power and Light Range. Sheet FPS and Random Frame show
+    for a texture with a sheet. A line under the rows names what the
+    Inspector doesn't show yet.
+- **`automata check`** reports:
+  - missing or outside-the-project particle textures and mesh models;
+  - curves and gradients with keys out of order;
+  - sub-emitter effects that are neither a preset nor a readable
+    `.particles` file, following those files up to four levels deep;
+  - a ribbon whose mesh goes unused.
+- **Docs:** the [Particles guide](docs/wiki/guides/rendering-and-lights.md#particles)
+  has new sections on curves, forces, collisions, sub-emitters and effect
+  files, trails, meshes and lights. The API reference is updated too.
+- **Tests:**
+  - automata-scene: 32 particle tests, up from 13.
+  - Physics: particles stick on a collider, and without one they fall
+    through.
+  - Core: scene-file round trips.
+  - CLI: the particle check.
+  - Oberon: the Inspector fields and the extras line.
+  - Python: fields, curves, sub-emitters and errors.
+
+Not yet (K1b): curve, gradient and sub-emitter editors in Oberon, the GPU
+path, and budgets and LOD.
 
 #### K1b. Big effects and the Particle editor ⬜ L
 GPU simulation by ping-pong float textures (a render pass, not compute, so
@@ -3029,7 +3124,7 @@ Reorder any time by telling me.
 | 75 | J2a MCP project tools | L | ✅ |
 | 76 | J2b MCP live editor tools | M | ✅ |
 | 77 | J2c MCP setup, tests and publishing | M | ✅ |
-| 78 | K1a Richer particles | L | ⬜ |
+| 78 | K1a Richer particles | L | ✅ |
 | 79 | K1b Big effects and the Particle editor | L | ⬜ |
 | 80 | K2a Weather runtime | L | ⬜ |
 | 81 | K2b Weather in Oberon | M | ⬜ |

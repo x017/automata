@@ -4255,23 +4255,35 @@ class Water:
             return self._host.backend.extra("water", name)
 
 
-PARTICLE_PRESETS = ("fire", "smoke", "sparks", "dust", "splash", "magic")
+PARTICLE_PRESETS = (
+    "fire", "smoke", "sparks", "dust", "splash", "magic", "motes", "embers",
+    "fireworks", "starburst", "debris", "swirl",
+)
 
 PARTICLE_FIELDS = (
     "emitting", "rate", "burst", "duration", "one_shot", "max_particles",
     "lifetime", "shape", "shape_size", "cone_angle", "speed", "gravity",
     "drag", "size", "size_spread", "color", "color_end", "fade_in",
     "fade_out", "spin", "stretch", "blend", "lit", "soft", "sprite",
-    "texture", "sheet", "world_space",
+    "texture", "sheet", "world_space", "follow_camera", "size_curve",
+    "gradient", "opacity_curve", "speed_curve", "sheet_fps", "sheet_random",
+    "wind", "turbulence", "turbulence_scale", "vortex", "attract",
+    "collision", "bounce", "friction", "floor", "sub_emitters", "trail",
+    "trail_width", "ribbon", "mesh", "lights", "light_intensity",
+    "light_range",
 )
 
 
 def _particle_value(v):
+    """A field's value as plain data: numbers as floats, tuples as lists,
+    dicts (sub-emitters) with their values converted too."""
     if isinstance(v, (bool, str)) or v is None:
         return v
     if isinstance(v, (int, float)):
         return float(v)
-    return [float(x) for x in v]
+    if isinstance(v, dict):
+        return {str(k): _particle_value(x) for k, x in v.items()}
+    return [_particle_value(x) for x in v]
 
 
 class Particles:
@@ -4293,7 +4305,9 @@ class Particles:
         where something lands.
 
         ``effect`` is a preset name (``"fire"``, ``"smoke"``, ``"sparks"``,
-        ``"dust"``, ``"splash"``, ``"magic"``) or an ``at.ParticleEmitter``;
+        ``"dust"``, ``"splash"``, ``"magic"``, ``"motes"``, ``"embers"``,
+        ``"fireworks"``, ``"starburst"``, ``"debris"``, ``"swirl"``) or an
+        ``at.ParticleEmitter``;
         ``fields`` change it (``color=(0.3, 1, 0.4, 1)``). ``direction``
         turns it to fly that way (a hit's normal) instead of up. ``count``
         is how many particles (default: the effect's own burst, or a second's

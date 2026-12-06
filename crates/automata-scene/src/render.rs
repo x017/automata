@@ -1033,6 +1033,40 @@ pub fn materialize_visuals(
     materialized
 }
 
+/// The meshes and materials that draw `visual` (a primitive or a model,
+/// unrigged), for drawing many copies of it: mesh particles.
+pub(crate) fn visual_meshes(
+    visual: &MeshVisual,
+    renderer: &automata_renderer::Renderer,
+) -> Vec<(automata_renderer::Mesh, automata_renderer::Material)> {
+    if let Some(model) = &visual.model {
+        return model
+            .gpu(renderer)
+            .iter()
+            .zip(&model.parts)
+            .map(|(gpu, part)| {
+                let params = visual.surface.part_params(part, visual.color);
+                let material = renderer.create_pbr_material(
+                    &params,
+                    automata_renderer::MaterialTextures {
+                        base: gpu.texture.clone(),
+                        ..gpu.maps.clone()
+                    },
+                );
+                (gpu.mesh.clone(), material)
+            })
+            .collect();
+    }
+    if matches!(visual.kind, MeshVisualKind::Model { .. }) {
+        return Vec::new(); // the file failed to load
+    }
+    primitive_renderer(visual, None, renderer).map_or_else(Vec::new, |r| {
+        std::iter::once((r.mesh, r.material))
+            .chain(r.parts)
+            .collect()
+    })
+}
+
 /// The renderer for a primitive or custom visual: its mesh with the
 /// visual's material, then each part with its own; empty ones (a block
 /// whose every face has its own material) are skipped. `None` when there's

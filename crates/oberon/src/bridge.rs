@@ -2258,24 +2258,36 @@ fn parse_splash(v: &Json) -> Option<([f32; 3], f32)> {
 
 /// `{"e": preset or null, "f": {field: value}, "p": [x, y, z], "d": [x, y, z] or null, "n": count or null}`.
 /// Unknown presets or bad fields drop the burst.
+/// A script's particle field value: arrays of numbers are `Numbers`,
+/// other arrays `List`s (curve keys, sub-emitters), objects `Map`s.
+fn particle_field(value: &Json) -> automata_scene::ParticleField {
+    use automata_scene::ParticleField;
+    match value {
+        Json::Bool(b) => ParticleField::Bool(*b),
+        Json::Str(s) => ParticleField::Text(s.clone()),
+        Json::Null => ParticleField::Text(String::new()),
+        Json::Int(_) | Json::Float(_) => ParticleField::Number(num(value).unwrap_or(f32::NAN)),
+        Json::Arr(items) => match items.iter().map(num).collect::<Option<Vec<_>>>() {
+            Some(numbers) => ParticleField::Numbers(numbers),
+            None => ParticleField::List(items.iter().map(particle_field).collect()),
+        },
+        Json::Obj(pairs) => ParticleField::Map(
+            pairs
+                .iter()
+                .map(|(k, v)| (k.clone(), particle_field(v)))
+                .collect(),
+        ),
+    }
+}
+
 fn parse_burst(v: &Json) -> Option<BurstRequest> {
-    use automata_scene::{ParticleEmitter, ParticleField};
+    use automata_scene::ParticleEmitter;
     let mut emitter = match v.get("e").and_then(Json::as_str) {
         Some(name) => ParticleEmitter::preset(name)?,
         None => ParticleEmitter::default(),
     };
     for (key, value) in v.get("f").and_then(Json::as_obj).unwrap_or_default() {
-        #[allow(clippy::cast_possible_truncation)]
-        let field = match value {
-            Json::Bool(b) => ParticleField::Bool(*b),
-            Json::Str(s) => ParticleField::Text(s.clone()),
-            Json::Null => ParticleField::Text(String::new()),
-            Json::Arr(items) => {
-                ParticleField::Numbers(items.iter().map(|x| num(x).unwrap_or(f32::NAN)).collect())
-            }
-            other => ParticleField::Number(other.as_f64()? as f32),
-        };
-        emitter.set_field(key, &field).ok()?;
+        emitter.set_field(key, &particle_field(value)).ok()?;
     }
     let finite = |a: [f32; 3]| a.iter().all(|x| x.is_finite()).then_some(a);
     Some(BurstRequest {

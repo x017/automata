@@ -1601,6 +1601,40 @@ mod tests {
     }
 
     #[test]
+    fn particles_2_round_trip_in_scene_files() {
+        // Curves, gradients, sub-emitters, collisions, trails and lights.
+        let mut world = SceneWorld::new();
+        let fireworks = ParticleEmitter::preset("fireworks").unwrap();
+        let debris = ParticleEmitter {
+            gradient: vec![(0.0, [1.0, 0.4, 0.1, 1.0]), (1.0, [0.1, 0.1, 0.1, 0.0])],
+            floor: Some(0.0),
+            ..ParticleEmitter::preset("debris").unwrap()
+        };
+        world.spawn((
+            Name("rockets".into()),
+            Transform::IDENTITY,
+            fireworks.clone(),
+        ));
+        world.spawn((Name("rubble".into()), Transform::IDENTITY, debris.clone()));
+        let text = SceneFile::from_world(&world).to_ron().unwrap();
+        let back = SceneFile::from_ron(&text).unwrap();
+        assert_eq!(back.entities[0].particle_emitter, Some(fireworks));
+        assert_eq!(back.entities[1].particle_emitter, Some(debris));
+        // By hand: a sub-emitter and a curve, the rest defaults.
+        let partial = SceneFile::from_ron(
+            "(version: 1, entities: [(particle_emitter: Some((collision: Bounce, \
+             size_curve: [(0.0, 0.0), (0.5, 1.0), (1.0, 0.0)], \
+             sub_emitters: [(on: Collision, effect: \"smoke\")])))])",
+        )
+        .unwrap();
+        let emitter = partial.entities[0].particle_emitter.clone().unwrap();
+        assert_eq!(emitter.collision, automata_scene::ParticleCollision::Bounce);
+        assert_eq!(emitter.size_curve.len(), 3);
+        assert_eq!(emitter.sub_emitters[0].effect, "smoke");
+        assert!((emitter.sub_emitters[0].chance - 1.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
     fn placed_lights_round_trip_and_save_only_what_differs() {
         let mut world = SceneWorld::new();
         let spot = SpotLight {

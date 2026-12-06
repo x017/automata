@@ -506,7 +506,8 @@ Guide: [Modular snapping](oberon/modular-snapping.md).
 
 ```python
 at.ParticleEmitter(**fields)                 # any field below by keyword
-at.ParticleEmitter.preset("fire" | "smoke" | "sparks" | "dust" | "splash" | "magic" | "motes", **fields)
+at.ParticleEmitter.preset("fire" | "smoke" | "sparks" | "dust" | "splash" | "magic" | "motes"
+                          | "embers" | "fireworks" | "starburst" | "debris" | "swirl", **fields)
 at.ParticleEmitter.presets() -> list[str]
 emitter.replace(**fields) -> ParticleEmitter # a changed copy
 emitter.preset_name                          # "fire" … or None once changed
@@ -519,7 +520,20 @@ Fields (all readable as properties): `emitting`, `rate`, `burst`,
 `size_spread`, `color`, `color_end` (RGBA, over 1 glows), `fade_in`,
 `fade_out`, `spin`, `stretch`, `blend` (`"alpha"`, `"additive"`), `lit`,
 `soft`, `sprite` (`"dot"`, `"spark"`, `"star"`, `"flame"`, `"puff"`),
-`texture`, `sheet` (columns, rows), `world_space`, `follow_camera` (fill a box of `shape_size` around the camera, wrapping particles round as it moves). Pairs also take one number for both, and colours take RGB or RGBA. A bad name raises `KeyError`. A bad value raises `ValueError`. Saved in scene
+`texture`, `sheet` (columns, rows), `world_space`, `follow_camera` (fill a box of `shape_size` around the camera, wrapping particles round as it moves).
+
+Over life: `size_curve`, `opacity_curve` and `speed_curve` (lists of
+`(time, value)` keys, time 0..1), `gradient` (`(time, (r, g, b, a))` keys),
+`sheet_fps`, `sheet_random`. Forces: `wind`, `turbulence`,
+`turbulence_scale`, `vortex`, `attract`. Collisions: `collision`
+(`"none"`, `"bounce"`, `"die"`, `"stick"`), `bounce`, `friction`, `floor`
+(world Y or `None`). `sub_emitters`: a list of dicts with `on`
+(`"birth"`, `"death"`, `"collision"`), `effect` (a preset or a
+`.particles` file), `count`, `chance` and `align`. Trails and meshes:
+`trail`, `trail_width`, `ribbon`, `mesh` (`"cube"`, `"sphere"` or a model
+file). Light: `lights`, `light_intensity`, `light_range`.
+
+Pairs also take one number for both, and colours take RGB or RGBA. A bad name raises `KeyError`. A bad value raises `ValueError`. Saved in scene
 files. Guide: [Rendering & Lights](guides/rendering-and-lights.md#particles).
 
 ### Animation

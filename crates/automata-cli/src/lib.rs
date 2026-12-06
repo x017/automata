@@ -877,6 +877,10 @@ fn check_entity(
         let who = entity.name.as_deref().unwrap_or("an entity");
         check_sound(project, base, who, &source.clip, out);
     }
+    if let Some(emitter) = &entity.particle_emitter {
+        let who = entity.name.as_deref().unwrap_or("an entity");
+        check_particles(project, base, who, emitter, 0, out);
+    }
     if let Some(video) = &entity.video_player {
         let who = entity.name.as_deref().unwrap_or("an entity");
         check_video(project, base, who, video, entity.mesh_visual.is_some(), out);
@@ -1403,6 +1407,130 @@ fn shader_problem(
 
 /// Checks a Post Shader: the `.wgsl` exists inside the project and passes
 /// the engine's checks.
+/// A project file `rel` (relative to `base`, the scene's folder): its
+/// path, or an error in `out` naming `what` when it's missing or outside
+/// the project (where it wouldn't ship).
+fn project_file(
+    project: &Path,
+    base: &Path,
+    who: &str,
+    what: &str,
+    rel: &str,
+    out: &mut Vec<Message>,
+) -> Option<PathBuf> {
+    let file = if Path::new(rel).is_absolute() {
+        PathBuf::from(rel)
+    } else {
+        automata_assets::join_relative(base, rel)
+    };
+    if !file.is_file() {
+        out.push(Message::error(format!("{who}: {what} {rel} not found")));
+        return None;
+    }
+    let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    if !canon(&file).starts_with(canon(project)) {
+        out.push(Message::error(format!(
+            "{who}: {what} {rel} is outside the project folder and won't ship"
+        )));
+        return None;
+    }
+    Some(file)
+}
+
+/// How deep `automata check` follows sub-emitters' effect files.
+const MAX_EFFECT_DEPTH: usize = 4;
+
+/// A particle emitter's texture, mesh model, curves and sub-emitters'
+/// effects (presets, or `.particles` files that exist and read — and
+/// theirs in turn, a few levels down).
+fn check_particles(
+    project: &Path,
+    base: &Path,
+    who: &str,
+    e: &automata_scene::ParticleEmitter,
+    depth: usize,
+    out: &mut Vec<Message>,
+) {
+    let texture = e.texture.trim();
+    if !texture.is_empty() {
+        if let Some(file) = project_file(project, base, who, "particle texture", texture, out) {
+            if !automata_assets::material::is_image_path(&file) {
+                out.push(Message::warn(format!(
+                    "{who}: particle texture {texture} isn't an image the engine reads (.png, .jpg)"
+                )));
+            }
+        }
+    }
+    let mesh = e.mesh.trim();
+    if !mesh.is_empty()
+        && !mesh.eq_ignore_ascii_case("cube")
+        && !mesh.eq_ignore_ascii_case("sphere")
+    {
+        check_model(project, base, who, mesh, out);
+    }
+    if !mesh.is_empty() && e.ribbon {
+        out.push(Message::warn(format!(
+            "{who}: a ribbon draws as one strip, so its mesh {mesh} isn't used"
+        )));
+    }
+    for (keys, name) in [
+        (&e.size_curve, "size_curve"),
+        (&e.opacity_curve, "opacity_curve"),
+        (&e.speed_curve, "speed_curve"),
+    ] {
+        if let Some(problem) = automata_scene::curve_problem(keys) {
+            out.push(Message::error(format!(
+                "{who}: the particles' {name} {problem}"
+            )));
+        }
+    }
+    if let Some(problem) = automata_scene::gradient_problem(&e.gradient) {
+        out.push(Message::error(format!(
+            "{who}: the particles' gradient {problem}"
+        )));
+    }
+    if e.sub_emitters.len() > automata_scene::MAX_SUB_EMITTERS {
+        out.push(Message::error(format!(
+            "{who}: an emitter has at most {} sub_emitters",
+            automata_scene::MAX_SUB_EMITTERS
+        )));
+    }
+    for sub in &e.sub_emitters {
+        let effect = sub.effect.trim();
+        if !automata_scene::ParticleEmitter::is_effect_file(effect) {
+            if automata_scene::ParticleEmitter::preset(effect).is_none() {
+                out.push(Message::error(format!(
+                    "{who}: sub-emitter effect {effect:?} is neither a preset ({}) nor a .{} file",
+                    automata_scene::PARTICLE_PRESETS.join(", ").to_lowercase(),
+                    automata_scene::EFFECT_EXTENSION
+                )));
+            }
+            continue;
+        }
+        let Some(file) = project_file(project, base, who, "particle effect", effect, out) else {
+            continue;
+        };
+        let read = std::fs::read_to_string(&file)
+            .map_err(|err| err.to_string())
+            .and_then(|text| automata_scene::ParticleEmitter::from_ron(&text));
+        match read {
+            Err(err) => out.push(Message::error(format!(
+                "{who}: particle effect {effect} doesn't read: {err}"
+            ))),
+            Ok(inner) if depth < MAX_EFFECT_DEPTH => {
+                let inner_who = format!("{who} ({effect})");
+                check_particles(project, base, &inner_who, &inner, depth + 1, out);
+            }
+            Ok(_) => {}
+        }
+    }
+    if e.collision != automata_scene::ParticleCollision::None && e.follow_camera {
+        out.push(Message::warn(format!(
+            "{who}: particles that follow the camera wrap around it, so they don't collide"
+        )));
+    }
+}
+
 fn check_post_shader(project: &Path, base: &Path, who: &str, rel: &str, out: &mut Vec<Message>) {
     let file = if Path::new(rel).is_absolute() {
         PathBuf::from(rel)
@@ -3548,6 +3676,107 @@ mod tests {
         assert!(problems
             .iter()
             .any(|m| m.text.contains("Coin: script scripts/gone.py not found")));
+    }
+
+    #[test]
+    fn validation_checks_particle_textures_meshes_curves_and_effects() {
+        use automata_core::scene_file::{EntityData, SceneFile};
+        use automata_scene::{ParticleEmitter, SubEmitter};
+        let dir = project("particles");
+        std::fs::create_dir_all(dir.join("fx")).unwrap();
+        std::fs::write(dir.join("fx/puff.png"), b"not checked here").unwrap();
+        let boom = ParticleEmitter {
+            sub_emitters: vec![SubEmitter {
+                effect: "glitter".into(),
+                ..SubEmitter::default()
+            }],
+            ..ParticleEmitter::default()
+        };
+        std::fs::write(dir.join("fx/boom.particles"), boom.to_ron()).unwrap();
+        std::fs::write(dir.join("fx/bad.particles"), "(rate: \"fast\")").unwrap();
+        let emitter = |name: &str, e: ParticleEmitter| EntityData {
+            name: Some(name.into()),
+            particle_emitter: Some(e),
+            ..Default::default()
+        };
+        let sub = |effect: &str| SubEmitter {
+            effect: effect.into(),
+            ..SubEmitter::default()
+        };
+        let scene = SceneFile {
+            version: 1,
+            entities: vec![
+                emitter(
+                    "Fine",
+                    ParticleEmitter {
+                        texture: "fx/puff.png".into(),
+                        mesh: "cube".into(),
+                        sub_emitters: vec![sub("smoke")],
+                        ..ParticleEmitter::preset("fireworks").unwrap()
+                    },
+                ),
+                emitter(
+                    "Lost",
+                    ParticleEmitter {
+                        texture: "fx/gone.png".into(),
+                        mesh: "models/rock.glb".into(),
+                        ..ParticleEmitter::default()
+                    },
+                ),
+                emitter(
+                    "Wobbly",
+                    ParticleEmitter {
+                        size_curve: vec![[0.8, 1.0], [0.2, 0.0]],
+                        ..ParticleEmitter::default()
+                    },
+                ),
+                emitter(
+                    "Chain",
+                    ParticleEmitter {
+                        sub_emitters: vec![
+                            sub("fx/boom.particles"),
+                            sub("fx/bad.particles"),
+                            sub("kaboom"),
+                        ],
+                        ..ParticleEmitter::default()
+                    },
+                ),
+            ],
+        };
+        std::fs::write(dir.join("fx.ron"), scene.to_ron().unwrap()).unwrap();
+        let cfg = BuildConfig {
+            name: "Fx".into(),
+            start_scene: Some("fx.ron".into()),
+            ..BuildConfig::default()
+        };
+        let texts: Vec<String> = validate(&dir, &cfg)
+            .iter()
+            .map(|m| format!("{:?} {}", m.level, m.text))
+            .collect();
+        let has = |s: &str| texts.iter().any(|t| t.contains(s));
+        assert!(!has("Fine"), "{texts:#?}");
+        assert!(
+            has("Error Lost: particle texture fx/gone.png not found"),
+            "{texts:#?}"
+        );
+        assert!(
+            has("Error Lost: model models/rock.glb not found"),
+            "{texts:#?}"
+        );
+        assert!(has("Error Wobbly: the particles' size_curve"), "{texts:#?}");
+        assert!(
+            has("Error Chain (fx/boom.particles): sub-emitter effect \"glitter\" is neither"),
+            "{texts:#?}"
+        );
+        assert!(
+            has("Error Chain: particle effect fx/bad.particles doesn't read"),
+            "{texts:#?}"
+        );
+        assert!(
+            has("Error Chain: sub-emitter effect \"kaboom\""),
+            "{texts:#?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

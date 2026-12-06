@@ -1077,9 +1077,16 @@ they can move up at any time.
 | Optimisation | Every effect has a cost per quality tier and a particle budget. Low uses cheap screen streaks and no occlusion map. Each phase reports frame times before and after on the Lagoon and FPS views. |
 | Shader graph | `.shader.ron` graphs that compile to WGSL. The generated code is visible and can be turned into a normal shader. Graph files stay readable text, like the other assets. |
 
+Status: K1a is done. One extended `ParticleEmitter` has curves, gradients,
+flipbooks, forces, floor and collider collisions, sub-emitters (presets or
+`.particles` files), trails, ribbons, mesh particles and lights, all on the
+CPU and safe for WebGL2. Next is K1b: the GPU path, budgets, and Oberon's
+Particle panel with curve and gradient editors.
+
 ### Still open
 
-- Whether K should run before J (the MCP server), or after as queued.
+- ~~Whether K should run before J (the MCP server), or after as queued.~~
+  After, as queued.
 - Whether particles should collide with the depth buffer on the GPU (cheap,
   but only with what's on screen) as well as with colliders on the CPU.
 - Whether weather should replicate in multiplayer (the server sets it), or

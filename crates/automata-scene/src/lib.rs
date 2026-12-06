@@ -16,7 +16,8 @@
 //! - [`Animation`], [`Animator`] and [`animate`] — clip playback (with
 //!   crossfades) for animated models, and keyframe clips animating entity
 //!   properties ([`key_anim`]).
-//! - [`ParticleEmitter`] and [`simulate_particles`] — CPU particles.
+//! - [`ParticleEmitter`] and [`simulate_particles`] — CPU particles: curves,
+//!   forces, collisions, sub-emitters, trails, mesh particles and lights.
 //! - [`Grass`] and [`Scatter`] — fields of blades and scattered models,
 //!   painted onto the ground.
 //! - [`Terrain`] — a heightmap ground, sculpted and painted with brushes.
@@ -84,9 +85,11 @@ pub use handle::{Assets, Handle};
 pub use key_anim::{KeyBinding, KeyedValues};
 pub use layers2d::{Layer2D, Layers2D};
 pub use particles::{
-    blend_label, burst, load_particle_textures, preview_particles, simulate_particles, spawn_burst,
-    splash_emitter, spray_emitter, EmitterShape, FieldValue as ParticleField, ParticleEmitter,
-    ParticleState, ParticleTexture, PRESETS as PARTICLE_PRESETS,
+    blend_label, burst, curve_problem, gradient_problem, load_particle_textures, preview_particles,
+    simulate_particles, simulate_particles_with, spawn_burst, splash_emitter, spray_emitter,
+    EmitterShape, FieldValue as ParticleField, ParticleCollision, ParticleEmitter, ParticleLooks,
+    ParticleRays, ParticleState, ParticleTexture, SubEmitter, SubEmitterEvent, EFFECT_EXTENSION,
+    MAX_CURVE_KEYS, MAX_EMITTER_LIGHTS, MAX_SUB_EMITTERS, PRESETS as PARTICLE_PRESETS,
 };
 pub use post_shader::PostShader;
 pub use prefab_brush::{BrushPrefab, PrefabBrush};

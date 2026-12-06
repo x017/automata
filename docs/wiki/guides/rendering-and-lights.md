@@ -590,8 +590,8 @@ so give the water a floor if sinking things should stop.
 
 ## Particles
 
-Fire, smoke, sparks, dust, splashes, magic and drifting motes come from a
-**`ParticleEmitter`**. Start from a preset and change what you like:
+Fire, smoke, sparks, dust, splashes, magic, drifting motes, fireworks and
+flying debris come from a **`ParticleEmitter`**. Start from a preset and change what you like:
 
 ```python
 scene.add(at.Entity("campfire")
@@ -614,6 +614,11 @@ mist = at.ParticleEmitter(rate=4, sprite="puff", lit=True, size=(1, 3),
 | `"splash"` | A one-off burst of 40 water droplets thrown up and out |
 | `"magic"` | Purple-blue stars swirling up, glowing |
 | `"motes"` | Lit specks of dust hanging in the air all around the camera (`follow_camera`) |
+| `"embers"` | Glowing sparks that wander up on the turbulence and the wind. Two of them light what's near |
+| `"fireworks"` | Rockets with trails, under one a second, that each burst into a `"starburst"` where they die |
+| `"starburst"` | A one-off ball of 70 glowing sparks with short trails that fall and fade. Three of them light the area |
+| `"debris"` | A one-off burst of 24 tumbling lit cubes that bounce off colliders (add `floor=0` to bounce on flat ground without them) |
+| `"swirl"` | Motes spiralling up around the emitter on a vortex, with trails |
 
 Particles leave the entity within `cone_angle` of its up (+Y) axis, so
 rotate the entity to aim them. Over each particle's life its size goes from
@@ -644,6 +649,125 @@ rotate the entity to aim them. Over each particle's life its size goes from
 | `follow_camera` | `True` / `False` | Fills a box of `shape_size` around the camera instead of the entity. Particles that drift out wrap round to the far side (dust in the air) |
 | `max_particles` | count | Most alive at once (default 500). Thousands are fine |
 
+### Over a particle's life
+
+Curves change a particle's size, opacity and speed as it ages. Each curve
+is a list of `(time, value)` keys, where time runs from 0 (birth) to 1
+(death). Values in between are blended smoothly. A gradient does the same
+for colour:
+
+```python
+puff = at.ParticleEmitter.preset(
+    "smoke",
+    size_curve=[(0, 0), (0.2, 1), (1, 0.6)],          # swell fast, then shrink a bit
+    gradient=[(0, (1, 0.6, 0.2, 1)), (0.3, (0.3, 0.3, 0.3, 0.8)), (1, (0.2, 0.2, 0.2, 0))],
+    opacity_curve=[(0, 0), (0.1, 1), (1, 1)],
+    speed_curve=[(0, 1), (0.3, 0.1), (1, 0.1)],       # burst out, then hang
+)
+```
+
+| Setting | Values | What it does |
+|---|---|---|
+| `size_curve` | `(time, blend)` keys | Blend 0 is `size[0]` and 1 is `size[1]`, so `[(0, 0), (0.5, 1), (1, 0)]` grows then shrinks. Empty is a straight line |
+| `gradient` | `(time, (r, g, b, a))` keys | Colours over life. Replaces `color` and `color_end` when it has keys |
+| `opacity_curve` | `(time, opacity)` keys | Multiplies opacity, on top of `fade_in` and `fade_out` |
+| `speed_curve` | `(time, factor)` keys | Multiplies how fast they move |
+| `sheet_fps` | frames a second | Plays a `texture` sheet's frames at this rate, looping. 0 plays them once over each life (a flipbook) |
+| `sheet_random` | `True` / `False` | Starts each particle on a random frame. With `sheet_fps` 0 each keeps its frame: one sheet of leaves or rocks gives you variants |
+
+A curve has at most 32 keys. Keys are sorted by time on the way in.
+`automata check` reports curves in scene files with keys out of order.
+
+### Forces
+
+| Setting | Values | What it does |
+|---|---|---|
+| `wind` | 0 = none, 1 = full | How much the Environment's `wind` blows them along its `wind_direction`. A gale at 1 pushes at 6 m/s². Negative blows them upwind |
+| `turbulence`, `turbulence_scale` | m/s², m | A swirling, noisy push: smoke that curls, embers that wander. The scale is the size of the swirls |
+| `vortex` | m/s² | Spins them around the emitter's up axis (negative spins the other way) |
+| `attract` | m/s² | Pulls them toward the emitter. Negative pushes them away |
+
+### Collisions
+
+```python
+rain = at.ParticleEmitter(rate=300, shape="box", shape_size=(10, 0, 10), gravity=9.81,
+                          stretch=0.03, collision="die",
+                          sub_emitters=[{"on": "collision", "effect": "splash", "count": 3,
+                                         "chance": 0.3}])
+```
+
+| Setting | Values | What it does |
+|---|---|---|
+| `collision` | `"none"`, `"bounce"`, `"die"`, `"stick"` | What a particle does when it hits a collider or the `floor` |
+| `bounce`, `friction` | 0..1 | How much speed a bounce keeps, and how much sliding speed it loses |
+| `floor` | world Y, or `None` | A flat floor they hit as well as the colliders |
+
+Particles hit any collider in the 3D physics world except sensors, in a
+running game and in Oberon's Play. In the editor's scene view they only hit
+their `floor`. Particles that `follow_camera` never collide.
+
+### Sub-emitters and effect files
+
+A sub-emitter sets off another effect where a particle is born, dies or
+hits something. Fireworks use one: each rocket that dies bursts into a
+`"starburst"`.
+
+```python
+sparks = at.ParticleEmitter.preset("sparks", collision="bounce", sub_emitters=[
+    {"on": "collision", "effect": "smoke", "count": 2, "chance": 0.2},
+    {"on": "death", "effect": "effects/glint.particles"},
+])
+```
+
+Each sub-emitter is a dict:
+
+- `on` is `"birth"`, `"death"` or `"collision"`.
+- `effect` is a preset name or a `.particles` file.
+- `count` is the number of particles per burst. 0 uses the effect's own `burst`, or a second's worth of a continuous effect.
+- `chance` is the chance (0..1) that each event fires it.
+- `align` turns a birth or death burst to fly along the particle's motion. Collision bursts always fly away from the surface.
+
+An emitter has at most 8 sub-emitters. Its sub-effects' particles are part
+of the emitter itself, not new entities, and they count toward a cap of 64
+bursts alive at once.
+
+A **`.particles` file** holds one emitter in RON, written the same way as a
+scene file's `particle_emitter`. Fields you leave out take their defaults:
+
+```ron
+// effects/glint.particles
+(burst: 6, rate: 0.0, one_shot: true, sprite: Star, blend: Additive,
+ size: (0.15, 0.0), color: (2.0, 1.8, 1.0, 1.0), lifetime: (0.2, 0.4))
+```
+
+Files are looked up from the scene's folder and are read again when they
+change. `automata check` reports effect names that are neither a preset nor
+a readable file in the project. It follows sub-emitters inside those files
+as well.
+
+### Trails, ribbons and meshes
+
+| Setting | Values | What it does |
+|---|---|---|
+| `trail` | s | Each particle leaves a trail this many seconds long, narrowing and fading to nothing at the end |
+| `trail_width` | × size | A trail's width where it leaves the particle. Also a ribbon's width |
+| `ribbon` | `True` / `False` | Joins the particles into one strip, oldest to newest: a sword swish, a comet's tail from a moving emitter |
+| `mesh` | `"cube"`, `"sphere"` or a model file | Draws each particle as a small mesh instead of a sprite (debris, leaves, coins). Meshes tumble by `spin`, take their colour from `color`, and shrink away instead of fading |
+
+A ribbon always draws as a strip, so its `mesh` isn't used.
+
+### Particles that light
+
+| Setting | Values | What it does |
+|---|---|---|
+| `lights` | count, at most 16 | This many of the live particles light their surroundings, spread across them: sparks, embers, a fire's flicker |
+| `light_intensity` | × colour | Their brightness. Each light takes its particle's colour and opacity |
+| `light_range` | m | How far their light reaches |
+
+Particle lights count toward the frame's point lights, and each graphics
+quality shades only so many of those (all 32 on Ultra and Beautiful). Keep
+`lights` small. The lights that are brightest near the camera win.
+
 **One-off effects from scripts.** `ctx.particles.burst` plays an effect
 once at a point and cleans up after itself. `ctx.particles.emit` adds
 particles to an entity's own emitter:
@@ -664,12 +788,17 @@ ctx.particles.emit(ctx.scene["Embers"], 15)   # the fire pops
 - **Every preset draws particles.** Particles are drawn after the scene
   (and water), each emitter in one instanced draw. They're simulated on the
   CPU, so thousands are cheap but hundreds of thousands are not.
-- **Particles don't light the scene.** Put a Point Light in a fire for
-  the firelight, as the campfire example does.
+- **Light from particles is a handful of point lights** (`lights`), not
+  one per particle. A big fire still looks best with its own Point Light,
+  as in the campfire example. `lights=2` on its embers adds the flicker.
 - **Oberon:** **Create → Particles** adds a fire. Pick another look from
   the Inspector's **Preset** menu. The scene view plays the particles while
   you edit: one-off effects replay every couple of seconds. **Start Glow**
-  and **End Glow** set how far over 1 the colours go.
+  and **End Glow** set how far over 1 the colours go. The Inspector also
+  has wind, turbulence, vortex, attract, collision, trail, ribbon and light
+  rows. A line under them names what it doesn't show: curves, gradients,
+  sub-emitters, a mesh and a floor. Set those in scripts, in scene files or
+  in `.particles` files. They're kept when you edit the other rows.
 - **Example:** `examples/oberon/campfire` has a fire that burns, smokes and
   crackles. In `examples/oberon/fps`, shots throw sparks where they hit.
 

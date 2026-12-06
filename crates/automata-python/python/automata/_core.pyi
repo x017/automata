@@ -246,7 +246,11 @@ class PointLight:
 
 ParticleShape = Literal["point", "sphere", "box", "cone"]
 ParticleSprite = Literal["dot", "spark", "star", "flame", "puff"]
-ParticlePreset = Literal["fire", "smoke", "sparks", "dust", "splash", "magic", "motes"]
+ParticlePreset = Literal[
+    "fire", "smoke", "sparks", "dust", "splash", "magic", "motes", "embers",
+    "fireworks", "starburst", "debris", "swirl",
+]
+ParticleCollision = Literal["none", "bounce", "die", "stick"]
 
 class ParticleEmitter:
     """Makes particles: fire, smoke, sparks, dust, splashes, magic, motes.
@@ -304,6 +308,55 @@ class ParticleEmitter:
     follow_camera: bool
     """Fills a box of `shape_size` around the camera instead of the entity,
     wrapping particles to the far side as it moves (dust in the air)."""
+    size_curve: list[tuple[float, float]]
+    """(time, blend) keys over a life, time 0..1: blend 0 = `size[0]`,
+    1 = `size[1]` ([(0, 0), (0.5, 1), (1, 0)] grows then shrinks)."""
+    gradient: list[tuple[float, tuple[float, float, float, float]]]
+    """(time, (r, g, b, a)) keys over a life; replaces `color`/`color_end`."""
+    opacity_curve: list[tuple[float, float]]
+    """(time, opacity) keys, on top of `fade_in` and `fade_out`."""
+    speed_curve: list[tuple[float, float]]
+    """(time, factor) keys on how fast they move (a burst that hangs)."""
+    sheet_fps: float
+    """Plays the texture's frames at this many a second, looping (0 = once a life)."""
+    sheet_random: bool
+    """Starts each particle on a random frame."""
+    wind: float
+    """How much the Environment's wind pushes them (1 = a gale at 6 m/s²)."""
+    turbulence: float
+    """A swirling, noisy push (m/s²)."""
+    turbulence_scale: float
+    """The size of the turbulence's swirls (m)."""
+    vortex: float
+    """Spins them around the emitter's up axis (negative the other way)."""
+    attract: float
+    """Pulls them toward the emitter (m/s²; negative pushes)."""
+    collision: ParticleCollision
+    """What they do when they hit the `floor` or a collider."""
+    bounce: float
+    """How much speed a bounce keeps, 0..1."""
+    friction: float
+    """How much sliding speed a bounce loses, 0..1."""
+    floor: Optional[float]
+    """A flat floor at this world height they hit too; None = colliders only."""
+    sub_emitters: list[dict[str, Any]]
+    """Effects set off where particles are born, die or hit something: dicts
+    with `on` ("birth", "death", "collision"), `effect` (a preset or a
+    `.particles` file), `count` (0 = the effect's own), `chance` (0..1) and
+    `align` (fly along the particle's motion). At most 8."""
+    trail: float
+    """Each particle leaves a trail this many seconds long (0 = none)."""
+    trail_width: float
+    """A trail's or ribbon's width, times the particle's size."""
+    ribbon: bool
+    """Joins the particles into one ribbon, oldest to newest."""
+    mesh: str
+    """Draws each as a small mesh: "cube", "sphere" or a model file (empty = sprites)."""
+    lights: int
+    """Up to this many of the particles light their surroundings (at most 16)."""
+    light_intensity: float
+    light_range: float
+    """How far their light reaches (m)."""
     preset_name: Optional[str]
     """The preset this is exactly, or None."""
     def __init__(self, **fields: Any) -> None: ...
