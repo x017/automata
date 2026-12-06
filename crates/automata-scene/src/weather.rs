@@ -348,10 +348,16 @@ pub fn flash_at(age: f32) -> f32 {
 /// weather being changed by others (a script, the editor) and takes that
 /// as the new weather at once.
 pub fn step_weather(world: &mut SceneWorld, dt: f32) -> WeatherFrame {
+    let eye = crate::particles::camera_position(world).unwrap_or(Vec3::ZERO);
+    step_weather_around(world, dt, eye)
+}
+
+/// [`step_weather`] with strikes landing around `eye` instead of the
+/// scene's camera (an editor's view of the scene).
+pub fn step_weather_around(world: &mut SceneWorld, dt: f32, eye: Vec3) -> WeatherFrame {
     let Some(entity) = environment_entity(world) else {
         return WeatherFrame::default();
     };
-    let eye = crate::particles::camera_position(world).unwrap_or(Vec3::ZERO);
     let Ok(env) = world.get::<&Environment>(entity).map(|e| *e) else {
         return WeatherFrame::default();
     };
@@ -360,10 +366,18 @@ pub fn step_weather(world: &mut SceneWorld, dt: f32) -> WeatherFrame {
         .ok()
         .map_or_else(|| WeatherState::new(env.weather.saved()), |s| (*s).clone());
     if env.weather.saved() != state.written.saved() {
-        let now = env.weather.saved();
-        state.from = now;
-        state.to = now;
-        state.fade = 0.0;
+        // Someone else (a script, a keyframe clip, the editor) changed
+        // fields since the last frame: those fields are what they set,
+        // from now on, and the rest carry on fading.
+        for name in automata_renderer::WEATHER_FIELDS {
+            let now = env.weather.field(name);
+            if now != state.written.field(name) {
+                if let Some(values) = now {
+                    let _ = state.from.set_field(name, &values);
+                    let _ = state.to.set_field(name, &values);
+                }
+            }
+        }
     }
     let dt = if dt.is_finite() {
         dt.clamp(0.0, 1.0)
@@ -491,6 +505,31 @@ mod tests {
     }
 
     #[test]
+    fn a_field_set_from_outside_keeps_the_rest_fading() {
+        let mut world = scene();
+        set_weather(&mut world, Weather::preset("storm").unwrap(), 10.0);
+        for _ in 0..5 {
+            step_weather(&mut world, 1.0);
+        }
+        for env in &mut world.query::<&mut Environment>() {
+            env.weather.wetness = 0.1;
+        }
+        step_weather(&mut world, 1.0);
+        let now = weather(&world);
+        assert!((now.wetness - 0.1).abs() < 1e-6, "{}", now.wetness);
+        assert!(
+            now.rain > 0.5 && now.rain < 1.0,
+            "still fading: {}",
+            now.rain
+        );
+        for _ in 0..10 {
+            step_weather(&mut world, 1.0);
+        }
+        let there = weather(&world);
+        assert!((there.rain - 1.0).abs() < 1e-6 && (there.wetness - 0.1).abs() < 1e-6);
+    }
+
+    #[test]
     fn storms_strike_and_flash_and_gusts_vary_the_wind() {
         let mut world = scene();
         set_weather(&mut world, Weather::preset("storm").unwrap(), 0.0);
@@ -527,6 +566,26 @@ mod tests {
         }
         assert_eq!(weather_status(&world).unwrap().strikes, before);
         assert!((weather(&world).gust - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn an_editors_view_sees_strikes_around_its_own_eye() {
+        let mut world = scene();
+        set_weather(&mut world, Weather::preset("storm").unwrap(), 0.0);
+        let eye = Vec3::new(5_000.0, 10.0, -3_000.0);
+        let mut struck = false;
+        for _ in 0..(60 * 60) {
+            if !step_weather_around(&mut world, 1.0 / 60.0, eye)
+                .strikes
+                .is_empty()
+            {
+                let w = weather(&world);
+                let d = Vec3::new(w.strike[0] - eye.x, 0.0, w.strike[1] - eye.z).length();
+                assert!((59.0..=401.0).contains(&d), "{d} m from the eye");
+                struck = true;
+            }
+        }
+        assert!(struck);
     }
 
     #[test]

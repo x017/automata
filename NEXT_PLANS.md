@@ -1099,7 +1099,15 @@ Status: K1 is done.
   covers what faces up. There are drifting fog banks, `FogVolume` boxes,
   and lightning with synthesized thunder, rain and wind sounds.
 
-Next is K2b: weather in Oberon.
+- **K2b:** the Environment's Weather rows in Oberon (presets and
+  sliders) with the weather playing in the scene view while you edit. It
+  adds a cutscene Weather track that scrubs exactly like Play,
+  `weather.<field>` keys in keyframe clips, and `at.Weather` in Python.
+  The Storm Island example rolls a storm over the island. A storm costs
+  about 0.25 ms of CPU a frame on Lagoon (the wind's sea spray) and less
+  on FPS.
+
+Next is K3a: graph shaders.
 
 ### Still open
 

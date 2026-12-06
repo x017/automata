@@ -4266,6 +4266,8 @@ impl EditorApp {
                 None => {
                     let t = Instant::now();
                     viewport.tick_particles(dt);
+                    // Gusts and lightning, so a preset shows as Play would.
+                    viewport.tick_weather(dt, ui.camera.to_camera3d().position);
                     // The Animation panel poses what its clip animates.
                     ui.key_tick(dt);
                     ui.timeline_tick(dt);

@@ -1,12 +1,12 @@
 //! The Timeline: an editor for cutscenes (`.cutscene.ron`, see
 //! [`automata_assets::cutscene`]) in the bottom dock. A row per track
 //! (Camera, Animation, Keyframes, Audio, Video, Visibility, Events,
-//! Subtitles, Fade) shows its items under a time ruler: shots, clips and
+//! Subtitles, Fade, Weather) shows its items under a time ruler: shots, clips and
 //! sounds as bars, keys and cues as diamonds. Bars move and trim by
 //! dragging, snapping to frames, to other items and to the playhead.
 //!
 //! Scrubbing poses the scene view without pressing Play: keyframed
-//! properties and visibility through [`Document::set_pose`], characters'
+//! properties, visibility and the weather through [`Document::set_pose`], characters'
 //! clips through the viewport, and with **Look Through** the editor view
 //! is the cutscene camera, with its fade and subtitle drawn over it.
 //! **Add Shot From View** keys the camera where the view is. With
@@ -29,7 +29,7 @@ use std::time::{Instant, SystemTime};
 
 use automata_assets::cutscene::{
     AnimItem, Cutscene, CutsceneTrack, EventItem, FadeKey, Line, Shot, SoundItem, VideoCue,
-    VideoOp, VisKey, RESERVED_EVENTS,
+    VideoOp, VisKey, WeatherCue, RESERVED_EVENTS,
 };
 use automata_assets::key_clip::{Ease, KeyClip, KeyValue};
 use glam::Vec3;
@@ -43,7 +43,7 @@ pub use super::key_editor::FPS;
 pub const CUTSCENES_DIR: &str = "cutscenes";
 
 /// The track kinds, in the order the + Track menu lists them.
-pub const KINDS: [&str; 9] = [
+pub const KINDS: [&str; 10] = [
     "Camera",
     "Animation",
     "Keyframes",
@@ -53,7 +53,18 @@ pub const KINDS: [&str; 9] = [
     "Events",
     "Subtitles",
     "Fade",
+    "Weather",
 ];
+
+/// The weather presets a Weather cue turns to (lowercase, in the
+/// Environment's order).
+#[must_use]
+pub fn weather_presets() -> Vec<String> {
+    automata_renderer::WEATHER_PRESETS
+        .iter()
+        .map(|p| p.to_ascii_lowercase())
+        .collect()
+}
 
 /// Whether a track of `kind` is bound to an entity.
 #[must_use]
@@ -91,6 +102,7 @@ pub fn new_track(kind: &str, entity: &str) -> Option<CutsceneTrack> {
         "Events" => CutsceneTrack::Events { events: Vec::new() },
         "Subtitles" => CutsceneTrack::Subtitles { lines: Vec::new() },
         "Fade" => CutsceneTrack::Fade { keys: Vec::new() },
+        "Weather" => CutsceneTrack::Weather { cues: Vec::new() },
         _ => return None,
     })
 }
@@ -117,6 +129,7 @@ pub fn has_bars(track: &CutsceneTrack) -> bool {
             | CutsceneTrack::Keyframes { .. }
             | CutsceneTrack::Audio { .. }
             | CutsceneTrack::Subtitles { .. }
+            | CutsceneTrack::Weather { .. }
     )
 }
 
@@ -163,6 +176,8 @@ pub enum CutItem {
     Line(Line),
     /// A fade key.
     Fade(FadeKey),
+    /// A weather cue.
+    Weather(WeatherCue),
 }
 
 impl CutItem {
@@ -179,6 +194,7 @@ impl CutItem {
             CutItem::Event(e) => e.time,
             CutItem::Line(l) => l.time,
             CutItem::Fade(k) => k.time,
+            CutItem::Weather(c) => c.time,
         }
     }
 
@@ -193,6 +209,7 @@ impl CutItem {
             CutItem::Event(e) => e.time = t,
             CutItem::Line(l) => l.time = t,
             CutItem::Fade(k) => k.time = t,
+            CutItem::Weather(c) => c.time = t,
         }
     }
 }
@@ -210,6 +227,7 @@ pub fn item_count(track: &CutsceneTrack) -> usize {
         CutsceneTrack::Events { events } => events.len(),
         CutsceneTrack::Subtitles { lines } => lines.len(),
         CutsceneTrack::Fade { keys } => keys.len(),
+        CutsceneTrack::Weather { cues } => cues.len(),
     }
 }
 
@@ -230,6 +248,7 @@ pub fn item(track: &CutsceneTrack, i: usize) -> Option<CutItem> {
         CutsceneTrack::Events { events } => CutItem::Event(events.get(i)?.clone()),
         CutsceneTrack::Subtitles { lines } => CutItem::Line(lines.get(i)?.clone()),
         CutsceneTrack::Fade { keys } => CutItem::Fade(*keys.get(i)?),
+        CutsceneTrack::Weather { cues } => CutItem::Weather(cues.get(i)?.clone()),
     })
 }
 
@@ -261,6 +280,7 @@ fn put_item(track: &mut CutsceneTrack, i: usize, it: CutItem) -> bool {
         (CutsceneTrack::Events { events }, CutItem::Event(e)) if i < events.len() => events[i] = e,
         (CutsceneTrack::Subtitles { lines }, CutItem::Line(l)) if i < lines.len() => lines[i] = l,
         (CutsceneTrack::Fade { keys }, CutItem::Fade(k)) if i < keys.len() => keys[i] = k,
+        (CutsceneTrack::Weather { cues }, CutItem::Weather(c)) if i < cues.len() => cues[i] = c,
         _ => return false,
     }
     true
@@ -278,6 +298,7 @@ fn push_item(track: &mut CutsceneTrack, it: CutItem) -> bool {
         (CutsceneTrack::Events { events }, CutItem::Event(e)) => events.push(e),
         (CutsceneTrack::Subtitles { lines }, CutItem::Line(l)) => lines.push(l),
         (CutsceneTrack::Fade { keys }, CutItem::Fade(k)) => keys.push(k),
+        (CutsceneTrack::Weather { cues }, CutItem::Weather(c)) => cues.push(c),
         _ => return false,
     }
     true
@@ -300,6 +321,7 @@ fn remove_item(track: &mut CutsceneTrack, i: usize) {
         CutsceneTrack::Events { events } => take(events, i),
         CutsceneTrack::Subtitles { lines } => take(lines, i),
         CutsceneTrack::Fade { keys } => take(keys, i),
+        CutsceneTrack::Weather { cues } => take(cues, i),
     }
 }
 
@@ -340,6 +362,11 @@ pub fn item_span(
             let l = lines.get(i)?;
             (l.time, l.time + l.duration.max(0.0))
         }
+        // A cue's bar is its fade (a sliver when it changes at once).
+        CutsceneTrack::Weather { cues } => {
+            let c = cues.get(i)?;
+            (c.time, c.time + c.fade.max(1.0 / FPS))
+        }
         _ => {
             let t = item_time(track, i)?;
             (t, t)
@@ -370,6 +397,7 @@ pub fn trim_end(
             Some(s.time + length)
         }
         CutsceneTrack::Subtitles { lines } => lines.get(i).map(|l| l.time + l.duration),
+        CutsceneTrack::Weather { cues } => cues.get(i).map(|c| c.time + c.fade),
         _ => None,
     }
 }
@@ -399,6 +427,11 @@ pub fn set_trim_end(track: &mut CutsceneTrack, i: usize, end: f32) {
         CutsceneTrack::Subtitles { lines } => {
             if let Some(l) = lines.get_mut(i) {
                 l.duration = d(l.time, 1.0 / FPS);
+            }
+        }
+        CutsceneTrack::Weather { cues } => {
+            if let Some(c) = cues.get_mut(i) {
+                c.fade = d(c.time, 0.0);
             }
         }
         _ => {}
@@ -434,6 +467,13 @@ pub fn item_label(track: &CutsceneTrack, i: usize) -> String {
         CutItem::Line(l) => l.text,
         #[allow(clippy::cast_possible_truncation)]
         CutItem::Fade(k) => format!("{:.0}%", k.color[3] * 100.0),
+        CutItem::Weather(c) => {
+            let mut name = c.preset.clone();
+            if let Some(first) = name.get_mut(0..1) {
+                first.make_ascii_uppercase();
+            }
+            name
+        }
     }
 }
 
@@ -605,7 +645,8 @@ pub fn unique_event(cut: &Cutscene, base: &str) -> String {
 /// Adds an item to track `t` at `time`: a shot from the view, the
 /// previous clip again (or the entity's), the previous sound, a Play cue,
 /// the opposite of the previous visibility, a new event, a two-second
-/// line, or a fade key with the colour the fade has there. A Keyframes
+/// line, a fade key with the colour the fade has there, or a weather cue
+/// (rain, or storm after rain, fading over five seconds). A Keyframes
 /// track takes keys by recording instead. Returns the new item.
 pub fn add_item(cut: &mut Cutscene, t: usize, time: f32, ctx: &AddContext) -> Option<CutSel> {
     let time = tidy(time);
@@ -675,6 +716,20 @@ pub fn add_item(cut: &mut Cutscene, t: usize, time: f32, ctx: &AddContext) -> Op
                 time,
                 color,
                 ease: Ease::Linear,
+            })
+        }
+        CutsceneTrack::Weather { cues } => {
+            // Rain, then storm, then clear again: the usual way it goes.
+            let times: Vec<f32> = cues.iter().map(|c| c.time).collect();
+            let preset = match before(&times).map(|i| cues[i].preset.as_str()) {
+                None | Some("clear") => "rain",
+                Some("rain") => "storm",
+                Some(_) => "clear",
+            };
+            CutItem::Weather(WeatherCue {
+                time,
+                preset: preset.into(),
+                fade: 5.0,
             })
         }
     };
@@ -764,6 +819,8 @@ pub enum CutField {
     Text,
     /// A fade key's colour (r, g, b, a).
     Color(u8),
+    /// The preset a weather cue turns to.
+    Preset,
 }
 
 /// An on/off setting of the selected item.
@@ -865,6 +922,10 @@ pub fn fields(track: &CutsceneTrack, i: usize) -> Vec<(CutField, &'static str, S
                 ));
             }
             out.push((CutField::Ease, "Ease", k.ease.name()));
+        }
+        CutItem::Weather(c) => {
+            out.push((CutField::Preset, "Preset", c.preset.clone()));
+            out.push((CutField::Fade, "Fade", num(c.fade)));
         }
     }
     out
@@ -992,6 +1053,17 @@ pub fn set_field(
         (CutItem::Fade(k), CutField::Color(c)) => {
             k.color[usize::from(c).min(3)] = number()?.clamp(0.0, 1.0);
         }
+        (CutItem::Weather(c), CutField::Preset) => {
+            let name = word.to_ascii_lowercase();
+            if automata_renderer::Weather::preset(&name).is_none() {
+                return Err(format!(
+                    "\"{word}\" isn't a weather preset: {}",
+                    weather_presets().join(", ")
+                ));
+            }
+            c.preset = name;
+        }
+        (CutItem::Weather(c), CutField::Fade) => c.fade = tidy(number()?),
         _ => return Err("that field doesn't belong to this item".into()),
     }
     put_item(track, i, it);
@@ -1170,6 +1242,25 @@ pub fn poses_at(cut: &Cutscene, doc: &Document, time: f32) -> Vec<(u64, Vec<(Str
             _ => {}
         }
     }
+    // The weather the cues have made by now, from the scene's own (as it
+    // is without the pose) on its Environment.
+    if let Some((id, rest)) = doc
+        .entities
+        .iter()
+        .find(|e| e.data.environment.is_some())
+        .and_then(|e| Some((e.id, doc.rest_data(e.id)?.environment?.weather)))
+    {
+        if let Some(weather) = cut.weather_at(&rest, time) {
+            for (name, values) in automata_scene::weather_fields(&weather) {
+                let value = match values.as_slice() {
+                    [v] => KeyValue::Float(*v),
+                    [r, g, b] => KeyValue::Vec3([*r, *g, *b]),
+                    _ => continue,
+                };
+                push(id, &format!("weather.{name}"), value);
+            }
+        }
+    }
     out
 }
 
@@ -1332,6 +1423,9 @@ pub enum TimeAction {
     VideoOp(usize),
     /// Set the selected sound's file (from the ▾ menu's list).
     Sound(usize),
+    /// Set the selected weather cue's preset, by index in
+    /// [`weather_presets`].
+    WeatherPreset(usize),
     /// Remove the selection.
     Delete,
     /// Copy the selected items.
@@ -2097,6 +2191,11 @@ impl Ui {
                     self.commit_cut_prop(CutProp::Field(CutField::Sound), &path);
                 }
             }
+            TimeAction::WeatherPreset(i) => {
+                if let (Some(name), Some(_)) = (weather_presets().get(i), sel.iter().next()) {
+                    self.commit_cut_prop(CutProp::Field(CutField::Preset), name);
+                }
+            }
             TimeAction::Delete => {
                 self.edit_cutscene(false, |c| delete_items(c, &sel));
                 self.timeline.sel.clear();
@@ -2646,5 +2745,89 @@ mod tests {
             (cam.position, cam.fov_y_degrees),
             (Vec3::new(0.0, 1.6, 2.0), 30.0)
         );
+    }
+
+    #[test]
+    fn weather_cues_add_edit_and_pose_the_environment_while_scrubbing() {
+        let mut doc = stage();
+        let sky = doc.add_entity_named("Sky");
+        doc.entities[sky].data.environment = Some(automata_renderer::Environment::default());
+        let sky = doc.entities[sky].id;
+        let mut cut = Cutscene::new();
+        assert!(KINDS.contains(&"Weather") && !needs_entity("Weather"));
+        cut.tracks.push(new_track("Weather", "").unwrap());
+        let ctx = AddContext {
+            view: ([0.0; 3], [0.0, 0.0, -1.0], 60.0),
+            clip: None,
+            hidden: false,
+        };
+        // Rain first, then a storm after rain, each fading over 5 s.
+        let a = add_item(&mut cut, 0, 1.0, &ctx).unwrap();
+        let b = add_item(&mut cut, 0, 8.0, &ctx).unwrap();
+        assert_eq!(timeline_label(&cut, a), "Rain");
+        assert_eq!(timeline_label(&cut, b), "Storm");
+        assert!(has_bars(&cut.tracks[0]));
+        assert_eq!(
+            item_span(&cut.tracks[0], 0, 20.0, &mut |_| None),
+            Some((1.0, 6.0))
+        );
+        // The side panel: a preset (checked) and a fade.
+        let f = fields(&cut.tracks[0], 1);
+        assert!(f
+            .iter()
+            .any(|(k, _, v)| *k == CutField::Preset && v == "storm"));
+        assert!(set_field(&mut cut, 0, 1, CutField::Preset, "Drizzle").is_err());
+        set_field(&mut cut, 0, 1, CutField::Preset, "Snow").unwrap();
+        set_field(&mut cut, 0, 1, CutField::Fade, "2").unwrap();
+        // Trimming the bar's end sets the fade.
+        set_trim_end(&mut cut.tracks[0], 0, 3.0);
+        let CutsceneTrack::Weather { cues } = &cut.tracks[0] else {
+            panic!()
+        };
+        assert_eq!(
+            (cues[0].fade, cues[1].preset.as_str(), cues[1].fade),
+            (2.0, "snow", 2.0)
+        );
+        assert_eq!(Cutscene::parse(&cut.to_ron()).unwrap(), cut);
+        // Scrubbing poses the Environment's weather: nothing before the
+        // first cue changes it, half way through the fade is half rain.
+        let rain = automata_renderer::Weather::preset("rain").unwrap();
+        let at = |cut: &Cutscene, doc: &Document, t: f32, prop: &str| {
+            poses_at(cut, doc, t)
+                .into_iter()
+                .find(|(id, _)| *id == sky)
+                .and_then(|(_, props)| props.into_iter().find(|(p, _)| p == prop))
+                .map(|(_, v)| v)
+        };
+        assert_eq!(
+            at(&cut, &doc, 0.5, "weather.rain"),
+            Some(KeyValue::Float(0.0))
+        );
+        assert_eq!(
+            at(&cut, &doc, 2.0, "weather.rain"),
+            Some(KeyValue::Float(rain.rain * 0.5))
+        );
+        assert_eq!(
+            at(&cut, &doc, 12.0, "weather.snow_cover"),
+            Some(KeyValue::Float(0.8))
+        );
+        // The pose reaches the scene view; the scene's own weather stays.
+        let poses = poses_at(&cut, &doc, 5.0);
+        doc.set_pose(&poses);
+        let i = doc.entities.iter().position(|e| e.id == sky).unwrap();
+        assert_eq!(doc.entities[i].data.environment.unwrap().weather, rain);
+        assert!(doc
+            .rest_data(sky)
+            .unwrap()
+            .environment
+            .unwrap()
+            .weather
+            .is_clear());
+        // While posed, the cues still start from the scene's own weather.
+        assert_eq!(
+            at(&cut, &doc, 0.5, "weather.rain"),
+            Some(KeyValue::Float(0.0))
+        );
+        doc.end_pose();
     }
 }

@@ -9,8 +9,9 @@
 //!         ...
 //! ```
 //!
-//! Python's weather values are dicts: each field (see
-//! `FrameWeather.fields()`) is a number, `haze_color` an `(r, g, b)`.
+//! Weathers are `at.Weather` values (`at.Weather("storm", lightning=0.2)`)
+//! or dicts: each field (see `Weather.fields()`) is a number, `haze_color`
+//! an `(r, g, b)`.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -127,16 +128,37 @@ impl PyFrameWeather {
     /// over `fade` seconds, with any fields given as keywords set over it
     /// (``ctx.weather.set("rain", fade=5, wetness=0.3)``). Without a
     /// preset, the fields change the weather it's heading to.
+    /// `preset` may also be an `at.Weather`.
     #[pyo3(signature = (preset=None, fade=0.0, **fields))]
     fn set(
         &self,
-        preset: Option<&str>,
+        preset: Option<&Bound<'_, PyAny>>,
         fade: f32,
         fields: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<()> {
         let overrides = weather_overrides(fields)?;
-        let target = automata_scene::weather_with(self.target_now(), preset, &overrides)
-            .map_err(PyValueError::new_err)?;
+        let base = match preset.filter(|p| !p.is_none()) {
+            Some(p) => {
+                if let Ok(w) = p.cast::<PyWeather>() {
+                    w.get().inner
+                } else {
+                    let name: String = p.extract().map_err(|_| {
+                        pyo3::exceptions::PyTypeError::new_err(
+                            "weather.set takes a preset name or an at.Weather",
+                        )
+                    })?;
+                    Weather::preset(&name).ok_or_else(|| {
+                        PyValueError::new_err(format!(
+                            "no weather preset {name:?}; the presets are {}",
+                            WEATHER_PRESETS.map(str::to_lowercase).join(", ")
+                        ))
+                    })?
+                }
+            }
+            None => self.target_now(),
+        };
+        let target =
+            automata_scene::weather_with(base, None, &overrides).map_err(PyValueError::new_err)?;
         if !fade.is_finite() || fade < 0.0 {
             return Err(PyValueError::new_err("fade is seconds, 0 or more"));
         }
@@ -149,7 +171,14 @@ impl PyFrameWeather {
     /// Fades to clear skies over `fade` seconds.
     #[pyo3(signature = (fade=0.0))]
     fn clear(&self, fade: f32) -> PyResult<()> {
-        self.set(Some("clear"), fade, None)
+        if !fade.is_finite() || fade < 0.0 {
+            return Err(PyValueError::new_err("fade is seconds, 0 or more"));
+        }
+        self.commands.borrow_mut().push(WeatherCommand {
+            target: Weather::default(),
+            fade,
+        });
+        Ok(())
     }
 
     /// The weather right now, as a dict (with ``flash``, the lightning
@@ -215,6 +244,129 @@ impl PyFrameWeather {
             Some(s) => format!("FrameWeather({})", s.preset().unwrap_or("custom")),
             None => "FrameWeather(clear)".to_string(),
         }
+    }
+}
+
+/// A weather: how much rain, snow, dust, wetness, snow cover, wind,
+/// gusts, clouds, haze (and its colour), fog banks, dimming and lightning
+/// there is, each 0 (none) to 1. Made from a preset with fields set over
+/// it, or from a dict; immutable (`replace` makes a changed copy). Taken
+/// wherever a weather is: `at.Environment(weather=...)`,
+/// `ctx.weather.set(...)`, `Cutscene.weather_at(base=...)`.
+///
+/// ```python
+/// squall = at.Weather("storm", lightning=0.2, haze=0.3)
+/// squall.rain            # 1.0
+/// squall.preset          # None: it isn't exactly a preset any more
+/// ctx.weather.set(squall, fade=8)
+/// ```
+#[pyclass(name = "Weather", module = "automata._core", frozen, eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PyWeather {
+    pub(crate) inner: Weather,
+}
+
+impl PyWeather {
+    /// Wraps a weather (its flash and gust dropped).
+    #[must_use]
+    pub fn from_inner(inner: Weather) -> Self {
+        Self {
+            inner: inner.saved(),
+        }
+    }
+}
+
+#[pymethods]
+impl PyWeather {
+    /// `preset` is a preset's name, a dict of fields, another `Weather`,
+    /// or `None` (clear skies); keywords set fields over it.
+    #[new]
+    #[pyo3(signature = (preset=None, **fields))]
+    fn new(
+        preset: Option<&Bound<'_, PyAny>>,
+        fields: Option<&Bound<'_, PyDict>>,
+    ) -> PyResult<Self> {
+        let base = crate::components::weather_of(preset, Weather::default())?;
+        let overrides = weather_overrides(fields)?;
+        automata_scene::weather_with(base, None, &overrides)
+            .map(Self::from_inner)
+            .map_err(PyValueError::new_err)
+    }
+
+    /// A field by name: `w.rain`, `w.haze_color` (an `(r, g, b)`).
+    fn __getattr__(&self, py: Python<'_>, name: &str) -> PyResult<Py<PyAny>> {
+        match self.inner.field(name).as_deref() {
+            Some([v]) => Ok(v.into_pyobject(py)?.into_any().unbind()),
+            Some([r, g, b]) => Ok((*r, *g, *b).into_pyobject(py)?.into_any().unbind()),
+            _ => Err(pyo3::exceptions::PyAttributeError::new_err(format!(
+                "Weather has no {name:?}; its fields are {}",
+                WEATHER_FIELDS.join(", ")
+            ))),
+        }
+    }
+
+    /// The preset it is exactly (lowercase), or `None`.
+    #[getter]
+    fn preset(&self) -> Option<&'static str> {
+        self.inner.preset_name()
+    }
+
+    /// Whether it's clear skies (every field at its default).
+    #[getter]
+    fn is_clear(&self) -> bool {
+        self.inner.is_clear()
+    }
+
+    /// A copy with the fields given as keywords changed.
+    #[pyo3(signature = (**fields))]
+    fn replace(&self, fields: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
+        let overrides = weather_overrides(fields)?;
+        automata_scene::weather_with(self.inner, None, &overrides)
+            .map(Self::from_inner)
+            .map_err(PyValueError::new_err)
+    }
+
+    /// The weather `t` (0 to 1) of the way to `other` (straight, not
+    /// eased; a haze colour fades in from nothing).
+    fn lerp(&self, other: &Self, t: f32) -> Self {
+        Self::from_inner(self.inner.lerp(&other.inner, t))
+    }
+
+    /// Its fields as a dict.
+    #[allow(clippy::wrong_self_convention)] // Python methods take `&self`
+    fn to_dict<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        weather_dict(py, &self.inner)
+    }
+
+    /// The preset names.
+    #[staticmethod]
+    fn presets() -> Vec<String> {
+        WEATHER_PRESETS.iter().map(|p| p.to_lowercase()).collect()
+    }
+
+    /// The field names.
+    #[staticmethod]
+    fn fields() -> Vec<&'static str> {
+        WEATHER_FIELDS.to_vec()
+    }
+
+    fn __repr__(&self) -> String {
+        if let Some(name) = self.inner.preset_name() {
+            return format!("Weather({name:?})");
+        }
+        let clear = Weather::default();
+        let parts: Vec<String> = automata_scene::weather_fields(&self.inner)
+            .into_iter()
+            .filter(|(name, v)| clear.field(name).as_ref() != Some(v))
+            .map(|(name, v)| match v.as_slice() {
+                [x] => format!("{name}={x}"),
+                _ => format!(
+                    "{name}=({})",
+                    v.iter().map(f32::to_string).collect::<Vec<_>>().join(", ")
+                ),
+            })
+            .collect();
+        format!("Weather({})", parts.join(", "))
     }
 }
 

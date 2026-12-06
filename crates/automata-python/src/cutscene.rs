@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use automata_assets::cutscene::{
     AnimItem, Cutscene, CutsceneTrack, EventItem, FadeKey, Line, Shot, SoundItem, VideoCue,
-    VideoOp, VisKey,
+    VideoOp, VisKey, WeatherCue,
 };
 use automata_assets::key_clip::Ease;
 use automata_scene::{CutsceneOptions, CutscenePlayer, SceneWorld};
@@ -45,8 +45,8 @@ fn entity_of(entity: &str, what: &str) -> PyResult<String> {
 }
 
 /// A cutscene: tracks of camera shots, animation clips, keyframes,
-/// sounds, video requests, show/hide keys, events, subtitles and fades,
-/// bound to scene entities by name. Save it as `<name>.cutscene.ron` and
+/// sounds, video requests, show/hide keys, events, subtitles, fades and
+/// weather, bound to scene entities by name. Save it as `<name>.cutscene.ron` and
 /// play it with a `CutscenePlayer` component or
 /// `ctx.cutscene.play(path)`. Oberon's Timeline edits the same files.
 ///
@@ -62,7 +62,8 @@ fn entity_of(entity: &str, what: &str) -> PyResult<String> {
 ///     .sound(0.0, "music/theme.ogg", fade_in=1.0, keep=True)
 ///     .subtitle(1.0, "intro.hello", 2.5)
 ///     .show(2.0, "Ghost")
-///     .event(4.0, "door_slam"))
+///     .event(4.0, "door_slam")
+///     .weather(2.0, "storm", fade=6.0))
 /// intro.save("cutscenes/intro.cutscene.ron")
 /// ```
 #[pyclass(name = "Cutscene", module = "automata._core")]
@@ -423,6 +424,58 @@ impl PyCutscene {
             this.inner.tidy();
         }
         Ok(slf)
+    }
+
+    /// A weather cue: at `time` the scene's weather starts turning to
+    /// `preset` (`"clear"`, `"rain"`, `"storm"`, `"snow"`, `"sandstorm"`,
+    /// `"fog"` or `"windy"`), taking `fade` seconds.
+    #[pyo3(signature = (time, preset, fade=0.0))]
+    fn weather<'py>(
+        slf: Bound<'py, Self>,
+        time: f32,
+        preset: &str,
+        fade: f32,
+    ) -> PyResult<Bound<'py, Self>> {
+        let time = time_of(time, "a weather cue")?;
+        let preset = preset.trim().to_ascii_lowercase();
+        if automata_renderer::Weather::preset(&preset).is_none() {
+            return Err(PyValueError::new_err(format!(
+                "unknown weather preset {preset:?}; use one of: {}",
+                automata_renderer::WEATHER_PRESETS.join(", ").to_lowercase()
+            )));
+        }
+        if !(fade.is_finite() && fade >= 0.0) {
+            return Err(PyValueError::new_err("a weather fade is 0 or more seconds"));
+        }
+        {
+            let mut this = slf.borrow_mut();
+            if let CutsceneTrack::Weather { cues } = this.track(
+                |t| matches!(t, CutsceneTrack::Weather { .. }),
+                || CutsceneTrack::Weather { cues: Vec::new() },
+            ) {
+                cues.retain(|c| (c.time - time).abs() > 1e-6);
+                cues.push(WeatherCue { time, preset, fade });
+            }
+            this.inner.tidy();
+        }
+        Ok(slf)
+    }
+
+    /// The weather its cues make at `time` (a dict of weather fields),
+    /// starting from `base` (a preset name or fields dict; clear when
+    /// omitted). `None` without weather cues.
+    #[pyo3(signature = (time, base=None))]
+    fn weather_at<'py>(
+        &self,
+        py: Python<'py>,
+        time: f32,
+        base: Option<&Bound<'py, PyAny>>,
+    ) -> PyResult<Option<Bound<'py, pyo3::types::PyDict>>> {
+        let base = crate::components::weather_of(base, automata_renderer::Weather::default())?;
+        self.inner
+            .weather_at(&base, time)
+            .map(|w| crate::weather::weather_dict(py, &w))
+            .transpose()
     }
 
     /// Writes the cutscene to `path` (a `.cutscene.ron` file; folders are

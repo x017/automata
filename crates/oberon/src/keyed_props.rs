@@ -63,6 +63,11 @@ pub fn label(property: &str) -> String {
             _ => words(field),
         },
         "material" => format!("Shader {field}"),
+        "weather" => match field {
+            "fog_noise" => "Weather Fog Banks".into(),
+            "haze_color" => "Weather Haze Colour".into(),
+            _ => format!("Weather {}", words(field)),
+        },
         _ => {
             let field = if field == "color" { "colour" } else { field };
             format!("{} {}", words(component), words(field))
@@ -93,6 +98,13 @@ pub fn read(data: &EntityData, property: &str) -> Option<KeyValue> {
             AttributeValue::Vec3(v) => Some(KeyValue::Vec3(*v)),
             AttributeValue::Color(c) => Some(KeyValue::Color(*c)),
             AttributeValue::Text(_) => None,
+        };
+    }
+    if let Some(field) = property.strip_prefix("weather.") {
+        return match data.environment.as_ref()?.weather.field(field)?.as_slice() {
+            [v] => Some(KeyValue::Float(*v)),
+            [r, g, b] => Some(KeyValue::Vec3([*r, *g, *b])),
+            _ => None,
         };
     }
     Some(match property {
@@ -144,6 +156,17 @@ pub fn write(data: &mut EntityData, property: &str, value: KeyValue) -> bool {
     }
     let (component, field) = property.split_once('.').unwrap_or((property, ""));
     match component {
+        "weather" => {
+            let Some(env) = data.environment.as_mut() else {
+                return false;
+            };
+            let values: &[f32] = if field == "haze_color" {
+                &a[..3]
+            } else {
+                &a[..1]
+            };
+            return env.weather.set_field(field, values).is_ok();
+        }
         "transform" => {
             let Some(t) = data.transform.as_mut() else {
                 return false;
@@ -330,5 +353,35 @@ mod tests {
             KeyValue::Float(90.0),
             "recorded values are tidied"
         );
+    }
+
+    #[test]
+    fn the_environments_weather_is_keyable() {
+        let mut data = EntityData {
+            environment: Some(automata_renderer::Environment::default()),
+            ..EntityData::default()
+        };
+        let props = keyable(&data);
+        assert!(props.contains(&"weather.rain".to_string()), "{props:?}");
+        assert!(props.contains(&"weather.haze_color".to_string()));
+        assert!(write(&mut data, "weather.rain", KeyValue::Float(0.7)));
+        assert!(write(
+            &mut data,
+            "weather.haze_color",
+            KeyValue::Vec3([0.1, 0.2, 0.3])
+        ));
+        assert_eq!(read(&data, "weather.rain"), Some(KeyValue::Float(0.7)));
+        assert_eq!(
+            read(&data, "weather.haze_color"),
+            Some(KeyValue::Vec3([0.1, 0.2, 0.3]))
+        );
+        assert!(!write(&mut data, "weather.drizzle", KeyValue::Float(1.0)));
+        assert!(!write(
+            &mut EntityData::default(),
+            "weather.rain",
+            KeyValue::Float(1.0)
+        ));
+        assert_eq!(label("weather.snow_cover"), "Weather Snow Cover");
+        assert_eq!(label("weather.fog_noise"), "Weather Fog Banks");
     }
 }

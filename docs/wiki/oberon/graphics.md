@@ -133,7 +133,20 @@ tuning.
 > different from the background. If the horizon shows a seam, nudge Fog
 > Color, or turn on **Sky & Sun**, which fades fog into the sky itself.
 
-Picking an Environment preset keeps your post effects.
+Picking an Environment preset keeps your post effects and the weather.
+
+### Weather
+
+The **Weather** rows under the Environment fields (here and in the
+Inspector's Environment section) start with one button for each preset:
+Clear, Rain, Storm, Snow, Sandstorm, Fog and Windy. Under them is a slider
+for every field (Rain, Snow, Dust, Wetness, Snow Cover, Wind, Gusts,
+Clouds, Haze, Fog Banks, Dim, Lightning), with **Haze Color** once Haze is
+above 0. The button of the preset the sliders match is lit. The scene
+view plays the weather while you edit: rain and snow fall around the view,
+puddles shine, gusts blow the grass, and lightning flashes. This is the
+weather the game starts with. Cutscenes and scripts change it from there.
+See [Weather](../guides/rendering-and-lights.md#weather-in-oberon).
 
 ## Style
 

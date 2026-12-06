@@ -525,15 +525,18 @@ fn tonemapping_of(name: &str) -> PyResult<Tonemapping> {
     })
 }
 
-/// A weather from Python: `None` keeps `base`, a string names a preset, a
-/// dict sets fields over clear skies.
-fn weather_of(
+/// A weather from Python: `None` keeps `base`, a string names a preset,
+/// an `at.Weather` is itself, a dict sets fields over clear skies.
+pub(crate) fn weather_of(
     value: Option<&Bound<'_, PyAny>>,
     base: automata_renderer::Weather,
 ) -> PyResult<automata_renderer::Weather> {
     let Some(value) = value.filter(|v| !v.is_none()) else {
         return Ok(base);
     };
+    if let Ok(w) = value.cast::<crate::weather::PyWeather>() {
+        return Ok(w.get().inner);
+    }
     let result = if let Ok(name) = value.extract::<String>() {
         automata_scene::weather_with(base, Some(&name), &[])
     } else if let Ok(dict) = value.cast::<pyo3::types::PyDict>() {
@@ -541,7 +544,7 @@ fn weather_of(
         automata_scene::weather_with(automata_renderer::Weather::default(), None, &fields)
     } else {
         return Err(pyo3::exceptions::PyTypeError::new_err(
-            "weather is a preset name or a dict of weather fields",
+            "weather is a preset name, an at.Weather or a dict of weather fields",
         ));
     };
     result.map_err(pyo3::exceptions::PyValueError::new_err)

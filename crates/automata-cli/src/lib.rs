@@ -1801,6 +1801,7 @@ fn key_target_lacks(
         "directional_light" => has(target.directional_light.is_some(), "Directional Light"),
         "camera" => has(target.camera_3d.is_some(), "Camera"),
         "audio_source" => has(target.audio_source.is_some(), "Audio Source"),
+        "weather" => has(target.environment.is_some(), "Environment"),
         "attributes" => {
             let name = property.strip_prefix("attributes.").unwrap_or("");
             match target.attributes.get(name) {
@@ -4156,6 +4157,13 @@ mod tests {
             Ease::Linear,
         );
         lift.key(
+            "Lamp",
+            "weather.rain",
+            0.0,
+            KeyValue::Float(1.0),
+            Ease::Linear,
+        );
+        lift.key(
             "Nobody",
             "transform.scale",
             0.0,
@@ -4234,6 +4242,7 @@ mod tests {
         for want in [
             "Warning Lift: clip anims/lift.clip.ron keys point_light.intensity but Lift has no Point Light",
             "Warning Lift: clip anims/lift.clip.ron keys transform.position but Lamp has no Transform",
+            "Warning Lift: clip anims/lift.clip.ron keys weather.rain but Lamp has no Environment",
             "Warning Lift: clip anims/lift.clip.ron animates \"Nobody\", but no entity has that name",
             "Lift has no attribute \"floor\" (the clip adds one)",
             "keys bone.Arm.rotation but Lift has no animated model (that track does nothing)",

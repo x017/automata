@@ -14,6 +14,7 @@
 //! | [`CutsceneTrack::Events`] | Named moments, published to scripts as `cutscene:<name>`. |
 //! | [`CutsceneTrack::Subtitles`] | Lines of text (string-table keys) shown for a while. |
 //! | [`CutsceneTrack::Fade`] | A full-screen colour fading in and out. |
+//! | [`CutsceneTrack::Weather`] | Turns the weather to a preset at set times, fading over a few seconds. |
 //!
 //! `automata_scene` plays them on the ECS world (both runners share it);
 //! scripts start, skip and watch them with `ctx.cutscene`.
@@ -267,6 +268,20 @@ pub struct Line {
     pub text: String,
 }
 
+/// A Weather track's cue: at `time` the weather starts turning to
+/// `preset` (`"clear"`, `"rain"`, `"storm"`, ...; see
+/// [`automata_renderer::Weather::preset`]), taking `fade` seconds.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WeatherCue {
+    /// When.
+    pub time: f32,
+    /// The preset it turns to.
+    pub preset: String,
+    /// How long the change takes (seconds; 0 changes at once).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub fade: f32,
+}
+
 /// A Fade track's key: at `time` the screen is covered by `color` (its
 /// alpha says how much), travelling to the next key's with `ease`.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -349,6 +364,12 @@ pub enum CutsceneTrack {
         #[serde(default)]
         keys: Vec<FadeKey>,
     },
+    /// The scene's weather.
+    Weather {
+        /// The changes, by time.
+        #[serde(default)]
+        cues: Vec<WeatherCue>,
+    },
 }
 
 impl CutsceneTrack {
@@ -365,6 +386,7 @@ impl CutsceneTrack {
             CutsceneTrack::Events { .. } => "Events",
             CutsceneTrack::Subtitles { .. } => "Subtitles",
             CutsceneTrack::Fade { .. } => "Fade",
+            CutsceneTrack::Weather { .. } => "Weather",
         }
     }
 
@@ -397,6 +419,7 @@ impl CutsceneTrack {
                 max(&mut lines.iter().map(|l| l.time + l.duration))
             }
             CutsceneTrack::Fade { keys } => max(&mut keys.iter().map(|k| k.time)),
+            CutsceneTrack::Weather { cues } => max(&mut cues.iter().map(|c| c.time + c.fade)),
         }
     }
 
@@ -415,6 +438,7 @@ impl CutsceneTrack {
             CutsceneTrack::Events { events } => by(events, |e| e.time),
             CutsceneTrack::Subtitles { lines } => by(lines, |l| l.time),
             CutsceneTrack::Fade { keys } => by(keys, |k| k.time),
+            CutsceneTrack::Weather { cues } => by(cues, |c| c.time),
         }
     }
 
@@ -430,6 +454,7 @@ impl CutsceneTrack {
             CutsceneTrack::Events { events } => events.iter().map(|e| e.time).collect(),
             CutsceneTrack::Subtitles { lines } => lines.iter().map(|l| l.time).collect(),
             CutsceneTrack::Fade { keys } => keys.iter().map(|k| k.time).collect(),
+            CutsceneTrack::Weather { cues } => cues.iter().map(|c| c.time).collect(),
         }
     }
 }
@@ -457,7 +482,7 @@ pub struct CameraSample<'a> {
 }
 
 const HEADER: &str = "// A cutscene: tracks of shots, clips, keys, sounds, video, show/hide,\n\
-// events, subtitles and fades, bound to scene entities by name. Played by\n\
+// events, subtitles, fades and weather, bound to scene entities by name. Played by\n\
 // a Cutscene Player component or ctx.cutscene.play(path).\n";
 
 fn ron_options() -> ron::Options {
@@ -610,6 +635,58 @@ impl Cutscene {
             std::array::from_fn(|c| lerp(a.color[c], b.color[c], w))
         };
         (color[3] > 0.001).then_some(color)
+    }
+
+    /// The weather at `time` when it was `base` as the cutscene began:
+    /// every Weather track's cues in time order, each fading from the
+    /// weather at its moment to its preset (smoothly, as
+    /// `ctx.weather.set` does), so scrubbing shows what playing shows
+    /// (lightning and gusts aside). `None` without weather cues; unknown
+    /// presets are skipped.
+    #[must_use]
+    pub fn weather_at(
+        &self,
+        base: &automata_renderer::Weather,
+        time: f32,
+    ) -> Option<automata_renderer::Weather> {
+        let mut cues: Vec<&WeatherCue> = self
+            .tracks
+            .iter()
+            .filter_map(|t| match t {
+                CutsceneTrack::Weather { cues } => Some(cues.iter()),
+                _ => None,
+            })
+            .flatten()
+            .filter(|c| c.time.is_finite())
+            .collect();
+        if cues.is_empty() {
+            return None;
+        }
+        cues.sort_by(|a, b| a.time.total_cmp(&b.time));
+        let blend = |from: &automata_renderer::Weather,
+                     to: &automata_renderer::Weather,
+                     start: f32,
+                     fade: f32,
+                     at: f32| {
+            if fade <= 0.0 || at >= start + fade {
+                *to
+            } else {
+                let t = ((at - start) / fade).clamp(0.0, 1.0);
+                from.lerp(to, t * t * (3.0 - 2.0 * t))
+            }
+        };
+        let base = base.saved();
+        let (mut from, mut to, mut start, mut fade) = (base, base, 0.0, 0.0);
+        for cue in cues.into_iter().take_while(|c| c.time <= time) {
+            let Some(target) = automata_renderer::Weather::preset(&cue.preset) else {
+                continue;
+            };
+            from = blend(&from, &to, start, fade, cue.time);
+            to = target;
+            start = cue.time;
+            fade = cue.fade.max(0.0);
+        }
+        Some(blend(&from, &to, start, fade, time))
     }
 
     /// The subtitle showing at `time` (the latest line still up), if any.
@@ -777,6 +854,25 @@ impl Cutscene {
                             out.push(format!(
                                 "{who}: the line at {}s shows for {}s",
                                 l.time, l.duration
+                            ));
+                        }
+                    }
+                }
+                CutsceneTrack::Weather { cues } => {
+                    for c in cues {
+                        if automata_renderer::Weather::preset(&c.preset).is_none() {
+                            out.push(format!(
+                                "{who}: the cue at {}s turns to {:?}, which isn't a weather \
+                                 preset ({})",
+                                c.time,
+                                c.preset,
+                                automata_renderer::WEATHER_PRESETS.join(", ").to_lowercase()
+                            ));
+                        }
+                        if !(c.fade.is_finite() && c.fade >= 0.0) {
+                            out.push(format!(
+                                "{who}: the cue at {}s fades for {}s",
+                                c.time, c.fade
                             ));
                         }
                     }
@@ -976,6 +1072,73 @@ mod tests {
         assert!(all.contains("needs a clip or a state"), "{all}");
         assert!(all.contains("track 2 (Keyframes of Door)"), "{all}");
         assert!(all.contains("can't contain ':'"), "{all}");
+    }
+
+    fn weather_cues(cues: &[(f32, &str, f32)]) -> Cutscene {
+        let mut c = Cutscene::new();
+        c.tracks.push(CutsceneTrack::Weather {
+            cues: cues
+                .iter()
+                .map(|(time, preset, fade)| WeatherCue {
+                    time: *time,
+                    preset: (*preset).into(),
+                    fade: *fade,
+                })
+                .collect(),
+        });
+        c
+    }
+
+    #[test]
+    fn a_weather_track_round_trips_and_lasts_through_its_last_fade() {
+        let c = weather_cues(&[(1.0, "rain", 4.0), (8.0, "clear", 0.0)]);
+        let text = c.to_ron();
+        assert!(text.contains("Weather("), "{text}");
+        assert!(text.contains("preset: \"rain\""), "{text}");
+        assert_eq!(Cutscene::parse(&text).unwrap(), c);
+        assert_eq!(weather_cues(&[(2.0, "storm", 6.0)]).duration(), 8.0);
+        assert_eq!(c.tracks[0].kind(), "Weather");
+        assert!(c.problems().is_empty(), "{:?}", c.problems());
+    }
+
+    #[test]
+    fn weather_at_fades_smoothly_from_where_the_weather_is() {
+        use automata_renderer::Weather;
+        let storm = Weather::preset("storm").unwrap();
+        let clear = Weather::default();
+        let c = weather_cues(&[(2.0, "storm", 4.0), (5.0, "clear", 2.0)]);
+        assert_eq!(Cutscene::new().weather_at(&clear, 1.0), None);
+        // Before the first cue: the scene's own weather.
+        assert_eq!(c.weather_at(&clear, 1.0), Some(clear));
+        // Halfway through the fade, smoothstep is exactly half.
+        let half = c.weather_at(&clear, 4.0).unwrap();
+        assert!((half.rain - 0.5).abs() < 1e-5, "{}", half.rain);
+        // A quarter in, eased: less than a straight quarter.
+        let early = c.weather_at(&clear, 3.0).unwrap();
+        assert!(early.rain > 0.0 && early.rain < 0.25, "{}", early.rain);
+        // The second cue starts from the storm as far as it had come
+        // (smoothstep(0.75) of it), not from the full storm.
+        let at_cue = c.weather_at(&clear, 5.0).unwrap();
+        let t: f32 = 0.75;
+        let partway = t * t * (3.0 - 2.0 * t) * storm.rain;
+        assert!((at_cue.rain - partway).abs() < 1e-5, "{}", at_cue.rain);
+        assert_eq!(c.weather_at(&clear, 9.0), Some(clear));
+        // From a rainy scene, the first fade starts from its rain.
+        let rain = Weather::preset("rain").unwrap();
+        assert_eq!(c.weather_at(&rain, 0.0), Some(rain));
+    }
+
+    #[test]
+    fn a_cue_with_an_unknown_preset_is_a_problem_and_is_skipped() {
+        let c = weather_cues(&[(1.0, "drizzle", 1.0), (2.0, "fog", -1.0)]);
+        let all = c.problems().join("\n");
+        assert!(
+            all.contains("track 1 (Weather): the cue at 1s turns to \"drizzle\""),
+            "{all}"
+        );
+        assert!(all.contains("fades for -1s"), "{all}");
+        let clear = automata_renderer::Weather::default();
+        assert_eq!(c.weather_at(&clear, 1.5), Some(clear));
     }
 
     #[test]

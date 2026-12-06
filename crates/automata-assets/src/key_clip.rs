@@ -800,6 +800,21 @@ pub const KEYABLE: &[(&str, ValueKind, &str)] = &[
     ("camera.target", ValueKind::Vector, "Camera"),
     ("camera.fov", ValueKind::Number, "Camera"),
     ("audio_source.volume", ValueKind::Number, "Audio Source"),
+    // The Environment's weather (`automata_renderer::WEATHER_FIELDS`),
+    // 0 to 1 (the haze colour linear RGB).
+    ("weather.rain", ValueKind::Number, "Environment"),
+    ("weather.snow", ValueKind::Number, "Environment"),
+    ("weather.dust", ValueKind::Number, "Environment"),
+    ("weather.wetness", ValueKind::Number, "Environment"),
+    ("weather.snow_cover", ValueKind::Number, "Environment"),
+    ("weather.wind", ValueKind::Number, "Environment"),
+    ("weather.gusts", ValueKind::Number, "Environment"),
+    ("weather.clouds", ValueKind::Number, "Environment"),
+    ("weather.haze", ValueKind::Number, "Environment"),
+    ("weather.haze_color", ValueKind::Rgb, "Environment"),
+    ("weather.fog_noise", ValueKind::Number, "Environment"),
+    ("weather.dim", ValueKind::Number, "Environment"),
+    ("weather.lightning", ValueKind::Number, "Environment"),
 ];
 
 /// What a bone track keys.
@@ -1213,6 +1228,20 @@ mod tests {
         assert_eq!(property_kind("material.p2"), None);
         assert_eq!(property_kind("attributes."), None);
         assert_eq!(key_clip_name("anims/door_open.clip.ron"), "door_open");
+        // Every weather field keys on the Environment.
+        for name in automata_renderer::WEATHER_FIELDS {
+            let kind = if name == "haze_color" {
+                ValueKind::Rgb
+            } else {
+                ValueKind::Number
+            };
+            assert_eq!(
+                property_kind(&format!("weather.{name}")),
+                Some(kind),
+                "{name}"
+            );
+        }
+        assert_eq!(property_kind("weather.drizzle"), None);
         assert!(is_key_clip_path(Path::new("a/B.CLIP.RON")));
     }
 

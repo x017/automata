@@ -226,3 +226,69 @@ def test_run_scene_gives_scripts_the_weather(tmp_path):
     at.run_scene(str(path), headless=True, fixed_delta=1 / 60, max_frames=6, update=after)
     assert seen[0] == ("fog", 0.0)
     assert seen[-1] == ("snow", pytest.approx(0.7))
+
+
+def test_weather_values_from_presets_dicts_and_fields():
+    storm = at.Weather("storm")
+    assert storm.preset == "storm" and storm.rain == pytest.approx(1.0)
+    assert storm.haze_color == pytest.approx((0.32, 0.34, 0.38))
+    squall = at.Weather("storm", lightning=0.2, haze=0.3)
+    assert squall.preset is None and squall.lightning == pytest.approx(0.2)
+    assert at.Weather().is_clear and at.Weather().preset == "clear"
+    assert at.Weather({"rain": 0.4}).rain == pytest.approx(0.4)
+    assert at.Weather(squall) == squall and at.Weather("storm") == storm
+    # Immutable: replace makes a changed copy.
+    calmer = squall.replace(wind=0.1)
+    assert calmer.wind == pytest.approx(0.1) and squall.wind == pytest.approx(0.75)
+    with pytest.raises(AttributeError):
+        squall.rain = 0.0
+    half = at.Weather().lerp(at.Weather("rain"), 0.5)
+    assert half.rain == pytest.approx(0.3) and half.clouds == pytest.approx(0.375)
+    d = storm.to_dict()
+    assert d["lightning"] == pytest.approx(0.6) and set(d) == set(at.Weather.fields())
+    assert at.Weather.presets() == at.Environment.weather_presets()
+    assert at.Weather.fields() == at.Environment.weather_fields()
+    assert repr(storm) == "Weather('storm')" or repr(storm) == 'Weather("storm")'
+    assert "lightning=0.2" in repr(squall)
+    with pytest.raises(ValueError, match="presets"):
+        at.Weather("hail")
+    with pytest.raises(ValueError):
+        at.Weather(drizzle=1.0)
+    with pytest.raises(AttributeError, match="fields"):
+        _ = storm.drizzle
+    # Taken wherever a weather is.
+    env = at.Environment(weather=squall)
+    assert env.weather["lightning"] == pytest.approx(0.2)
+    assert at.Environment().with_weather(at.Weather("snow"), wind=0.5).weather["wind"] == pytest.approx(0.5)
+
+
+def test_ctx_weather_takes_a_weather_value():
+    seen = {}
+    squall = at.Weather("storm", lightning=0.0, haze=0.1)
+
+    def update(ctx):
+        f = ctx.time.frame
+        if f == 1:
+            ctx.weather.set(squall)
+        elif f == 3:
+            seen["target"] = dict(ctx.weather.target)
+            ctx.weather.set(at.Weather("rain"), fade=1.0, wind=1.0)
+        elif f == 5:
+            seen["again"] = (ctx.weather.target["wind"], ctx.weather.target["rain"])
+        with pytest.raises(TypeError):
+            ctx.weather.set(3)
+
+    weather_game(update, 6)
+    assert seen["target"]["haze"] == pytest.approx(0.1)
+    assert seen["target"]["lightning"] == 0.0 and seen["target"]["rain"] == pytest.approx(1.0)
+    assert seen["again"] == (pytest.approx(1.0), pytest.approx(0.6))
+
+
+def test_oberon_scripts_send_a_weather_value_as_exact_fields(tmp_path):
+    back = FakeBackend()
+    host = api.ScriptHost(back, api.KeySource())
+    host.ctx.weather.set(at.Weather("fog", haze=0.5), fade=3)
+    preset, fade, fields = back.requests[-1]
+    assert (preset, fade) == ("clear", 3.0)
+    assert fields["haze"] == pytest.approx(0.5) and fields["fog_noise"] == pytest.approx(0.6)
+    assert set(fields) == set(at.Weather.fields())

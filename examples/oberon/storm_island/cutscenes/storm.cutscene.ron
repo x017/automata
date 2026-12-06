@@ -1,0 +1,94 @@
+// A cutscene: tracks of shots, clips, keys, sounds, video, show/hide,
+// events, subtitles, fades and weather, bound to scene entities by name. Played by
+// a Cutscene Player component or ctx.cutscene.play(path).
+(
+    tracks: [
+        Weather(
+            cues: [
+                (
+                    time: 0.0,
+                    preset: "windy",
+                    fade: 6.0,
+                ),
+                (
+                    time: 10.0,
+                    preset: "rain",
+                    fade: 10.0,
+                ),
+                (
+                    time: 22.0,
+                    preset: "storm",
+                    fade: 8.0,
+                ),
+                (
+                    time: 48.0,
+                    preset: "rain",
+                    fade: 8.0,
+                ),
+                (
+                    time: 60.0,
+                    preset: "clear",
+                    fade: 14.0,
+                ),
+            ],
+        ),
+        Keyframes(
+            entity: "Lamp",
+            clip: (
+                looping: false,
+                tracks: [
+                    (
+                        property: "point_light.intensity",
+                        keys: [
+                            (
+                                time: 0.0,
+                                value: 0.0,
+                            ),
+                            (
+                                time: 12.0,
+                                value: 0.0,
+                                ease: "in_out_sine",
+                            ),
+                            (
+                                time: 24.0,
+                                value: 6.0,
+                            ),
+                            (
+                                time: 62.0,
+                                value: 6.0,
+                                ease: "in_out_sine",
+                            ),
+                            (
+                                time: 72.0,
+                                value: 0.0,
+                            ),
+                        ],
+                    ),
+                ],
+            ),
+        ),
+        Keyframes(
+            entity: "Environment",
+            start: 62.0,
+            clip: (
+                looping: false,
+                tracks: [
+                    (
+                        property: "weather.wetness",
+                        keys: [
+                            (
+                                time: 0.0,
+                                value: 0.8,
+                                ease: "out_quad",
+                            ),
+                            (
+                                time: 30.0,
+                                value: 0.0,
+                            ),
+                        ],
+                    ),
+                ],
+            ),
+        ),
+    ],
+)

@@ -9312,9 +9312,14 @@ class Weather:
     def _st(self):
         return self._host._weather_state()
 
-    def set(self, preset: str | None = None, fade: float = 0.0, **fields) -> None:
-        """Fades the weather to ``preset`` (with any ``fields`` set over it)
-        over ``fade`` seconds; 0 changes it at once."""
+    def set(self, preset=None, fade: float = 0.0, **fields) -> None:
+        """Fades the weather to ``preset`` (a name or an ``at.Weather``,
+        with any ``fields`` set over it) over ``fade`` seconds; 0 changes
+        it at once."""
+        if preset is not None and not isinstance(preset, str) and hasattr(preset, "to_dict"):
+            # An at.Weather: exactly that weather (clear, then every field).
+            fields = {**preset.to_dict(), **fields}
+            preset = "clear"
         if preset is not None:
             if not isinstance(preset, str):
                 raise TypeError(f"weather presets are names, not {preset!r}")

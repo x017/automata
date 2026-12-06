@@ -845,9 +845,10 @@ playing (see <a href="oberon/cutscenes.html">Cutscenes</a>):</p>
     .show(time, entity).hide(time, entity)
     .event(time, name)                           <span class="tok-c"># scripts hear cutscene:&lt;name&gt;</span>
     .subtitle(time, text, duration)              <span class="tok-c"># text or a string-table key</span>
-    .fade(time, (r, g, b, a), ease=<span class="tok-s">&quot;linear&quot;</span>))
+    .fade(time, (r, g, b, a), ease=<span class="tok-s">&quot;linear&quot;</span>)
+    .weather(time, preset, fade=<span class="tok-n">0</span>))              <span class="tok-c"># a weather cue (see Weather)</span>
 cut.save(<span class="tok-s">&quot;cutscenes/intro.cutscene.ron&quot;</span>);  at.Cutscene.load(path)
-cut.problems(); cut.fade_at(t); cut.subtitle_at(t)
+cut.problems(); cut.fade_at(t); cut.subtitle_at(t); cut.weather_at(t, base=<span class="tok-b">None</span>)
 cut.length; cut.duration; cut.tracks; cut.entities
 
 at.CutscenePlayer(<span class="tok-s">&quot;cutscenes/intro.cutscene.ron&quot;</span>, play_on_start=<span class="tok-b">False</span>, skippable=<span class="tok-b">True</span>, hold_input=<span class="tok-b">True</span>)
@@ -878,7 +879,17 @@ ctx.weather.<span class="tok-b">set</span>(preset=<span class="tok-b">None</span
 ctx.weather.clear(fade=<span class="tok-n">0.0</span>)
 ctx.weather.current -&gt; <span class="tok-b">dict</span>                      <span class="tok-c"># + flash, gust</span>
 ctx.weather.target -&gt; <span class="tok-b">dict</span>;  ctx.weather.preset -&gt; <span class="tok-b">str</span> | <span class="tok-b">None</span>
-ctx.weather.fade_left / fading / strikes</code></pre></div>
+ctx.weather.fade_left / fading / strikes
+
+at.Weather(preset=<span class="tok-b">None</span>, **fields)                <span class="tok-c"># or a dict / another Weather; immutable</span>
+w.rain, w.haze_color, ...;  w.preset -&gt; <span class="tok-b">str</span> | <span class="tok-b">None</span>;  w.is_clear
+w.replace(**fields);  w.lerp(other, t);  w.to_dict()
+at.Weather.presets();  at.Weather.fields()
+<span class="tok-c"># taken by at.Environment(weather=...), env.with_weather(...), ctx.weather.set(...)</span>
+
+at.Cutscene().weather(time, preset, fade=<span class="tok-n">0.0</span>)    <span class="tok-c"># a Weather track cue</span>
+cutscene.weather_at(time, base=<span class="tok-b">None</span>) -&gt; <span class="tok-b">dict</span> | <span class="tok-b">None</span>  <span class="tok-c"># base: preset / dict / Weather</span>
+<span class="tok-c"># keyframe clips on the Environment key weather.&lt;field&gt; (e.g. &quot;weather.rain&quot;)</span></code></pre></div>
 <p>Changes apply after the frame's update. A scene without an Environment
 gets one.</p>
 <h2 id="input-mapping">Input mapping<a class="anchor" href="#input-mapping" aria-label="Link to this section">#</a></h2>

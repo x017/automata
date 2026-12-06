@@ -208,6 +208,8 @@ Write values plainly:
 | `directional_light.color`, `.ambient` | colour, number | Directional Light |
 | `camera.position`, `.target`, `.fov` | vector, number | Camera |
 | `audio_source.volume` | number | Audio Source (a playing sound gets louder or quieter as it plays) |
+| `weather.rain`, `.snow`, `.dust`, `.wetness`, `.snow_cover`, `.wind`, `.gusts`, `.clouds`, `.haze`, `.fog_noise`, `.dim`, `.lightning` | number (0..1) | Environment. A key sets that field of the [weather](../guides/rendering-and-lights.md#weather) and leaves the rest fading as they were |
+| `weather.haze_color` | colour (RGB) | Environment |
 | `attributes.<name>` | number, flag, vector or colour | Nothing. The clip adds the attribute if it's missing. An existing attribute keeps its type, so an `Int` stays a whole number. Text can't be animated |
 | `material.p0`, `material.p1` (or `.x` … `.w` of either) | 4 numbers, or one | A [material file with a custom shader](shaders.md): the shader's numbers |
 | `bone.<name>.rotation`, `bone.<name>.position` | vector | An animated model with that bone, and no `target`. See [Posing bones](#posing-bones) |

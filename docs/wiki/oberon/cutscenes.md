@@ -1,7 +1,7 @@
 # Cutscenes
 
 A **cutscene** puts camera shots, animation, keyframes, sounds, videos,
-show/hide, events, subtitles and fades on one clock. The cutscene is a
+show/hide, events, subtitles, fades and weather on one clock. The cutscene is a
 `.cutscene.ron` file. A **Cutscene Player** component plays it when the
 game starts, or a script plays it with `ctx.cutscene.play(...)`.
 
@@ -13,7 +13,8 @@ The [Curtain Call](../../../examples/oberon/curtain_call/README.md)
 example has an eight-second opening that uses every track except Video.
 [Lantern Gate](../../../examples/oberon/lantern_gate/README.md) has an
 intro that hands over to the game: it ends where the game's camera is,
-and the player walks off.
+and the player walks off. [Storm Island](../../../examples/oberon/storm_island/README.md)
+rolls a storm in and out while you play.
 
 ## Play a cutscene
 
@@ -63,7 +64,7 @@ on, with a ▾ menu of eases, the project's sounds or video cues.
 | Undo | **Ctrl+Z**, **Ctrl+Shift+Z** or **Ctrl+Y**: each edit or drag is one step. |
 
 Scrubbing poses the scene as the cutscene would at that moment:
-keyframed properties, visibility and characters' clips. Leaving the
+keyframed properties, visibility, characters' clips and the weather. Leaving the
 Timeline puts it back as saved, so the pose never ends up in the scene
 file.
 
@@ -117,6 +118,7 @@ seconds from the start, and entities are named.
         Events(events: [(time: 5.6, name: "applause")]),
         Subtitles(lines: [(time: 4.0, duration: 2.2, text: "intro.welcome")]),
         Fade(keys: [(time: 0.0, color: (0.0, 0.0, 0.0, 1.0)), (time: 1.2, color: (0.0, 0.0, 0.0, 0.0))]),
+        Weather(cues: [(time: 2.0, preset: "rain", fade: 4.0)]),
     ],
 )
 ```
@@ -132,6 +134,7 @@ seconds from the start, and entities are named.
 | `Events` | `events`: `time`, `name` | Scripts hear `cutscene:<name>`. `started`, `skipped`, `stopped` and `finished` are taken (`automata check` says so). |
 | `Subtitles` | `lines`: `time`, `duration`, `text` | Text at the bottom of the screen. Text that's a key of the game's [string tables](scripting.md#languages) shows in the player's language. |
 | `Fade` | `keys`: `time`, `color`, `ease` | A colour over the whole screen, blending between keys. The alpha is the cover: `(0, 0, 0, 1)` is black. |
+| `Weather` | `cues`: `time`, `preset`, `fade` | Turns the Environment's [weather](../guides/rendering-and-lights.md#weather-in-cutscenes) to the preset (`clear`, `rain`, `storm`, `snow`, `sandstorm`, `fog`, `windy`) over `fade` seconds. Skipping lands on the last cue's weather. |
 
 The eases are the ones keyframe clips use (`linear`, `in_out_sine`,
 `out_back`…).
@@ -147,6 +150,7 @@ A skip jumps to the **end state**:
 - each video is as its last cue leaves it, so one that plays on into the
   game is started;
 - `keep` sounds start; the others don't;
+- the weather is the last cue's, at once;
 - the camera goes back to the game's.
 
 Events the cutscene hadn't reached **don't fire**. So a script that does

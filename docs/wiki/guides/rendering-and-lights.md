@@ -521,6 +521,62 @@ What it does:
   thunder after the delay the distance gives (sound travels 343 m/s).
   Rain and wind are heard as loops that follow their strength.
 
+`at.Weather` is a weather as a value. Make one from a preset, a dict or
+another weather, with fields on top, and pass it anywhere a weather is
+taken:
+
+```python
+squall = at.Weather("storm", lightning=0.2, haze=0.3)
+squall.rain, squall.preset           # 1.0, None (it's no longer a preset)
+calmer = squall.replace(wind=0.2)    # weathers don't change; replace copies
+half = at.Weather().lerp(at.Weather("rain"), 0.5)
+env = at.Environment(weather=squall)
+ctx.weather.set(squall, fade=8)      # exactly these fields
+```
+
+### Weather in Oberon
+
+Select the **Environment**. Its **Weather** rows in the Inspector (and in
+the Graphics tab's Environment group) start with a button for each preset,
+then a slider for every field (and **Haze Color** once there's haze). A
+preset fills the sliders, and its button stays lit until you move one. The scene view shows
+the weather while you edit: rain falls, gusts blow the grass, and a storm
+flashes. The Graphics tab's looks leave the weather alone.
+
+The weather is saved with the scene and is what the game starts with. To
+change it while the game runs, use `ctx.weather` in a script or a cutscene.
+
+### Weather in cutscenes
+
+A cutscene's **Weather** track holds cues. Each cue is a preset and the
+seconds it takes to fade to it:
+
+```python
+storm = (
+    at.Cutscene()
+    .weather(0.0, "windy", fade=6)
+    .weather(10.0, "rain", fade=10)
+    .weather(22.0, "storm", fade=8)
+    .weather(60.0, "clear", fade=14)
+)
+storm.weather_at(15.0)               # the weather 15 s in (from clear)
+storm.weather_at(15.0, base="fog")   # ... from a foggy scene
+```
+
+In Oberon's Timeline, **+ Track ▾ ▸ Weather** adds the track. Double-click
+on the track to add a cue at that time. Each new cue moves on through rain,
+storm and clear. Click a cue to pick its **Preset ▾**, and drag its right
+edge to set the fade. Scrubbing shows
+the weather at the playhead, the same one Play would show. Skipping a
+cutscene lands on its last cue at once.
+
+For one field on its own, key it in a keyframe clip on the Environment.
+The paths are `weather.rain`, `weather.wetness` and so on (`weather.haze_color` is an RGB). In the
+Timeline they're the Environment's **Weather ...** properties. A key
+moves that field and leaves the rest of the weather fading as it was.
+[Storm Island](../../../examples/oberon/storm_island/) has a storm cutscene
+that uses both.
+
 ### Fog volumes
 
 A `FogVolume` component is a box of fog: a misty hollow, steam over a hot

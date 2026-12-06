@@ -3454,6 +3454,7 @@ impl Ui {
                 y = self.float_row(canvas, x, y, w, e, "Fog Density", Field::EnvFogDensity);
                 y = self.float_row(canvas, x, y, w, e, "Fog Start", Field::EnvFogStart);
                 y = self.atmosphere_rows(canvas, x, y, w, e);
+                y = self.weather_rows(canvas, x, y, w, e);
                 y = self.choice_row(canvas, x, y, w, e, "Style", Choice::EnvStyle);
                 y = self.style_rows(canvas, x, y, w, e);
                 y = self.post_rows(canvas, x, y, w, e);
@@ -9925,7 +9926,7 @@ mod tests {
         // The looks row spans the panel: Bleached is the second of five.
         let x = insp.x + layout::PAD + (insp.w - 2.0 * layout::PAD) * 0.3;
         let mut found = false;
-        'scan: for scroll in [0.0, 300.0, 600.0, 900.0] {
+        'scan: for scroll in [0.0, 300.0, 600.0, 900.0, 1200.0, 1500.0] {
             for row in 0..70 {
                 ui.inspector_scroll = scroll;
                 let y = insp.y + layout::TITLEBAR_H + 10.0 + row as f32 * 12.0;
@@ -9943,6 +9944,54 @@ mod tests {
             }
         }
         assert!(found, "the Bleached look is clickable");
+    }
+
+    #[test]
+    fn graphics_tab_turns_the_weather_to_a_preset() {
+        let mut c = canvas();
+        let doc = Document::starter();
+        let mut ui = Ui::new();
+        ui.right_tab = RightTab::Graphics;
+        let insp = lay().inspector;
+        let env = doc
+            .entities
+            .iter()
+            .find(|e| e.data.environment.is_some())
+            .expect("the starter has a sky");
+        let (env_id, before) = (env.id, env.data.environment.unwrap());
+        let storm = automata_renderer::Weather::preset("storm").unwrap();
+        let _ = ui.frame(&mut c, &doc, Pointer::default(), None);
+        // Storm is the third of the first row's four, after the label.
+        let inner = insp.w - 2.0 * layout::PAD;
+        let x = insp.x + layout::PAD + layout::LABEL_W + (inner - layout::LABEL_W) * 0.6;
+        let mut found = None;
+        'scan: for scroll in [0.0, 300.0, 600.0, 900.0, 1200.0] {
+            for row in 0..70 {
+                ui.inspector_scroll = scroll;
+                let y = insp.y + layout::TITLEBAR_H + 10.0 + row as f32 * 12.0;
+                let out = click(&mut ui, &mut c, &doc, x, y);
+                ui.right_tab = RightTab::Graphics;
+                ui.picker = None;
+                ui.menu = None;
+                for i in out {
+                    if let Intent::SetEnvironment(id, env) = i {
+                        if id == env_id && env.weather == storm {
+                            found = Some(env);
+                            break 'scan;
+                        }
+                    }
+                }
+            }
+        }
+        let env = found.expect("the Storm preset is clickable");
+        // Only the weather changes: the look stays.
+        assert_eq!(
+            *env,
+            automata_renderer::Environment {
+                weather: storm,
+                ..before
+            }
+        );
     }
 
     #[test]

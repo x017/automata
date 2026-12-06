@@ -376,9 +376,11 @@ impl Ui {
                     seg - 2.0,
                     layout::FIELD_H,
                 );
-                // The look's sky, light and fog; the post effects stay.
+                // The look's sky, light and fog; the post effects and the
+                // weather stay.
                 let value = Environment {
                     post: current.map_or_else(PostEffects::default, |e| e.post),
+                    weather: current.map(|e| e.weather).unwrap_or_default(),
                     ..make()
                 };
                 let style = if current == Some(value) {
@@ -414,6 +416,7 @@ impl Ui {
             y = self.float_row(canvas, x, y, w, env, "Fog Start", Field::EnvFogStart);
         }
         y = self.atmosphere_rows(canvas, x, y, w, env);
+        y = self.weather_rows(canvas, x, y, w, env);
         y = self.source_note(canvas, x, y, w, env);
         y + 8.0
     }
@@ -599,6 +602,64 @@ impl Ui {
             "Wind Direction",
             Field::EnvWindDirection,
         )
+    }
+
+    /// The weather (the Graphics tab and the Inspector): its presets, each
+    /// shown in the scene view at once (falling rain, gusts, lightning;
+    /// no need to press Play), then its numbers.
+    pub(super) fn weather_rows(
+        &mut self,
+        canvas: &mut Canvas,
+        x: f32,
+        y: f32,
+        w: f32,
+        env: &EntityEntry,
+    ) -> f32 {
+        use crate::fields_weather::{self as fw, WeatherField};
+        let Some(current) = env.data.environment else {
+            return y;
+        };
+        let mut y = y;
+        let now = current.weather.preset_name();
+        // Two rows of presets: the long names get the roomier second.
+        for (row, chunk) in fw::presets().chunks(4).enumerate() {
+            let r = Rect::new(x, y, w, layout::FIELD_H);
+            if self.row_visible(r) {
+                if row == 0 {
+                    self.row_label(canvas, x, y, "Weather");
+                }
+                let seg = (w - layout::LABEL_W) / chunk.len() as f32;
+                for (i, (label, name)) in chunk.iter().enumerate() {
+                    let b = Rect::new(
+                        x + layout::LABEL_W + seg * i as f32,
+                        y,
+                        seg - 2.0,
+                        layout::FIELD_H,
+                    );
+                    let style = if now == Some(name.as_str()) {
+                        ButtonStyle::Active
+                    } else {
+                        self.editable_style(ButtonStyle::Ghost)
+                    };
+                    if self.button(canvas, b, label, style) {
+                        let value = Environment {
+                            weather: fw::preset(name),
+                            ..current
+                        };
+                        self.out
+                            .push(Intent::SetEnvironment(env.id, Box::new(value)));
+                    }
+                }
+            }
+            y += layout::ROW_STEP;
+        }
+        for (field, label) in WeatherField::AMOUNTS {
+            y = self.float_row(canvas, x, y, w, env, label, Field::Weather(field));
+            if field == WeatherField::Haze && current.weather.haze > 0.0 {
+                y = self.color_row(canvas, x, y, w, env, "Haze Color", ColorTarget::WeatherHaze);
+            }
+        }
+        y
     }
 
     /// An Environment's post-effect settings (the Graphics tab and the

@@ -128,6 +128,7 @@ pub fn init_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<zones::PyForceZone>()?;
     m.add_class::<weather::PyFogVolume>()?;
     m.add_class::<weather::PyFrameWeather>()?;
+    m.add_class::<weather::PyWeather>()?;
     m.add_class::<vehicles::PyVehicle>()?;
     m.add_class::<vehicles::PyWheel>()?;
     m.add_class::<animation::PyAttach>()?;

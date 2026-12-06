@@ -370,6 +370,20 @@ fn write_property(world: &mut SceneWorld, entity: Entity, property: &str, v: [f3
                 _ => {}
             }
         }
+        "weather" => {
+            let Ok(mut env) = world.get::<&mut automata_renderer::Environment>(entity) else {
+                return;
+            };
+            let Some(have) = env.weather.field(field) else {
+                return;
+            };
+            let to: Vec<f32> = have
+                .iter()
+                .enumerate()
+                .map(|(i, from)| mix(*from, v[i.min(3)], w))
+                .collect();
+            let _ = env.weather.set_field(field, &to);
+        }
         "camera" => {
             let Ok(mut camera) = world.get::<&mut automata_renderer::Camera3D>(entity) else {
                 return;
@@ -695,6 +709,42 @@ mod tests {
         animate(world, 1.0);
         let y = world.get::<&Transform>(e).unwrap().position.y;
         assert!(close(y, 2.0), "{y}");
+    }
+
+    #[test]
+    fn weather_keys_move_the_environments_weather() {
+        let mut clip = KeyClip::new();
+        clip.looping = false;
+        clip.key("", "weather.rain", 0.0, KeyValue::Float(0.0), Ease::Linear);
+        clip.key("", "weather.rain", 2.0, KeyValue::Float(1.0), Ease::Linear);
+        clip.key(
+            "",
+            "weather.haze_color",
+            0.0,
+            KeyValue::Vec3([0.2, 0.3, 0.4]),
+            Ease::Step,
+        );
+        let files = clips("weather", &[("squall", clip)]);
+        let mut scene = Scene::new();
+        let e = scene.spawn((
+            automata_renderer::Environment::default(),
+            Animation {
+                clip: "squall".into(),
+                clip_files: files,
+                ..Animation::default()
+            },
+        ));
+        let world = scene.world_mut();
+        animate(world, 0.0);
+        animate(world, 1.0);
+        let w = world
+            .get::<&automata_renderer::Environment>(e)
+            .unwrap()
+            .weather;
+        assert!(close(w.rain, 0.5), "{}", w.rain);
+        assert!(close(w.haze_color[2], 0.4), "{:?}", w.haze_color);
+        // Values past a field's range are clamped like any weather.
+        assert!(w.snow.abs() < f32::EPSILON);
     }
 
     #[test]

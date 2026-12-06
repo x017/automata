@@ -3064,11 +3064,66 @@ anywhere.
 Not checked here: how any of it looks on a real GPU (there's none in CI).
 
 
-#### K2b. Weather in Oberon ⬜ M
+#### K2b. Weather in Oberon ✅ M
 Weather rows in the Environment section, with a preview of every preset
 in the scene view without pressing Play. Weather keys in keyframe clips
 and cutscenes, `at.Weather`, a performance check on the Lagoon and FPS
 views, and an example: a storm rolling over the island.
+
+- **Oberon, Inspector and Graphics tab:** the Environment's **Weather**
+  rows have a button for each of the 7 presets (the matching one is lit)
+  and a slider for each of the 12 amounts, plus Haze Color once there's
+  haze. They're ordinary fields, with undo and drag-scrubbing
+  (`fields_weather.rs`). The Graphics tab's looks keep the weather.
+- **Edit preview:** the scene view steps the weather every frame while you
+  edit (`Viewport::tick_weather`, which calls the new
+  `automata_scene::step_weather_around` around the editor's eye). Rain and
+  snow fall around the view, gusts reach grass and water, and lightning
+  strikes and flashes. Gusts and the strike clock carry over when the scene is
+  rebuilt after an edit. A clear sky costs nothing.
+- **Cutscenes:** a `Weather` track of cues (`time`, `preset`, `fade`).
+  Play fades to each one with `set_weather`. Skipping lands on the last
+  cue at once. `Cutscene::weather_at(base, t)` chains the fades from the
+  scene's own weather. The Timeline poses the weather with it when
+  scrubbing, so the scene view shows what Play would. In the Timeline:
+  **+ Track ▾ ▸ Weather**, double-click to add a cue (cycling rain, storm
+  and clear), **Preset ▾** on a cue, drag the end to set the fade.
+- **Keyframe clips:** `weather.<field>` on an Environment (12 numbers and
+  `weather.haze_color`), in `KEYABLE`, the Animation panel's property list
+  and `automata check` ("keys weather.rain but Lamp has no Environment").
+  A field set from outside (a key, a script, the editor) now holds while
+  the rest of a fade carries on. Before, any outside change cancelled the
+  whole fade.
+- **Python:** `at.Weather` is an immutable value (preset, dict or another
+  Weather, plus fields), with `replace`, `lerp`, `to_dict`, `is_clear`,
+  `presets()` and `fields()`. The Environment, `with_weather` and
+  `ctx.weather.set` all take it. `Cutscene.weather(time, preset, fade)`
+  and `weather_at(time, base)`.
+- **Example:** [Storm Island](examples/oberon/storm_island/README.md), the
+  Island level with a 74-second storm cutscene (windy → rain → storm →
+  rain → clear). A keyframed lamp comes on as the rain sets in, a
+  `weather.wetness` clip dries the ground afterwards, Cove Mist is a fog
+  volume, and a script logs the storm through `ctx.weather`. It's in CI.
+- **Performance:**
+  - An offscreen test renders clear and storm frames on Low, High and
+    Beautiful. It checks that the storm darkens the scene and that a frame
+    costs at most 4× the clear one plus 30 ms. It runs on CI's software GPU.
+  - CPU, headless, median frame over 600 frames: Lagoon 1.83 → 2.08 ms
+    and FPS 0.72 → 0.76 ms with the storm. All of the difference is the
+    wind's spray off Lagoon's water (`windy` costs the same, a storm with
+    still air costs nothing extra). Rain, lightning and the fades
+    themselves don't show up.
+- **Tests:**
+  - Assets: weather cues round trip, fades and problems.
+  - Scene: cutscenes play and skip the weather, weather keys, one field
+    holding through a fade, and strikes around the editor's eye.
+  - CLI: weather key targets.
+  - Oberon: the weather fields, the Graphics tab presets, Timeline cues
+    and scrubbing, and keyable weather.
+  - Python: 5 new tests.
+  - The Storm Island tests.
+
+Not checked here: how the preview looks on a real GPU.
 
 ### K3. Shader graph ⬜ L
 
@@ -3260,7 +3315,7 @@ Reorder any time by telling me.
 | 78 | K1a Richer particles | L | ✅ |
 | 79 | K1b Big effects and the Particle editor | L | ✅ |
 | 80 | K2a Weather runtime | L | ✅ |
-| 81 | K2b Weather in Oberon | M | ⬜ |
+| 81 | K2b Weather in Oberon | M | ✅ |
 | 82 | K3a Graph shaders | M | ⬜ |
 | 83 | K3b Oberon Shader Graph editor | L | ⬜ |
 | 84 | L1a Hit volumes | M | ⬜ |

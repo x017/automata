@@ -750,6 +750,16 @@ fn fire(
             }
             run.cursors[i] = n;
         }
+        CutsceneTrack::Weather { cues } => {
+            let mut n = start;
+            while n < cues.len() && cues[n].time <= to {
+                if let Some(target) = automata_renderer::Weather::preset(&cues[n].preset) {
+                    crate::weather::set_weather(world, target, cues[n].fade.max(0.0));
+                }
+                n += 1;
+            }
+            run.cursors[i] = n;
+        }
         CutsceneTrack::Camera { .. }
         | CutsceneTrack::Keyframes { .. }
         | CutsceneTrack::Subtitles { .. }
@@ -970,6 +980,18 @@ fn skip_run(world: &mut SceneWorld, owner: Entity, run: &mut Run) {
                 }
                 run.cursors[i] = sounds.len();
             }
+            // The weather lands on the last cue's preset at once.
+            CutsceneTrack::Weather { cues } => {
+                let last = cues
+                    .iter()
+                    .rev()
+                    .filter(|c| c.time <= end)
+                    .find_map(|c| automata_renderer::Weather::preset(&c.preset));
+                if let Some(target) = last {
+                    crate::weather::set_weather(world, target, 0.0);
+                }
+                run.cursors[i] = cues.len();
+            }
             _ => {}
         }
     }
@@ -1182,6 +1204,57 @@ mod tests {
         assert_eq!(played, ["late_theme.ogg"]);
         assert!(cutscene_status(&world).is_none());
         assert_eq!(kinds(&world), ["started", "skipped", "finished"]);
+    }
+
+    fn stormy() -> Cutscene {
+        use automata_assets::cutscene::WeatherCue;
+        let cue = |time: f32, preset: &str, fade: f32| WeatherCue {
+            time,
+            preset: preset.into(),
+            fade,
+        };
+        Cutscene {
+            length: 0.0,
+            tracks: vec![CutsceneTrack::Weather {
+                cues: vec![cue(0.5, "storm", 4.0), cue(6.0, "rain", 2.0)],
+            }],
+        }
+    }
+
+    #[test]
+    fn weather_cues_turn_the_weather_as_the_cutscene_plays() {
+        let dir = temp("weather");
+        let path = write(&dir, "squall.cutscene.ron", &stormy());
+        let (mut world, ..) = world();
+        play_cutscene(&mut world, &path, CutsceneOptions::default()).unwrap();
+        run_cutscenes(&mut world, 0.25, false);
+        assert!(
+            crate::weather_status(&world).is_none(),
+            "nothing before the first cue"
+        );
+        run_cutscenes(&mut world, 0.5, false);
+        let s = crate::weather_status(&world).expect("the storm cue made an Environment");
+        assert_eq!(s.preset(), Some("storm"));
+        assert!((s.fade_left - 4.0).abs() < 1e-4, "{}", s.fade_left);
+        for _ in 0..30 {
+            run_cutscenes(&mut world, 0.2, false);
+            crate::step_weather(&mut world, 0.2);
+        }
+        let s = crate::weather_status(&world).unwrap();
+        assert_eq!(s.preset(), Some("rain"));
+    }
+
+    #[test]
+    fn skipping_lands_the_weather_on_the_last_cue() {
+        let dir = temp("weather-skip");
+        let path = write(&dir, "squall.cutscene.ron", &stormy());
+        let (mut world, ..) = world();
+        play_cutscene(&mut world, &path, CutsceneOptions::default()).unwrap();
+        run_cutscenes(&mut world, 1.0, false);
+        run_cutscenes(&mut world, 0.1, true);
+        let s = crate::weather_status(&world).unwrap();
+        assert_eq!(s.preset(), Some("rain"));
+        assert_eq!(s.fade_left, 0.0);
     }
 
     #[test]

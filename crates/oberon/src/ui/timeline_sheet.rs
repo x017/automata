@@ -43,6 +43,7 @@ fn kind_ink(track: &CutsceneTrack) -> Color {
         CutsceneTrack::Events { .. } => color::warn(),
         CutsceneTrack::Subtitles { .. } => color::entity_icon(),
         CutsceneTrack::Fade { .. } => color::light_icon(),
+        CutsceneTrack::Weather { .. } => color::axis_z(),
     }
 }
 
@@ -1290,8 +1291,12 @@ impl Ui {
                             | CutField::Op
                             | CutField::Name
                             | CutField::Text
+                            | CutField::Preset
                     );
-                    let more = matches!(field, CutField::Ease | CutField::Sound | CutField::Op);
+                    let more = matches!(
+                        field,
+                        CutField::Ease | CutField::Sound | CutField::Op | CutField::Preset
+                    );
                     let fw = if more { field_w - 24.0 } else { field_w };
                     let r = Rect::new(x + label_w, y, fw, layout::FIELD_H);
                     self.field_box(
@@ -1309,7 +1314,15 @@ impl Ui {
                             self.open_menu(b.x, b.y + b.h + 2.0, items);
                         }
                     }
+                    let weather = matches!(track, CutsceneTrack::Weather { .. });
                     let tip = match field {
+                        CutField::Fade if weather => {
+                            Some("Seconds the weather takes to turn (0: at once)")
+                        }
+                        CutField::Preset => Some(
+                            "The weather it turns to: clear, rain, storm, snow, sandstorm, fog \
+                             or windy",
+                        ),
                         CutField::Through => Some(
                             "Look through an entity instead (a camera, or along its -Z): its \
                              name. Empty: the eye and look-at below",
@@ -1459,6 +1472,13 @@ impl Ui {
                 .iter()
                 .enumerate()
                 .map(|(i, n)| MenuItem::ui(*n, "", UiAction::Time(TimeAction::VideoOp(i)), true))
+                .collect(),
+            CutField::Preset => timeline::weather_presets()
+                .into_iter()
+                .enumerate()
+                .map(|(i, n)| {
+                    MenuItem::ui(n, "", UiAction::Time(TimeAction::WeatherPreset(i)), true)
+                })
                 .collect(),
             CutField::Sound => {
                 let root = self.project_root.clone();

@@ -1030,9 +1030,10 @@ cut = (at.Cutscene(length=0.0)                   # 0: up to its last item
     .show(time, entity).hide(time, entity)
     .event(time, name)                           # scripts hear cutscene:<name>
     .subtitle(time, text, duration)              # text or a string-table key
-    .fade(time, (r, g, b, a), ease="linear"))
+    .fade(time, (r, g, b, a), ease="linear")
+    .weather(time, preset, fade=0))              # a weather cue (see Weather)
 cut.save("cutscenes/intro.cutscene.ron");  at.Cutscene.load(path)
-cut.problems(); cut.fade_at(t); cut.subtitle_at(t)
+cut.problems(); cut.fade_at(t); cut.subtitle_at(t); cut.weather_at(t, base=None)
 cut.length; cut.duration; cut.tracks; cut.entities
 
 at.CutscenePlayer("cutscenes/intro.cutscene.ron", play_on_start=False, skippable=True, hold_input=True)
@@ -1070,6 +1071,16 @@ ctx.weather.clear(fade=0.0)
 ctx.weather.current -> dict                      # + flash, gust
 ctx.weather.target -> dict;  ctx.weather.preset -> str | None
 ctx.weather.fade_left / fading / strikes
+
+at.Weather(preset=None, **fields)                # or a dict / another Weather; immutable
+w.rain, w.haze_color, ...;  w.preset -> str | None;  w.is_clear
+w.replace(**fields);  w.lerp(other, t);  w.to_dict()
+at.Weather.presets();  at.Weather.fields()
+# taken by at.Environment(weather=...), env.with_weather(...), ctx.weather.set(...)
+
+at.Cutscene().weather(time, preset, fade=0.0)    # a Weather track cue
+cutscene.weather_at(time, base=None) -> dict | None  # base: preset / dict / Weather
+# keyframe clips on the Environment key weather.<field> (e.g. "weather.rain")
 ```
 
 Changes apply after the frame's update. A scene without an Environment

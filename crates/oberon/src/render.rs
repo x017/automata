@@ -524,6 +524,15 @@ impl ViewportRenderer {
                 .iter()
                 .map(|(n, s)| (n.0.clone(), s.clone()))
                 .collect();
+            // So does the weather's clock: gusts and lightning carry on
+            // while the weather is tuned.
+            let weather: Option<automata_scene::WeatherState> = self
+                .scene
+                .world()
+                .query::<&automata_scene::WeatherState>()
+                .iter()
+                .next()
+                .cloned();
             self.entities = file.apply_to_world(self.scene.world_mut());
             // Hidden 2D layers drop out of the scene view, and parallax
             // waits for play mode.
@@ -548,6 +557,17 @@ impl ViewportRenderer {
                     .collect();
                 for (entity, state) in restore {
                     let _ = world.insert_one(entity, state);
+                }
+            }
+            if let Some(state) = weather {
+                let world = self.scene.world_mut();
+                let env = world
+                    .query::<(automata_scene::Entity, &automata_renderer::Environment)>()
+                    .iter()
+                    .next()
+                    .map(|(e, _)| e);
+                if let Some(env) = env {
+                    let _ = world.insert_one(env, state);
                 }
             }
             automata_scene::materialize_visuals(self.scene.world_mut(), renderer);
@@ -604,6 +624,25 @@ impl ViewportRenderer {
     pub fn tick_particles(&mut self, dt: f32) {
         if self.built_counter.is_some() {
             automata_scene::preview_particles(self.scene.world_mut(), dt.clamp(0.0, 0.1));
+        }
+    }
+
+    /// Moves the edit-time world's weather `dt` seconds on (gusts, and
+    /// lightning flashing), so every preset shows in the scene view while
+    /// editing, as Play would show it (without its sounds). Strikes land
+    /// around `eye`, the editor camera.
+    pub fn tick_weather(&mut self, dt: f32, eye: glam::Vec3) {
+        if self.built_counter.is_none() {
+            return;
+        }
+        let world = self.scene.world_mut();
+        let has_weather = world
+            .query::<&automata_renderer::Environment>()
+            .iter()
+            .next()
+            .is_some_and(|e| !e.weather.is_clear());
+        if has_weather {
+            automata_scene::step_weather_around(world, dt.clamp(0.0, 0.1), eye);
         }
     }
 

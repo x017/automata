@@ -44,6 +44,50 @@ def test_builder_samples_saves_and_loads(tmp_path):
     assert at.Cutscene().event(2.5, "late").duration == pytest.approx(2.5)
 
 
+def test_weather_cues_fade_and_round_trip(tmp_path):
+    c = at.Cutscene().weather(1.0, "Storm", fade=4.0).weather(6.0, "clear")
+    assert [k for k, _ in c.tracks] == ["Weather"]
+    assert c.duration == pytest.approx(6.0)
+    assert c.weather_at(0.5) == at.Weather().to_dict()
+    half = c.weather_at(3.0)
+    assert half["rain"] == pytest.approx(0.5) and half["lightning"] == pytest.approx(0.3)
+    # From a rainy scene: 0.75 of the way to the storm, eased.
+    assert c.weather_at(4.0, base="rain")["rain"] == pytest.approx(0.6 + 0.4 * 0.84375)
+    assert c.weather_at(9.0)["rain"] == 0.0
+    from_rain = c.weather_at(0.0, base=at.Weather("rain"))
+    assert from_rain["rain"] == pytest.approx(0.6)
+    assert at.Cutscene().weather_at(1.0) is None
+    path = tmp_path / "squall.cutscene.ron"
+    c.save(str(path))
+    assert "preset: \"storm\"" in path.read_text()
+    assert at.Cutscene.load(str(path)) == c
+    assert c.problems() == []
+    with pytest.raises(ValueError, match="preset"):
+        at.Cutscene().weather(1.0, "hail")
+    with pytest.raises(ValueError):
+        at.Cutscene().weather(1.0, "rain", fade=-1)
+
+
+def test_run_scene_plays_weather_cues(tmp_path):
+    (tmp_path / "squall.cutscene.ron").write_text(
+        at.Cutscene().weather(0.1, "snow", fade=0.0).to_ron()
+    )
+    scene = at.Scene().add(
+        at.Entity("Director").add(at.CutscenePlayer("squall.cutscene.ron", play_on_start=True))
+    )
+    at.set_asset_root(str(tmp_path))
+    scene.save(str(tmp_path / "level.ron"))
+    seen = []
+    at.run_scene(
+        str(tmp_path / "level.ron"),
+        headless=True,
+        max_frames=20,
+        fixed_delta=1 / 30,
+        update=lambda ctx: seen.append(ctx.weather.preset),
+    )
+    assert seen[0] == "clear" and seen[-1] == "snow"
+
+
 def test_builder_rejects_bad_input(tmp_path):
     with pytest.raises(ValueError, match="length"):
         at.Cutscene(-1.0)

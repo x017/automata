@@ -5413,6 +5413,106 @@ mod tests {
         read_pixels(renderer, &target, size)
     }
 
+    /// A grey ground block lit by a high sun, seen from 3 m up under
+    /// `weather`, at `time` seconds: the pixels and how long the frame took
+    /// (recorded, submitted and read back).
+    fn weather_frame(
+        renderer: &mut Renderer,
+        weather: &crate::Weather,
+        time: f32,
+    ) -> (Vec<u8>, std::time::Duration) {
+        let size = renderer.size();
+        let target = target(renderer.context().device(), size);
+        let ground = renderer.create_mesh(&MeshData::cube(1.0));
+        let material = renderer.create_pbr_material(
+            &crate::MaterialParams {
+                color: [0.6, 0.6, 0.6, 1.0],
+                ..crate::MaterialParams::default()
+            },
+            crate::MaterialTextures::default(),
+        );
+        let mut draw = DrawList::new();
+        draw.set_clear_color(Color::BLACK);
+        draw.set_time(time);
+        draw.set_camera_3d(Camera3D::new(
+            glam::Vec3::new(0.0, 3.0, 6.0),
+            glam::Vec3::new(0.0, 0.0, 0.0),
+        ));
+        draw.set_sun(crate::Sun::new(glam::Vec3::new(-0.3, -1.0, -0.2)));
+        draw.set_environment(crate::Environment {
+            weather: *weather,
+            ..crate::Environment::daylight()
+        });
+        draw.mesh(
+            &ground,
+            glam::Mat4::from_scale_rotation_translation(
+                glam::Vec3::new(40.0, 1.0, 40.0),
+                glam::Quat::IDENTITY,
+                glam::Vec3::new(0.0, -0.5, 0.0),
+            ),
+            &material,
+        );
+        let start = std::time::Instant::now();
+        renderer.render_offscreen(&draw, &target);
+        let pixels = read_pixels(renderer, &target, size);
+        (pixels, start.elapsed())
+    }
+
+    fn mean_brightness(pixels: &[u8]) -> f32 {
+        let sum: u64 = pixels
+            .chunks_exact(4)
+            .map(|p| u64::from(p[0]) + u64::from(p[1]) + u64::from(p[2]))
+            .sum();
+        sum as f32 / (pixels.len() / 4 * 3) as f32
+    }
+
+    #[test]
+    fn offscreen_storms_darken_and_grey_the_scene_on_every_preset_at_a_bounded_cost() {
+        let Some(mut renderer) = pollster::block_on(offscreen()) else {
+            eprintln!("no GPU adapter; skipping weather test");
+            return;
+        };
+        let clear = crate::Weather::default();
+        let storm = crate::Weather {
+            lightning: 0.0, // no flash to brighten a frame by chance
+            ..crate::Weather::preset("storm").unwrap()
+        };
+        for quality in [
+            GraphicsQuality::Low,
+            GraphicsQuality::High,
+            GraphicsQuality::Beautiful,
+        ] {
+            renderer.set_quality(quality);
+            // Warm up both (pipelines compile on first use), then time a few.
+            let _ = weather_frame(&mut renderer, &clear, 0.5);
+            let _ = weather_frame(&mut renderer, &storm, 0.5);
+            let (mut sunny, mut stormy) = (Vec::new(), Vec::new());
+            let (mut clear_time, mut storm_time) = (Vec::new(), Vec::new());
+            for i in 0..4u8 {
+                let t = 1.0 + f32::from(i) * 0.25;
+                let (px, took) = weather_frame(&mut renderer, &clear, t);
+                sunny = px;
+                clear_time.push(took);
+                let (px, took) = weather_frame(&mut renderer, &storm, t);
+                stormy = px;
+                storm_time.push(took);
+            }
+            let (a, b) = (mean_brightness(&sunny), mean_brightness(&stormy));
+            assert!(b < a * 0.85, "{quality:?}: storm {b} vs clear {a}");
+            let median = |v: &mut Vec<std::time::Duration>| {
+                v.sort();
+                v[v.len() / 2]
+            };
+            let (c, s) = (median(&mut clear_time), median(&mut storm_time));
+            eprintln!("{quality:?}: clear frame {c:?}, storm frame {s:?}");
+            // Software rendering is noisy; a storm costs some, not a lot.
+            assert!(
+                s <= c * 4 + std::time::Duration::from_millis(30),
+                "{quality:?}: storm {s:?} vs clear {c:?}"
+            );
+        }
+    }
+
     #[test]
     fn offscreen_sky_draws_a_sun_and_a_blue_dome_on_every_preset() {
         let Some(mut renderer) = pollster::block_on(offscreen()) else {

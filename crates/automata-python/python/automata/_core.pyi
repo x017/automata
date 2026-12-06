@@ -598,7 +598,7 @@ class Environment:
         vignette: float | None = None,
         grain: float | None = None,
         chromatic_aberration: float | None = None,
-        weather: str | dict[str, Any] | None = None,
+        weather: "str | Weather | dict[str, Any] | None" = None,
     ) -> None:
         """``post`` starts the post effects from a named look (see
         :meth:`post_presets`); the other post keywords then change single
@@ -632,7 +632,7 @@ class Environment:
         """``["neutral", "bleached", "vivid", "film", "noir"]``."""
         ...
     def with_weather(
-        self, weather: str | dict[str, Any] | None = None, **fields: Any
+        self, weather: "str | Weather | dict[str, Any] | None" = None, **fields: Any
     ) -> Environment:
         """A copy with the weather from a preset or a dict of fields (None
         keeps the current), plus any field changed by keyword."""
@@ -1609,8 +1609,8 @@ class Clip:
 
 class Cutscene:
     """A cutscene file (``.cutscene.ron``): camera shots, animation, keyframe
-    clips, sounds, videos, show/hide, events, subtitles and fades on one
-    clock, bound to scene entities by name. Played by a
+    clips, sounds, videos, show/hide, events, subtitles, fades and weather
+    on one clock, bound to scene entities by name. Played by a
     :class:`CutscenePlayer` or ``ctx.cutscene.play(path)``. Builders return
     the cutscene, so calls chain."""
 
@@ -1659,6 +1659,16 @@ class Cutscene:
     def fade(
         self, time: float, color: Tuple[float, float, float, float], ease: str = "linear"
     ) -> "Cutscene": ...
+    def weather(self, time: float, preset: str, fade: float = 0.0) -> "Cutscene":
+        """At ``time`` the weather starts turning to ``preset`` over
+        ``fade`` seconds."""
+        ...
+    def weather_at(
+        self, time: float, base: Union[str, Dict[str, Any], None] = None
+    ) -> Optional[Dict[str, Any]]:
+        """The weather the cues make at ``time``, from ``base`` (clear when
+        omitted); ``None`` without weather cues."""
+        ...
     def save(self, path: Union[str, "os.PathLike[str]"]) -> None: ...
     def to_ron(self) -> str: ...
     def fade_at(self, time: float) -> Optional[Tuple[float, float, float, float]]: ...
@@ -1734,11 +1744,13 @@ class FrameWeather:
     """``ctx.weather``: the scene's weather now and where it's heading, and
     fades to another (applied after the callback)."""
 
-    def set(self, preset: str | None = None, fade: float = 0.0, **fields: Any) -> None:
+    def set(
+        self, preset: "str | Weather | None" = None, fade: float = 0.0, **fields: Any
+    ) -> None:
         """Fades to ``preset`` (``"clear"``, ``"rain"``, ``"storm"``,
-        ``"snow"``, ``"sandstorm"``, ``"fog"``, ``"windy"``) over ``fade``
-        seconds, with ``fields`` set over it; no preset changes the
-        weather it's heading to."""
+        ``"snow"``, ``"sandstorm"``, ``"fog"``, ``"windy"``, or an
+        :class:`Weather`) over ``fade`` seconds, with ``fields`` set over
+        it; no preset changes the weather it's heading to."""
     def clear(self, fade: float = 0.0) -> None: ...
     @property
     def current(self) -> dict[str, Any]:
@@ -1757,6 +1769,41 @@ class FrameWeather:
     def presets() -> list[str]: ...
     @staticmethod
     def fields() -> list[str]: ...
+
+class Weather:
+    """A weather: rain, snow, dust, wetness, snow cover, wind, gusts,
+    clouds, haze (and its colour), fog banks, dimming and lightning, each
+    0 to 1. ``Weather("storm", lightning=0.2)``; immutable (``replace``
+    makes a changed copy)."""
+
+    def __init__(
+        self, preset: "str | Weather | Dict[str, Any] | None" = None, **fields: Any
+    ) -> None: ...
+    rain: float
+    snow: float
+    dust: float
+    wetness: float
+    snow_cover: float
+    wind: float
+    gusts: float
+    clouds: float
+    haze: float
+    haze_color: Tuple[float, float, float]
+    fog_noise: float
+    dim: float
+    lightning: float
+    @property
+    def preset(self) -> Optional[str]:
+        """The preset it is exactly, or ``None``."""
+    @property
+    def is_clear(self) -> bool: ...
+    def replace(self, **fields: Any) -> "Weather": ...
+    def lerp(self, other: "Weather", t: float) -> "Weather": ...
+    def to_dict(self) -> Dict[str, Any]: ...
+    @staticmethod
+    def presets() -> List[str]: ...
+    @staticmethod
+    def fields() -> List[str]: ...
 
 class FogVolume:
     """A box of fog, ``size`` metres across around the entity (scaled by

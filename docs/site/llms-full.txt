@@ -6142,7 +6142,20 @@ tuning.
 > different from the background. If the horizon shows a seam, nudge Fog
 > Color, or turn on **Sky & Sun**, which fades fog into the sky itself.
 
-Picking an Environment preset keeps your post effects.
+Picking an Environment preset keeps your post effects and the weather.
+
+### Weather
+
+The **Weather** rows under the Environment fields (here and in the
+Inspector's Environment section) start with one button for each preset:
+Clear, Rain, Storm, Snow, Sandstorm, Fog and Windy. Under them is a slider
+for every field (Rain, Snow, Dust, Wetness, Snow Cover, Wind, Gusts,
+Clouds, Haze, Fog Banks, Dim, Lightning), with **Haze Color** once Haze is
+above 0. The button of the preset the sliders match is lit. The scene
+view plays the weather while you edit: rain and snow fall around the view,
+puddles shine, gusts blow the grass, and lightning flashes. This is the
+weather the game starts with. Cutscenes and scripts change it from there.
+See [Weather](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/rendering-and-lights.md#weather-in-oberon).
 
 ## Style
 
@@ -8052,6 +8065,8 @@ Write values plainly:
 | `directional_light.color`, `.ambient` | colour, number | Directional Light |
 | `camera.position`, `.target`, `.fov` | vector, number | Camera |
 | `audio_source.volume` | number | Audio Source (a playing sound gets louder or quieter as it plays) |
+| `weather.rain`, `.snow`, `.dust`, `.wetness`, `.snow_cover`, `.wind`, `.gusts`, `.clouds`, `.haze`, `.fog_noise`, `.dim`, `.lightning` | number (0..1) | Environment. A key sets that field of the [weather](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/rendering-and-lights.md#weather) and leaves the rest fading as they were |
+| `weather.haze_color` | colour (RGB) | Environment |
 | `attributes.<name>` | number, flag, vector or colour | Nothing. The clip adds the attribute if it's missing. An existing attribute keeps its type, so an `Int` stays a whole number. Text can't be animated |
 | `material.p0`, `material.p1` (or `.x` … `.w` of either) | 4 numbers, or one | A [material file with a custom shader](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/shaders.md): the shader's numbers |
 | `bone.<name>.rotation`, `bone.<name>.position` | vector | An animated model with that bone, and no `target`. See [Posing bones](#posing-bones) |
@@ -8176,7 +8191,7 @@ Source: https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/cu
 # Cutscenes
 
 A **cutscene** puts camera shots, animation, keyframes, sounds, videos,
-show/hide, events, subtitles and fades on one clock. The cutscene is a
+show/hide, events, subtitles, fades and weather on one clock. The cutscene is a
 `.cutscene.ron` file. A **Cutscene Player** component plays it when the
 game starts, or a script plays it with `ctx.cutscene.play(...)`.
 
@@ -8188,7 +8203,8 @@ The [Curtain Call](https://raw.githubusercontent.com/x017/automata/main/examples
 example has an eight-second opening that uses every track except Video.
 [Lantern Gate](https://raw.githubusercontent.com/x017/automata/main/examples/oberon/lantern_gate/README.md) has an
 intro that hands over to the game: it ends where the game's camera is,
-and the player walks off.
+and the player walks off. [Storm Island](https://raw.githubusercontent.com/x017/automata/main/examples/oberon/storm_island/README.md)
+rolls a storm in and out while you play.
 
 ## Play a cutscene
 
@@ -8238,7 +8254,7 @@ on, with a ▾ menu of eases, the project's sounds or video cues.
 | Undo | **Ctrl+Z**, **Ctrl+Shift+Z** or **Ctrl+Y**: each edit or drag is one step. |
 
 Scrubbing poses the scene as the cutscene would at that moment:
-keyframed properties, visibility and characters' clips. Leaving the
+keyframed properties, visibility, characters' clips and the weather. Leaving the
 Timeline puts it back as saved, so the pose never ends up in the scene
 file.
 
@@ -8292,6 +8308,7 @@ seconds from the start, and entities are named.
         Events(events: [(time: 5.6, name: "applause")]),
         Subtitles(lines: [(time: 4.0, duration: 2.2, text: "intro.welcome")]),
         Fade(keys: [(time: 0.0, color: (0.0, 0.0, 0.0, 1.0)), (time: 1.2, color: (0.0, 0.0, 0.0, 0.0))]),
+        Weather(cues: [(time: 2.0, preset: "rain", fade: 4.0)]),
     ],
 )
 ```
@@ -8307,6 +8324,7 @@ seconds from the start, and entities are named.
 | `Events` | `events`: `time`, `name` | Scripts hear `cutscene:<name>`. `started`, `skipped`, `stopped` and `finished` are taken (`automata check` says so). |
 | `Subtitles` | `lines`: `time`, `duration`, `text` | Text at the bottom of the screen. Text that's a key of the game's [string tables](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/scripting.md#languages) shows in the player's language. |
 | `Fade` | `keys`: `time`, `color`, `ease` | A colour over the whole screen, blending between keys. The alpha is the cover: `(0, 0, 0, 1)` is black. |
+| `Weather` | `cues`: `time`, `preset`, `fade` | Turns the Environment's [weather](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/rendering-and-lights.md#weather-in-cutscenes) to the preset (`clear`, `rain`, `storm`, `snow`, `sandstorm`, `fog`, `windy`) over `fade` seconds. Skipping lands on the last cue's weather. |
 
 The eases are the ones keyframe clips use (`linear`, `in_out_sine`,
 `out_back`…).
@@ -8322,6 +8340,7 @@ A skip jumps to the **end state**:
 - each video is as its last cue leaves it, so one that plays on into the
   game is started;
 - `keep` sounds start; the others don't;
+- the weather is the last cue's, at once;
 - the camera goes back to the game's.
 
 Events the cutscene hadn't reached **don't fire**. So a script that does
@@ -13277,6 +13296,62 @@ What it does:
   thunder after the delay the distance gives (sound travels 343 m/s).
   Rain and wind are heard as loops that follow their strength.
 
+`at.Weather` is a weather as a value. Make one from a preset, a dict or
+another weather, with fields on top, and pass it anywhere a weather is
+taken:
+
+```python
+squall = at.Weather("storm", lightning=0.2, haze=0.3)
+squall.rain, squall.preset           # 1.0, None (it's no longer a preset)
+calmer = squall.replace(wind=0.2)    # weathers don't change; replace copies
+half = at.Weather().lerp(at.Weather("rain"), 0.5)
+env = at.Environment(weather=squall)
+ctx.weather.set(squall, fade=8)      # exactly these fields
+```
+
+### Weather in Oberon
+
+Select the **Environment**. Its **Weather** rows in the Inspector (and in
+the Graphics tab's Environment group) start with a button for each preset,
+then a slider for every field (and **Haze Color** once there's haze). A
+preset fills the sliders, and its button stays lit until you move one. The scene view shows
+the weather while you edit: rain falls, gusts blow the grass, and a storm
+flashes. The Graphics tab's looks leave the weather alone.
+
+The weather is saved with the scene and is what the game starts with. To
+change it while the game runs, use `ctx.weather` in a script or a cutscene.
+
+### Weather in cutscenes
+
+A cutscene's **Weather** track holds cues. Each cue is a preset and the
+seconds it takes to fade to it:
+
+```python
+storm = (
+    at.Cutscene()
+    .weather(0.0, "windy", fade=6)
+    .weather(10.0, "rain", fade=10)
+    .weather(22.0, "storm", fade=8)
+    .weather(60.0, "clear", fade=14)
+)
+storm.weather_at(15.0)               # the weather 15 s in (from clear)
+storm.weather_at(15.0, base="fog")   # ... from a foggy scene
+```
+
+In Oberon's Timeline, **+ Track ▾ ▸ Weather** adds the track. Double-click
+on the track to add a cue at that time. Each new cue moves on through rain,
+storm and clear. Click a cue to pick its **Preset ▾**, and drag its right
+edge to set the fade. Scrubbing shows
+the weather at the playhead, the same one Play would show. Skipping a
+cutscene lands on its last cue at once.
+
+For one field on its own, key it in a keyframe clip on the Environment.
+The paths are `weather.rain`, `weather.wetness` and so on (`weather.haze_color` is an RGB). In the
+Timeline they're the Environment's **Weather ...** properties. A key
+moves that field and leaves the rest of the weather fading as it was.
+[Storm Island](https://raw.githubusercontent.com/x017/automata/main/examples/oberon/storm_island) has a storm cutscene
+that uses both.
+
 ### Fog volumes
 
 A `FogVolume` component is a box of fog: a misty hollow, steam over a hot
@@ -17016,9 +17091,10 @@ cut = (at.Cutscene(length=0.0)                   # 0: up to its last item
     .show(time, entity).hide(time, entity)
     .event(time, name)                           # scripts hear cutscene:<name>
     .subtitle(time, text, duration)              # text or a string-table key
-    .fade(time, (r, g, b, a), ease="linear"))
+    .fade(time, (r, g, b, a), ease="linear")
+    .weather(time, preset, fade=0))              # a weather cue (see Weather)
 cut.save("cutscenes/intro.cutscene.ron");  at.Cutscene.load(path)
-cut.problems(); cut.fade_at(t); cut.subtitle_at(t)
+cut.problems(); cut.fade_at(t); cut.subtitle_at(t); cut.weather_at(t, base=None)
 cut.length; cut.duration; cut.tracks; cut.entities
 
 at.CutscenePlayer("cutscenes/intro.cutscene.ron", play_on_start=False, skippable=True, hold_input=True)
@@ -17056,6 +17132,16 @@ ctx.weather.clear(fade=0.0)
 ctx.weather.current -> dict                      # + flash, gust
 ctx.weather.target -> dict;  ctx.weather.preset -> str | None
 ctx.weather.fade_left / fading / strikes
+
+at.Weather(preset=None, **fields)                # or a dict / another Weather; immutable
+w.rain, w.haze_color, ...;  w.preset -> str | None;  w.is_clear
+w.replace(**fields);  w.lerp(other, t);  w.to_dict()
+at.Weather.presets();  at.Weather.fields()
+# taken by at.Environment(weather=...), env.with_weather(...), ctx.weather.set(...)
+
+at.Cutscene().weather(time, preset, fade=0.0)    # a Weather track cue
+cutscene.weather_at(time, base=None) -> dict | None  # base: preset / dict / Weather
+# keyframe clips on the Environment key weather.<field> (e.g. "weather.rain")
 ```
 
 Changes apply after the frame's update. A scene without an Environment

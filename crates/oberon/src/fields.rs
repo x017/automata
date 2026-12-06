@@ -377,6 +377,8 @@ pub enum Field {
     Block(crate::fields_block::BlockField),
     /// A Prefab Brush's number (placement rules, palette weights).
     PrefabBrush(crate::fields_prefab_brush::BrushField),
+    /// A number of the Environment's weather.
+    Weather(crate::fields_weather::WeatherField),
 }
 
 /// A Nav Agent's numbers.
@@ -916,6 +918,7 @@ pub fn get(data: &EntityData, field: Field) -> Option<f32> {
         F::Vehicle(f) => return crate::fields_vehicle::get(data, f),
         F::Block(f) => return crate::fields_block::get(data, f),
         F::PrefabBrush(f) => return crate::fields_prefab_brush::get(data, f),
+        F::Weather(f) => return crate::fields_weather::get(data, f),
         F::JointAnchor(_)
         | F::JointAxis(_)
         | F::JointLimitMin
@@ -1083,6 +1086,7 @@ pub fn range(field: Field) -> (f32, f32) {
         F::Vehicle(f) => crate::fields_vehicle::range(f),
         F::Block(f) => crate::fields_block::range(f),
         F::PrefabBrush(f) => crate::fields_prefab_brush::range(f),
+        F::Weather(f) => crate::fields_weather::range(f),
         F::ParticleColor(_)
         | F::RagdollStiffness
         | F::ParticleEndColor(_)
@@ -1247,6 +1251,7 @@ pub fn scrub_step(field: Field) -> f32 {
         F::Vehicle(f) => crate::fields_vehicle::scrub_step(f),
         F::Block(f) => crate::fields_block::scrub_step(f),
         F::PrefabBrush(f) => crate::fields_prefab_brush::scrub_step(f),
+        F::Weather(f) => crate::fields_weather::scrub_step(f),
         F::Rotation(_)
         | F::CameraFov
         | F::CharacterSlope
@@ -1799,6 +1804,7 @@ pub fn set(data: &mut EntityData, field: Field, value: f32) -> bool {
         F::Vehicle(f) => return crate::fields_vehicle::set(data, f, v),
         F::Block(f) => return crate::fields_block::set(data, f, v),
         F::PrefabBrush(f) => return crate::fields_prefab_brush::set(data, f, v),
+        F::Weather(f) => return crate::fields_weather::set(data, f, v),
     }
     true
 }

@@ -32,6 +32,8 @@ pub enum ColorTarget {
     EnvBackground,
     /// Environment fog color (RGB).
     EnvFog,
+    /// The weather's haze colour (RGB).
+    WeatherHaze,
     /// Environment sky color straight up (RGB).
     EnvZenith,
     /// Environment shade tint (RGB).
@@ -74,6 +76,9 @@ impl ColorTarget {
             Self::EnvGround => (0..3).map(Field::EnvGround).collect(),
             Self::EnvBackground => (0..3).map(Field::EnvBackground).collect(),
             Self::EnvFog => (0..3).map(Field::EnvFogColor).collect(),
+            Self::WeatherHaze => (0..3)
+                .map(|c| Field::Weather(crate::fields_weather::WeatherField::HazeColor(c)))
+                .collect(),
             Self::EnvZenith => (0..3).map(Field::EnvZenith).collect(),
             Self::EnvShadowTint => (0..3).map(Field::EnvShadowTint).collect(),
             Self::EnvOutline => (0..3).map(Field::EnvOutlineColor).collect(),

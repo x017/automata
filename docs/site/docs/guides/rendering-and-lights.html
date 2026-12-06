@@ -358,6 +358,48 @@ but as bright as the scene (so a night fog stays dark); <code>fog_noise</code> m
 it drift in banks.</li><li><strong>Lightning</strong> flashes the sky and the scene, draws a bolt, and plays
 thunder after the delay the distance gives (sound travels 343 m/s).
 Rain and wind are heard as loops that follow their strength.</li></ul>
+<p><code>at.Weather</code> is a weather as a value. Make one from a preset, a dict or
+another weather, with fields on top, and pass it anywhere a weather is
+taken:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>squall = at.Weather(<span class="tok-s">&quot;storm&quot;</span>, lightning=<span class="tok-n">0.2</span>, haze=<span class="tok-n">0.3</span>)
+squall.rain, squall.preset           <span class="tok-c"># 1.0, None (it&#x27;s no longer a preset)</span>
+calmer = squall.replace(wind=<span class="tok-n">0.2</span>)    <span class="tok-c"># weathers don&#x27;t change; replace copies</span>
+half = at.Weather().lerp(at.Weather(<span class="tok-s">&quot;rain&quot;</span>), <span class="tok-n">0.5</span>)
+env = at.Environment(weather=squall)
+ctx.weather.<span class="tok-b">set</span>(squall, fade=<span class="tok-n">8</span>)      <span class="tok-c"># exactly these fields</span></code></pre></div>
+<h3 id="weather-in-oberon">Weather in Oberon<a class="anchor" href="#weather-in-oberon" aria-label="Link to this section">#</a></h3>
+<p>Select the <strong>Environment</strong>. Its <strong>Weather</strong> rows in the Inspector (and in
+the Graphics tab's Environment group) start with a button for each preset,
+then a slider for every field (and <strong>Haze Color</strong> once there's haze). A
+preset fills the sliders, and its button stays lit until you move one. The scene view shows
+the weather while you edit: rain falls, gusts blow the grass, and a storm
+flashes. The Graphics tab's looks leave the weather alone.</p>
+<p>The weather is saved with the scene and is what the game starts with. To
+change it while the game runs, use <code>ctx.weather</code> in a script or a cutscene.</p>
+<h3 id="weather-in-cutscenes">Weather in cutscenes<a class="anchor" href="#weather-in-cutscenes" aria-label="Link to this section">#</a></h3>
+<p>A cutscene's <strong>Weather</strong> track holds cues. Each cue is a preset and the
+seconds it takes to fade to it:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>storm = (
+    at.Cutscene()
+    .weather(<span class="tok-n">0.0</span>, <span class="tok-s">&quot;windy&quot;</span>, fade=<span class="tok-n">6</span>)
+    .weather(<span class="tok-n">10.0</span>, <span class="tok-s">&quot;rain&quot;</span>, fade=<span class="tok-n">10</span>)
+    .weather(<span class="tok-n">22.0</span>, <span class="tok-s">&quot;storm&quot;</span>, fade=<span class="tok-n">8</span>)
+    .weather(<span class="tok-n">60.0</span>, <span class="tok-s">&quot;clear&quot;</span>, fade=<span class="tok-n">14</span>)
+)
+storm.weather_at(<span class="tok-n">15.0</span>)               <span class="tok-c"># the weather 15 s in (from clear)</span>
+storm.weather_at(<span class="tok-n">15.0</span>, base=<span class="tok-s">&quot;fog&quot;</span>)   <span class="tok-c"># ... from a foggy scene</span></code></pre></div>
+<p>In Oberon's Timeline, <strong>+ Track ▾ ▸ Weather</strong> adds the track. Double-click
+on the track to add a cue at that time. Each new cue moves on through rain,
+storm and clear. Click a cue to pick its <strong>Preset ▾</strong>, and drag its right
+edge to set the fade. Scrubbing shows
+the weather at the playhead, the same one Play would show. Skipping a
+cutscene lands on its last cue at once.</p>
+<p>For one field on its own, key it in a keyframe clip on the Environment.
+The paths are <code>weather.rain</code>, <code>weather.wetness</code> and so on (<code>weather.haze_color</code> is an RGB). In the
+Timeline they're the Environment's <strong>Weather ...</strong> properties. A key
+moves that field and leaves the rest of the weather fading as it was.
+<a href="https://github.com/x017/automata/tree/main/examples/oberon/storm_island" rel="noopener">Storm Island</a> has a storm cutscene
+that uses both.</p>
 <h3 id="fog-volumes">Fog volumes<a class="anchor" href="#fog-volumes" aria-label="Link to this section">#</a></h3>
 <p>A <code>FogVolume</code> component is a box of fog: a misty hollow, steam over a hot
 pool, a smoky room. It needs no weather.</p>
@@ -597,7 +639,7 @@ top to get fog and tone mapping too.</p>
     <footer class="pager"><a class="prev" href="scenes-and-entities.html"><small>Previous</small>Scenes &amp; entities</a><a class="next" href="grass-and-foliage.html"><small>Next</small>Grass &amp; foliage</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/guides/rendering-and-lights.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#drawing-primitives">Drawing primitives</a></li><li class="l2"><a href="#surfaces">Surfaces</a></li><li class="l3"><a href="#glowing-objects-light-their-surroundings">Glowing objects light their surroundings</a></li><li class="l2"><a href="#cameras">Cameras</a></li><li class="l2"><a href="#the-sun">The sun</a></li><li class="l2"><a href="#point-lights-and-spotlights">Point lights and spotlights</a></li><li class="l2"><a href="#environment">Environment</a></li><li class="l3"><a href="#atmosphere-height-fog-god-rays-depth-of-field-dust">Atmosphere: height fog, god rays, depth of field, dust</a></li><li class="l3"><a href="#post-effects-and-colour-grading">Post effects and colour grading</a></li><li class="l3"><a href="#styles-from-realistic-to-toon-and-pixel-art">Styles: from realistic to toon and pixel art</a></li><li class="l2"><a href="#weather">Weather</a></li><li class="l3"><a href="#fog-volumes">Fog volumes</a></li><li class="l2"><a href="#sky-and-quality">Sky and quality</a></li><li class="l3"><a href="#beautiful">Beautiful</a></li><li class="l2"><a href="#water">Water</a></li><li class="l3"><a href="#under-the-surface">Under the surface</a></li><li class="l2"><a href="#particles">Particles</a></li><li class="l3"><a href="#over-a-particles-life">Over a particle's life</a></li><li class="l3"><a href="#forces">Forces</a></li><li class="l3"><a href="#collisions">Collisions</a></li><li class="l3"><a href="#sub-emitters-and-effect-files">Sub-emitters and effect files</a></li><li class="l3"><a href="#trails-ribbons-and-meshes">Trails, ribbons and meshes</a></li><li class="l3"><a href="#particles-that-light">Particles that light</a></li><li class="l3"><a href="#big-effects-the-gpu-distance-and-budgets">Big effects: the GPU, distance and budgets</a></li><li class="l3"><a href="#the-particle-editor">The Particle editor</a></li><li class="l2"><a href="#mood-recipes">Mood recipes</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#drawing-primitives">Drawing primitives</a></li><li class="l2"><a href="#surfaces">Surfaces</a></li><li class="l3"><a href="#glowing-objects-light-their-surroundings">Glowing objects light their surroundings</a></li><li class="l2"><a href="#cameras">Cameras</a></li><li class="l2"><a href="#the-sun">The sun</a></li><li class="l2"><a href="#point-lights-and-spotlights">Point lights and spotlights</a></li><li class="l2"><a href="#environment">Environment</a></li><li class="l3"><a href="#atmosphere-height-fog-god-rays-depth-of-field-dust">Atmosphere: height fog, god rays, depth of field, dust</a></li><li class="l3"><a href="#post-effects-and-colour-grading">Post effects and colour grading</a></li><li class="l3"><a href="#styles-from-realistic-to-toon-and-pixel-art">Styles: from realistic to toon and pixel art</a></li><li class="l2"><a href="#weather">Weather</a></li><li class="l3"><a href="#weather-in-oberon">Weather in Oberon</a></li><li class="l3"><a href="#weather-in-cutscenes">Weather in cutscenes</a></li><li class="l3"><a href="#fog-volumes">Fog volumes</a></li><li class="l2"><a href="#sky-and-quality">Sky and quality</a></li><li class="l3"><a href="#beautiful">Beautiful</a></li><li class="l2"><a href="#water">Water</a></li><li class="l3"><a href="#under-the-surface">Under the surface</a></li><li class="l2"><a href="#particles">Particles</a></li><li class="l3"><a href="#over-a-particles-life">Over a particle's life</a></li><li class="l3"><a href="#forces">Forces</a></li><li class="l3"><a href="#collisions">Collisions</a></li><li class="l3"><a href="#sub-emitters-and-effect-files">Sub-emitters and effect files</a></li><li class="l3"><a href="#trails-ribbons-and-meshes">Trails, ribbons and meshes</a></li><li class="l3"><a href="#particles-that-light">Particles that light</a></li><li class="l3"><a href="#big-effects-the-gpu-distance-and-budgets">Big effects: the GPU, distance and budgets</a></li><li class="l3"><a href="#the-particle-editor">The Particle editor</a></li><li class="l2"><a href="#mood-recipes">Mood recipes</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
 </div>
 </body>
 </html>
