@@ -3753,17 +3753,6 @@ mod tests {
                         ..ParticleEmitter::default()
                     },
                 ),
-                emitter(
-                    "Heavy",
-                    ParticleEmitter {
-                        simulation: automata_scene::ParticleSimulation::Gpu,
-                        trail: 0.3,
-                        lod_distance: 80.0,
-                        cull_distance: 40.0,
-                        ..ParticleEmitter::default()
-                    },
-                ),
-                emitter("Falls", ParticleEmitter::preset("waterfall").unwrap()),
             ],
         };
         std::fs::write(dir.join("fx.ron"), scene.to_ron().unwrap()).unwrap();
@@ -3799,6 +3788,46 @@ mod tests {
             has("Error Chain: sub-emitter effect \"kaboom\""),
             "{texts:#?}"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn validation_checks_gpu_particles_and_distances() {
+        use automata_core::scene_file::{EntityData, SceneFile};
+        use automata_scene::{ParticleEmitter, ParticleSimulation};
+        let dir = project("gpu_particles");
+        let emitter = |name: &str, e: ParticleEmitter| EntityData {
+            name: Some(name.into()),
+            particle_emitter: Some(e),
+            ..Default::default()
+        };
+        let scene = SceneFile {
+            version: 1,
+            entities: vec![
+                emitter(
+                    "Heavy",
+                    ParticleEmitter {
+                        simulation: ParticleSimulation::Gpu,
+                        trail: 0.3,
+                        lod_distance: 80.0,
+                        cull_distance: 40.0,
+                        ..ParticleEmitter::default()
+                    },
+                ),
+                emitter("Falls", ParticleEmitter::preset("waterfall").unwrap()),
+            ],
+        };
+        std::fs::write(dir.join("fx.ron"), scene.to_ron().unwrap()).unwrap();
+        let cfg = BuildConfig {
+            name: "Fx".into(),
+            start_scene: Some("fx.ron".into()),
+            ..BuildConfig::default()
+        };
+        let texts: Vec<String> = validate(&dir, &cfg)
+            .iter()
+            .map(|m| format!("{:?} {}", m.level, m.text))
+            .collect();
+        let has = |s: &str| texts.iter().any(|t| t.contains(s));
         assert!(has("Warning Heavy: simulation is \"gpu\""), "{texts:#?}");
         assert!(has("Warning Heavy: lod_distance (80)"), "{texts:#?}");
         assert!(!has("Falls"), "{texts:#?}");
