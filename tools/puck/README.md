@@ -14,6 +14,8 @@ client) the tools to:
 Puck is Oberon's helper. It talks to the engine only through the `oberon`
 command line's JSON output, so the two can be updated separately.
 
+<!-- mcp-name: io.github.x017/puck -->
+
 ## Install
 
 You need **Oberon** (the AUTOMATA editor, which brings the `oberon` command)
@@ -24,18 +26,19 @@ pip install puck-mcp      # or run it without installing: uvx puck-mcp
 puck-mcp --check          # finds oberon and the project, prints the setup as JSON
 ```
 
-Then add it to your MCP client as a stdio server. It runs in the folder with
-your game. For Claude Code:
+Then add it to your MCP client as a stdio server.
+`puck-mcp --client-config CLIENT` prints the snippet for `claude-code`,
+`cursor`, `vscode`, `codex` or `claude-desktop`, with your paths filled in.
+The [setup guide](https://github.com/x017/automata/blob/main/docs/wiki/oberon/puck-setup.md)
+goes through each client step by step.
 
-```sh
-claude mcp add puck -- puck-mcp
-```
-
-For clients configured with JSON (Cursor, Claude Desktop, VS Code):
-
-```json
-{ "mcpServers": { "puck": { "command": "puck-mcp", "args": ["--project", "/path/to/my-games"] } } }
-```
+| Client | How |
+|---|---|
+| Claude Code | `claude mcp add puck -- puck-mcp --project .` |
+| Codex | `codex mcp add puck -- puck-mcp --project /path/to/games`, then set `tool_timeout_sec = 600` in `~/.codex/config.toml` |
+| Cursor | `.cursor/mcp.json`: `{"mcpServers": {"puck": {"command": "puck-mcp", "args": ["--project", "/path/to/games"]}}}` |
+| VS Code | `.vscode/mcp.json`: `{"servers": {"puck": {"type": "stdio", "command": "puck-mcp", "args": ["--project", "${workspaceFolder}"]}}}` |
+| Claude Desktop | `claude_desktop_config.json`, like Cursor's but with **full paths** (it doesn't use your shell's PATH) |
 
 Options:
 
@@ -46,6 +49,7 @@ Options:
 | `--docs DIR` | found, else online | An engine checkout's `docs/` folder. Without one, Puck downloads the pages it needs from GitHub and caches them in `~/.cache/puck`. |
 | `--link FILE` | `$PUCK_LINK`, then Oberon's | The running editor's `link.json`. |
 | `--check` | | Print the setup and exit. |
+| `--client-config CLIENT` | | Print the setup snippet for an MCP client and exit. |
 
 ## What the assistant gets
 
@@ -131,6 +135,17 @@ over stdio. They need `oberon`, and a Python with the engine's `automata`
 package. The editor tests start `oberon serve` and drive it. The link
 client is also tested against a small fake server, so those tests run
 anywhere.
+
+`tests/test_tasks.py` builds three small games from empty folders with
+Puck's tools: a 2D platformer, a top-down shooter and a 3D walk over
+sculpted terrain. A scripted MCP client does it over stdio, the way an
+assistant would. It writes the scripts, plays each game headless with held
+keys, and checks the results: the coin was taken, the enemy went down, the
+walker climbed the hill.
+
+Releases come from a `puck-vX.Y.Z` tag, through the repository's
+`puck-release.yml` workflow. It publishes to PyPI, then to the MCP
+registry as `io.github.x017/puck` (see `server.json`).
 
 Puck is a self-contained package. It lives in the engine's repository under
 `tools/puck` for now, and can move to its own repository unchanged.

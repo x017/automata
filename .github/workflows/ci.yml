@@ -281,3 +281,9 @@ jobs:
         run: |
           pip install "./tools/puck[test]"
           cd tools/puck && pytest -q -rs
+      - name: Build the release files the way the release workflow does
+        if: matrix.python == '3.13'
+        run: |
+          pip install build twine
+          python -m build tools/puck -o /tmp/puck-dist
+          twine check --strict /tmp/puck-dist/*

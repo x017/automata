@@ -66,6 +66,7 @@ NAV: list[tuple[str, list[tuple[str, str]]]] = [
         ("wiki/oberon/tools-and-json.md", "Tools, JSON & headless runs"),
         ("wiki/oberon/editor-link.md", "The editor link"),
         ("wiki/oberon/puck.md", "AI assistants (Puck)"),
+        ("wiki/oberon/puck-setup.md", "Setting up Puck"),
         ("wiki/oberon/scripting.md", "Scripting"),
         ("wiki/oberon/cameras.md", "Cameras"),
         ("wiki/oberon/graphics.md", "Graphics"),
@@ -713,8 +714,10 @@ answer in JSON (protocol version 1, from `oberon --version --json`):
   and pictures of the view. `oberon serve` runs the editor without a
   window, with the link on, for machines with no display.
 - Puck (`pip install puck-mcp`) is an MCP server that wraps all of this as
-  tools for Claude Code, Cursor, Codex and other MCP clients, including
-  the open editor (its `editor_*` tools).
+  tools for Claude Code, Cursor, Codex, VS Code, Claude Desktop and other
+  MCP clients, including the open editor (its `editor_*` tools). Its MCP
+  registry name is `io.github.x017/puck`; setup is in
+  oberon/puck-setup.md.
 
 The full text of every page below is in [llms-full.txt](llms-full.txt).
 """

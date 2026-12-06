@@ -2546,7 +2546,7 @@ Asked for after H1c: an MCP server good enough to make whole games from
 Claude Code, Cursor and other AI tools. The engine side (machine-readable
 commands, headless pictures, a component schema, an editor link) lives in
 this repository; the server itself goes in its own repository under its
-own name. The plan is in [`NEXT_PLANS.md` #12](NEXT_PLANS.md#12-ai-game-making-through-mcp--proposed).
+own name. The plan is in [`NEXT_PLANS.md` #12](NEXT_PLANS.md#12-ai-game-making-through-mcp--done).
 
 ### J1. Engine side ✅ L
 
@@ -2616,7 +2616,7 @@ WebSocket client against the running editor. The wiki page
 [The editor link](docs/wiki/oberon/editor-link.md) documents the protocol,
 with a complete Python client.
 
-### J2. The MCP server (Puck) ⬜ L
+### J2. The MCP server (Puck) ✅ L
 
 #### J2a. Project tools ✅ L
 The server in Python with the official MCP SDK: new projects, scenes,
@@ -2734,10 +2734,64 @@ Done:
   "Without a window: `oberon serve`"), command-line.md, the Puck README
   and the llms intro.
 
-#### J2c. Setup, tests and publishing ⬜ M
+#### J2c. Setup, tests and publishing ✅ M
 Guides for Claude Code, Cursor, Codex, VS Code and Claude Desktop;
 game-making tasks run by a scripted client in CI; published to PyPI and
 the MCP registry.
+
+Done:
+- **Setup:**
+  - A new wiki page, [Setting up Puck](docs/wiki/oberon/puck-setup.md),
+    has a section per client and a "when something's wrong" table.
+  - `puck-mcp --client-config CLIENT` prints the snippet for
+    `claude-code`, `cursor`, `vscode`, `codex` or `claude-desktop`, with
+    this computer's paths filled in. Claude Desktop gets absolute paths,
+    since it doesn't use the shell's PATH.
+  - The Puck README has a table with one line per client. It used to put
+    VS Code under `mcpServers`; VS Code's key is `servers`.
+- **Game-making tasks** (`tools/puck/tests/test_tasks.py`): a scripted
+  MCP client starts `puck-mcp` over stdio and builds three games from
+  empty folders, the way an assistant would:
+  - **A 2D platformer:** it paints the ground, places a coin, and writes
+    a player script and a coin script. Holding D and jumping on frame 50
+    must take the coin.
+  - **A top-down shooter:** it makes a bullet prefab and writes a gun
+    script that spawns bullets. Four shots must bring the enemy's health
+    to 0 and score 1.
+  - **A 3D walk:** it sculpts a hill into new terrain and holds W for 180
+    frames. The walker must climb above y = 2, never fall through, and
+    end up grounded. It also takes a screenshot.
+  - The first two also play a run that must *not* score: standing still
+    takes no coin, and moving out of line makes the shots miss.
+  - Each task also runs `check_project` and its project's own tests. The CI `puck` job runs them with the real engine and fails
+    if any are skipped.
+- **A new script check,** found while writing the tasks: `write_script`
+  and `check_script` now flag a member a hook's `entity` doesn't have.
+  For example: `Entity has no position; did you mean
+  entity.transform.position?`.
+  - It skips classes that take any attribute (like `Context`) and
+    parameters the script reassigns.
+  - None of the 62 example scripts trip it.
+- **Publishing:**
+  - `tools/puck/server.json` is the MCP registry entry. Its name is
+    `io.github.x017/puck`, published as the PyPI package `puck-mcp` run
+    with `uvx`. It declares an optional `--project` argument and the
+    `PUCK_OBERON` and `PUCK_LINK` variables.
+  - The README carries the registry's `mcp-name` ownership line.
+  - A unit test checks that `pyproject.toml`, `puck.__version__`,
+    `server.json` and the README agree.
+  - `.github/workflows/puck-release.yml` runs on a `puck-vX.Y.Z` tag:
+    1. checks the tag against the version, tests, builds and runs
+       `twine check`
+    2. publishes to PyPI by trusted publishing (no token)
+    3. waits for PyPI to list the version
+    4. installs `mcp-publisher` v1.8.1 after verifying its signature with
+       cosign
+    5. logs in with GitHub OIDC, publishes, and checks the registry lists it
+  - CI builds and checks the release files on every push.
+- **To do by hand once:** add a pending trusted publisher on pypi.org
+  (project `puck-mcp`, owner `x017`, repository `automata`, workflow
+  `puck-release.yml`, environment `pypi`), then push the tag `puck-v0.1.0`.
 
 ## Track K: Effects
 
@@ -2974,7 +3028,7 @@ Reorder any time by telling me.
 | 74 | J1b Oberon editor link | L | ✅ |
 | 75 | J2a MCP project tools | L | ✅ |
 | 76 | J2b MCP live editor tools | M | ✅ |
-| 77 | J2c MCP setup, tests and publishing | M | ⬜ |
+| 77 | J2c MCP setup, tests and publishing | M | ✅ |
 | 78 | K1a Richer particles | L | ⬜ |
 | 79 | K1b Big effects and the Particle editor | L | ⬜ |
 | 80 | K2a Weather runtime | L | ⬜ |

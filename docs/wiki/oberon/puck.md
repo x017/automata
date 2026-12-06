@@ -26,17 +26,14 @@ pip install puck-mcp       # or run it straight away: uvx puck-mcp
 puck-mcp --check           # shows what it found: oberon, the project, the docs
 ```
 
-Add it to your assistant as a **stdio** server, started in the folder with
-your game (or the folder your games go in). For Claude Code:
+Then add it to your assistant as a **stdio** server. `puck-mcp
+--client-config CLIENT` prints the snippet with your paths filled in.
+**[Setting up Puck](puck-setup.md)** covers each client step by step:
+Claude Code, Cursor, Codex, VS Code and Claude Desktop. For Claude Code,
+it's one line:
 
 ```sh
-claude mcp add puck -- puck-mcp
-```
-
-For clients set up with JSON:
-
-```json
-{ "mcpServers": { "puck": { "command": "puck-mcp", "args": ["--project", "/home/me/games"] } } }
+claude mcp add puck -- puck-mcp --project .
 ```
 
 | Option | Default | |
@@ -45,6 +42,7 @@ For clients set up with JSON:
 | `--oberon PATH` | `$PUCK_OBERON`, then the `PATH` | The `oberon` program. |
 | `--docs DIR` | found, else online | An engine checkout's `docs/` folder. Without one, Puck downloads the pages it needs and caches them in `~/.cache/puck`. |
 | `--link FILE` | `$PUCK_LINK`, then Oberon's | The open editor's `link.json` (see [The open editor](#the-open-editor)). |
+| `--client-config CLIENT` | | Print the setup snippet for `claude-code`, `cursor`, `vscode`, `codex` or `claude-desktop`, then exit. |
 
 ## What it can do
 
@@ -76,6 +74,8 @@ the editor link's calls applied to the file. So:
 - **Names that aren't in the engine's API**, with close matches:
   `automata has no Sprite2D; did you mean Sprite?`.
 - **Hook parameters:** `update(entity, ctx)`.
+- **Members the entity doesn't have**, read from a hook's `entity`
+  parameter: `Entity has no position; did you mean entity.transform.position?`.
 - **Type errors** from your project's own basedpyright, when its `.venv`
   has it (`oberon new` installs it).
 

@@ -11,10 +11,12 @@ from pathlib import Path
 
 import pytest
 
+from puck.clients import CLIENTS, client_config
 from puck.docs import Docs, DocsError, find_local_docs
 from puck.engine import Engine, EngineError, Output, parse_answer
 from puck.project import PathError, Workspace, kind_of
 from puck.scripts import ApiIndex, check_source
+from puck.server import main
 
 DATA = Path(__file__).parent / "data"
 
@@ -111,7 +113,7 @@ def api() -> ApiIndex:
 def test_the_api_index_reads_stubs_sources_and_init_attributes(api: ApiIndex) -> None:
     overview = api.overview()["modules"]
     assert {e["name"] for e in overview["automata"]} == {"Scene", "Sprite", "Key", "run_scene"}
-    assert {e["name"] for e in overview["automata.script_api"]} == {"Input", "Context", "Entity"}
+    assert {e["name"] for e in overview["automata.script_api"]} == {"Input", "Transform", "Context", "Entity"}
     ctx = api.lookup("Context")["matches"][0]
     members = {m["name"].rsplit(".", 1)[1]: m for m in ctx["members"]}
     assert members["input"]["signature"] == "input: Input"
@@ -152,6 +154,30 @@ def test_checks_find_syntax_unknown_names_and_bad_hooks(api: ApiIndex) -> None:
     syntax = check_source("def f(:\n", "x.py", api)
     assert syntax[0]["source"] == "python" and syntax[0]["line"] == 1
     assert check_source("def update(entity, ctx):\n    pass\n", "x.py", None) == []
+
+
+def test_checks_find_names_the_entity_does_not_have(api: ApiIndex) -> None:
+    code = (
+        "def update(entity, ctx):\n"
+        "    x = entity.position[0]\n"
+        "    entity.despwan()\n"
+        "    entity.transform.position\n"
+        "    entity.name, entity.id, entity.despawn()\n"
+        "    ctx.anything_goes\n"  # Context answers names it doesn't list
+        "def start(me, c):\n"
+        "    me.colour\n"
+        "def helper(entity):\n"
+        "    entity.whatever\n"  # not a hook: its parameter could be anything
+        "def stop(entity, ctx):\n"
+        "    entity = ctx.scene\n"
+        "    entity.find('x')\n"  # reassigned: no longer the entity
+    )
+    found = [(p["line"], p["message"]) for p in check_source(code, "x.py", api)]
+    assert found == [
+        (2, "Entity has no position; did you mean entity.transform.position?"),
+        (3, "Entity has no despwan; did you mean entity.despawn?"),
+        (8, "Entity has no colour; script_api('Entity') lists what it has"),
+    ], found
 
 
 # --- docs ---------------------------------------------------------------------------
@@ -254,3 +280,76 @@ def test_environment_variable_names_the_engine(tmp_path: Path, monkeypatch: pyte
     monkeypatch.setenv("PUCK_OBERON", str(fake))
     assert Engine().command == str(fake)
     assert os.environ["PUCK_OBERON"] == str(fake)
+
+
+# --- client setup ---------------------------------------------------------------------
+
+
+def _snippet(text: str, opener: str) -> str:
+    start = text.index(opener)
+    return text[start : text.index("\n\n", start)]
+
+
+@pytest.mark.parametrize("client", CLIENTS)
+def test_client_config_is_ready_to_paste(client: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import shutil
+
+    monkeypatch.setattr(shutil, "which", lambda name: f"/opt/bin/{name}" if name == "uvx" else None)
+    text = client_config(client, tmp_path, "/opt/oberon/oberon")
+    project = str(tmp_path.resolve())
+    if client in ("cursor", "vscode", "claude-desktop"):
+        config = json.loads(_snippet(text, "{"))
+        server = config["servers" if client == "vscode" else "mcpServers"]["puck"]
+        if client == "vscode":
+            assert server["type"] == "stdio"
+        # Desktop apps don't see the shell's PATH: absolute paths there.
+        assert server["command"] == ("/opt/bin/uvx" if client == "claude-desktop" else "uvx")
+        assert server["args"] == ["puck-mcp", "--project", project, "--oberon", "/opt/oberon/oberon"]
+    else:
+        add = next(line for line in text.splitlines() if line.strip().startswith(("claude mcp add", "codex mcp add")))
+        assert add.split(" -- ", 1)[1].split()[:3] == ["uvx", "puck-mcp", "--project"]
+    if client == "codex":
+        try:
+            import tomllib
+        except ImportError:  # Python 3.10
+            return
+        table = tomllib.loads(_snippet(text, "[mcp_servers.puck]"))["mcp_servers"]["puck"]
+        assert table["command"] == "uvx" and table["args"][0] == "puck-mcp"
+
+
+def test_client_config_from_the_command_line(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["--project", str(tmp_path), "--client-config", "cursor"]) == 0
+    assert '"mcpServers"' in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        main(["--client-config", "notepad"])
+    with pytest.raises(ValueError, match="Puck knows"):
+        client_config("notepad", tmp_path)
+
+
+# --- release metadata -------------------------------------------------------------------
+
+PACKAGE = Path(__file__).resolve().parent.parent
+
+
+def test_the_release_metadata_agrees() -> None:
+    """pyproject.toml, puck.__version__, server.json (the MCP registry's
+    entry) and the README's ownership line must say the same things."""
+    import re
+
+    import puck
+
+    pyproject = (PACKAGE / "pyproject.toml").read_text(encoding="utf-8")
+    name = re.search(r'^name = "(.+)"$', pyproject, re.M)
+    version = re.search(r'^version = "(.+)"$', pyproject, re.M)
+    assert name and version
+    server = json.loads((PACKAGE / "server.json").read_text(encoding="utf-8"))
+    assert puck.__version__ == version.group(1) == server["version"]
+    package = server["packages"][0]
+    assert package["registryType"] == "pypi" and package["identifier"] == name.group(1)
+    assert package["version"] == version.group(1)
+    assert len(server["description"]) <= 100 and len(server["title"]) <= 100
+    assert re.fullmatch(r"io\.github\.[A-Za-z0-9-]+/[a-zA-Z0-9._-]+", server["name"])
+    readme = (PACKAGE / "README.md").read_text(encoding="utf-8")
+    assert f"<!-- mcp-name: {server['name']} -->" in readme
+    # PyPI shows the README on its own: no links relative to the repository.
+    assert not re.search(r"\]\((?!https?://|#)", readme)

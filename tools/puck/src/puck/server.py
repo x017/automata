@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from typing import Annotated, Any, Callable, Literal, TypeVar
 
@@ -18,8 +19,10 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from . import __version__, prompts
+from .clients import CLIENTS, client_config
 from .core import MAX_FRAMES, MAX_VIEW, Puck, ToolFailure
 from .engine import SUPPORTED_PROTOCOLS, EngineError
+from .project import Workspace
 
 INSTRUCTIONS = """\
 Puck makes and changes games for the AUTOMATA engine (Rust core, Python
@@ -619,8 +622,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--link", help="the editor's link.json (default: $PUCK_LINK, then where Oberon writes it)")
     parser.add_argument("--docs", help="an engine checkout's docs/ folder (default: found, else online)")
     parser.add_argument("--check", action="store_true", help="check the setup, print it as JSON and exit")
+    parser.add_argument(
+        "--client-config",
+        choices=CLIENTS,
+        metavar="CLIENT",
+        help=f"print how to add Puck to an MCP client ({', '.join(CLIENTS)}) and exit",
+    )
     parser.add_argument("--version", action="version", version=f"puck-mcp {__version__}")
     args = parser.parse_args(argv)
+    if args.client_config:
+        try:
+            root = Workspace.open(args.project).root
+        except (OSError, ValueError) as e:
+            print(f"puck-mcp: {e}", file=sys.stderr)
+            return 2
+        oberon = args.oberon or os.environ.get("PUCK_OBERON")
+        print(client_config(args.client_config, root, oberon), end="")
+        return 0
     try:
         puck = Puck.open(args.project, oberon=args.oberon, docs=args.docs, link=args.link)
     except (OSError, ValueError) as e:

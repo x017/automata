@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Setting up Puck · AUTOMATA docs</title>
+<meta name="description" content="This page shows how to add Puck, the MCP server for AUTOMATA, to Claude Code, Cursor, Codex, VS Code or Claude Desktop. Any other MCP client works too: Puck is a plain stdio server.">
+<meta name="theme-color" content="#000000">
+<link rel="stylesheet" href="../_static/docs.css">
+<script>window.DOCS_ROOT = "../";</script>
+<script defer src="../_static/search-index.js"></script>
+<script defer src="../../dither.js"></script>
+<script defer src="../_static/docs.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+  <button class="menu" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="sidebar">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+  </button>
+  <a class="wordmark" href="../../index.html">AUTOMATA</a>
+  <a class="section" href="../index.html">Docs</a>
+  <div class="search" role="search">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.6" fill="none"/><path d="M13.2 13.2 17 17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    <input id="search" type="search" placeholder="Search docs" autocomplete="off" spellcheck="false" aria-label="Search docs" aria-controls="results" aria-autocomplete="list">
+    <kbd>/</kbd>
+    <ul id="results" role="listbox" hidden></ul>
+  </div>
+  <a class="gh" href="https://github.com/x017/automata" rel="noopener">GitHub</a>
+</header>
+<div class="layout">
+  <nav class="sidebar" id="sidebar" aria-label="Documentation"><div class="nav-group"><h2>Start</h2><ul><li><a href="../index.html">Overview</a></li><li><a href="../getting-started.html">Getting started</a></li><li><a href="../tutorials/index.html">All tutorials</a></li></ul></div><div class="nav-group"><h2>Tutorials</h2><ul><li><a href="../tutorials/first-scene.html">Your first scene</a></li><li><a href="../tutorials/coin-collector.html">Coin collector</a></li><li><a href="../tutorials/third-person-camera.html">Third-person camera</a></li><li><a href="../tutorials/camera-rail.html">Camera rail &amp; intro shot</a></li><li><a href="../tutorials/lighting-and-mood.html">Lighting &amp; mood</a></li><li><a href="../tutorials/oberon-to-python.html">From Oberon to Python</a></li><li><a href="../tutorials/fps.html">A first-person shooter</a></li><li><a href="../tutorials/platformer.html">A 2D platformer</a></li><li><a href="../zero-to-hero.html">Zero to hero (Python)</a></li></ul></div><div class="nav-group"><h2>Oberon</h2><ul><li><a href="index.html">Introduction</a></li><li><a href="interface.html">The interface</a></li><li><a href="command-line.html">The oberon command</a></li><li><a href="tools-and-json.html">Tools, JSON &amp; headless runs</a></li><li><a href="editor-link.html">The editor link</a></li><li><a href="puck.html">AI assistants (Puck)</a></li><li><a href="puck-setup.html" aria-current="page">Setting up Puck</a></li><li><a href="scripting.html">Scripting</a></li><li><a href="cameras.html">Cameras</a></li><li><a href="graphics.html">Graphics</a></li><li><a href="code-editor.html">The code editor</a></li><li><a href="ui-editor.html">The UI editor</a></li><li><a href="materials.html">Materials</a></li><li><a href="shaders.html">Custom shaders</a></li><li><a href="models.html">Models</a></li><li><a href="animation-graphs.html">Animation graphs</a></li><li><a href="keyframe-clips.html">Keyframe clips</a></li><li><a href="cutscenes.html">Cutscenes</a></li><li><a href="attachments-and-ik.html">Attachments &amp; IK</a></li><li><a href="ragdolls.html">Ragdolls</a></li><li><a href="navigation.html">Navigation</a></li><li><a href="ai.html">AI</a></li><li><a href="2d.html">2D games</a></li><li><a href="blockout.html">Blockout</a></li><li><a href="modular-snapping.html">Modular snapping</a></li><li><a href="terrain.html">Terrain</a></li><li><a href="foliage.html">Grass &amp; foliage</a></li><li><a href="prefab-brush.html">Prefab brush</a></li><li><a href="audio.html">Audio</a></li><li><a href="video.html">Video</a></li><li><a href="prefabs-and-attributes.html">Prefabs &amp; attributes</a></li><li><a href="multiplayer.html">Multiplayer</a></li><li><a href="editor-workflow.html">Editor workflow</a></li><li><a href="exporting.html">Exporting your game</a></li><li><a href="steam.html">Steam</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li></ul></div><div class="nav-group"><h2>Python guides</h2><ul><li><a href="../guides/game-loop.html">The game loop</a></li><li><a href="../guides/scenes-and-entities.html">Scenes &amp; entities</a></li><li><a href="../guides/rendering-and-lights.html">Rendering &amp; lights</a></li><li><a href="../guides/grass-and-foliage.html">Grass &amp; foliage</a></li><li><a href="../guides/cameras.html">Cameras</a></li><li><a href="../guides/input.html">Input</a></li><li><a href="../guides/touch-controls.html">Touch controls</a></li><li><a href="../guides/physics.html">Physics</a></li><li><a href="../guides/events-and-resources.html">Events &amp; resources</a></li><li><a href="../guides/oop-style.html">OOP style</a></li><li><a href="../guides/scene-files.html">Scene files</a></li><li><a href="../guides/project-structure.html">Project structure</a></li><li><a href="../guides/testing.html">Testing</a></li><li><a href="../guides/performance.html">Performance</a></li></ul></div><div class="nav-group"><h2>Reference</h2><ul><li><a href="../api-reference.html">API reference</a></li><li><a href="../cookbook.html">Cookbook</a></li></ul></div><div class="nav-group"><h2>Engine</h2><ul><li><a href="../engine/architecture.html">Architecture</a></li><li><a href="../engine/development.html">Development</a></li><li><a href="../engine/api.html">API design</a></li><li><a href="../engine/oberon-design.html">Oberon design</a></li></ul></div></nav>
+  <main id="content" class="article">
+    <article class="prose">
+<h1>Setting up Puck</h1>
+<p>This page shows how to add <a href="puck.html">Puck</a>, the MCP server for AUTOMATA, to
+Claude Code, Cursor, Codex, VS Code or Claude Desktop. Any other MCP client
+works too: Puck is a plain <strong>stdio</strong> server.</p>
+<h2 id="1-install">1. Install<a class="anchor" href="#1-install" aria-label="Link to this section">#</a></h2>
+<p>You need Oberon (for the <code>oberon</code> program) and Python 3.10 or newer.</p>
+<div class="codeblock" data-lang="sh"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>pip install puck-mcp          # or don&#x27;t install it: every client below can run &quot;uvx puck-mcp&quot;
+puck-mcp --check              # shows what it found: oberon, the project, the docs</code></pre></div>
+<p>If you work from an engine checkout instead, use <code>pip install ./tools/puck</code>.</p>
+<p><code>--check</code> prints JSON. Look at <code>engine</code>: if it's an error, Puck can't find
+<code>oberon</code>. In that case, add <code>--oberon /path/to/oberon</code> to the commands below,
+or set <code>PUCK_OBERON</code>.</p>
+<h2 id="2-let-puck-write-your-snippet">2. Let Puck write your snippet<a class="anchor" href="#2-let-puck-write-your-snippet" aria-label="Link to this section">#</a></h2>
+<div class="codeblock" data-lang="sh"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>cd ~/games/my-game
+puck-mcp --client-config cursor     # or claude-code, vscode, codex, claude-desktop</code></pre></div>
+<p>This prints the snippet for that client with this computer's paths filled in,
+and says where it goes. The sections below show the same thing by hand.</p>
+<p>Every snippet passes <code>--project</code>, the folder Puck works in. That folder is
+either your game's folder or the folder your games go in. Puck never writes
+outside it.</p>
+<h2 id="claude-code">Claude Code<a class="anchor" href="#claude-code" aria-label="Link to this section">#</a></h2>
+<div class="codeblock" data-lang="sh"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>cd ~/games/my-game
+claude mcp add puck -- puck-mcp --project .</code></pre></div>
+<ul><li>Add <code>--scope project</code> to save it in <code>.mcp.json</code>, so everyone who clones
+the game gets it. Add <code>--scope user</code> to have it in every folder.</li><li>Add <code>-e PUCK_OBERON=/path/to/oberon</code> before the <code>--</code> when <code>oberon</code> isn't
+on the PATH.</li><li>Type <code>/mcp</code> in Claude Code to see Puck and its tools.</li><li>Long headless runs can go past the default tool timeout. If one is cut off,
+start Claude Code with <code>MCP_TOOL_TIMEOUT=600000</code> (in milliseconds).</li></ul>
+<h2 id="cursor">Cursor<a class="anchor" href="#cursor" aria-label="Link to this section">#</a></h2>
+<p>Put this in <code>.cursor/mcp.json</code> in the game's folder, or in
+<code>~/.cursor/mcp.json</code> to use it for every project:</p>
+<div class="codeblock" data-lang="json"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>{
+  &quot;mcpServers&quot;: {
+    &quot;puck&quot;: {
+      &quot;command&quot;: &quot;puck-mcp&quot;,
+      &quot;args&quot;: [&quot;--project&quot;, &quot;/home/me/games/my-game&quot;],
+      &quot;env&quot;: { &quot;PUCK_OBERON&quot;: &quot;/path/to/oberon&quot; }
+    }
+  }
+}</code></pre></div>
+<p>Leave out <code>env</code> when <code>oberon</code> is on the PATH. Then open <strong>Cursor Settings</strong>,
+find the MCP section, check that Puck is listed with its tools, and turn it on. The agent in chat
+uses it from then on.</p>
+<h2 id="vs-code">VS Code<a class="anchor" href="#vs-code" aria-label="Link to this section">#</a></h2>
+<p>Put this in <code>.vscode/mcp.json</code> in the game's folder. You can also run
+<strong>MCP: Add Server</strong> from the Command Palette.</p>
+<div class="codeblock" data-lang="json"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>{
+  &quot;servers&quot;: {
+    &quot;puck&quot;: {
+      &quot;type&quot;: &quot;stdio&quot;,
+      &quot;command&quot;: &quot;puck-mcp&quot;,
+      &quot;args&quot;: [&quot;--project&quot;, &quot;${workspaceFolder}&quot;]
+    }
+  }
+}</code></pre></div>
+<p>Click <strong>Start</strong> above the server in the file. Then open Copilot Chat in
+<strong>Agent</strong> mode and turn on Puck's tools in the tools picker. VS Code's top-level
+key is <code>servers</code>, not <code>mcpServers</code>.</p>
+<h2 id="codex">Codex<a class="anchor" href="#codex" aria-label="Link to this section">#</a></h2>
+<div class="codeblock" data-lang="sh"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>codex mcp add puck -- puck-mcp --project /home/me/games/my-game</code></pre></div>
+<p>This writes the following to <code>~/.codex/config.toml</code>. You can also write it
+there yourself:</p>
+<div class="codeblock" data-lang="toml"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>[mcp_servers.puck]
+command = &quot;puck-mcp&quot;
+args = [&quot;--project&quot;, &quot;/home/me/games/my-game&quot;]
+startup_timeout_sec = 30
+tool_timeout_sec = 600</code></pre></div>
+<ul><li>The command alone sets neither timeout. Add the last two lines by hand:
+Codex stops tools after 60 seconds by default, and a long headless run or a
+test suite can take longer.</li><li><code>env = { PUCK_OBERON = &quot;/path/to/oberon&quot; }</code> tells Codex where <code>oberon</code> is.</li><li><code>/mcp</code> in Codex shows the server. The Codex IDE extension and app read the
+same file.</li></ul>
+<h2 id="claude-desktop">Claude Desktop<a class="anchor" href="#claude-desktop" aria-label="Link to this section">#</a></h2>
+<p>Open <strong>Settings → Developer → Edit Config</strong>. Add Puck to the file, merging it
+with anything already there:</p>
+<ul><li>macOS: <code>~/Library/Application Support/Claude/claude_desktop_config.json</code></li><li>Windows: <code>%APPDATA%\Claude\claude_desktop_config.json</code></li></ul>
+<div class="codeblock" data-lang="json"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>{
+  &quot;mcpServers&quot;: {
+    &quot;puck&quot;: {
+      &quot;command&quot;: &quot;/Users/me/.local/bin/puck-mcp&quot;,
+      &quot;args&quot;: [&quot;--project&quot;, &quot;/Users/me/games&quot;]
+    }
+  }
+}</code></pre></div>
+<p>Claude Desktop doesn't start programs with your shell's PATH. Use <strong>full
+paths</strong>: find yours with <code>which puck-mcp</code> (or <code>where puck-mcp</code> on Windows).
+The same goes for <code>uvx</code>, and for <code>--oberon</code> if you use it.</p>
+<p>Restart Claude Desktop. Puck's tools then appear under the tools button in
+the chat box.</p>
+<h2 id="try-it">Try it<a class="anchor" href="#try-it" aria-label="Link to this section">#</a></h2>
+<p>Ask: <em>"Make a small 2D platformer with a coin, and test that the player can
+reach it."</em> The assistant should then:</p>
+<ol><li>make the project</li><li>build the level</li><li>write the scripts</li><li>play it headless with held keys</li><li>tell you the coin count it saw</li></ol>
+<p>Puck has three ready-made starting points: the <strong>make_2d_platformer</strong>,
+<strong>make_top_down_shooter</strong> and <strong>make_3d_walk</strong> prompts. In most clients you
+find them by typing <code>/</code>.</p>
+<p>The same three games are built over MCP on every change to the engine, by a
+scripted client in the test suite (<code>tools/puck/tests/test_tasks.py</code>). So if
+the assistant gets stuck, the tools themselves are working, and it's worth
+showing it what the tool said.</p>
+<h2 id="when-somethings-wrong">When something's wrong<a class="anchor" href="#when-somethings-wrong" aria-label="Link to this section">#</a></h2>
+<div class="table"><table><thead><tr><th>What you see</th><th>What to do</th></tr></thead><tbody><tr><td>The client lists no Puck, or "failed to start"</td><td>Run the same command in a terminal. <code>puck-mcp --check</code> should print JSON. If the program isn't found, use the full path.</td></tr><tr><td><code>engine</code> in <code>--check</code> is an error</td><td>Pass <code>--oberon /path/to/oberon</code> or set <code>PUCK_OBERON</code>. On Windows, point it at <code>oberon.exe</code>.</td></tr><tr><td>"speaks protocol N"</td><td>Puck and Oberon are different versions. Update the one the message names.</td></tr><tr><td>Tool calls time out</td><td>Raise the client's tool timeout (see your client above). Long <code>run_game</code> calls and test suites can take minutes.</td></tr><tr><td>The <code>editor_*</code> tools say no editor is open</td><td>Open Oberon, or call <code>start_editor</code>. See <a href="puck.html#the-open-editor">The open editor</a>.</td></tr><tr><td>Puck wrote to the wrong folder</td><td>It never writes outside <code>--project</code>. Check that the path in your snippet is the one you mean.</td></tr></tbody></table></div>
+    </article>
+    <footer class="pager"><a class="prev" href="puck.html"><small>Previous</small>AI assistants (Puck)</a><a class="next" href="scripting.html"><small>Next</small>Scripting</a></footer>
+    <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/oberon/puck-setup.md" rel="noopener">Edit this page on GitHub</a></p>
+  </main>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#1-install">1. Install</a></li><li class="l2"><a href="#2-let-puck-write-your-snippet">2. Let Puck write your snippet</a></li><li class="l2"><a href="#claude-code">Claude Code</a></li><li class="l2"><a href="#cursor">Cursor</a></li><li class="l2"><a href="#vs-code">VS Code</a></li><li class="l2"><a href="#codex">Codex</a></li><li class="l2"><a href="#claude-desktop">Claude Desktop</a></li><li class="l2"><a href="#try-it">Try it</a></li><li class="l2"><a href="#when-somethings-wrong">When something's wrong</a></li></ul></nav></aside>
+</div>
+</body>
+</html>

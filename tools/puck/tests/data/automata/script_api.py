@@ -9,6 +9,15 @@ class Input:
         return 0.0
 
 
+class Transform:
+    """Where an entity is."""
+
+    @property
+    def position(self) -> tuple[float, float, float]:
+        """Its position."""
+        return (0.0, 0.0, 0.0)
+
+
 class Context:
     """The ``ctx`` every script function receives."""
 
@@ -20,6 +29,9 @@ class Context:
     def log(self, *parts: object) -> None:
         """Writes to the Console."""
 
+    def __getattr__(self, name):
+        return None
+
 
 class Entity:
     """A scene entity as seen by a script."""
@@ -27,6 +39,14 @@ class Entity:
     def __init__(self, host, entity_id):
         self.id = entity_id
         self.name = ""
+
+    @property
+    def transform(self) -> Transform:
+        """Position, rotation and scale."""
+        return Transform()
+
+    def despawn(self) -> None:
+        """Removes it."""
 
     def _private(self):
         pass

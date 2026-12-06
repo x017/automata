@@ -976,9 +976,9 @@ after physics.
   keep a few numbers per block instead of triangles. **Convert to Mesh** is
   the way out to a plain mesh when a shape needs more than that.
 
-## 12. AI game-making through MCP 🟢 in progress
+## 12. AI game-making through MCP ✅ done
 
-Status: J1a, J1b, J2a and J2b are done. The server is **Puck**
+Status: Track J is done (J1a–J2c). The server is **Puck**
 (`puck-mcp`). It lives in this repository as the self-contained package
 `tools/puck` for now (the user's choice), ready to move to its own
 repository.
@@ -986,7 +986,13 @@ repository.
 - It also drives the open editor live over the link (its `editor_*`
   tools), or an editor without a window (`oberon serve`).
 
-J2c is next: setup guides, scripted game tasks in CI, and publishing.
+- Setup guides cover Claude Code, Cursor, Codex, VS Code and Claude
+  Desktop. `puck-mcp --client-config` prints each client's snippet.
+- A scripted MCP client builds a platformer, a shooter and a 3D walk in CI.
+- Releases come from a `puck-v*` tag: PyPI, then the MCP registry as
+  `io.github.x017/puck`.
+- The first release waits on one step only you can do: a trusted
+  publisher on pypi.org (details under J2c in the roadmap).
 
 ROADMAP J1–J2. Asked for after H1c: "a full fledged MCP capable of
 creating games with Claude Code, Cursor and other harnesses", added to the

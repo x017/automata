@@ -12,6 +12,7 @@ installs it), its type errors are added too.
 from __future__ import annotations
 
 import ast
+import difflib
 import json
 import os
 import subprocess
@@ -28,6 +29,9 @@ API_FILES = {
 #: Behaviour-script hooks and the parameters Oberon passes them.
 HOOKS = {"start": 2, "update": 2, "stop": 2}
 
+#: The classes of a hook's parameters, in order.
+HOOK_PARAMETERS = ("automata.script_api.Entity", "automata.script_api.Context")
+
 
 @dataclass
 class Entry:
@@ -38,6 +42,9 @@ class Entry:
     signature: str
     doc: str
     members: list[Entry] = field(default_factory=list)
+    #: A class whose instances answer names it doesn't list (``__getattr__``),
+    #: or one with base classes: its members can't be checked.
+    open_ended: bool = False
 
     def short(self) -> dict[str, Any]:
         """Name, kind, signature and the doc's first line."""
@@ -194,6 +201,10 @@ def _entry(prefix: str, node: ast.stmt, lines: list[str]) -> Entry | None:
         name = f"{prefix}.{node.name}"
         bases = ", ".join(ast.unparse(b) for b in node.bases)
         cls = Entry(name, "class", f"class {node.name}({bases})" if bases else f"class {node.name}", ast.get_docstring(node) or "")
+        cls.open_ended = bool(node.bases) or any(
+            isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in ("__getattr__", "__getattribute__")
+            for n in ast.walk(node)
+        )
         seen: dict[str, Entry] = {}
         for item in node.body:
             member = _member(name, item)
@@ -281,6 +292,7 @@ def check_source(code: str, filename: str, api: ApiIndex | None) -> list[dict[st
     problems: list[dict[str, Any]] = []
     if api is not None:
         problems += _unknown_names(tree, api)
+        problems += _unknown_members(tree, api)
     for node in tree.body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in HOOKS:
             count = len(node.args.posonlyargs) + len(node.args.args)
@@ -326,6 +338,55 @@ def _unknown_names(tree: ast.Module, api: ApiIndex) -> list[dict[str, Any]]:
             if node.attr not in api.exports[module] and not node.attr.startswith("__"):
                 problems.append(_unknown(node, module, node.attr, api))
     return problems
+
+
+def _unknown_members(tree: ast.Module, api: ApiIndex) -> list[dict[str, Any]]:
+    """`entity.position` in a hook, where Entity has no `position`: names read
+    on a hook's parameters that their class doesn't have."""
+    problems: list[dict[str, Any]] = []
+    for node in tree.body:
+        if not (isinstance(node, ast.FunctionDef) and node.name in HOOKS):
+            continue
+        params = [a.arg for a in [*node.args.posonlyargs, *node.args.args]][: len(HOOK_PARAMETERS)]
+        assigned = {
+            n.id for n in ast.walk(node) if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del))
+        }
+        for param, cls_name in zip(params, HOOK_PARAMETERS):
+            cls = api.entries.get(cls_name)
+            if cls is None or cls.open_ended or param in assigned:
+                continue
+            members = {m.name.rsplit(".", 1)[1] for m in cls.members}
+            short = cls_name.rsplit(".", 1)[1]
+            for sub in ast.walk(node):
+                if (
+                    isinstance(sub, ast.Attribute)
+                    and isinstance(sub.value, ast.Name)
+                    and sub.value.id == param
+                    and sub.attr not in members
+                    and not sub.attr.startswith("__")
+                ):
+                    problems.append(
+                        {
+                            "severity": "error",
+                            "line": sub.lineno,
+                            "column": sub.col_offset + 1,
+                            "message": f"{short} has no {sub.attr}{_member_hint(api, short, param, sub.attr, members)}",
+                            "source": "puck",
+                        }
+                    )
+    return sorted(problems, key=lambda p: (p["line"], p["column"]))
+
+
+def _member_hint(api: ApiIndex, cls: str, param: str, name: str, members: set[str]) -> str:
+    near = difflib.get_close_matches(name, sorted(members), n=3, cutoff=0.6)
+    # Position, rotation and scale live on the entity's transform.
+    transform = api.entries.get("automata.script_api.Transform")
+    if cls == "Entity" and transform is not None and "transform" in members:
+        if name in {m.name.rsplit(".", 1)[1] for m in transform.members}:
+            return f"; did you mean {param}.transform.{name}?"
+    if near:
+        return f"; did you mean {', '.join(f'{param}.{n}' for n in near)}?"
+    return f"; script_api('{cls}') lists what it has"
 
 
 def _unknown(node: ast.AST, module: str, name: str, api: ApiIndex) -> dict[str, Any]:
