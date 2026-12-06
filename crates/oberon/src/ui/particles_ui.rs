@@ -1,5 +1,5 @@
 //! The Particle Emitter section's Particles 2.0 rows: forces, collisions,
-//! trails and lights (curves, gradients and sub-emitters are set in scene
+//! trails, lights and where (and how far away) it simulates (curves, gradients and sub-emitters are set in scene
 //! files, scripts and `.particles` effects).
 
 use automata_scene::{ParticleCollision, ParticleEmitter};
@@ -70,6 +70,25 @@ impl Ui {
                 Flag::ParticleSheetRandom,
             );
         }
+        y = self.choice_row(canvas, x, y, w, e, "Simulation", Choice::ParticleSimulation);
+        y = self.float_row(
+            canvas,
+            x,
+            y,
+            w,
+            e,
+            "LOD Distance",
+            Field::ParticleLodDistance,
+        );
+        y = self.float_row(
+            canvas,
+            x,
+            y,
+            w,
+            e,
+            "Cull Distance",
+            Field::ParticleCullDistance,
+        );
         match extras(emitter) {
             Some(text) => self.gfx_note(canvas, x, y, w, &text),
             None => y,

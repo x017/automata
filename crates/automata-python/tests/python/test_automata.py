@@ -1802,7 +1802,7 @@ def test_particle_emitter_presets_fields_and_errors():
     assert fire.color[0] > 1.0, "fire glows"
     assert at.ParticleEmitter.presets() == [
         "fire", "smoke", "sparks", "dust", "splash", "magic", "motes", "embers",
-        "fireworks", "starburst", "debris", "swirl",
+        "fireworks", "starburst", "debris", "swirl", "waterfall", "spell",
     ]
     calm = fire.replace(rate=10, color=(1, 0.5, 0.2))
     assert calm.preset_name is None and calm.rate == 10.0
@@ -1860,6 +1860,18 @@ def test_particle_emitters_2_curves_collisions_sub_emitters_and_lights():
         at.ParticleEmitter(size_curve=[(0, 1, 2)])
     with pytest.raises(ValueError):
         at.ParticleEmitter(collision="splat")
+
+
+def test_particle_emitters_choose_where_they_simulate_and_thin_with_distance():
+    waterfall = at.ParticleEmitter.preset("waterfall")
+    assert waterfall.max_particles >= 2048 and waterfall.simulation == "auto"
+    assert waterfall.lod_distance == 30.0 and waterfall.cull_distance == 150.0
+    e = at.ParticleEmitter(simulation="GPU", lod_distance=-5, cull_distance=80)
+    assert e.simulation == "gpu" and e.lod_distance == 0.0 and e.cull_distance == 80.0
+    assert at.ParticleEmitter().simulation == "auto"
+    assert at.ParticleEmitter.preset("spell").gradient[0][0] == 0.0
+    with pytest.raises(ValueError):
+        at.ParticleEmitter(simulation="tpu")
 
 
 _FIELDS = set(at.ParticleEmitter().__dir__()) - {"replace", "preset_name", "preset", "presets"}
@@ -1941,6 +1953,44 @@ def test_scene_scripts_burst_particles(tmp_path):
     at.run_scene(str(tmp_path / "level.ron"), headless=True, max_frames=6, update=after)
     assert max(seen) == 3, seen
     assert attrs.get("bad_lava") and attrs.get("bad_shape"), attrs
+
+
+def test_particle_effect_files_load_save_and_burst(tmp_path):
+    (tmp_path / "effects").mkdir()
+    boom = at.ParticleEmitter.preset("starburst", color=(0.2, 1, 0.4, 1))
+    boom.save(str(tmp_path / "effects" / "boom.particles"))
+    back = at.ParticleEmitter.load(str(tmp_path / "effects" / "boom.particles"))
+    assert back == boom and back.preset_name is None
+    assert at.ParticleEmitter.load(str(tmp_path / "effects" / "boom.particles"), burst=5).burst == 5
+    with pytest.raises(OSError):
+        at.ParticleEmitter.load(str(tmp_path / "gone.particles"))
+    (tmp_path / "bad.particles").write_text("(rate: \"fast\")")
+    with pytest.raises(ValueError):
+        at.ParticleEmitter.load(str(tmp_path / "bad.particles"))
+    (tmp_path / "cast.py").write_text(
+        "def update(entity, ctx):\n"
+        "    if ctx.time.frame == 1:\n"
+        "        ctx.particles.burst('effects/boom.particles', entity, count=12)\n"
+        "        try:\n"
+        "            ctx.particles.burst('effects/gone.particles', entity)\n"
+        "        except OSError:\n"
+        "            entity.attributes['missing'] = True\n"
+    )
+    scene = at.Scene()
+    mage = at.Entity("mage").add(at.Transform())
+    mage.script = "cast.py"
+    scene.add(mage)
+    (tmp_path / "level.ron").write_text(scene.to_ron())
+    seen = []
+    attrs = {}
+
+    def after(ctx):
+        seen.append(ctx.scene.entity_count)
+        attrs.update(ctx.scene["mage"].attributes)
+
+    at.run_scene(str(tmp_path / "level.ron"), headless=True, max_frames=6, update=after)
+    assert max(seen) == 2, seen
+    assert attrs.get("missing"), attrs
 
 
 ROBOT = Path(__file__).resolve().parents[4] / "examples/oberon/robot_plaza/models/robot.glb"

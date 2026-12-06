@@ -1529,6 +1529,18 @@ fn check_particles(
             "{who}: particles that follow the camera wrap around it, so they don't collide"
         )));
     }
+    if e.simulation == automata_scene::ParticleSimulation::Gpu && !e.can_simulate_on_gpu() {
+        out.push(Message::warn(format!(
+            "{who}: simulation is \"gpu\", but collisions, sub-emitters, trails, ribbons, \
+             meshes, lights and follow_camera need the CPU, so it runs there"
+        )));
+    }
+    if e.cull_distance > 0.0 && e.lod_distance >= e.cull_distance {
+        out.push(Message::warn(format!(
+            "{who}: lod_distance ({}) is past cull_distance ({}), so it never thins out",
+            e.lod_distance, e.cull_distance
+        )));
+    }
 }
 
 fn check_post_shader(project: &Path, base: &Path, who: &str, rel: &str, out: &mut Vec<Message>) {
@@ -3741,6 +3753,17 @@ mod tests {
                         ..ParticleEmitter::default()
                     },
                 ),
+                emitter(
+                    "Heavy",
+                    ParticleEmitter {
+                        simulation: automata_scene::ParticleSimulation::Gpu,
+                        trail: 0.3,
+                        lod_distance: 80.0,
+                        cull_distance: 40.0,
+                        ..ParticleEmitter::default()
+                    },
+                ),
+                emitter("Falls", ParticleEmitter::preset("waterfall").unwrap()),
             ],
         };
         std::fs::write(dir.join("fx.ron"), scene.to_ron().unwrap()).unwrap();
@@ -3776,6 +3799,9 @@ mod tests {
             has("Error Chain: sub-emitter effect \"kaboom\""),
             "{texts:#?}"
         );
+        assert!(has("Warning Heavy: simulation is \"gpu\""), "{texts:#?}");
+        assert!(has("Warning Heavy: lod_distance (80)"), "{texts:#?}");
+        assert!(!has("Falls"), "{texts:#?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

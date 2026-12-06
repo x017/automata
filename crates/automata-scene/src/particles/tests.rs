@@ -394,7 +394,7 @@ fn fields_set_by_name_clamp_and_reject_nonsense() {
     assert!(e
         .set_field("color", &FieldValue::Numbers(vec![1.0]))
         .is_err());
-    assert_eq!(ParticleEmitter::FIELDS.len(), 52);
+    assert_eq!(ParticleEmitter::FIELDS.len(), 55);
     // Every field a script can set is one the scene file holds (the
     // Particles 2.0 ones once they're set: see the test below).
     let saved = ParticleEmitter::default().to_ron();
@@ -411,6 +411,7 @@ fn fields_set_by_name_clamp_and_reject_nonsense() {
             FieldValue::Numbers(vec![1.0; 3]),
             FieldValue::Numbers(vec![1.0; 2]),
             FieldValue::Text("bounce".into()),
+            FieldValue::Text("gpu".into()),
             FieldValue::List(vec![FieldValue::Numbers(vec![0.0, 1.0, 1.0, 1.0, 1.0])]),
             FieldValue::List(vec![FieldValue::Map(vec![(
                 "effect".into(),
@@ -1196,6 +1197,9 @@ fn files_leave_out_particles_2_fields_at_their_defaults() {
         lights: 2,
         light_intensity: 4.0,
         light_range: 7.0,
+        simulation: ParticleSimulation::Gpu,
+        lod_distance: 20.0,
+        cull_distance: 90.0,
         ..ParticleEmitter::default()
     };
     let text = changed.to_ron();
@@ -1209,4 +1213,238 @@ fn files_leave_out_particles_2_fields_at_their_defaults() {
         ParticleEmitter::from_ron(&changed.to_ron()).unwrap(),
         changed
     );
+}
+
+// ---- K1b: GPU simulation, culling, distance LOD ----
+
+#[test]
+fn big_plain_emitters_ask_for_the_gpu_and_the_rest_stay_on_the_cpu() {
+    let waterfall = ParticleEmitter::preset("waterfall").unwrap();
+    assert!(waterfall.max_particles >= GPU_AUTO_PARTICLES);
+    assert!(waterfall.wants_gpu());
+    // Small ones stay on the CPU unless asked.
+    let spell = ParticleEmitter::preset("spell").unwrap();
+    assert!(spell.can_simulate_on_gpu() && !spell.wants_gpu());
+    let asked = ParticleEmitter {
+        simulation: ParticleSimulation::Gpu,
+        ..spell
+    };
+    assert!(asked.wants_gpu());
+    // What needs the CPU keeps it there, whatever's asked.
+    for needs_cpu in [
+        ParticleEmitter {
+            trail: 0.2,
+            ..waterfall.clone()
+        },
+        ParticleEmitter {
+            collision: ParticleCollision::Bounce,
+            ..waterfall.clone()
+        },
+        ParticleEmitter {
+            lights: 1,
+            ..waterfall.clone()
+        },
+        ParticleEmitter {
+            mesh: "cube".into(),
+            ..waterfall.clone()
+        },
+        ParticleEmitter {
+            follow_camera: true,
+            ..waterfall.clone()
+        },
+        ParticleEmitter::preset("fireworks").unwrap(),
+    ] {
+        assert!(!ParticleEmitter {
+            simulation: ParticleSimulation::Gpu,
+            ..needs_cpu
+        }
+        .wants_gpu());
+    }
+    assert!(!ParticleEmitter {
+        simulation: ParticleSimulation::Cpu,
+        ..waterfall
+    }
+    .wants_gpu());
+    // Every preset but the waterfall stays on the CPU by default.
+    let on_gpu: Vec<&str> = PRESETS
+        .into_iter()
+        .filter(|p| ParticleEmitter::preset(p).unwrap().wants_gpu())
+        .collect();
+    assert_eq!(on_gpu, ["Waterfall"]);
+}
+
+#[test]
+fn gpu_emitters_keep_a_clock_and_hand_the_renderer_a_steady_record() {
+    let mut world = SceneWorld::new();
+    let e = place(
+        &mut world,
+        ParticleEmitter::preset("waterfall").unwrap(),
+        Vec3::new(0.0, 5.0, 0.0),
+    );
+    world.insert_one(e, GpuParticles).unwrap();
+    run(&mut world, 1.0);
+    let s = state(&world, e);
+    assert!(s.on_gpu());
+    assert_eq!(s.positions().count(), 0, "the GPU holds them");
+    let clock = s.gpu.as_ref().unwrap();
+    assert!(
+        (2_300..=2_500).contains(&clock.spawned),
+        "{}",
+        clock.spawned
+    );
+    assert!((0.99..1.01).contains(&clock.time));
+    assert_eq!(s.len() as u64, clock.spawned, "none has died yet");
+
+    let mut draw = automata_renderer::DrawList::new();
+    crate::record_draw_list(&world, &mut draw);
+    assert!(draw.particle_batches().is_empty());
+    let first = draw.gpu_particle_emitters()[0].clone();
+    assert_eq!(first.capacity, 6_000);
+    assert_eq!(first.spawned, clock.spawned);
+    assert_eq!(first.place.w_axis.truncate(), Vec3::new(0.0, 5.0, 0.0));
+    assert!((first.acceleration.y + 9.8).abs() < 1e-5);
+    // Its key holds from frame to frame; its counters only grow.
+    run(&mut world, 1.0);
+    let mut draw = automata_renderer::DrawList::new();
+    crate::record_draw_list(&world, &mut draw);
+    let second = &draw.gpu_particle_emitters()[0];
+    assert_eq!(second.key, first.key);
+    assert!(second.time > first.time && second.spawned > first.spawned);
+    // About rate x lifetime alive once it's running steadily.
+    assert!((3_000..=6_000).contains(&second.alive), "{}", second.alive);
+
+    // Back on the CPU (the marker goes): particles again.
+    world.remove_one::<GpuParticles>(e).unwrap();
+    run(&mut world, 0.2);
+    let s = state(&world, e);
+    assert!(!s.on_gpu() && s.positions().count() > 100);
+}
+
+#[test]
+fn gpu_one_shots_finish_when_their_last_particle_would_be_gone() {
+    let mut world = SceneWorld::new();
+    let e = place(
+        &mut world,
+        ParticleEmitter {
+            simulation: ParticleSimulation::Gpu,
+            one_shot: true,
+            rate: 0.0,
+            burst: 300,
+            lifetime: [0.3, 0.5],
+            ..ParticleEmitter::default()
+        },
+        Vec3::ZERO,
+    );
+    world.insert_one(e, GpuParticles).unwrap();
+    run(&mut world, 0.2);
+    assert_eq!(state(&world, e).len(), 300);
+    run(&mut world, 0.5);
+    assert!(!world.contains(e), "despawned once they're all gone");
+}
+
+#[test]
+fn distance_thins_far_emitters_and_culls_the_farthest() {
+    let mut world = SceneWorld::new();
+    world.spawn((automata_renderer::Camera3D::new(Vec3::ZERO, Vec3::NEG_Z),));
+    let emitter = ParticleEmitter {
+        rate: 200.0,
+        max_particles: 2_000,
+        lifetime: [5.0, 5.0],
+        lod_distance: 10.0,
+        cull_distance: 60.0,
+        ..ParticleEmitter::default()
+    };
+    let near = place(&mut world, emitter.clone(), Vec3::new(0.0, 0.0, -5.0));
+    let far = place(&mut world, emitter.clone(), Vec3::new(0.0, 0.0, -40.0));
+    let gone = place(&mut world, emitter.clone(), Vec3::new(0.0, 0.0, -80.0));
+    run(&mut world, 1.0);
+    let (n, f, g) = (
+        state(&world, near).len(),
+        state(&world, far).len(),
+        state(&world, gone).len(),
+    );
+    assert!((190..=210).contains(&n), "{n}");
+    // A quarter of the rate at four times the distance.
+    assert!((40..=60).contains(&f), "{f}");
+    assert_eq!(g, 0);
+    assert!((state(&world, far).lod() - 0.25).abs() < 1e-5);
+    assert!(state(&world, gone).culled());
+    let mut draw = automata_renderer::DrawList::new();
+    crate::record_draw_list(&world, &mut draw);
+    assert_eq!(
+        draw.particle_batches().len(),
+        2,
+        "the culled one draws nothing"
+    );
+
+    // Editors' previews show everything.
+    let mut preview = SceneWorld::new();
+    preview.spawn((automata_renderer::Camera3D::new(Vec3::ZERO, Vec3::NEG_Z),));
+    let far = place(&mut preview, emitter, Vec3::new(0.0, 0.0, -80.0));
+    for _ in 0..60 {
+        preview_particles(&mut preview, 1.0 / 60.0);
+    }
+    assert!(state(&preview, far).len() > 150);
+}
+
+#[test]
+fn batches_carry_a_sphere_round_every_particle() {
+    let mut world = SceneWorld::new();
+    for (i, name) in ["fire", "smoke", "magic", "swirl", "spell"]
+        .iter()
+        .enumerate()
+    {
+        #[allow(clippy::cast_precision_loss)]
+        let at = Vec3::new(i as f32 * 4.0, 1.0, -3.0);
+        place(&mut world, ParticleEmitter::preset(name).unwrap(), at);
+    }
+    run(&mut world, 1.5);
+    let mut draw = automata_renderer::DrawList::new();
+    crate::record_draw_list(&world, &mut draw);
+    assert_eq!(draw.particle_batches().len(), 5);
+    for batch in draw.particle_batches() {
+        let (center, radius) = batch.bounds.expect("bounds");
+        for p in &batch.instances {
+            let d = Vec3::from(p.position).distance(center);
+            assert!(d <= radius + 1e-3, "{d} > {radius}");
+        }
+    }
+}
+
+#[test]
+fn an_emitters_reach_holds_its_particles() {
+    for name in PRESETS {
+        let e = ParticleEmitter::preset(name).unwrap();
+        if e.follow_camera || e.collision != ParticleCollision::None {
+            continue;
+        }
+        let mut world = SceneWorld::new();
+        let at = Vec3::new(3.0, 2.0, 1.0);
+        let entity = place(&mut world, e.clone(), at);
+        let mut farthest = 0.0_f32;
+        for _ in 0..180 {
+            simulate_particles(&mut world, 1.0 / 60.0);
+            if let Ok(s) = world.get::<&ParticleState>(entity) {
+                for p in s.positions() {
+                    let p = if e.world_space { p } else { p + at };
+                    farthest = farthest.max(p.distance(at));
+                }
+            }
+        }
+        assert!(farthest <= e.reach(), "{name}: {farthest} > {}", e.reach());
+    }
+}
+
+#[test]
+fn gpu_tables_match_how_cpu_particles_look() {
+    let e = ParticleEmitter::preset("spell").unwrap();
+    let (size, speed, colors) = super::draw::gpu_tables_for_test(&e);
+    assert!((size[0] - 0.0).abs() < 1e-6 && (size[31] - 1.0).abs() < 1e-6);
+    assert!(speed.iter().all(|&s| (s - 1.0).abs() < 1e-6));
+    // The gradient's first key, faded in from nothing, and its last.
+    assert_eq!(colors[0][3], 0.0);
+    assert!((colors[31][0] - 2.0).abs() < 1e-5);
+    assert_eq!(colors[31][3], 0.0);
+    let mid = colors[16];
+    assert!(mid[2] > 2.0 && mid[3] > 0.5, "{mid:?}");
 }

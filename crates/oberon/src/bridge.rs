@@ -2283,7 +2283,8 @@ fn particle_field(value: &Json) -> automata_scene::ParticleField {
 fn parse_burst(v: &Json) -> Option<BurstRequest> {
     use automata_scene::ParticleEmitter;
     let mut emitter = match v.get("e").and_then(Json::as_str) {
-        Some(name) => ParticleEmitter::preset(name)?,
+        // A preset or a `.particles` file (the script sends its full path).
+        Some(name) => ParticleEmitter::effect(name).ok()?,
         None => ParticleEmitter::default(),
     };
     for (key, value) in v.get("f").and_then(Json::as_obj).unwrap_or_default() {
@@ -2710,6 +2711,27 @@ mod tests {
         assert_eq!(bursts[1].direction, None);
         assert_eq!(bursts[1].count, None);
         assert_eq!(emits, vec![(7, 5)]);
+
+        // A `.particles` file, by the full path the script sends.
+        let dir = std::env::temp_dir().join(format!("oberon-burst-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("boom.particles");
+        let boom = automata_scene::ParticleEmitter {
+            rate: 0.0,
+            burst: 9,
+            ..automata_scene::ParticleEmitter::preset("spell").unwrap()
+        };
+        std::fs::write(&file, boom.to_ron()).unwrap();
+        let path = file.to_string_lossy().replace('\\', "/");
+        let msg = parse_msg(&format!(
+            r#"{{"op":"frame","frame":1,"writes":[],"bursts":[{{"e":"{path}","f":{{}},"p":[0,0,0]}},{{"e":"{path}x","f":{{}},"p":[0,0,0]}}],"emits":[]}}"#
+        ));
+        let Some(BridgeMsg::Frame(FrameReply { bursts, .. })) = msg else {
+            panic!("{msg:?}");
+        };
+        assert_eq!(bursts.len(), 1, "a missing file drops the burst");
+        assert_eq!(bursts[0].emitter, boom);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

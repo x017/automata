@@ -1,0 +1,701 @@
+(
+    version: 1,
+    entities: [
+        (
+            name: Some("Sun"),
+            directional_light: Some((
+                direction: (0.5, -0.6, -0.4),
+                color: (1.0, 0.62, 0.42),
+                ambient: 0.12,
+                shadows: true,
+            )),
+        ),
+        (
+            name: Some("Environment"),
+            environment: Some((
+                sky_color: (0.55, 0.45, 0.7),
+                ground_color: (0.35, 0.2, 0.15),
+                background: (0.32, 0.18, 0.2),
+                exposure: 1.3,
+                tonemapping: Agx,
+                fog: true,
+                fog_color: (0.32, 0.18, 0.2),
+                fog_density: 0.03,
+                fog_start: 4.0,
+                sky: true,
+                zenith_color: (0.1, 0.09, 0.24),
+                sun_size: 2.6,
+                sun_glow: 1.6,
+                clouds: 0.25,
+                lens_flare: 1.0,
+                ambient_occlusion: 1.0,
+                fog_height: 1.0,
+                fog_falloff: 0.3,
+                fog_sun: 1.5,
+                god_rays: 1.0,
+                depth_of_field: 0.0,
+                focus_distance: 0.0,
+                focus_range: 1.0,
+                toon_bands: 0,
+                toon_softness: 0.15,
+                shadow_tint: (1.0, 1.0, 1.0),
+                rim_light: 0.0,
+                painted_sky: false,
+                outline: 0.0,
+                outline_color: (0.05, 0.04, 0.06),
+                pixelate: 0.0,
+                palette: 0,
+                post: (
+                    bloom: 1.0,
+                    contrast: 1.0,
+                    saturation: 1.0,
+                    temperature: 0.0,
+                    tint: 0.0,
+                    lift: (0.0, 0.0, 0.0),
+                    gamma: (1.0, 1.0, 1.0),
+                    gain: (1.0, 1.0, 1.0),
+                    vignette: 0.0,
+                    grain: 0.0,
+                    chromatic_aberration: 0.0,
+                ),
+                wind: 0.0,
+                wind_direction: 0.0,
+            )),
+        ),
+        (
+            name: Some("Ground"),
+            transform: Some((
+                position: (0.0, -0.1, 3.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (40.0, 0.2, 18.0),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.13, 0.18, 0.11, 1.0),
+                surface: (
+                    roughness: Some(0.95),
+                ),
+            )),
+        ),
+        (
+            name: Some("Cliff"),
+            transform: Some((
+                position: (0.0, 2.8, -5.5),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (14.0, 6.4, 6.0),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.3, 0.29, 0.28, 1.0),
+                surface: (
+                    roughness: Some(0.9),
+                ),
+            )),
+        ),
+        (
+            name: Some("Wet Rock"),
+            transform: Some((
+                position: (0.0, 3.0, -2.49),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (2.8, 6.0, 0.02),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.17, 0.17, 0.18, 1.0),
+                surface: (
+                    roughness: Some(0.25),
+                ),
+            )),
+        ),
+        (
+            name: Some("River"),
+            transform: Some((
+                position: (0.0, 6.01, -4.5),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (2.4, 0.04, 4.0),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.05, 0.12, 0.16, 1.0),
+                surface: (
+                    roughness: Some(0.05),
+                ),
+            )),
+        ),
+        (
+            name: Some("Boulder 1"),
+            transform: Some((
+                position: (-4.6, 0.35, -1.8),
+                rotation_euler: (-0.0, 0.4, -0.0),
+                scale: (1.1, 0.8, 0.9),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.3, 0.29, 0.28, 1.0),
+                surface: (
+                    roughness: Some(0.9),
+                ),
+            )),
+        ),
+        (
+            name: Some("Boulder 2"),
+            transform: Some((
+                position: (-2.3, 0.35, -2.0),
+                rotation_euler: (-0.0, 0.8, -0.0),
+                scale: (1.1, 0.8, 0.9),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.3, 0.29, 0.28, 1.0),
+                surface: (
+                    roughness: Some(0.9),
+                ),
+            )),
+        ),
+        (
+            name: Some("Boulder 3"),
+            transform: Some((
+                position: (2.4, 0.35, -1.8),
+                rotation_euler: (-0.0, 1.2, -0.0),
+                scale: (1.1, 0.8, 0.9),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.3, 0.29, 0.28, 1.0),
+                surface: (
+                    roughness: Some(0.9),
+                ),
+            )),
+        ),
+        (
+            name: Some("Boulder 4"),
+            transform: Some((
+                position: (4.4, 0.35, -2.0),
+                rotation_euler: (-3.1415927, 1.5415927, -3.1415927),
+                scale: (1.1, 0.8, 0.9),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.3, 0.29, 0.28, 1.0),
+                surface: (
+                    roughness: Some(0.9),
+                ),
+            )),
+        ),
+        (
+            name: Some("Pool"),
+            transform: Some((
+                position: (0.0, -0.05, -0.6),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (6.0, 0.12, 3.6),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.05, 0.12, 0.16, 1.0),
+                surface: (
+                    roughness: Some(0.04),
+                    metallic: Some(0.0),
+                ),
+            )),
+        ),
+        (
+            name: Some("Waterfall"),
+            transform: Some((
+                position: (0.0, 6.0, -2.45),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            particle_emitter: Some((
+                emitting: true,
+                rate: 2400.0,
+                burst: 0,
+                duration: 0.0,
+                one_shot: false,
+                max_particles: 6000,
+                lifetime: (1.4, 2.0),
+                shape: Box,
+                shape_size: (1.2, 0.05, 0.12),
+                cone_angle: 10.0,
+                speed: (0.3, 0.8),
+                gravity: 9.8,
+                drag: 0.2,
+                size: (0.16, 0.55),
+                size_spread: 0.4,
+                color: (0.78, 0.88, 0.98, 0.5),
+                color_end: (0.92, 0.96, 1.0, 0.0),
+                fade_in: 0.05,
+                fade_out: 0.35,
+                spin: 0.0,
+                stretch: 0.03,
+                blend: Alpha,
+                lit: true,
+                soft: 0.4,
+                sprite: Puff,
+                texture: "",
+                sheet: (1, 1),
+                world_space: true,
+                follow_camera: false,
+                turbulence: 0.8,
+                turbulence_scale: 0.7,
+                lod_distance: 30.0,
+                cull_distance: 150.0,
+            )),
+        ),
+        (
+            name: Some("Mist"),
+            transform: Some((
+                position: (0.0, 0.3, -1.85),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            particle_emitter: Some((
+                emitting: true,
+                rate: 14.0,
+                burst: 0,
+                duration: 0.0,
+                one_shot: false,
+                max_particles: 100,
+                lifetime: (2.5, 4.0),
+                shape: Box,
+                shape_size: (1.4, 0.1, 0.5),
+                cone_angle: 10.0,
+                speed: (0.5, 0.9),
+                gravity: -0.25,
+                drag: 0.3,
+                size: (0.8, 2.6),
+                size_spread: 0.3,
+                color: (0.8, 0.86, 0.9, 0.18),
+                color_end: (0.9, 0.93, 0.96, 0.0),
+                fade_in: 0.15,
+                fade_out: 0.5,
+                spin: 0.4,
+                stretch: 0.0,
+                blend: Alpha,
+                lit: true,
+                soft: 0.8,
+                sprite: Puff,
+                texture: "",
+                sheet: (1, 1),
+                world_space: true,
+                follow_camera: false,
+            )),
+        ),
+        (
+            name: Some("Spray"),
+            transform: Some((
+                position: (0.0, 0.05, -2.1),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            particle_emitter: Some((
+                emitting: true,
+                rate: 60.0,
+                burst: 0,
+                duration: 0.0,
+                one_shot: false,
+                max_particles: 200,
+                lifetime: (0.6, 1.1),
+                shape: Box,
+                shape_size: (1.2, 0.05, 0.25),
+                cone_angle: 30.0,
+                speed: (1.0, 2.6),
+                gravity: 9.81,
+                drag: 0.4,
+                size: (0.06, 0.18),
+                size_spread: 0.4,
+                color: (0.85, 0.92, 1.0, 0.8),
+                color_end: (0.85, 0.92, 1.0, 0.0),
+                fade_in: 0.0,
+                fade_out: 0.5,
+                spin: 0.0,
+                stretch: 0.02,
+                blend: Alpha,
+                lit: true,
+                soft: 0.2,
+                sprite: Dot,
+                texture: "",
+                sheet: (1, 1),
+                world_space: true,
+                follow_camera: false,
+            )),
+        ),
+        (
+            name: Some("Step 1"),
+            transform: Some((
+                position: (0.0, 0.1, 4.2),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (4.0, 0.2, 1.4),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.5, 0.48, 0.44, 1.0),
+                surface: (
+                    roughness: Some(0.8),
+                ),
+            )),
+        ),
+        (
+            name: Some("Step 2"),
+            transform: Some((
+                position: (0.0, 0.3, 3.7),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (3.4, 0.2, 1.4),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.5, 0.48, 0.44, 1.0),
+                surface: (
+                    roughness: Some(0.8),
+                ),
+            )),
+        ),
+        (
+            name: Some("Step 3"),
+            transform: Some((
+                position: (0.0, 0.5, 3.2),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (2.8, 0.2, 1.4),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.5, 0.48, 0.44, 1.0),
+                surface: (
+                    roughness: Some(0.8),
+                ),
+            )),
+        ),
+        (
+            name: Some("Gate Post Left"),
+            transform: Some((
+                position: (-1.3, 1.9, 2.9),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (0.35, 3.0, 0.35),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.5, 0.48, 0.44, 1.0),
+            )),
+        ),
+        (
+            name: Some("Gate Post Right"),
+            transform: Some((
+                position: (1.3, 1.9, 2.9),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (0.35, 3.0, 0.35),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.5, 0.48, 0.44, 1.0),
+            )),
+        ),
+        (
+            name: Some("Gate Beam"),
+            transform: Some((
+                position: (0.0, 3.5, 2.9),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (3.4, 0.3, 0.45),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.5, 0.48, 0.44, 1.0),
+            )),
+        ),
+        (
+            name: Some("Brazier Pillar"),
+            transform: Some((
+                position: (-3.2, 0.45, 1.6),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (0.4, 0.9, 0.4),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.5, 0.48, 0.44, 1.0),
+            )),
+        ),
+        (
+            name: Some("Brazier Bowl"),
+            transform: Some((
+                position: (-3.2, 0.98, 1.6),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 0.4, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Sphere(
+                    size: 0.7,
+                ),
+                color: (0.36, 0.24, 0.12, 1.0),
+                surface: (
+                    roughness: Some(0.4),
+                    metallic: Some(0.8),
+                ),
+            )),
+        ),
+        (
+            name: Some("Brazier Fire"),
+            transform: Some((
+                position: (-3.2, 1.08, 1.6),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            particle_emitter: Some((
+                emitting: true,
+                rate: 45.0,
+                burst: 0,
+                duration: 0.0,
+                one_shot: false,
+                max_particles: 200,
+                lifetime: (0.6, 1.1),
+                shape: Cone,
+                shape_size: (0.22, 0.05, 0.22),
+                cone_angle: 12.0,
+                speed: (0.6, 1.4),
+                gravity: -1.8,
+                drag: 0.8,
+                size: (0.6, 0.15),
+                size_spread: 0.35,
+                color: (2.0, 1.15, 0.4, 1.0),
+                color_end: (1.2, 0.18, 0.03, 1.0),
+                fade_in: 0.12,
+                fade_out: 0.5,
+                spin: 1.2,
+                stretch: 0.0,
+                blend: Additive,
+                lit: false,
+                soft: 0.3,
+                sprite: Flame,
+                texture: "",
+                sheet: (1, 1),
+                world_space: true,
+                follow_camera: false,
+            )),
+        ),
+        (
+            name: Some("Brazier Light"),
+            transform: Some((
+                position: (-3.2, 1.7, 1.6),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            point_light: Some((
+                color: (1.0, 0.55, 0.22),
+                intensity: 3.0,
+                range: 9.0,
+                radius: 0.2,
+            )),
+        ),
+        (
+            name: Some("Rune Circle"),
+            transform: Some((
+                position: (2.8, 0.01, 1.4),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 0.01, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Sphere(
+                    size: 2.0,
+                ),
+                color: (0.08, 0.08, 0.1, 1.0),
+                surface: (
+                    emissive: (0.5, 0.25, 1.0),
+                    emissive_strength: 0.6,
+                    glow_light: 0.0,
+                ),
+            )),
+        ),
+        (
+            name: Some("Rune Stone 1"),
+            transform: Some((
+                position: (3.95, 0.18, 1.4),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (0.16, 0.36, 0.16),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.5, 0.48, 0.44, 1.0),
+            )),
+        ),
+        (
+            name: Some("Rune Stone 2"),
+            transform: Some((
+                position: (3.375, 0.18, 2.3959),
+                rotation_euler: (-0.0, 1.0472, -0.0),
+                scale: (0.16, 0.36, 0.16),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.5, 0.48, 0.44, 1.0),
+            )),
+        ),
+        (
+            name: Some("Rune Stone 3"),
+            transform: Some((
+                position: (2.225, 0.18, 2.3959),
+                rotation_euler: (-3.1415927, 1.0471926, -3.1415927),
+                scale: (0.16, 0.36, 0.16),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.5, 0.48, 0.44, 1.0),
+            )),
+        ),
+        (
+            name: Some("Rune Stone 4"),
+            transform: Some((
+                position: (1.65, 0.18, 1.4),
+                rotation_euler: (-3.1415927, -0.0000072399803, -3.1415927),
+                scale: (0.16, 0.36, 0.16),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.5, 0.48, 0.44, 1.0),
+            )),
+        ),
+        (
+            name: Some("Rune Stone 5"),
+            transform: Some((
+                position: (2.225, 0.18, 0.4041),
+                rotation_euler: (-3.1415927, -1.0472071, -3.1415927),
+                scale: (0.16, 0.36, 0.16),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.5, 0.48, 0.44, 1.0),
+            )),
+        ),
+        (
+            name: Some("Rune Stone 6"),
+            transform: Some((
+                position: (3.375, 0.18, 0.4041),
+                rotation_euler: (-0.0, -1.0471852, -0.0),
+                scale: (0.16, 0.36, 0.16),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.5, 0.48, 0.44, 1.0),
+            )),
+        ),
+        (
+            name: Some("Ward"),
+            transform: Some((
+                position: (2.8, 0.15, 1.4),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            particle_emitter: Some((
+                emitting: true,
+                rate: 90.0,
+                burst: 0,
+                duration: 0.0,
+                one_shot: false,
+                max_particles: 400,
+                lifetime: (1.0, 1.6),
+                shape: Cone,
+                shape_size: (0.9, 0.1, 0.9),
+                cone_angle: 4.0,
+                speed: (0.2, 0.6),
+                gravity: -0.8,
+                drag: 1.2,
+                size: (0.14, 0.0),
+                size_spread: 0.4,
+                color: (0.5, 0.8, 2.4, 1.0),
+                color_end: (1.8, 0.5, 2.4, 1.0),
+                fade_in: 0.1,
+                fade_out: 0.3,
+                spin: 3.0,
+                stretch: 0.0,
+                blend: Additive,
+                lit: false,
+                soft: 0.0,
+                sprite: Star,
+                texture: "",
+                sheet: (1, 1),
+                world_space: true,
+                follow_camera: false,
+                gradient: [
+                    (0.0, (0.6, 0.9, 2.6, 1.0)),
+                    (0.6, (1.2, 0.6, 2.6, 1.0)),
+                    (1.0, (2.0, 0.4, 1.6, 0.0)),
+                ],
+                vortex: 3.0,
+                attract: 0.8,
+            )),
+            script: Some((
+                path: "scripts/cast.py",
+            )),
+        ),
+        (
+            name: Some("Ward Light"),
+            transform: Some((
+                position: (2.8, 1.0, 1.4),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            point_light: Some((
+                color: (0.6, 0.35, 1.0),
+                intensity: 1.6,
+                range: 6.0,
+                radius: 0.3,
+            )),
+        ),
+        (
+            name: Some("Main Camera"),
+            transform: Some((
+                position: (0.0, 2.6, 9.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            camera_3d: Some((
+                position: (0.0, 2.6, 9.0),
+                target: (0.0, 2.2, -1.0),
+                up: (0.0, 1.0, 0.0),
+                fov_y_degrees: 60.0,
+                near: 0.1,
+                far: 1000.0,
+            )),
+        ),
+    ],
+)

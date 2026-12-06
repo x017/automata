@@ -48,6 +48,7 @@ pub mod material_editor;
 pub mod menus;
 mod motion_ui;
 pub mod palette;
+pub mod particle_editor;
 mod particles_ui;
 pub mod picker;
 mod prefab_brush_ui;
@@ -713,6 +714,9 @@ pub enum Intent {
     /// Create a material file (if missing) and open it in the material
     /// editor.
     NewMaterial(PathBuf),
+    /// Create a particle effect file (if missing, from the Fire preset)
+    /// and open it in the Particle editor.
+    NewParticles(PathBuf),
     /// Create a shader file from the template of its kind (if missing) and
     /// open it in the code editor.
     NewShader {
@@ -957,6 +961,7 @@ impl Intent {
                 | Self::NewScript(_)
                 | Self::NewUiScreen(_)
                 | Self::NewMaterial(_)
+                | Self::NewParticles(_)
                 | Self::NewShader { .. }
                 | Self::NewFolder(_)
                 | Self::DuplicateFile(_)
@@ -1075,6 +1080,8 @@ enum EditTarget {
     UiProp(ui_editor::UiProp),
     /// A material editor property.
     MatProp(material_editor::MatProp),
+    /// A Particle editor field.
+    PartProp(particle_editor::PartProp),
     /// An animation graph editor field.
     AnimProp(anim_editor::AnimProp),
     /// An Animation panel field.
@@ -1381,6 +1388,7 @@ pub struct Ui {
     /// The UI editor (for `.ui.ron` tabs).
     uied: ui_editor::UiEditor,
     mated: material_editor::MaterialEditor,
+    parted: particle_editor::ParticleEditor,
     /// The animation graph editor (for `.anim.ron` tabs).
     animed: anim_editor::AnimEditor,
     /// The Animation panel (dope sheet).
@@ -1506,6 +1514,7 @@ impl Ui {
             code_requests: Vec::new(),
             uied: ui_editor::UiEditor::default(),
             mated: material_editor::MaterialEditor::default(),
+            parted: particle_editor::ParticleEditor::default(),
             animed: anim_editor::AnimEditor::default(),
             keyed: key_editor::KeyEditor::default(),
             timeline: timeline::Timeline::default(),
@@ -1773,6 +1782,10 @@ impl Ui {
             }
             EditTarget::MatProp(prop) => {
                 self.commit_material_prop(prop, &edit.buffer);
+                None
+            }
+            EditTarget::PartProp(prop) => {
+                self.commit_particle_prop(prop, &edit.buffer);
                 None
             }
             EditTarget::AnimProp(prop) => {

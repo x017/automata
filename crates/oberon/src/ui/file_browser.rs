@@ -140,6 +140,7 @@ impl FileDialog {
             DialogKind::NewScript => "New Script",
             DialogKind::NewUiScreen => "New UI Screen",
             DialogKind::NewMaterial => "New Material",
+            DialogKind::NewParticles => "New Particle Effect",
             DialogKind::ChooseMaterial(_) | DialogKind::ChooseBlockMaterial(..) => {
                 "Choose Material"
             }
@@ -181,6 +182,7 @@ impl FileDialog {
             DialogKind::NewMaterial
             | DialogKind::ChooseMaterial(_)
             | DialogKind::ChooseBlockMaterial(..) => "mat.ron",
+            DialogKind::NewParticles => "particles",
             DialogKind::ChooseAnimGraph(_) => "anim.ron",
             DialogKind::AddKeyClip(_) => "clip.ron",
             DialogKind::ChooseCutscene => "cutscene.ron",
@@ -205,6 +207,7 @@ impl FileDialog {
             DialogKind::NewMaterial
             | DialogKind::ChooseMaterial(_)
             | DialogKind::ChooseBlockMaterial(..) => ".mat.ron",
+            DialogKind::NewParticles => ".particles",
             DialogKind::ChooseAnimGraph(_) => ".anim.ron",
             DialogKind::AddKeyClip(_) => ".clip.ron",
             DialogKind::ChooseCutscene => ".cutscene.ron",
@@ -239,6 +242,7 @@ impl FileDialog {
             | DialogKind::ChooseBlockMaterial(..) => {
                 automata_assets::is_material_path(Path::new(name))
             }
+            DialogKind::NewParticles => super::particle_editor::is_particles_path(Path::new(name)),
             DialogKind::ChooseMaterialMap(_) | DialogKind::ImportHeightmap(_) => {
                 automata_assets::material::is_image_path(Path::new(name))
             }
@@ -276,6 +280,7 @@ impl FileDialog {
                 | DialogKind::NewScript
                 | DialogKind::NewUiScreen
                 | DialogKind::NewMaterial
+                | DialogKind::NewParticles
                 | DialogKind::NewShader(_)
         )
     }
@@ -320,6 +325,7 @@ impl FileDialog {
             DialogKind::NewScript
             | DialogKind::NewUiScreen
             | DialogKind::NewMaterial
+            | DialogKind::NewParticles
             | DialogKind::NewShader(_) => "Create",
             DialogKind::ChooseShader(_)
             | DialogKind::ChooseMaterial(_)
@@ -711,6 +717,10 @@ impl Ui {
                 }
                 Some(MATERIALS_DIR)
             }
+            DialogKind::NewParticles => {
+                let _ = std::fs::create_dir_all(root.join(super::particle_editor::EFFECTS_DIR));
+                Some(super::particle_editor::EFFECTS_DIR)
+            }
             DialogKind::ChooseAnimGraph(_) | DialogKind::AddKeyClip(_) => {
                 Some(automata_assets::anim_graph::ANIMS_DIR)
             }
@@ -820,6 +830,10 @@ impl Ui {
             DialogKind::NewMaterial => {
                 let dir = self.start_dir_for(kind);
                 (unique_child(&dir, "material.mat.ron"), None)
+            }
+            DialogKind::NewParticles => {
+                let dir = self.start_dir_for(kind);
+                (unique_child(&dir, "effect.particles"), None)
             }
             DialogKind::NewShader(shader) => {
                 let dir = self.start_dir_for(kind);
@@ -1405,6 +1419,7 @@ impl Ui {
             && fd.kind != DialogKind::NewScript
             && fd.kind != DialogKind::NewUiScreen
             && fd.kind != DialogKind::NewMaterial
+            && fd.kind != DialogKind::NewParticles
             && !matches!(fd.kind, DialogKind::NewShader(_))
         {
             let msg = format!(
@@ -1479,6 +1494,7 @@ impl Ui {
             DialogKind::NewScript => Intent::NewScript(path),
             DialogKind::NewUiScreen => Intent::NewUiScreen(path),
             DialogKind::NewMaterial => Intent::NewMaterial(path),
+            DialogKind::NewParticles => Intent::NewParticles(path),
             DialogKind::NewShader(kind) => Intent::NewShader { path, kind },
             DialogKind::ChooseShader(ShaderTarget::Post(id)) => Intent::SetPostShader {
                 id,

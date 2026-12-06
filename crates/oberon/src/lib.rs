@@ -61,6 +61,7 @@ pub mod lsp;
 pub mod models;
 pub mod net;
 pub mod newproject;
+pub mod particle_preview;
 pub mod play;
 pub mod players;
 pub mod present;

@@ -17,6 +17,7 @@ mod context;
 mod draw;
 mod environment;
 mod error;
+mod gpu_particles;
 mod grass;
 mod light;
 mod material;
@@ -40,6 +41,10 @@ pub use context::{probe_gpu, GpuSummary, RenderContext};
 pub use draw::{DrawList, MeshLod, Sprite};
 pub use environment::{Environment, PostEffects, Tonemapping};
 pub use error::{Error, Result};
+pub use gpu_particles::{
+    GpuEmitterShape, GpuFrameMode, GpuParticleEmitter, GpuParticleFrames, GPU_PARTICLE_SAMPLES,
+    MAX_GPU_PARTICLES,
+};
 pub use grass::{
     blade_mesh as grass_blade_mesh, drawn_blades as grass_drawn_blades, keep_at as grass_keep_at,
     GrassBlade, GrassChunk, GrassField, GrassLook, GrassPusher, MAX_GRASS_PUSHERS,

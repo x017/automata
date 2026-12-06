@@ -110,6 +110,19 @@ impl GraphicsQuality {
         }
     }
 
+    /// The most particles a frame draws: past it, every emitter is thinned
+    /// evenly (each keeps the same share) rather than the last ones being
+    /// cut off.
+    #[must_use]
+    pub fn particle_budget(self) -> usize {
+        match self {
+            Self::Low => 8_192,
+            Self::Medium => 16_384,
+            Self::High => 32_768,
+            Self::Ultra | Self::Beautiful => crate::MAX_PARTICLES_PER_FRAME,
+        }
+    }
+
     /// How far each level of detail reaches, relative to the distances a
     /// mesh's [`crate::MeshLod`] gives: lower presets switch to the simpler
     /// meshes sooner. Draw distances aren't scaled.

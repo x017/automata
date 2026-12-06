@@ -86,6 +86,9 @@ pub struct ParticleBatch {
     /// fading out toward the box's faces, so a small box of dust fills
     /// the air wherever the camera goes. `None` draws them where they are.
     pub wrap: Option<[f32; 3]>,
+    /// A sphere (world space: centre, radius) around every particle: the
+    /// batch isn't drawn while it's out of view. `None` always draws it.
+    pub bounds: Option<(glam::Vec3, f32)>,
 }
 
 /// The built-in particle sprites, all white (particles tint them).
@@ -137,6 +140,24 @@ impl ParticleSprite {
             Self::Puff => (variant % 4, 1),
         };
         sheet_cell(col, row, SHEET_COLS, SHEET_ROWS)
+    }
+
+    /// Its cells in the built-in sheet, for a GPU emitter's particles.
+    #[must_use]
+    pub fn frames(self) -> crate::GpuParticleFrames {
+        let [u, v, ..] = self.uv(0);
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // cell indices
+        let (col, row) = (
+            (u * SHEET_COLS as f32).round() as u32,
+            (v * SHEET_ROWS as f32).round() as u32,
+        );
+        crate::GpuParticleFrames {
+            grid: [SHEET_COLS, SHEET_ROWS],
+            first: row * SHEET_COLS + col,
+            count: self.variants(),
+            fps: 0.0,
+            mode: crate::GpuFrameMode::Random,
+        }
     }
 
     /// Its name in scene files and scripts.
@@ -292,6 +313,16 @@ pub(crate) struct Particles {
 }
 
 impl Particles {
+    /// The particle shader module (the GPU particles draw with it too).
+    pub(crate) fn shader(&self) -> &wgpu::ShaderModule {
+        &self.shader
+    }
+
+    /// The built-in sprite sheet.
+    pub(crate) fn sheet(&self) -> &Texture {
+        &self.sheet
+    }
+
     pub(crate) fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("particles"),
@@ -392,7 +423,6 @@ impl Particles {
         format: wgpu::TextureFormat,
         additive: bool,
     ) -> wgpu::RenderPipeline {
-        let hdr = format == HDR_FORMAT;
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("particles"),
             bind_group_layouts: &[
@@ -403,66 +433,34 @@ impl Particles {
             ],
             immediate_size: 0,
         });
-        let blend = blend_state(hdr, additive);
-        let entry = match (hdr, additive) {
-            (false, false) => "fs_ldr_alpha",
-            (false, true) => "fs_ldr_add",
-            (true, false) => "fs_hdr_alpha",
-            (true, true) => "fs_hdr_add",
-        };
-        let depth_format = if hdr {
-            HDR_DEPTH_FORMAT
-        } else {
-            crate::renderer::DEPTH_FORMAT
-        };
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("particles"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &self.shader,
-                entry_point: Some("vs_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[Some(instance_layout())],
-            },
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleStrip,
-                cull_mode: None,
-                ..wgpu::PrimitiveState::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: depth_format,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &self.shader,
-                entry_point: Some(entry),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(blend),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        })
+        create_particle_pipeline(
+            device,
+            &layout,
+            &self.shader,
+            "vs_main",
+            &[Some(instance_layout())],
+            format,
+            additive,
+        )
     }
 
     /// Uploads the frame's particles, alpha batches sorted back to front
     /// from `eye` (looking along `forward`), and returns what to draw.
+    /// Each batch keeps `keep` (0..1) of its particles, spread evenly
+    /// (the frame's particle budget); batches out of view (by their
+    /// bounds and `view_proj`) are left out.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn upload(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         batches: &[ParticleBatch],
+        view_proj: &glam::Mat4,
         eye: glam::Vec3,
         forward: glam::Vec3,
+        keep: f32,
     ) -> Vec<ParticleRun> {
-        let (instances, runs) = order_batches(batches, eye, forward);
+        let (instances, runs) = order_batches(batches, Some(view_proj), eye, forward, keep);
         if instances.is_empty() {
             return Vec::new();
         }
@@ -589,6 +587,68 @@ fn blend_state(hdr: bool, additive: bool) -> wgpu::BlendState {
     }
 }
 
+/// A particle pipeline: quads from `vertex` (with `buffers`) in
+/// `layout`, blended into `format` (alpha or additive), depth tested but
+/// not written.
+pub(crate) fn create_particle_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    vertex: &str,
+    buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
+    format: wgpu::TextureFormat,
+    additive: bool,
+) -> wgpu::RenderPipeline {
+    let hdr = format == HDR_FORMAT;
+    let blend = blend_state(hdr, additive);
+    let entry = match (hdr, additive) {
+        (false, false) => "fs_ldr_alpha",
+        (false, true) => "fs_ldr_add",
+        (true, false) => "fs_hdr_alpha",
+        (true, true) => "fs_hdr_add",
+    };
+    let depth_format = if hdr {
+        HDR_DEPTH_FORMAT
+    } else {
+        crate::renderer::DEPTH_FORMAT
+    };
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("particles"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some(vertex),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            buffers,
+        },
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleStrip,
+            cull_mode: None,
+            ..wgpu::PrimitiveState::default()
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: depth_format,
+            depth_write_enabled: Some(false),
+            depth_compare: Some(wgpu::CompareFunction::Less),
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        }),
+        multisample: wgpu::MultisampleState::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some(entry),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: Some(blend),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
 /// The per-instance vertex layout (slot 0), four `vec4`s.
 fn instance_layout() -> wgpu::VertexBufferLayout<'static> {
     const ATTRIBUTES: [wgpu::VertexAttribute; 4] = wgpu::vertex_attr_array![
@@ -605,7 +665,7 @@ fn instance_layout() -> wgpu::VertexBufferLayout<'static> {
 }
 
 /// The camera's right and up, which particles face along.
-fn billboard_axes(camera: &crate::Camera3D) -> (glam::Vec3, glam::Vec3) {
+pub(crate) fn billboard_axes(camera: &crate::Camera3D) -> (glam::Vec3, glam::Vec3) {
     let forward = (camera.target - camera.position).normalize_or(glam::Vec3::NEG_Z);
     let mut right = forward.cross(camera.up);
     if right.length_squared() < 1e-8 {
@@ -617,16 +677,21 @@ fn billboard_axes(camera: &crate::Camera3D) -> (glam::Vec3, glam::Vec3) {
 
 /// The frame's instances in draw order, and each batch's run of them:
 /// alpha batches farthest first, each sorted back to front, then additive
-/// ones. At most [`MAX_PARTICLES_PER_FRAME`].
+/// ones. Batches out of view of `view_proj` (when given) are left out.
+/// Each batch keeps `keep` (0..1) of its particles, spread evenly; at most
+/// [`MAX_PARTICLES_PER_FRAME`] in all.
 pub(crate) fn order_batches(
     batches: &[ParticleBatch],
+    view_proj: Option<&glam::Mat4>,
     eye: glam::Vec3,
     forward: glam::Vec3,
+    keep: f32,
 ) -> (Vec<ParticleInstance>, Vec<ParticleRun>) {
     let depth = |p: &ParticleInstance| (glam::Vec3::from(p.position) - eye).dot(forward);
     let mut alpha: Vec<(f32, &ParticleBatch)> = batches
         .iter()
         .filter(|b| b.blend == ParticleBlend::Alpha && !b.instances.is_empty())
+        .filter(|b| view_proj.is_none_or(|m| in_view(b, m)))
         .map(|b| {
             #[allow(clippy::cast_precision_loss)] // counts
             let mean = b.instances.iter().map(depth).sum::<f32>() / b.instances.len() as f32;
@@ -636,7 +701,8 @@ pub(crate) fn order_batches(
     alpha.sort_by(|a, b| b.0.total_cmp(&a.0));
     let additive = batches
         .iter()
-        .filter(|b| b.blend == ParticleBlend::Additive && !b.instances.is_empty());
+        .filter(|b| b.blend == ParticleBlend::Additive && !b.instances.is_empty())
+        .filter(|b| view_proj.is_none_or(|m| in_view(b, m)));
     let mut instances = Vec::new();
     let mut runs = Vec::new();
     for (sorted, batch) in alpha
@@ -649,7 +715,15 @@ pub(crate) fn order_batches(
             break;
         }
         let start = instances.len();
-        instances.extend(batch.instances.iter().take(room));
+        let len = batch.instances.len();
+        let wanted = thinned(len, keep).min(room);
+        if wanted == len {
+            instances.extend(batch.instances.iter());
+        } else {
+            // Evenly through the batch, so the whole effect thins out
+            // rather than its newest particles going missing.
+            instances.extend((0..wanted).map(|i| batch.instances[i * len / wanted]));
+        }
         if let Some(size) = batch.wrap {
             for p in &mut instances[start..] {
                 wrap_around(p, eye, size);
@@ -668,6 +742,38 @@ pub(crate) fn order_batches(
         });
     }
     (instances, runs)
+}
+
+/// Whether a batch can be in view of `view_proj` (always, without bounds).
+pub(crate) fn in_view(batch: &ParticleBatch, view_proj: &glam::Mat4) -> bool {
+    batch
+        .bounds
+        .is_none_or(|(center, radius)| crate::camera::sphere_in_frustum(view_proj, center, radius))
+}
+
+/// How many of `len` particles to draw keeping `keep` (0..1) of them: at
+/// least one of a batch that has any.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss
+)] // counts
+pub(crate) fn thinned(len: usize, keep: f32) -> usize {
+    if keep >= 1.0 || keep.is_nan() || len == 0 {
+        return len;
+    }
+    ((len as f32 * keep.max(0.0)).ceil() as usize).clamp(1, len)
+}
+
+/// The share of particles a frame keeps when `total` want drawing and it
+/// may draw `budget`.
+#[allow(clippy::cast_precision_loss)] // counts
+pub(crate) fn budget_share(total: usize, budget: usize) -> f32 {
+    if total <= budget || total == 0 {
+        1.0
+    } else {
+        budget as f32 / total as f32
+    }
 }
 
 /// Moves `p` to its copy nearest `eye` in a grid of `size` boxes, and
@@ -706,7 +812,7 @@ mod tests {
             ..ParticleBatch::default()
         };
         let eye = glam::Vec3::new(0.0, 0.0, 1.0);
-        let (instances, _) = order_batches(&[batch], eye, glam::Vec3::NEG_Z);
+        let (instances, _) = order_batches(&[batch], None, eye, glam::Vec3::NEG_Z, 1.0);
         // -23 is 24 m behind the eye: its copy 6 m farther in front is
         // nearer (within the 10 m box's half), and it faces outward so it
         // fades; -0.5 is well inside and keeps all its colour.
@@ -720,8 +826,37 @@ mod tests {
             wrap: Some([10.0, 10.0, 10.0]),
             ..ParticleBatch::default()
         };
-        let (instances, _) = order_batches(&[edge], eye, glam::Vec3::NEG_Z);
+        let (instances, _) = order_batches(&[edge], None, eye, glam::Vec3::NEG_Z, 1.0);
         assert!(instances[0].color[3] < 0.5, "near the box's face it fades");
+    }
+
+    #[test]
+    fn batches_out_of_view_are_left_out() {
+        let camera = crate::Camera3D::new(glam::Vec3::new(0.0, 0.0, 5.0), glam::Vec3::ZERO);
+        let view_proj = camera.view_proj((1600, 900));
+        let batch = |z: f32, bounds| ParticleBatch {
+            instances: vec![at(z)],
+            bounds,
+            ..ParticleBatch::default()
+        };
+        let behind = Some((glam::Vec3::new(0.0, 0.0, 9.0), 1.0));
+        let ahead = Some((glam::Vec3::ZERO, 1.0));
+        let batches = [batch(9.0, behind), batch(0.0, ahead), batch(9.5, None)];
+        let (instances, runs) = order_batches(
+            &batches,
+            Some(&view_proj),
+            camera.position,
+            glam::Vec3::NEG_Z,
+            1.0,
+        );
+        assert_eq!(
+            runs.len(),
+            2,
+            "the one behind is culled; no bounds always draws"
+        );
+        assert_eq!(instances.len(), 2);
+        let (_, all) = order_batches(&batches, None, camera.position, glam::Vec3::NEG_Z, 1.0);
+        assert_eq!(all.len(), 3);
     }
 
     #[test]
@@ -744,7 +879,8 @@ mod tests {
             batch(&[-20.0], ParticleBlend::Alpha),
             batch(&[], ParticleBlend::Alpha),
         ];
-        let (instances, runs) = order_batches(&batches, glam::Vec3::ZERO, glam::Vec3::NEG_Z);
+        let (instances, runs) =
+            order_batches(&batches, None, glam::Vec3::ZERO, glam::Vec3::NEG_Z, 1.0);
         let zs: Vec<f32> = instances.iter().map(|p| p.position[2]).collect();
         assert_eq!(zs, [-20.0, -8.0, -4.0, -2.0, -1.0, -5.0]);
         assert_eq!(runs.len(), 3, "the empty batch draws nothing");
@@ -759,10 +895,53 @@ mod tests {
             instances: vec![at(-1.0); MAX_PARTICLES_PER_FRAME + 10],
             ..ParticleBatch::default()
         };
-        let (instances, runs) =
-            order_batches(&[big.clone(), big], glam::Vec3::ZERO, glam::Vec3::NEG_Z);
+        let (instances, runs) = order_batches(
+            &[big.clone(), big],
+            None,
+            glam::Vec3::ZERO,
+            glam::Vec3::NEG_Z,
+            1.0,
+        );
         assert_eq!(instances.len(), MAX_PARTICLES_PER_FRAME);
         assert_eq!(runs.len(), 1);
+    }
+
+    #[test]
+    fn over_budget_every_batch_thins_evenly() {
+        let batch = |n: usize| ParticleBatch {
+            instances: (0..n)
+                .map(|i| {
+                    #[allow(clippy::cast_precision_loss)]
+                    let x = i as f32;
+                    ParticleInstance {
+                        position: [x, 0.0, -1.0],
+                        ..at(-1.0)
+                    }
+                })
+                .collect(),
+            blend: ParticleBlend::Additive,
+            ..ParticleBatch::default()
+        };
+        let share = budget_share(3000, 1000);
+        assert!((share - 1.0 / 3.0).abs() < 1e-6);
+        assert!((budget_share(500, 1000) - 1.0).abs() < f32::EPSILON);
+        let (instances, runs) = order_batches(
+            &[batch(2400), batch(600), batch(1)],
+            None,
+            glam::Vec3::ZERO,
+            glam::Vec3::NEG_Z,
+            share,
+        );
+        let lens: Vec<u32> = runs.iter().map(|r| r.range.end - r.range.start).collect();
+        assert_eq!(lens, [800, 200, 1], "each keeps a third (at least one)");
+        // Spread through the batch, not its first particles.
+        let xs: Vec<f32> = instances[..800].iter().map(|p| p.position[0]).collect();
+        assert_eq!(xs[0], 0.0);
+        assert_eq!(xs[1], 3.0);
+        assert!(xs[799] > 2390.0);
+        assert_eq!(thinned(10, 0.0), 1);
+        assert_eq!(thinned(0, 0.5), 0);
+        assert_eq!(thinned(10, f32::NAN), 10);
     }
 
     #[test]

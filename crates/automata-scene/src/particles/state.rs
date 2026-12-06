@@ -11,7 +11,7 @@ use super::{
 pub(super) const TRAIL_POINTS: usize = 12;
 /// How hard a full gale (`Environment.wind` 1) pushes particles with
 /// `wind` 1, m/s².
-const WIND_ACCEL: f32 = 6.0;
+pub(super) const WIND_ACCEL: f32 = 6.0;
 /// Bounces slower than this (m/s) on ground that faces up end in a rest.
 const REST_SPEED: f32 = 0.3;
 /// How far off a surface a particle that hit it is put back (m).
@@ -139,6 +139,44 @@ impl Resolved {
     }
 }
 
+/// The keys GPU emitters are known by in the renderer: one per emitter
+/// per run, unique across every world in the process.
+static NEXT_GPU_KEY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// What the CPU keeps of an emitter simulated on the GPU: how many
+/// particles it's made, and when each step's lot will all be gone.
+#[derive(Debug, Clone)]
+pub(super) struct GpuClock {
+    /// The renderer's name for it.
+    pub(super) key: u64,
+    /// Particles made since it started.
+    pub(super) spawned: u64,
+    /// Seconds it's run (only grows; the renderer steps by the change).
+    pub(super) time: f32,
+    /// Each step's births: when the last of them dies (emitter age), and
+    /// how many there were.
+    births: std::collections::VecDeque<(f32, u32)>,
+}
+
+impl GpuClock {
+    fn new() -> Self {
+        Self {
+            key: NEXT_GPU_KEY.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            spawned: 0,
+            time: 0.0,
+            births: std::collections::VecDeque::new(),
+        }
+    }
+
+    /// About how many of its particles are alive (at most `capacity`).
+    pub(super) fn alive(&self, capacity: u32) -> u32 {
+        let made: u64 = self.births.iter().map(|&(_, n)| u64::from(n)).sum();
+        #[allow(clippy::cast_possible_truncation)] // capped
+        let made = made.min(u64::from(capacity)) as u32;
+        made
+    }
+}
+
 /// An emitter's live particles (runtime only, not saved). Added beside each
 /// [`ParticleEmitter`] by [`super::simulate_particles`].
 #[derive(Debug, Clone, Default)]
@@ -158,6 +196,14 @@ pub struct ParticleState {
     pub(super) bursts: Vec<Burst>,
     /// The sub-emitters' effects.
     pub(super) resolved: Resolved,
+    /// How much of its rate distance takes away (0 = none, 1 = all).
+    pub(super) lod_skip: f32,
+    /// Too far from the camera to draw (past its `cull_distance`).
+    pub(super) culled: bool,
+    /// The box around its particles after the last step (their space).
+    pub(super) bounds: Option<(Vec3, Vec3)>,
+    /// Set while it's simulated on the GPU.
+    pub(super) gpu: Option<GpuClock>,
 }
 
 impl ParticleState {
@@ -169,22 +215,52 @@ impl ParticleState {
         }
     }
 
-    /// How many particles are alive (not counting sub-emitter bursts).
+    /// How many particles are alive (not counting sub-emitter bursts). For
+    /// an emitter simulated on the GPU, about how many.
     #[must_use]
     pub fn len(&self) -> usize {
-        self.particles.len()
+        self.particles.len() + self.gpu.as_ref().map_or(0, |g| g.alive(u32::MAX) as usize)
     }
 
     /// Whether none are.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.particles.is_empty()
+        self.len() == 0
     }
 
     /// How many particles are alive, sub-emitter bursts included.
     #[must_use]
     pub fn total(&self) -> usize {
-        self.particles.len() + self.bursts.iter().map(|b| b.state.total()).sum::<usize>()
+        self.len() + self.bursts.iter().map(|b| b.state.total()).sum::<usize>()
+    }
+
+    /// Whether its particles are simulated on the GPU (their positions
+    /// aren't known here: [`Self::positions`] is empty).
+    #[must_use]
+    pub fn on_gpu(&self) -> bool {
+        self.gpu.is_some()
+    }
+
+    /// Whether it's past its `cull_distance` from the camera: making
+    /// nothing, drawing nothing.
+    #[must_use]
+    pub fn culled(&self) -> bool {
+        self.culled
+    }
+
+    /// The share of its rate distance has left it (1 = all, see
+    /// `lod_distance`).
+    #[must_use]
+    pub fn lod(&self) -> f32 {
+        1.0 - self.lod_skip
+    }
+
+    /// The box around its live particles after the last step (world space
+    /// for world-space emitters, the entity's otherwise); `None` with none
+    /// or on the GPU.
+    #[must_use]
+    pub fn bounds(&self) -> Option<(Vec3, Vec3)> {
+        self.bounds
     }
 
     /// How many sub-emitter bursts are playing.
@@ -208,6 +284,14 @@ impl ParticleState {
     /// emitters, the entity's otherwise).
     pub fn positions(&self) -> impl Iterator<Item = Vec3> + '_ {
         self.particles.iter().map(|p| p.position)
+    }
+
+    /// The live particles' positions (as [`Self::positions`]) with how far
+    /// through its life each is (0..1).
+    pub fn points(&self) -> impl Iterator<Item = (Vec3, f32)> + '_ {
+        self.particles
+            .iter()
+            .map(|p| (p.position, (p.age / p.life.max(1e-6)).clamp(0.0, 1.0)))
     }
 
     /// The live particles' velocities, as [`Self::positions`].
@@ -265,6 +349,7 @@ impl ParticleState {
             && self.pending == 0
             && self.particles.is_empty()
             && self.bursts.is_empty()
+            && self.gpu.as_ref().is_none_or(|g| g.births.is_empty())
     }
 
     /// Makes one particle: position and velocity in the particles' space.
@@ -535,7 +620,7 @@ impl ParticleState {
         }
         let running = e.duration <= 0.0 || self.age < e.duration;
         if e.emitting && running && e.rate > 0.0 {
-            self.carry += e.rate * dt;
+            self.carry += e.rate * dt * (1.0 - self.lod_skip.clamp(0.0, 1.0));
             let whole = self.carry.floor();
             self.carry -= whole;
             count = count.saturating_add(whole as u32);
@@ -548,6 +633,58 @@ impl ParticleState {
         if subs {
             self.play_bursts(e, dt, around);
         }
+        self.bounds = self.particles.first().map(|first| {
+            self.particles
+                .iter()
+                .fold((first.position, first.position), |(lo, hi), p| {
+                    (lo.min(p.position), hi.max(p.position))
+                })
+        });
+    }
+
+    /// Advances an emitter simulated on the GPU by `dt` seconds: only its
+    /// clock and how many particles it makes (the renderer moves them).
+    pub(super) fn step_gpu(&mut self, e: &ParticleEmitter, dt: f32) {
+        let dt = dt.max(0.0);
+        if !self.particles.is_empty() || !self.bursts.is_empty() {
+            self.particles.clear();
+            self.bursts.clear();
+        }
+        self.bounds = None;
+        let clock = self.gpu.get_or_insert_with(GpuClock::new);
+        let mut count = std::mem::take(&mut self.pending);
+        if self.started {
+            self.age += dt;
+        } else {
+            self.started = true;
+            count = count.saturating_add(e.burst);
+        }
+        clock.time += dt;
+        let running = e.duration <= 0.0 || self.age < e.duration;
+        if e.emitting && running && e.rate > 0.0 {
+            self.carry += e.rate * dt * (1.0 - self.lod_skip.clamp(0.0, 1.0));
+            let whole = self.carry.floor();
+            self.carry -= whole;
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a count
+            let whole = whole as u32;
+            count = count.saturating_add(whole);
+        }
+        let count = count.min(e.max_particles);
+        let age = self.age;
+        while clock.births.front().is_some_and(|&(gone, _)| gone <= age) {
+            clock.births.pop_front();
+        }
+        if count > 0 {
+            clock.spawned += u64::from(count);
+            clock
+                .births
+                .push_back((age + e.lifetime[1].max(e.lifetime[0]), count));
+        }
+    }
+
+    /// Back to the CPU: forgets the GPU's particles.
+    pub(super) fn leave_gpu(&mut self) {
+        self.gpu = None;
     }
 
     /// Plays the sub-emitters' bursts, drops finished ones, and starts new

@@ -39,6 +39,7 @@ pub struct DrawList {
     pub(crate) time: Option<f32>,
     pub(crate) ripples: Option<crate::RippleMap>,
     pub(crate) particles: Vec<crate::ParticleBatch>,
+    pub(crate) gpu_particles: Vec<crate::GpuParticleEmitter>,
     pub(crate) grass: Vec<crate::GrassField>,
     pub(crate) grass_pushers: Vec<crate::GrassPusher>,
     /// A custom post effect over the frame, and its parameters.
@@ -221,6 +222,19 @@ impl DrawList {
         }
     }
 
+    /// Adds an emitter whose particles are simulated on the GPU (see
+    /// [`crate::GpuParticleEmitter`]; only where
+    /// [`crate::Renderer::supports_gpu_particles`]).
+    pub fn gpu_particles(&mut self, emitter: crate::GpuParticleEmitter) {
+        self.gpu_particles.push(emitter);
+    }
+
+    /// The GPU emitters recorded so far.
+    #[must_use]
+    pub fn gpu_particle_emitters(&self) -> &[crate::GpuParticleEmitter] {
+        &self.gpu_particles
+    }
+
     /// The particle batches recorded so far.
     #[must_use]
     pub fn particle_batches(&self) -> &[crate::ParticleBatch] {
@@ -326,6 +340,7 @@ impl DrawList {
         self.time = None;
         self.ripples = None;
         self.particles.clear();
+        self.gpu_particles.clear();
         self.grass.clear();
         self.grass_pushers.clear();
         self.post_shader = None;
@@ -355,6 +370,7 @@ impl Default for DrawList {
             time: None,
             ripples: None,
             particles: Vec::new(),
+            gpu_particles: Vec::new(),
             grass: Vec::new(),
             grass_pushers: Vec::new(),
             post_shader: None,

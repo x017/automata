@@ -31,7 +31,7 @@ mod draw;
 mod effects;
 mod state;
 
-pub use curves::{curve_problem, gradient_problem};
+pub use curves::{curve_problem, gradient_problem, sample as sample_curve};
 pub use draw::ParticleLooks;
 pub use effects::EFFECT_EXTENSION;
 pub use state::ParticleState;
@@ -98,6 +98,40 @@ impl ParticleCollision {
         }
     }
 }
+
+/// Where an emitter's particles are simulated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash, Serialize, Deserialize)]
+pub enum ParticleSimulation {
+    /// On the GPU when it can be and the emitter is big
+    /// ([`GPU_AUTO_PARTICLES`] or more), else on the CPU.
+    #[default]
+    Auto,
+    /// Always on the CPU (scripts can read every particle's position).
+    Cpu,
+    /// On the GPU whenever it can be: on a device that renders into float
+    /// textures, for an emitter without collisions, sub-emitters, trails,
+    /// ribbons, meshes, lights or `follow_camera`. Otherwise the CPU.
+    Gpu,
+}
+
+impl ParticleSimulation {
+    /// Every mode.
+    pub const ALL: [Self; 3] = [Self::Auto, Self::Cpu, Self::Gpu];
+
+    /// Its name in the editor and scripts.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Auto => "Auto",
+            Self::Cpu => "CPU",
+            Self::Gpu => "GPU",
+        }
+    }
+}
+
+/// How many particles (`max_particles`) make an emitter simulate on the
+/// GPU when its [`ParticleSimulation`] is `Auto`.
+pub const GPU_AUTO_PARTICLES: u32 = 2_048;
 
 /// When a [`SubEmitter`] fires.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash, Serialize, Deserialize)]
@@ -170,7 +204,7 @@ pub const MAX_SUB_EMITTERS: usize = 8;
 pub const MAX_EMITTER_LIGHTS: u32 = 16;
 
 /// The built-in looks, by name.
-pub const PRESETS: [&str; 12] = [
+pub const PRESETS: [&str; 14] = [
     "Fire",
     "Smoke",
     "Sparks",
@@ -183,6 +217,8 @@ pub const PRESETS: [&str; 12] = [
     "Starburst",
     "Debris",
     "Swirl",
+    "Waterfall",
+    "Spell",
 ];
 
 /// Makes particles: a scene component (saved with the scene).
@@ -369,6 +405,20 @@ pub struct ParticleEmitter {
     /// How far their light reaches (m).
     #[serde(skip_serializing_if = "unset::light_range")]
     pub light_range: f32,
+
+    // ---- Performance ----
+    /// Where its particles are simulated: `Auto` (the GPU for big
+    /// emitters, where it can), `Cpu` or `Gpu`.
+    #[serde(skip_serializing_if = "unset::simulation")]
+    pub simulation: ParticleSimulation,
+    /// Past this distance from the camera (m) it makes fewer particles,
+    /// down to a tenth at ten times it (0 = always all).
+    #[serde(skip_serializing_if = "unset::zero")]
+    pub lod_distance: f32,
+    /// Past this distance from the camera (m) it makes none and draws
+    /// nothing; the ones it has live out their lives (0 = never).
+    #[serde(skip_serializing_if = "unset::zero")]
+    pub cull_distance: f32,
 }
 
 /// What scene files leave out: Particles 2.0 fields at their defaults, so
@@ -412,6 +462,10 @@ mod unset {
     #[allow(clippy::trivially_copy_pass_by_ref)]
     pub fn collision(v: &ParticleCollision) -> bool {
         *v == ParticleCollision::None
+    }
+    #[allow(clippy::trivially_copy_pass_by_ref)]
+    pub fn simulation(v: &super::ParticleSimulation) -> bool {
+        *v == super::ParticleSimulation::Auto
     }
 }
 
@@ -470,6 +524,9 @@ impl Default for ParticleEmitter {
             lights: 0,
             light_intensity: 1.0,
             light_range: 3.0,
+            simulation: ParticleSimulation::Auto,
+            lod_distance: 0.0,
+            cull_distance: 0.0,
         }
     }
 }
@@ -777,6 +834,60 @@ impl ParticleEmitter {
                 trail_width: 0.6,
                 ..base
             },
+            "waterfall" => Self {
+                rate: 2_400.0,
+                max_particles: 6_000,
+                lifetime: [1.4, 2.0],
+                shape: EmitterShape::Box,
+                shape_size: [1.2, 0.05, 0.12],
+                cone_angle: 10.0,
+                speed: [0.3, 0.8],
+                gravity: 9.8,
+                drag: 0.2,
+                size: [0.16, 0.55],
+                size_spread: 0.4,
+                color: [0.78, 0.88, 0.98, 0.5],
+                color_end: [0.92, 0.96, 1.0, 0.0],
+                fade_in: 0.05,
+                fade_out: 0.35,
+                stretch: 0.03,
+                lit: true,
+                soft: 0.4,
+                sprite: ParticleSprite::Puff,
+                turbulence: 0.8,
+                turbulence_scale: 0.7,
+                lod_distance: 30.0,
+                cull_distance: 150.0,
+                ..base
+            },
+            "spell" => Self {
+                rate: 90.0,
+                max_particles: 400,
+                lifetime: [1.0, 1.6],
+                shape_size: [0.9, 0.1, 0.9],
+                cone_angle: 4.0,
+                speed: [0.2, 0.6],
+                gravity: -0.8,
+                drag: 1.2,
+                size: [0.14, 0.0],
+                size_spread: 0.4,
+                color: [0.5, 0.8, 2.4, 1.0],
+                color_end: [1.8, 0.5, 2.4, 1.0],
+                gradient: vec![
+                    (0.0, [0.6, 0.9, 2.6, 1.0]),
+                    (0.6, [1.2, 0.6, 2.6, 1.0]),
+                    (1.0, [2.0, 0.4, 1.6, 0.0]),
+                ],
+                fade_in: 0.1,
+                fade_out: 0.3,
+                spin: 3.0,
+                blend: ParticleBlend::Additive,
+                soft: 0.0,
+                sprite: ParticleSprite::Star,
+                vortex: 3.0,
+                attract: 0.8,
+                ..base
+            },
             _ => return None,
         })
     }
@@ -785,6 +896,78 @@ impl ParticleEmitter {
     #[must_use]
     pub fn wrap_box(&self) -> [f32; 3] {
         self.shape_size.map(|h| (h * 2.0).max(0.5))
+    }
+
+    /// Whether its particles can be simulated on the GPU: nothing it does
+    /// needs the CPU (collisions, sub-emitters, trails, ribbons, meshes,
+    /// lights, following the camera).
+    #[must_use]
+    pub fn can_simulate_on_gpu(&self) -> bool {
+        self.collision == ParticleCollision::None
+            && self.sub_emitters.is_empty()
+            && self.trail <= 0.0
+            && !self.ribbon
+            && self.mesh.trim().is_empty()
+            && self.lights == 0
+            && !self.follow_camera
+    }
+
+    /// Whether it asks to be simulated on the GPU (where the device can):
+    /// `Gpu`, or `Auto` with [`GPU_AUTO_PARTICLES`] or more, and nothing
+    /// that needs the CPU.
+    #[must_use]
+    pub fn wants_gpu(&self) -> bool {
+        self.can_simulate_on_gpu()
+            && match self.simulation {
+                ParticleSimulation::Cpu => false,
+                ParticleSimulation::Gpu => true,
+                ParticleSimulation::Auto => self.max_particles >= GPU_AUTO_PARTICLES,
+            }
+    }
+
+    /// About how far from the emitter its particles get (m): its shape,
+    /// how far they fly and fall in a lifetime, and their size. Slowed by
+    /// drag; a bound for culling, not exact.
+    #[must_use]
+    pub fn reach(&self) -> f32 {
+        let life = self.lifetime[0].max(self.lifetime[1]).max(0.0);
+        // Drag k: distance v(1 - e^-kt)/k instead of vt.
+        let slowed = |t: f32| {
+            let k = self.drag.max(0.0);
+            if k < 1e-3 {
+                t
+            } else {
+                (1.0 - (-k * t).exp()) / k
+            }
+        };
+        let speed = self.speed[0].abs().max(self.speed[1].abs());
+        let fly = speed * slowed(life);
+        let fall = 0.5 * self.gravity.abs() * life * life;
+        let fall = if self.drag > 1e-3 {
+            // Terminal velocity g/k.
+            fall.min(self.gravity.abs() / self.drag * life)
+        } else {
+            fall
+        };
+        let wind = self.wind.abs() * state::WIND_ACCEL * 0.5 * life * life;
+        let swirl = (self.turbulence + self.attract.abs() + self.vortex.abs()) * 0.5 * life * life;
+        let shape = Vec3::from(self.shape_size).abs().length();
+        let size = self.size[0].abs().max(self.size[1].abs());
+        (shape + fly + fall + wind.min(50.0) + swirl.min(50.0) + size).min(10_000.0)
+    }
+
+    /// The share of its rate it keeps at `distance` from the camera:
+    /// everything inside `lod_distance`, falling off with distance past
+    /// it (to a tenth), and nothing past `cull_distance`.
+    #[must_use]
+    pub fn lod_at(&self, distance: f32) -> f32 {
+        if self.cull_distance > 0.0 && distance > self.cull_distance {
+            return 0.0;
+        }
+        if self.lod_distance > 0.0 && distance > self.lod_distance {
+            return (self.lod_distance / distance).clamp(0.1, 1.0);
+        }
+        1.0
     }
 
     /// The preset this emitter is exactly (see [`PRESETS`]), if any.
@@ -816,7 +999,7 @@ pub enum FieldValue {
 
 impl ParticleEmitter {
     /// Every field's name, as scripts and scene files spell it.
-    pub const FIELDS: [&'static str; 52] = [
+    pub const FIELDS: [&'static str; 55] = [
         "emitting",
         "rate",
         "burst",
@@ -869,6 +1052,9 @@ impl ParticleEmitter {
         "lights",
         "light_intensity",
         "light_range",
+        "simulation",
+        "lod_distance",
+        "cull_distance",
     ];
 
     /// Sets field `name` (see [`Self::FIELDS`]) from a script's value,
@@ -1032,6 +1218,15 @@ impl ParticleEmitter {
             "lights" => self.lights = count()?.min(MAX_EMITTER_LIGHTS),
             "light_intensity" => self.light_intensity = number()?.clamp(0.0, 1_000.0),
             "light_range" => self.light_range = number()?.clamp(0.0, 1_000.0),
+            "simulation" => {
+                self.simulation = named(
+                    &text()?,
+                    &ParticleSimulation::ALL,
+                    ParticleSimulation::label,
+                )?;
+            }
+            "lod_distance" => self.lod_distance = number()?.clamp(0.0, 100_000.0),
+            "cull_distance" => self.cull_distance = number()?.clamp(0.0, 100_000.0),
             _ => return Err(format!("ParticleEmitter has no field {name:?}")),
         }
         Ok(())
@@ -1122,6 +1317,9 @@ impl ParticleEmitter {
             "lights" => count(self.lights),
             "light_intensity" => Number(self.light_intensity),
             "light_range" => Number(self.light_range),
+            "simulation" => name_of(self.simulation.label()),
+            "lod_distance" => Number(self.lod_distance),
+            "cull_distance" => Number(self.cull_distance),
             _ => return None,
         })
     }
@@ -1336,6 +1534,27 @@ pub fn preview_particles(world: &mut SceneWorld, dt: f32) {
     step_emitters(world, dt, true, None);
 }
 
+/// Marks an emitter whose particles the renderer simulates on the GPU
+/// (runtime only). [`load_particle_textures`] adds it where the device
+/// can ([`automata_renderer::Renderer::supports_gpu_particles`]) and the
+/// emitter [`ParticleEmitter::wants_gpu`]; without a renderer (tests,
+/// servers) every emitter runs on the CPU.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct GpuParticles;
+
+/// Where the camera is, for distance LOD: a playing cutscene's shot, else
+/// the first camera.
+fn camera_position(world: &SceneWorld) -> Option<Vec3> {
+    crate::cutscene::cutscene_camera(world)
+        .or_else(|| {
+            (&mut world.query::<&automata_renderer::Camera3D>())
+                .into_iter()
+                .next()
+                .copied()
+        })
+        .map(|c| c.position)
+}
+
 /// Seeds for each entity's particles: distinct and nonzero.
 fn seed_for(entity: hecs::Entity) -> u64 {
     entity.to_bits().get().wrapping_mul(0x9e37_79b9_7f4a_7c15)
@@ -1375,18 +1594,33 @@ fn step_emitters(world: &mut SceneWorld, dt: f32, replay: bool, rays: Option<Par
             .map_or(Vec3::ZERO, automata_renderer::Environment::wind_vector),
         rays,
     };
+    // Editors' previews always show the whole effect.
+    let eye = if replay { None } else { camera_position(world) };
     let mut finished = Vec::new();
-    for (entity, (emitter, state, global)) in &mut world.query::<(
+    for (entity, (emitter, state, global, gpu)) in &mut world.query::<(
         hecs::Entity,
         (
             &ParticleEmitter,
             &mut ParticleState,
             Option<&GlobalTransform>,
+            Option<&GpuParticles>,
         ),
     )>() {
         let place = global.map_or(Mat4::IDENTITY, GlobalTransform::matrix);
-        state.resolved.refresh(&emitter.sub_emitters);
-        state.step(emitter, place, dt, &around, true);
+        let lod = eye.map_or(1.0, |eye| {
+            emitter.lod_at(eye.distance(place.transform_point3(Vec3::ZERO)))
+        });
+        state.lod_skip = 1.0 - lod;
+        state.culled = lod <= 0.0;
+        if gpu.is_some() && emitter.wants_gpu() {
+            state.step_gpu(emitter, dt);
+        } else {
+            if state.gpu.is_some() {
+                state.leave_gpu();
+            }
+            state.resolved.refresh(&emitter.sub_emitters);
+            state.step(emitter, place, dt, &around, true);
+        }
         if emitter.one_shot && !replay && state.finished(emitter) {
             finished.push(entity);
         }

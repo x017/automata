@@ -43,6 +43,9 @@ use pyo3::types::{PyBool, PyDict, PyList, PyTuple};
 /// `chance`, `align`. Trails: `trail` (s), `trail_width`, `ribbon`. `mesh`
 /// ("cube", "sphere" or a model file). Light: `lights` (how many particles
 /// light their surroundings), `light_intensity`, `light_range` (m).
+/// Performance: `simulation` ("auto", "cpu", "gpu": big emitters run on
+/// the GPU where they can), `lod_distance` (m; fewer particles past it),
+/// `cull_distance` (m; none past it).
 ///
 /// ```python
 /// rockets = at.ParticleEmitter.preset("fireworks")
@@ -175,7 +178,8 @@ impl PyParticleEmitter {
 
     /// A built-in look (any case; see `presets()`): "fire", "smoke",
     /// "sparks", "dust", "splash", "magic", "motes", "embers", "fireworks",
-    /// "starburst", "debris" or "swirl", with `fields` changed.
+    /// "starburst", "debris", "swirl", "waterfall" or "spell", with
+    /// `fields` changed.
     #[staticmethod]
     #[pyo3(signature = (name, **fields))]
     fn preset(name: &str, fields: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
@@ -185,6 +189,36 @@ impl PyParticleEmitter {
                 automata_scene::PARTICLE_PRESETS.join(", ").to_lowercase()
             ))
         })?;
+        apply(&mut inner, fields)?;
+        Ok(Self { inner })
+    }
+
+    /// An effect from a `.particles` file (as the Particle editor saves
+    /// it), with `fields` changed.
+    #[staticmethod]
+    #[pyo3(signature = (path, **fields))]
+    fn load(path: &str, fields: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| pyo3::exceptions::PyOSError::new_err(format!("{path}: {e}")))?;
+        let mut inner = ParticleEmitter::from_ron(&text)
+            .map_err(|e| PyValueError::new_err(format!("{path}: {e}")))?;
+        apply(&mut inner, fields)?;
+        Ok(Self { inner })
+    }
+
+    /// Writes the effect to a `.particles` file, for the Particle editor,
+    /// sub-emitters and `ctx.particles.burst`.
+    fn save(&self, path: &str) -> PyResult<()> {
+        std::fs::write(path, self.inner.to_ron())
+            .map_err(|e| pyo3::exceptions::PyOSError::new_err(format!("{path}: {e}")))
+    }
+
+    /// An effect by name: a preset (as `preset`) or a `.particles` file
+    /// (relative to the scene's folder), with `fields` changed.
+    #[staticmethod]
+    #[pyo3(signature = (name, **fields))]
+    fn effect(name: &str, fields: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
+        let mut inner = ParticleEmitter::effect(name).map_err(PyValueError::new_err)?;
         apply(&mut inner, fields)?;
         Ok(Self { inner })
     }
@@ -259,16 +293,12 @@ impl PyParticleEmitter {
     }
 }
 
-/// An emitter from a preset name or an `at.ParticleEmitter`.
+/// An emitter from a preset name, a `.particles` file or an
+/// `at.ParticleEmitter`.
 pub fn emitter_from(obj: &Bound<'_, PyAny>) -> PyResult<ParticleEmitter> {
     if let Ok(e) = obj.cast::<PyParticleEmitter>() {
         return Ok(e.get().inner());
     }
     let name: String = obj.extract()?;
-    ParticleEmitter::preset(&name).ok_or_else(|| {
-        PyValueError::new_err(format!(
-            "unknown particle preset {name:?}; expected one of {}",
-            automata_scene::PARTICLE_PRESETS.join(", ").to_lowercase()
-        ))
-    })
+    ParticleEmitter::effect(&name).map_err(PyValueError::new_err)
 }

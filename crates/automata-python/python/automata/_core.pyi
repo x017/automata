@@ -248,9 +248,10 @@ ParticleShape = Literal["point", "sphere", "box", "cone"]
 ParticleSprite = Literal["dot", "spark", "star", "flame", "puff"]
 ParticlePreset = Literal[
     "fire", "smoke", "sparks", "dust", "splash", "magic", "motes", "embers",
-    "fireworks", "starburst", "debris", "swirl",
+    "fireworks", "starburst", "debris", "swirl", "waterfall", "spell",
 ]
 ParticleCollision = Literal["none", "bounce", "die", "stick"]
+ParticleSimulation = Literal["auto", "cpu", "gpu"]
 
 class ParticleEmitter:
     """Makes particles: fire, smoke, sparks, dust, splashes, magic, motes.
@@ -357,6 +358,15 @@ class ParticleEmitter:
     light_intensity: float
     light_range: float
     """How far their light reaches (m)."""
+    simulation: ParticleSimulation
+    """Where they're simulated: "auto" (the GPU for emitters of 2048 or more
+    particles that need nothing the CPU does), "cpu" (scripts can read every
+    particle) or "gpu" (whenever the device and emitter allow)."""
+    lod_distance: float
+    """Past this distance from the camera (m) it makes fewer particles, down
+    to a tenth at ten times it (0 = always all)."""
+    cull_distance: float
+    """Past this distance from the camera (m) it makes and draws none (0 = never)."""
     preset_name: Optional[str]
     """The preset this is exactly, or None."""
     def __init__(self, **fields: Any) -> None: ...
@@ -364,6 +374,15 @@ class ParticleEmitter:
     def preset(name: ParticlePreset, **fields: Any) -> ParticleEmitter: ...
     @staticmethod
     def presets() -> list[str]: ...
+    @staticmethod
+    def effect(name: str, **fields: Any) -> ParticleEmitter:
+        """A preset or a `.particles` file (relative to the scene's folder),
+        with `fields` changed."""
+    @staticmethod
+    def load(path: str, **fields: Any) -> ParticleEmitter:
+        """An effect from a `.particles` file, with `fields` changed."""
+    def save(self, path: str) -> None:
+        """Writes the effect to a `.particles` file."""
     def replace(self, **fields: Any) -> ParticleEmitter:
         """A copy with `fields` changed."""
 

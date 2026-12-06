@@ -1165,7 +1165,7 @@ mod tests {
         );
     }
 
-    fn all_shaders() -> [(&'static str, &'static str); 9] {
+    fn all_shaders() -> [(&'static str, &'static str); 10] {
         [
             ("sprite", SPRITE_SHADER),
             ("mesh", MESH_SHADER),
@@ -1176,6 +1176,7 @@ mod tests {
             ("composite", crate::composite::COMPOSITE_SHADER),
             ("particles", crate::particles::PARTICLE_SHADER),
             ("ssao", crate::ssao::SSAO_SHADER),
+            ("gpu particles", crate::gpu_particles::GPU_PARTICLE_SHADER),
         ]
     }
 

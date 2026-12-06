@@ -2801,7 +2801,7 @@ other, since weather uses the new particles and both gain from the shader
 graph. Each one has to run on WebGL2 and Android as well as on desktop. The
 plan is in [`NEXT_PLANS.md` #13](NEXT_PLANS.md#13-effects-particles-weather-shader-graph--proposed).
 
-### K1. Particles 2.0 🟡 L
+### K1. Particles 2.0 ✅ L
 
 #### K1a. Richer particles ✅ L
 Curves and gradients over life (size, colour, speed, opacity), flipbook
@@ -2904,16 +2904,92 @@ Done:
   - Oberon: the Inspector fields and the extras line.
   - Python: fields, curves, sub-emitters and errors.
 
-Not yet (K1b): curve, gradient and sub-emitter editors in Oberon, the GPU
-path, and budgets and LOD.
+K1b added the Particle editor, the GPU path, and budgets and LOD.
 
-#### K1b. Big effects and the Particle editor ⬜ L
-GPU simulation by ping-pong float textures (a render pass, not compute, so
-it runs on WebGL2 and GLES). There's an optimized CPU path where float
-targets are missing, and culling, distance LOD and per-preset particle
-budgets everywhere. Oberon gets a **Particle** panel: curve and gradient
-editors, a live preview that loops, a gallery of presets, and an emitter
-debug overlay. Example: a campfire, a waterfall and a spell.
+#### K1b. Big effects and the Particle editor ✅ L
+Big emitters run on the GPU, every emitter is culled and thinned with
+distance, and `.particles` effect files open in a Particle editor.
+
+- **GPU simulation** (`automata-renderer/src/gpu_particles.rs`):
+  - Each emitter's particles live in a pair of `Rgba32Float` textures
+    (position and age, velocity and lifetime), with a second pair written
+    each step (ping-pong).
+  - A full-screen render pass moves them, not a compute shader, so it
+    runs on WebGL2 and GLES as well as Vulkan, Metal and DX12. The draw
+    reads each particle back by instance index.
+  - Gravity, drag, wind, turbulence, vortex, attract, the speed curve and
+    the emitter's shape all run in the shader. Size, opacity and colour
+    over life come from 32-sample tables.
+  - The scene tells the renderer how long an emitter has run and how many
+    particles it has made, so drawing a frame twice moves nothing.
+  - At most 65,536 particles per GPU emitter. `AUTOMATA_GPU_PARTICLES=0`
+    turns it off.
+- **Where it runs:** a new `simulation` field (`Auto`, `Cpu`, `Gpu`).
+  - Auto picks the GPU from 2,048 `max_particles` up.
+  - Collisions, sub-emitters, trails, ribbons, meshes, lights and
+    `follow_camera` keep an emitter on the CPU
+    (`ParticleEmitter::can_simulate_on_gpu`).
+  - A device without float render targets keeps every emitter on the CPU,
+    where it looks the same. The scene marks GPU emitters only when the
+    renderer says it can (`Renderer::supports_gpu_particles`).
+- **Distance and budgets:**
+  - `lod_distance` thins an emitter past it (half the rate at twice the
+    distance, down to a tenth). `cull_distance` stops it making and
+    drawing anything.
+  - Batches whose bounds are out of view aren't drawn, on the CPU or the
+    GPU.
+  - Each graphics quality has a particle budget: 8,192 on Low, 16,384 on
+    Medium, 32,768 on High and 65,536 on Ultra and Beautiful. Past it,
+    every emitter is thinned by the same share.
+- **Presets:** `waterfall` (2,400 particles a second, on the GPU, LOD 30 m
+  and cull 150 m) and `spell` (stars circling in on a vortex) bring the
+  total to 14. There are now 55 fields.
+- **The Particle editor** (`oberon/src/ui/particle_editor.rs`):
+  - `.particles` files open in it instead of as text. The Files panel
+    shows them with their own icon, with **Edit Effect** and **Edit as
+    Text** in their menu.
+  - **File → New Particle Effect…** and the Files panel's create menu make
+    one in `effects/`, starting from the Fire preset.
+  - **Preview:** a live preview that loops, using the engine's own
+    simulation in a world of its own (`oberon/src/particle_preview.rs`).
+    One-off effects replay after a short pause. Play, Pause and Restart
+    control it, and a gallery under it applies any preset.
+  - **Debug overlay:** the emitter's shape, the box its particles fill,
+    its floor, and counts of live particles and bursts.
+  - **Settings:** every setting, in groups. There are curve editors for
+    size, opacity and speed (click to add a key, drag, double-click to
+    remove), a gradient editor, and sub-emitter rows.
+  - Every edit rewrites the tab's text, so undo, save and Edit as Text
+    work on the real file. Dragged keys preview live and commit once.
+  - The Inspector gained Simulation, LOD Distance and Cull Distance rows.
+- **Scripts:**
+  - `ctx.particles.burst` and `ctx.scene.burst` take a `.particles` file
+    (from the scene's folder) as well as a preset. So does the editor
+    bridge.
+  - `at.ParticleEmitter.load(path)`, `.effect(name)` and `emitter.save(path)`
+    read and write effect files.
+- **`automata check`** warns about a `simulation: Gpu` emitter that can't
+  use the GPU, and about an `lod_distance` at or past its `cull_distance`.
+- **Example:** [`examples/oberon/waterfall_shrine`](examples/oberon/waterfall_shrine)
+  has a waterfall on the GPU with mist and spray, a brazier, and a ward
+  whose script casts flares from `effects/flare.particles`. The campfire
+  is still `examples/oberon/campfire`.
+- **Docs:** the [Particles guide](docs/wiki/guides/rendering-and-lights.md#particles)
+  has new sections on big effects and the Particle editor. The API
+  reference and the scripting page are updated too.
+- **Tests:**
+  - Scene: 7 new tests (where an emitter simulates, the GPU clock, LOD and
+    cull).
+  - Renderer: the GPU emitter's uniforms, state textures, thinning, step
+    and CPU fallback, and frustum culling.
+  - Oberon: the preview, the editor (opening, edits, curves, gradients,
+    sub-emitters, new effects) and bridge bursts from effect files.
+  - Python: the new fields and effect files.
+  - CLI: the two new warnings.
+  - Example: three tests.
+
+Not checked here: GPU particles and the editor's preview on a real GPU
+(there's none in CI). Without one the preview draws its particles as dots.
 
 ### K2. Weather ⬜ L
 
@@ -3125,7 +3201,7 @@ Reorder any time by telling me.
 | 76 | J2b MCP live editor tools | M | ✅ |
 | 77 | J2c MCP setup, tests and publishing | M | ✅ |
 | 78 | K1a Richer particles | L | ✅ |
-| 79 | K1b Big effects and the Particle editor | L | ⬜ |
+| 79 | K1b Big effects and the Particle editor | L | ✅ |
 | 80 | K2a Weather runtime | L | ⬜ |
 | 81 | K2b Weather in Oberon | M | ⬜ |
 | 82 | K3a Graph shaders | M | ⬜ |

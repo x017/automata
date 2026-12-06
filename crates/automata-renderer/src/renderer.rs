@@ -92,6 +92,8 @@ struct PreparedFrame {
     water_binds: Vec<(wgpu::BindGroup, u32)>,
     /// The particle batches, uploaded in draw order.
     particle_runs: Vec<crate::particles::ParticleRun>,
+    /// The GPU emitters in view, stepped and ready to draw.
+    gpu_runs: Vec<crate::gpu_particles::GpuRun>,
     /// Per grass field the camera sees, its material (grass batches'
     /// `draw` indexes this).
     grass_materials: Vec<Material>,
@@ -100,6 +102,11 @@ struct PreparedFrame {
 }
 
 impl PreparedFrame {
+    /// Whether the frame draws any particles (CPU batches or GPU emitters).
+    fn has_particles(&self) -> bool {
+        !self.particle_runs.is_empty() || !self.gpu_runs.is_empty()
+    }
+
     /// The shadows the forward path samples this frame: the sun's when it
     /// renders them, point lights' when any got a shadow slot.
     fn forward_shadows(&self) -> pipeline::ForwardShadows {
@@ -200,6 +207,8 @@ pub struct Renderer {
     compositor: Compositor,
     /// Particle pipelines, sprite sheet and instances.
     particles: crate::particles::Particles,
+    /// GPU-simulated particle emitters: their state and pipelines.
+    gpu_particles: crate::gpu_particles::GpuParticles,
     /// The index buffers grass chunks draw with (see [`GrassIndices`]).
     grass_indices: Option<GrassIndices>,
     /// Grass chunks baked into vertex buffers, by chunk address (each
@@ -340,6 +349,10 @@ impl Renderer {
         let ssao = crate::ssao::Ssao::new(device);
         let scene_placeholder = placeholder_scene_bind_group(device, &shared);
         let particles = crate::particles::Particles::new(device, ctx.queue());
+        let gpu_particles = crate::gpu_particles::GpuParticles::new(
+            device,
+            crate::gpu_particles::supported(ctx.supports_float_targets(), &device.limits()),
+        );
         let instances = instance_buffer(device, 1024);
         Self {
             shared,
@@ -382,6 +395,7 @@ impl Renderer {
             offscreen_depth: None,
             compositor,
             particles,
+            gpu_particles,
             grass_indices: None,
             grass_chunks: HashMap::new(),
             grass_frame: 0,
@@ -447,6 +461,21 @@ impl Renderer {
     #[must_use]
     pub fn quality(&self) -> GraphicsQuality {
         self.quality
+    }
+
+    /// Whether this device simulates particles on the GPU: it can render
+    /// into float textures (most desktop and phone GPUs; WebGL2 with
+    /// `EXT_color_buffer_float`). Otherwise scenes simulate every emitter
+    /// on the CPU. `AUTOMATA_GPU_PARTICLES=0` turns GPU particles off.
+    #[must_use]
+    pub fn supports_gpu_particles(&self) -> bool {
+        self.gpu_particles.supported()
+    }
+
+    /// How many emitters have particles on the GPU right now.
+    #[must_use]
+    pub fn gpu_particle_emitters(&self) -> usize {
+        self.gpu_particles.live_emitters()
     }
 
     /// The underlying GPU context.
@@ -1452,7 +1481,7 @@ impl Renderer {
             );
             self.forward_pipelines.extend(missing);
         }
-        if !draw.particles.is_empty() {
+        if !draw.particles.is_empty() || !draw.gpu_particles.is_empty() {
             let particle_format = if beautiful {
                 pipeline::HDR_FORMAT
             } else {
@@ -1464,6 +1493,15 @@ impl Renderer {
                 &self.shared.light_layout,
                 particle_format,
             );
+            if !draw.gpu_particles.is_empty() {
+                self.gpu_particles.ensure(
+                    device,
+                    self.particles.shader(),
+                    &self.shared.camera_layout,
+                    &self.shared.light_layout,
+                    particle_format,
+                );
+            }
         }
         if !draw.waters.is_empty() {
             let (water_format, depth, mixes) = if beautiful {
@@ -1745,7 +1783,7 @@ impl Renderer {
         let scene_view = post_view.as_ref().unwrap_or(target);
         // Particles get a pass of their own after the scene's, reading its
         // depth (kept for them).
-        let particle_depth = depth_view.filter(|_| !prepared.particle_runs.is_empty());
+        let particle_depth = depth_view.filter(|_| prepared.has_particles());
         let outlines = chain.filter(|c| c.style.outlines());
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("main"),
@@ -1900,6 +1938,19 @@ impl Renderer {
             &prepared.light_bind,
             depth,
         );
+        if !prepared.gpu_runs.is_empty() {
+            pass.set_bind_group(0, &prepared.camera_3d_bind, &[]);
+            pass.set_bind_group(3, &prepared.light_bind, &[]);
+            self.gpu_particles.record(
+                self.ctx.device(),
+                pass,
+                &prepared.gpu_runs,
+                format,
+                crate::particles::billboard_axes(&prepared.camera_3d),
+                self.particles.sheet(),
+                depth,
+            );
+        }
     }
 
     /// The Beautiful path: the scene in HDR, water refracting through a copy
@@ -1934,7 +1985,7 @@ impl Renderer {
         let water = self
             .water_pipeline(pipeline::HDR_FORMAT, true, pipeline::ForwardShadows::ALL)
             .filter(|_| !draw.waters.is_empty());
-        let particles = !prepared.particle_runs.is_empty();
+        let particles = prepared.has_particles();
         let env = draw.environment.unwrap_or_default();
         let style = draw
             .environment
@@ -2535,12 +2586,30 @@ impl Renderer {
         self.upload_ripples(draw.ripples.as_ref());
         let water_binds = self.water_bind_groups(draw, beautiful, time);
         let forward = (camera_3d.target - camera_3d.position).normalize_or(glam::Vec3::NEG_Z);
+        // The frame's particle budget: past it, every emitter thins evenly.
+        let wanted = draw.particle_count()
+            + draw
+                .gpu_particles
+                .iter()
+                .map(|e| e.alive.min(e.capacity) as usize)
+                .sum::<usize>();
+        let keep = crate::particles::budget_share(wanted, self.quality.particle_budget());
         let particle_runs = self.particles.upload(
             self.ctx.device(),
             self.ctx.queue(),
             &draw.particles,
+            &camera_3d.view_proj(viewport),
             camera_3d.position,
             forward,
+            keep,
+        );
+        let gpu_runs = self.gpu_particles.simulate(
+            self.ctx.device(),
+            self.ctx.queue(),
+            &draw.gpu_particles,
+            &camera_3d,
+            viewport,
+            keep,
         );
 
         PreparedFrame {
@@ -2561,6 +2630,7 @@ impl Renderer {
             points,
             water_binds,
             particle_runs,
+            gpu_runs,
             grass_materials,
             camera_3d,
         }

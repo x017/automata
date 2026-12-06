@@ -4257,7 +4257,7 @@ class Water:
 
 PARTICLE_PRESETS = (
     "fire", "smoke", "sparks", "dust", "splash", "magic", "motes", "embers",
-    "fireworks", "starburst", "debris", "swirl",
+    "fireworks", "starburst", "debris", "swirl", "waterfall", "spell",
 )
 
 PARTICLE_FIELDS = (
@@ -4270,7 +4270,7 @@ PARTICLE_FIELDS = (
     "wind", "turbulence", "turbulence_scale", "vortex", "attract",
     "collision", "bounce", "friction", "floor", "sub_emitters", "trail",
     "trail_width", "ribbon", "mesh", "lights", "light_intensity",
-    "light_range",
+    "light_range", "simulation", "lod_distance", "cull_distance",
 )
 
 
@@ -4306,7 +4306,9 @@ class Particles:
 
         ``effect`` is a preset name (``"fire"``, ``"smoke"``, ``"sparks"``,
         ``"dust"``, ``"splash"``, ``"magic"``, ``"motes"``, ``"embers"``,
-        ``"fireworks"``, ``"starburst"``, ``"debris"``, ``"swirl"``) or an
+        ``"fireworks"``, ``"starburst"``, ``"debris"``, ``"swirl"``,
+        ``"waterfall"``, ``"spell"``), a ``.particles`` effect file (relative
+        to the scene's folder, as the Particle editor saves it) or an
         ``at.ParticleEmitter``;
         ``fields`` change it (``color=(0.3, 1, 0.4, 1)``). ``direction``
         turns it to fly that way (a hit's normal) instead of up. ``count``
@@ -4321,7 +4323,7 @@ class Particles:
             d = _vec(tuple(direction)[:3], 3)
             if d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < 1e-12:
                 d = None
-        name, base = self._effect(effect)
+        name, base = self._effect(effect, self._host.backend.base_dir())
         base.update({k: _particle_value(v) for k, v in fields.items()})
         for k in base:
             if k not in PARTICLE_FIELDS:
@@ -4339,7 +4341,14 @@ class Particles:
             self._host.backend.burst_emitter(self._host._driver_id(getattr(entity, "id", entity)), n)
 
     @staticmethod
-    def _effect(effect):
+    def _effect(effect, base_dir="."):
+        if isinstance(effect, str) and effect.strip().lower().endswith(".particles"):
+            # An effect file: the backend reads it (from the scene's folder).
+            rel = effect.strip()
+            path = rel if os.path.isabs(rel) else os.path.join(base_dir, *rel.replace("\\", "/").split("/"))
+            if not os.path.isfile(path):
+                raise FileNotFoundError(f"no particle effect file {rel!r} (looked for {path})")
+            return os.path.abspath(path), {}
         if isinstance(effect, str):
             name = effect.lower()
             if name not in PARTICLE_PRESETS:

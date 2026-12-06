@@ -86,9 +86,10 @@ pub use key_anim::{KeyBinding, KeyedValues};
 pub use layers2d::{Layer2D, Layers2D};
 pub use particles::{
     blend_label, burst, curve_problem, gradient_problem, load_particle_textures, preview_particles,
-    simulate_particles, simulate_particles_with, spawn_burst, splash_emitter, spray_emitter,
-    EmitterShape, FieldValue as ParticleField, ParticleCollision, ParticleEmitter, ParticleLooks,
-    ParticleRays, ParticleState, ParticleTexture, SubEmitter, SubEmitterEvent, EFFECT_EXTENSION,
+    sample_curve, simulate_particles, simulate_particles_with, spawn_burst, splash_emitter,
+    spray_emitter, EmitterShape, FieldValue as ParticleField, GpuParticles, ParticleCollision,
+    ParticleEmitter, ParticleLooks, ParticleRays, ParticleSimulation, ParticleState,
+    ParticleTexture, SubEmitter, SubEmitterEvent, EFFECT_EXTENSION, GPU_AUTO_PARTICLES,
     MAX_CURVE_KEYS, MAX_EMITTER_LIGHTS, MAX_SUB_EMITTERS, PRESETS as PARTICLE_PRESETS,
 };
 pub use post_shader::PostShader;

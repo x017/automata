@@ -641,7 +641,7 @@ class _EngineBackend(api.Backend):
 
     def burst(self, preset: Any, fields: Any, position: Any, direction: Any, count: Any) -> None:
         if preset:
-            emitter = _core.ParticleEmitter.preset(preset, **fields)
+            emitter = _core.ParticleEmitter.effect(preset, **fields)
         else:
             emitter = _core.ParticleEmitter(**fields)
         self.ctx.scene.burst(emitter, position, direction, count)

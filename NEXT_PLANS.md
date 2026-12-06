@@ -1072,16 +1072,25 @@ they can move up at any time.
 
 | Question | Proposal |
 |---|---|
-| Particles | One `ParticleEmitter` component, extended. Curves are (time, value) keys like keyframe clips. Sub-emitters name another emitter's preset or file. GPU simulation is a per-emitter choice (`gpu=True`), and the engine falls back to the CPU path when float render targets are missing. |
+| Particles | One `ParticleEmitter` component, extended. Curves are (time, value) keys like keyframe clips. Sub-emitters name another emitter's preset or file. GPU simulation is a per-emitter choice (`simulation`: Auto, CPU or GPU; Auto picks the GPU for big emitters), and the engine falls back to the CPU path when float render targets are missing. |
 | Weather | A `weather` block on the Environment, so there's no new component. Presets blend over time. Precipitation fills a box that follows the camera and costs the same in any level size. A top-down depth map, rendered only when the camera moves far, keeps rain out from under roofs. Wetness and snow are standard-material inputs. |
 | Optimisation | Every effect has a cost per quality tier and a particle budget. Low uses cheap screen streaks and no occlusion map. Each phase reports frame times before and after on the Lagoon and FPS views. |
 | Shader graph | `.shader.ron` graphs that compile to WGSL. The generated code is visible and can be turned into a normal shader. Graph files stay readable text, like the other assets. |
 
-Status: K1a is done. One extended `ParticleEmitter` has curves, gradients,
-flipbooks, forces, floor and collider collisions, sub-emitters (presets or
-`.particles` files), trails, ribbons, mesh particles and lights, all on the
-CPU and safe for WebGL2. Next is K1b: the GPU path, budgets, and Oberon's
-Particle panel with curve and gradient editors.
+Status: K1 is done.
+
+- **K1a:** one extended `ParticleEmitter` has curves, gradients, flipbooks,
+  forces, floor and collider collisions, sub-emitters (presets or
+  `.particles` files), trails, ribbons, mesh particles and lights.
+- **K1b:** big emitters simulate on the GPU in float textures with a render
+  pass, and fall back to the CPU without float targets. Every emitter has
+  distance LOD and culling, out-of-view batches aren't drawn, and each
+  quality tier has a particle budget. `.particles` files open in Oberon's
+  Particle editor: a looping preview, a preset gallery, curve and gradient
+  editors, sub-emitters and a debug overlay. The Waterfall Shrine example
+  shows a GPU waterfall, a brazier and a spell.
+
+Next is K2a: the weather runtime.
 
 ### Still open
 

@@ -105,6 +105,33 @@ impl Camera3D {
     }
 }
 
+impl Camera3D {
+    /// Whether any of a sphere at `center` (world space) of `radius` can be
+    /// in view through a viewport `aspect` (width / height) wide. Errs
+    /// towards yes: a sphere near a corner of the view may count as seen.
+    #[must_use]
+    pub fn sees_sphere(&self, center: Vec3, radius: f32, aspect: f32) -> bool {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a ratio
+        let width = (aspect.clamp(0.05, 20.0) * 1024.0).round() as u32;
+        sphere_in_frustum(&self.view_proj((width.max(1), 1024)), center, radius)
+    }
+}
+
+/// Whether a sphere at `center` of `radius` touches the frustum of
+/// `view_proj` (wgpu's NDC, z in 0..1): it's not wholly outside any of
+/// the six planes.
+#[must_use]
+pub(crate) fn sphere_in_frustum(view_proj: &Mat4, center: Vec3, radius: f32) -> bool {
+    let m = view_proj.transpose();
+    let (r0, r1, r2, r3) = (m.x_axis, m.y_axis, m.z_axis, m.w_axis);
+    let planes = [r3 + r0, r3 - r0, r3 + r1, r3 - r1, r2, r3 - r2];
+    let p = center.extend(1.0);
+    planes.iter().all(|plane| {
+        let normal = plane.truncate().length();
+        normal <= 0.0 || plane.dot(p) / normal >= -radius.max(0.0)
+    })
+}
+
 impl Default for Camera3D {
     /// A camera at `(0, 0, 5)` looking at the origin — useful as a fallback
     /// when a frame draws meshes without setting a camera.
@@ -124,6 +151,23 @@ mod tests {
     use super::*;
 
     const VIEWPORT: (u32, u32) = (1600, 900);
+
+    #[test]
+    fn spheres_in_and_out_of_view() {
+        let camera = Camera3D::new(Vec3::new(0.0, 0.0, 5.0), Vec3::ZERO);
+        assert!(camera.sees_sphere(Vec3::ZERO, 0.5, 16.0 / 9.0));
+        // Behind the camera, and far off to the side.
+        assert!(!camera.sees_sphere(Vec3::new(0.0, 0.0, 9.0), 1.0, 16.0 / 9.0));
+        assert!(!camera.sees_sphere(Vec3::new(40.0, 0.0, 0.0), 1.0, 16.0 / 9.0));
+        // Just off the side, but big enough to reach in.
+        assert!(camera.sees_sphere(Vec3::new(7.0, 0.0, 0.0), 4.0, 16.0 / 9.0));
+        // A wider view sees further to the side.
+        let side = Vec3::new(5.0, 0.0, 0.0);
+        assert!(!camera.sees_sphere(side, 0.1, 1.0));
+        assert!(camera.sees_sphere(side, 0.1, 3.0));
+        // Past the far plane.
+        assert!(!camera.sees_sphere(Vec3::new(0.0, 0.0, -2000.0), 1.0, 1.0));
+    }
 
     #[test]
     fn camera_3d_looks_down_minus_z() {

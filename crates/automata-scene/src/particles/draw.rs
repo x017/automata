@@ -3,12 +3,15 @@
 //! particles cast.
 
 use automata_renderer::{
-    DrawList, Material, Mesh, ParticleBatch, ParticleInstance, PointLight, Renderer, Texture,
+    DrawList, GpuEmitterShape, GpuFrameMode, GpuParticleEmitter, GpuParticleFrames, Material, Mesh,
+    ParticleBatch, ParticleInstance, PointLight, Renderer, Texture, GPU_PARTICLE_SAMPLES,
 };
 use glam::{Mat4, Quat, Vec3};
 
-use super::state::{Particle, ParticleState, Resolved, TRAIL_POINTS};
-use super::{curves, ParticleEmitter, ParticleTexture, MAX_EMITTER_LIGHTS};
+use super::state::{Particle, ParticleState, Resolved, TRAIL_POINTS, WIND_ACCEL};
+use super::{
+    curves, EmitterShape, GpuParticles, ParticleEmitter, ParticleTexture, MAX_EMITTER_LIGHTS,
+};
 use crate::{GlobalTransform, MeshVisual, SceneWorld};
 
 /// Mesh parts: what a mesh particle draws, each with its material.
@@ -71,7 +74,9 @@ struct Look {
     fade: f32,
 }
 
-fn look(e: &ParticleEmitter, p: &Particle, to_world: Mat4) -> Look {
+/// A particle's colour `t` (0..1) into its life, its alpha including
+/// the fades, and that fade on its own.
+fn color_at(e: &ParticleEmitter, t: f32) -> ([f32; 4], f32) {
     let ramp = |x: f32, width: f32| {
         if width <= 0.0 {
             1.0
@@ -79,9 +84,6 @@ fn look(e: &ParticleEmitter, p: &Particle, to_world: Mat4) -> Look {
             (x / width).clamp(0.0, 1.0)
         }
     };
-    let t = (p.age / p.life).clamp(0.0, 1.0);
-    let blend = curves::sample(&e.size_curve, t, t);
-    let size = (e.size[0] + (e.size[1] - e.size[0]) * blend) * p.scale;
     let mut color = curves::gradient(&e.gradient, t).unwrap_or_else(|| {
         let mut c = [0.0; 4];
         for (i, out) in c.iter_mut().enumerate() {
@@ -93,6 +95,33 @@ fn look(e: &ParticleEmitter, p: &Particle, to_world: Mat4) -> Look {
         * ramp(1.0 - t, e.fade_out)
         * curves::sample(&e.opacity_curve, t, 1.0).max(0.0);
     color[3] *= fade;
+    (color, fade)
+}
+
+impl ParticleEmitter {
+    /// The colour a particle has `t` of the way (0..1) through its life:
+    /// the gradient (or `color` → `color_end`), its alpha faded by
+    /// `fade_in`, `fade_out` and the opacity curve. For editors' previews.
+    #[must_use]
+    pub fn color_over_life(&self, t: f32) -> [f32; 4] {
+        color_at(self, t.clamp(0.0, 1.0)).0
+    }
+
+    /// The size (m) a particle has `t` of the way (0..1) through its life,
+    /// before its random spread: `size` shaped by the size curve.
+    #[must_use]
+    pub fn size_over_life(&self, t: f32) -> f32 {
+        let t = t.clamp(0.0, 1.0);
+        let blend = curves::sample(&self.size_curve, t, t);
+        (self.size[0] + (self.size[1] - self.size[0]) * blend).max(0.0)
+    }
+}
+
+fn look(e: &ParticleEmitter, p: &Particle, to_world: Mat4) -> Look {
+    let t = (p.age / p.life).clamp(0.0, 1.0);
+    let blend = curves::sample(&e.size_curve, t, t);
+    let size = (e.size[0] + (e.size[1] - e.size[0]) * blend) * p.scale;
+    let (color, fade) = color_at(e, t);
     Look {
         position: to_world.transform_point3(p.position),
         velocity: to_world.transform_vector3(p.velocity),
@@ -212,7 +241,135 @@ pub(super) fn batch(
         soft: e.soft,
         texture: texture.cloned(),
         wrap: e.follow_camera.then(|| e.wrap_box()),
+        bounds: (!e.follow_camera).then(|| bounds(e, s, to_world)).flatten(),
     }
+}
+
+/// A sphere around every particle of a batch, world space: the box they
+/// were in after the last step, grown by their size and how far a trail
+/// reaches behind.
+fn bounds(e: &ParticleEmitter, s: &ParticleState, to_world: Mat4) -> Option<(Vec3, f32)> {
+    let (lo, hi) = s.bounds?;
+    let center = to_world.transform_point3((lo + hi) * 0.5);
+    let scale = to_world
+        .x_axis
+        .truncate()
+        .length()
+        .max(to_world.y_axis.truncate().length())
+        .max(to_world.z_axis.truncate().length());
+    let size = e.size[0].abs().max(e.size[1].abs()) * e.trail_width.max(1.0);
+    let streak = e.stretch.abs() * e.speed[0].abs().max(e.speed[1].abs()) * 2.0;
+    let trail = e.trail.max(0.0) * e.speed[0].abs().max(e.speed[1].abs()) * 2.0;
+    Some((
+        center,
+        (hi - lo).length() * 0.5 * scale + size + streak + trail,
+    ))
+}
+
+/// The tables a GPU emitter draws and moves with: how far between its
+/// sizes, how fast, and what colour it is over a life.
+#[allow(clippy::type_complexity)]
+fn gpu_tables(
+    e: &ParticleEmitter,
+) -> (
+    [f32; GPU_PARTICLE_SAMPLES],
+    [f32; GPU_PARTICLE_SAMPLES],
+    [[f32; 4]; GPU_PARTICLE_SAMPLES],
+) {
+    let mut size = [0.0; GPU_PARTICLE_SAMPLES];
+    let mut speed = [1.0; GPU_PARTICLE_SAMPLES];
+    let mut colors = [[0.0; 4]; GPU_PARTICLE_SAMPLES];
+    #[allow(clippy::cast_precision_loss)] // 32 samples
+    let last = (GPU_PARTICLE_SAMPLES - 1) as f32;
+    for i in 0..GPU_PARTICLE_SAMPLES {
+        #[allow(clippy::cast_precision_loss)] // 32 samples
+        let t = i as f32 / last;
+        size[i] = curves::sample(&e.size_curve, t, t);
+        speed[i] = curves::sample(&e.speed_curve, t, 1.0);
+        colors[i] = color_at(e, t).0;
+    }
+    (size, speed, colors)
+}
+
+/// [`gpu_tables`], for the tests.
+#[cfg(test)]
+#[allow(clippy::type_complexity)]
+pub(super) fn gpu_tables_for_test(
+    e: &ParticleEmitter,
+) -> (
+    [f32; GPU_PARTICLE_SAMPLES],
+    [f32; GPU_PARTICLE_SAMPLES],
+    [[f32; 4]; GPU_PARTICLE_SAMPLES],
+) {
+    gpu_tables(e)
+}
+
+/// An emitter simulated on the GPU, as the renderer takes it.
+pub(super) fn gpu_emitter(
+    e: &ParticleEmitter,
+    s: &ParticleState,
+    place: Mat4,
+    texture: Option<&Texture>,
+    wind: Vec3,
+) -> Option<GpuParticleEmitter> {
+    let clock = s.gpu.as_ref()?;
+    let (size_curve, speed_curve, colors) = gpu_tables(e);
+    let frames = if texture.is_none() {
+        e.sprite.frames()
+    } else {
+        let (cols, rows) = (e.sheet[0].max(1), e.sheet[1].max(1));
+        GpuParticleFrames {
+            grid: [cols, rows],
+            first: 0,
+            count: cols * rows,
+            fps: e.sheet_fps,
+            mode: if e.sheet_fps > 0.0 {
+                GpuFrameMode::Fps
+            } else if e.sheet_random {
+                GpuFrameMode::Random
+            } else {
+                GpuFrameMode::OverLife
+            },
+        }
+    };
+    let origin = place.transform_point3(Vec3::ZERO);
+    Some(GpuParticleEmitter {
+        key: clock.key,
+        capacity: e.max_particles.max(1),
+        time: clock.time,
+        spawned: clock.spawned,
+        alive: clock.alive(e.max_particles),
+        place,
+        world_space: e.world_space,
+        shape: match e.shape {
+            EmitterShape::Point => GpuEmitterShape::Point,
+            EmitterShape::Sphere => GpuEmitterShape::Sphere,
+            EmitterShape::Box => GpuEmitterShape::Box,
+            EmitterShape::Cone => GpuEmitterShape::Cone,
+        },
+        shape_size: e.shape_size,
+        cone_angle: e.cone_angle,
+        speed: e.speed,
+        lifetime: e.lifetime,
+        acceleration: Vec3::NEG_Y * e.gravity + wind * (WIND_ACCEL * e.wind),
+        drag: e.drag,
+        turbulence: [e.turbulence, e.turbulence_scale],
+        vortex: e.vortex,
+        attract: e.attract,
+        size: e.size,
+        size_spread: e.size_spread,
+        spin: e.spin,
+        stretch: e.stretch,
+        size_curve,
+        speed_curve,
+        colors,
+        blend: e.blend,
+        lit: e.lit,
+        soft: e.soft,
+        texture: texture.cloned(),
+        frames,
+        bounds: (origin, e.reach()),
+    })
 }
 
 /// The lights an emitter's particles cast: up to `lights` of them, spread
@@ -292,6 +449,10 @@ pub(crate) fn record_particles(
     draw: &mut DrawList,
     hidden: &std::collections::HashSet<hecs::Entity>,
 ) {
+    let wind = (&mut world.query::<&automata_renderer::Environment>())
+        .into_iter()
+        .next()
+        .map_or(Vec3::ZERO, automata_renderer::Environment::wind_vector);
     for (entity, emitter, state, global, texture, looks) in &mut world.query::<(
         hecs::Entity,
         &ParticleEmitter,
@@ -307,6 +468,15 @@ pub(crate) fn record_particles(
         let texture = texture
             .filter(|t| t.path == emitter.texture)
             .map(|t| &t.texture);
+        if let Some(gpu) = gpu_emitter(emitter, state, place, texture, wind) {
+            // Drawn even when culled by distance: the renderer keeps
+            // stepping it so its last particles finish their lives.
+            draw.gpu_particles(gpu);
+            continue;
+        }
+        if state.culled {
+            continue;
+        }
         let own = looks.filter(|_| !emitter.mesh.is_empty());
         draw_one(
             draw,
@@ -373,6 +543,24 @@ fn mesh_parts(key: &LookKey, renderer: &Renderer) -> Parts {
 /// each frame, like [`crate::materialize_visuals`]. Images that fail to
 /// load draw blank; meshes that fail draw as sprites.
 pub fn load_particle_textures(world: &mut SceneWorld, renderer: &Renderer) {
+    // Which emitters the GPU simulates.
+    let gpu = renderer.supports_gpu_particles();
+    let changes: Vec<(hecs::Entity, bool)> = world
+        .query::<(hecs::Entity, &ParticleEmitter, Option<&GpuParticles>)>()
+        .iter()
+        .filter_map(|(entity, e, marked)| {
+            let wanted = gpu && e.wants_gpu();
+            (wanted != marked.is_some()).then_some((entity, wanted))
+        })
+        .collect();
+    for (entity, wanted) in changes {
+        if wanted {
+            let _ = world.insert_one(entity, GpuParticles);
+        } else {
+            let _ = world.remove_one::<GpuParticles>(entity);
+        }
+    }
+
     let wanted: Vec<(hecs::Entity, String)> = world
         .query::<(hecs::Entity, &ParticleEmitter, Option<&ParticleTexture>)>()
         .iter()

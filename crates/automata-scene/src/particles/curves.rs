@@ -6,7 +6,8 @@ use glam::Vec3;
 /// The value of `keys` (`(time, value)`, sorted by time) at `t`, joining
 /// keys with straight lines and holding the first and last values outside
 /// them. `empty` when there are no keys.
-pub(super) fn sample(keys: &[[f32; 2]], t: f32, empty: f32) -> f32 {
+#[must_use]
+pub fn sample(keys: &[[f32; 2]], t: f32, empty: f32) -> f32 {
     let (Some(first), Some(last)) = (keys.first(), keys.last()) else {
         return empty;
     };

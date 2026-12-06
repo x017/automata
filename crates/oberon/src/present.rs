@@ -1409,6 +1409,31 @@ impl EditorApp {
                     self.open_script(&path, None);
                 }
             }
+            Intent::NewParticles(path) => {
+                let path = if crate::ui::particle_editor::is_particles_path(&path) {
+                    path
+                } else {
+                    path.with_extension(automata_scene::EFFECT_EXTENSION)
+                };
+                if !path.exists() {
+                    match crate::ui::particle_editor::create_effect(&path) {
+                        Ok(()) => self.ui.log(
+                            LogLevel::Info,
+                            format!(
+                                "Created {} from the Fire preset · pick another in the gallery",
+                                path.display()
+                            ),
+                        ),
+                        Err(e) => {
+                            self.ui
+                                .log(LogLevel::Error, format!("Couldn't create it: {e}"));
+                            return;
+                        }
+                    }
+                }
+                self.ui.files_changed(Some(&path));
+                self.open_script(&path, None);
+            }
             Intent::AddSound { path, at } => self.add_sound(&path, at),
             Intent::AddVideo(path) => self.add_video(&path),
             Intent::OpenCutscene(path) => self.ui.open_cutscene(&path),
@@ -4190,6 +4215,19 @@ impl EditorApp {
                 let img = viewport.render_material(renderer.as_mut(), &path, shape, pw, ph);
                 ui.set_material_preview_image(img);
                 ui.profiler.since("Material preview", t);
+            }
+            // The Particle editor's preview (looping, so every frame).
+            if let Some(req) = ui.take_particle_preview_request(s) {
+                let t = Instant::now();
+                let frame = viewport.render_particles(
+                    renderer.as_mut(),
+                    &req.emitter,
+                    (req.width, req.height),
+                    dt,
+                    (req.playing, req.restart),
+                );
+                ui.set_particle_preview(Some(frame));
+                ui.profiler.since("Particle preview", t);
             }
             viewport.show_colliders = ui.show_colliders;
             match play {

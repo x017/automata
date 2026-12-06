@@ -507,8 +507,12 @@ Guide: [Modular snapping](oberon/modular-snapping.md).
 ```python
 at.ParticleEmitter(**fields)                 # any field below by keyword
 at.ParticleEmitter.preset("fire" | "smoke" | "sparks" | "dust" | "splash" | "magic" | "motes"
-                          | "embers" | "fireworks" | "starburst" | "debris" | "swirl", **fields)
+                          | "embers" | "fireworks" | "starburst" | "debris" | "swirl"
+                          | "waterfall" | "spell", **fields)
 at.ParticleEmitter.presets() -> list[str]
+at.ParticleEmitter.load("effects/glint.particles", **fields)  # an effect file
+at.ParticleEmitter.effect(name, **fields)    # a preset name or a .particles file
+emitter.save("effects/glint.particles")     # write an effect file
 emitter.replace(**fields) -> ParticleEmitter # a changed copy
 emitter.preset_name                          # "fire" … or None once changed
 ```
@@ -531,7 +535,10 @@ Over life: `size_curve`, `opacity_curve` and `speed_curve` (lists of
 (`"birth"`, `"death"`, `"collision"`), `effect` (a preset or a
 `.particles` file), `count`, `chance` and `align`. Trails and meshes:
 `trail`, `trail_width`, `ribbon`, `mesh` (`"cube"`, `"sphere"` or a model
-file). Light: `lights`, `light_intensity`, `light_range`.
+file). Light: `lights`, `light_intensity`, `light_range`. Big effects:
+`simulation` (`"auto"`, `"cpu"`, `"gpu"`: where its particles move; Auto
+uses the GPU from 2,048 `max_particles`), `lod_distance` (m; fewer
+particles past it) and `cull_distance` (m; none past it).
 
 Pairs also take one number for both, and colours take RGB or RGBA. A bad name raises `KeyError`. A bad value raises `ValueError`. Saved in scene
 files. Guide: [Rendering & Lights](guides/rendering-and-lights.md#particles).
@@ -821,8 +828,9 @@ ctx.scene.spawned[ticket]            # next frame: the id of the root it made
 ctx.scene.despawn(id)
 ctx.scene.load(scene)                # switch levels; the next frame sees only `scene`
 ctx.scene.burst(effect, position, direction=None, count=None)
-                                     # a one-off particle effect (a preset name or
-                                     # ParticleEmitter) that cleans up after itself
+                                     # a one-off particle effect (a preset name, a
+                                     # .particles file or a ParticleEmitter) that
+                                     # cleans up after itself
 ctx.scene.burst_emitter(id, count)   # extra particles from an entity's own emitter
 ```
 
@@ -1151,7 +1159,7 @@ the number of frames run.
 | `replay` | Record and play [replays](guides/physics.md#replays): `record(path=None)`, `save(path=None)`, `play(path)`, `stop()`, `recording`, `playing`, `frame`, `length`, `path`, `drift`. Refusals raise `ReplayError` |
 | `random` | A `random.Random` seeded per run (and from the replay), for chance a replay can repeat |
 | `water` | `height(x, z)` (same as `physics.water_height`), `splash(position_or_entity, strength=1.0)`: rings and foam at that point (strength 0–10; 1 is about a crate dropped from a couple of metres) |
-| `particles` | `burst(effect, position_or_entity, direction=None, count=None, **fields)`: a one-off effect (a preset name or `at.ParticleEmitter`, with fields changed) that cleans up after itself; `emit(entity, count)`: extra particles from the entity's own emitter |
+| `particles` | `burst(effect, position_or_entity, direction=None, count=None, **fields)`: a one-off effect (a preset name, a `.particles` file from the scene's folder or an `at.ParticleEmitter`, with fields changed) that cleans up after itself; `emit(entity, count)`: extra particles from the entity's own emitter |
 | `audio`, `hud` | One-shot sounds; HUD images (`"builtin:circle"` and `"builtin:ring"` are built in), rectangles and text (`hud.text(text, x, y, size=24, color, align, shadow, outline)`) |
 | `camera` | The first `Camera3D` in the scene as a `ScriptCamera` |
 | `events`, `resources`, `screen`, `raw`, `quit()` | Engine extras (`run_scene` only). `screen.measure_text(text, size)` gives text's pixel size |

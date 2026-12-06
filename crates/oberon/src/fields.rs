@@ -359,6 +359,10 @@ pub enum Field {
     ParticleLightIntensity,
     /// How far those lights reach (m).
     ParticleLightRange,
+    /// Past this distance from the camera (m) fewer particles are made.
+    ParticleLodDistance,
+    /// Past this distance from the camera (m) none are made or drawn.
+    ParticleCullDistance,
     /// A nav agent's setting.
     Nav(NavField),
     /// How the navigation mesh is baked.
@@ -616,6 +620,8 @@ pub enum Choice {
     ParticleSprite,
     /// What particles do when they hit something: None, Bounce, Die, Stick.
     ParticleCollision,
+    /// Where particles are simulated: Auto, CPU, GPU.
+    ParticleSimulation,
     /// Hinge → Ball → Slider → Fixed → Rope → Spring.
     JointKind,
     /// A terrain's height samples a side: 33, 65 … 1025.
@@ -854,7 +860,9 @@ pub fn get(data: &EntityData, field: Field) -> Option<f32> {
         | F::ParticleTrailWidth
         | F::ParticleLights
         | F::ParticleLightIntensity
-        | F::ParticleLightRange => particle_get(data.particle_emitter.as_ref()?, field)?,
+        | F::ParticleLightRange
+        | F::ParticleLodDistance
+        | F::ParticleCullDistance => particle_get(data.particle_emitter.as_ref()?, field)?,
         F::PointColor(i) => data.point_light?.color[axis(i)],
         F::PointIntensity => data.point_light?.intensity,
         F::PointRange => data.point_light?.range,
@@ -1169,7 +1177,9 @@ pub fn range(field: Field) -> (f32, f32) {
         | F::ParticleTurbulence
         | F::ParticleTrailWidth
         | F::ParticleLightIntensity
-        | F::ParticleLightRange => (0.0, 1_000.0),
+        | F::ParticleLightRange
+        | F::ParticleLodDistance
+        | F::ParticleCullDistance => (0.0, 1_000.0),
         F::WaterWaveDirection | F::LightAzimuth | F::EnvWindDirection => (-180.0, 180.0),
         F::LightElevation => (-89.0, 89.0),
         F::LightTimeOfDay => (5.0, 19.0),
@@ -1670,7 +1680,9 @@ pub fn set(data: &mut EntityData, field: Field, value: f32) -> bool {
         | F::ParticleTrailWidth
         | F::ParticleLights
         | F::ParticleLightIntensity
-        | F::ParticleLightRange => match &mut data.particle_emitter {
+        | F::ParticleLightRange
+        | F::ParticleLodDistance
+        | F::ParticleCullDistance => match &mut data.particle_emitter {
             Some(e) => particle_set(e, field, v),
             None => return false,
         },
@@ -2123,6 +2135,7 @@ pub fn choice_label(data: &EntityData, choice: Choice) -> Option<&'static str> {
         Choice::ParticleBlend => automata_scene::blend_label(data.particle_emitter.as_ref()?.blend),
         Choice::ParticleSprite => data.particle_emitter.as_ref()?.sprite.label(),
         Choice::ParticleCollision => data.particle_emitter.as_ref()?.collision.label(),
+        Choice::ParticleSimulation => data.particle_emitter.as_ref()?.simulation.label(),
         Choice::JointKind => data.joint.as_ref()?.kind.label(),
         Choice::TerrainResolution => {
             let r = data.terrain.as_ref()?.resolution();
@@ -2272,7 +2285,8 @@ pub fn cycle(data: &mut EntityData, choice: Choice) -> bool {
         | Choice::ParticleShape
         | Choice::ParticleBlend
         | Choice::ParticleSprite
-        | Choice::ParticleCollision => {
+        | Choice::ParticleCollision
+        | Choice::ParticleSimulation => {
             let Some(e) = &mut data.particle_emitter else {
                 return false;
             };
@@ -2306,6 +2320,9 @@ pub fn cycle(data: &mut EntityData, choice: Choice) -> bool {
                 }
                 Choice::ParticleCollision => {
                     e.collision = next_of(&automata_scene::ParticleCollision::ALL, e.collision);
+                }
+                Choice::ParticleSimulation => {
+                    e.simulation = next_of(&automata_scene::ParticleSimulation::ALL, e.simulation);
                 }
                 _ => {
                     let all = automata_scene::ParticleSprite::ALL;
@@ -2434,6 +2451,8 @@ fn particle_get(e: &automata_scene::ParticleEmitter, field: Field) -> Option<f32
         F::ParticleLights => e.lights as f32,
         F::ParticleLightIntensity => e.light_intensity,
         F::ParticleLightRange => e.light_range,
+        F::ParticleLodDistance => e.lod_distance,
+        F::ParticleCullDistance => e.cull_distance,
         _ => return None,
     })
 }
@@ -2483,6 +2502,8 @@ fn particle_set(e: &mut automata_scene::ParticleEmitter, field: Field, v: f32) {
         F::ParticleLights => e.lights = v.round() as u32,
         F::ParticleLightIntensity => e.light_intensity = v,
         F::ParticleLightRange => e.light_range = v,
+        F::ParticleLodDistance => e.lod_distance = v.max(0.0),
+        F::ParticleCullDistance => e.cull_distance = v.max(0.0),
         _ => e.soft = v,
     }
 }
@@ -3048,6 +3069,13 @@ mod tests {
         assert_eq!(get(&d, Field::ParticleLights), Some(16.0));
         assert!(set(&mut d, Field::ParticleTrail, 0.4));
         assert!(set_choice(&mut d, Choice::ParticleCollision, "Stick"));
+        assert!(set_choice(&mut d, Choice::ParticleSimulation, "GPU"));
+        assert_eq!(
+            d.particle_emitter.as_ref().unwrap().simulation,
+            automata_scene::ParticleSimulation::Gpu
+        );
+        assert!(set(&mut d, Field::ParticleCullDistance, 40.0));
+        assert_eq!(get(&d, Field::ParticleCullDistance), Some(40.0));
         assert!(toggle(&mut d, Flag::ParticleRibbon));
         let e = d.particle_emitter.clone().unwrap();
         assert_eq!(e.collision, automata_scene::ParticleCollision::Stick);

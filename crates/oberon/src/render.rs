@@ -68,6 +68,22 @@ pub struct ViewportRenderer {
     clip_posed: Vec<u64>,
     /// The material editor's preview.
     material: MaterialPreview,
+    /// The Particle editor's preview world, its render target and pixels.
+    particles: crate::particle_preview::ParticlePreview,
+    particle_target: Option<(RenderTarget, (u32, u32))>,
+    particle_frame: Vec<u8>,
+}
+
+/// One frame of the Particle editor's preview.
+pub struct ParticlePreviewFrame<'a> {
+    /// The rendered picture (RGBA8, width, height); `None` without a GPU.
+    pub image: Option<(&'a [u8], u32, u32)>,
+    /// Without a GPU, the particles to draw as dots instead.
+    pub dots: Vec<crate::particle_preview::PreviewDot>,
+    /// What the emitter is doing.
+    pub stats: crate::particle_preview::PreviewStats,
+    /// The camera's view-projection, for the debug overlay.
+    pub view_proj: glam::Mat4,
 }
 
 /// What a material preview shows: the material as loaded, the shape, the
@@ -236,6 +252,63 @@ impl ViewportRenderer {
             bone_posed: Vec::new(),
             clip_posed: Vec::new(),
             material: MaterialPreview::default(),
+            particles: crate::particle_preview::ParticlePreview::new(),
+            particle_target: None,
+            particle_frame: Vec::new(),
+        }
+    }
+
+    /// Steps the Particle editor's preview of `emitter` by `dt` seconds
+    /// (while `playing`; from the start after `restart`) and draws it
+    /// `width`×`height`: on the GPU when there's a renderer (which may
+    /// simulate it too), else as dots for the editor to draw.
+    pub fn render_particles(
+        &mut self,
+        renderer: Option<&mut Renderer>,
+        emitter: &automata_scene::ParticleEmitter,
+        (width, height): (u32, u32),
+        dt: f32,
+        (playing, restart): (bool, bool),
+    ) -> ParticlePreviewFrame<'_> {
+        let size = (width.max(1), height.max(1));
+        if restart {
+            self.particles.restart();
+        }
+        if let Some(r) = renderer.as_deref() {
+            // GPU simulation (where the device and emitter can) and
+            // textures, as in the game.
+            automata_scene::load_particle_textures(self.particles.world_mut(), r);
+        }
+        let stats = self.particles.step(emitter, dt, playing);
+        let camera = self.particles.camera();
+        let view_proj = camera.view_proj(size);
+        match renderer {
+            Some(r) => {
+                automata_scene::materialize_visuals(self.particles.world_mut(), r);
+                Self::draw_world(
+                    r,
+                    &mut self.particle_target,
+                    &mut self.particle_frame,
+                    self.particles.world(),
+                    Some(camera),
+                    size,
+                    Vec::new(),
+                    None,
+                    None,
+                );
+                ParticlePreviewFrame {
+                    image: Some((self.particle_frame.as_slice(), size.0, size.1)),
+                    dots: Vec::new(),
+                    stats,
+                    view_proj,
+                }
+            }
+            None => ParticlePreviewFrame {
+                image: None,
+                dots: self.particles.dots(size),
+                stats,
+                view_proj,
+            },
         }
     }
 

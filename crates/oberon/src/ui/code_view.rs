@@ -127,6 +127,11 @@ impl Ui {
             self.drain_code_events();
             return handled;
         }
+        if self.particle_editor_shown() {
+            let handled = self.particle_editor_key(key, mods);
+            self.drain_code_events();
+            return handled;
+        }
         if self.anim_editor_shown() {
             let handled = self.anim_editor_key(key, mods);
             self.drain_code_events();
@@ -154,7 +159,11 @@ impl Ui {
     /// Forwards typed text to the code editor.
     pub fn code_text(&mut self, text: &str) {
         self.code.hover = None;
-        if self.ui_editor_shown() || self.material_editor_shown() || self.anim_editor_shown() {
+        if self.ui_editor_shown()
+            || self.material_editor_shown()
+            || self.particle_editor_shown()
+            || self.anim_editor_shown()
+        {
             return;
         }
         let clean: String = text
@@ -576,6 +585,21 @@ impl Ui {
             }
             let bar = Rect::new(rect.x, rect.y, rect.w, 30.0);
             self.material_source_bar(canvas, bar);
+            rect = Rect::new(rect.x, rect.y + bar.h, rect.w, (rect.h - bar.h).max(0.0));
+        }
+        // Particle effects in the Particle editor.
+        if let Some(idx) = self.code.active.filter(|&i| {
+            self.code
+                .tabs
+                .get(i)
+                .is_some_and(|t| super::particle_editor::is_particles_path(&t.path))
+        }) {
+            if self.particle_editor_shown() {
+                self.particle_doc_view(canvas, rect, idx);
+                return;
+            }
+            let bar = Rect::new(rect.x, rect.y, rect.w, 30.0);
+            self.particle_source_bar(canvas, bar);
             rect = Rect::new(rect.x, rect.y + bar.h, rect.w, (rect.h - bar.h).max(0.0));
         }
         // And animation graphs in the graph editor.

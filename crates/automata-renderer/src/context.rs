@@ -32,6 +32,16 @@ pub struct RenderContext {
     /// reconfigured at the start of the next acquire — never while a
     /// `SurfaceTexture` is still alive, which wgpu rejects.
     needs_reconfigure: bool,
+    /// The adapter renders into `Rgba32Float` targets (GPU particles).
+    float_targets: bool,
+}
+
+/// Whether `adapter` can render into and read back `Rgba32Float` textures.
+fn float_targets(adapter: &wgpu::Adapter) -> bool {
+    adapter
+        .get_texture_format_features(wgpu::TextureFormat::Rgba32Float)
+        .allowed_usages
+        .contains(wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING)
 }
 
 impl RenderContext {
@@ -118,6 +128,7 @@ impl RenderContext {
         );
 
         Ok(Self {
+            float_targets: float_targets(&adapter),
             format: config.format,
             instance: Some(instance),
             adapter: Some(adapter),
@@ -153,6 +164,7 @@ impl RenderContext {
             backend = ?adapter.get_info().backend,
             "offscreen GPU adapter selected"
         );
+        let float_targets = float_targets(&adapter);
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("automata-offscreen"),
@@ -175,7 +187,15 @@ impl RenderContext {
             size: (width, height),
             format: wgpu::TextureFormat::Rgba8UnormSrgb,
             needs_reconfigure: false,
+            float_targets,
         })
+    }
+
+    /// Whether the adapter can render into `Rgba32Float` textures (and
+    /// read them back), which GPU particles need.
+    #[must_use]
+    pub fn supports_float_targets(&self) -> bool {
+        self.float_targets
     }
 
     /// The GPU device.

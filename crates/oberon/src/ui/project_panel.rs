@@ -147,6 +147,9 @@ pub enum AssetKind {
     /// A cutscene (`.cutscene.ron`): shots, animation, sound and
     /// subtitles on one clock, played by a Cutscene Player.
     Cutscene,
+    /// A particle effect (`.particles`), edited in the Particle editor
+    /// and used as a sub-emitter or a script's burst.
+    Particles,
     /// Anything else.
     Other,
 }
@@ -170,6 +173,9 @@ pub fn asset_kind(path: &Path, dir: bool) -> AssetKind {
     }
     if automata_assets::is_material_path(path) {
         return AssetKind::Material;
+    }
+    if super::particle_editor::is_particles_path(path) {
+        return AssetKind::Particles;
     }
     if automata_assets::anim_graph::is_anim_graph_path(path) {
         return AssetKind::AnimGraph;
@@ -221,6 +227,7 @@ pub fn open_intent(path: &Path, dir: bool) -> Option<Intent> {
         AssetKind::Script
         | AssetKind::UiScreen
         | AssetKind::Material
+        | AssetKind::Particles
         | AssetKind::AnimGraph
         | AssetKind::KeyClip
         | AssetKind::Shader => Some(Intent::OpenScript(path.to_path_buf())),
@@ -831,6 +838,13 @@ impl Ui {
                     open_intent(&item.path, false),
                 ));
             }
+            AssetKind::Particles => {
+                menu.push(item_menu("Edit Effect", open_intent(&item.path, false)));
+                menu.push(item_menu(
+                    "Edit as Text",
+                    Some(Intent::OpenScript(item.path.clone())),
+                ));
+            }
             AssetKind::Folder | AssetKind::Image | AssetKind::Other => {}
         }
         if !menu.is_empty() {
@@ -1067,6 +1081,12 @@ impl Ui {
                 enabled: true,
             },
             MenuItem {
+                label: "New Particle Effect…".into(),
+                shortcut: "",
+                action: Some(Action::Ui(UiAction::Dialog(DialogKind::NewParticles))),
+                enabled: true,
+            },
+            MenuItem {
                 label: "New Material Shader…".into(),
                 shortcut: "",
                 action: Some(Action::Ui(UiAction::Dialog(DialogKind::NewShader(
@@ -1235,7 +1255,23 @@ pub fn draw_tree_icon(canvas: &mut Canvas, kind: AssetKind, cx: f32, cy: f32) {
             );
             canvas.fill_circle(cx + 3.0, cy - 2.2, 1.2, c);
         }
+        AssetKind::Particles => draw_particles_icon(canvas, cx, cy),
         AssetKind::Other => super::draw_small_file_icon(canvas, cx, cy, false),
+    }
+}
+
+/// A burst of dots: the particle effect icon.
+pub fn draw_particles_icon(canvas: &mut Canvas, cx: f32, cy: f32) {
+    let warm = color::warn();
+    canvas.fill_circle(cx, cy + 3.5, 2.6, warm);
+    for (dx, dy, r) in [
+        (-4.0, -0.5, 1.4),
+        (4.0, -0.5, 1.4),
+        (-2.0, -4.0, 1.1),
+        (2.5, -5.0, 1.0),
+        (0.0, -1.5, 1.3),
+    ] {
+        canvas.fill_circle(cx + dx, cy + dy, r, color::accent_soft());
     }
 }
 
@@ -1423,6 +1459,15 @@ mod tests {
         assert!(matches!(
             open_intent(Path::new("cutscenes/intro.cutscene.ron"), false),
             Some(Intent::OpenCutscene(_))
+        ));
+        // A particle effect opens in the Particle editor.
+        assert_eq!(
+            asset_kind(Path::new("effects/Boom.PARTICLES"), false),
+            AssetKind::Particles
+        );
+        assert!(matches!(
+            open_intent(Path::new("effects/boom.particles"), false),
+            Some(Intent::OpenScript(_))
         ));
         assert!(matches!(
             open_intent(Path::new("x.py"), false),

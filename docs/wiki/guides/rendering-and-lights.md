@@ -590,8 +590,8 @@ so give the water a floor if sinking things should stop.
 
 ## Particles
 
-Fire, smoke, sparks, dust, splashes, magic, drifting motes, fireworks and
-flying debris come from a **`ParticleEmitter`**. Start from a preset and change what you like:
+Fire, smoke, sparks, dust, splashes, magic, drifting motes, fireworks,
+flying debris, waterfalls and spells come from a **`ParticleEmitter`**. Start from a preset and change what you like:
 
 ```python
 scene.add(at.Entity("campfire")
@@ -619,6 +619,8 @@ mist = at.ParticleEmitter(rate=4, sprite="puff", lit=True, size=(1, 3),
 | `"starburst"` | A one-off ball of 70 glowing sparks with short trails that fall and fade. Three of them light the area |
 | `"debris"` | A one-off burst of 24 tumbling lit cubes that bounce off colliders (add `floor=0` to bounce on flat ground without them) |
 | `"swirl"` | Motes spiralling up around the emitter on a vortex, with trails |
+| `"waterfall"` | A curtain of falling water, 2,400 particles a second, from a 2.4 m wide lip. It runs on the GPU and thins out past 30 m |
+| `"spell"` | Glowing stars circling in toward the emitter, blue turning violet: a ward or a charging spell |
 
 Particles leave the entity within `cone_angle` of its up (+Y) axis, so
 rotate the entity to aim them. Over each particle's life its size goes from
@@ -768,8 +770,78 @@ Particle lights count toward the frame's point lights, and each graphics
 quality shades only so many of those (all 32 on Ultra and Beautiful). Keep
 `lights` small. The lights that are brightest near the camera win.
 
+### Big effects: the GPU, distance and budgets
+
+A big emitter (a waterfall, a blizzard, a swarm) can be simulated on the
+**GPU** instead of the CPU. The GPU moves every particle in a render pass,
+so tens of thousands cost almost nothing on the CPU.
+
+```python
+falls = at.ParticleEmitter.preset("waterfall")            # Auto picks the GPU
+snow = at.ParticleEmitter(rate=3000, max_particles=12000, simulation="gpu",
+                          shape="box", shape_size=(20, 0, 20), gravity=1.2,
+                          lod_distance=40, cull_distance=200)
+```
+
+| Setting | Values | What it does |
+|---|---|---|
+| `simulation` | `"auto"`, `"cpu"`, `"gpu"` | Where its particles move. `"auto"` (the default) picks the GPU for emitters of 2,048 `max_particles` or more. `"gpu"` uses it for any size. `"cpu"` never does |
+| `lod_distance` | m, 0 = never | Past this distance from the camera it makes fewer particles: half at twice the distance, down to a tenth at ten times it |
+| `cull_distance` | m, 0 = never | Past this distance it makes and draws nothing |
+
+The GPU is used only when the device and the emitter both allow it:
+
+- **The device must render into float textures.** Most desktop GPUs can,
+  and many phones and browsers (WebGL2) can too. Where the device can't,
+  the emitter quietly runs on the CPU and looks the same.
+- **The emitter must not need the CPU.** Collisions, sub-emitters, trails,
+  ribbons, meshes, particle lights and `follow_camera` all keep it on the
+  CPU. `automata check` warns about a `simulation: Gpu` emitter that can't
+  use the GPU, and about an `lod_distance` at or past its `cull_distance`.
+- **Scripts can't see GPU particles one by one.** Use `"cpu"` if a script
+  reads them.
+
+An emitter has at most 65,536 particles on the GPU. `AUTOMATA_GPU_PARTICLES=0`
+in the environment turns GPU simulation off everywhere, for testing.
+
+Every emitter, on the CPU or the GPU, is also kept cheap in two more ways:
+
+- **Out of view, not drawn.** An emitter whose particles are all off
+  screen isn't drawn.
+- **A budget per graphics quality.** Each frame draws at most 8,192
+  particles on Low, 16,384 on Medium, 32,768 on High and 65,536 on Ultra
+  and Beautiful. Past that, every emitter is thinned by the same share, so
+  nothing vanishes outright.
+
+### The Particle editor
+
+Effect files open in Oberon's **Particle editor** instead of as text.
+Double-click a `.particles` file in the Files panel, or make a new one with
+**File → New Particle Effect…** (it starts as a fire, in `effects/`).
+
+- **The preview** on the left plays the effect on a loop, using the engine's
+  own simulation. One-off effects replay after a short pause. **Play** /
+  **Pause** and **Restart** control it. Click a preset in the gallery under
+  it to replace the whole effect with that look.
+- **Debug** draws the emitter's shape, the box its particles fill and its
+  floor over the preview, and counts what's alive.
+- **Every setting** is on the right, in groups: Emission, Shape, Motion,
+  Look, Collisions, Trails, Meshes and Lights, and Performance (where it
+  runs and how far it reaches).
+- **Curve editors** for size, opacity and speed over life. Click to add a
+  key, drag to move it, double-click to remove it.
+- **A gradient editor** for colour over life. Click the bar to add a key,
+  drag keys along it, double-click one to remove it, and pick a key to set
+  its colour.
+- **Sub-emitters**: add, change and remove them, with an event, an effect,
+  a count, a chance and alignment each.
+
+Every edit rewrites the file's text, so **Ctrl+Z**, **Ctrl+S** and **Edit as
+Text** (in the Files panel's menu) all work on the real file.
+
 **One-off effects from scripts.** `ctx.particles.burst` plays an effect
-once at a point and cleans up after itself. `ctx.particles.emit` adds
+once at a point and cleans up after itself. The effect is a preset name, a
+`.particles` file (from the scene's folder) or an `at.ParticleEmitter`. `ctx.particles.emit` adds
 particles to an entity's own emitter:
 
 ```python
@@ -778,6 +850,7 @@ if hit:
     # Sparks off the wall, flying back along its normal.
     ctx.particles.burst("sparks", hit.point, hit.normal)
 ctx.particles.burst("dust", entity, count=20, color=(0.6, 0.5, 0.4, 0.8))
+ctx.particles.burst("effects/flare.particles", entity)
 ctx.particles.emit(ctx.scene["Embers"], 15)   # the fire pops
 ```
 
@@ -786,8 +859,9 @@ ctx.particles.emit(ctx.scene["Embers"], 15)   # the fire pops
 ![The campfire example on Beautiful: fire, lit smoke and embers](../../assets/rendering/particles_campfire.jpg)
 
 - **Every preset draws particles.** Particles are drawn after the scene
-  (and water), each emitter in one instanced draw. They're simulated on the
-  CPU, so thousands are cheap but hundreds of thousands are not.
+  (and water), each emitter in one instanced draw. Small emitters are
+  simulated on the CPU and big ones on the GPU (see
+  [Big effects](#big-effects-the-gpu-distance-and-budgets)).
 - **Light from particles is a handful of point lights** (`lights`), not
   one per particle. A big fire still looks best with its own Point Light,
   as in the campfire example. `lights=2` on its embers adds the flicker.
@@ -798,9 +872,14 @@ ctx.particles.emit(ctx.scene["Embers"], 15)   # the fire pops
   has wind, turbulence, vortex, attract, collision, trail, ribbon and light
   rows. A line under them names what it doesn't show: curves, gradients,
   sub-emitters, a mesh and a floor. Set those in scripts, in scene files or
-  in `.particles` files. They're kept when you edit the other rows.
-- **Example:** `examples/oberon/campfire` has a fire that burns, smokes and
-  crackles. In `examples/oberon/fps`, shots throw sparks where they hit.
+  in `.particles` files (the [Particle editor](#the-particle-editor) edits
+  them all). They're kept when you edit the other rows. **Simulation**,
+  **LOD Distance** and **Cull Distance** rows set where it runs and how far
+  it reaches.
+- **Examples:** `examples/oberon/campfire` has a fire that burns, smokes and
+  crackles. `examples/oberon/waterfall_shrine` has a waterfall on the GPU, a
+  brazier and a ward that casts flares from an effect file. In
+  `examples/oberon/fps`, shots throw sparks where they hit.
 
 ## Mood recipes
 

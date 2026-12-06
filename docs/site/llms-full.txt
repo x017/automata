@@ -4914,7 +4914,7 @@ for `entity` and `ctx`.
 | `ctx.physics.snapshot()`, `ctx.physics.restore(snap)` | Save the whole physics world in memory and rewind to it later; Play keeps the saved worlds while it runs |
 | `ctx.water.height(x, z)` | The same |
 | `ctx.water.splash(position, strength=1.0)` | A splash at a point or an entity: rings spread out and foam gathers. `strength` runs from 0 to 10; 1 is about a crate dropped from a couple of metres. Things that fall in or move through water make their own ripples, and hard landings splash |
-| `ctx.particles.burst("sparks", position, direction=None, count=None, **fields)` | A one-off particle effect at a point or an entity that cleans up after itself: `"fire"`, `"smoke"`, `"sparks"`, `"dust"`, `"splash"`, `"magic"` or `"motes"`, with any field changed (`color=(0.3, 1, 0.4, 1)`). `direction` aims it, for example along a hit's `normal`. `count` is how many particles. See [Particles](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/rendering-and-lights.md#particles) |
+| `ctx.particles.burst("sparks", position, direction=None, count=None, **fields)` | A one-off particle effect at a point or an entity that cleans up after itself: a preset (`"fire"`, `"smoke"`, `"sparks"`, `"dust"`, `"splash"`, `"magic"`, `"spell"` and more) or a `.particles` effect file from the scene's folder (`"effects/flare.particles"`), with any field changed (`color=(0.3, 1, 0.4, 1)`). `direction` aims it, for example along a hit's `normal`. `count` is how many particles. See [Particles](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/rendering-and-lights.md#particles) |
 | `ctx.particles.emit(entity, count)` | Extra particles from the entity's own Particle Emitter |
 | `ctx.audio.play("sounds/hit.ogg", volume=1, pitch=1, position=None)` | Play a sound once. With a `position` (a point or an entity) it fades with distance |
 | `ctx.hud.image("sprites/crosshair.png", x, y, size=None, color=(1,1,1,1))` | Draw an image this frame, centred on `(x, y)` in screen pixels. `"builtin:circle"` and `"builtin:ring"` are a white disc and ring to tint with `color` |
@@ -13346,8 +13346,8 @@ so give the water a floor if sinking things should stop.
 
 ## Particles
 
-Fire, smoke, sparks, dust, splashes, magic, drifting motes, fireworks and
-flying debris come from a **`ParticleEmitter`**. Start from a preset and change what you like:
+Fire, smoke, sparks, dust, splashes, magic, drifting motes, fireworks,
+flying debris, waterfalls and spells come from a **`ParticleEmitter`**. Start from a preset and change what you like:
 
 ```python
 scene.add(at.Entity("campfire")
@@ -13375,6 +13375,8 @@ mist = at.ParticleEmitter(rate=4, sprite="puff", lit=True, size=(1, 3),
 | `"starburst"` | A one-off ball of 70 glowing sparks with short trails that fall and fade. Three of them light the area |
 | `"debris"` | A one-off burst of 24 tumbling lit cubes that bounce off colliders (add `floor=0` to bounce on flat ground without them) |
 | `"swirl"` | Motes spiralling up around the emitter on a vortex, with trails |
+| `"waterfall"` | A curtain of falling water, 2,400 particles a second, from a 2.4 m wide lip. It runs on the GPU and thins out past 30 m |
+| `"spell"` | Glowing stars circling in toward the emitter, blue turning violet: a ward or a charging spell |
 
 Particles leave the entity within `cone_angle` of its up (+Y) axis, so
 rotate the entity to aim them. Over each particle's life its size goes from
@@ -13524,8 +13526,78 @@ Particle lights count toward the frame's point lights, and each graphics
 quality shades only so many of those (all 32 on Ultra and Beautiful). Keep
 `lights` small. The lights that are brightest near the camera win.
 
+### Big effects: the GPU, distance and budgets
+
+A big emitter (a waterfall, a blizzard, a swarm) can be simulated on the
+**GPU** instead of the CPU. The GPU moves every particle in a render pass,
+so tens of thousands cost almost nothing on the CPU.
+
+```python
+falls = at.ParticleEmitter.preset("waterfall")            # Auto picks the GPU
+snow = at.ParticleEmitter(rate=3000, max_particles=12000, simulation="gpu",
+                          shape="box", shape_size=(20, 0, 20), gravity=1.2,
+                          lod_distance=40, cull_distance=200)
+```
+
+| Setting | Values | What it does |
+|---|---|---|
+| `simulation` | `"auto"`, `"cpu"`, `"gpu"` | Where its particles move. `"auto"` (the default) picks the GPU for emitters of 2,048 `max_particles` or more. `"gpu"` uses it for any size. `"cpu"` never does |
+| `lod_distance` | m, 0 = never | Past this distance from the camera it makes fewer particles: half at twice the distance, down to a tenth at ten times it |
+| `cull_distance` | m, 0 = never | Past this distance it makes and draws nothing |
+
+The GPU is used only when the device and the emitter both allow it:
+
+- **The device must render into float textures.** Most desktop GPUs can,
+  and many phones and browsers (WebGL2) can too. Where the device can't,
+  the emitter quietly runs on the CPU and looks the same.
+- **The emitter must not need the CPU.** Collisions, sub-emitters, trails,
+  ribbons, meshes, particle lights and `follow_camera` all keep it on the
+  CPU. `automata check` warns about a `simulation: Gpu` emitter that can't
+  use the GPU, and about an `lod_distance` at or past its `cull_distance`.
+- **Scripts can't see GPU particles one by one.** Use `"cpu"` if a script
+  reads them.
+
+An emitter has at most 65,536 particles on the GPU. `AUTOMATA_GPU_PARTICLES=0`
+in the environment turns GPU simulation off everywhere, for testing.
+
+Every emitter, on the CPU or the GPU, is also kept cheap in two more ways:
+
+- **Out of view, not drawn.** An emitter whose particles are all off
+  screen isn't drawn.
+- **A budget per graphics quality.** Each frame draws at most 8,192
+  particles on Low, 16,384 on Medium, 32,768 on High and 65,536 on Ultra
+  and Beautiful. Past that, every emitter is thinned by the same share, so
+  nothing vanishes outright.
+
+### The Particle editor
+
+Effect files open in Oberon's **Particle editor** instead of as text.
+Double-click a `.particles` file in the Files panel, or make a new one with
+**File → New Particle Effect…** (it starts as a fire, in `effects/`).
+
+- **The preview** on the left plays the effect on a loop, using the engine's
+  own simulation. One-off effects replay after a short pause. **Play** /
+  **Pause** and **Restart** control it. Click a preset in the gallery under
+  it to replace the whole effect with that look.
+- **Debug** draws the emitter's shape, the box its particles fill and its
+  floor over the preview, and counts what's alive.
+- **Every setting** is on the right, in groups: Emission, Shape, Motion,
+  Look, Collisions, Trails, Meshes and Lights, and Performance (where it
+  runs and how far it reaches).
+- **Curve editors** for size, opacity and speed over life. Click to add a
+  key, drag to move it, double-click to remove it.
+- **A gradient editor** for colour over life. Click the bar to add a key,
+  drag keys along it, double-click one to remove it, and pick a key to set
+  its colour.
+- **Sub-emitters**: add, change and remove them, with an event, an effect,
+  a count, a chance and alignment each.
+
+Every edit rewrites the file's text, so **Ctrl+Z**, **Ctrl+S** and **Edit as
+Text** (in the Files panel's menu) all work on the real file.
+
 **One-off effects from scripts.** `ctx.particles.burst` plays an effect
-once at a point and cleans up after itself. `ctx.particles.emit` adds
+once at a point and cleans up after itself. The effect is a preset name, a
+`.particles` file (from the scene's folder) or an `at.ParticleEmitter`. `ctx.particles.emit` adds
 particles to an entity's own emitter:
 
 ```python
@@ -13534,6 +13606,7 @@ if hit:
     # Sparks off the wall, flying back along its normal.
     ctx.particles.burst("sparks", hit.point, hit.normal)
 ctx.particles.burst("dust", entity, count=20, color=(0.6, 0.5, 0.4, 0.8))
+ctx.particles.burst("effects/flare.particles", entity)
 ctx.particles.emit(ctx.scene["Embers"], 15)   # the fire pops
 ```
 
@@ -13542,8 +13615,9 @@ ctx.particles.emit(ctx.scene["Embers"], 15)   # the fire pops
 ![The campfire example on Beautiful: fire, lit smoke and embers](https://raw.githubusercontent.com/x017/automata/main/docs/assets/rendering/particles_campfire.jpg)
 
 - **Every preset draws particles.** Particles are drawn after the scene
-  (and water), each emitter in one instanced draw. They're simulated on the
-  CPU, so thousands are cheap but hundreds of thousands are not.
+  (and water), each emitter in one instanced draw. Small emitters are
+  simulated on the CPU and big ones on the GPU (see
+  [Big effects](#big-effects-the-gpu-distance-and-budgets)).
 - **Light from particles is a handful of point lights** (`lights`), not
   one per particle. A big fire still looks best with its own Point Light,
   as in the campfire example. `lights=2` on its embers adds the flicker.
@@ -13554,9 +13628,14 @@ ctx.particles.emit(ctx.scene["Embers"], 15)   # the fire pops
   has wind, turbulence, vortex, attract, collision, trail, ribbon and light
   rows. A line under them names what it doesn't show: curves, gradients,
   sub-emitters, a mesh and a floor. Set those in scripts, in scene files or
-  in `.particles` files. They're kept when you edit the other rows.
-- **Example:** `examples/oberon/campfire` has a fire that burns, smokes and
-  crackles. In `examples/oberon/fps`, shots throw sparks where they hit.
+  in `.particles` files (the [Particle editor](#the-particle-editor) edits
+  them all). They're kept when you edit the other rows. **Simulation**,
+  **LOD Distance** and **Cull Distance** rows set where it runs and how far
+  it reaches.
+- **Examples:** `examples/oberon/campfire` has a fire that burns, smokes and
+  crackles. `examples/oberon/waterfall_shrine` has a waterfall on the GPU, a
+  brazier and a ward that casts flares from an effect file. In
+  `examples/oberon/fps`, shots throw sparks where they hit.
 
 ## Mood recipes
 
@@ -16346,8 +16425,12 @@ Guide: [Modular snapping](https://raw.githubusercontent.com/x017/automata/main/d
 ```python
 at.ParticleEmitter(**fields)                 # any field below by keyword
 at.ParticleEmitter.preset("fire" | "smoke" | "sparks" | "dust" | "splash" | "magic" | "motes"
-                          | "embers" | "fireworks" | "starburst" | "debris" | "swirl", **fields)
+                          | "embers" | "fireworks" | "starburst" | "debris" | "swirl"
+                          | "waterfall" | "spell", **fields)
 at.ParticleEmitter.presets() -> list[str]
+at.ParticleEmitter.load("effects/glint.particles", **fields)  # an effect file
+at.ParticleEmitter.effect(name, **fields)    # a preset name or a .particles file
+emitter.save("effects/glint.particles")     # write an effect file
 emitter.replace(**fields) -> ParticleEmitter # a changed copy
 emitter.preset_name                          # "fire" … or None once changed
 ```
@@ -16370,7 +16453,10 @@ Over life: `size_curve`, `opacity_curve` and `speed_curve` (lists of
 (`"birth"`, `"death"`, `"collision"`), `effect` (a preset or a
 `.particles` file), `count`, `chance` and `align`. Trails and meshes:
 `trail`, `trail_width`, `ribbon`, `mesh` (`"cube"`, `"sphere"` or a model
-file). Light: `lights`, `light_intensity`, `light_range`.
+file). Light: `lights`, `light_intensity`, `light_range`. Big effects:
+`simulation` (`"auto"`, `"cpu"`, `"gpu"`: where its particles move; Auto
+uses the GPU from 2,048 `max_particles`), `lod_distance` (m; fewer
+particles past it) and `cull_distance` (m; none past it).
 
 Pairs also take one number for both, and colours take RGB or RGBA. A bad name raises `KeyError`. A bad value raises `ValueError`. Saved in scene
 files. Guide: [Rendering & Lights](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/rendering-and-lights.md#particles).
@@ -16660,8 +16746,9 @@ ctx.scene.spawned[ticket]            # next frame: the id of the root it made
 ctx.scene.despawn(id)
 ctx.scene.load(scene)                # switch levels; the next frame sees only `scene`
 ctx.scene.burst(effect, position, direction=None, count=None)
-                                     # a one-off particle effect (a preset name or
-                                     # ParticleEmitter) that cleans up after itself
+                                     # a one-off particle effect (a preset name, a
+                                     # .particles file or a ParticleEmitter) that
+                                     # cleans up after itself
 ctx.scene.burst_emitter(id, count)   # extra particles from an entity's own emitter
 ```
 
@@ -16990,7 +17077,7 @@ the number of frames run.
 | `replay` | Record and play [replays](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/physics.md#replays): `record(path=None)`, `save(path=None)`, `play(path)`, `stop()`, `recording`, `playing`, `frame`, `length`, `path`, `drift`. Refusals raise `ReplayError` |
 | `random` | A `random.Random` seeded per run (and from the replay), for chance a replay can repeat |
 | `water` | `height(x, z)` (same as `physics.water_height`), `splash(position_or_entity, strength=1.0)`: rings and foam at that point (strength 0–10; 1 is about a crate dropped from a couple of metres) |
-| `particles` | `burst(effect, position_or_entity, direction=None, count=None, **fields)`: a one-off effect (a preset name or `at.ParticleEmitter`, with fields changed) that cleans up after itself; `emit(entity, count)`: extra particles from the entity's own emitter |
+| `particles` | `burst(effect, position_or_entity, direction=None, count=None, **fields)`: a one-off effect (a preset name, a `.particles` file from the scene's folder or an `at.ParticleEmitter`, with fields changed) that cleans up after itself; `emit(entity, count)`: extra particles from the entity's own emitter |
 | `audio`, `hud` | One-shot sounds; HUD images (`"builtin:circle"` and `"builtin:ring"` are built in), rectangles and text (`hud.text(text, x, y, size=24, color, align, shadow, outline)`) |
 | `camera` | The first `Camera3D` in the scene as a `ScriptCamera` |
 | `events`, `resources`, `screen`, `raw`, `quit()` | Engine extras (`run_scene` only). `screen.measure_text(text, size)` gives text's pixel size |

@@ -66,6 +66,8 @@ pub enum DialogKind {
     NewUiScreen,
     /// Create a new material file (`materials/<name>.mat.ron`).
     NewMaterial,
+    /// Create a new particle effect (`effects/<name>.particles`).
+    NewParticles,
     /// Pick the material file for an entity's Mesh Renderer.
     ChooseMaterial(u64),
     /// Pick a `.mat.ron` for one side of a block.
@@ -410,6 +412,12 @@ impl Ui {
                         "New Material…",
                         "",
                         UiAction::Dialog(DialogKind::NewMaterial),
+                        true,
+                    ),
+                    MenuItem::ui(
+                        "New Particle Effect…",
+                        "",
+                        UiAction::Dialog(DialogKind::NewParticles),
                         true,
                     ),
                     MenuItem::ui(

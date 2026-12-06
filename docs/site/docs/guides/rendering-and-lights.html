@@ -400,8 +400,8 @@ strength from 0 (none) to 2 (default 1). They fade out with depth.</p>
 <a href="physics.html#water">Physics → Water</a>). The surface isn't a solid collider,
 so give the water a floor if sinking things should stop.</p>
 <h2 id="particles">Particles<a class="anchor" href="#particles" aria-label="Link to this section">#</a></h2>
-<p>Fire, smoke, sparks, dust, splashes, magic, drifting motes, fireworks and
-flying debris come from a <strong><code>ParticleEmitter</code></strong>. Start from a preset and change what you like:</p>
+<p>Fire, smoke, sparks, dust, splashes, magic, drifting motes, fireworks,
+flying debris, waterfalls and spells come from a <strong><code>ParticleEmitter</code></strong>. Start from a preset and change what you like:</p>
 <div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>scene.add(at.Entity(<span class="tok-s">&quot;campfire&quot;</span>)
           .add(at.Transform(position=(<span class="tok-n">0</span>, <span class="tok-n">0.1</span>, <span class="tok-n">0</span>)))
           .add(at.ParticleEmitter.preset(<span class="tok-s">&quot;fire&quot;</span>)))
@@ -411,7 +411,7 @@ scene.add(at.Entity(<span class="tok-s">&quot;smoke&quot;</span>)
 <span class="tok-c"># From scratch: any field by keyword, the rest default.</span>
 mist = at.ParticleEmitter(rate=<span class="tok-n">4</span>, sprite=<span class="tok-s">&quot;puff&quot;</span>, lit=<span class="tok-b">True</span>, size=(<span class="tok-n">1</span>, <span class="tok-n">3</span>),
                           color=(<span class="tok-n">1</span>, <span class="tok-n">1</span>, <span class="tok-n">1</span>, <span class="tok-n">0.3</span>), color_end=(<span class="tok-n">1</span>, <span class="tok-n">1</span>, <span class="tok-n">1</span>, <span class="tok-n">0</span>))</code></pre></div>
-<div class="table"><table><thead><tr><th>Preset</th><th>Look</th></tr></thead><tbody><tr><td><code>&quot;fire&quot;</code></td><td>Glowing flames rising from a small disc, 45 a second</td></tr><tr><td><code>&quot;smoke&quot;</code></td><td>Lit grey puffs that rise, spread and fade over about 5 s</td></tr><tr><td><code>&quot;sparks&quot;</code></td><td>A one-off burst of 24 glowing streaks that fall. It removes its entity when it's done</td></tr><tr><td><code>&quot;dust&quot;</code></td><td>Motes drifting slowly in an 8 × 3 × 8 m box, lit</td></tr><tr><td><code>&quot;splash&quot;</code></td><td>A one-off burst of 40 water droplets thrown up and out</td></tr><tr><td><code>&quot;magic&quot;</code></td><td>Purple-blue stars swirling up, glowing</td></tr><tr><td><code>&quot;motes&quot;</code></td><td>Lit specks of dust hanging in the air all around the camera (<code>follow_camera</code>)</td></tr><tr><td><code>&quot;embers&quot;</code></td><td>Glowing sparks that wander up on the turbulence and the wind. Two of them light what's near</td></tr><tr><td><code>&quot;fireworks&quot;</code></td><td>Rockets with trails, under one a second, that each burst into a <code>&quot;starburst&quot;</code> where they die</td></tr><tr><td><code>&quot;starburst&quot;</code></td><td>A one-off ball of 70 glowing sparks with short trails that fall and fade. Three of them light the area</td></tr><tr><td><code>&quot;debris&quot;</code></td><td>A one-off burst of 24 tumbling lit cubes that bounce off colliders (add <code>floor=0</code> to bounce on flat ground without them)</td></tr><tr><td><code>&quot;swirl&quot;</code></td><td>Motes spiralling up around the emitter on a vortex, with trails</td></tr></tbody></table></div>
+<div class="table"><table><thead><tr><th>Preset</th><th>Look</th></tr></thead><tbody><tr><td><code>&quot;fire&quot;</code></td><td>Glowing flames rising from a small disc, 45 a second</td></tr><tr><td><code>&quot;smoke&quot;</code></td><td>Lit grey puffs that rise, spread and fade over about 5 s</td></tr><tr><td><code>&quot;sparks&quot;</code></td><td>A one-off burst of 24 glowing streaks that fall. It removes its entity when it's done</td></tr><tr><td><code>&quot;dust&quot;</code></td><td>Motes drifting slowly in an 8 × 3 × 8 m box, lit</td></tr><tr><td><code>&quot;splash&quot;</code></td><td>A one-off burst of 40 water droplets thrown up and out</td></tr><tr><td><code>&quot;magic&quot;</code></td><td>Purple-blue stars swirling up, glowing</td></tr><tr><td><code>&quot;motes&quot;</code></td><td>Lit specks of dust hanging in the air all around the camera (<code>follow_camera</code>)</td></tr><tr><td><code>&quot;embers&quot;</code></td><td>Glowing sparks that wander up on the turbulence and the wind. Two of them light what's near</td></tr><tr><td><code>&quot;fireworks&quot;</code></td><td>Rockets with trails, under one a second, that each burst into a <code>&quot;starburst&quot;</code> where they die</td></tr><tr><td><code>&quot;starburst&quot;</code></td><td>A one-off ball of 70 glowing sparks with short trails that fall and fade. Three of them light the area</td></tr><tr><td><code>&quot;debris&quot;</code></td><td>A one-off burst of 24 tumbling lit cubes that bounce off colliders (add <code>floor=0</code> to bounce on flat ground without them)</td></tr><tr><td><code>&quot;swirl&quot;</code></td><td>Motes spiralling up around the emitter on a vortex, with trails</td></tr><tr><td><code>&quot;waterfall&quot;</code></td><td>A curtain of falling water, 2,400 particles a second, from a 2.4 m wide lip. It runs on the GPU and thins out past 30 m</td></tr><tr><td><code>&quot;spell&quot;</code></td><td>Glowing stars circling in toward the emitter, blue turning violet: a ward or a charging spell</td></tr></tbody></table></div>
 <p>Particles leave the entity within <code>cone_angle</code> of its up (+Y) axis, so
 rotate the entity to aim them. Over each particle's life its size goes from
 <code>size[0]</code> to <code>size[1]</code> and its colour from <code>color</code> to <code>color_end</code>.</p>
@@ -472,20 +472,65 @@ as well.</p>
 <p>Particle lights count toward the frame's point lights, and each graphics
 quality shades only so many of those (all 32 on Ultra and Beautiful). Keep
 <code>lights</code> small. The lights that are brightest near the camera win.</p>
+<h3 id="big-effects-the-gpu-distance-and-budgets">Big effects: the GPU, distance and budgets<a class="anchor" href="#big-effects-the-gpu-distance-and-budgets" aria-label="Link to this section">#</a></h3>
+<p>A big emitter (a waterfall, a blizzard, a swarm) can be simulated on the
+<strong>GPU</strong> instead of the CPU. The GPU moves every particle in a render pass,
+so tens of thousands cost almost nothing on the CPU.</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>falls = at.ParticleEmitter.preset(<span class="tok-s">&quot;waterfall&quot;</span>)            <span class="tok-c"># Auto picks the GPU</span>
+snow = at.ParticleEmitter(rate=<span class="tok-n">3000</span>, max_particles=<span class="tok-n">12000</span>, simulation=<span class="tok-s">&quot;gpu&quot;</span>,
+                          shape=<span class="tok-s">&quot;box&quot;</span>, shape_size=(<span class="tok-n">20</span>, <span class="tok-n">0</span>, <span class="tok-n">20</span>), gravity=<span class="tok-n">1.2</span>,
+                          lod_distance=<span class="tok-n">40</span>, cull_distance=<span class="tok-n">200</span>)</code></pre></div>
+<div class="table"><table><thead><tr><th>Setting</th><th>Values</th><th>What it does</th></tr></thead><tbody><tr><td><code>simulation</code></td><td><code>&quot;auto&quot;</code>, <code>&quot;cpu&quot;</code>, <code>&quot;gpu&quot;</code></td><td>Where its particles move. <code>&quot;auto&quot;</code> (the default) picks the GPU for emitters of 2,048 <code>max_particles</code> or more. <code>&quot;gpu&quot;</code> uses it for any size. <code>&quot;cpu&quot;</code> never does</td></tr><tr><td><code>lod_distance</code></td><td>m, 0 = never</td><td>Past this distance from the camera it makes fewer particles: half at twice the distance, down to a tenth at ten times it</td></tr><tr><td><code>cull_distance</code></td><td>m, 0 = never</td><td>Past this distance it makes and draws nothing</td></tr></tbody></table></div>
+<p>The GPU is used only when the device and the emitter both allow it:</p>
+<ul><li><strong>The device must render into float textures.</strong> Most desktop GPUs can,
+and many phones and browsers (WebGL2) can too. Where the device can't,
+the emitter quietly runs on the CPU and looks the same.</li><li><strong>The emitter must not need the CPU.</strong> Collisions, sub-emitters, trails,
+ribbons, meshes, particle lights and <code>follow_camera</code> all keep it on the
+CPU. <code>automata check</code> warns about a <code>simulation: Gpu</code> emitter that can't
+use the GPU, and about an <code>lod_distance</code> at or past its <code>cull_distance</code>.</li><li><strong>Scripts can't see GPU particles one by one.</strong> Use <code>&quot;cpu&quot;</code> if a script
+reads them.</li></ul>
+<p>An emitter has at most 65,536 particles on the GPU. <code>AUTOMATA_GPU_PARTICLES=0</code>
+in the environment turns GPU simulation off everywhere, for testing.</p>
+<p>Every emitter, on the CPU or the GPU, is also kept cheap in two more ways:</p>
+<ul><li><strong>Out of view, not drawn.</strong> An emitter whose particles are all off
+screen isn't drawn.</li><li><strong>A budget per graphics quality.</strong> Each frame draws at most 8,192
+particles on Low, 16,384 on Medium, 32,768 on High and 65,536 on Ultra
+and Beautiful. Past that, every emitter is thinned by the same share, so
+nothing vanishes outright.</li></ul>
+<h3 id="the-particle-editor">The Particle editor<a class="anchor" href="#the-particle-editor" aria-label="Link to this section">#</a></h3>
+<p>Effect files open in Oberon's <strong>Particle editor</strong> instead of as text.
+Double-click a <code>.particles</code> file in the Files panel, or make a new one with
+<strong>File → New Particle Effect…</strong> (it starts as a fire, in <code>effects/</code>).</p>
+<ul><li><strong>The preview</strong> on the left plays the effect on a loop, using the engine's
+own simulation. One-off effects replay after a short pause. <strong>Play</strong> /
+<strong>Pause</strong> and <strong>Restart</strong> control it. Click a preset in the gallery under
+it to replace the whole effect with that look.</li><li><strong>Debug</strong> draws the emitter's shape, the box its particles fill and its
+floor over the preview, and counts what's alive.</li><li><strong>Every setting</strong> is on the right, in groups: Emission, Shape, Motion,
+Look, Collisions, Trails, Meshes and Lights, and Performance (where it
+runs and how far it reaches).</li><li><strong>Curve editors</strong> for size, opacity and speed over life. Click to add a
+key, drag to move it, double-click to remove it.</li><li><strong>A gradient editor</strong> for colour over life. Click the bar to add a key,
+drag keys along it, double-click one to remove it, and pick a key to set
+its colour.</li><li><strong>Sub-emitters</strong>: add, change and remove them, with an event, an effect,
+a count, a chance and alignment each.</li></ul>
+<p>Every edit rewrites the file's text, so <strong>Ctrl+Z</strong>, <strong>Ctrl+S</strong> and <strong>Edit as
+Text</strong> (in the Files panel's menu) all work on the real file.</p>
 <p><strong>One-off effects from scripts.</strong> <code>ctx.particles.burst</code> plays an effect
-once at a point and cleans up after itself. <code>ctx.particles.emit</code> adds
+once at a point and cleans up after itself. The effect is a preset name, a
+<code>.particles</code> file (from the scene's folder) or an <code>at.ParticleEmitter</code>. <code>ctx.particles.emit</code> adds
 particles to an entity's own emitter:</p>
 <div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>hit = ctx.physics.raycast(eye, forward, <span class="tok-n">100</span>, ignore=entity)
 <span class="tok-k">if</span> hit:
     <span class="tok-c"># Sparks off the wall, flying back along its normal.</span>
     ctx.particles.burst(<span class="tok-s">&quot;sparks&quot;</span>, hit.point, hit.normal)
 ctx.particles.burst(<span class="tok-s">&quot;dust&quot;</span>, entity, count=<span class="tok-n">20</span>, color=(<span class="tok-n">0.6</span>, <span class="tok-n">0.5</span>, <span class="tok-n">0.4</span>, <span class="tok-n">0.8</span>))
+ctx.particles.burst(<span class="tok-s">&quot;effects/flare.particles&quot;</span>, entity)
 ctx.particles.emit(ctx.scene[<span class="tok-s">&quot;Embers&quot;</span>], <span class="tok-n">15</span>)   <span class="tok-c"># the fire pops</span></code></pre></div>
 <p><img src="../../../assets/rendering/particles_sparks.jpg" alt="Sparks off a drone hit in the FPS example" loading="lazy" decoding="async"></p>
 <p><img src="../../../assets/rendering/particles_campfire.jpg" alt="The campfire example on Beautiful: fire, lit smoke and embers" loading="lazy" decoding="async"></p>
 <ul><li><strong>Every preset draws particles.</strong> Particles are drawn after the scene
-(and water), each emitter in one instanced draw. They're simulated on the
-CPU, so thousands are cheap but hundreds of thousands are not.</li><li><strong>Light from particles is a handful of point lights</strong> (<code>lights</code>), not
+(and water), each emitter in one instanced draw. Small emitters are
+simulated on the CPU and big ones on the GPU (see
+<a href="#big-effects-the-gpu-distance-and-budgets">Big effects</a>).</li><li><strong>Light from particles is a handful of point lights</strong> (<code>lights</code>), not
 one per particle. A big fire still looks best with its own Point Light,
 as in the campfire example. <code>lights=2</code> on its embers adds the flicker.</li><li><strong>Oberon:</strong> <strong>Create → Particles</strong> adds a fire. Pick another look from
 the Inspector's <strong>Preset</strong> menu. The scene view plays the particles while
@@ -494,8 +539,13 @@ and <strong>End Glow</strong> set how far over 1 the colours go. The Inspector a
 has wind, turbulence, vortex, attract, collision, trail, ribbon and light
 rows. A line under them names what it doesn't show: curves, gradients,
 sub-emitters, a mesh and a floor. Set those in scripts, in scene files or
-in <code>.particles</code> files. They're kept when you edit the other rows.</li><li><strong>Example:</strong> <code>examples/oberon/campfire</code> has a fire that burns, smokes and
-crackles. In <code>examples/oberon/fps</code>, shots throw sparks where they hit.</li></ul>
+in <code>.particles</code> files (the <a href="#the-particle-editor">Particle editor</a> edits
+them all). They're kept when you edit the other rows. <strong>Simulation</strong>,
+<strong>LOD Distance</strong> and <strong>Cull Distance</strong> rows set where it runs and how far
+it reaches.</li><li><strong>Examples:</strong> <code>examples/oberon/campfire</code> has a fire that burns, smokes and
+crackles. <code>examples/oberon/waterfall_shrine</code> has a waterfall on the GPU, a
+brazier and a ward that casts flares from an effect file. In
+<code>examples/oberon/fps</code>, shots throw sparks where they hit.</li></ul>
 <h2 id="mood-recipes">Mood recipes<a class="anchor" href="#mood-recipes" aria-label="Link to this section">#</a></h2>
 <p>Without an Environment, these recipes use the plain look. Add a preset on
 top to get fog and tone mapping too.</p>
@@ -506,7 +556,7 @@ top to get fog and tone mapping too.</p>
     <footer class="pager"><a class="prev" href="scenes-and-entities.html"><small>Previous</small>Scenes &amp; entities</a><a class="next" href="grass-and-foliage.html"><small>Next</small>Grass &amp; foliage</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/guides/rendering-and-lights.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#drawing-primitives">Drawing primitives</a></li><li class="l2"><a href="#surfaces">Surfaces</a></li><li class="l3"><a href="#glowing-objects-light-their-surroundings">Glowing objects light their surroundings</a></li><li class="l2"><a href="#cameras">Cameras</a></li><li class="l2"><a href="#the-sun">The sun</a></li><li class="l2"><a href="#point-lights-and-spotlights">Point lights and spotlights</a></li><li class="l2"><a href="#environment">Environment</a></li><li class="l3"><a href="#atmosphere-height-fog-god-rays-depth-of-field-dust">Atmosphere: height fog, god rays, depth of field, dust</a></li><li class="l3"><a href="#post-effects-and-colour-grading">Post effects and colour grading</a></li><li class="l3"><a href="#styles-from-realistic-to-toon-and-pixel-art">Styles: from realistic to toon and pixel art</a></li><li class="l2"><a href="#sky-and-quality">Sky and quality</a></li><li class="l3"><a href="#beautiful">Beautiful</a></li><li class="l2"><a href="#water">Water</a></li><li class="l3"><a href="#under-the-surface">Under the surface</a></li><li class="l2"><a href="#particles">Particles</a></li><li class="l3"><a href="#over-a-particles-life">Over a particle's life</a></li><li class="l3"><a href="#forces">Forces</a></li><li class="l3"><a href="#collisions">Collisions</a></li><li class="l3"><a href="#sub-emitters-and-effect-files">Sub-emitters and effect files</a></li><li class="l3"><a href="#trails-ribbons-and-meshes">Trails, ribbons and meshes</a></li><li class="l3"><a href="#particles-that-light">Particles that light</a></li><li class="l2"><a href="#mood-recipes">Mood recipes</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#drawing-primitives">Drawing primitives</a></li><li class="l2"><a href="#surfaces">Surfaces</a></li><li class="l3"><a href="#glowing-objects-light-their-surroundings">Glowing objects light their surroundings</a></li><li class="l2"><a href="#cameras">Cameras</a></li><li class="l2"><a href="#the-sun">The sun</a></li><li class="l2"><a href="#point-lights-and-spotlights">Point lights and spotlights</a></li><li class="l2"><a href="#environment">Environment</a></li><li class="l3"><a href="#atmosphere-height-fog-god-rays-depth-of-field-dust">Atmosphere: height fog, god rays, depth of field, dust</a></li><li class="l3"><a href="#post-effects-and-colour-grading">Post effects and colour grading</a></li><li class="l3"><a href="#styles-from-realistic-to-toon-and-pixel-art">Styles: from realistic to toon and pixel art</a></li><li class="l2"><a href="#sky-and-quality">Sky and quality</a></li><li class="l3"><a href="#beautiful">Beautiful</a></li><li class="l2"><a href="#water">Water</a></li><li class="l3"><a href="#under-the-surface">Under the surface</a></li><li class="l2"><a href="#particles">Particles</a></li><li class="l3"><a href="#over-a-particles-life">Over a particle's life</a></li><li class="l3"><a href="#forces">Forces</a></li><li class="l3"><a href="#collisions">Collisions</a></li><li class="l3"><a href="#sub-emitters-and-effect-files">Sub-emitters and effect files</a></li><li class="l3"><a href="#trails-ribbons-and-meshes">Trails, ribbons and meshes</a></li><li class="l3"><a href="#particles-that-light">Particles that light</a></li><li class="l3"><a href="#big-effects-the-gpu-distance-and-budgets">Big effects: the GPU, distance and budgets</a></li><li class="l3"><a href="#the-particle-editor">The Particle editor</a></li><li class="l2"><a href="#mood-recipes">Mood recipes</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
 </div>
 </body>
 </html>
