@@ -34,10 +34,18 @@ pub struct WeatherCommand {
 /// Shared between `ctx.weather` and the game loop.
 pub type WeatherCommands = Rc<RefCell<Vec<WeatherCommand>>>;
 
-/// Carries out queued weather changes.
+/// Carries out queued weather changes. In someone else's network game
+/// the server decides the weather: the changes are dropped, and the log
+/// says so once.
 pub fn apply_weather_commands(world: &mut SceneWorld, commands: &WeatherCommands) {
+    static TOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     for c in std::mem::take(&mut *commands.borrow_mut()) {
-        automata_scene::set_weather(world, c.target, c.fade);
+        if !automata_scene::set_weather(world, c.target, c.fade)
+            && !TOLD.swap(true, std::sync::atomic::Ordering::Relaxed)
+        {
+            tracing::warn!("{}", automata_core::REMOTE_WEATHER);
+            eprintln!("automata: {}", automata_core::REMOTE_WEATHER);
+        }
     }
 }
 

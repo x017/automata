@@ -1846,7 +1846,7 @@ attached props follow. Example:
 bone keys. Not yet: laying keyed bones over a playing clip, and keying IK
 targets (left open in NEXT_PLANS #9).
 
-### G2. Cutscenes ✅ L
+### G2. Cutscenes 🟡 L
 A timeline of tracks bound to scene entities: camera shots, animations,
 keyframes, sounds, video, show/hide, events, subtitles and fades.
 
@@ -1928,6 +1928,25 @@ that shows the goal, raises a gate, lights a lantern and ends on the
 follow camera's pose, so the player walks off without a cut (Hold Input
 does the waiting). Its mannequin adds Walk and Jog from the same CC0
 library, packed by `pose_studio/pack_mannequin.py`.
+
+#### G2c. Cutscenes in cutscenes, and letterbox bars ⬜ M
+Asked for after K2b. A **Cutscene** track plays another `.cutscene.ron`
+from a time, on the parent's clock: a shared ending, a reused camera
+move, a long sequence split into scenes. Scrubbing the Timeline poses
+what the inner cutscene would, skipping lands its end state too, and
+`automata check` catches a cutscene that contains itself. A
+**Letterbox** track brings cinema bars in and out (the bars' height,
+eased between keys), drawn under the subtitles. Double-clicking an inner
+cutscene in the Timeline opens it.
+
+Decided with the user after K2b:
+- Nested cutscenes: yes (this phase).
+- Letterbox bars: a track of their own (this phase). Almost every
+  cinematic wants them, and faking them with a Fade or a script's HUD is
+  awkward.
+- Keying IK targets (a hand reaching a lever): not now. Bone keys already
+  pose characters. IK keys need IK solved while a cutscene plays, which
+  is worth doing only once a game needs it.
 
 ## Track H: Physics
 
@@ -2991,7 +3010,7 @@ distance, and `.particles` effect files open in a Particle editor.
 Not checked here: GPU particles and the editor's preview on a real GPU
 (there's none in CI). Without one the preview draws its particles as dots.
 
-### K2. Weather ⬜ L
+### K2. Weather ✅ L
 
 #### K2a. Weather runtime ✅ L
 One `weather` block on the Environment drives rain, snow, dust, wind,
@@ -3124,6 +3143,36 @@ views, and an example: a storm rolling over the island.
   - The Storm Island tests.
 
 Not checked here: how the preview looks on a real GPU.
+
+#### K2c. Weather in multiplayer ✅ S
+Decided with the user after K2b: the server decides the weather.
+
+- Two new replication messages: `Weather` (the fade: from, to, length,
+  progress and the gust clock, as numbers in the engine's field order) and
+  `Strike` (bearing, distance, bolt seed). Both are reliable. The server
+  sends a fade when it changes (checked at the 30 Hz send rate), to each
+  player who joins, and every strike as it happens.
+- On clients the weather is **remote** (`set_weather_remote`).
+  `set_weather` returns `false` and changes nothing, so `ctx.weather.set`,
+  cutscene cues and edits to the Environment's weather don't take.
+  Lightning strikes only when the server's does, placed at the same
+  bearing and distance from the player's own camera, so the flash and
+  thunder delay agree. `ctx.weather.set` on a client says so once in the
+  log or Console. Leaving the game hands the weather back.
+- It works the same in Python games, Oberon's Play and Oberon's network
+  test, since all three go through `Replicator::update`.
+- Tests: wire round trips, a scene test of remote weather, and a
+  two-to-three machine replication test. That test covers the same fade
+  and gusts, client changes ignored, every strike once at the same bearing,
+  a late joiner mid-fade, and leaving.
+- Docs: Multiplayer → The weather, and a pointer from the rendering guide.
+
+Also decided after K2b: GPU particles stay off the depth buffer. An
+emitter with collisions keeps simulating on the CPU, where it hits every
+collider, on screen or not. Depth-buffer collisions would only make such
+emitters faster, at the cost of particles falling through whatever is off
+screen or hidden. Revisit if a scene needs more colliding particles than
+the CPU budget allows.
 
 ### K3. Shader graph ⬜ L
 
@@ -3316,15 +3365,17 @@ Reorder any time by telling me.
 | 79 | K1b Big effects and the Particle editor | L | ✅ |
 | 80 | K2a Weather runtime | L | ✅ |
 | 81 | K2b Weather in Oberon | M | ✅ |
-| 82 | K3a Graph shaders | M | ⬜ |
-| 83 | K3b Oberon Shader Graph editor | L | ⬜ |
-| 84 | L1a Hit volumes | M | ⬜ |
-| 85 | L1b Time control and input buffering | S | ⬜ |
-| 86 | L1c Projectiles | M | ⬜ |
-| 87 | L1d Camera targeting | S | ⬜ |
-| 88 | L2a World streaming | L | ⬜ |
-| 89 | L2b The World view in Oberon | M | ⬜ |
-| 90 | L3 Example: a streamed world | M | ⬜ |
+| 82 | K2c Weather in multiplayer | S | ✅ |
+| 83 | G2c Cutscenes in cutscenes, and letterbox bars | M | ⬜ |
+| 84 | K3a Graph shaders | M | ⬜ |
+| 85 | K3b Oberon Shader Graph editor | L | ⬜ |
+| 86 | L1a Hit volumes | M | ⬜ |
+| 87 | L1b Time control and input buffering | S | ⬜ |
+| 88 | L1c Projectiles | M | ⬜ |
+| 89 | L1d Camera targeting | S | ⬜ |
+| 90 | L2a World streaming | L | ⬜ |
+| 91 | L2b The World view in Oberon | M | ⬜ |
+| 92 | L3 Example: a streamed world | M | ⬜ |
 
 Large phases may span several "proceed"s. Each one ends with a pushed,
 working step and a report on what's left in that phase.

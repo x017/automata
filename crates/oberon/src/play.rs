@@ -197,6 +197,8 @@ pub struct PlaySession {
     weather_sound: (automata_scene::WeatherFrame, f32),
     /// Problems for the Console, handed over by [`Self::update_audio`].
     problems: Vec<String>,
+    /// Whether the console was told the server decides the weather.
+    weather_remote_told: bool,
     /// [`Self::elapsed`] when videos last advanced (their clock).
     video_clock: f32,
     /// What scripts drew on the HUD in their latest frame.
@@ -429,6 +431,7 @@ impl PlaySession {
             weather_audio: automata_core::weather::WeatherAudio::default(),
             weather_sound: (automata_scene::WeatherFrame::default(), 0.0),
             problems: Vec::new(),
+            weather_remote_told: false,
             video_clock: 0.0,
             hud: Vec::new(),
             lock_request: None,
@@ -785,7 +788,15 @@ impl PlaySession {
             let base =
                 automata_scene::weather_status(world).map_or_else(Default::default, |s| s.target);
             match automata_scene::weather_with(base, request.preset.as_deref(), &request.fields) {
-                Ok(target) => automata_scene::set_weather(world, target, request.fade),
+                Ok(target) => {
+                    if !automata_scene::set_weather(world, target, request.fade)
+                        && !self.weather_remote_told
+                    {
+                        self.weather_remote_told = true;
+                        self.problems
+                            .push(automata_core::REMOTE_WEATHER.to_string());
+                    }
+                }
                 Err(e) => self.problems.push(format!("ctx.weather.set: {e}")),
             }
         }

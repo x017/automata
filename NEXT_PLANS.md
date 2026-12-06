@@ -845,18 +845,19 @@ queued after F1 in ROADMAP's run order and can move up at any time.
 
 ### Still open
 
-- Whether to key IK targets (a hand reaching a lever) as well as bones.
-  G1c shipped bones alone (`bone.<name>.rotation` / `.position`); IK
-  targets would be a later phase, and so would laying keyed bones over a
-  clip that's playing.
-- Whether a cutscene may contain another cutscene (nested sequences).
+- ~~Whether to key IK targets (a hand reaching a lever) as well as
+  bones.~~ Not now (left to me after K2b): bone keys pose characters, and
+  IK keys need IK solved while a cutscene plays. Worth it once a game
+  needs it. Laying keyed bones over a playing clip waits too.
+- ~~Whether a cutscene may contain another cutscene.~~ Yes (after K2b):
+  ROADMAP G2c.
 - Subtitles in a plain `at.Game` loop show as written; only behaviour
   scripts translate string-table keys (the engine has no tables of its
   own outside the script host).
 - Cutscenes in multiplayer: G2a plays them locally on each machine; the
   server starting one with a net message is left to the game's scripts.
-- Letterbox bars as a track kind, or left to the Fade and Subtitles
-  tracks.
+- ~~Letterbox bars as a track kind, or left to the Fade and Subtitles
+  tracks.~~ A track of their own (left to me after K2b): ROADMAP G2c.
 
 ## 10. Physics improvements 🟢 decided
 
@@ -1107,16 +1108,23 @@ Status: K1 is done.
   about 0.25 ms of CPU a frame on Lagoon (the wind's sea spray) and less
   on FPS.
 
-Next is K3a: graph shaders.
+- **K2c:** the server's weather is everyone's: fades, gusts and lightning
+  (same bearing and distance from each player's camera) replicate, and
+  players joining mid-fade start where it is. Clients' own changes are
+  ignored with a note.
+
+Next is G2c (cutscenes in cutscenes, and letterbox bars), then K3a: graph
+shaders.
 
 ### Still open
 
 - ~~Whether K should run before J (the MCP server), or after as queued.~~
   After, as queued.
-- Whether particles should collide with the depth buffer on the GPU (cheap,
-  but only with what's on screen) as well as with colliders on the CPU.
-- Whether weather should replicate in multiplayer (the server sets it), or
-  stay local.
+- ~~Whether particles should collide with the depth buffer on the GPU.~~
+  Not for now (left to me after K2b). Colliding emitters stay on the CPU,
+  where they hit everything, on screen or not.
+- ~~Whether weather should replicate in multiplayer, or stay local.~~ The
+  server decides it (after K2b). Done in K2c.
 
 ## 14. Building blocks for bigger games 🟡 proposed
 

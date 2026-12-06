@@ -39,7 +39,9 @@ pub use automata_scene::{CutsceneOptions, CutscenePlayer, Hidden};
 pub use config::EngineConfig;
 pub use error::{Error, Result};
 pub use keyed::apply_keyed_values;
-pub use net::{Authority, NetIdentity, NetSpawn, NetworkObject, RepStats, Replicator};
+pub use net::{
+    Authority, NetIdentity, NetSpawn, NetworkObject, RepStats, Replicator, REMOTE_WEATHER,
+};
 pub use prefab::PrefabLink;
 pub use scene_file::{
     AttributeValue, Attributes, EntityData, MeshVisualData, PrimitiveData, SceneFile,

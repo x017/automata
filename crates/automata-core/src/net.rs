@@ -479,6 +479,10 @@ struct Active {
     /// The server's past, newest last ([`HISTORY_SECONDS`] of it).
     history: VecDeque<Moment>,
     since_input: f64,
+    /// The server's weather fade as last sent to everyone.
+    weather_sent: Option<automata_scene::WeatherSync>,
+    /// The server's lightning strikes told so far.
+    strikes_told: u64,
 }
 
 /// What replication costs, for the editor's Profiler: sizes of the last
@@ -706,6 +710,13 @@ impl Replicator {
             self.sync_peers(host, session, now);
             self.refill_budgets(dt);
         }
+        let due = self
+            .active
+            .as_ref()
+            .is_some_and(|a| a.since_send + dt >= 1.0 / SEND_RATE);
+        if server {
+            self.share_weather(host, session, due);
+        }
         self.discover(host, session, now, &mut problems);
         self.show_copies(host, now);
         if server {
@@ -771,7 +782,13 @@ impl Replicator {
             clock: Clock::new(),
             history: VecDeque::new(),
             since_input: 0.0,
+            weather_sent: None,
+            strikes_told: automata_scene::last_strike(world).map_or(0, |(n, _)| n),
         };
+        // The server's weather is everyone's: a client's follows it.
+        if !server {
+            automata_scene::set_weather_remote(world, true);
+        }
         for (i, (key, entity, config)) in scene.into_iter().enumerate() {
             if server {
                 let id = NetId::try_from(i + 1).unwrap_or(NetId::MAX);
@@ -830,6 +847,9 @@ impl Replicator {
         }
         for (_, entity) in a.pending {
             let _ = host.world().remove::<(Remote, NetIdentity)>(entity);
+        }
+        if !a.server {
+            automata_scene::set_weather_remote(host.world(), false);
         }
         self.ignored.clear();
     }
@@ -1042,6 +1062,16 @@ impl Replicator {
                     }
                 }
             }
+            RepMsg::Weather(w) => {
+                if let Some(sync) = weather_from_message(&w) {
+                    automata_scene::apply_weather_sync(host.world(), &sync);
+                }
+            }
+            RepMsg::Strike {
+                angle,
+                distance,
+                seed,
+            } => automata_scene::strike_remote(host.world(), angle, distance, seed),
             RepMsg::Update { .. } | RepMsg::Input { .. } => {}
         }
         true
@@ -1129,7 +1159,43 @@ impl Replicator {
             for spawn in spawns {
                 let _ = session.send_system(&spawn.encode(), Target::Player(id), true);
             }
+            if let Some(sync) = automata_scene::weather_sync(host.world()) {
+                let msg = RepMsg::Weather(weather_message(&sync));
+                let _ = session.send_system(&msg.encode(), Target::Player(id), true);
+            }
         }
+    }
+
+    /// The server tells everyone its lightning strikes as they happen and,
+    /// with `fade` (at the send rate), a weather fade that changed.
+    fn share_weather(&mut self, host: &mut dyn NetHost, session: &mut Session, fade: bool) {
+        let Some(a) = self.active.as_mut() else {
+            return;
+        };
+        if let Some((strikes, [angle, distance, seed])) = automata_scene::last_strike(host.world())
+        {
+            if strikes > a.strikes_told {
+                a.strikes_told = strikes;
+                let msg = RepMsg::Strike {
+                    angle,
+                    distance,
+                    seed,
+                };
+                let _ = session.send_system(&msg.encode(), Target::All, true);
+            }
+        }
+        if !fade {
+            return;
+        }
+        let Some(sync) = automata_scene::weather_sync(host.world()) else {
+            return;
+        };
+        if a.weather_sent.is_some_and(|sent| sent.same_fade(&sync)) {
+            return;
+        }
+        a.weather_sent = Some(sync);
+        let msg = RepMsg::Weather(weather_message(&sync));
+        let _ = session.send_system(&msg.encode(), Target::All, true);
     }
 
     /// Objects that came and went this frame.
@@ -1479,6 +1545,56 @@ impl Active {
 
 /// How far behind `now` a player's screen showing `view` (on the server's
 /// clock) is, at most [`MAX_REWIND`]; `None` when they've seen nothing.
+/// What a player is told when their game asks for weather in someone
+/// else's network game.
+pub const REMOTE_WEATHER: &str = "ctx.weather.set: in a network game the server decides the \
+     weather, so this player's changes are ignored (change it on the server)";
+
+/// A weather fade as numbers for the wire: each weather's fields in
+/// [`automata_renderer::WEATHER_FIELDS`] order.
+fn weather_message(sync: &automata_scene::WeatherSync) -> automata_net::replication::WeatherSync {
+    let numbers = |w: &automata_renderer::Weather| -> Vec<f32> {
+        automata_scene::weather_fields(w)
+            .into_iter()
+            .flat_map(|(_, values)| values)
+            .collect()
+    };
+    automata_net::replication::WeatherSync {
+        from: numbers(&sync.from),
+        to: numbers(&sync.to),
+        fade: sync.fade,
+        elapsed: sync.elapsed,
+        time: sync.time,
+    }
+}
+
+/// The fade [`weather_message`] sent, or `None` when the numbers don't fit
+/// this build's weather (a different engine version).
+fn weather_from_message(
+    msg: &automata_net::replication::WeatherSync,
+) -> Option<automata_scene::WeatherSync> {
+    let weather = |numbers: &[f32]| -> Option<automata_renderer::Weather> {
+        let mut w = automata_renderer::Weather::default();
+        let mut rest = numbers;
+        for (name, values) in automata_scene::weather_fields(&w.clone()) {
+            if rest.len() < values.len() {
+                return None;
+            }
+            let (these, more) = rest.split_at(values.len());
+            w.set_field(name, these).ok()?;
+            rest = more;
+        }
+        rest.is_empty().then_some(w)
+    };
+    Some(automata_scene::WeatherSync {
+        from: weather(&msg.from)?,
+        to: weather(&msg.to)?,
+        fade: msg.fade,
+        elapsed: msg.elapsed,
+        time: msg.time,
+    })
+}
+
 fn lag_of(view: f64, now: f64) -> Option<f64> {
     (view.is_finite() && view >= 0.0).then(|| (now - view).clamp(0.0, MAX_REWIND))
 }

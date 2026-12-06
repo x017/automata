@@ -223,6 +223,11 @@ impl Buf {
             self.f32(*x);
         }
     }
+    /// A lightning strike's message.
+    fn strike(&mut self, angle: f32, distance: f32, seed: f32) {
+        self.u8(STRIKE);
+        self.f32s(&[angle, distance, seed]);
+    }
     fn str8(&mut self, v: &str) {
         let b = cut(v, 255).as_bytes();
         self.u8(u8::try_from(b.len()).unwrap_or(u8::MAX));
@@ -808,7 +813,43 @@ pub enum RepMsg {
     Despawn(NetId),
     /// Server to clients, reliable: an object has a new owner.
     Owner(NetId, u64),
+    /// Server to clients, reliable: the scene's weather, when its fade
+    /// changes and to each player who joins (the server's weather is
+    /// everyone's).
+    Weather(WeatherSync),
+    /// Server to clients, reliable: lightning struck. Each machine places
+    /// it at the same bearing and distance from its own camera, so the
+    /// flash and the thunder's delay agree.
+    Strike {
+        /// Its bearing (radians around Y).
+        angle: f32,
+        /// How far from the camera it came down (m).
+        distance: f32,
+        /// Its bolt's shape.
+        seed: f32,
+    },
 }
+
+/// The weather fading on the server: the weather the fade started from and
+/// the one it's heading to (each field's numbers in the engine's field
+/// order, so this crate needs no renderer), how long the fade takes and
+/// how far into it the server is, and the weather's clock (for gusts).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WeatherSync {
+    /// The weather the fade started from.
+    pub from: Vec<f32>,
+    /// The weather it's heading to.
+    pub to: Vec<f32>,
+    /// How long the fade takes (s).
+    pub fade: f32,
+    /// How far into it (s).
+    pub elapsed: f32,
+    /// Seconds the weather has run.
+    pub time: f32,
+}
+
+/// The most numbers a weather is sent with (more is a broken message).
+const MAX_WEATHER_NUMBERS: usize = 64;
 
 const SNAPSHOT: u8 = 1;
 const UPDATE: u8 = 2;
@@ -817,6 +858,8 @@ const SPAWN: u8 = 4;
 const DESPAWN: u8 = 5;
 const OWNER: u8 = 6;
 const INPUT: u8 = 7;
+const WEATHER: u8 = 8;
+const STRIKE: u8 = 9;
 
 fn write_full(b: &mut Buf, s: &ObjectState) {
     // A delta from nothing always exists.
@@ -825,6 +868,16 @@ fn write_full(b: &mut Buf, s: &ObjectState) {
 
 fn read_full(r: &mut Reader<'_>) -> Option<ObjectState> {
     StateDelta::read(r).map(|d| d.apply(None))
+}
+
+fn write_weather(b: &mut Buf, w: &WeatherSync) {
+    b.u8(WEATHER);
+    for list in [&w.from, &w.to] {
+        let list = &list[..list.len().min(MAX_WEATHER_NUMBERS)];
+        b.u8(u8::try_from(list.len()).unwrap_or(u8::MAX));
+        b.f32s(list);
+    }
+    b.f32s(&[w.fade, w.elapsed, w.time]);
 }
 
 /// A batch: the object, the first input's number and how many, each
@@ -962,6 +1015,12 @@ impl RepMsg {
                 b.u32(*id);
                 b.u64(*owner);
             }
+            Self::Weather(w) => write_weather(&mut b, w),
+            Self::Strike {
+                angle,
+                distance,
+                seed,
+            } => b.strike(*angle, *distance, *seed),
         }
         b.0
     }
@@ -1043,6 +1102,28 @@ impl RepMsg {
             },
             DESPAWN => Self::Despawn(r.u32()?),
             OWNER => Self::Owner(r.u32()?, r.u64()?),
+            WEATHER => {
+                let mut list = || -> Option<Vec<f32>> {
+                    let n = usize::from(r.u8()?);
+                    if n > MAX_WEATHER_NUMBERS {
+                        return None;
+                    }
+                    (0..n).map(|_| r.f32()).collect()
+                };
+                let (from, to) = (list()?, list()?);
+                Self::Weather(WeatherSync {
+                    from,
+                    to,
+                    fade: r.f32()?,
+                    elapsed: r.f32()?,
+                    time: r.f32()?,
+                })
+            }
+            STRIKE => Self::Strike {
+                angle: r.f32()?,
+                distance: r.f32()?,
+                seed: r.f32()?,
+            },
             _ => return None,
         };
         r.done().then_some(msg)
@@ -1519,6 +1600,19 @@ mod tests {
             },
             RepMsg::Despawn(4),
             RepMsg::Owner(4, 2),
+            RepMsg::Weather(WeatherSync {
+                from: vec![0.0; 15],
+                to: (0..15u8).map(|i| f32::from(i) / 15.0).collect(),
+                fade: 8.0,
+                elapsed: 2.5,
+                time: 61.25,
+            }),
+            RepMsg::Weather(WeatherSync::default()),
+            RepMsg::Strike {
+                angle: 1.5,
+                distance: 210.0,
+                seed: 417.0,
+            },
         ];
         for m in all {
             let bytes = m.encode();

@@ -367,6 +367,8 @@ calmer = squall.replace(wind=<span class="tok-n">0.2</span>)    <span class="tok
 half = at.Weather().lerp(at.Weather(<span class="tok-s">&quot;rain&quot;</span>), <span class="tok-n">0.5</span>)
 env = at.Environment(weather=squall)
 ctx.weather.<span class="tok-b">set</span>(squall, fade=<span class="tok-n">8</span>)      <span class="tok-c"># exactly these fields</span></code></pre></div>
+<p>In a network game the server decides the weather for everyone. See
+<a href="../oberon/multiplayer.html#the-weather">Multiplayer → The weather</a>.</p>
 <h3 id="weather-in-oberon">Weather in Oberon<a class="anchor" href="#weather-in-oberon" aria-label="Link to this section">#</a></h3>
 <p>Select the <strong>Environment</strong>. Its <strong>Weather</strong> rows in the Inspector (and in
 the Graphics tab's Environment group) start with a button for each preset,

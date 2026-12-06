@@ -534,6 +534,9 @@ env = at.Environment(weather=squall)
 ctx.weather.set(squall, fade=8)      # exactly these fields
 ```
 
+In a network game the server decides the weather for everyone. See
+[Multiplayer → The weather](../oberon/multiplayer.md#the-weather).
+
 ### Weather in Oberon
 
 Select the **Environment**. Its **Weather** rows in the Inspector (and in

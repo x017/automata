@@ -336,6 +336,28 @@ machine, with a warning in the Console.
   numbers in as few bytes as they need. A moving object costs about 20
   bytes a snapshot.
 
+### The weather
+
+The server's weather is everyone's. When the server changes it (with
+`ctx.weather.set`, a cutscene's Weather cue, or a keyframe clip), every
+player's sky fades the same way, and a player who joins mid-fade starts
+where the fade has got to. Lightning strikes when the server's does, at the
+same bearing and distance from each player's camera, so the flash and the
+thunder's delay agree for everyone. Gusts follow the server's clock.
+
+On the players' machines the weather can't be changed. `ctx.weather.set`
+does nothing there, and the Console says so once. Reading `ctx.weather`
+works everywhere. Change the weather in a script that checks
+`ctx.net.server`:
+
+```python
+def update(entity, ctx):
+    if ctx.net.server and ctx.time.elapsed > 60 and ctx.weather.preset == "clear":
+        ctx.weather.set("storm", fade=20)    # every player sees it roll in
+```
+
+Leaving the game hands the weather back to the player.
+
 ## Competitive games
 
 Owner authority trusts each player about their own avatar (the server only

@@ -125,9 +125,10 @@ pub use tile_pattern::{
 pub use tilemap::{frame_uv, AutoTile, TileClock, Tilemap, MAX_TILEMAP_SIDE};
 pub use transform::{propagate_transforms, GlobalTransform, Parent, Transform};
 pub use weather::{
-    flash_at, gust_at, record_fog_volumes, set_weather, step_weather, step_weather_around,
-    weather_fields, weather_status, weather_with, FogVolume, Strike, WeatherFrame, WeatherState,
-    WeatherStatus,
+    apply_weather_sync, flash_at, gust_at, last_strike, record_fog_volumes, set_weather,
+    set_weather_remote, step_weather, step_weather_around, strike_remote, weather_fields,
+    weather_is_remote, weather_status, weather_sync, weather_with, FogVolume, Strike, WeatherFrame,
+    WeatherState, WeatherStatus, WeatherSync,
 };
 
 pub use hecs::Entity;

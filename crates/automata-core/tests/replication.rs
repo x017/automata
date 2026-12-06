@@ -914,3 +914,102 @@ fn predicted_characters_stop_at_walls_on_both_machines() {
     assert!(xs.iter().all(|x| *x < 2.7), "{xs:?}");
     assert_eq!(ann.problems, Vec::<String>::new());
 }
+
+/// [`run`], with each machine's weather stepped too (as the game loop does).
+fn run_weather(machines: &mut [&mut Machine], now: &mut f64, frames: usize) {
+    for _ in 0..frames {
+        run(machines, now, 1);
+        for m in machines.iter_mut() {
+            #[allow(clippy::cast_possible_truncation)]
+            automata_scene::step_weather(&mut m.world, DT as f32);
+        }
+    }
+}
+
+fn weather_of(m: &Machine) -> automata_scene::WeatherStatus {
+    automata_scene::weather_status(&m.world).unwrap()
+}
+
+#[test]
+fn the_servers_weather_is_everyones() {
+    use automata_renderer::Weather;
+    let net = MemoryNetwork::new();
+    let root = prefabs("weather");
+    let mut host = Machine::host(&net, 40131, &root);
+    let mut ann = Machine::join(&net, 40131, &root, "Ann");
+    let mut now = 0.0;
+    run_weather(&mut [&mut host, &mut ann], &mut now, 30);
+    assert!(automata_scene::weather_is_remote(&ann.world));
+    assert!(!automata_scene::weather_is_remote(&host.world));
+    // The server turns a storm in over four seconds; a second later the
+    // client is as far into the same fade.
+    let storm = Weather::preset("storm").unwrap();
+    assert!(automata_scene::set_weather(&mut host.world, storm, 4.0));
+    run_weather(&mut [&mut host, &mut ann], &mut now, 60);
+    let (h, a) = (weather_of(&host), weather_of(&ann));
+    assert_eq!(a.target, storm.saved());
+    assert!(
+        (h.fade_left - a.fade_left).abs() < 0.2,
+        "{} vs {}",
+        h.fade_left,
+        a.fade_left
+    );
+    assert!((h.current.rain - a.current.rain).abs() < 0.05);
+    // The client's own changes don't take.
+    assert!(!automata_scene::set_weather(
+        &mut ann.world,
+        Weather::preset("snow").unwrap(),
+        0.0
+    ));
+    run_weather(&mut [&mut host, &mut ann], &mut now, 240);
+    let (h, a) = (weather_of(&host), weather_of(&ann));
+    assert_eq!(a.target, storm.saved());
+    assert!((a.current.rain - 1.0).abs() < 1e-5 && a.current.snow.abs() < 1e-5);
+    assert!(
+        (h.current.gust - a.current.gust).abs() < 0.1,
+        "the same gusts"
+    );
+    // Lightning: the client flashes when the server's strikes do, at the
+    // same bearing and distance, and never on its own.
+    let (start, ann_start) = (h.strikes, a.strikes);
+    for _ in 0..(60 * 60) {
+        run_weather(&mut [&mut host, &mut ann], &mut now, 1);
+        if weather_of(&host).strikes >= start + 3 {
+            break;
+        }
+    }
+    run_weather(&mut [&mut host, &mut ann], &mut now, 10);
+    let (hs, as_) = (
+        automata_scene::last_strike(&host.world).unwrap(),
+        automata_scene::last_strike(&ann.world).unwrap(),
+    );
+    assert!(hs.0 >= start + 3, "{} strikes", hs.0 - start);
+    assert_eq!(as_.0 - ann_start, hs.0 - start, "every strike, once");
+    assert_eq!(as_.1, hs.1);
+    // A player joining mid-fade starts where the fade is.
+    let fog = Weather::preset("fog").unwrap();
+    automata_scene::set_weather(&mut host.world, fog, 20.0);
+    run_weather(&mut [&mut host, &mut ann], &mut now, 120);
+    let mut bob = Machine::join(&net, 40131, &root, "Bob");
+    run_weather(&mut [&mut host, &mut ann, &mut bob], &mut now, 60);
+    let (h, b) = (weather_of(&host), weather_of(&bob));
+    assert_eq!(b.target, fog.saved());
+    assert!(
+        (h.fade_left - b.fade_left).abs() < 0.2,
+        "{} vs {}",
+        h.fade_left,
+        b.fade_left
+    );
+    assert!((h.current.haze - b.current.haze).abs() < 0.02);
+    // Offline again, the weather is the player's own.
+    ann.session.leave();
+    run_weather(&mut [&mut host, &mut ann, &mut bob], &mut now, 5);
+    assert!(!automata_scene::weather_is_remote(&ann.world));
+    assert!(automata_scene::set_weather(
+        &mut ann.world,
+        Weather::default(),
+        0.0
+    ));
+    assert_eq!(host.problems, Vec::<String>::new());
+    assert_eq!(bob.problems, Vec::<String>::new());
+}

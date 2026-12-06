@@ -95,8 +95,16 @@ pub struct WeatherState {
     strike: [f32; 3],
     /// Strikes so far.
     strikes: u64,
+    /// The last strike's bearing (radians), distance (m) and bolt seed.
+    last_strike: [f32; 3],
     /// The random generator's state.
     rng: u64,
+    /// Whether another machine decides the weather (a client in a network
+    /// game): changes made here are ignored, and lightning strikes only
+    /// when told ([`strike_remote`]).
+    remote: bool,
+    /// A strike told by the other machine, for the next step.
+    pending_strike: Option<[f32; 3]>,
 }
 
 impl WeatherState {
@@ -113,7 +121,10 @@ impl WeatherState {
             flash: None,
             strike: [0.0; 3],
             strikes: 0,
+            last_strike: [0.0; 3],
             rng: 0x2545_f491_4f6c_dd1d,
+            remote: false,
+            pending_strike: None,
         }
     }
 
@@ -201,18 +212,14 @@ fn environment_entity(world: &SceneWorld) -> Option<hecs::Entity> {
 }
 
 /// Fades the scene's weather to `target` over `fade` seconds (0 at once).
-/// A scene without an [`Environment`] gets a default one.
-pub fn set_weather(world: &mut SceneWorld, target: Weather, fade: f32) {
-    let entity = environment_entity(world)
-        .unwrap_or_else(|| world.spawn((Name::new("Environment"), Environment::default())));
-    let current = world
-        .get::<&Environment>(entity)
-        .map(|e| e.weather.saved())
-        .unwrap_or_default();
-    let state = world
-        .get::<&WeatherState>(entity)
-        .ok()
-        .map_or_else(|| WeatherState::new(current), |s| (*s).clone());
+/// A scene without an [`Environment`] gets a default one. Returns `false`,
+/// changing nothing, when another machine decides the weather (see
+/// [`set_weather_remote`]).
+pub fn set_weather(world: &mut SceneWorld, target: Weather, fade: f32) -> bool {
+    let (entity, state) = weather_state(world);
+    if state.remote {
+        return false;
+    }
     let from = state.current();
     let fade = if fade.is_finite() { fade.max(0.0) } else { 0.0 };
     let state = WeatherState {
@@ -239,6 +246,149 @@ pub fn set_weather(world: &mut SceneWorld, target: Weather, fade: f32) {
             s.written = target.saved();
         }
     }
+    true
+}
+
+/// The Environment entity (made when there's none) and its weather state
+/// (a new one when it has none yet).
+fn weather_state(world: &mut SceneWorld) -> (hecs::Entity, WeatherState) {
+    let entity = environment_entity(world)
+        .unwrap_or_else(|| world.spawn((Name::new("Environment"), Environment::default())));
+    let current = world
+        .get::<&Environment>(entity)
+        .map(|e| e.weather.saved())
+        .unwrap_or_default();
+    let state = world
+        .get::<&WeatherState>(entity)
+        .ok()
+        .map_or_else(|| WeatherState::new(current), |s| (*s).clone());
+    (entity, state)
+}
+
+/// The weather's fade, to copy to another machine: see [`weather_sync`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WeatherSync {
+    /// The weather the fade started from.
+    pub from: Weather,
+    /// The weather it's heading to.
+    pub to: Weather,
+    /// How long the fade takes (s).
+    pub fade: f32,
+    /// How far into it (s).
+    pub elapsed: f32,
+    /// Seconds the weather has run (its gusts follow this clock).
+    pub time: f32,
+}
+
+impl WeatherSync {
+    /// Whether `other` is the same fade (where in it aside).
+    #[must_use]
+    pub fn same_fade(&self, other: &Self) -> bool {
+        self.from == other.from
+            && self.to == other.to
+            && self.fade.to_bits() == other.fade.to_bits()
+    }
+}
+
+/// The scene's weather fade now, to send to the players in a network game,
+/// or `None` without an Environment.
+#[must_use]
+pub fn weather_sync(world: &SceneWorld) -> Option<WeatherSync> {
+    let entity = environment_entity(world)?;
+    let env = *world.get::<&Environment>(entity).ok()?;
+    Some(match world.get::<&WeatherState>(entity).ok() {
+        Some(s) => WeatherSync {
+            from: s.from,
+            to: s.to,
+            fade: s.fade,
+            elapsed: s.elapsed,
+            time: s.time,
+        },
+        None => WeatherSync {
+            from: env.weather.saved(),
+            to: env.weather.saved(),
+            fade: 0.0,
+            elapsed: 0.0,
+            time: 0.0,
+        },
+    })
+}
+
+/// Takes the server's weather fade (see [`weather_sync`]): the scene's
+/// weather is that fade from now on, shown at once.
+pub fn apply_weather_sync(world: &mut SceneWorld, sync: &WeatherSync) {
+    let (entity, mut state) = weather_state(world);
+    state.from = sync.from.saved();
+    state.to = sync.to.saved();
+    state.fade = if sync.fade.is_finite() {
+        sync.fade.max(0.0)
+    } else {
+        0.0
+    };
+    state.elapsed = if sync.elapsed.is_finite() {
+        sync.elapsed.clamp(0.0, state.fade)
+    } else {
+        0.0
+    };
+    if sync.time.is_finite() {
+        state.time = sync.time.max(0.0);
+    }
+    let now = state.current();
+    state.written = now;
+    if let Ok(mut env) = world.get::<&mut Environment>(entity) {
+        let keep = env.weather;
+        env.weather = Weather {
+            flash: keep.flash,
+            gust: keep.gust,
+            strike: keep.strike,
+            ..now
+        };
+        state.written = env.weather;
+    }
+    let _ = world.insert_one(entity, state);
+}
+
+/// Hands the scene's weather to another machine (`true`, a client in a
+/// network game) or takes it back (`false`). While it's remote,
+/// [`set_weather`], cutscene cues and other changes to the Environment's
+/// weather are ignored, and lightning strikes only when
+/// [`strike_remote`] says so.
+pub fn set_weather_remote(world: &mut SceneWorld, remote: bool) {
+    if !remote && environment_entity(world).is_none() {
+        return;
+    }
+    let (entity, mut state) = weather_state(world);
+    state.remote = remote;
+    state.pending_strike = None;
+    let _ = world.insert_one(entity, state);
+}
+
+/// Whether another machine decides the scene's weather.
+#[must_use]
+pub fn weather_is_remote(world: &SceneWorld) -> bool {
+    environment_entity(world)
+        .and_then(|e| world.get::<&WeatherState>(e).ok().map(|s| s.remote))
+        .unwrap_or(false)
+}
+
+/// The strikes so far and the last one's bearing (radians), distance (m)
+/// and bolt seed, to tell the players in a network game.
+#[must_use]
+pub fn last_strike(world: &SceneWorld) -> Option<(u64, [f32; 3])> {
+    let entity = environment_entity(world)?;
+    let state = world.get::<&WeatherState>(entity).ok()?;
+    Some((state.strikes, state.last_strike))
+}
+
+/// Lightning strikes on the next step, `distance` metres from the camera
+/// at bearing `angle`, told by the machine that decides the weather.
+pub fn strike_remote(world: &mut SceneWorld, angle: f32, distance: f32, seed: f32) {
+    if ![angle, distance, seed].iter().all(|v| v.is_finite()) {
+        return;
+    }
+    let (entity, mut state) = weather_state(world);
+    state.pending_strike = Some([angle, distance.clamp(1.0, 2_000.0), seed]);
+    let _ = world.insert_one(entity, state);
 }
 
 /// How the scene's weather stands, or `None` without an Environment.
@@ -365,7 +515,7 @@ pub fn step_weather_around(world: &mut SceneWorld, dt: f32, eye: Vec3) -> Weathe
         .get::<&WeatherState>(entity)
         .ok()
         .map_or_else(|| WeatherState::new(env.weather.saved()), |s| (*s).clone());
-    if env.weather.saved() != state.written.saved() {
+    if !state.remote && env.weather.saved() != state.written.saved() {
         // Someone else (a script, a keyframe clip, the editor) changed
         // fields since the last frame: those fields are what they set,
         // from now on, and the rest carry on fading.
@@ -389,8 +539,11 @@ pub fn step_weather_around(world: &mut SceneWorld, dt: f32, eye: Vec3) -> Weathe
     let mut weather = state.current();
     let mut frame = WeatherFrame::default();
 
-    // Lightning.
-    if weather.lightning > 0.0 {
+    // Lightning: rolled here, or told by the machine deciding the weather.
+    let mut strike = None;
+    if state.remote {
+        strike = state.pending_strike.take();
+    } else if weather.lightning > 0.0 {
         if state.next_strike < 0.0 {
             state.next_strike = state.strike_interval(weather.lightning);
         }
@@ -399,23 +552,27 @@ pub fn step_weather_around(world: &mut SceneWorld, dt: f32, eye: Vec3) -> Weathe
             let angle = state.random() * std::f32::consts::TAU;
             let distance = 60.0 + 340.0 * state.random();
             let seed = (state.random() * 1000.0).floor();
-            state.strike = [
-                eye.x + angle.cos() * distance,
-                eye.z + angle.sin() * distance,
-                seed,
-            ];
-            let brightness = 1.0 - 0.6 * (distance - 60.0) / 340.0;
-            state.flash = Some((0.0, brightness));
-            state.strikes += 1;
+            strike = Some([angle, distance, seed]);
             state.next_strike = state.strike_interval(weather.lightning);
-            frame.strikes.push(Strike {
-                distance,
-                delay: distance / 343.0,
-                loudness: (90.0 / distance).clamp(0.2, 1.0),
-            });
         }
     } else {
         state.next_strike = -1.0;
+    }
+    if let Some([angle, distance, seed]) = strike {
+        state.strike = [
+            eye.x + angle.cos() * distance,
+            eye.z + angle.sin() * distance,
+            seed,
+        ];
+        let brightness = (1.0 - 0.6 * (distance - 60.0) / 340.0).clamp(0.2, 1.0);
+        state.flash = Some((0.0, brightness));
+        state.strikes += 1;
+        state.last_strike = [angle, distance, seed];
+        frame.strikes.push(Strike {
+            distance,
+            delay: distance / 343.0,
+            loudness: (90.0 / distance).clamp(0.2, 1.0),
+        });
     }
     weather.flash = 0.0;
     if let Some((age, brightness)) = state.flash {
@@ -586,6 +743,50 @@ mod tests {
             }
         }
         assert!(struck);
+    }
+
+    #[test]
+    fn remote_weather_follows_what_its_told_and_nothing_else() {
+        let mut server = scene();
+        let mut client = scene();
+        set_weather(&mut server, Weather::preset("storm").unwrap(), 8.0);
+        for _ in 0..3 {
+            step_weather(&mut server, 1.0);
+        }
+        set_weather_remote(&mut client, true);
+        assert!(weather_is_remote(&client));
+        apply_weather_sync(&mut client, &weather_sync(&server).unwrap());
+        let (s, c) = (
+            weather_status(&server).unwrap(),
+            weather_status(&client).unwrap(),
+        );
+        assert_eq!(c.target, s.target);
+        assert!((c.fade_left - s.fade_left).abs() < 1e-5);
+        assert!(
+            (c.current.rain - s.current.rain).abs() < 1e-5,
+            "shown at once"
+        );
+        // Changes here don't take: set_weather, scripts editing the
+        // Environment, and its own lightning.
+        assert!(!set_weather(&mut client, Weather::default(), 0.0));
+        for env in &mut client.query::<&mut Environment>() {
+            env.weather.rain = 0.0;
+        }
+        for _ in 0..(60 * 30) {
+            assert_eq!(step_weather(&mut client, 1.0 / 60.0).strikes, Vec::new());
+        }
+        let c = weather_status(&client).unwrap();
+        assert!((c.current.rain - 1.0).abs() < 1e-5 && c.strikes == 0);
+        // A strike it's told about flashes and thunders at that distance.
+        strike_remote(&mut client, 0.5, 120.0, 7.0);
+        let frame = step_weather(&mut client, 1.0 / 60.0);
+        assert_eq!(frame.strikes.len(), 1);
+        assert!((frame.strikes[0].delay - 120.0 / 343.0).abs() < 1e-5);
+        assert_eq!(last_strike(&client), Some((1, [0.5, 120.0, 7.0])));
+        assert!(weather(&client).flash > 0.3);
+        // Its own again.
+        set_weather_remote(&mut client, false);
+        assert!(set_weather(&mut client, Weather::default(), 0.0));
     }
 
     #[test]
