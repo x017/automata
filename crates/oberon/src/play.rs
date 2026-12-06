@@ -4301,13 +4301,20 @@ pub(crate) mod tests {
         });
         play.update(TIMESTEP);
         let state = weather_json(play.scene.world()).unwrap();
-        assert!(state.get("preset").is_some_and(|p| *p == Json::Null), "storm, but wetter");
+        assert!(
+            state.get("preset").is_some_and(|p| *p == Json::Null),
+            "storm, but wetter"
+        );
         let target = state.get("tgt").unwrap();
         assert_eq!(target.get("rain").and_then(Json::as_f64), Some(1.0));
         assert_eq!(target.get("wetness").and_then(Json::as_f64), Some(0.5));
         let fade = state.get("fade").and_then(Json::as_f64).unwrap();
         assert!(fade > 1.5 && fade < 2.0, "{fade}");
-        let rain = state.get("cur").and_then(|c| c.get("rain")).and_then(Json::as_f64).unwrap();
+        let rain = state
+            .get("cur")
+            .and_then(|c| c.get("rain"))
+            .and_then(Json::as_f64)
+            .unwrap();
         assert!(rain > 0.0 && rain < 0.1, "fading in: {rain}");
         // No preset: fields change the weather it's heading to.
         play.apply_frame(&FrameReply {
