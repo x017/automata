@@ -451,6 +451,8 @@ pub(crate) struct FrameView {
     pub point_shadow_taps: u32,
     /// The water around the camera and the waters throwing caustics.
     pub water: crate::water::WaterView,
+    /// The weather on surfaces, its sky map and the fog volumes.
+    pub weather: crate::weather::WeatherView,
 }
 
 impl Default for FrameView {
@@ -463,6 +465,7 @@ impl Default for FrameView {
             beautiful: false,
             point_shadow_taps: 4,
             water: crate::water::WaterView::default(),
+            weather: crate::weather::WeatherView::default(),
         }
     }
 }
@@ -515,6 +518,41 @@ pub(crate) struct LightUniform {
     pub style: [f32; 4],
     /// rgb: the shade's tint (white = none).
     pub shadow_tint: [f32; 4],
+    /// x: wetness, y: snow cover, z: rain, w: fog banks.
+    pub weather: [f32; 4],
+    /// World to the weather's top-down sky map.
+    pub weather_sky: [f32; 16],
+    /// x: the sky map's shadow layer (-1 = none), y: fog volumes, z: the
+    /// sky map's depth bias.
+    pub weather_params: [f32; 4],
+    /// Three vec4s per fog volume (see [`crate::FogVolume`]).
+    pub fog_volumes: [[f32; 4]; crate::MAX_FOG_VOLUMES * 3],
+}
+
+/// The point lights packed for the shader, and their shadow faces'
+/// view-projections.
+type PackedPoints = (
+    [[f32; 16]; MAX_POINT_LIGHTS],
+    [[f32; 16]; MAX_POINT_SHADOWS * 6],
+);
+
+/// Packs the first [`MAX_POINT_LIGHTS`] point lights and their shadow
+/// faces.
+fn pack_points(point_lights: &[FramePoint]) -> PackedPoints {
+    let mut points = [[0.0; 16]; MAX_POINT_LIGHTS];
+    let mut point_faces = [[0.0; 16]; MAX_POINT_SHADOWS * 6];
+    for (slot, p) in points.iter_mut().zip(point_lights) {
+        let shadow = p
+            .shadow
+            .filter(|(layer, v)| layer + v.count <= MAX_POINT_SHADOWS * 6);
+        *slot = p.light.packed(shadow.as_ref().map(|(l, v)| (*l, v)));
+        if let Some((layer, view)) = shadow {
+            for (face, m) in view.faces.iter().take(view.count).enumerate() {
+                point_faces[layer + face] = m.to_cols_array();
+            }
+        }
+    }
+    (points, point_faces)
 }
 
 impl LightUniform {
@@ -532,19 +570,7 @@ impl LightUniform {
         point_lights: &[FramePoint],
         point_map_size: u32,
     ) -> Self {
-        let mut points = [[0.0; 16]; MAX_POINT_LIGHTS];
-        let mut point_faces = [[0.0; 16]; MAX_POINT_SHADOWS * 6];
-        for (slot, p) in points.iter_mut().zip(point_lights) {
-            let shadow = p
-                .shadow
-                .filter(|(layer, v)| layer + v.count <= MAX_POINT_SHADOWS * 6);
-            *slot = p.light.packed(shadow.as_ref().map(|(l, v)| (*l, v)));
-            if let Some((layer, view)) = shadow {
-                for (face, m) in view.faces.iter().take(view.count).enumerate() {
-                    point_faces[layer + face] = m.to_cols_array();
-                }
-            }
-        }
+        let (points, point_faces) = pack_points(point_lights);
         let point_count = point_lights.len().min(MAX_POINT_LIGHTS) as f32;
         let point_shadow = [
             1.0 / point_map_size.max(1) as f32,
@@ -634,6 +660,10 @@ impl LightUniform {
             fog_height: height_fog(env),
             style,
             shadow_tint,
+            weather: frame.weather.weather,
+            weather_sky: frame.weather.sky,
+            weather_params: frame.weather.params,
+            fog_volumes: frame.weather.fog_volumes,
         }
     }
 }

@@ -531,6 +531,9 @@ pub struct FrameContext {
     /// The cutscene playing; play, skip and stop requests.
     #[pyo3(get)]
     pub cutscene: crate::cutscene::PyFrameCutscene,
+    /// The weather now and where it's heading; changes to it.
+    #[pyo3(get)]
+    pub weather: crate::weather::PyFrameWeather,
     /// Named Python-object storage.
     #[pyo3(get)]
     pub resources: PyResources,
@@ -566,6 +569,7 @@ impl FrameContext {
             screen,
             video: crate::video::PyVideo::empty(),
             cutscene: crate::cutscene::PyFrameCutscene::empty(),
+            weather: crate::weather::PyFrameWeather::empty(),
             resources,
             run: None,
             quit,
@@ -583,6 +587,13 @@ impl FrameContext {
     #[must_use]
     pub fn with_cutscene(mut self, cutscene: crate::cutscene::PyFrameCutscene) -> Self {
         self.cutscene = cutscene;
+        self
+    }
+
+    /// Gives the frame its `ctx.weather`.
+    #[must_use]
+    pub fn with_weather(mut self, weather: crate::weather::PyFrameWeather) -> Self {
+        self.weather = weather;
         self
     }
 

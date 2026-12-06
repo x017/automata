@@ -94,6 +94,11 @@ struct PreparedFrame {
     particle_runs: Vec<crate::particles::ParticleRun>,
     /// The GPU emitters in view, stepped and ready to draw.
     gpu_runs: Vec<crate::gpu_particles::GpuRun>,
+    /// The frame's rain, snow, dust and lightning, when there is any.
+    precip: Option<crate::precipitation::PrecipFrame>,
+    /// The weather's sky map to draw this frame: its layer, world-to-map
+    /// transform and casters.
+    sky_pass: Option<(u32, glam::Mat4, Vec<crate::batch::Batch>)>,
     /// Per grass field the camera sees, its material (grass batches'
     /// `draw` indexes this).
     grass_materials: Vec<Material>,
@@ -104,7 +109,7 @@ struct PreparedFrame {
 impl PreparedFrame {
     /// Whether the frame draws any particles (CPU batches or GPU emitters).
     fn has_particles(&self) -> bool {
-        !self.particle_runs.is_empty() || !self.gpu_runs.is_empty()
+        !self.particle_runs.is_empty() || !self.gpu_runs.is_empty() || self.precip.is_some()
     }
 
     /// The shadows the forward path samples this frame: the sun's when it
@@ -209,6 +214,13 @@ pub struct Renderer {
     particles: crate::particles::Particles,
     /// GPU-simulated particle emitters: their state and pipelines.
     gpu_particles: crate::gpu_particles::GpuParticles,
+    /// Rain, snow, dust and lightning bolts.
+    precipitation: crate::precipitation::Precipitation,
+    /// Depth-only pipelines drawing the weather's sky map (no culling).
+    sky_map_pipeline: pipeline::PipelinePair,
+    /// Where and when the weather's sky map was last drawn (it sits in
+    /// the shadow map array's spare layer; `None` = not drawn yet).
+    sky_map: Option<(glam::Vec3, f32)>,
     /// The index buffers grass chunks draw with (see [`GrassIndices`]).
     grass_indices: Option<GrassIndices>,
     /// Grass chunks baked into vertex buffers, by chunk address (each
@@ -342,6 +354,8 @@ impl Renderer {
             ripple_field_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let depth_texture = Some(create_depth_texture(device, size));
         let shadow_pipeline = pipeline::create_shadow_pipelines(device, &shared);
+        let sky_map_pipeline = pipeline::create_sky_map_pipelines(device, &shared);
+        let precipitation = crate::precipitation::Precipitation::new(device);
         let compositor = Compositor::new(device);
         let shadow = ShadowResources::new(device, quality);
         let point_shadows = DepthArray::for_point_shadows(device, quality);
@@ -396,6 +410,9 @@ impl Renderer {
             compositor,
             particles,
             gpu_particles,
+            precipitation,
+            sky_map_pipeline,
+            sky_map: None,
             grass_indices: None,
             grass_chunks: HashMap::new(),
             grass_frame: 0,
@@ -424,8 +441,9 @@ impl Renderer {
     pub fn set_quality(&mut self, quality: GraphicsQuality) {
         let layers = self.shadow_texture.depth_or_array_layers();
         if quality.shadow_map_size() != self.shadow_map_size
-            || allocated_layers(quality.shadow_cascades().max(1), GL_GUESSES_VIEWS) != layers
+            || allocated_layers(shadow_layers(quality), GL_GUESSES_VIEWS) != layers
         {
+            self.sky_map = None;
             let shadow = ShadowResources::new(self.ctx.device(), quality);
             self.shadow_texture = shadow.texture;
             self.shadow_sampler = shadow.sampler;
@@ -1370,6 +1388,8 @@ impl Renderer {
         if prepared.render_shadows {
             self.record_shadow_passes(&mut encoder, draw, &prepared);
         }
+        // --- and the weather's sky map, when it's due ---
+        self.record_sky_map(&mut encoder, draw, &prepared);
         // --- and six per shadowed point light (those that changed) ---
         let stale = self.stale_point_shadow_layers(draw, &prepared);
         self.record_point_shadow_passes(&mut encoder, draw, &prepared, &stale);
@@ -1430,6 +1450,43 @@ impl Renderer {
 
     /// Builds what this frame needs and doesn't exist yet: the Beautiful
     /// path's HDR targets and pipelines, and water pipelines.
+    /// The particle, GPU-particle and weather pipelines the frame needs.
+    fn ensure_particle_pipelines(
+        &mut self,
+        draw: &DrawList,
+        format: wgpu::TextureFormat,
+        beautiful: bool,
+    ) {
+        let weather = draw
+            .environment
+            .is_some_and(|e| e.weather.precipitates() || e.weather.flash > 0.0);
+        if draw.particles.is_empty() && draw.gpu_particles.is_empty() && !weather {
+            return;
+        }
+        let device = self.ctx.device();
+        let particle_format = if beautiful {
+            pipeline::HDR_FORMAT
+        } else {
+            format
+        };
+        let layouts = (&self.shared.camera_layout, &self.shared.light_layout);
+        self.particles
+            .ensure(device, layouts.0, layouts.1, particle_format);
+        if weather {
+            self.precipitation
+                .ensure(device, layouts.0, layouts.1, particle_format);
+        }
+        if !draw.gpu_particles.is_empty() {
+            self.gpu_particles.ensure(
+                device,
+                self.particles.shader(),
+                layouts.0,
+                layouts.1,
+                particle_format,
+            );
+        }
+    }
+
     fn ensure_frame_pipelines(
         &mut self,
         draw: &DrawList,
@@ -1481,28 +1538,8 @@ impl Renderer {
             );
             self.forward_pipelines.extend(missing);
         }
-        if !draw.particles.is_empty() || !draw.gpu_particles.is_empty() {
-            let particle_format = if beautiful {
-                pipeline::HDR_FORMAT
-            } else {
-                format
-            };
-            self.particles.ensure(
-                device,
-                &self.shared.camera_layout,
-                &self.shared.light_layout,
-                particle_format,
-            );
-            if !draw.gpu_particles.is_empty() {
-                self.gpu_particles.ensure(
-                    device,
-                    self.particles.shader(),
-                    &self.shared.camera_layout,
-                    &self.shared.light_layout,
-                    particle_format,
-                );
-            }
-        }
+        self.ensure_particle_pipelines(draw, format, beautiful);
+        let device = self.ctx.device();
         if !draw.waters.is_empty() {
             let (water_format, depth, mixes) = if beautiful {
                 (
@@ -1951,6 +1988,15 @@ impl Renderer {
                 depth,
             );
         }
+        if let Some(frame) = &prepared.precip {
+            self.precipitation.record(
+                pass,
+                frame,
+                format,
+                &prepared.camera_3d_bind,
+                &prepared.light_bind,
+            );
+        }
     }
 
     /// The Beautiful path: the scene in HDR, water refracting through a copy
@@ -2139,7 +2185,7 @@ impl Renderer {
             device,
             encoder,
             env.exposure.max(0.0),
-            beautiful_tonemap(draw.environment),
+            beautiful_tonemap(draw.environment.as_ref()),
             sun,
             crate::post::Grade::new(&env.post, draw.time.unwrap_or(0.0)),
             env.post.bloom,
@@ -2536,8 +2582,9 @@ impl Renderer {
             })
             .collect();
 
-        // Sunlight: the draw list's sun, or a default shadowless light.
-        let sun = draw.sun.unwrap_or_default();
+        // Sunlight: the draw list's sun, or a default shadowless light
+        // (dimmed by heavy weather).
+        let sun = weathered_sun(draw.sun.unwrap_or_default(), &env.weather);
         let (mesh_spheres, scene) = scene_bounds(draw);
         let direction = sun.normalized_direction();
         let aspect = viewport.0 as f32 / viewport.1.max(1) as f32;
@@ -2551,13 +2598,31 @@ impl Renderer {
             sun.shadow_distance,
         );
         let render_shadows = sun.shadows && self.shadows_enabled && !draw.meshes.is_empty();
-        let (seen, main_batches, cascade_batches, grass_materials) = self.batch_frame(
+        let sky_due = self.sky_map_due(&env, camera_3d.position, time);
+        let (seen, main_batches, mut cascade_batches, grass_materials) = self.batch_frame(
             draw,
             &mesh_spheres,
             &camera_3d,
             viewport,
             render_shadows.then_some(&shadows),
+            sky_due.map(|(_, center)| Sphere {
+                center,
+                radius: crate::weather::SKY_MAP_REACH * 1.5 + crate::weather::SKY_MAP_HEIGHT,
+            }),
         );
+        let sky_pass = sky_due.and_then(|(layer, center)| {
+            let casters = cascade_batches.pop()?;
+            Some((layer, crate::weather::sky_map_view_proj(center), casters))
+        });
+        let sky_map = self
+            .sky_map
+            .filter(|_| env.weather.needs_sky_map())
+            .and_then(|(center, _)| {
+                Some((
+                    sky_map_layer(self.quality)?,
+                    crate::weather::sky_map_view_proj(center),
+                ))
+            });
         let c = draw.clear_color;
         #[allow(clippy::cast_possible_truncation)] // colors fit f32
         let background = [c.r as f32, c.g as f32, c.b as f32];
@@ -2573,6 +2638,12 @@ impl Renderer {
                 &camera_3d,
                 time,
                 self.quality != crate::GraphicsQuality::Low,
+            ),
+            weather: crate::weather::WeatherView::new(
+                &env.weather,
+                sky_map,
+                &draw.fog_volumes,
+                camera_3d.position,
             ),
         };
         let points = frame_point_lights(
@@ -2611,6 +2682,18 @@ impl Renderer {
             viewport,
             keep,
         );
+        let precip = draw.camera_3d.and_then(|_| {
+            crate::precipitation::precip_frame(
+                &env.weather,
+                &camera_3d,
+                env.wind_vector() * WIND_SPEED,
+                time,
+                crate::precipitation::PrecipBudget::for_quality(self.quality),
+            )
+        });
+        if let Some(frame) = &precip {
+            self.precipitation.upload(self.ctx.queue(), frame);
+        }
 
         PreparedFrame {
             camera_2d_bind,
@@ -2631,9 +2714,36 @@ impl Renderer {
             water_binds,
             particle_runs,
             gpu_runs,
+            precip,
+            sky_pass,
             grass_materials,
             camera_3d,
         }
+    }
+
+    /// Whether the weather's sky map needs drawing this frame (its layer
+    /// and centre), noting it as drawn: when the weather needs one and
+    /// it's missing, or the camera at `eye` moved far from it, or it's
+    /// a couple of seconds old.
+    fn sky_map_due(
+        &mut self,
+        env: &crate::Environment,
+        eye: glam::Vec3,
+        time: f32,
+    ) -> Option<(u32, glam::Vec3)> {
+        let layer = sky_map_layer(self.quality)?;
+        if !env.weather.needs_sky_map() {
+            return None;
+        }
+        if let Some((center, at)) = self.sky_map {
+            if !crate::weather::sky_map_stale(center, at, eye, time) {
+                return None;
+            }
+        }
+        // Snapped to whole metres, so a redraw doesn't shimmer.
+        let center = eye.round();
+        self.sky_map = Some((center, time));
+        Some((layer, center))
     }
 
     /// Builds the frame's light bind group (uniform + shadow map array +
@@ -2760,6 +2870,50 @@ impl Renderer {
         }
     }
 
+    /// Records the weather's sky map, when the frame redraws it: every mesh
+    /// in its reach, depth from straight above, into the shadow map's
+    /// spare layer.
+    fn record_sky_map(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        draw: &DrawList,
+        prepared: &PreparedFrame,
+    ) {
+        let Some((layer, view_proj, batches)) = &prepared.sky_pass else {
+            return;
+        };
+        let Some(layer_view) = self.shadow_layer_views.get(*layer as usize) else {
+            return;
+        };
+        let bind = self.uniform_bind_group(
+            Some("sky map"),
+            bytemuck::cast_slice(&view_proj.to_cols_array()),
+            &self.shared.shadow_light_layout,
+        );
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("sky map"),
+            color_attachments: &[],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: layer_view,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            ..wgpu::RenderPassDescriptor::default()
+        });
+        pass.set_bind_group(0, &bind, &[]);
+        Self::record_depth_batches(
+            &mut pass,
+            draw,
+            prepared,
+            batches,
+            &self.sky_map_pipeline,
+            &self.instance_buffer,
+        );
+    }
+
     /// Culls and batches the frame's meshes: what the camera sees of each
     /// (level of detail, fade, or past its draw distance), the camera's
     /// batches, and each sun cascade's (`shadows`, when they render). Writes
@@ -2771,6 +2925,7 @@ impl Renderer {
         camera: &crate::Camera3D,
         viewport: (u32, u32),
         shadows: Option<&ShadowCascades>,
+        sky: Option<Sphere>,
     ) -> FrameBatches {
         use crate::batch::{batch, choose, Frustum, PassKind};
         let lod_scale = self.quality.lod_scale();
@@ -2796,7 +2951,7 @@ impl Renderer {
             .position(|b| b.transparent)
             .unwrap_or(main.len());
         main.splice(at..at, grass);
-        let cascades = shadows.map_or_else(Vec::new, |shadows| {
+        let mut cascades = shadows.map_or_else(Vec::new, |shadows| {
             (0..shadows.count)
                 .map(|cascade| {
                     let casters = seen
@@ -2808,6 +2963,22 @@ impl Renderer {
                 })
                 .collect()
         });
+        // The sky map's casters go last (the caller takes them off).
+        if let Some(sky) = sky {
+            let casters = seen
+                .iter()
+                .enumerate()
+                .filter_map(|(i, s)| Some((i, (*s)?)))
+                .filter(|(i, _)| {
+                    spheres[*i].center.distance(sky.center) < spheres[*i].radius + sky.radius
+                });
+            cascades.push(batch(
+                &draw.meshes,
+                casters,
+                PassKind::Depth,
+                &mut instances,
+            ));
+        }
         self.upload_instances(&instances);
         (seen, main, cascades, grass_materials)
     }
@@ -3182,7 +3353,7 @@ fn grass_uniform(
 ) -> [f32; GRASS_UNIFORM_FLOATS] {
     let mut out = [0.0; GRASS_UNIFORM_FLOATS];
     let angle = env.wind_direction.to_radians();
-    out[..4].copy_from_slice(&[angle.cos(), angle.sin(), env.wind.clamp(0.0, 1.0), time]);
+    out[..4].copy_from_slice(&[angle.cos(), angle.sin(), env.wind_strength(), time]);
     let mut nearest: Vec<&crate::GrassPusher> = pushers.iter().collect();
     nearest.sort_by(|a, b| {
         a.position
@@ -3321,8 +3492,34 @@ fn allocated_layers(layers: u32, gl: bool) -> u32 {
     }
 }
 
-/// The shadow map array (one layer per cascade), its views and comparison
-/// sampler.
+/// Metres per second of wind at full strength, for what the weather
+/// carries (rain slants, snow and dust drift).
+const WIND_SPEED: f32 = 9.0;
+
+/// The sun dimmed by heavy weather (`dim`).
+fn weathered_sun(sun: crate::Sun, weather: &crate::Weather) -> crate::Sun {
+    let keep = 1.0 - 0.75 * weather.dim.clamp(0.0, 1.0);
+    crate::Sun {
+        color: sun.color.map(|c| c * keep),
+        ..sun
+    }
+}
+
+/// The shadow map array's layers: one per cascade, and above Low a spare
+/// for the weather's sky map ([`sky_map_layer`]).
+fn shadow_layers(quality: GraphicsQuality) -> u32 {
+    quality.shadow_cascades().max(1) + u32::from(sky_map_layer(quality).is_some())
+}
+
+/// The shadow map layer holding the weather's sky map: the one after the
+/// cascades, or `None` on Low (no sky map: rain is screen streaks and
+/// surfaces get wet even under a roof).
+fn sky_map_layer(quality: GraphicsQuality) -> Option<u32> {
+    (quality != GraphicsQuality::Low).then(|| quality.shadow_cascades().max(1))
+}
+
+/// The shadow map array (one layer per cascade, plus the sky map's), its
+/// views and comparison sampler.
 struct ShadowResources {
     texture: wgpu::Texture,
     sampler: wgpu::Sampler,
@@ -3333,7 +3530,7 @@ struct ShadowResources {
 impl ShadowResources {
     fn new(device: &wgpu::Device, quality: GraphicsQuality) -> Self {
         let size = quality.shadow_map_size().max(1);
-        let layers = quality.shadow_cascades().max(1);
+        let layers = shadow_layers(quality);
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("shadow map"),
             size: wgpu::Extent3d {
@@ -3719,7 +3916,7 @@ fn beautiful_lens(draw: &DrawList, sun: Option<&crate::post::SunFlare>) -> crate
     crate::post::Lens::new(&env, &camera, sun, height)
 }
 
-fn beautiful_tonemap(env: Option<crate::Environment>) -> f32 {
+fn beautiful_tonemap(env: Option<&crate::Environment>) -> f32 {
     const NEUTRAL: f32 = 4.0;
     match env.map(|e| e.tonemapping) {
         None | Some(crate::Tonemapping::None) => NEUTRAL,
@@ -5973,7 +6170,7 @@ mod tests {
 
     /// A sphere lit from the left on a dark background, under `env`, seen
     /// from 3 m away.
-    fn styled_sphere(renderer: &mut Renderer, env: crate::Environment) -> Vec<u8> {
+    fn styled_sphere(renderer: &mut Renderer, env: &crate::Environment) -> Vec<u8> {
         let size = renderer.size();
         let target = target(renderer.context().device(), size);
         let sphere = renderer.create_mesh(&MeshData::sphere(2.0));
@@ -5991,7 +6188,7 @@ mod tests {
                 bloom: 0.0,
                 ..crate::PostEffects::default()
             },
-            ..env
+            ..*env
         });
         draw.mesh(&sphere, glam::Mat4::IDENTITY, &paint);
         renderer.render_offscreen(&draw, &target);
@@ -6020,10 +6217,10 @@ mod tests {
         };
         for quality in [GraphicsQuality::High, GraphicsQuality::Beautiful] {
             renderer.set_quality(quality);
-            let smooth = styled_sphere(&mut renderer, crate::Environment::default());
+            let smooth = styled_sphere(&mut renderer, &crate::Environment::default());
             let toon = styled_sphere(
                 &mut renderer,
-                crate::Environment {
+                &crate::Environment {
                     toon_bands: 2,
                     toon_softness: 0.05,
                     ..crate::Environment::default()
@@ -6037,7 +6234,7 @@ mod tests {
             // The shade tint colours the dark side: blue shade.
             let tinted = styled_sphere(
                 &mut renderer,
-                crate::Environment {
+                &crate::Environment {
                     toon_bands: 2,
                     shadow_tint: [0.4, 0.6, 1.6],
                     ..crate::Environment::default()
@@ -6063,8 +6260,8 @@ mod tests {
         };
         for quality in GraphicsQuality::ALL {
             renderer.set_quality(quality);
-            let plain = styled_sphere(&mut renderer, crate::Environment::default());
-            let lined = styled_sphere(&mut renderer, outlined);
+            let plain = styled_sphere(&mut renderer, &crate::Environment::default());
+            let lined = styled_sphere(&mut renderer, &outlined);
             if quality == GraphicsQuality::Low {
                 assert_eq!(plain, lined, "Low: no outlines");
                 continue;
@@ -6118,14 +6315,14 @@ mod tests {
         };
         for quality in [GraphicsQuality::High, GraphicsQuality::Beautiful] {
             renderer.set_quality(quality);
-            let plain = styled_sphere(&mut renderer, crate::Environment::default());
+            let plain = styled_sphere(&mut renderer, &crate::Environment::default());
             assert!(!blocks_are_flat(&plain), "{quality:?}: smooth without it");
-            let blocky = styled_sphere(&mut renderer, pixel_art);
+            let blocky = styled_sphere(&mut renderer, &pixel_art);
             assert!(blocks_are_flat(&blocky), "{quality:?}: 2 px blocks");
             // Four levels a channel: at most 64 colours, and few here.
             let limited = styled_sphere(
                 &mut renderer,
-                crate::Environment {
+                &crate::Environment {
                     palette: 4,
                     ..crate::Environment::default()
                 },

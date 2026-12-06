@@ -2993,19 +2993,76 @@ Not checked here: GPU particles and the editor's preview on a real GPU
 
 ### K2. Weather ⬜ L
 
-#### K2a. Weather runtime ⬜ L
-A **Weather** setting on the Environment with presets (clear, rain, storm,
-snow, sandstorm, fog, windy) that blend over time
-(`ctx.weather.set("storm", fade=10)`). Rain and snow fill a box that
-follows the camera, with positions worked out in the vertex shader from a
-seed and the time, so there's nothing to simulate. A top-down depth map
-keeps rain out from under roofs. Gusty wind drives grass, trees, water,
-spring bones and particles. Sandstorms and fog banks scroll noise through
-the height fog, and there are placeable fog volumes. Surfaces get wet
-(darker, glossier, with puddles and ripples) and snow covers what faces up,
-in the standard material. Lightning flashes, and weather sounds are
-included. Quality tiers scale all of it, and Low swaps rain for streaks
-on the screen.
+#### K2a. Weather runtime ✅ L
+One `weather` block on the Environment drives rain, snow, dust, wind,
+wet surfaces, snow cover, haze, fog banks and lightning. Scripts fade it
+with `ctx.weather.set("storm", fade=10)`, and `FogVolume` boxes add fog
+anywhere.
+
+- **The setting** (`automata-renderer/src/weather.rs`):
+  - 13 fields, each 0..1: `rain`, `snow`, `dust`, `wetness`,
+    `snow_cover`, `wind`, `gusts`, `clouds`, `haze`, `haze_color` (RGB),
+    `fog_noise`, `dim` and `lightning`.
+  - Presets: clear, rain, storm, snow, sandstorm, fog and windy.
+  - Saved in scene files only when it isn't clear, so existing levels
+    don't change.
+  - `Environment::weathered()` folds it into the look: clouds, haze that
+    follows the scene's brightness, a dimmer sky and sun, and the
+    lightning flash.
+- **Blending** (`automata-scene/src/weather.rs`): a `WeatherState` on the
+  Environment entity fades between two weathers with a smoothstep. Edits
+  to the Environment from outside snap it. `set_weather` adds an
+  Environment when a scene has none.
+- **Precipitation** (`precipitation.rs`, `shaders/weather.wgsl`):
+  - Drops, flakes and dust motes are placed in the vertex shader from a
+    seed and the time, in a box around the camera. Nothing is simulated.
+  - Per quality: rain 500 (as screen streaks on Low) / 6,000 / 12,000 /
+    20,000, in a box 12 / 15 / 18 / 20 m across each way from the camera.
+  - A lightning bolt of 20 segments is drawn during flashes.
+- **Occlusion:** a top-down depth map of what's overhead, in a spare sun
+  shadow layer (80 m square, 160 m tall). It's redrawn only after the
+  camera moves 10 m sideways or 20 m up or down, after 2 s, or when time
+  goes back. Low has none. Rain, wetness and snow cover all stop under
+  roofs.
+- **Wind:** `Environment::wind_strength()` is the stronger of the
+  Environment's wind and the weather's, times the current gust (0.2..1.8).
+  Grass, water waves and spray, spring bones and particles all use it.
+- **Surfaces** (`mesh.wgsl`): wetness darkens and smooths materials,
+  scatters puddles over flat ground, and rain rings ripple on them.
+  Snow cover whitens what faces up. Both fade out under cover.
+- **Fog:** haze thickens the height fog and drifts as noisy banks
+  (`fog_noise`). `FogVolume` boxes (size, density, colour, falloff) are
+  shaded per pixel, up to 8 of them.
+- **Lightning:** strikes land 60–400 m from the camera, at a mean interval
+  of 25 − 21 × `lightning` seconds. Each flashes three times and lights the
+  sky and the scene.
+- **Sound** (`automata-core/src/weather.rs`): rain and wind loops and
+  thunder are synthesized on first need (nothing ships). The loops follow
+  the weather. Thunder arrives after distance ÷ 343 m/s, quieter the
+  farther it is. This works in `run_scene`, headless runs and Oberon's
+  Play, which also pauses and stops them.
+- **Scripts:**
+  - `ctx.weather` in a game's update and in behaviour scripts:
+    `set(preset, fade, **fields)`, `clear`, `current` (with `flash` and
+    `gust`), `target`, `preset`, `fade_left`, `fading` and `strikes`.
+  - `Environment(weather=...)`, `with_weather`, `weather`,
+    `weather_preset`, `weather_presets()` and `weather_fields()`.
+  - `at.FogVolume`.
+  - Oberon's script bridge carries the weather each frame (`wx`) and the
+    requests back.
+- **Docs:** a [Weather section](docs/wiki/guides/rendering-and-lights.md#weather)
+  in the rendering guide, and the API reference.
+- **Tests:**
+  - Renderer: presets, `weathered`, sky-map refresh rules, budgets and
+    shader names.
+  - Scene: blending, strikes, gusts, flashes, fog volumes and building a
+    weather from a preset and fields.
+  - Core: the sounds, and scene-file round trips.
+  - Oberon: the bridge both ways, and Play applying requests.
+  - Python: 9 tests, from the Environment to `run_scene` scripts.
+
+Not checked here: how any of it looks on a real GPU (there's none in CI).
+
 
 #### K2b. Weather in Oberon ⬜ M
 Weather rows in the Environment section, with a preview of every preset
@@ -3202,7 +3259,7 @@ Reorder any time by telling me.
 | 77 | J2c MCP setup, tests and publishing | M | ✅ |
 | 78 | K1a Richer particles | L | ✅ |
 | 79 | K1b Big effects and the Particle editor | L | ✅ |
-| 80 | K2a Weather runtime | L | ⬜ |
+| 80 | K2a Weather runtime | L | ✅ |
 | 81 | K2b Weather in Oberon | M | ⬜ |
 | 82 | K3a Graph shaders | M | ⬜ |
 | 83 | K3b Oberon Shader Graph editor | L | ⬜ |

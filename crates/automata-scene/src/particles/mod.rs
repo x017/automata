@@ -1544,7 +1544,7 @@ pub struct GpuParticles;
 
 /// Where the camera is, for distance LOD: a playing cutscene's shot, else
 /// the first camera.
-fn camera_position(world: &SceneWorld) -> Option<Vec3> {
+pub(crate) fn camera_position(world: &SceneWorld) -> Option<Vec3> {
     crate::cutscene::cutscene_camera(world)
         .or_else(|| {
             (&mut world.query::<&automata_renderer::Camera3D>())

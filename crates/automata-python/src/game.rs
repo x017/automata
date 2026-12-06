@@ -359,6 +359,7 @@ struct RunQueues {
     audio_commands: crate::audio::AudioCommands,
     video_commands: crate::video::VideoCommands,
     cutscene_commands: crate::cutscene::CutsceneCommands,
+    weather_commands: crate::weather::WeatherCommands,
     /// `Game.on_finish` callbacks, for a stepped run.
     finish_hooks: Vec<Py<PyAny>>,
     /// Replication, once scripts host or join a game.
@@ -396,6 +397,7 @@ impl RunQueues {
             audio_commands: Rc::default(),
             video_commands: Rc::default(),
             cutscene_commands: Rc::default(),
+            weather_commands: Rc::default(),
             finish_hooks: Vec::new(),
             net: RefCell::new(None),
             run_requests: Rc::default(),
@@ -426,6 +428,7 @@ impl RunQueues {
             audio_commands: &self.audio_commands,
             video_commands: &self.video_commands,
             cutscene_commands: &self.cutscene_commands,
+            weather_commands: &self.weather_commands,
             net: &mut net,
             run: &self.run_requests,
             last_skip: &self.last_skip,
@@ -461,6 +464,7 @@ struct FrameExtras<'a> {
     audio_commands: &'a crate::audio::AudioCommands,
     video_commands: &'a crate::video::VideoCommands,
     cutscene_commands: &'a crate::cutscene::CutsceneCommands,
+    weather_commands: &'a crate::weather::WeatherCommands,
     net: &'a mut Option<NetRun>,
     run: &'a RunQueue,
     last_skip: &'a Cell<bool>,
@@ -502,6 +506,21 @@ fn apply_cutscene_queue(ctx: &mut AppContext<'_>, commands: &crate::cutscene::Cu
     }
 }
 
+/// `ctx.audio` for the frame: the engine's sounds and the Audio Sources
+/// playing.
+fn frame_audio(ctx: &mut AppContext<'_>, extras: &FrameExtras<'_>) -> crate::audio::PyAudio {
+    let playing: std::collections::HashSet<u64> = ctx
+        .scene()
+        .world()
+        .query::<(automata_scene::Entity, &automata_core::AudioSource)>()
+        .iter()
+        .map(|(e, _)| e)
+        .filter(|e| extras.sources.is_playing(*e))
+        .map(|e| e.to_bits().get())
+        .collect();
+    crate::audio::PyAudio::for_frame(ctx.audio(), Rc::clone(extras.audio_commands), playing)
+}
+
 /// Runs one frame's Python update and applies the buffered writes.
 #[allow(clippy::too_many_arguments)]
 fn run_python_frame(
@@ -520,17 +539,7 @@ fn run_python_frame(
     let gamepad_events = crate::gamepads::PyGamepadEvent::convert_all(
         ctx.events().read::<automata_input::GamepadEvent>().cloned(),
     );
-    let playing: std::collections::HashSet<u64> = ctx
-        .scene()
-        .world()
-        .query::<(automata_scene::Entity, &automata_core::AudioSource)>()
-        .iter()
-        .map(|(e, _)| e)
-        .filter(|e| extras.sources.is_playing(*e))
-        .map(|e| e.to_bits().get())
-        .collect();
-    let audio =
-        crate::audio::PyAudio::for_frame(ctx.audio(), Rc::clone(extras.audio_commands), playing);
+    let audio = frame_audio(ctx, extras);
     let root = automata_assets::root();
     // Headless runs have no surface; report the default window size.
     let size = ctx
@@ -567,6 +576,10 @@ fn run_python_frame(
         ctx.scene().world(),
         Rc::clone(extras.cutscene_commands),
     ))
+    .with_weather(crate::weather::PyFrameWeather::for_frame(
+        ctx.scene().world(),
+        Rc::clone(extras.weather_commands),
+    ))
     .with_run(RunControl::new(
         u64::try_from(ctx.time().delta().as_nanos()).unwrap_or(u64::MAX),
         ctx.world_state().last_drive(),
@@ -589,6 +602,7 @@ fn run_python_frame(
     let overlay = cutscene_overlay(ctx, extras.cutscene_commands, size);
     apply_writes(ctx.scene(), writes);
     apply_cutscene_queue(ctx, extras.cutscene_commands);
+    crate::weather::apply_weather_commands(ctx.scene().world_mut(), extras.weather_commands);
     let skip = apply_run_requests(ctx, extras, physics_queue, resources);
     replicate(ctx, extras.net.as_mut());
     PyEvents::flush(ctx.events(), outbox);

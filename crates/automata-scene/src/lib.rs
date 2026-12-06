@@ -58,6 +58,7 @@ pub mod terrain;
 pub mod tile_pattern;
 pub mod tilemap;
 mod transform;
+mod weather;
 
 pub use anim_graph::{GraphLayerState, GraphParam, GraphPlayer, GraphState};
 pub use animation::{
@@ -123,5 +124,9 @@ pub use tile_pattern::{
 };
 pub use tilemap::{frame_uv, AutoTile, TileClock, Tilemap, MAX_TILEMAP_SIDE};
 pub use transform::{propagate_transforms, GlobalTransform, Parent, Transform};
+pub use weather::{
+    flash_at, gust_at, record_fog_volumes, set_weather, step_weather, weather_fields,
+    weather_status, weather_with, FogVolume, Strike, WeatherFrame, WeatherState, WeatherStatus,
+};
 
 pub use hecs::Entity;

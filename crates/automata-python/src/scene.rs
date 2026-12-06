@@ -207,7 +207,7 @@ impl PyEntity {
                         Py::new(py, crate::components::PySpotLight::from_inner(*v))?.into_any()
                     }
                     StagedComponent::Environment(v) => {
-                        Py::new(py, crate::components::PyEnvironment::from_inner(*v))?.into_any()
+                        Py::new(py, crate::components::PyEnvironment::from_inner(v))?.into_any()
                     }
                     StagedComponent::Water(v) => {
                         Py::new(py, crate::components::PyWater::from_inner(*v))?.into_any()
@@ -259,6 +259,9 @@ impl PyEntity {
                     }
                     StagedComponent::ForceZone(v) => {
                         Py::new(py, crate::zones::PyForceZone::from_inner(v.clone()))?.into_any()
+                    }
+                    StagedComponent::FogVolume(v) => {
+                        Py::new(py, crate::weather::PyFogVolume::from_inner(*v))?.into_any()
                     }
                     StagedComponent::Vehicle(v) => {
                         Py::new(py, crate::vehicles::PyVehicle::from_inner(v.clone()))?.into_any()
@@ -579,6 +582,7 @@ fn spawn_staged(scene: &mut Scene, staged: &StagedEntity) -> EntityId {
             StagedComponent::ForceZone(c) => {
                 let _ = scene.world_mut().insert_one(id, c.clone());
             }
+            StagedComponent::FogVolume(c) => drop(scene.world_mut().insert_one(id, *c)),
             StagedComponent::Vehicle(c) => {
                 let _ = scene.world_mut().insert_one(id, c.clone());
             }

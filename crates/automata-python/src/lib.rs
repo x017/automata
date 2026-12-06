@@ -47,6 +47,7 @@ mod stepped;
 mod terrain;
 mod vehicles;
 mod video;
+mod weather;
 mod zones;
 
 pub use stepped::{install_step_driver, step_running_game, StepDriver};
@@ -125,6 +126,8 @@ pub fn init_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<physics_components::PyCharacterVelocity>()?;
     m.add_class::<joints::PyJoint>()?;
     m.add_class::<zones::PyForceZone>()?;
+    m.add_class::<weather::PyFogVolume>()?;
+    m.add_class::<weather::PyFrameWeather>()?;
     m.add_class::<vehicles::PyVehicle>()?;
     m.add_class::<vehicles::PyWheel>()?;
     m.add_class::<animation::PyAttach>()?;

@@ -99,7 +99,8 @@ fn shader_module(device: &wgpu::Device, label: &str, source: &str) -> wgpu::Shad
 fn light_entries(occlusion: bool) -> Vec<wgpu::BindGroupLayoutEntry> {
     let depth_array = |binding| wgpu::BindGroupLayoutEntry {
         binding,
-        visibility: wgpu::ShaderStages::FRAGMENT,
+        // The weather's drops look up the sky map per vertex.
+        visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
         ty: wgpu::BindingType::Texture {
             sample_type: wgpu::TextureSampleType::Depth,
             view_dimension: wgpu::TextureViewDimension::D2Array,
@@ -113,7 +114,7 @@ fn light_entries(occlusion: bool) -> Vec<wgpu::BindGroupLayoutEntry> {
         depth_array(1),
         wgpu::BindGroupLayoutEntry {
             binding: 2,
-            visibility: wgpu::ShaderStages::FRAGMENT,
+            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
             ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
             count: None,
         },
@@ -781,8 +782,22 @@ pub(crate) fn create_shadow_pipelines(
     shared: &PipelineShared,
 ) -> PipelinePair {
     PipelinePair {
-        plain: create_shadow_pipeline(device, shared, false),
-        skinned: create_shadow_pipeline(device, shared, true),
+        plain: create_shadow_pipeline(device, shared, false, Some(wgpu::Face::Front)),
+        skinned: create_shadow_pipeline(device, shared, true, Some(wgpu::Face::Front)),
+        faded: None,
+        grass: None,
+    }
+}
+
+/// The weather's sky map pipelines: depth from straight above, every face
+/// drawn (a roof can be a single plane facing up).
+pub(crate) fn create_sky_map_pipelines(
+    device: &wgpu::Device,
+    shared: &PipelineShared,
+) -> PipelinePair {
+    PipelinePair {
+        plain: create_shadow_pipeline(device, shared, false, None),
+        skinned: create_shadow_pipeline(device, shared, true, None),
         faded: None,
         grass: None,
     }
@@ -948,12 +963,13 @@ fn create_depth_prepass_pipeline(
 
 /// Creates the depth-only pipeline that renders meshes into the shadow map.
 ///
-/// Front faces are culled (back faces are rasterized), which pushes
+/// The sun's culls front faces (back faces are rasterized), which pushes
 /// shadow-map depth slightly away from the light and reduces acne.
 fn create_shadow_pipeline(
     device: &wgpu::Device,
     shared: &PipelineShared,
     skinned: bool,
+    cull_mode: Option<wgpu::Face>,
 ) -> wgpu::RenderPipeline {
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("shadow"),
@@ -975,7 +991,7 @@ fn create_shadow_pipeline(
         },
         primitive: wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::TriangleList,
-            cull_mode: Some(wgpu::Face::Front),
+            cull_mode,
             front_face: wgpu::FrontFace::Ccw,
             ..wgpu::PrimitiveState::default()
         },
@@ -1165,7 +1181,7 @@ mod tests {
         );
     }
 
-    fn all_shaders() -> [(&'static str, &'static str); 10] {
+    fn all_shaders() -> [(&'static str, &'static str); 11] {
         [
             ("sprite", SPRITE_SHADER),
             ("mesh", MESH_SHADER),
@@ -1177,6 +1193,7 @@ mod tests {
             ("particles", crate::particles::PARTICLE_SHADER),
             ("ssao", crate::ssao::SSAO_SHADER),
             ("gpu particles", crate::gpu_particles::GPU_PARTICLE_SHADER),
+            ("weather", crate::precipitation::WEATHER_SHADER),
         ]
     }
 

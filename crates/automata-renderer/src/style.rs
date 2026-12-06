@@ -36,7 +36,7 @@ struct Look {
 }
 
 impl Look {
-    fn apply(self, env: Environment) -> Environment {
+    fn apply(self, env: &Environment) -> Environment {
         Environment {
             tonemapping: self.tonemapping,
             exposure: self.exposure,
@@ -59,7 +59,7 @@ impl Look {
             pixelate: self.pixelate,
             palette: self.palette,
             post: self.post,
-            ..env
+            ..*env
         }
     }
 }
@@ -229,7 +229,7 @@ impl Environment {
             3 => pixel_hike(),
             _ => hazy(),
         };
-        Some(look.apply(self))
+        Some(look.apply(&self))
     }
 
     /// The name of the style this Environment is exactly (applying it

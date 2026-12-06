@@ -228,6 +228,7 @@ impl<'a, F: FnMut(&mut AppContext<'_>)> Runtime<'a, F> {
             automata_scene::load_particle_textures(self.world.scene_mut().world_mut(), renderer);
         }
         self.world.run_cutscenes(delta.as_secs_f32(), skip);
+        self.world.step_weather(delta.as_secs_f32());
         self.world.animate(delta.as_secs_f32());
         self.world.simulate_particles(delta.as_secs_f32());
         automata_scene::record_draw_list(self.world.scene().world(), &mut self.state.draw);

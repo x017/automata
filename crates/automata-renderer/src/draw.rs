@@ -42,6 +42,8 @@ pub struct DrawList {
     pub(crate) gpu_particles: Vec<crate::GpuParticleEmitter>,
     pub(crate) grass: Vec<crate::GrassField>,
     pub(crate) grass_pushers: Vec<crate::GrassPusher>,
+    /// Fog volumes placed in the scene.
+    pub(crate) fog_volumes: Vec<crate::FogVolume>,
     /// A custom post effect over the frame, and its parameters.
     pub(crate) post_shader: Option<(crate::Shader, [f32; crate::SHADER_PARAMS])>,
 }
@@ -85,8 +87,16 @@ impl DrawList {
     ///
     /// Without one, [`Environment::default`](crate::Environment::default)
     /// applies, which matches the original unfogged, untonemapped look.
+    /// Its weather is folded in here ([`crate::Environment::weathered`]):
+    /// haze, cloud, dimming and the lightning flash.
     pub fn set_environment(&mut self, environment: crate::Environment) {
-        self.environment = Some(environment);
+        self.environment = Some(environment.weathered());
+    }
+
+    /// Adds a box of fog to the frame (the nearest
+    /// [`crate::MAX_FOG_VOLUMES`] are shaded).
+    pub fn fog_volume(&mut self, volume: crate::FogVolume) {
+        self.fog_volumes.push(volume);
     }
 
     /// Draws a sprite in the world (through the 2D camera). Sprites render
@@ -331,6 +341,7 @@ impl DrawList {
         self.camera_3d = None;
         self.sun = None;
         self.environment = None;
+        self.fog_volumes.clear();
         self.sprites.clear();
         self.screen_sprites.clear();
         self.sprite_view = None;
@@ -373,6 +384,7 @@ impl Default for DrawList {
             gpu_particles: Vec::new(),
             grass: Vec::new(),
             grass_pushers: Vec::new(),
+            fog_volumes: Vec::new(),
             post_shader: None,
         }
     }

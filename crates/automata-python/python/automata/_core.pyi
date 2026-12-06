@@ -521,6 +521,11 @@ class Environment:
     spring bones stream with it."""
     wind_direction: float
     """Which way the wind blows, degrees around +Y (0 = toward +X)."""
+    weather: dict[str, Any]
+    """The weather as a dict of fields (all 0 for clear skies; see
+    :meth:`weather_fields`)."""
+    weather_preset: str | None
+    """The weather preset this is exactly, or None."""
     style_name: str
     """The style this environment is exactly, or ``"Custom"``."""
     bloom: float
@@ -593,6 +598,7 @@ class Environment:
         vignette: float | None = None,
         grain: float | None = None,
         chromatic_aberration: float | None = None,
+        weather: str | dict[str, Any] | None = None,
     ) -> None:
         """``post`` starts the post effects from a named look (see
         :meth:`post_presets`); the other post keywords then change single
@@ -624,6 +630,20 @@ class Environment:
     @staticmethod
     def post_presets() -> list[str]:
         """``["neutral", "bleached", "vivid", "film", "noir"]``."""
+        ...
+    def with_weather(
+        self, weather: str | dict[str, Any] | None = None, **fields: Any
+    ) -> Environment:
+        """A copy with the weather from a preset or a dict of fields (None
+        keeps the current), plus any field changed by keyword."""
+        ...
+    @staticmethod
+    def weather_presets() -> list[str]:
+        """``["clear", "rain", "storm", "snow", "sandstorm", "fog", "windy"]``."""
+        ...
+    @staticmethod
+    def weather_fields() -> list[str]:
+        """The weather's field names, each 0..1 (``haze_color`` an RGB)."""
         ...
     @staticmethod
     def style(name: str, base: Environment | None = None) -> Environment:
@@ -1296,6 +1316,7 @@ class FrameContext:
     screen: Screen
     video: Video
     cutscene: FrameCutscene
+    weather: FrameWeather
     run: RunControl
     def quit(self) -> None: ...
 
@@ -1708,6 +1729,58 @@ class FrameCutscene:
         """Recent news as ``(seq, path, what)``: ``started``, an event's
         name, ``skipped``, ``stopped``, ``finished``. Numbers grow, so
         keep the last you handled."""
+
+class FrameWeather:
+    """``ctx.weather``: the scene's weather now and where it's heading, and
+    fades to another (applied after the callback)."""
+
+    def set(self, preset: str | None = None, fade: float = 0.0, **fields: Any) -> None:
+        """Fades to ``preset`` (``"clear"``, ``"rain"``, ``"storm"``,
+        ``"snow"``, ``"sandstorm"``, ``"fog"``, ``"windy"``) over ``fade``
+        seconds, with ``fields`` set over it; no preset changes the
+        weather it's heading to."""
+    def clear(self, fade: float = 0.0) -> None: ...
+    @property
+    def current(self) -> dict[str, Any]:
+        """The weather now, plus ``flash`` and ``gust``."""
+    @property
+    def target(self) -> dict[str, Any]: ...
+    @property
+    def preset(self) -> Optional[str]: ...
+    @property
+    def fade_left(self) -> float: ...
+    @property
+    def fading(self) -> bool: ...
+    @property
+    def strikes(self) -> int: ...
+    @staticmethod
+    def presets() -> list[str]: ...
+    @staticmethod
+    def fields() -> list[str]: ...
+
+class FogVolume:
+    """A box of fog, ``size`` metres across around the entity (scaled by
+    its transform), ``density`` fog per metre inside, thinning toward its
+    top by ``falloff``."""
+
+    def __init__(
+        self,
+        size: tuple[float, float, float] = (10.0, 3.0, 10.0),
+        density: float = 0.15,
+        color: tuple[float, float, float] = (0.75, 0.78, 0.82),
+        falloff: float = 0.5,
+        enabled: bool = True,
+    ) -> None: ...
+    @property
+    def size(self) -> tuple[float, float, float]: ...
+    @property
+    def density(self) -> float: ...
+    @property
+    def color(self) -> tuple[float, float, float]: ...
+    @property
+    def falloff(self) -> float: ...
+    @property
+    def enabled(self) -> bool: ...
 
 class Attach:
     """Follows a bone of another entity's animated model: a sword in a

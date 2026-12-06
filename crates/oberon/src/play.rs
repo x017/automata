@@ -190,6 +190,11 @@ pub struct PlaySession {
     cutscene_audio: automata_core::cutscene::CutsceneAudio,
     /// Cutscenes' sound requests, played by [`Self::update_audio`].
     cutscene_cues: Vec<automata_scene::CutsceneCue>,
+    /// The weather's rain, wind and thunder.
+    weather_audio: automata_core::weather::WeatherAudio,
+    /// The weather's sounds since the audio last ran: the latest levels,
+    /// every strike, and how much time passed.
+    weather_sound: (automata_scene::WeatherFrame, f32),
     /// Problems for the Console, handed over by [`Self::update_audio`].
     problems: Vec<String>,
     /// [`Self::elapsed`] when videos last advanced (their clock).
@@ -421,6 +426,8 @@ impl PlaySession {
             skip_cutscene: false,
             cutscene_audio: automata_core::cutscene::CutsceneAudio::new(),
             cutscene_cues: Vec::new(),
+            weather_audio: automata_core::weather::WeatherAudio::default(),
+            weather_sound: (automata_scene::WeatherFrame::default(), 0.0),
             problems: Vec::new(),
             video_clock: 0.0,
             hud: Vec::new(),
@@ -676,6 +683,7 @@ impl PlaySession {
             )),
             snapshots_taken: self.snapshots_taken.clone(),
             cutscene: crate::bridge::cutscene_json(self.scene.world(), &self.doc.base_dir()),
+            weather: crate::bridge::weather_json(self.scene.world()),
             ..FrameInput::default()
         }
     }
@@ -722,6 +730,7 @@ impl PlaySession {
             .collect();
         self.apply_script_writes(&reply.writes);
         self.apply_cutscene_requests(&reply.cutscene);
+        self.apply_weather_requests(&reply.weather);
         self.net.apply(&reply.net);
         self.replicate();
         for s in &reply.sounds {
@@ -766,6 +775,19 @@ impl PlaySession {
         }
         if reply.settings.graphics.is_some() {
             self.graphics = reply.settings.graphics;
+        }
+    }
+
+    /// Changes the weather as scripts asked (`ctx.weather.set`).
+    fn apply_weather_requests(&mut self, requests: &[crate::bridge::WeatherRequest]) {
+        for request in requests {
+            let world = self.scene.world_mut();
+            let base =
+                automata_scene::weather_status(world).map_or_else(Default::default, |s| s.target);
+            match automata_scene::weather_with(base, request.preset.as_deref(), &request.fields) {
+                Ok(target) => automata_scene::set_weather(world, target, request.fade),
+                Err(e) => self.problems.push(format!("ctx.weather.set: {e}")),
+            }
         }
     }
 
@@ -873,6 +895,10 @@ impl PlaySession {
         let cues = std::mem::take(&mut self.cutscene_cues);
         messages.append(&mut self.problems);
         messages.extend(self.cutscene_audio.apply(engine, Some(root), &cues));
+        let (weather, waited) = std::mem::take(&mut self.weather_sound);
+        self.weather_sound.0.rain = weather.rain;
+        self.weather_sound.0.wind = weather.wind;
+        self.weather_audio.apply(engine, &weather, waited);
         let commands = std::mem::take(&mut self.video_commands);
         let skip = std::mem::take(&mut self.skip_video);
         let dt = f64::from((self.elapsed - self.video_clock).max(0.0));
@@ -939,6 +965,8 @@ impl PlaySession {
         self.videos.stop_all(engine);
         self.cutscene_cues.clear();
         self.cutscene_audio.stop_all(engine);
+        self.weather_audio.stop_all(engine);
+        self.weather_sound = (automata_scene::WeatherFrame::default(), 0.0);
         engine.set_underwater(false);
         if self.applied_volume.take().is_some() {
             engine.set_master_volume(1.0, 0.0);
@@ -955,6 +983,7 @@ impl PlaySession {
             self.videos.resume_all(engine);
         }
         self.cutscene_audio.pause_all(engine, paused);
+        self.weather_audio.pause_all(engine, paused);
     }
 
     /// Number of sounds this session is playing.
@@ -1490,6 +1519,12 @@ impl PlaySession {
                 self.cutscene_cues.push(cue);
             }
         }
+        let weather = automata_scene::step_weather(self.scene.world_mut(), dt.clamp(0.0, 0.25));
+        let (heard, waited) = &mut self.weather_sound;
+        heard.rain = weather.rain;
+        heard.wind = weather.wind;
+        heard.strikes.extend(weather.strikes);
+        *waited += dt.clamp(0.0, 0.25);
         if automata_scene::cutscene_holds_input(self.scene.world()) {
             // The built-in controls rest while a cutscene holds the input.
             self.input = PlayInput {
@@ -4238,6 +4273,60 @@ pub(crate) mod tests {
         assert!(!play.cutscene_playing());
         play.stop_audio(&mut engine);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `ctx.weather.set` requests fade the scene's weather, the frame tells
+    /// scripts where it stands, and a bad request is a problem.
+    #[test]
+    fn scripts_change_the_weather() {
+        use crate::bridge::{weather_json, FrameReply, WeatherRequest};
+        use crate::json::Json;
+        let doc = Document::starter();
+        let mut play = PlaySession::start(&doc);
+        assert!(weather_json(play.scene.world()).is_none(), "clear skies");
+        play.apply_frame(&FrameReply {
+            weather: vec![
+                WeatherRequest {
+                    preset: Some("storm".into()),
+                    fade: 2.0,
+                    fields: vec![("wetness".into(), vec![0.5])],
+                },
+                WeatherRequest {
+                    preset: Some("hail".into()),
+                    fade: 0.0,
+                    fields: Vec::new(),
+                },
+            ],
+            ..FrameReply::default()
+        });
+        play.update(TIMESTEP);
+        let state = weather_json(play.scene.world()).unwrap();
+        assert!(state.get("preset").is_some_and(|p| *p == Json::Null), "storm, but wetter");
+        let target = state.get("tgt").unwrap();
+        assert_eq!(target.get("rain").and_then(Json::as_f64), Some(1.0));
+        assert_eq!(target.get("wetness").and_then(Json::as_f64), Some(0.5));
+        let fade = state.get("fade").and_then(Json::as_f64).unwrap();
+        assert!(fade > 1.5 && fade < 2.0, "{fade}");
+        let rain = state.get("cur").and_then(|c| c.get("rain")).and_then(Json::as_f64).unwrap();
+        assert!(rain > 0.0 && rain < 0.1, "fading in: {rain}");
+        // No preset: fields change the weather it's heading to.
+        play.apply_frame(&FrameReply {
+            weather: vec![WeatherRequest {
+                preset: None,
+                fade: 0.0,
+                fields: vec![("wetness".into(), vec![1.0])],
+            }],
+            ..FrameReply::default()
+        });
+        play.update(TIMESTEP);
+        let state = weather_json(play.scene.world()).unwrap();
+        assert_eq!(state.get("preset").and_then(Json::as_str), Some("storm"));
+        let mut engine = AudioEngine::new();
+        let problems = play.update_audio(&mut engine, &std::env::temp_dir());
+        assert!(problems.iter().any(|p| p.contains("hail")), "{problems:?}");
+        play.pause_audio(&mut engine, true);
+        play.pause_audio(&mut engine, false);
+        play.stop_audio(&mut engine);
     }
 
     /// `ctx.settings` volume and graphics reach the session, the master

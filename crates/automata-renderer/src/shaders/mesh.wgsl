@@ -295,7 +295,76 @@ fn terrain_surface(in: VertexOutput) -> Surface {
     out.roughness = material_data.params.x;
     out.metallic = 0.0;
     out.emissive = vec3<f32>(0.0);
-    return out;
+    return apply_weather(out);
+}
+
+// Rain rings in a puddle at `xz`: two offset grids of cells, a drop
+// landing in each now and then, its ring spreading and fading. Returns
+// the slope the rings tilt the water by.
+fn rain_rings(xz: vec2<f32>, time: f32) -> vec2<f32> {
+    var slope = vec2<f32>(0.0);
+    for (var k = 0; k < 2; k = k + 1) {
+        let q = xz * 2.5 + vec2<f32>(f32(k) * 0.37, f32(k) * 0.61);
+        let cell = floor(q);
+        let seed = wx_hash(vec3<f32>(cell, f32(k) * 7.0));
+        let centre = cell + vec2<f32>(0.25) + 0.5 * vec2<f32>(seed, fract(seed * 13.7));
+        let age = fract(time * 0.9 + seed * 5.0);
+        let d = q - centre;
+        let r = length(d);
+        let ring = r - age * 0.55;
+        let wave = sin(ring * 40.0) * exp(-ring * ring * 300.0) * (1.0 - age);
+        slope += d / max(r, 1e-3) * wave * 0.35;
+    }
+    return slope;
+}
+
+// The weather on a surface (common.wgsl's `light.weather`) where the sky
+// reaches it: snow settling on what faces up, and wet — darker, glossier,
+// with puddles on flat ground and rain rings in them.
+fn apply_weather(s_in: Surface) -> Surface {
+    var s = s_in;
+    let wet = light.weather.x;
+    let snow = light.weather.y;
+    if wet <= 0.0 && snow <= 0.0 {
+        return s;
+    }
+    let open = sky_open(s.p + s.n * 0.08);
+    if open <= 0.001 {
+        return s;
+    }
+    let up = clamp(s.n.y, 0.0, 1.0);
+    if snow > 0.0 {
+        let patchy = wx_noise(s.p * 1.3) * 0.6 + wx_noise(s.p * 5.1) * 0.4;
+        let cover = smoothstep(0.35, 0.75, up + (snow - 1.0) * 0.6 + (patchy - 0.5) * 0.5)
+            * smoothstep(0.0, 0.25, snow) * open;
+        s.base = vec4<f32>(mix(s.base.rgb, vec3<f32>(0.86, 0.88, 0.92), cover), s.base.a);
+        s.roughness = mix(s.roughness, 0.8, cover);
+        s.metallic = s.metallic * (1.0 - cover);
+        s.n = normalize(mix(s.n, vec3<f32>(0.0, 1.0, 0.0), cover * 0.5));
+        s.emissive = s.emissive * (1.0 - cover);
+    }
+    if wet > 0.0 {
+        // Walls get less than the ground; porous (rough, non-metal)
+        // surfaces darken most.
+        let w = wet * open * (0.45 + 0.55 * up);
+        let porous = (1.0 - s.metallic) * (0.4 + 0.6 * s.roughness);
+        s.base = vec4<f32>(s.base.rgb * (1.0 - 0.45 * w * porous), s.base.a);
+        s.roughness = mix(s.roughness, min(s.roughness, 0.25), w);
+        if up > 0.85 {
+            let low = wx_noise(vec3<f32>(s.p.xz * 0.35, 0.0)) * 0.7 + wx_noise(vec3<f32>(s.p.xz * 1.4, 3.0)) * 0.3;
+            let puddle = smoothstep(0.62, 0.66, low + wet * 0.25) * smoothstep(0.85, 0.97, up) * open
+                * smoothstep(0.35, 0.8, wet);
+            s.base = vec4<f32>(s.base.rgb * (1.0 - 0.25 * puddle), s.base.a);
+            s.roughness = mix(s.roughness, 0.03, puddle);
+            var n = mix(s.n, vec3<f32>(0.0, 1.0, 0.0), puddle);
+            if light.weather.z > 0.0 && puddle > 0.0 {
+                let slope = rain_rings(s.p.xz, light.fog_params.y) * puddle * light.weather.z;
+                n = n + vec3<f32>(-slope.x, 0.0, -slope.y);
+            }
+            s.n = normalize(n);
+        }
+    }
+    return s;
 }
 
 fn surface(in: VertexOutput) -> Surface {
@@ -338,8 +407,9 @@ fn surface(in: VertexOutput) -> Surface {
     if (maps & MAP_EMISSIVE) != 0u {
         out.emissive = out.emissive * textureSample(emissive_map, map_sampler, uv).rgb;
     }
-    // A custom material shader shapes it further (material_api.wgsl).
-    return apply_material(in, uv, out);
+    // A custom material shader shapes it further (material_api.wgsl),
+    // then the weather wets it or covers it in snow.
+    return apply_weather(apply_material(in, uv, out));
 }
 
 // The forward path's surface response: Blinn-Phong whose highlight

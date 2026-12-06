@@ -66,6 +66,11 @@ struct LightUniform {
     fog_height: vec4<f32>,     // x: fog layer top (world y), y: falloff /m above it (0 = flat), z: sun light
     style: vec4<f32>,          // x: toon bands (0 = smooth), y: band softness, z: rim light, w: painted sky
     shadow_tint: vec4<f32>,    // rgb: the shade's tint (white = none)
+    weather: vec4<f32>,        // x: wetness, y: snow cover, z: rain, w: fog banks
+    weather_sky: mat4x4<f32>,  // world -> the weather's top-down depth map (what the sky reaches)
+    weather_params: vec4<f32>, // x: its shadow map layer (-1 = none), y: fog volumes, z: depth bias
+    // Per fog volume: min (xyz) + density, max (xyz) + falloff, colour.
+    fog_volumes: array<vec4<f32>, 24>,
 };
 @group(3) @binding(0) var<uniform> light: LightUniform;
 @group(3) @binding(1) var shadow_map: texture_depth_2d_array;
@@ -835,6 +840,91 @@ fn height_fog_mean(a: f32, b: f32, falloff: f32) -> f32 {
     return (below + above) / span;
 }
 
+// Weather (weather.rs): a hash and smooth noise for its patterns.
+fn wx_hash(p: vec3<f32>) -> f32 {
+    let q = fract(p * vec3<f32>(0.1031, 0.1030, 0.0973));
+    let r = q + dot(q, q.yzx + 33.33);
+    return fract((r.x + r.y) * r.z);
+}
+
+fn wx_noise(p: vec3<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    let x00 = mix(wx_hash(i), wx_hash(i + vec3<f32>(1.0, 0.0, 0.0)), u.x);
+    let x10 = mix(wx_hash(i + vec3<f32>(0.0, 1.0, 0.0)), wx_hash(i + vec3<f32>(1.0, 1.0, 0.0)), u.x);
+    let x01 = mix(wx_hash(i + vec3<f32>(0.0, 0.0, 1.0)), wx_hash(i + vec3<f32>(1.0, 0.0, 1.0)), u.x);
+    let x11 = mix(wx_hash(i + vec3<f32>(0.0, 1.0, 1.0)), wx_hash(i + vec3<f32>(1.0, 1.0, 1.0)), u.x);
+    return mix(mix(x00, x10, u.y), mix(x01, x11, u.y), u.z);
+}
+
+// How open `p` is to the sky: 1 where rain and snow reach it, 0 under a
+// roof (one filtered compare in the weather's top-down depth map, kept in
+// a spare shadow map layer). Open everywhere when there's no map (Low, or
+// weather that doesn't need one).
+fn sky_open(p: vec3<f32>) -> f32 {
+    let layer = i32(light.weather_params.x);
+    if layer < 0 {
+        return 1.0;
+    }
+    let c = light.weather_sky * vec4<f32>(p, 1.0);
+    let uv = c.xy * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5, 0.5);
+    if uv.x <= 0.0 || uv.x >= 1.0 || uv.y <= 0.0 || uv.y >= 1.0 || c.z <= 0.0 {
+        return 1.0;
+    }
+    return textureSampleCompareLevel(shadow_map, shadow_sampler, uv, layer, c.z - light.weather_params.z);
+}
+
+// Fog banks: how much thicker (or thinner) the fog is along the view ray
+// to `world` than its average, as noise drifting on the wind, sampled at
+// two points along the ray (near banks show as banks; far off they
+// average out).
+fn fog_banks(world: vec3<f32>, dist: f32) -> f32 {
+    let k = light.weather.w;
+    if k <= 0.0 {
+        return 1.0;
+    }
+    let eye = camera.view_pos.xyz;
+    let d = normalize(world - eye);
+    let drift = vec3<f32>(camera.wind.x, 0.0, camera.wind.y) * (1.0 + 6.0 * camera.wind.z) * camera.wind.w;
+    let a = eye + d * min(dist * 0.3, 30.0) - drift;
+    let b = eye + d * min(dist * 0.7, 90.0) - drift;
+    let n = wx_noise(a * vec3<f32>(0.05, 0.11, 0.05)) * 0.6 + wx_noise(b * vec3<f32>(0.025, 0.06, 0.025)) * 0.4;
+    return mix(1.0, 0.15 + 3.4 * n * n, k);
+}
+
+// Placed fog volumes over `lit` seen at `world` (farthest first, each a
+// box thinning toward its top, lit by the ambient and a little sun).
+fn apply_fog_volumes(lit: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
+    let count = u32(light.weather_params.y);
+    if count == 0u {
+        return lit;
+    }
+    let eye = camera.view_pos.xyz;
+    let r = world - eye;
+    let len = length(r);
+    let inv = 1.0 / select(r, vec3<f32>(1e-6), abs(r) < vec3<f32>(1e-6));
+    let ambient = hemi(vec3<f32>(0.0, 1.0, 0.0)) * light.color_ambient.a + light.color_ambient.rgb * 0.3;
+    var c = lit;
+    for (var i = 0u; i < count; i = i + 1u) {
+        let lo = light.fog_volumes[i * 3u];
+        let hi = light.fog_volumes[i * 3u + 1u];
+        let color = light.fog_volumes[i * 3u + 2u].rgb;
+        let ta = (lo.xyz - eye) * inv;
+        let tb = (hi.xyz - eye) * inv;
+        let t0 = max(max(max(min(ta.x, tb.x), min(ta.y, tb.y)), min(ta.z, tb.z)), 0.0);
+        let t1 = min(min(min(max(ta.x, tb.x), max(ta.y, tb.y)), max(ta.z, tb.z)), 1.0);
+        if t1 <= t0 {
+            continue;
+        }
+        let mid_y = eye.y + r.y * (t0 + t1) * 0.5;
+        let up = clamp((mid_y - lo.y) / max(hi.y - lo.y, 1e-3), 0.0, 1.0);
+        let thick = lo.w * (t1 - t0) * len * (1.0 - hi.w * up);
+        c = mix(c, color * ambient, 1.0 - exp(-max(thick, 0.0)));
+    }
+    return c;
+}
+
 // How much fog lies between the camera and `world` in dry air (0 none,
 // 1 all): exponential in the distance past `fog_start`, and with a
 // falloff, thick at and below the layer's top and thinning above it
@@ -854,6 +944,7 @@ fn fog_cover(world: vec3<f32>) -> f32 {
         let h0 = h1 - to_frag.y * dist / max(len, 1e-4);
         depth = depth * height_fog_mean(h0, h1, falloff);
     }
+    depth = depth * fog_banks(world, dist);
     return clamp(1.0 - exp(-depth), 0.0, 1.0);
 }
 
@@ -870,10 +961,11 @@ fn fog_sunlight(d: vec3<f32>) -> vec3<f32> {
 
 // Distance and height fog (before tone mapping, like real scattering),
 // or the water's when pixel `frag` looks out from under it.
-fn apply_fog(lit: vec3<f32>, world: vec3<f32>, frag: vec2<f32>) -> vec3<f32> {
+fn apply_fog(surface_lit: vec3<f32>, world: vec3<f32>, frag: vec2<f32>) -> vec3<f32> {
     if eye_under_water(frag) {
-        return water_fog(lit, water_path(world));
+        return water_fog(surface_lit, water_path(world));
     }
+    let lit = apply_fog_volumes(surface_lit, world);
     let f = fog_cover(world);
     if f <= 0.0 {
         return lit;
@@ -884,10 +976,11 @@ fn apply_fog(lit: vec3<f32>, world: vec3<f32>, frag: vec2<f32>) -> vec3<f32> {
 }
 
 // Beautiful's fog adds sun scattering: it glows toward the sun.
-fn apply_fog_scatter(lit: vec3<f32>, world: vec3<f32>, frag: vec2<f32>) -> vec3<f32> {
+fn apply_fog_scatter(surface_lit: vec3<f32>, world: vec3<f32>, frag: vec2<f32>) -> vec3<f32> {
     if eye_under_water(frag) {
-        return water_fog(lit, water_path(world));
+        return water_fog(surface_lit, water_path(world));
     }
+    let lit = apply_fog_volumes(surface_lit, world);
     let f = fog_cover(world);
     if f <= 0.0 {
         return lit;

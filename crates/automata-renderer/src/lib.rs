@@ -26,6 +26,7 @@ mod particles;
 mod pipeline;
 mod post;
 mod post_shader;
+mod precipitation;
 mod quality;
 mod renderer;
 mod shader;
@@ -35,6 +36,7 @@ mod style;
 pub mod text;
 mod texture;
 mod water;
+mod weather;
 
 pub use camera::{Camera2D, Camera3D};
 pub use context::{probe_gpu, GpuSummary, RenderContext};
@@ -69,6 +71,7 @@ pub use shader::{
 pub use text::{Faces, FontId, TextAlign, TextAtlas, TextStyle};
 pub use texture::Texture;
 pub use water::{RippleMap, Water, WaterSurface, RIPPLE_FIELD_SIZE};
+pub use weather::{FogVolume, Weather, MAX_FOG_VOLUMES, WEATHER_FIELDS, WEATHER_PRESETS};
 
 pub use wgpu::Color;
 pub use wgpu::SurfaceTarget;

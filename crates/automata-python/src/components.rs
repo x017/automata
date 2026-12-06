@@ -525,6 +525,28 @@ fn tonemapping_of(name: &str) -> PyResult<Tonemapping> {
     })
 }
 
+/// A weather from Python: `None` keeps `base`, a string names a preset, a
+/// dict sets fields over clear skies.
+fn weather_of(
+    value: Option<&Bound<'_, PyAny>>,
+    base: automata_renderer::Weather,
+) -> PyResult<automata_renderer::Weather> {
+    let Some(value) = value.filter(|v| !v.is_none()) else {
+        return Ok(base);
+    };
+    let result = if let Ok(name) = value.extract::<String>() {
+        automata_scene::weather_with(base, Some(&name), &[])
+    } else if let Ok(dict) = value.cast::<pyo3::types::PyDict>() {
+        let fields = crate::weather::weather_overrides(Some(dict))?;
+        automata_scene::weather_with(automata_renderer::Weather::default(), None, &fields)
+    } else {
+        return Err(pyo3::exceptions::PyTypeError::new_err(
+            "weather is a preset name or a dict of weather fields",
+        ));
+    };
+    result.map_err(pyo3::exceptions::PyValueError::new_err)
+}
+
 #[pymethods]
 impl PyEnvironment {
     /// Creates an environment. Defaults reproduce the plain look (white
@@ -577,6 +599,7 @@ impl PyEnvironment {
         vignette=None,
         grain=None,
         chromatic_aberration=None,
+        weather=None,
     ))]
     #[allow(clippy::too_many_arguments)]
     fn new(
@@ -626,8 +649,10 @@ impl PyEnvironment {
         vignette: Option<f32>,
         grain: Option<f32>,
         chromatic_aberration: Option<f32>,
+        weather: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Self> {
         let rgb = |c: (f32, f32, f32)| [c.0, c.1, c.2];
+        let weather = weather_of(weather, automata_renderer::Weather::default())?;
         let post = PostArgs {
             bloom,
             contrast,
@@ -679,8 +704,59 @@ impl PyEnvironment {
                 wind,
                 wind_direction,
                 post,
+                weather,
             },
         })
+    }
+
+    /// A copy with the weather changed: a preset (``"rain"``, ``"storm"``,
+    /// ``"snow"``, ``"sandstorm"``, ``"fog"``, ``"windy"``, ``"clear"``)
+    /// or a dict of fields (see ``Environment.weather_fields()``), with
+    /// keywords set over it (``env.with_weather("rain", wetness=0.4)``).
+    #[pyo3(signature = (weather=None, **fields))]
+    fn with_weather(
+        &self,
+        weather: Option<&Bound<'_, PyAny>>,
+        fields: Option<&Bound<'_, pyo3::types::PyDict>>,
+    ) -> PyResult<Self> {
+        let mut w = weather_of(weather, self.inner.weather)?;
+        let overrides = crate::weather::weather_overrides(fields)?;
+        w = automata_scene::weather_with(w, None, &overrides)
+            .map_err(pyo3::exceptions::PyValueError::new_err)?;
+        Ok(Self {
+            inner: Environment {
+                weather: w,
+                ..self.inner
+            },
+        })
+    }
+
+    /// The weather as a dict of fields (all 0 for clear skies).
+    #[getter]
+    fn weather<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, pyo3::types::PyDict>> {
+        crate::weather::weather_dict(py, &self.inner.weather.saved())
+    }
+
+    /// The weather preset this environment has, or ``None`` when its
+    /// weather isn't exactly one.
+    #[getter]
+    fn weather_preset(&self) -> Option<&'static str> {
+        self.inner.weather.preset_name()
+    }
+
+    /// The weather preset names, for ``weather=``.
+    #[staticmethod]
+    fn weather_presets() -> Vec<String> {
+        automata_renderer::WEATHER_PRESETS
+            .iter()
+            .map(|p| p.to_lowercase())
+            .collect()
+    }
+
+    /// The weather's field names, for ``weather=`` dicts.
+    #[staticmethod]
+    fn weather_fields() -> Vec<&'static str> {
+        automata_renderer::WEATHER_FIELDS.to_vec()
     }
 
     /// A style: ``"realistic"``, ``"semi-realistic"``, ``"botw"``,
@@ -1165,8 +1241,8 @@ impl PyEnvironment {
     }
 
     /// Wraps an engine environment for Python.
-    pub fn from_inner(inner: Environment) -> Self {
-        Self { inner }
+    pub fn from_inner(inner: &Environment) -> Self {
+        Self { inner: *inner }
     }
 }
 
@@ -2155,6 +2231,8 @@ pub enum StagedComponent {
     Joint(automata_physics::Joint),
     /// Pushes what's inside the entity's sensor collider.
     ForceZone(automata_physics::ForceZone),
+    /// A box of fog.
+    FogVolume(automata_scene::FogVolume),
     /// Drives the entity's body like a car.
     Vehicle(automata_physics::Vehicle),
     /// Follows a bone of another entity (the transform is its offset).
@@ -2267,6 +2345,9 @@ pub fn extract_component(obj: &Bound<'_, PyAny>) -> PyResult<StagedComponent> {
     if let Ok(z) = obj.cast::<crate::zones::PyForceZone>() {
         return Ok(StagedComponent::ForceZone(z.get().inner()));
     }
+    if let Ok(f) = obj.cast::<crate::weather::PyFogVolume>() {
+        return Ok(StagedComponent::FogVolume(f.get().inner()));
+    }
     if let Ok(v) = obj.cast::<crate::vehicles::PyVehicle>() {
         return Ok(StagedComponent::Vehicle(v.get().inner()));
     }
@@ -2314,7 +2395,7 @@ pub fn extract_component(obj: &Bound<'_, PyAny>) -> PyResult<StagedComponent> {
         "unsupported component type {typename}; expected Transform, Camera3D, Camera2D, \
          RigidBody, Collider3D, Collider2D, CharacterController, CharacterVelocity, \
          MeshRenderer, DirectionalLight, PointLight, SpotLight, Environment, PostShader, Water, \
-         AudioSource, VideoPlayer, CutscenePlayer, Hidden, NetworkObject, ParticleEmitter, Animation, Grass, Scatter, Terrain, Joint, ForceZone, Vehicle, \
+         AudioSource, VideoPlayer, CutscenePlayer, Hidden, NetworkObject, ParticleEmitter, Animation, Grass, Scatter, Terrain, Joint, ForceZone, FogVolume, Vehicle, \
          Attach, NavAgent, Navigation, NavLink, Ragdoll, Sprite, Tilemap, CameraFollow2D, Layers2D, Block, PrefabBrush, or SnapPoint"
     )))
 }

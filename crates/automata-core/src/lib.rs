@@ -27,6 +27,7 @@ pub mod scene_file;
 pub mod strings;
 pub mod time;
 pub mod video;
+pub mod weather;
 pub mod window;
 #[cfg(not(any(target_os = "android", target_os = "emscripten")))]
 pub mod winit_input;

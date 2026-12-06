@@ -1051,6 +1051,30 @@ subtitle over the game. While a cutscene that holds input plays, the
 built-in player and vehicle controls rest; Enter, Space, or a gamepad's
 Start or A skips a skippable one.
 
+### Weather (ctx.weather)
+
+The Environment's weather and fog volumes (see
+[Weather](guides/rendering-and-lights.md#weather)):
+
+```python
+at.Environment(weather="rain")                   # a preset, or a dict of fields
+env.with_weather("storm", wetness=0.5)           # a copy; None keeps the current
+env.weather -> {field: value};  env.weather_preset -> str | None
+at.Environment.weather_presets()                 # clear rain storm snow sandstorm fog windy
+at.Environment.weather_fields()                  # rain snow dust wetness snow_cover wind gusts
+                                                 # clouds haze haze_color fog_noise dim lightning
+at.FogVolume(size=(10, 3, 10), density=0.15, color=(0.75, 0.78, 0.82), falloff=0.5, enabled=True)
+
+ctx.weather.set(preset=None, fade=0.0, **fields) # no preset: over where it's heading
+ctx.weather.clear(fade=0.0)
+ctx.weather.current -> dict                      # + flash, gust
+ctx.weather.target -> dict;  ctx.weather.preset -> str | None
+ctx.weather.fade_left / fading / strikes
+```
+
+Changes apply after the frame's update. A scene without an Environment
+gets one.
+
 ## Input mapping
 
 ```text

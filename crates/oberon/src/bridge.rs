@@ -291,6 +291,84 @@ pub struct FrameInput {
     /// The cutscene playing and its recent news, for `ctx.cutscene` (see
     /// [`cutscene_json`]); `None` without either.
     pub cutscene: Option<Json>,
+    /// The scene's weather, for `ctx.weather` (see [`weather_json`]);
+    /// `None` under clear skies.
+    pub weather: Option<Json>,
+}
+
+/// A weather's fields as a JSON object: numbers, `haze_color` an array.
+fn weather_fields_json(weather: &automata_renderer::Weather) -> Json {
+    Json::obj(
+        automata_scene::weather_fields(weather)
+            .into_iter()
+            .map(|(name, values)| match values.as_slice() {
+                [v] => (name, Json::Float(f64::from(*v))),
+                _ => (name, Json::floats(&values)),
+            }),
+    )
+}
+
+/// The scene's weather as the script side's `Backend.weather_state` gives
+/// it: `{"cur": {fields..., "flash", "gust"}, "tgt": {fields...},
+/// "preset": name or null, "fade": seconds left, "strikes": n}`, or `None`
+/// when it's clear and staying so.
+#[must_use]
+pub fn weather_json(world: &automata_scene::SceneWorld) -> Option<Json> {
+    let status = automata_scene::weather_status(world)?;
+    if status.current.is_clear() && status.target.is_clear() && status.strikes == 0 {
+        return None;
+    }
+    let mut current = weather_fields_json(&status.current);
+    current.set("flash", Json::Float(f64::from(status.current.flash)));
+    current.set("gust", Json::Float(f64::from(status.current.gust)));
+    #[allow(clippy::cast_possible_wrap)] // strikes stay far below i64::MAX
+    Some(Json::obj([
+        ("cur", current),
+        ("tgt", weather_fields_json(&status.target)),
+        ("preset", status.preset().map_or(Json::Null, Json::from)),
+        ("fade", Json::Float(f64::from(status.fade_left))),
+        ("strikes", Json::Int(status.strikes as i64)),
+    ]))
+}
+
+/// A script's `ctx.weather.set(...)`: a preset (or none: the weather it's
+/// heading to), the fade's seconds, and fields set over it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WeatherRequest {
+    /// The preset's name, or `None` to change the weather it's heading to.
+    pub preset: Option<String>,
+    /// Seconds the fade takes.
+    pub fade: f32,
+    /// Fields set over the preset: name and values.
+    pub fields: Vec<(String, Vec<f32>)>,
+}
+
+fn parse_weather_request(v: &Json) -> Option<WeatherRequest> {
+    let parts = v.as_arr()?;
+    #[allow(clippy::cast_possible_truncation)]
+    let fade = parts.get(1).and_then(Json::as_f64).unwrap_or(0.0).max(0.0) as f32;
+    let fields = parts
+        .get(2)
+        .and_then(Json::as_obj)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|(name, value)| {
+            #[allow(clippy::cast_possible_truncation)]
+            let values = match value {
+                Json::Arr(items) => items
+                    .iter()
+                    .map(|x| x.as_f64().map(|f| f as f32))
+                    .collect::<Option<Vec<f32>>>()?,
+                other => vec![other.as_f64()? as f32],
+            };
+            Some((name.clone(), values))
+        })
+        .collect();
+    Some(WeatherRequest {
+        preset: parts.first()?.as_str().map(str::to_string),
+        fade,
+        fields,
+    })
 }
 
 /// The cutscene playing in `world` and its recent news, as the script
@@ -687,6 +765,8 @@ pub struct FrameReply {
     pub replay: Option<Box<ReplayStatus>>,
     /// `ctx.cutscene` requests, in order.
     pub cutscene: Vec<CutsceneRequest>,
+    /// `ctx.weather` requests, in order.
+    pub weather: Vec<WeatherRequest>,
 }
 
 /// A frame's physics snapshot requests, applied in this order where the
@@ -1399,6 +1479,9 @@ fn frame_input_json(msg: &mut Json, input: &FrameInput) {
     }
     if let Some(cut) = &input.cutscene {
         msg.set("cut", cut.clone());
+    }
+    if let Some(weather) = &input.weather {
+        msg.set("wx", weather.clone());
     }
     let mut mouse = Json::obj([
         (
@@ -2426,6 +2509,10 @@ pub fn parse_msg(line: &str) -> Option<BridgeMsg> {
                     .iter()
                     .filter_map(parse_cutscene_request)
                     .collect(),
+                weather: list("wx")
+                    .iter()
+                    .filter_map(parse_weather_request)
+                    .collect(),
             })
         }
         "bye" => BridgeMsg::Bye,
@@ -2606,6 +2693,58 @@ mod tests {
         assert_eq!(state_json(&gone).get("hid"), Some(&Json::Bool(true)));
         // An empty world has nothing to say.
         assert!(cutscene_json(&automata_scene::SceneWorld::new(), Path::new("/")).is_none());
+    }
+
+    #[test]
+    fn weather_crosses_the_bridge() {
+        let msg = parse_msg(
+            r#"{"op":"frame","frame":1,"writes":[],"wx":[["storm",10,{"wetness":0.5,"haze_color":[1,0,0],"bad":"x"}],[null,0.5,{}],[null,-3],"rain"]}"#,
+        );
+        let Some(BridgeMsg::Frame(FrameReply { weather, .. })) = msg else {
+            panic!("{msg:?}");
+        };
+        assert_eq!(
+            weather,
+            vec![
+                WeatherRequest {
+                    preset: Some("storm".into()),
+                    fade: 10.0,
+                    fields: vec![
+                        ("wetness".into(), vec![0.5]),
+                        ("haze_color".into(), vec![1.0, 0.0, 0.0]),
+                    ],
+                },
+                WeatherRequest {
+                    preset: None,
+                    fade: 0.5,
+                    fields: Vec::new(),
+                },
+                WeatherRequest {
+                    preset: None,
+                    fade: 0.0,
+                    fields: Vec::new(),
+                },
+            ],
+            "malformed requests and fields are dropped"
+        );
+        let mut world = automata_scene::SceneWorld::new();
+        assert!(weather_json(&world).is_none());
+        world.spawn((automata_renderer::Environment::default(),));
+        assert!(weather_json(&world).is_none(), "clear skies say nothing");
+        automata_scene::set_weather(
+            &mut world,
+            automata_renderer::Weather::preset("snow").unwrap(),
+            0.0,
+        );
+        let state = weather_json(&world).unwrap();
+        assert_eq!(state.get("preset").and_then(Json::as_str), Some("snow"));
+        let input = FrameInput {
+            weather: Some(state.clone()),
+            ..FrameInput::default()
+        };
+        let mut msg = Json::obj::<&str>([]);
+        frame_input_json(&mut msg, &input);
+        assert_eq!(msg.get("wx"), Some(&state));
     }
 
     #[test]

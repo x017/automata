@@ -381,8 +381,9 @@ pub fn record_draw_list(world: &SceneWorld, draw: &mut DrawList) {
     // mapping, and the background color.
     if let Some(env) = (&mut world.query::<&Environment>()).into_iter().next() {
         draw.set_environment(*env);
-        draw.set_clear_color(env.clear_color());
+        draw.set_clear_color(env.weathered().clear_color());
     }
+    crate::weather::record_fog_volumes(world, draw);
     // Post effect: the first entity with a working post shader.
     crate::post_shader::record_post_shader(world, draw);
 

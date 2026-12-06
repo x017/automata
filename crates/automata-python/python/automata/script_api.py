@@ -202,6 +202,7 @@ def keys_for(key):
 
 
 _MISSING = object()
+_UNREAD = object()  # a per-frame value not read yet
 
 
 # --------------------------------------------------------------------------
@@ -9270,6 +9271,145 @@ class Cutscene:
         return f"Cutscene({st.get('path')!r} at {float(st.get('time', 0.0)):.2f}s)"
 
 
+WEATHER_PRESETS = ("clear", "rain", "storm", "snow", "sandstorm", "fog", "windy")
+WEATHER_FIELDS = (
+    "rain", "snow", "dust", "wetness", "snow_cover", "wind", "gusts", "clouds",
+    "haze", "haze_color", "fog_noise", "dim", "lightning",
+)
+
+
+class Weather:
+    """``ctx.weather``: the scene's weather, and fades to another::
+
+        def on_enter(self, other):
+            ctx.weather.set("storm", fade=10)   # darkens over ten seconds
+
+        def update(self, dt):
+            if ctx.weather.current["rain"] > 0.5:
+                self.entity.state["sheltering"] = True
+
+    The presets are ``"clear"``, ``"rain"``, ``"storm"``, ``"snow"``,
+    ``"sandstorm"``, ``"fog"`` and ``"windy"``. Keywords set fields over
+    the preset (``ctx.weather.set("rain", fade=5, wetness=0.3)``); with no
+    preset they change the weather it's heading to
+    (``ctx.weather.set(wind=1.0)``). The fields, 0..1 each, are ``rain``,
+    ``snow``, ``dust``, ``wetness`` (wet, shiny ground and puddles),
+    ``snow_cover``, ``wind``, ``gusts``, ``clouds``, ``haze``,
+    ``haze_color`` (an ``(r, g, b)``), ``fog_noise`` (drifting fog banks),
+    ``dim`` (a darker sky and sun) and ``lightning`` (how often it strikes).
+
+    The scene's Environment carries the weather (Oberon's Inspector sets
+    where a scene starts); the weather moves grass, water, spring bones and
+    particles with its gusting wind, and plays rain, wind and thunder.
+
+    Changes apply after the frame's scripts have run, so ``target`` shows
+    them in the next frame.
+    """
+
+    def __init__(self, host):
+        self._host = host
+
+    def _st(self):
+        return self._host._weather_state()
+
+    def set(self, preset: str | None = None, fade: float = 0.0, **fields) -> None:
+        """Fades the weather to ``preset`` (with any ``fields`` set over it)
+        over ``fade`` seconds; 0 changes it at once."""
+        if preset is not None:
+            if not isinstance(preset, str):
+                raise TypeError(f"weather presets are names, not {preset!r}")
+            if preset.strip().lower() not in WEATHER_PRESETS:
+                raise ValueError(
+                    f"no weather preset {preset!r}; the presets are {', '.join(WEATHER_PRESETS)}"
+                )
+            preset = preset.strip().lower()
+        fade = float(fade)
+        if not fade >= 0.0 or fade == float("inf"):
+            raise ValueError("fade is seconds, 0 or more")
+        out = {}
+        for name, value in fields.items():
+            if name not in WEATHER_FIELDS:
+                raise ValueError(
+                    f"no weather field {name!r}; the fields are {', '.join(WEATHER_FIELDS)}"
+                )
+            if name == "haze_color":
+                rgb = [float(c) for c in value]
+                if len(rgb) != 3:
+                    raise ValueError("haze_color is (r, g, b)")
+                out[name] = rgb
+            else:
+                out[name] = float(value)
+        self._host.backend.weather_request([preset, fade, out])
+
+    def clear(self, fade: float = 0.0) -> None:
+        """Fades to clear skies over ``fade`` seconds."""
+        self.set("clear", fade)
+
+    @property
+    def current(self) -> dict:
+        """The weather right now, a dict of its fields, plus ``flash`` (how
+        brightly lightning lights the scene) and ``gust`` (the wind's gust
+        right now, around 1)."""
+        st = self._st()
+        if st is None:
+            out = _clear_weather()
+            out.update(flash=0.0, gust=1.0)
+            return out
+        return dict(st.get("cur") or {})
+
+    @property
+    def target(self) -> dict:
+        """The weather it's fading to (or is, once there), a dict."""
+        st = self._st()
+        return _clear_weather() if st is None else dict(st.get("tgt") or {})
+
+    @property
+    def preset(self) -> str | None:
+        """The preset it's heading to, or None when it's not exactly one."""
+        st = self._st()
+        return "clear" if st is None else st.get("preset")
+
+    @property
+    def fade_left(self) -> float:
+        """Seconds of fade left (0 once there)."""
+        st = self._st()
+        return 0.0 if st is None else float(st.get("fade", 0.0))
+
+    @property
+    def fading(self) -> bool:
+        """Whether it's fading from one weather to another."""
+        return self.fade_left > 0.0
+
+    @property
+    def strikes(self) -> int:
+        """Lightning strikes so far."""
+        st = self._st()
+        return 0 if st is None else int(st.get("strikes", 0))
+
+    @staticmethod
+    def presets() -> list:
+        """The preset names."""
+        return list(WEATHER_PRESETS)
+
+    @staticmethod
+    def fields() -> list:
+        """The field names."""
+        return list(WEATHER_FIELDS)
+
+    def __repr__(self):
+        st = self._st()
+        name = self.preset or "custom"
+        if st is not None and float(st.get("fade", 0.0)) > 0.0:
+            return f"Weather(fading to {name} for {float(st['fade']):.1f}s)"
+        return f"Weather({name})"
+
+
+def _clear_weather():
+    out = {name: 0.0 for name in WEATHER_FIELDS}
+    out["haze_color"] = [0.6, 0.63, 0.67]
+    return out
+
+
 class Context:
     """The ``ctx`` every script function receives."""
 
@@ -9291,6 +9431,8 @@ class Context:
         self.audio = Audio(host)
         #: Plays cutscenes and tells you about the one playing (see :class:`Cutscene`).
         self.cutscene = Cutscene(host)
+        #: The scene's weather, and fades to another (see :class:`Weather`).
+        self.weather = Weather(host)
         self.hud = Hud()
         #: Buttons, toggles, sliders, progress bars, panels (see :class:`Ui`).
         self.ui = Ui(host, self.hud, self.input)
@@ -11013,6 +11155,18 @@ class Backend:
         hold_input]``, ``["skip"]`` or ``["stop"]``."""
         raise RuntimeError("cutscenes need the engine (run_scene) or Oberon's Play")
 
+    def weather_state(self):
+        """The scene's weather as a dict, or None for clear skies staying
+        so: ``cur`` (the fields now, plus ``flash`` and ``gust``), ``tgt``
+        (the fields it's heading to), ``preset`` (its name, or None when
+        it's not exactly one), ``fade`` (seconds left) and ``strikes``."""
+        return None
+
+    def weather_request(self, op):
+        """``ctx.weather.set``'s requests: ``[preset or None, fade,
+        {field: value}]``."""
+        raise RuntimeError("weather changes need the engine (run_scene) or Oberon's Play")
+
     def camera_3d(self, entity):
         return None
 
@@ -11119,6 +11273,7 @@ class ScriptHost:
         self._public_of = {}
         self._cutscene = None  # the cutscene playing, from the backend
         self._cutscene_seen = 0  # the last cutscene news delivered
+        self._weather = _UNREAD  # the weather this frame, read when first asked
 
     # --- frames -----------------------------------------------------------
 
@@ -11129,6 +11284,7 @@ class ScriptHost:
         if screen:
             self.ctx.hud.size = (int(screen[0]), int(screen[1]))
         news = self._begin_cutscene()
+        self._weather = _UNREAD
         self.ctx.ui._begin()
         self.ctx.input._begin_touch()
         self.ctx.input._begin_device()
@@ -11530,6 +11686,16 @@ class ScriptHost:
         if self._cutscene is not None and self._cutscene.get("hold"):
             inp._src = _HeldInput(inp._src)
         return news
+
+    def _weather_state(self):
+        """The backend's weather for this frame (asked once a frame)."""
+        if self._weather is _UNREAD:
+            try:
+                self._weather = self.backend.weather_state()
+            except Exception as exc:  # a driver bug shouldn't stop the scripts
+                self.backend.log("warn", f"weather state: {exc}")
+                self._weather = None
+        return self._weather
 
     def _deliver_cutscene_news(self, news):
         """Publishes new cutscene news on ``cutscene:<what>``."""

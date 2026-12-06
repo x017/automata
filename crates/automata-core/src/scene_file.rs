@@ -85,6 +85,9 @@ pub struct EntityData {
     /// Scene look: ambient, fog, exposure, tone mapping, background.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub environment: Option<Environment>,
+    /// A box of fog placed in the scene.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fog_volume: Option<automata_scene::FogVolume>,
     /// A user WGSL effect drawn over the frame.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub post_shader: Option<automata_scene::PostShader>,
@@ -478,6 +481,7 @@ impl SceneFile {
             if let Some(env) = eref.get::<&Environment>() {
                 data.environment = Some(*env);
             }
+            data.fog_volume = eref.get::<&automata_scene::FogVolume>().map(|v| *v);
             data.post_shader = eref
                 .get::<&automata_scene::PostShader>()
                 .map(|p| (*p).clone());
@@ -690,6 +694,9 @@ pub fn spawn_entity(world: &mut SceneWorld, data: &EntityData) -> Entity {
     }
     if let Some(env) = &data.environment {
         let _ = world.insert_one(entity, *env);
+    }
+    if let Some(volume) = data.fog_volume {
+        let _ = world.insert_one(entity, volume);
     }
     if let Some(post) = &data.post_shader {
         let _ = world.insert_one(entity, post.clone());
@@ -1369,6 +1376,36 @@ mod tests {
         assert_eq!(rope.kind, JointKind::Rope);
         assert_eq!(rope.connected.as_deref(), Some("Hook"));
         assert!(rope.enabled && rope.motor.is_none());
+    }
+
+    #[test]
+    fn weather_and_fog_volumes_round_trip() {
+        let mut world = SceneWorld::new();
+        let env = Environment {
+            weather: automata_renderer::Weather::preset("snow").unwrap(),
+            ..Environment::daylight()
+        };
+        world.spawn((env,));
+        let fog = automata_scene::FogVolume {
+            density: 0.4,
+            ..automata_scene::FogVolume::default()
+        };
+        world.spawn((fog,));
+        let text = SceneFile::from_world(&world).to_ron().unwrap();
+        assert!(
+            text.contains("weather") && text.contains("fog_volume"),
+            "{text}"
+        );
+        let mut loaded = SceneWorld::new();
+        SceneFile::from_ron(&text)
+            .unwrap()
+            .apply_to_world(&mut loaded);
+        let back = *loaded.query::<&Environment>().iter().next().unwrap();
+        assert_eq!(back.weather.preset_name(), Some("snow"));
+        assert_eq!(
+            loaded.query::<&automata_scene::FogVolume>().iter().next(),
+            Some(&fog)
+        );
     }
 
     #[test]

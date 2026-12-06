@@ -467,6 +467,74 @@ preset. Outlines, pixels and the palette are screen effects, so like the
 grade they need `MEDIUM` and up. Each is one more cheap full-screen pass
 (the palette and pixels share the grade's pass).
 
+## Weather
+
+The Environment carries the scene's weather. Pick a preset, or set the
+fields yourself, and fade between them while the game runs:
+
+```python
+env = at.Environment.preset("daylight").with_weather("rain")
+env = at.Environment(weather={"snow": 0.5, "snow_cover": 1.0})
+
+def update(ctx):                       # a game's update, or any behaviour script
+    if ctx.input.key_pressed("t"):
+        ctx.weather.set("storm", fade=10)        # darkens over ten seconds
+    if ctx.weather.current["rain"] > 0.5:
+        ...
+    ctx.weather.set(wind=1.0)          # no preset: change where it's heading
+```
+
+| Preset | What you get |
+|---|---|
+| `clear` | nothing: the Environment as it is |
+| `rain` | steady rain, wet shiny ground with puddles and ripples, low cloud |
+| `storm` | heavy rain, a dark sky, strong gusts, lightning with thunder |
+| `snow` | falling snow that settles on upward-facing surfaces |
+| `sandstorm` | blowing dust, drifting banks of sandy haze, a gale |
+| `fog` | thick haze with slowly moving fog banks |
+| `windy` | gusty wind: grass, water, spring bones and particles feel it |
+
+Every field is 0..1 (`haze_color` is an RGB): `rain`, `snow`, `dust`,
+`wetness`, `snow_cover`, `wind`, `gusts`, `clouds`, `haze`, `haze_color`,
+`fog_noise`, `dim` and `lightning`. `ctx.weather.current` also has `flash`
+(lightning lighting the scene right now) and `gust` (the wind's current
+gust, around 1). `ctx.weather.target`, `.preset`, `.fade_left`, `.fading`
+and `.strikes` say where it's heading.
+
+What it does:
+
+- **Rain, snow and dust** fall in a box around the camera, a few thousand
+  drops to tens of thousands depending on the graphics preset. They stop
+  under roofs and trees: a top-down depth map of what's overhead is
+  redrawn only after the camera moves several metres. `LOW` draws cheap
+  streaks on the screen instead.
+- **Wind.** The weather's wind (or the Environment's `wind`, whichever is
+  stronger) gusts. Grass, water waves, spring bones and particles all
+  follow the same gusts.
+- **Wet surfaces.** `wetness` darkens and polishes the ground, scatters
+  puddles over flat ground, and rain rings ripple on them. `snow_cover` whitens
+  surfaces that face up.
+- **Haze and fog banks.** `haze` thickens the fog, tinted by `haze_color`
+  but as bright as the scene (so a night fog stays dark); `fog_noise` makes
+  it drift in banks.
+- **Lightning** flashes the sky and the scene, draws a bolt, and plays
+  thunder after the delay the distance gives (sound travels 343 m/s).
+  Rain and wind are heard as loops that follow their strength.
+
+### Fog volumes
+
+A `FogVolume` component is a box of fog: a misty hollow, steam over a hot
+pool, a smoky room. It needs no weather.
+
+```python
+at.Entity("Hollow mist").add(at.Transform(position=(0, 1, 0))).add(
+    at.FogVolume(size=(20, 3, 20), density=0.2, color=(0.75, 0.78, 0.82), falloff=0.5))
+```
+
+`size` is in metres around the entity (its scale applies too; rotation
+doesn't), `density` is fog per metre inside, and `falloff` thins it toward
+the top (0 even, 1 gone at the top). Up to 8 nearby volumes are drawn.
+
 ## Sky and quality
 
 ```python

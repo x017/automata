@@ -215,6 +215,15 @@ impl Samples {
     pub fn duration(&self) -> f64 {
         self.data.duration().as_secs_f64()
     }
+
+    /// The same sound, looping forever when played (ambience: rain,
+    /// wind).
+    #[must_use]
+    pub fn looped(self) -> Self {
+        Self {
+            data: self.data.loop_region(..),
+        }
+    }
 }
 
 /// Options for [`AudioEngine::play`].

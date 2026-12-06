@@ -135,7 +135,7 @@ impl PhysicsWorld3D {
         let scene_wind = (&mut scene.query::<&automata_renderer::Environment>())
             .into_iter()
             .next()
-            .map(|env| (env.wind.clamp(0.0, 1.0), env.wind_direction.to_radians()));
+            .map(|env| (env.wind_strength(), env.wind_direction.to_radians()));
         for (water, global, local) in
             &mut scene.query::<(&Water, Option<&GlobalTransform>, Option<&Transform>)>()
         {

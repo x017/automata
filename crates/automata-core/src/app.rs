@@ -96,6 +96,9 @@ pub struct WorldState {
     cutscene_audio: crate::cutscene::CutsceneAudio,
     /// Cutscenes' video requests, for whoever plays the videos.
     cutscene_videos: Vec<crate::VideoCommand>,
+    /// The weather's rain, wind and thunder (see
+    /// [`WorldState::step_weather`]).
+    weather_audio: crate::weather::WeatherAudio,
 }
 
 /// What a replay feeds the next frame in place of the measured clock and
@@ -283,6 +286,16 @@ impl WorldState {
         }
         self.cutscene_videos
             .extend(frame.cues.iter().filter_map(crate::cutscene::video_command));
+    }
+
+    /// Moves the scene's weather `dt` seconds on (see
+    /// [`automata_scene::step_weather`]: fades, gusts, lightning) and plays
+    /// its sounds. The frame loops call it after
+    /// [`run_cutscenes`](Self::run_cutscenes).
+    pub fn step_weather(&mut self, dt: f32) {
+        let frame = automata_scene::step_weather(self.scene.world_mut(), dt);
+        let mut audio = self.audio.borrow_mut();
+        self.weather_audio.apply(&mut audio, &frame, dt);
     }
 
     /// The video requests cutscenes made since the last call, for the
@@ -1049,6 +1062,7 @@ impl Application {
                 automata_scene::load_particle_textures(world, renderer);
             }
             self.world.run_cutscenes(delta.as_secs_f32(), false);
+            self.world.step_weather(delta.as_secs_f32());
             self.world.animate(delta.as_secs_f32());
             self.world.simulate_particles(delta.as_secs_f32());
             // Record the scene into the throwaway draw list: headless frames

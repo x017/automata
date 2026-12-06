@@ -556,6 +556,24 @@ class _EngineBackend(api.Backend):
         elif op[0] == "stop":
             cut.stop()
 
+    def weather_state(self) -> Any:
+        wx = getattr(self.ctx, "weather", None)
+        if wx is None:
+            return None
+        current, target = wx.current, wx.target
+        if wx.strikes == 0 and all(
+            not current.get(k) and not target.get(k)
+            for k in wx.fields() if k != "haze_color"
+        ):
+            return None
+        return {
+            "cur": current, "tgt": target, "preset": wx.preset,
+            "fade": wx.fade_left, "strikes": wx.strikes,
+        }
+
+    def weather_request(self, op: list) -> None:
+        self.ctx.weather.set(op[0], op[1], **dict(op[2] or {}))
+
     def resolve(self, script: Optional[str]) -> Optional[str]:
         """A scene's script path (relative to the scene file) made absolute."""
         if not script:

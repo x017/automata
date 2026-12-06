@@ -154,6 +154,11 @@ pub struct Environment {
     /// Which way the wind blows, degrees around +Y (`0` = toward +X), as
     /// water's wave direction.
     pub wind_direction: f32,
+    /// The weather: rain, snow, dust, wet and snowy surfaces, haze, gusts
+    /// and lightning (see [`crate::Weather`]). Clear by default, and only
+    /// saved when it isn't.
+    #[serde(skip_serializing_if = "crate::Weather::is_clear")]
+    pub weather: crate::Weather,
 }
 
 /// Post effects: bloom, colour grading and lens/film effects.
@@ -355,17 +360,19 @@ impl Default for Environment {
             post: PostEffects::default(),
             wind: 0.0,
             wind_direction: 0.0,
+            weather: crate::Weather::default(),
         }
     }
 }
 
 impl Environment {
     /// The wind as a horizontal vector: its direction times its strength
-    /// (`wind`, clamped to 0..1).
+    /// right now ([`Self::wind_strength`]: `wind` or the weather's, with
+    /// the current gust, 0..1).
     #[must_use]
     pub fn wind_vector(&self) -> glam::Vec3 {
         let angle = self.wind_direction.to_radians();
-        glam::Vec3::new(angle.cos(), 0.0, angle.sin()) * self.wind.clamp(0.0, 1.0)
+        glam::Vec3::new(angle.cos(), 0.0, angle.sin()) * self.wind_strength()
     }
 }
 

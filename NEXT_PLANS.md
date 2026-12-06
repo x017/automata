@@ -1090,7 +1090,16 @@ Status: K1 is done.
   editors, sub-emitters and a debug overlay. The Waterfall Shrine example
   shows a GPU waterfall, a brazier and a spell.
 
-Next is K2a: the weather runtime.
+- **K2a:** a `weather` block on the Environment with seven presets that
+  scripts fade between (`ctx.weather.set("storm", fade=10)`). Rain, snow
+  and dust are placed in the vertex shader in a box around the camera,
+  and a top-down depth map (redrawn only after big moves) keeps them out
+  from under roofs. Gusty wind reaches grass, water, springs and
+  particles. Surfaces get wet, with puddles and rain rings, and snow
+  covers what faces up. There are drifting fog banks, `FogVolume` boxes,
+  and lightning with synthesized thunder, rain and wind sounds.
+
+Next is K2b: weather in Oberon.
 
 ### Still open
 

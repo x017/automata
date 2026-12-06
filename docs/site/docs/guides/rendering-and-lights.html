@@ -325,6 +325,47 @@ its knobs. The style fields:</p>
 preset. Outlines, pixels and the palette are screen effects, so like the
 grade they need <code>MEDIUM</code> and up. Each is one more cheap full-screen pass
 (the palette and pixels share the grade's pass).</p>
+<h2 id="weather">Weather<a class="anchor" href="#weather" aria-label="Link to this section">#</a></h2>
+<p>The Environment carries the scene's weather. Pick a preset, or set the
+fields yourself, and fade between them while the game runs:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>env = at.Environment.preset(<span class="tok-s">&quot;daylight&quot;</span>).with_weather(<span class="tok-s">&quot;rain&quot;</span>)
+env = at.Environment(weather={<span class="tok-s">&quot;snow&quot;</span>: <span class="tok-n">0.5</span>, <span class="tok-s">&quot;snow_cover&quot;</span>: <span class="tok-n">1.0</span>})
+
+<span class="tok-k">def</span> <span class="tok-f">update</span>(ctx):                       <span class="tok-c"># a game&#x27;s update, or any behaviour script</span>
+    <span class="tok-k">if</span> ctx.input.key_pressed(<span class="tok-s">&quot;t&quot;</span>):
+        ctx.weather.<span class="tok-b">set</span>(<span class="tok-s">&quot;storm&quot;</span>, fade=<span class="tok-n">10</span>)        <span class="tok-c"># darkens over ten seconds</span>
+    <span class="tok-k">if</span> ctx.weather.current[<span class="tok-s">&quot;rain&quot;</span>] &gt; <span class="tok-n">0.5</span>:
+        ...
+    ctx.weather.<span class="tok-b">set</span>(wind=<span class="tok-n">1.0</span>)          <span class="tok-c"># no preset: change where it&#x27;s heading</span></code></pre></div>
+<div class="table"><table><thead><tr><th>Preset</th><th>What you get</th></tr></thead><tbody><tr><td><code>clear</code></td><td>nothing: the Environment as it is</td></tr><tr><td><code>rain</code></td><td>steady rain, wet shiny ground with puddles and ripples, low cloud</td></tr><tr><td><code>storm</code></td><td>heavy rain, a dark sky, strong gusts, lightning with thunder</td></tr><tr><td><code>snow</code></td><td>falling snow that settles on upward-facing surfaces</td></tr><tr><td><code>sandstorm</code></td><td>blowing dust, drifting banks of sandy haze, a gale</td></tr><tr><td><code>fog</code></td><td>thick haze with slowly moving fog banks</td></tr><tr><td><code>windy</code></td><td>gusty wind: grass, water, spring bones and particles feel it</td></tr></tbody></table></div>
+<p>Every field is 0..1 (<code>haze_color</code> is an RGB): <code>rain</code>, <code>snow</code>, <code>dust</code>,
+<code>wetness</code>, <code>snow_cover</code>, <code>wind</code>, <code>gusts</code>, <code>clouds</code>, <code>haze</code>, <code>haze_color</code>,
+<code>fog_noise</code>, <code>dim</code> and <code>lightning</code>. <code>ctx.weather.current</code> also has <code>flash</code>
+(lightning lighting the scene right now) and <code>gust</code> (the wind's current
+gust, around 1). <code>ctx.weather.target</code>, <code>.preset</code>, <code>.fade_left</code>, <code>.fading</code>
+and <code>.strikes</code> say where it's heading.</p>
+<p>What it does:</p>
+<ul><li><strong>Rain, snow and dust</strong> fall in a box around the camera, a few thousand
+drops to tens of thousands depending on the graphics preset. They stop
+under roofs and trees: a top-down depth map of what's overhead is
+redrawn only after the camera moves several metres. <code>LOW</code> draws cheap
+streaks on the screen instead.</li><li><strong>Wind.</strong> The weather's wind (or the Environment's <code>wind</code>, whichever is
+stronger) gusts. Grass, water waves, spring bones and particles all
+follow the same gusts.</li><li><strong>Wet surfaces.</strong> <code>wetness</code> darkens and polishes the ground, scatters
+puddles over flat ground, and rain rings ripple on them. <code>snow_cover</code> whitens
+surfaces that face up.</li><li><strong>Haze and fog banks.</strong> <code>haze</code> thickens the fog, tinted by <code>haze_color</code>
+but as bright as the scene (so a night fog stays dark); <code>fog_noise</code> makes
+it drift in banks.</li><li><strong>Lightning</strong> flashes the sky and the scene, draws a bolt, and plays
+thunder after the delay the distance gives (sound travels 343 m/s).
+Rain and wind are heard as loops that follow their strength.</li></ul>
+<h3 id="fog-volumes">Fog volumes<a class="anchor" href="#fog-volumes" aria-label="Link to this section">#</a></h3>
+<p>A <code>FogVolume</code> component is a box of fog: a misty hollow, steam over a hot
+pool, a smoky room. It needs no weather.</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>at.Entity(<span class="tok-s">&quot;Hollow mist&quot;</span>).add(at.Transform(position=(<span class="tok-n">0</span>, <span class="tok-n">1</span>, <span class="tok-n">0</span>))).add(
+    at.FogVolume(size=(<span class="tok-n">20</span>, <span class="tok-n">3</span>, <span class="tok-n">20</span>), density=<span class="tok-n">0.2</span>, color=(<span class="tok-n">0.75</span>, <span class="tok-n">0.78</span>, <span class="tok-n">0.82</span>), falloff=<span class="tok-n">0.5</span>))</code></pre></div>
+<p><code>size</code> is in metres around the entity (its scale applies too; rotation
+doesn't), <code>density</code> is fog per metre inside, and <code>falloff</code> thins it toward
+the top (0 even, 1 gone at the top). Up to 8 nearby volumes are drawn.</p>
 <h2 id="sky-and-quality">Sky and quality<a class="anchor" href="#sky-and-quality" aria-label="Link to this section">#</a></h2>
 <div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">class</span> <span class="tok-f">MyGame</span>(at.Game):
     clear_color = (<span class="tok-n">0.55</span>, <span class="tok-n">0.78</span>, <span class="tok-n">0.95</span>, <span class="tok-n">1.0</span>)   <span class="tok-c"># the &quot;sky&quot; each frame clears to</span>
@@ -556,7 +597,7 @@ top to get fog and tone mapping too.</p>
     <footer class="pager"><a class="prev" href="scenes-and-entities.html"><small>Previous</small>Scenes &amp; entities</a><a class="next" href="grass-and-foliage.html"><small>Next</small>Grass &amp; foliage</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/guides/rendering-and-lights.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#drawing-primitives">Drawing primitives</a></li><li class="l2"><a href="#surfaces">Surfaces</a></li><li class="l3"><a href="#glowing-objects-light-their-surroundings">Glowing objects light their surroundings</a></li><li class="l2"><a href="#cameras">Cameras</a></li><li class="l2"><a href="#the-sun">The sun</a></li><li class="l2"><a href="#point-lights-and-spotlights">Point lights and spotlights</a></li><li class="l2"><a href="#environment">Environment</a></li><li class="l3"><a href="#atmosphere-height-fog-god-rays-depth-of-field-dust">Atmosphere: height fog, god rays, depth of field, dust</a></li><li class="l3"><a href="#post-effects-and-colour-grading">Post effects and colour grading</a></li><li class="l3"><a href="#styles-from-realistic-to-toon-and-pixel-art">Styles: from realistic to toon and pixel art</a></li><li class="l2"><a href="#sky-and-quality">Sky and quality</a></li><li class="l3"><a href="#beautiful">Beautiful</a></li><li class="l2"><a href="#water">Water</a></li><li class="l3"><a href="#under-the-surface">Under the surface</a></li><li class="l2"><a href="#particles">Particles</a></li><li class="l3"><a href="#over-a-particles-life">Over a particle's life</a></li><li class="l3"><a href="#forces">Forces</a></li><li class="l3"><a href="#collisions">Collisions</a></li><li class="l3"><a href="#sub-emitters-and-effect-files">Sub-emitters and effect files</a></li><li class="l3"><a href="#trails-ribbons-and-meshes">Trails, ribbons and meshes</a></li><li class="l3"><a href="#particles-that-light">Particles that light</a></li><li class="l3"><a href="#big-effects-the-gpu-distance-and-budgets">Big effects: the GPU, distance and budgets</a></li><li class="l3"><a href="#the-particle-editor">The Particle editor</a></li><li class="l2"><a href="#mood-recipes">Mood recipes</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#drawing-primitives">Drawing primitives</a></li><li class="l2"><a href="#surfaces">Surfaces</a></li><li class="l3"><a href="#glowing-objects-light-their-surroundings">Glowing objects light their surroundings</a></li><li class="l2"><a href="#cameras">Cameras</a></li><li class="l2"><a href="#the-sun">The sun</a></li><li class="l2"><a href="#point-lights-and-spotlights">Point lights and spotlights</a></li><li class="l2"><a href="#environment">Environment</a></li><li class="l3"><a href="#atmosphere-height-fog-god-rays-depth-of-field-dust">Atmosphere: height fog, god rays, depth of field, dust</a></li><li class="l3"><a href="#post-effects-and-colour-grading">Post effects and colour grading</a></li><li class="l3"><a href="#styles-from-realistic-to-toon-and-pixel-art">Styles: from realistic to toon and pixel art</a></li><li class="l2"><a href="#weather">Weather</a></li><li class="l3"><a href="#fog-volumes">Fog volumes</a></li><li class="l2"><a href="#sky-and-quality">Sky and quality</a></li><li class="l3"><a href="#beautiful">Beautiful</a></li><li class="l2"><a href="#water">Water</a></li><li class="l3"><a href="#under-the-surface">Under the surface</a></li><li class="l2"><a href="#particles">Particles</a></li><li class="l3"><a href="#over-a-particles-life">Over a particle's life</a></li><li class="l3"><a href="#forces">Forces</a></li><li class="l3"><a href="#collisions">Collisions</a></li><li class="l3"><a href="#sub-emitters-and-effect-files">Sub-emitters and effect files</a></li><li class="l3"><a href="#trails-ribbons-and-meshes">Trails, ribbons and meshes</a></li><li class="l3"><a href="#particles-that-light">Particles that light</a></li><li class="l3"><a href="#big-effects-the-gpu-distance-and-budgets">Big effects: the GPU, distance and budgets</a></li><li class="l3"><a href="#the-particle-editor">The Particle editor</a></li><li class="l2"><a href="#mood-recipes">Mood recipes</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
 </div>
 </body>
 </html>
