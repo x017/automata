@@ -17,7 +17,13 @@
 //!   (`cutscene:<event>`, `cutscene:finished`... for scripts), numbered so
 //!   readers see each once.
 //! - The fade colour and the subtitle showing are [`cutscene_overlay`],
-//!   drawn over the frame by whoever draws the HUD.
+//!   drawn over the frame by whoever draws the HUD, with the letterbox
+//!   bars under the subtitle.
+//!
+//! A cutscene with Cutscene tracks plays [expanded](Cutscene::expanded):
+//! each inner cutscene's items join it, moved to where the track starts,
+//! so they run on its clock, and skip with it. One that contains itself
+//! plays that part once (with a warning).
 //!
 //! Skipping ([`skip_cutscene`], or a skip key while a skippable one plays)
 //! jumps to the end state: every entity lands where the cutscene leaves
@@ -243,6 +249,10 @@ pub struct CutsceneOverlay {
     pub fade: Option<[f32; 4]>,
     /// The subtitle showing: a string-table key or plain text.
     pub subtitle: Option<String>,
+    /// How far the letterbox bars are in, 0 to 1 (see
+    /// [`automata_assets::letterbox_bar`] for their height); drawn under
+    /// the subtitle.
+    pub letterbox: f32,
 }
 
 /// News kept per player for readers that look once a frame.
@@ -372,7 +382,10 @@ pub fn play_cutscene(
     path: &str,
     options: CutsceneOptions,
 ) -> Result<Entity, String> {
-    let cutscene = automata_assets::load_cutscene(path).map_err(|e| e.to_string())?;
+    let (cutscene, problems) = automata_assets::load_expanded(path).map_err(|e| e.to_string())?;
+    for problem in problems {
+        tracing::warn!("{path}: {problem}");
+    }
     stop_cutscene(world);
     let found = world
         .query::<(Entity, &CutscenePlayer)>()
@@ -505,6 +518,7 @@ pub fn cutscene_overlay(world: &SceneWorld) -> CutsceneOverlay {
             Some(CutsceneOverlay {
                 fade: run.cutscene.fade_at(run.time),
                 subtitle: run.cutscene.subtitle_at(run.time).map(str::to_string),
+                letterbox: run.cutscene.letterbox_at(run.time),
             })
         })
         .unwrap_or_default()
@@ -750,21 +764,32 @@ fn fire(
             }
             run.cursors[i] = n;
         }
-        CutsceneTrack::Weather { cues } => {
-            let mut n = start;
-            while n < cues.len() && cues[n].time <= to {
-                if let Some(target) = automata_renderer::Weather::preset(&cues[n].preset) {
-                    crate::weather::set_weather(world, target, cues[n].fade.max(0.0));
-                }
-                n += 1;
-            }
-            run.cursors[i] = n;
-        }
+        CutsceneTrack::Weather { cues } => run.cursors[i] = fire_weather(world, cues, start, to),
+        // Inner cutscenes arrive expanded; bars are drawn from the overlay.
         CutsceneTrack::Camera { .. }
         | CutsceneTrack::Keyframes { .. }
         | CutsceneTrack::Subtitles { .. }
-        | CutsceneTrack::Fade { .. } => {}
+        | CutsceneTrack::Fade { .. }
+        | CutsceneTrack::Letterbox { .. }
+        | CutsceneTrack::Cutscene { .. } => {}
     }
+}
+
+/// Starts the weather cues from `start` up to `to`; returns the next one.
+fn fire_weather(
+    world: &mut SceneWorld,
+    cues: &[automata_assets::cutscene::WeatherCue],
+    start: usize,
+    to: f32,
+) -> usize {
+    let mut n = start;
+    while n < cues.len() && cues[n].time <= to {
+        if let Some(target) = automata_renderer::Weather::preset(&cues[n].preset) {
+            crate::weather::set_weather(world, target, cues[n].fade.max(0.0));
+        }
+        n += 1;
+    }
+    n
 }
 
 fn start_sound(
@@ -1009,7 +1034,7 @@ fn skip_run(world: &mut SceneWorld, owner: Entity, run: &mut Run) {
 mod tests {
     use super::*;
     use crate::transform::Transform;
-    use automata_assets::cutscene::{EventItem, SoundItem, VideoCue, VisKey};
+    use automata_assets::cutscene::{EventItem, LetterboxKey, SoundItem, VideoCue, VisKey};
     use automata_assets::key_clip::{Ease, KeyValue};
     use automata_assets::KeyClip;
 
@@ -1242,6 +1267,116 @@ mod tests {
         }
         let s = crate::weather_status(&world).unwrap();
         assert_eq!(s.preset(), Some("rain"));
+    }
+
+    /// A short cutscene that hides the Ghost, says "creak" and brings the
+    /// bars in, to play inside another.
+    fn door() -> Cutscene {
+        Cutscene {
+            length: 2.0,
+            tracks: vec![
+                CutsceneTrack::Events {
+                    events: vec![EventItem {
+                        time: 0.5,
+                        name: "creak".into(),
+                    }],
+                },
+                CutsceneTrack::Visibility {
+                    entity: "Ghost".into(),
+                    keys: vec![VisKey {
+                        time: 1.5,
+                        visible: false,
+                    }],
+                },
+                CutsceneTrack::Letterbox {
+                    keys: vec![
+                        LetterboxKey {
+                            time: 0.0,
+                            amount: 0.0,
+                            ease: Ease::Linear,
+                        },
+                        LetterboxKey {
+                            time: 1.0,
+                            amount: 1.0,
+                            ease: Ease::Linear,
+                        },
+                    ],
+                },
+            ],
+        }
+    }
+
+    fn outer(inner: &str) -> Cutscene {
+        Cutscene {
+            length: 0.0,
+            tracks: vec![
+                CutsceneTrack::Events {
+                    events: vec![EventItem {
+                        time: 0.5,
+                        name: "knock".into(),
+                    }],
+                },
+                CutsceneTrack::Cutscene {
+                    start: 1.0,
+                    file: inner.into(),
+                    length: 0.0,
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn an_inner_cutscene_plays_on_the_outer_ones_clock() {
+        let dir = temp("nested");
+        let inner = write(&dir, "door.cutscene.ron", &door());
+        let path = write(&dir, "intro.cutscene.ron", &outer(&inner));
+        let (mut world, _, _, ghost) = world();
+        play_cutscene(&mut world, &path, CutsceneOptions::default()).unwrap();
+        // It lasts through the inner one: 1 s, then its 2 s.
+        assert!((cutscene_status(&world).unwrap().length - 3.0).abs() < 1e-5);
+        run_cutscenes(&mut world, 1.0, false);
+        assert_eq!(kinds(&world), vec!["started", "knock"]);
+        assert_eq!(cutscene_overlay(&world).letterbox, 0.0);
+        run_cutscenes(&mut world, 0.5, false);
+        assert_eq!(kinds(&world), vec!["started", "knock", "creak"]);
+        assert!((cutscene_overlay(&world).letterbox - 0.5).abs() < 1e-5);
+        assert!(world.get::<&Hidden>(ghost).is_err());
+        run_cutscenes(&mut world, 1.0, false);
+        assert!(world.get::<&Hidden>(ghost).is_ok(), "the inner key hid it");
+        run_cutscenes(&mut world, 1.0, false);
+        assert!(cutscene_status(&world).is_none());
+        assert_eq!(kinds(&world).last().map(String::as_str), Some("finished"));
+        assert_eq!(cutscene_overlay(&world).letterbox, 0.0, "bars go with it");
+    }
+
+    #[test]
+    fn skipping_lands_an_inner_cutscenes_end_state_too() {
+        let dir = temp("nested-skip");
+        let inner = write(&dir, "door.cutscene.ron", &door());
+        let path = write(&dir, "intro.cutscene.ron", &outer(&inner));
+        let (mut world, _, _, ghost) = world();
+        play_cutscene(&mut world, &path, CutsceneOptions::default()).unwrap();
+        run_cutscenes(&mut world, 0.25, false);
+        run_cutscenes(&mut world, 0.1, true);
+        assert!(world.get::<&Hidden>(ghost).is_ok());
+        // The inner event that hadn't happened yet doesn't fire.
+        assert_eq!(kinds(&world), ["started", "skipped", "finished"]);
+    }
+
+    #[test]
+    fn a_cutscene_inside_itself_still_plays_once() {
+        let dir = temp("nested-loop");
+        let path = dir.join("loop.cutscene.ron").to_string_lossy().into_owned();
+        let mut c = outer(&path);
+        c.length = 0.0;
+        write(&dir, "loop.cutscene.ron", &c);
+        let (mut world, ..) = world();
+        play_cutscene(&mut world, &path, CutsceneOptions::default()).unwrap();
+        // It names itself at 1 s: that part is left out.
+        let status = cutscene_status(&world).unwrap();
+        assert!((status.length - 1.0).abs() < 1e-5, "{}", status.length);
+        run_cutscenes(&mut world, 2.0, false);
+        assert_eq!(kinds(&world), vec!["started", "knock", "finished"]);
     }
 
     #[test]

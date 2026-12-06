@@ -482,7 +482,7 @@ fn apply_physics(ctx: &mut AppContext<'_>, physics_queue: &crate::physics::Physi
     }
 }
 
-/// A plain Game's cutscene fade and subtitle (as of the frame's start,
+/// A plain Game's cutscene fade, bars and subtitle (as of the frame's start,
 /// like `ctx.cutscene`), unless the script host drew them.
 fn cutscene_overlay(
     ctx: &mut AppContext<'_>,

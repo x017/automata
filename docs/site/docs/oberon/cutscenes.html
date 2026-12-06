@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cutscenes · AUTOMATA docs</title>
-<meta name="description" content="A cutscene puts camera shots, animation, keyframes, sounds, videos, show/hide, events, subtitles, fades and weather on one clock. The cutscene is a .cutscene.ron file. A Cutscene Player component…">
+<meta name="description" content="A cutscene puts camera shots, animation, keyframes, sounds, videos, show/hide, events, subtitles, fades, weather, letterbox bars and other cutscenes on one clock. The cutscene is a .cutscene.ron…">
 <meta name="theme-color" content="#000000">
 <link rel="stylesheet" href="../_static/docs.css">
 <script>window.DOCS_ROOT = "../";</script>
@@ -34,7 +34,8 @@
     <article class="prose">
 <h1>Cutscenes</h1>
 <p>A <strong>cutscene</strong> puts camera shots, animation, keyframes, sounds, videos,
-show/hide, events, subtitles, fades and weather on one clock. The cutscene is a
+show/hide, events, subtitles, fades, weather, letterbox bars and other
+cutscenes on one clock. The cutscene is a
 <code>.cutscene.ron</code> file. A <strong>Cutscene Player</strong> component plays it when the
 game starts, or a script plays it with <code>ctx.cutscene.play(...)</code>.</p>
 <p>Cutscenes name scene entities, so one file works in any scene that has
@@ -61,13 +62,14 @@ double-clicking it in Files, with <strong>Window → Timeline</strong>, or from 
 tab's <strong>Open or New Cutscene…</strong> (a new one goes in <code>cutscenes/</code>). With an
 entity selected whose Cutscene Player names a file, the tab opens that
 file.</p>
-<p>Each track is a row under a time ruler. Shots, clips and sounds are
-bars; keys, cues, events and lines are diamonds. Selecting an item shows
+<p>Each track is a row under a time ruler. Shots, clips, sounds and inner
+cutscenes are bars; keys, cues, events and lines are diamonds. Selecting an item shows
 its fields on the right: time, blend and ease, clip, volume, text and so
 on, with a ▾ menu of eases, the project's sounds or video cues.</p>
-<div class="table"><table><thead><tr><th>To</th><th>Do</th></tr></thead><tbody><tr><td>Move the playhead</td><td>Drag in the ruler, type a time, or <strong>←</strong> / <strong>→</strong> a frame, <strong>Home</strong> / <strong>End</strong>.</td></tr><tr><td>Preview</td><td><strong>▶</strong> (or <strong>Space</strong>) plays the cutscene in the scene view, without pressing Play.</td></tr><tr><td>See the shot</td><td><strong>Look Through</strong> (<strong>L</strong>) makes the scene view the cutscene camera at the playhead, with the fade and subtitle over it. Orbiting the view turns it off.</td></tr><tr><td>Key the camera</td><td><strong>+ Shot From View</strong> (<strong>K</strong>) adds a shot where the scene view is, at the playhead. A shot's <strong>Set From View</strong> moves it there.</td></tr><tr><td>Add a track</td><td><strong>+ Track</strong>. Animation, Keyframes, Video and Visibility tracks drive the selected entity, by name.</td></tr><tr><td>Add an item</td><td>Double-click a row, or right-click → <strong>Add to … Here</strong>.</td></tr><tr><td>Move items</td><td>Drag them (a box selects several). They snap to frames, other items and the playhead; hold <strong>Alt</strong> not to.</td></tr><tr><td>Blend or trim</td><td>Drag the handle at the end of a bar: a shot's or clip's blend, a sound's length, a Keyframes clip's length.</td></tr><tr><td>Copy and paste</td><td><strong>Ctrl+C</strong>, <strong>Ctrl+X</strong>, <strong>Ctrl+V</strong> (at the playhead), <strong>Del</strong>, <strong>Ctrl+A</strong>.</td></tr><tr><td>Undo</td><td><strong>Ctrl+Z</strong>, <strong>Ctrl+Shift+Z</strong> or <strong>Ctrl+Y</strong>: each edit or drag is one step.</td></tr></tbody></table></div>
+<div class="table"><table><thead><tr><th>To</th><th>Do</th></tr></thead><tbody><tr><td>Move the playhead</td><td>Drag in the ruler, type a time, or <strong>←</strong> / <strong>→</strong> a frame, <strong>Home</strong> / <strong>End</strong>.</td></tr><tr><td>Preview</td><td><strong>▶</strong> (or <strong>Space</strong>) plays the cutscene in the scene view, without pressing Play.</td></tr><tr><td>See the shot</td><td><strong>Look Through</strong> (<strong>L</strong>) makes the scene view the cutscene camera at the playhead, with the letterbox bars, fade and subtitle over it. Orbiting the view turns it off.</td></tr><tr><td>Key the camera</td><td><strong>+ Shot From View</strong> (<strong>K</strong>) adds a shot where the scene view is, at the playhead. A shot's <strong>Set From View</strong> moves it there.</td></tr><tr><td>Add a track</td><td><strong>+ Track</strong>. Animation, Keyframes, Video and Visibility tracks drive the selected entity, by name.</td></tr><tr><td>Add an item</td><td>Double-click a row, or right-click → <strong>Add to … Here</strong>.</td></tr><tr><td>Move items</td><td>Drag them (a box selects several). They snap to frames, other items and the playhead; hold <strong>Alt</strong> not to.</td></tr><tr><td>Blend or trim</td><td>Drag the handle at the end of a bar: a shot's or clip's blend, a sound's length, a Keyframes clip's length.</td></tr><tr><td>Open an inner cutscene</td><td>Double-click its bar on a Cutscene track, or its <strong>Open</strong> button.</td></tr><tr><td>Copy and paste</td><td><strong>Ctrl+C</strong>, <strong>Ctrl+X</strong>, <strong>Ctrl+V</strong> (at the playhead), <strong>Del</strong>, <strong>Ctrl+A</strong>.</td></tr><tr><td>Undo</td><td><strong>Ctrl+Z</strong>, <strong>Ctrl+Shift+Z</strong> or <strong>Ctrl+Y</strong>: each edit or drag is one step.</td></tr></tbody></table></div>
 <p>Scrubbing poses the scene as the cutscene would at that moment:
-keyframed properties, visibility, characters' clips and the weather. Leaving the
+keyframed properties, visibility, characters' clips and the weather,
+including what inner cutscenes do. Leaving the
 Timeline puts it back as saved, so the pose never ends up in the scene
 file.</p>
 <p><strong>Record</strong> (the <strong>●</strong> beside the playhead) turns edits into keys: move,
@@ -80,6 +82,26 @@ says so, rather than being lost on the next scrub.</p>
 saves with the scene (<strong>Ctrl+S</strong> in the panel saves just the cutscene), on
 Play, and when another cutscene opens. During Play, the playhead follows
 the cutscene that's playing.</p>
+<h3 id="cutscenes-inside-cutscenes">Cutscenes inside cutscenes<a class="anchor" href="#cutscenes-inside-cutscenes" aria-label="Link to this section">#</a></h3>
+<p>A <strong>Cutscene</strong> track plays another cutscene file from its <strong>Start</strong>, on
+this one's clock. Use it to build a long scene from short pieces, or to
+reuse one moment (a door opening, a bow) in several cutscenes. Pick the
+file from the ▾ menu in the side panel.</p>
+<p>The inner cutscene runs as if its items were the outer one's, moved on by
+the start time:</p>
+<ul><li>its shots join the outer camera, and its fade and letterbox keys join
+the outer Fade and Letterbox tracks, so one camera, one fade and one pair
+of bars play;</li><li>its events reach scripts as <code>cutscene:&lt;name&gt;</code>, like the outer one's
+(the news names the outer file);</li><li>the outer cutscene lasts at least until the inner one ends;</li><li>skipping lands the inner cutscene's end state too.</li></ul>
+<p>Inner cutscenes can hold cutscenes of their own, up to eight levels. A
+cutscene that contains itself, directly or through others, plays that
+part once; <code>automata check</code> reports it as an error.</p>
+<h3 id="letterbox-bars">Letterbox bars<a class="anchor" href="#letterbox-bars" aria-label="Link to this section">#</a></h3>
+<p>A <strong>Letterbox</strong> track brings black cinema bars in above and below the
+picture. Each key sets how far in they are (<strong>Bars</strong>, 0 to 1), easing to
+the next. At 1 the picture between them is 2.39:1, however wide the
+screen is. The bars are drawn under the subtitles. A game's own HUD stays
+on top; <code>ctx.cutscene.letterbox</code> tells it how far the bars are in.</p>
 <h3 id="hand-over-to-the-game">Hand over to the game<a class="anchor" href="#hand-over-to-the-game" aria-label="Link to this section">#</a></h3>
 <p>To end a cutscene in the game's own view, key its last shot where the
 game camera will be, with the same field of view, and let its blend land
@@ -111,16 +133,18 @@ seconds from the start, and entities are named.</p>
         <span class="tok-t">Subtitles</span>(lines: [(time: <span class="tok-n">4.0</span>, duration: <span class="tok-n">2.2</span>, text: <span class="tok-s">&quot;intro.welcome&quot;</span>)]),
         <span class="tok-t">Fade</span>(keys: [(time: <span class="tok-n">0.0</span>, color: (<span class="tok-n">0.0</span>, <span class="tok-n">0.0</span>, <span class="tok-n">0.0</span>, <span class="tok-n">1.0</span>)), (time: <span class="tok-n">1.2</span>, color: (<span class="tok-n">0.0</span>, <span class="tok-n">0.0</span>, <span class="tok-n">0.0</span>, <span class="tok-n">0.0</span>))]),
         <span class="tok-t">Weather</span>(cues: [(time: <span class="tok-n">2.0</span>, preset: <span class="tok-s">&quot;rain&quot;</span>, fade: <span class="tok-n">4.0</span>)]),
+        <span class="tok-t">Letterbox</span>(keys: [(time: <span class="tok-n">0.0</span>, amount: <span class="tok-n">0.0</span>), (time: <span class="tok-n">1.0</span>, amount: <span class="tok-n">1.0</span>, ease: <span class="tok-s">&quot;in_out_sine&quot;</span>)]),
+        <span class="tok-t">Cutscene</span>(start: <span class="tok-n">6.0</span>, file: <span class="tok-s">&quot;cutscenes/bow.cutscene.ron&quot;</span>),
     ],
 )</code></pre></div>
-<div class="table"><table><thead><tr><th>Track</th><th>Items</th><th>What they do</th></tr></thead><tbody><tr><td><code>Camera</code></td><td><code>shots</code>: <code>time</code>, <code>eye</code>, <code>target</code>, <code>fov</code>, or <code>through</code> an entity; <code>blend</code> and <code>ease</code></td><td>From each shot's time, the game is seen from <code>eye</code> looking at <code>target</code>. A shot can look <code>through</code> an entity instead: its Camera 3D if it has one, otherwise from the entity along its −Z axis. <code>blend</code> seconds travel from the previous shot along the <code>ease</code> (0 cuts). The scene camera's near and far planes are kept. Before the first shot, the game's camera shows.</td></tr><tr><td><code>Animation</code></td><td><code>entity</code>, <code>clips</code>: <code>time</code>, <code>clip</code> or <code>state</code> (and <code>layer</code>), <code>fade</code>, <code>speed</code>, <code>looping</code></td><td>Plays a model or keyframe clip on the entity, crossfading over <code>fade</code>. With an <a href="animation-graphs.html">animation graph</a>, plays a <code>state</code> instead.</td></tr><tr><td><code>Keyframes</code></td><td><code>entity</code>, <code>start</code>, <code>clip</code></td><td>A whole <a href="keyframe-clips.html">keyframe clip</a> inline, from <code>start</code>. Its tracks animate properties of the named entities (<code>target</code>), or of <code>entity</code> for tracks without one. Bone keys pose <code>entity</code>'s model.</td></tr><tr><td><code>Audio</code></td><td><code>sounds</code>: <code>time</code>, <code>sound</code>, <code>volume</code>, <code>pitch</code>, <code>fade_in</code>, <code>fade_out</code>, <code>duration</code>, <code>looping</code>, <code>keep</code></td><td>Plays sounds, relative to the scene. They stop when the cutscene ends, unless <code>keep: true</code> (music that carries on).</td></tr><tr><td><code>Video</code></td><td><code>entity</code>, <code>cues</code>: <code>time</code>, <code>op</code></td><td><code>Play</code>, <code>Pause</code>, <code>Resume</code> or <code>Stop</code> the entity's <a href="video.html">Video Player</a>.</td></tr><tr><td><code>Visibility</code></td><td><code>entity</code>, <code>keys</code>: <code>time</code>, <code>visible</code></td><td>Shows or hides the entity.</td></tr><tr><td><code>Events</code></td><td><code>events</code>: <code>time</code>, <code>name</code></td><td>Scripts hear <code>cutscene:&lt;name&gt;</code>. <code>started</code>, <code>skipped</code>, <code>stopped</code> and <code>finished</code> are taken (<code>automata check</code> says so).</td></tr><tr><td><code>Subtitles</code></td><td><code>lines</code>: <code>time</code>, <code>duration</code>, <code>text</code></td><td>Text at the bottom of the screen. Text that's a key of the game's <a href="scripting.html#languages">string tables</a> shows in the player's language.</td></tr><tr><td><code>Fade</code></td><td><code>keys</code>: <code>time</code>, <code>color</code>, <code>ease</code></td><td>A colour over the whole screen, blending between keys. The alpha is the cover: <code>(0, 0, 0, 1)</code> is black.</td></tr><tr><td><code>Weather</code></td><td><code>cues</code>: <code>time</code>, <code>preset</code>, <code>fade</code></td><td>Turns the Environment's <a href="../guides/rendering-and-lights.html#weather-in-cutscenes">weather</a> to the preset (<code>clear</code>, <code>rain</code>, <code>storm</code>, <code>snow</code>, <code>sandstorm</code>, <code>fog</code>, <code>windy</code>) over <code>fade</code> seconds. Skipping lands on the last cue's weather.</td></tr></tbody></table></div>
+<div class="table"><table><thead><tr><th>Track</th><th>Items</th><th>What they do</th></tr></thead><tbody><tr><td><code>Camera</code></td><td><code>shots</code>: <code>time</code>, <code>eye</code>, <code>target</code>, <code>fov</code>, or <code>through</code> an entity; <code>blend</code> and <code>ease</code></td><td>From each shot's time, the game is seen from <code>eye</code> looking at <code>target</code>. A shot can look <code>through</code> an entity instead: its Camera 3D if it has one, otherwise from the entity along its −Z axis. <code>blend</code> seconds travel from the previous shot along the <code>ease</code> (0 cuts). The scene camera's near and far planes are kept. Before the first shot, the game's camera shows.</td></tr><tr><td><code>Animation</code></td><td><code>entity</code>, <code>clips</code>: <code>time</code>, <code>clip</code> or <code>state</code> (and <code>layer</code>), <code>fade</code>, <code>speed</code>, <code>looping</code></td><td>Plays a model or keyframe clip on the entity, crossfading over <code>fade</code>. With an <a href="animation-graphs.html">animation graph</a>, plays a <code>state</code> instead.</td></tr><tr><td><code>Keyframes</code></td><td><code>entity</code>, <code>start</code>, <code>clip</code></td><td>A whole <a href="keyframe-clips.html">keyframe clip</a> inline, from <code>start</code>. Its tracks animate properties of the named entities (<code>target</code>), or of <code>entity</code> for tracks without one. Bone keys pose <code>entity</code>'s model.</td></tr><tr><td><code>Audio</code></td><td><code>sounds</code>: <code>time</code>, <code>sound</code>, <code>volume</code>, <code>pitch</code>, <code>fade_in</code>, <code>fade_out</code>, <code>duration</code>, <code>looping</code>, <code>keep</code></td><td>Plays sounds, relative to the scene. They stop when the cutscene ends, unless <code>keep: true</code> (music that carries on).</td></tr><tr><td><code>Video</code></td><td><code>entity</code>, <code>cues</code>: <code>time</code>, <code>op</code></td><td><code>Play</code>, <code>Pause</code>, <code>Resume</code> or <code>Stop</code> the entity's <a href="video.html">Video Player</a>.</td></tr><tr><td><code>Visibility</code></td><td><code>entity</code>, <code>keys</code>: <code>time</code>, <code>visible</code></td><td>Shows or hides the entity.</td></tr><tr><td><code>Events</code></td><td><code>events</code>: <code>time</code>, <code>name</code></td><td>Scripts hear <code>cutscene:&lt;name&gt;</code>. <code>started</code>, <code>skipped</code>, <code>stopped</code> and <code>finished</code> are taken (<code>automata check</code> says so).</td></tr><tr><td><code>Subtitles</code></td><td><code>lines</code>: <code>time</code>, <code>duration</code>, <code>text</code></td><td>Text at the bottom of the screen. Text that's a key of the game's <a href="scripting.html#languages">string tables</a> shows in the player's language.</td></tr><tr><td><code>Fade</code></td><td><code>keys</code>: <code>time</code>, <code>color</code>, <code>ease</code></td><td>A colour over the whole screen, blending between keys. The alpha is the cover: <code>(0, 0, 0, 1)</code> is black.</td></tr><tr><td><code>Weather</code></td><td><code>cues</code>: <code>time</code>, <code>preset</code>, <code>fade</code></td><td>Turns the Environment's <a href="../guides/rendering-and-lights.html#weather-in-cutscenes">weather</a> to the preset (<code>clear</code>, <code>rain</code>, <code>storm</code>, <code>snow</code>, <code>sandstorm</code>, <code>fog</code>, <code>windy</code>) over <code>fade</code> seconds. Skipping lands on the last cue's weather.</td></tr><tr><td><code>Letterbox</code></td><td><code>keys</code>: <code>time</code>, <code>amount</code>, <code>ease</code></td><td>Cinema bars, <code>amount</code> of the way in (0 to 1; at 1 the picture is 2.39:1), blending between keys. Before the first key there are none. Only the first Letterbox track counts.</td></tr><tr><td><code>Cutscene</code></td><td><code>start</code>, <code>file</code></td><td>Plays another cutscene file from <code>start</code>, on this one's clock (see <a href="#cutscenes-inside-cutscenes">Cutscenes inside cutscenes</a>). <code>file</code> is relative to the scene's folder.</td></tr></tbody></table></div>
 <p>The eases are the ones keyframe clips use (<code>linear</code>, <code>in_out_sine</code>,
 <code>out_back</code>…).</p>
 <h2 id="skipping">Skipping<a class="anchor" href="#skipping" aria-label="Link to this section">#</a></h2>
 <p>A skip jumps to the <strong>end state</strong>:</p>
 <ul><li>each Animation track's last clip plays on from where it would be at
 the end, so a looping wave keeps waving;</li><li>visibility is as the last keys leave it;</li><li>keyframed properties are at their end values;</li><li>each video is as its last cue leaves it, so one that plays on into the
-game is started;</li><li><code>keep</code> sounds start; the others don't;</li><li>the weather is the last cue's, at once;</li><li>the camera goes back to the game's.</li></ul>
+game is started;</li><li><code>keep</code> sounds start; the others don't;</li><li>the weather is the last cue's, at once;</li><li>inner cutscenes land their end states too;</li><li>the camera goes back to the game's.</li></ul>
 <p>Events the cutscene hadn't reached <strong>don't fire</strong>. So a script that does
 something on an event should also do it on <code>cutscene:finished</code>, which
 always comes (see the Stage Manager in Curtain Call).</p>
@@ -129,6 +153,7 @@ always comes (see the Stage Manager in Curtain Call).</p>
 ctx.cutscene.skip()        <span class="tok-c"># to the end state (even an unskippable one)</span>
 ctx.cutscene.stop()        <span class="tok-c"># where it is, without the end state</span>
 ctx.cutscene.playing       <span class="tok-c"># and .path, .time, .length, .skippable, .holds_input</span>
+ctx.cutscene.letterbox     <span class="tok-c"># how far the bars are in, 0 to 1</span>
 
 ctx.subscribe(<span class="tok-s">&quot;cutscene:finished&quot;</span>, <span class="tok-k">lambda</span> msg: open_gate())   <span class="tok-c"># msg.data is the file</span>
 ctx.subscribe(<span class="tok-s">&quot;cutscene:door_slam&quot;</span>, <span class="tok-k">lambda</span> msg: shake())      <span class="tok-c"># an Events item</span>
@@ -140,8 +165,8 @@ its events, then <code>cutscene:finished</code>. A skipped one sends
 <code>cutscene:stopped</code>.</p>
 <p>In a game written with <code>at.Game</code> instead of behaviour scripts, <code>ctx.cutscene</code>
 works the same way, with the fade (<code>ctx.cutscene.fade</code>), the subtitle
-(<code>ctx.cutscene.subtitle</code>) and recent news (<code>ctx.cutscene.news</code>, as
-<code>(seq, path, what)</code>). The engine draws the fade and the subtitle as written (string-table keys
+(<code>ctx.cutscene.subtitle</code>), the bars (<code>ctx.cutscene.letterbox</code>) and recent news (<code>ctx.cutscene.news</code>, as
+<code>(seq, path, what)</code>). The engine draws the bars, the fade and the subtitle as written (string-table keys
 are translated only for behaviour scripts). See
 the <a href="../api-reference.html#cutscenes-ctxcutscene">API reference</a>.</p>
 <h2 id="write-one-in-python">Write one in Python<a class="anchor" href="#write-one-in-python" aria-label="Link to this section">#</a></h2>
@@ -159,20 +184,26 @@ chain:</p>
     .event(<span class="tok-n">5.6</span>, <span class="tok-s">&quot;applause&quot;</span>)
     .subtitle(<span class="tok-n">4.0</span>, <span class="tok-s">&quot;Good evening, and welcome!&quot;</span>, <span class="tok-n">2.2</span>)
     .fade(<span class="tok-n">0.0</span>, (<span class="tok-n">0</span>, <span class="tok-n">0</span>, <span class="tok-n">0</span>, <span class="tok-n">1</span>)).fade(<span class="tok-n">1.2</span>, (<span class="tok-n">0</span>, <span class="tok-n">0</span>, <span class="tok-n">0</span>, <span class="tok-n">0</span>))
+    .letterbox(<span class="tok-n">0.0</span>, <span class="tok-n">0.0</span>).letterbox(<span class="tok-n">1.0</span>, <span class="tok-n">1.0</span>, ease=<span class="tok-s">&quot;in_out_sine&quot;</span>)
+    .cutscene(<span class="tok-n">6.0</span>, <span class="tok-s">&quot;cutscenes/bow.cutscene.ron&quot;</span>)
     .save(<span class="tok-s">&quot;cutscenes/opening.cutscene.ron&quot;</span>))</code></pre></div>
 <p><code>at.Cutscene.load(path)</code> reads a file. <code>.problems()</code> lists what
-<code>automata check</code> would say. <code>.fade_at(t)</code> and <code>.subtitle_at(t)</code> sample it,
-and <code>.duration</code>, <code>.tracks</code> and <code>.entities</code> describe it.</p>
+<code>automata check</code> would say. <code>.fade_at(t)</code>, <code>.letterbox_at(t)</code> and
+<code>.subtitle_at(t)</code> sample it, and <code>.duration</code>, <code>.tracks</code> and <code>.entities</code>
+describe it. <code>.expanded(folder=None)</code> returns the cutscene as it plays,
+with its inner cutscenes read and joined in, and a list of what went wrong.</p>
 <h2 id="checks">Checks<a class="anchor" href="#checks" aria-label="Link to this section">#</a></h2>
 <p><code>automata check</code> (and <strong>Build</strong>) report Cutscene Players whose file is
 missing, outside the project or unreadable. They also warn about entity
 names the scene lacks, video cues for entities without a Video Player,
-missing sounds, reserved event names, and a second Play On Start player.</p>
+missing sounds, reserved event names, and a second Play On Start player.
+Inner cutscenes are checked the same way, as part of the outer one. One
+that's missing, or that contains itself, is an error.</p>
     </article>
     <footer class="pager"><a class="prev" href="keyframe-clips.html"><small>Previous</small>Keyframe clips</a><a class="next" href="attachments-and-ik.html"><small>Next</small>Attachments &amp; IK</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/oberon/cutscenes.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#play-a-cutscene">Play a cutscene</a></li><li class="l2"><a href="#the-timeline">The Timeline</a></li><li class="l3"><a href="#hand-over-to-the-game">Hand over to the game</a></li><li class="l2"><a href="#hidden-entities">Hidden entities</a></li><li class="l2"><a href="#the-file">The file</a></li><li class="l2"><a href="#skipping">Skipping</a></li><li class="l2"><a href="#from-scripts">From scripts</a></li><li class="l2"><a href="#write-one-in-python">Write one in Python</a></li><li class="l2"><a href="#checks">Checks</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#play-a-cutscene">Play a cutscene</a></li><li class="l2"><a href="#the-timeline">The Timeline</a></li><li class="l3"><a href="#cutscenes-inside-cutscenes">Cutscenes inside cutscenes</a></li><li class="l3"><a href="#letterbox-bars">Letterbox bars</a></li><li class="l3"><a href="#hand-over-to-the-game">Hand over to the game</a></li><li class="l2"><a href="#hidden-entities">Hidden entities</a></li><li class="l2"><a href="#the-file">The file</a></li><li class="l2"><a href="#skipping">Skipping</a></li><li class="l2"><a href="#from-scripts">From scripts</a></li><li class="l2"><a href="#write-one-in-python">Write one in Python</a></li><li class="l2"><a href="#checks">Checks</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

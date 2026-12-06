@@ -1609,8 +1609,8 @@ class Clip:
 
 class Cutscene:
     """A cutscene file (``.cutscene.ron``): camera shots, animation, keyframe
-    clips, sounds, videos, show/hide, events, subtitles, fades and weather
-    on one clock, bound to scene entities by name. Played by a
+    clips, sounds, videos, show/hide, events, subtitles, fades, weather,
+    letterbox bars and other cutscenes on one clock, bound to scene entities by name. Played by a
     :class:`CutscenePlayer` or ``ctx.cutscene.play(path)``. Builders return
     the cutscene, so calls chain."""
 
@@ -1668,6 +1668,20 @@ class Cutscene:
     ) -> Optional[Dict[str, Any]]:
         """The weather the cues make at ``time``, from ``base`` (clear when
         omitted); ``None`` without weather cues."""
+        ...
+    def letterbox(self, time: float, amount: float, ease: str = "linear") -> "Cutscene":
+        """At ``time`` the cinema bars are ``amount`` (0 to 1) of the way in,
+        travelling to the next key along ``ease``."""
+        ...
+    def cutscene(self, start: float, file: str) -> "Cutscene":
+        """Plays the cutscene in ``file`` from ``start``, on this one's clock."""
+        ...
+    def letterbox_at(self, time: float) -> float: ...
+    def expanded(
+        self, folder: Union[str, "os.PathLike[str]", None] = None
+    ) -> Tuple["Cutscene", List[str]]:
+        """The cutscene as it plays, inner cutscenes read (relative to
+        ``folder``) and joined in, and what went wrong."""
         ...
     def save(self, path: Union[str, "os.PathLike[str]"]) -> None: ...
     def to_ron(self) -> str: ...
@@ -1734,6 +1748,8 @@ class FrameCutscene:
     def fade(self) -> Optional[Tuple[float, float, float, float]]: ...
     @property
     def subtitle(self) -> Optional[str]: ...
+    @property
+    def letterbox(self) -> float: ...
     @property
     def news(self) -> List[Tuple[int, str, str]]:
         """Recent news as ``(seq, path, what)``: ``started``, an event's

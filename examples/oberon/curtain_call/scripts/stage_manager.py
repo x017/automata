@@ -2,8 +2,9 @@
 applauds, and offers an encore when the opening cutscene ends.
 
 The cutscene tells scripts what happens on ``cutscene:<what>`` channels:
-``started``, its own events (``applause`` here), ``skipped``, ``stopped``
-and ``finished``. The message's data is the cutscene file.
+``started``, its own events (``applause`` here, and ``bow`` from the
+applause cutscene it plays inside itself), ``skipped``, ``stopped`` and
+``finished``. The message's data is the cutscene file.
 """
 
 OPENING = "cutscenes/opening.cutscene.ron"
@@ -13,9 +14,11 @@ HOUSE_LIGHTS = ("House Light L", "House Light R")
 def start(entity, ctx):
     entity.attributes["shows"] = 0
     entity.attributes["applause"] = 0
+    entity.attributes["bows"] = 0
     entity.attributes["curtain"] = "down"
     ctx.subscribe("cutscene:started", lambda msg: opened(entity))
     ctx.subscribe("cutscene:applause", lambda msg: applause(entity, ctx))
+    ctx.subscribe("cutscene:bow", lambda msg: bow(entity))
     ctx.subscribe("cutscene:finished", lambda msg: finished(entity, ctx))
 
 
@@ -27,6 +30,10 @@ def opened(entity):
 def applause(entity, ctx):
     entity.attributes["applause"] += 1
     house_lights(ctx, True)
+
+
+def bow(entity):
+    entity.attributes["bows"] += 1
 
 
 def finished(entity, ctx):

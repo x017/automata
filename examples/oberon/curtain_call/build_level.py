@@ -17,8 +17,12 @@ when the game starts. Over eight seconds the cutscene:
   with subtitles;
 * fires an ``applause`` event, which the Stage Manager's script hears on
   ``cutscene:applause`` and answers by bringing the house lights back up;
-* cuts back to the wide shot and dips to black before handing back to the
-  game's camera.
+* brings cinema bars in once the fade is done, and takes them out again
+  before the end (a Letterbox track);
+* cuts back to the wide shot, where a second, short cutscene plays inside
+  this one (``cutscenes/applause.cutscene.ron``, on a Cutscene track): an
+  "(Applause)" line and a ``bow`` event the Stage Manager counts;
+* dips to black before handing back to the game's camera.
 
 Enter, Space, or a gamepad's Start or A skips it to its end state. When it
 ends, the Stage Manager offers an encore: press **R** to play it again.
@@ -34,6 +38,7 @@ import automata as at
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODEL = "models/mannequin.glb"
 OPENING = "cutscenes/opening.cutscene.ron"
+APPLAUSE = "cutscenes/applause.cutscene.ron"
 
 STAGE = (0.33, 0.24, 0.17, 1.0)
 HALL = (0.16, 0.15, 0.16, 1.0)
@@ -49,6 +54,15 @@ WIDE_EYE = (0.0, 2.4, 9.0)
 WIDE_TARGET = (0.0, 1.5, 0.0)
 
 HOUSE_LIGHTS = ("House Light L", "House Light R")
+
+
+def applause():
+    """The short cutscene the opening plays inside itself at 6.3 s."""
+    return (
+        at.Cutscene(1.2)
+        .subtitle(0.0, "(Applause)", 1.2)
+        .event(0.3, "bow")
+    )
 
 
 def opening():
@@ -78,6 +92,11 @@ def opening():
         .subtitle(1.4, "The curtain rises.", 1.8)
         .subtitle(4.0, "Good evening, and welcome!", 2.2)
         .event(5.6, "applause")
+        .letterbox(1.2, 0.0)
+        .letterbox(2.2, 1.0, ease="in_out_sine")
+        .letterbox(6.8, 1.0)
+        .letterbox(7.6, 0.0, ease="in_out_sine")
+        .cutscene(6.3, APPLAUSE)
     )
     for name in HOUSE_LIGHTS:
         cut.hide(0.8, name)
@@ -142,6 +161,7 @@ def build():
 
 def main():
     opening().save(os.path.join(HERE, OPENING))
+    applause().save(os.path.join(HERE, APPLAUSE))
     path = os.path.join(HERE, "level.ron")
     build().save(path)
     print(f"wrote {path}")

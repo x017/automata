@@ -1,6 +1,7 @@
 // A cutscene: tracks of shots, clips, keys, sounds, video, show/hide,
-// events, subtitles and fades, bound to scene entities by name. Played by
-// a Cutscene Player component or ctx.cutscene.play(path).
+// events, subtitles, fades, weather, letterbox bars and other cutscenes,
+// bound to scene entities by name. Played by a Cutscene Player component
+// or ctx.cutscene.play(path).
 (
     length: 8.0,
     tracks: [
@@ -149,6 +150,32 @@
                     name: "applause",
                 ),
             ],
+        ),
+        Letterbox(
+            keys: [
+                (
+                    time: 1.2,
+                    amount: 0.0,
+                ),
+                (
+                    time: 2.2,
+                    amount: 1.0,
+                    ease: "in_out_sine",
+                ),
+                (
+                    time: 6.8,
+                    amount: 1.0,
+                ),
+                (
+                    time: 7.6,
+                    amount: 0.0,
+                    ease: "in_out_sine",
+                ),
+            ],
+        ),
+        Cutscene(
+            start: 6.3,
+            file: "cutscenes/applause.cutscene.ron",
         ),
         Visibility(
             entity: "House Light L",

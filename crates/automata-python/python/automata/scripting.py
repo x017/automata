@@ -542,7 +542,7 @@ class _EngineBackend(api.Backend):
             "path": cut.path, "time": cut.time, "length": cut.length,
             "skippable": cut.skippable, "hold": cut.holds_input,
             "fade": None if fade is None else list(fade), "sub": cut.subtitle,
-            "news": news,
+            "bars": cut.letterbox, "news": news,
         }
 
     def cutscene_request(self, op: list) -> None:

@@ -842,6 +842,7 @@ queued after F1 in ROADMAP's run order and can move up at any time.
 | **G1c** | **Bone posing**: rotate a rigged model's bones in the viewport and key them into a `.clip.ron`, with mirror-pose and rest-pose buttons. | M |
 | **G2a** | **Cutscene runtime**: the `.cutscene.ron` format, every track kind, `Hidden` / `entity.visible`, `ctx.cutscene`, the Cutscene component, skipping to the end state, both runners, `at.Cutscene`, `automata check`. | M |
 | **G2b** | **Oberon Timeline**: the editor tab, preview through the cutscene camera, Add Shot From View, trimming and snapping, Record; an example intro cutscene that hands over to the game. | L |
+| **G2c** | **Cutscenes in cutscenes, and letterbox bars**: a Cutscene track playing another `.cutscene.ron` on the parent's clock (scrub, skip, check for cycles, open from the Timeline), and a Letterbox track. Done. | M |
 
 ### Still open
 
@@ -1113,8 +1114,13 @@ Status: K1 is done.
   players joining mid-fade start where it is. Clients' own changes are
   ignored with a note.
 
-Next is G2c (cutscenes in cutscenes, and letterbox bars), then K3a: graph
-shaders.
+- **G2c** (track G, asked for after K2b): a cutscene can play another
+  inside it on its own clock, and a Letterbox track brings cinema bars in
+  and out. Scrubbing, skipping and the Timeline treat the inner one as if
+  its tracks were the parent's; `automata check` catches a cutscene inside
+  itself. Curtain Call shows both.
+
+Next is K3a: graph shaders.
 
 ### Still open
 

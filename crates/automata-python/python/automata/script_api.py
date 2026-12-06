@@ -9264,11 +9264,31 @@ class Cutscene:
         st = self._st()
         return bool(st and st.get("hold"))
 
+    @property
+    def letterbox(self) -> float:
+        """How far the cutscene's letterbox bars are in, 0 to 1 (0 when
+        none is playing): a HUD can move out of their way."""
+        st = self._st()
+        return 0.0 if st is None else float(st.get("bars") or 0.0)
+
     def __repr__(self):
         st = self._st()
         if st is None:
             return "Cutscene(none playing)"
         return f"Cutscene({st.get('path')!r} at {float(st.get('time', 0.0)):.2f}s)"
+
+
+LETTERBOX_ASPECT = 2.39
+
+
+def letterbox_bar(amount: float, width: float, height: float) -> float:
+    """The height of each letterbox bar on a ``width`` x ``height`` screen
+    with the bars ``amount`` (0 to 1) of the way in: at 1 the picture
+    between them is 2.39:1 (none on a screen already wider)."""
+    if width <= 0.0 or height <= 0.0 or amount != amount:
+        return 0.0
+    full = max(0.0, (height - width / LETTERBOX_ASPECT) * 0.5)
+    return full * min(1.0, max(0.0, amount))
 
 
 WEATHER_PRESETS = ("clear", "rain", "storm", "snow", "sandstorm", "fog", "windy")
@@ -11712,12 +11732,17 @@ class ScriptHost:
             self.publish(Message(f"cutscene:{channel}", path, None, channel))
 
     def _draw_cutscene(self):
-        """The playing cutscene's fade and subtitle, over everything."""
+        """The playing cutscene's letterbox bars, fade and subtitle, over
+        everything (the bars under the subtitle)."""
         st = self._cutscene
         if st is None:
             return
         hud = self.ctx.hud
         w, h = hud.size
+        bar = letterbox_bar(float(st.get("bars") or 0.0), float(w), float(h))
+        if bar > 0.0:
+            hud.rect(w / 2.0, bar / 2.0, float(w), bar, (0.0, 0.0, 0.0, 1.0))
+            hud.rect(w / 2.0, h - bar / 2.0, float(w), bar, (0.0, 0.0, 0.0, 1.0))
         fade = st.get("fade")
         if fade and float(fade[3]) > 0.0:
             hud.rect(w / 2.0, h / 2.0, float(w), float(h), tuple(fade))

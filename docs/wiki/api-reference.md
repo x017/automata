@@ -1031,9 +1031,12 @@ cut = (at.Cutscene(length=0.0)                   # 0: up to its last item
     .event(time, name)                           # scripts hear cutscene:<name>
     .subtitle(time, text, duration)              # text or a string-table key
     .fade(time, (r, g, b, a), ease="linear")
-    .weather(time, preset, fade=0))              # a weather cue (see Weather)
+    .weather(time, preset, fade=0)               # a weather cue (see Weather)
+    .letterbox(time, amount, ease="linear")      # cinema bars, 0 to 1 of the way in
+    .cutscene(start, file))                      # another cutscene, from start
 cut.save("cutscenes/intro.cutscene.ron");  at.Cutscene.load(path)
 cut.problems(); cut.fade_at(t); cut.subtitle_at(t); cut.weather_at(t, base=None)
+cut.letterbox_at(t); cut.expanded(folder=None) -> (Cutscene, [problem])
 cut.length; cut.duration; cut.tracks; cut.entities
 
 at.CutscenePlayer("cutscenes/intro.cutscene.ron", play_on_start=False, skippable=True, hold_input=True)
@@ -1043,12 +1046,13 @@ ctx.cutscene.play(path, skippable=True, hold_input=True)   # ValueError if it do
 ctx.cutscene.skip() / stop()
 ctx.cutscene.playing / path / time / length / skippable / holds_input
 ctx.cutscene.fade -> (r, g, b, a) | None;  ctx.cutscene.subtitle -> str | None
+ctx.cutscene.letterbox -> float                  # the bars, 0 to 1
 ctx.cutscene.news -> [(seq, path, what)]         # started, <event>, skipped, stopped, finished
 view.visible                                     # read; assign to show or hide
 ```
 
-Requests apply after the frame's update. The engine draws the fade and
-subtitle over the game. While a cutscene that holds input plays, the
+Requests apply after the frame's update. The engine draws the letterbox
+bars, fade and subtitle over the game. While a cutscene that holds input plays, the
 built-in player and vehicle controls rest; Enter, Space, or a gamepad's
 Start or A skips a skippable one.
 

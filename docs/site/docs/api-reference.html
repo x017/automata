@@ -846,9 +846,12 @@ playing (see <a href="oberon/cutscenes.html">Cutscenes</a>):</p>
     .event(time, name)                           <span class="tok-c"># scripts hear cutscene:&lt;name&gt;</span>
     .subtitle(time, text, duration)              <span class="tok-c"># text or a string-table key</span>
     .fade(time, (r, g, b, a), ease=<span class="tok-s">&quot;linear&quot;</span>)
-    .weather(time, preset, fade=<span class="tok-n">0</span>))              <span class="tok-c"># a weather cue (see Weather)</span>
+    .weather(time, preset, fade=<span class="tok-n">0</span>)               <span class="tok-c"># a weather cue (see Weather)</span>
+    .letterbox(time, amount, ease=<span class="tok-s">&quot;linear&quot;</span>)      <span class="tok-c"># cinema bars, 0 to 1 of the way in</span>
+    .cutscene(start, file))                      <span class="tok-c"># another cutscene, from start</span>
 cut.save(<span class="tok-s">&quot;cutscenes/intro.cutscene.ron&quot;</span>);  at.Cutscene.load(path)
 cut.problems(); cut.fade_at(t); cut.subtitle_at(t); cut.weather_at(t, base=<span class="tok-b">None</span>)
+cut.letterbox_at(t); cut.expanded(folder=<span class="tok-b">None</span>) -&gt; (Cutscene, [problem])
 cut.length; cut.duration; cut.tracks; cut.entities
 
 at.CutscenePlayer(<span class="tok-s">&quot;cutscenes/intro.cutscene.ron&quot;</span>, play_on_start=<span class="tok-b">False</span>, skippable=<span class="tok-b">True</span>, hold_input=<span class="tok-b">True</span>)
@@ -858,10 +861,11 @@ ctx.cutscene.play(path, skippable=<span class="tok-b">True</span>, hold_input=<s
 ctx.cutscene.skip() / stop()
 ctx.cutscene.playing / path / time / length / skippable / holds_input
 ctx.cutscene.fade -&gt; (r, g, b, a) | <span class="tok-b">None</span>;  ctx.cutscene.subtitle -&gt; <span class="tok-b">str</span> | <span class="tok-b">None</span>
+ctx.cutscene.letterbox -&gt; <span class="tok-b">float</span>                  <span class="tok-c"># the bars, 0 to 1</span>
 ctx.cutscene.news -&gt; [(seq, path, what)]         <span class="tok-c"># started, &lt;event&gt;, skipped, stopped, finished</span>
 view.visible                                     <span class="tok-c"># read; assign to show or hide</span></code></pre></div>
-<p>Requests apply after the frame's update. The engine draws the fade and
-subtitle over the game. While a cutscene that holds input plays, the
+<p>Requests apply after the frame's update. The engine draws the letterbox
+bars, fade and subtitle over the game. While a cutscene that holds input plays, the
 built-in player and vehicle controls rest; Enter, Space, or a gamepad's
 Start or A skips a skippable one.</p>
 <h3 id="weather-ctxweather">Weather (ctx.weather)<a class="anchor" href="#weather-ctxweather" aria-label="Link to this section">#</a></h3>

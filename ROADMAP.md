@@ -1846,7 +1846,7 @@ attached props follow. Example:
 bone keys. Not yet: laying keyed bones over a playing clip, and keying IK
 targets (left open in NEXT_PLANS #9).
 
-### G2. Cutscenes 🟡 L
+### G2. Cutscenes ✅ L
 A timeline of tracks bound to scene entities: camera shots, animations,
 keyframes, sounds, video, show/hide, events, subtitles and fades.
 
@@ -1929,7 +1929,7 @@ follow camera's pose, so the player walks off without a cut (Hold Input
 does the waiting). Its mannequin adds Walk and Jog from the same CC0
 library, packed by `pose_studio/pack_mannequin.py`.
 
-#### G2c. Cutscenes in cutscenes, and letterbox bars ⬜ M
+#### G2c. Cutscenes in cutscenes, and letterbox bars ✅ M
 Asked for after K2b. A **Cutscene** track plays another `.cutscene.ron`
 from a time, on the parent's clock: a shared ending, a reused camera
 move, a long sequence split into scenes. Scrubbing the Timeline poses
@@ -1947,6 +1947,26 @@ Decided with the user after K2b:
 - Keying IK targets (a hand reaching a lever): not now. Bone keys already
   pose characters. IK keys need IK solved while a cutscene plays, which
   is worth doing only once a game needs it.
+
+Done: a `Cutscene` track (`start`, `file`) plays another `.cutscene.ron`
+on the parent's clock. Inner cutscenes are expanded when loaded: their
+tracks join the parent's, moved to the inner start (camera, fade and
+letterbox keys merge into the parent's own track of that kind), so
+playing, scrubbing, skipping to the end state and the Timeline preview all
+behave as if the inner tracks were written in the parent. Nesting goes up
+to 8 deep; `automata check` and the Timeline report a cutscene inside
+itself (directly or through others) and an inner file that's missing.
+In the Timeline an inner cutscene is a bar as long as it plays;
+double-clicking it opens that file, and its File ▾ picks the project's
+cutscenes. A `Letterbox` track eases the bars between keys of 0 (none) to
+1 (the picture between them 2.39:1, so wider screens get no bars), drawn
+under the subtitles in both runners, Oberon's Look Through and Python's
+`Game` overlay; scripts read `ctx.cutscene.letterbox`, and `at.Cutscene`
+gains `.letterbox()`, `.cutscene()`, `letterbox_at()` and
+`expanded(folder)`. Example:
+[Curtain Call](examples/oberon/curtain_call/README.md) brings bars in
+after its intro and plays a reused 1.2-second applause cutscene (a
+subtitle and a `bow` event) inside its opening.
 
 ## Track H: Physics
 
@@ -3366,7 +3386,7 @@ Reorder any time by telling me.
 | 80 | K2a Weather runtime | L | ✅ |
 | 81 | K2b Weather in Oberon | M | ✅ |
 | 82 | K2c Weather in multiplayer | S | ✅ |
-| 83 | G2c Cutscenes in cutscenes, and letterbox bars | M | ⬜ |
+| 83 | G2c Cutscenes in cutscenes, and letterbox bars | M | ✅ |
 | 84 | K3a Graph shaders | M | ⬜ |
 | 85 | K3b Oberon Shader Graph editor | L | ⬜ |
 | 86 | L1a Hit volumes | M | ⬜ |

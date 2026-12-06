@@ -162,6 +162,92 @@ def test_a_cutscene_plays_on_start_and_reports_its_news(tmp_path):
     assert seen["playing"][-1] is False and True in seen["playing"]
 
 
+def test_letterbox_keys_and_inner_cutscenes_build_and_expand(tmp_path):
+    inner = intro()
+    inner.save(str(tmp_path / "cutscenes" / "intro.cutscene.ron"))
+    outer = (
+        at.Cutscene()
+        .letterbox(0.0, 0.0)
+        .letterbox(1.0, 1.0, ease="in_out_sine")
+        .cutscene(2.0, "cutscenes/intro.cutscene.ron")
+    )
+    assert outer.tracks == [("Letterbox", ""), ("Cutscene", "cutscenes/intro.cutscene.ron")]
+    assert outer.letterbox_at(0.5) == pytest.approx(0.5)
+    assert outer.letterbox_at(3.0) == 1.0
+    assert outer.problems() == []
+    # Unexpanded, the inner one's items aren't there.
+    assert outer.subtitle_at(2.3) is None
+    full, problems = outer.expanded(tmp_path)
+    assert problems == []
+    assert full.duration == pytest.approx(3.0)
+    assert full.subtitle_at(2.3) == "intro.hello"
+    assert full.fade_at(2.2)[3] == pytest.approx(0.5)
+    # Round trip, and the file holds only the track.
+    path = tmp_path / "cutscenes" / "outer.cutscene.ron"
+    outer.save(str(path))
+    assert at.Cutscene.load(str(path)) == outer
+    assert "Subtitles" not in path.read_text()
+    # A missing file is a problem; so is one inside itself.
+    _, problems = at.Cutscene().cutscene(0.0, "cutscenes/gone.cutscene.ron").expanded(tmp_path)
+    assert "cutscene not found" in problems[0]
+    me = at.Cutscene().cutscene(0.0, "cutscenes/me.cutscene.ron")
+    me.save(str(tmp_path / "cutscenes" / "me.cutscene.ron"))
+    _, problems = me.expanded(tmp_path)
+    assert any("inside itself" in p for p in problems), problems
+    with pytest.raises(ValueError):
+        at.Cutscene().letterbox(0.0, 1.5)
+    with pytest.raises(ValueError):
+        at.Cutscene().cutscene(0.0, "anims/wave.clip.ron")
+
+
+def test_letterbox_bars_crop_to_cinemascope():
+    bar = api.letterbox_bar(1.0, 1920.0, 1080.0)
+    assert (1080.0 - 2 * bar) * api.LETTERBOX_ASPECT == pytest.approx(1920.0, abs=0.01)
+    assert api.letterbox_bar(0.5, 1920.0, 1080.0) == pytest.approx(bar / 2)
+    assert api.letterbox_bar(1.0, 3000.0, 1000.0) == 0.0
+    assert api.letterbox_bar(float("nan"), 1920.0, 1080.0) == 0.0
+
+
+def test_an_inner_cutscene_plays_inside_and_the_bars_come_in(tmp_path):
+    at.set_asset_root(str(tmp_path))
+    intro().save(str(tmp_path / "cutscenes" / "intro.cutscene.ron"))
+    (
+        at.Cutscene()
+        .event(0.1, "knock")
+        .letterbox(0.0, 0.0)
+        .letterbox(0.5, 1.0)
+        .cutscene(0.5, "cutscenes/intro.cutscene.ron")
+        .save(str(tmp_path / "cutscenes" / "outer.cutscene.ron"))
+    )
+    seen = {}
+
+    def update(ctx):
+        c = ctx.cutscene
+        seen["news"] = [n[2] for n in c.news]
+        if ctx.time.frame == 2:
+            seen["length"] = c.length
+        if ctx.time.frame == 25:  # 0.4 s in
+            seen["early"] = (c.letterbox, ctx.scene["Ghost"].visible)
+        if ctx.time.frame == 60:  # ~1 s in: the intro ~0.5 s in, its line up
+            seen["late"] = (c.letterbox, c.subtitle)
+        if ctx.time.frame == 80:  # past the intro's 0.5 s show key
+            seen["ghost"] = ctx.scene["Ghost"].visible
+
+    game = at.Game(headless=True, fixed_delta=1 / 60)
+    game.load_scene(
+        at.Scene()
+        .add(at.Entity("Director").add(at.CutscenePlayer("cutscenes/outer.cutscene.ron",
+                                                         play_on_start=True)))
+        .add(at.Entity("Ghost").add(at.Transform()).add(at.Hidden()))
+    )
+    game.run(update, max_frames=110)
+    assert seen["length"] == pytest.approx(1.5)
+    assert seen["early"][0] == pytest.approx(0.8, abs=0.05) and not seen["early"][1]
+    assert seen["late"] == (1.0, "intro.hello")
+    assert seen["ghost"], "the intro's Visibility key showed it"
+    assert seen["news"] == ["started", "knock", "boom", "finished"]
+
+
 def test_scripts_play_skip_and_stop(tmp_path):
     seen = {}
 

@@ -15,6 +15,12 @@
 //! | [`CutsceneTrack::Subtitles`] | Lines of text (string-table keys) shown for a while. |
 //! | [`CutsceneTrack::Fade`] | A full-screen colour fading in and out. |
 //! | [`CutsceneTrack::Weather`] | Turns the weather to a preset at set times, fading over a few seconds. |
+//! | [`CutsceneTrack::Letterbox`] | Cinema bars above and below the picture, eased in and out. |
+//! | [`CutsceneTrack::Cutscene`] | Another cutscene file, played from a time on this one's clock. |
+//!
+//! A cutscene holding others is played [expanded](Cutscene::expanded): each
+//! inner cutscene's items join this one's, moved to its start, so its shots,
+//! fades and bars join this one's camera, Fade and Letterbox tracks.
 //!
 //! `automata_scene` plays them on the ECS world (both runners share it);
 //! scripts start, skip and watch them with `ctx.cutscene`.
@@ -282,6 +288,38 @@ pub struct WeatherCue {
     pub fade: f32,
 }
 
+/// A Letterbox key: how far the bars are in at a time (`0` none, `1` the
+/// picture cropped to cinemascope, 2.39:1), eased toward the next key.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct LetterboxKey {
+    /// When (s).
+    pub time: f32,
+    /// How far in, 0 to 1.
+    pub amount: f32,
+    /// The ease toward the next key.
+    #[serde(default, skip_serializing_if = "is_linear")]
+    pub ease: Ease,
+}
+
+/// The picture's width over height with the bars fully in (cinemascope).
+pub const LETTERBOX_ASPECT: f32 = 2.39;
+
+/// The height of each bar, in pixels, on a `width` × `height` screen with
+/// the bars `amount` (0 to 1) of the way in: at 1 the picture between them
+/// is [`LETTERBOX_ASPECT`] wide, whatever the screen's shape (none on a
+/// screen already wider than that).
+#[must_use]
+pub fn letterbox_bar(amount: f32, width: f32, height: f32) -> f32 {
+    if !(amount.is_finite() && width > 0.0 && height > 0.0) {
+        return 0.0;
+    }
+    let full = ((height - width / LETTERBOX_ASPECT) * 0.5).max(0.0);
+    full * amount.clamp(0.0, 1.0)
+}
+
+/// The most levels of cutscenes inside cutscenes, counting the outermost.
+pub const MAX_NESTING: usize = 8;
+
 /// A Fade track's key: at `time` the screen is covered by `color` (its
 /// alpha says how much), travelling to the next key's with `ease`.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -370,6 +408,24 @@ pub enum CutsceneTrack {
         #[serde(default)]
         cues: Vec<WeatherCue>,
     },
+    /// Cinema bars above and below the picture.
+    Letterbox {
+        /// The keys, by time.
+        #[serde(default)]
+        keys: Vec<LetterboxKey>,
+    },
+    /// Another cutscene, played from `start` on this one's clock.
+    Cutscene {
+        /// When it starts (s).
+        #[serde(default)]
+        start: f32,
+        /// The `.cutscene.ron` file, relative to the scene's folder.
+        file: String,
+        /// How long it plays (s), once [expanded](Cutscene::expanded)
+        /// (`0` before: unknown).
+        #[serde(skip)]
+        length: f32,
+    },
 }
 
 impl CutsceneTrack {
@@ -387,6 +443,8 @@ impl CutsceneTrack {
             CutsceneTrack::Subtitles { .. } => "Subtitles",
             CutsceneTrack::Fade { .. } => "Fade",
             CutsceneTrack::Weather { .. } => "Weather",
+            CutsceneTrack::Letterbox { .. } => "Letterbox",
+            CutsceneTrack::Cutscene { .. } => "Cutscene",
         }
     }
 
@@ -420,6 +478,8 @@ impl CutsceneTrack {
             }
             CutsceneTrack::Fade { keys } => max(&mut keys.iter().map(|k| k.time)),
             CutsceneTrack::Weather { cues } => max(&mut cues.iter().map(|c| c.time + c.fade)),
+            CutsceneTrack::Letterbox { keys } => max(&mut keys.iter().map(|k| k.time)),
+            CutsceneTrack::Cutscene { start, length, .. } => start + length.max(0.0),
         }
     }
 
@@ -439,6 +499,8 @@ impl CutsceneTrack {
             CutsceneTrack::Subtitles { lines } => by(lines, |l| l.time),
             CutsceneTrack::Fade { keys } => by(keys, |k| k.time),
             CutsceneTrack::Weather { cues } => by(cues, |c| c.time),
+            CutsceneTrack::Letterbox { keys } => by(keys, |k| k.time),
+            CutsceneTrack::Cutscene { .. } => {}
         }
     }
 
@@ -447,7 +509,9 @@ impl CutsceneTrack {
         match self {
             CutsceneTrack::Camera { shots } => shots.iter().map(|s| s.time).collect(),
             CutsceneTrack::Animation { clips, .. } => clips.iter().map(|c| c.time).collect(),
-            CutsceneTrack::Keyframes { start, .. } => vec![*start],
+            CutsceneTrack::Keyframes { start, .. } | CutsceneTrack::Cutscene { start, .. } => {
+                vec![*start]
+            }
             CutsceneTrack::Audio { sounds } => sounds.iter().map(|s| s.time).collect(),
             CutsceneTrack::Video { cues, .. } => cues.iter().map(|c| c.time).collect(),
             CutsceneTrack::Visibility { keys, .. } => keys.iter().map(|k| k.time).collect(),
@@ -455,7 +519,74 @@ impl CutsceneTrack {
             CutsceneTrack::Subtitles { lines } => lines.iter().map(|l| l.time).collect(),
             CutsceneTrack::Fade { keys } => keys.iter().map(|k| k.time).collect(),
             CutsceneTrack::Weather { cues } => cues.iter().map(|c| c.time).collect(),
+            CutsceneTrack::Letterbox { keys } => keys.iter().map(|k| k.time).collect(),
         }
+    }
+
+    /// The track moved `by` seconds later, without the items that start
+    /// after `until` (before moving): an inner cutscene's track joining
+    /// its parent.
+    #[must_use]
+    pub fn shifted(&self, by: f32, until: f32) -> Self {
+        fn keep<T: Clone>(items: &[T], time: impl Fn(&T) -> f32, until: f32) -> Vec<T> {
+            items
+                .iter()
+                .filter(|i| time(i) <= until + 1e-4)
+                .cloned()
+                .collect()
+        }
+        let mut out = match self {
+            CutsceneTrack::Camera { shots } => CutsceneTrack::Camera {
+                shots: keep(shots, |s| s.time, until),
+            },
+            CutsceneTrack::Animation { entity, clips } => CutsceneTrack::Animation {
+                entity: entity.clone(),
+                clips: keep(clips, |c| c.time, until),
+            },
+            CutsceneTrack::Audio { sounds } => CutsceneTrack::Audio {
+                sounds: keep(sounds, |s| s.time, until),
+            },
+            CutsceneTrack::Video { entity, cues } => CutsceneTrack::Video {
+                entity: entity.clone(),
+                cues: keep(cues, |c| c.time, until),
+            },
+            CutsceneTrack::Visibility { entity, keys } => CutsceneTrack::Visibility {
+                entity: entity.clone(),
+                keys: keep(keys, |k| k.time, until),
+            },
+            CutsceneTrack::Events { events } => CutsceneTrack::Events {
+                events: keep(events, |e| e.time, until),
+            },
+            CutsceneTrack::Subtitles { lines } => CutsceneTrack::Subtitles {
+                lines: keep(lines, |l| l.time, until),
+            },
+            CutsceneTrack::Fade { keys } => CutsceneTrack::Fade {
+                keys: keep(keys, |k| k.time, until),
+            },
+            CutsceneTrack::Weather { cues } => CutsceneTrack::Weather {
+                cues: keep(cues, |c| c.time, until),
+            },
+            CutsceneTrack::Letterbox { keys } => CutsceneTrack::Letterbox {
+                keys: keep(keys, |k| k.time, until),
+            },
+            other => other.clone(),
+        };
+        match &mut out {
+            CutsceneTrack::Camera { shots } => shots.iter_mut().for_each(|s| s.time += by),
+            CutsceneTrack::Animation { clips, .. } => clips.iter_mut().for_each(|c| c.time += by),
+            CutsceneTrack::Keyframes { start, .. } | CutsceneTrack::Cutscene { start, .. } => {
+                *start += by;
+            }
+            CutsceneTrack::Audio { sounds } => sounds.iter_mut().for_each(|s| s.time += by),
+            CutsceneTrack::Video { cues, .. } => cues.iter_mut().for_each(|c| c.time += by),
+            CutsceneTrack::Visibility { keys, .. } => keys.iter_mut().for_each(|k| k.time += by),
+            CutsceneTrack::Events { events } => events.iter_mut().for_each(|e| e.time += by),
+            CutsceneTrack::Subtitles { lines } => lines.iter_mut().for_each(|l| l.time += by),
+            CutsceneTrack::Fade { keys } => keys.iter_mut().for_each(|k| k.time += by),
+            CutsceneTrack::Weather { cues } => cues.iter_mut().for_each(|c| c.time += by),
+            CutsceneTrack::Letterbox { keys } => keys.iter_mut().for_each(|k| k.time += by),
+        }
+        out
     }
 }
 
@@ -482,8 +613,9 @@ pub struct CameraSample<'a> {
 }
 
 const HEADER: &str = "// A cutscene: tracks of shots, clips, keys, sounds, video, show/hide,\n\
-// events, subtitles, fades and weather, bound to scene entities by name. Played by\n\
-// a Cutscene Player component or ctx.cutscene.play(path).\n";
+// events, subtitles, fades, weather, letterbox bars and other cutscenes,\n\
+// bound to scene entities by name. Played by a Cutscene Player component\n\
+// or ctx.cutscene.play(path).\n";
 
 fn ron_options() -> ron::Options {
     ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
@@ -493,6 +625,36 @@ fn ron_options() -> ron::Options {
 #[must_use]
 pub fn lerp(a: f32, b: f32, w: f32) -> f32 {
     a + (b - a) * w
+}
+
+/// A cutscene path as nesting compares them (`/` separators, no `./`).
+fn norm_path(path: &str) -> String {
+    path.trim()
+        .replace('\\', "/")
+        .trim_start_matches("./")
+        .to_string()
+}
+
+/// Adds an inner cutscene's (moved) track to its parent's: shots, fade
+/// keys and letterbox keys into the first track of their kind, so one
+/// camera, fade and pair of bars play; anything else as a track of its own.
+fn join_track(tracks: &mut Vec<CutsceneTrack>, track: CutsceneTrack) {
+    let kind = track.kind();
+    let host = matches!(kind, "Camera" | "Fade" | "Letterbox")
+        .then(|| tracks.iter_mut().find(|t| t.kind() == kind))
+        .flatten();
+    match (host, track) {
+        (Some(CutsceneTrack::Camera { shots }), CutsceneTrack::Camera { shots: more }) => {
+            shots.extend(more);
+        }
+        (Some(CutsceneTrack::Fade { keys }), CutsceneTrack::Fade { keys: more }) => {
+            keys.extend(more);
+        }
+        (Some(CutsceneTrack::Letterbox { keys }), CutsceneTrack::Letterbox { keys: more }) => {
+            keys.extend(more);
+        }
+        (_, track) => tracks.push(track),
+    }
 }
 
 impl Cutscene {
@@ -637,6 +799,172 @@ impl Cutscene {
         (color[3] > 0.001).then_some(color)
     }
 
+    /// How far the letterbox bars are in at `time` (0 to 1, from the first
+    /// Letterbox track): 0 before its first key, the last key's amount
+    /// after its last, eased between.
+    #[must_use]
+    pub fn letterbox_at(&self, time: f32) -> f32 {
+        let Some(keys) = self.tracks.iter().find_map(|t| match t {
+            CutsceneTrack::Letterbox { keys } if !keys.is_empty() => Some(keys),
+            _ => None,
+        }) else {
+            return 0.0;
+        };
+        let i = keys.partition_point(|k| k.time <= time);
+        let amount = if i == 0 {
+            0.0
+        } else if i >= keys.len() {
+            keys[keys.len() - 1].amount
+        } else {
+            let (a, b) = (&keys[i - 1], &keys[i]);
+            let span = b.time - a.time;
+            let w = if span > 0.0 {
+                a.ease.apply(((time - a.time) / span).clamp(0.0, 1.0))
+            } else {
+                1.0
+            };
+            lerp(a.amount, b.amount, w)
+        };
+        if amount.is_finite() {
+            amount.clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    }
+
+    /// The cutscene as it plays: each Cutscene track's file read with
+    /// `load` (a path relative to the scene's folder), expanded in turn,
+    /// and its items moved to the track's start and added to this one's.
+    /// An inner cutscene's shots, fade keys and letterbox keys join the
+    /// first Camera, Fade and Letterbox tracks; its other tracks are added
+    /// as they are. Items after an inner cutscene's own length are left
+    /// out. The Cutscene tracks stay (with their lengths filled in), so the
+    /// whole lasts as long as its inner cutscenes do; players skip them.
+    ///
+    /// Returns the expanded cutscene and what went wrong: files that don't
+    /// load, a cutscene inside itself, more than [`MAX_NESTING`] levels,
+    /// and the inner cutscenes' own problems.
+    pub fn expanded(
+        &self,
+        load: &mut dyn FnMut(&str) -> Result<Arc<Cutscene>, String>,
+    ) -> (Cutscene, Vec<String>) {
+        self.expanded_from("", load)
+    }
+
+    /// [`expanded`](Self::expanded) for the cutscene read from `path`, so
+    /// one that names its own file is caught at once.
+    pub fn expanded_from(
+        &self,
+        path: &str,
+        load: &mut dyn FnMut(&str) -> Result<Arc<Cutscene>, String>,
+    ) -> (Cutscene, Vec<String>) {
+        let mut problems = Vec::new();
+        let own = norm_path(path);
+        let mut stack: Vec<String> = (!own.is_empty()).then_some(own).into_iter().collect();
+        let out = self.expand_in(load, &mut stack, 1, &mut problems);
+        (out, problems)
+    }
+
+    /// Fills in each Cutscene track's length (how long its file plays,
+    /// expanded) without joining anything, for editors drawing the bars.
+    /// `path` is this cutscene's own file. Returns what went wrong, like
+    /// [`expanded_from`](Self::expanded_from).
+    pub fn fill_inner_lengths(
+        &mut self,
+        path: &str,
+        load: &mut dyn FnMut(&str) -> Result<Arc<Cutscene>, String>,
+    ) -> Vec<String> {
+        if !self.has_inner() {
+            return Vec::new();
+        }
+        let (full, problems) = self.expanded_from(path, load);
+        let lengths = full.tracks.iter().filter_map(|t| match t {
+            CutsceneTrack::Cutscene { length, .. } => Some(*length),
+            _ => None,
+        });
+        let mine = self.tracks.iter_mut().filter_map(|t| match t {
+            CutsceneTrack::Cutscene { length, .. } => Some(length),
+            _ => None,
+        });
+        for (slot, length) in mine.zip(lengths) {
+            *slot = length;
+        }
+        problems
+    }
+
+    /// Whether any track is a Cutscene track.
+    #[must_use]
+    pub fn has_inner(&self) -> bool {
+        self.tracks
+            .iter()
+            .any(|t| matches!(t, CutsceneTrack::Cutscene { .. }))
+    }
+
+    fn expand_in(
+        &self,
+        load: &mut dyn FnMut(&str) -> Result<Arc<Cutscene>, String>,
+        stack: &mut Vec<String>,
+        depth: usize,
+        problems: &mut Vec<String>,
+    ) -> Cutscene {
+        let mut out = Cutscene {
+            length: self.length,
+            tracks: Vec::with_capacity(self.tracks.len()),
+        };
+        let mut joining: Vec<CutsceneTrack> = Vec::new();
+        for track in &self.tracks {
+            let CutsceneTrack::Cutscene { start, file, .. } = track else {
+                out.tracks.push(track.clone());
+                continue;
+            };
+            let key = norm_path(file);
+            let mut length = 0.0;
+            if key.is_empty() {
+                problems.push(format!("the Cutscene track at {start}s names no file"));
+            } else if stack.contains(&key) {
+                problems.push(format!(
+                    "{key} is inside itself ({} → {key}); it plays once",
+                    stack.join(" → ")
+                ));
+            } else if depth >= MAX_NESTING {
+                problems.push(format!(
+                    "{key} is more than {MAX_NESTING} cutscenes deep; it's left out"
+                ));
+            } else {
+                match load(&key) {
+                    Err(e) => problems.push(format!("the Cutscene track at {start}s: {e}")),
+                    Ok(inner) => {
+                        for p in inner.problems() {
+                            problems.push(format!("in {key}: {p}"));
+                        }
+                        stack.push(key.clone());
+                        let inner = inner.expand_in(load, stack, depth + 1, problems);
+                        stack.pop();
+                        length = inner.duration();
+                        let begin = if start.is_finite() { *start } else { 0.0 };
+                        joining.extend(
+                            inner
+                                .tracks
+                                .iter()
+                                .filter(|t| !matches!(t, CutsceneTrack::Cutscene { .. }))
+                                .map(|t| t.shifted(begin, length)),
+                        );
+                    }
+                }
+            }
+            out.tracks.push(CutsceneTrack::Cutscene {
+                start: *start,
+                file: file.clone(),
+                length,
+            });
+        }
+        for track in joining {
+            join_track(&mut out.tracks, track);
+        }
+        out.tidy();
+        out
+    }
+
     /// The weather at `time` when it was `base` as the cutscene began:
     /// every Weather track's cues in time order, each fading from the
     /// weather at its moment to its preset (smoothly, as
@@ -711,6 +1039,7 @@ impl Cutscene {
     /// What's wrong with the cutscene, for `automata check` and editors:
     /// items at odd times, tracks missing their entity, animations with
     /// nothing to play, sounds without a file, keyframe clip problems.
+    /// (Inner cutscenes aren't read: see [`Cutscene::expanded`].)
     #[must_use]
     #[allow(clippy::too_many_lines)]
     pub fn problems(&self) -> Vec<String> {
@@ -721,6 +1050,7 @@ impl Cutscene {
         let duration = self.duration();
         let mut cameras = 0;
         let mut fades = 0;
+        let mut bars = 0;
         for (n, track) in self.tracks.iter().enumerate() {
             let who = if track.entity().is_empty() {
                 format!("track {} ({})", n + 1, track.kind())
@@ -877,6 +1207,24 @@ impl Cutscene {
                         }
                     }
                 }
+                CutsceneTrack::Letterbox { keys } => {
+                    bars += 1;
+                    for k in keys {
+                        if !(k.amount.is_finite() && (0.0..=1.0).contains(&k.amount)) {
+                            out.push(format!(
+                                "{who}: the key at {}s brings the bars {} of the way in (0 to 1)",
+                                k.time, k.amount
+                            ));
+                        }
+                    }
+                }
+                CutsceneTrack::Cutscene { file, .. } => {
+                    if file.trim().is_empty() {
+                        out.push(format!("{who} names no cutscene file"));
+                    } else if !file.to_ascii_lowercase().ends_with(EXTENSION) {
+                        out.push(format!("{who}: {file:?} isn't a {EXTENSION} file"));
+                    }
+                }
                 CutsceneTrack::Fade { keys } => {
                     fades += 1;
                     for k in keys {
@@ -899,7 +1247,10 @@ impl Cutscene {
         if fades > 1 {
             out.push("only the first Fade track is used".into());
         }
-        if duration <= 0.0 && !self.tracks.is_empty() {
+        if bars > 1 {
+            out.push("only the first Letterbox track is used".into());
+        }
+        if duration <= 0.0 && !self.tracks.is_empty() && !self.has_inner() {
             out.push("it lasts 0 seconds (give it a length or items later on)".into());
         }
         out
@@ -972,6 +1323,23 @@ pub fn load_cutscene(path: &str) -> Result<Arc<Cutscene>, CutsceneError> {
         .unwrap_or_else(PoisonError::into_inner)
         .insert(key, (stamp, result.clone()));
     result.map_err(invalid)
+}
+
+/// Loads a cutscene ([`load_cutscene`]) as it plays: with its inner
+/// cutscenes [expanded](Cutscene::expanded) into it (read through the same
+/// cache). Returns it with what went wrong inside (missing inner files, a
+/// cutscene inside itself...), which doesn't stop it playing.
+///
+/// # Errors
+/// The file itself is missing or isn't a cutscene.
+pub fn load_expanded(path: &str) -> Result<(Arc<Cutscene>, Vec<String>), CutsceneError> {
+    let cutscene = load_cutscene(path)?;
+    if !cutscene.has_inner() {
+        return Ok((cutscene, Vec::new()));
+    }
+    let (out, problems) =
+        cutscene.expanded_from(path, &mut |p| load_cutscene(p).map_err(|e| e.to_string()));
+    Ok((Arc::new(out), problems))
 }
 
 #[cfg(test)]
@@ -1139,6 +1507,231 @@ mod tests {
         assert!(all.contains("fades for -1s"), "{all}");
         let clear = automata_renderer::Weather::default();
         assert_eq!(c.weather_at(&clear, 1.5), Some(clear));
+    }
+
+    #[test]
+    fn letterbox_keys_ease_and_the_bars_crop_to_cinemascope() {
+        let c = Cutscene::parse(
+            r#"(tracks: [Letterbox(keys: [
+                (time: 1.0, amount: 0.0),
+                (time: 2.0, amount: 1.0),
+                (time: 6.0, amount: 1.0, ease: "in_out_sine"),
+                (time: 7.0, amount: 0.0),
+            ])])"#,
+        )
+        .unwrap();
+        assert_eq!(c.letterbox_at(0.0), 0.0);
+        assert!((c.letterbox_at(1.5) - 0.5).abs() < 1e-5);
+        assert_eq!(c.letterbox_at(4.0), 1.0);
+        assert!((c.letterbox_at(6.5) - 0.5).abs() < 1e-5, "eased, half way");
+        assert_eq!(c.letterbox_at(9.0), 0.0);
+        assert_eq!(c.duration(), 7.0);
+        // Fully in on 1920 × 1080, the picture between is 2.39:1.
+        let bar = letterbox_bar(1.0, 1920.0, 1080.0);
+        assert!(
+            ((1080.0 - 2.0 * bar) * LETTERBOX_ASPECT - 1920.0).abs() < 0.01,
+            "{bar}"
+        );
+        assert!((letterbox_bar(0.5, 1920.0, 1080.0) - bar / 2.0).abs() < 1e-4);
+        assert_eq!(letterbox_bar(1.0, 3000.0, 1000.0), 0.0, "already wider");
+        assert_eq!(letterbox_bar(f32::NAN, 1920.0, 1080.0), 0.0);
+        // A key past 1 is a problem; a second Letterbox track is unused.
+        let mut bad = c.clone();
+        bad.tracks.push(CutsceneTrack::Letterbox {
+            keys: vec![LetterboxKey {
+                time: 0.0,
+                amount: 1.5,
+                ease: Ease::Linear,
+            }],
+        });
+        let all = bad.problems().join("\n");
+        assert!(all.contains("1.5 of the way in"), "{all}");
+        assert!(all.contains("only the first Letterbox track"), "{all}");
+        let back = Cutscene::parse(&c.to_ron()).unwrap();
+        assert_eq!(back, c);
+    }
+
+    /// Cutscenes by file name, as a loader sees them.
+    fn library(files: &[(&str, &str)]) -> BTreeMap<String, Arc<Cutscene>> {
+        files
+            .iter()
+            .map(|(name, text)| {
+                (
+                    (*name).to_string(),
+                    Arc::new(Cutscene::parse(text).unwrap()),
+                )
+            })
+            .collect()
+    }
+
+    fn loader(
+        lib: &BTreeMap<String, Arc<Cutscene>>,
+    ) -> impl FnMut(&str) -> Result<Arc<Cutscene>, String> + '_ {
+        |p| {
+            lib.get(p)
+                .cloned()
+                .ok_or_else(|| format!("cutscene not found: {p}"))
+        }
+    }
+
+    #[test]
+    fn an_inner_cutscene_plays_on_the_parents_clock() {
+        let lib = library(&[(
+            "door.cutscene.ron",
+            r#"(length: 3.0, tracks: [
+                Camera(shots: [(time: 0.0, eye: (1, 1, 1)), (time: 1.0, eye: (2, 2, 2))]),
+                Events(events: [(time: 0.5, name: "creak"), (time: 9.0, name: "too_late")]),
+                Fade(keys: [(time: 2.0, color: (0, 0, 0, 0)), (time: 3.0, color: (0, 0, 0, 1))]),
+                Letterbox(keys: [(time: 0.0, amount: 1.0)]),
+                Subtitles(lines: [(time: 0.0, duration: 2.0, text: "door.creaks")]),
+            ])"#,
+        )]);
+        let parent = Cutscene::parse(
+            r#"(tracks: [
+                Camera(shots: [(time: 0.0, eye: (0, 5, 0)), (time: 10.0, eye: (9, 9, 9))]),
+                Cutscene(start: 2.0, file: "./door.cutscene.ron"),
+            ])"#,
+        )
+        .unwrap();
+        // Unexpanded, the inner one's length isn't known.
+        assert_eq!(parent.duration(), 10.0);
+        assert!(parent.problems().is_empty(), "{:?}", parent.problems());
+        let (full, problems) = parent.expanded_from("intro.cutscene.ron", &mut loader(&lib));
+        // The inner file's own problems come along, named.
+        assert_eq!(
+            problems,
+            vec!["in door.cutscene.ron: track 2 (Events): an item at 9s is after the end (3s)"]
+        );
+        // Its shots join the parent's camera, two seconds on.
+        let times: Vec<f32> = match &full.tracks[0] {
+            CutsceneTrack::Camera { shots } => shots.iter().map(|s| s.time).collect(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(times, vec![0.0, 2.0, 3.0, 10.0]);
+        assert_eq!(full.camera_at(3.5).unwrap().to.eye, [2.0, 2.0, 2.0]);
+        // Its event moves on; the one after its end is left out.
+        let events: Vec<(f32, String)> = full
+            .tracks
+            .iter()
+            .filter_map(|t| match t {
+                CutsceneTrack::Events { events } => Some(events.clone()),
+                _ => None,
+            })
+            .flatten()
+            .map(|e| (e.time, e.name))
+            .collect();
+        assert_eq!(events, vec![(2.5, "creak".to_string())]);
+        // Fade, bars and subtitle, on the parent's clock.
+        assert!(full.fade_at(1.0).is_none());
+        assert_eq!(full.fade_at(5.0).unwrap()[3], 1.0);
+        assert_eq!(full.letterbox_at(1.9), 0.0);
+        assert_eq!(full.letterbox_at(2.0), 1.0);
+        assert_eq!(full.subtitle_at(3.0), Some("door.creaks"));
+        assert_eq!(full.subtitle_at(1.0), None);
+        // The Cutscene track stays, with its length.
+        let inner = full.tracks.iter().find_map(|t| match t {
+            CutsceneTrack::Cutscene { start, length, .. } => Some((*start, *length)),
+            _ => None,
+        });
+        assert_eq!(inner, Some((2.0, 3.0)));
+        // Editors fill in lengths without joining anything.
+        let mut shown = parent.clone();
+        shown.fill_inner_lengths("intro.cutscene.ron", &mut loader(&lib));
+        assert_eq!(shown.tracks.len(), 2);
+        assert_eq!(shown.tracks[1].end(), 5.0);
+        // The file keeps only what was written.
+        assert!(!parent.to_ron().contains("length"), "{}", parent.to_ron());
+        assert_eq!(Cutscene::parse(&parent.to_ron()).unwrap(), parent);
+    }
+
+    #[test]
+    fn a_cutscene_inside_itself_is_caught_and_plays_once() {
+        let lib = library(&[
+            (
+                "a.cutscene.ron",
+                r#"(tracks: [Events(events: [(time: 1.0, name: "a")]), Cutscene(start: 1.0, file: "b.cutscene.ron")])"#,
+            ),
+            (
+                "b.cutscene.ron",
+                r#"(tracks: [Events(events: [(time: 0.5, name: "b")]), Cutscene(start: 1.0, file: "a.cutscene.ron")])"#,
+            ),
+            (
+                "me.cutscene.ron",
+                r#"(tracks: [Cutscene(start: 0.0, file: "me.cutscene.ron")])"#,
+            ),
+        ]);
+        let a = &lib["a.cutscene.ron"];
+        let (full, problems) = a.expanded_from("a.cutscene.ron", &mut loader(&lib));
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(
+            problems[0].contains("a.cutscene.ron is inside itself (a.cutscene.ron → b.cutscene.ron → a.cutscene.ron)"),
+            "{problems:?}"
+        );
+        let mut names: Vec<String> = full
+            .tracks
+            .iter()
+            .filter_map(|t| match t {
+                CutsceneTrack::Events { events } => Some(events.clone()),
+                _ => None,
+            })
+            .flatten()
+            .map(|e| format!("{}@{}", e.name, e.time))
+            .collect();
+        names.sort();
+        assert_eq!(names, vec!["a@1", "b@1.5"]);
+        let me = &lib["me.cutscene.ron"];
+        let (_, problems) = me.expanded_from("me.cutscene.ron", &mut loader(&lib));
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("inside itself"), "{problems:?}");
+        // Without its own path, it's caught one level down.
+        let (_, problems) = me.expanded(&mut loader(&lib));
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("inside itself"), "{problems:?}");
+        // A missing file and an empty one are problems too.
+        let lost = Cutscene::parse(
+            r#"(tracks: [Cutscene(start: 0.0, file: "gone.cutscene.ron"), Cutscene(file: "")])"#,
+        )
+        .unwrap();
+        let (_, problems) = lost.expanded(&mut loader(&lib));
+        let all = problems.join("\n");
+        assert!(
+            all.contains("cutscene not found: gone.cutscene.ron"),
+            "{all}"
+        );
+        assert!(all.contains("names no file"), "{all}");
+        assert!(lost
+            .problems()
+            .join("\n")
+            .contains("names no cutscene file"));
+    }
+
+    #[test]
+    fn nesting_stops_at_the_deepest_level() {
+        let files: Vec<(String, String)> = (0..=MAX_NESTING + 1)
+            .map(|i| {
+                (
+                    format!("n{i}.cutscene.ron"),
+                    format!(
+                        r#"(tracks: [Events(events: [(time: 1.0, name: "e{i}")]), Cutscene(start: 1.0, file: "n{}.cutscene.ron")])"#,
+                        i + 1
+                    ),
+                )
+            })
+            .collect();
+        let refs: Vec<(&str, &str)> = files
+            .iter()
+            .map(|(a, b)| (a.as_str(), b.as_str()))
+            .collect();
+        let lib = library(&refs);
+        let (full, problems) =
+            lib["n0.cutscene.ron"].expanded_from("n0.cutscene.ron", &mut loader(&lib));
+        assert!(problems.iter().any(|p| p.contains("deep")), "{problems:?}");
+        let events = full
+            .tracks
+            .iter()
+            .filter(|t| matches!(t, CutsceneTrack::Events { .. }))
+            .count();
+        assert_eq!(events, MAX_NESTING, "the outermost and seven inside");
     }
 
     #[test]

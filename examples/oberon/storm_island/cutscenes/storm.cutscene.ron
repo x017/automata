@@ -1,6 +1,7 @@
 // A cutscene: tracks of shots, clips, keys, sounds, video, show/hide,
-// events, subtitles, fades and weather, bound to scene entities by name. Played by
-// a Cutscene Player component or ctx.cutscene.play(path).
+// events, subtitles, fades, weather, letterbox bars and other cutscenes,
+// bound to scene entities by name. Played by a Cutscene Player component
+// or ctx.cutscene.play(path).
 (
     tracks: [
         Weather(

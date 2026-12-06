@@ -30,6 +30,8 @@ def test_the_committed_files_match_the_builder(tmp_path):
         assert path.read_text(encoding="utf-8") == f.read(), "run build_level.py"
     saved = at.Cutscene.load(os.path.join(GAME, build_level.OPENING))
     assert saved == build_level.opening(), "run build_level.py"
+    inner = at.Cutscene.load(os.path.join(GAME, build_level.APPLAUSE))
+    assert inner == build_level.applause(), "run build_level.py"
 
 
 def test_the_cutscene_checks_clean_and_names_real_entities():
@@ -40,7 +42,16 @@ def test_the_cutscene_checks_clean_and_names_real_entities():
     assert set(cut.entities) <= names, set(cut.entities) - names
     for kind, _ in cut.tracks:
         assert kind in {"Camera", "Fade", "Keyframes", "Visibility", "Audio", "Animation",
-                        "Subtitles", "Events"}, kind
+                        "Subtitles", "Events", "Letterbox", "Cutscene"}, kind
+    assert ("Cutscene", build_level.APPLAUSE) in cut.tracks
+    # As it plays: the applause joins in at 6.3 s, inside the 8 s.
+    full, problems = cut.expanded(GAME)
+    assert problems == []
+    assert full.duration == pytest.approx(8.0)
+    assert full.subtitle_at(6.5) == "(Applause)"
+    assert cut.subtitle_at(6.5) is None, "only once joined in"
+    assert full.letterbox_at(1.0) == 0.0 and full.letterbox_at(4.0) == 1.0
+    assert 0.0 < full.letterbox_at(7.2) < 1.0
     assert at.Clip.load(os.path.join(GAME, "anims", "wave.clip.ron")).problems() == []
     assert os.path.isfile(os.path.join(GAME, "sounds", "thump.ogg"))
 
@@ -64,6 +75,8 @@ def run(frames, at_frame=None):
             "house": ctx.scene["House Light L"].visible,
             "curtain": ctx.scene["Curtain"].transform.position[1],
             "applause": manager.attributes.get("applause"),
+            "bows": manager.attributes.get("bows"),
+            "bars": c.letterbox,
             "shows": manager.attributes.get("shows"),
         })
         if at_frame is not None:
@@ -89,9 +102,15 @@ def test_a_headless_run_plays_the_opening():
     assert mid["sub"] == "Good evening, and welcome!"
     assert near(frames, 5.0)["applause"] == 0
     assert near(frames, 6.0)["applause"] == 1 and near(frames, 6.0)["house"]
+    # The bars are in for the middle, and out by the end.
+    assert near(frames, 1.0)["bars"] == 0.0 and mid["bars"] == 1.0
+    # The applause cutscene plays inside the opening, on its clock.
+    assert near(frames, 6.5)["sub"] == "(Applause)"
+    assert near(frames, 6.5)["bows"] == 0 and near(frames, 6.8)["bows"] == 1
     end = frames[-1]
     assert not end["playing"] and not end["held"] and end["fade"] is None
-    assert end["actor"] and end["house"] and end["shows"] == 1
+    assert end["actor"] and end["house"] and end["shows"] == 1 and end["bows"] == 1
+    assert end["bars"] == 0.0
 
 
 def test_skipping_jumps_to_the_end_state():
@@ -104,6 +123,7 @@ def test_skipping_jumps_to_the_end_state():
     assert not end["playing"] and end["actor"] and end["curtain"] > 5.0
     # The applause was skipped, but the script turns the lights on at the end.
     assert end["applause"] == 0 and end["house"]
+    assert end["bows"] == 0, "the inner cutscene's event was skipped too"
 
 
 def test_the_encore_plays_it_again():

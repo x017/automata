@@ -2004,7 +2004,8 @@ fn check_layer_names(
 
 /// Checks a Cutscene Player: a file that's set, present inside the project
 /// and reads; what's wrong in it (see
-/// [`automata_assets::cutscene::Cutscene::problems`]); the entities it
+/// [`automata_assets::cutscene::Cutscene::problems`]) and in the
+/// cutscenes inside it, none containing itself; the entities it
 /// names exist (and have a Video Player for its video cues); its sounds
 /// are there; and it's the only one playing on start.
 fn check_cutscene(
@@ -2062,6 +2063,22 @@ fn check_cutscene(
     };
     for problem in cut.problems() {
         out.push(Message::warn(format!("{who}: cutscene {rel}: {problem}")));
+    }
+    // Inner cutscenes: read (relative to the scene's folder), checked, and
+    // their entities and sounds checked with this one's below. One inside
+    // itself (it would play itself again) or missing is an error.
+    let (cut, inner) = cut.expanded_from(rel, &mut |p| {
+        let path = automata_assets::join_relative(base, p);
+        automata_assets::load_cutscene(&path.to_string_lossy()).map_err(|e| e.to_string())
+    });
+    for problem in inner {
+        let text = format!("{who}: cutscene {rel}: {problem}");
+        let serious = problem.contains("inside itself") || problem.contains("cutscene not found");
+        out.push(if serious {
+            Message::error(text)
+        } else {
+            Message::warn(text)
+        });
     }
     let named = |name: &str| {
         file.entities
@@ -3966,6 +3983,69 @@ mod tests {
             "{texts:#?}"
         );
         assert!(!has("Plain"), "{texts:#?}");
+    }
+
+    #[test]
+    fn check_catches_a_cutscene_inside_itself_and_checks_inner_ones() {
+        use automata_assets::cutscene::{Cutscene, CutsceneTrack, VisKey};
+        use automata_core::scene_file::{EntityData, SceneFile};
+        let dir = project("nested-cutscenes");
+        std::fs::create_dir_all(dir.join("cutscenes")).unwrap();
+        let inner = |file: &str| CutsceneTrack::Cutscene {
+            start: 1.0,
+            file: file.into(),
+            length: 0.0,
+        };
+        // a → b → a, and b names an entity the scene doesn't have.
+        let mut a = Cutscene::new();
+        a.tracks.push(inner("cutscenes/b.cutscene.ron"));
+        a.save(&dir.join("cutscenes/a.cutscene.ron")).unwrap();
+        let mut b = Cutscene::new();
+        b.tracks.push(CutsceneTrack::Visibility {
+            entity: "Nobody".into(),
+            keys: vec![VisKey {
+                time: 0.5,
+                visible: false,
+            }],
+        });
+        b.tracks.push(inner("cutscenes/a.cutscene.ron"));
+        b.save(&dir.join("cutscenes/b.cutscene.ron")).unwrap();
+        let mut lost = Cutscene::new();
+        lost.tracks.push(inner("cutscenes/gone.cutscene.ron"));
+        lost.save(&dir.join("cutscenes/lost.cutscene.ron")).unwrap();
+        let player = |name: &str, file: &str| EntityData {
+            name: Some(name.into()),
+            cutscene_player: Some(automata_core::CutscenePlayer::new(file)),
+            ..Default::default()
+        };
+        let scene = SceneFile {
+            version: 1,
+            entities: vec![
+                player("Loop", "cutscenes/a.cutscene.ron"),
+                player("Lost", "cutscenes/lost.cutscene.ron"),
+            ],
+        };
+        std::fs::write(dir.join("level.ron"), scene.to_ron().unwrap()).unwrap();
+        let cfg = BuildConfig {
+            name: "Nest".into(),
+            start_scene: Some("level.ron".into()),
+            ..BuildConfig::default()
+        };
+        let texts: Vec<String> = validate(&dir, &cfg)
+            .iter()
+            .map(|m| format!("{:?} {}", m.level, m.text))
+            .collect();
+        let has = |s: &str| texts.iter().any(|t| t.contains(s));
+        for expected in [
+            "Error Loop: cutscene cutscenes/a.cutscene.ron: cutscenes/a.cutscene.ron is inside \
+             itself (cutscenes/a.cutscene.ron → cutscenes/b.cutscene.ron → \
+             cutscenes/a.cutscene.ron)",
+            "Warning Loop: cutscene cutscenes/a.cutscene.ron names \"Nobody\"",
+            "Error Lost: cutscene cutscenes/lost.cutscene.ron: the Cutscene track at 1s: \
+             cutscene not found",
+        ] {
+            assert!(has(expected), "{expected}: {texts:#?}");
+        }
     }
 
     #[test]

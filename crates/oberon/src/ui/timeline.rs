@@ -1,14 +1,18 @@
 //! The Timeline: an editor for cutscenes (`.cutscene.ron`, see
 //! [`automata_assets::cutscene`]) in the bottom dock. A row per track
 //! (Camera, Animation, Keyframes, Audio, Video, Visibility, Events,
-//! Subtitles, Fade, Weather) shows its items under a time ruler: shots, clips and
-//! sounds as bars, keys and cues as diamonds. Bars move and trim by
-//! dragging, snapping to frames, to other items and to the playhead.
+//! Subtitles, Fade, Weather, Letterbox, Cutscene) shows its items under a
+//! time ruler: shots, clips, sounds and inner cutscenes as bars, keys and
+//! cues as diamonds. Bars move and trim by dragging, snapping to frames,
+//! to other items and to the playhead. Double-clicking an inner
+//! cutscene's bar opens it.
 //!
 //! Scrubbing poses the scene view without pressing Play: keyframed
 //! properties, visibility and the weather through [`Document::set_pose`], characters'
 //! clips through the viewport, and with **Look Through** the editor view
-//! is the cutscene camera, with its fade and subtitle drawn over it.
+//! is the cutscene camera, with its fade, letterbox bars and subtitle drawn
+//! over it. Inner cutscenes pose the scene too (the preview plays the
+//! cutscene [expanded](Cutscene::expanded)).
 //! **Add Shot From View** keys the camera where the view is. With
 //! **Record** on, moving or changing named entities (gizmo, Inspector)
 //! keys them in a Keyframes track at the playhead, and ticking Hidden
@@ -28,8 +32,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime};
 
 use automata_assets::cutscene::{
-    AnimItem, Cutscene, CutsceneTrack, EventItem, FadeKey, Line, Shot, SoundItem, VideoCue,
-    VideoOp, VisKey, WeatherCue, RESERVED_EVENTS,
+    AnimItem, Cutscene, CutsceneTrack, EventItem, FadeKey, LetterboxKey, Line, Shot, SoundItem,
+    VideoCue, VideoOp, VisKey, WeatherCue, EXTENSION, RESERVED_EVENTS,
 };
 use automata_assets::key_clip::{Ease, KeyClip, KeyValue};
 use glam::Vec3;
@@ -43,7 +47,7 @@ pub use super::key_editor::FPS;
 pub const CUTSCENES_DIR: &str = "cutscenes";
 
 /// The track kinds, in the order the + Track menu lists them.
-pub const KINDS: [&str; 10] = [
+pub const KINDS: [&str; 12] = [
     "Camera",
     "Animation",
     "Keyframes",
@@ -54,6 +58,8 @@ pub const KINDS: [&str; 10] = [
     "Subtitles",
     "Fade",
     "Weather",
+    "Letterbox",
+    "Cutscene",
 ];
 
 /// The weather presets a Weather cue turns to (lowercase, in the
@@ -103,6 +109,12 @@ pub fn new_track(kind: &str, entity: &str) -> Option<CutsceneTrack> {
         "Subtitles" => CutsceneTrack::Subtitles { lines: Vec::new() },
         "Fade" => CutsceneTrack::Fade { keys: Vec::new() },
         "Weather" => CutsceneTrack::Weather { cues: Vec::new() },
+        "Letterbox" => CutsceneTrack::Letterbox { keys: Vec::new() },
+        "Cutscene" => CutsceneTrack::Cutscene {
+            start: 0.0,
+            file: String::new(),
+            length: 0.0,
+        },
         _ => return None,
     })
 }
@@ -110,11 +122,30 @@ pub fn new_track(kind: &str, entity: &str) -> Option<CutsceneTrack> {
 /// What a track's row says: `"Camera"`, `"Animation · Actor"`.
 #[must_use]
 pub fn track_label(track: &CutsceneTrack) -> String {
+    if let CutsceneTrack::Cutscene { file, .. } = track {
+        return if file.trim().is_empty() {
+            "Cutscene".into()
+        } else {
+            format!("Cutscene · {}", inner_name(file))
+        };
+    }
     let entity = track.entity();
     if entity.is_empty() {
         track.kind().to_string()
     } else {
         format!("{} · {entity}", track.kind())
+    }
+}
+
+/// An inner cutscene's short name: its file name without `.cutscene.ron`.
+#[must_use]
+pub fn inner_name(file: &str) -> String {
+    let name = Path::new(file.trim())
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    match name.len().checked_sub(EXTENSION.len()) {
+        Some(cut) if name.to_ascii_lowercase().ends_with(EXTENSION) => name[..cut].to_string(),
+        _ => name,
     }
 }
 
@@ -130,6 +161,7 @@ pub fn has_bars(track: &CutsceneTrack) -> bool {
             | CutsceneTrack::Audio { .. }
             | CutsceneTrack::Subtitles { .. }
             | CutsceneTrack::Weather { .. }
+            | CutsceneTrack::Cutscene { .. }
     )
 }
 
@@ -178,6 +210,17 @@ pub enum CutItem {
     Fade(FadeKey),
     /// A weather cue.
     Weather(WeatherCue),
+    /// A letterbox key.
+    Bars(LetterboxKey),
+    /// A Cutscene track's inner cutscene.
+    Inner {
+        /// When it starts.
+        start: f32,
+        /// Its file.
+        file: String,
+        /// How long it plays (0: not known).
+        length: f32,
+    },
 }
 
 impl CutItem {
@@ -187,7 +230,7 @@ impl CutItem {
         match self {
             CutItem::Shot(s) => s.time,
             CutItem::Anim(a) => a.time,
-            CutItem::Keys { start, .. } => *start,
+            CutItem::Keys { start, .. } | CutItem::Inner { start, .. } => *start,
             CutItem::Sound(s) => s.time,
             CutItem::Video(v) => v.time,
             CutItem::Vis(k) => k.time,
@@ -195,6 +238,7 @@ impl CutItem {
             CutItem::Line(l) => l.time,
             CutItem::Fade(k) => k.time,
             CutItem::Weather(c) => c.time,
+            CutItem::Bars(k) => k.time,
         }
     }
 
@@ -202,7 +246,7 @@ impl CutItem {
         match self {
             CutItem::Shot(s) => s.time = t,
             CutItem::Anim(a) => a.time = t,
-            CutItem::Keys { start, .. } => *start = t,
+            CutItem::Keys { start, .. } | CutItem::Inner { start, .. } => *start = t,
             CutItem::Sound(s) => s.time = t,
             CutItem::Video(v) => v.time = t,
             CutItem::Vis(k) => k.time = t,
@@ -210,6 +254,7 @@ impl CutItem {
             CutItem::Line(l) => l.time = t,
             CutItem::Fade(k) => k.time = t,
             CutItem::Weather(c) => c.time = t,
+            CutItem::Bars(k) => k.time = t,
         }
     }
 }
@@ -220,7 +265,7 @@ pub fn item_count(track: &CutsceneTrack) -> usize {
     match track {
         CutsceneTrack::Camera { shots } => shots.len(),
         CutsceneTrack::Animation { clips, .. } => clips.len(),
-        CutsceneTrack::Keyframes { .. } => 1,
+        CutsceneTrack::Keyframes { .. } | CutsceneTrack::Cutscene { .. } => 1,
         CutsceneTrack::Audio { sounds } => sounds.len(),
         CutsceneTrack::Video { cues, .. } => cues.len(),
         CutsceneTrack::Visibility { keys, .. } => keys.len(),
@@ -228,6 +273,7 @@ pub fn item_count(track: &CutsceneTrack) -> usize {
         CutsceneTrack::Subtitles { lines } => lines.len(),
         CutsceneTrack::Fade { keys } => keys.len(),
         CutsceneTrack::Weather { cues } => cues.len(),
+        CutsceneTrack::Letterbox { keys } => keys.len(),
     }
 }
 
@@ -241,7 +287,6 @@ pub fn item(track: &CutsceneTrack, i: usize) -> Option<CutItem> {
             start: *start,
             clip: clip.clone(),
         },
-        CutsceneTrack::Keyframes { .. } => return None,
         CutsceneTrack::Audio { sounds } => CutItem::Sound(sounds.get(i)?.clone()),
         CutsceneTrack::Video { cues, .. } => CutItem::Video(*cues.get(i)?),
         CutsceneTrack::Visibility { keys, .. } => CutItem::Vis(*keys.get(i)?),
@@ -249,6 +294,17 @@ pub fn item(track: &CutsceneTrack, i: usize) -> Option<CutItem> {
         CutsceneTrack::Subtitles { lines } => CutItem::Line(lines.get(i)?.clone()),
         CutsceneTrack::Fade { keys } => CutItem::Fade(*keys.get(i)?),
         CutsceneTrack::Weather { cues } => CutItem::Weather(cues.get(i)?.clone()),
+        CutsceneTrack::Letterbox { keys } => CutItem::Bars(*keys.get(i)?),
+        CutsceneTrack::Cutscene {
+            start,
+            file,
+            length,
+        } if i == 0 => CutItem::Inner {
+            start: *start,
+            file: file.clone(),
+            length: *length,
+        },
+        CutsceneTrack::Keyframes { .. } | CutsceneTrack::Cutscene { .. } => return None,
     })
 }
 
@@ -281,6 +337,23 @@ fn put_item(track: &mut CutsceneTrack, i: usize, it: CutItem) -> bool {
         (CutsceneTrack::Subtitles { lines }, CutItem::Line(l)) if i < lines.len() => lines[i] = l,
         (CutsceneTrack::Fade { keys }, CutItem::Fade(k)) if i < keys.len() => keys[i] = k,
         (CutsceneTrack::Weather { cues }, CutItem::Weather(c)) if i < cues.len() => cues[i] = c,
+        (CutsceneTrack::Letterbox { keys }, CutItem::Bars(k)) if i < keys.len() => keys[i] = k,
+        (
+            CutsceneTrack::Cutscene {
+                start: s,
+                file: f,
+                length: l,
+            },
+            CutItem::Inner {
+                start,
+                file,
+                length,
+            },
+        ) if i == 0 => {
+            *s = start;
+            *f = file;
+            *l = length;
+        }
         _ => return false,
     }
     true
@@ -299,6 +372,7 @@ fn push_item(track: &mut CutsceneTrack, it: CutItem) -> bool {
         (CutsceneTrack::Subtitles { lines }, CutItem::Line(l)) => lines.push(l),
         (CutsceneTrack::Fade { keys }, CutItem::Fade(k)) => keys.push(k),
         (CutsceneTrack::Weather { cues }, CutItem::Weather(c)) => cues.push(c),
+        (CutsceneTrack::Letterbox { keys }, CutItem::Bars(k)) => keys.push(k),
         _ => return false,
     }
     true
@@ -314,7 +388,7 @@ fn remove_item(track: &mut CutsceneTrack, i: usize) {
     match track {
         CutsceneTrack::Camera { shots } => take(shots, i),
         CutsceneTrack::Animation { clips, .. } => take(clips, i),
-        CutsceneTrack::Keyframes { .. } => {}
+        CutsceneTrack::Keyframes { .. } | CutsceneTrack::Cutscene { .. } => {}
         CutsceneTrack::Audio { sounds } => take(sounds, i),
         CutsceneTrack::Video { cues, .. } => take(cues, i),
         CutsceneTrack::Visibility { keys, .. } => take(keys, i),
@@ -322,6 +396,7 @@ fn remove_item(track: &mut CutsceneTrack, i: usize) {
         CutsceneTrack::Subtitles { lines } => take(lines, i),
         CutsceneTrack::Fade { keys } => take(keys, i),
         CutsceneTrack::Weather { cues } => take(cues, i),
+        CutsceneTrack::Letterbox { keys } => take(keys, i),
     }
 }
 
@@ -366,6 +441,11 @@ pub fn item_span(
         CutsceneTrack::Weather { cues } => {
             let c = cues.get(i)?;
             (c.time, c.time + c.fade.max(1.0 / FPS))
+        }
+        // An inner cutscene runs for its length (a second until known).
+        CutsceneTrack::Cutscene { start, length, .. } if i == 0 => {
+            let shown = if *length > 0.0 { *length } else { 1.0 };
+            (*start, start + shown)
         }
         _ => {
             let t = item_time(track, i)?;
@@ -474,6 +554,10 @@ pub fn item_label(track: &CutsceneTrack, i: usize) -> String {
             }
             name
         }
+        #[allow(clippy::cast_possible_truncation)]
+        CutItem::Bars(k) => format!("{:.0}%", k.amount * 100.0),
+        CutItem::Inner { file, .. } if file.trim().is_empty() => "(no cutscene)".into(),
+        CutItem::Inner { file, .. } => inner_name(&file),
     }
 }
 
@@ -549,15 +633,18 @@ pub fn move_items(cut: &mut Cutscene, sel: &BTreeSet<CutSel>, dt: f32) -> BTreeS
     find_items(cut, &placed)
 }
 
-/// Removes the selected items; a selected Keyframes clip removes its
-/// track.
+/// Removes the selected items; a selected Keyframes clip or inner
+/// cutscene removes its track.
 pub fn delete_items(cut: &mut Cutscene, sel: &BTreeSet<CutSel>) {
     let mut whole: Vec<usize> = Vec::new();
     for s in sel.iter().rev() {
         let Some(track) = cut.tracks.get_mut(s.track) else {
             continue;
         };
-        if matches!(track, CutsceneTrack::Keyframes { .. }) {
+        if matches!(
+            track,
+            CutsceneTrack::Keyframes { .. } | CutsceneTrack::Cutscene { .. }
+        ) {
             if !whole.contains(&s.track) {
                 whole.push(s.track);
             }
@@ -646,11 +733,14 @@ pub fn unique_event(cut: &Cutscene, base: &str) -> String {
 /// previous clip again (or the entity's), the previous sound, a Play cue,
 /// the opposite of the previous visibility, a new event, a two-second
 /// line, a fade key with the colour the fade has there, or a weather cue
-/// (rain, or storm after rain, fading over five seconds). A Keyframes
-/// track takes keys by recording instead. Returns the new item.
+/// (rain, or storm after rain, fading over five seconds), or a letterbox
+/// key (bars in, or out when they're in). A Keyframes track takes keys by
+/// recording instead, and a Cutscene track has its one inner cutscene.
+/// Returns the new item.
 pub fn add_item(cut: &mut Cutscene, t: usize, time: f32, ctx: &AddContext) -> Option<CutSel> {
     let time = tidy(time);
     let fade_now = cut.fade_at(time).unwrap_or([0.0, 0.0, 0.0, 0.0]);
+    let bars_now = cut.letterbox_at(time);
     let event = unique_event(cut, "event");
     let track = cut.tracks.get_mut(t)?;
     let before = |times: &[f32]| times.iter().rposition(|x| *x <= time);
@@ -680,7 +770,16 @@ pub fn add_item(cut: &mut Cutscene, t: usize, time: f32, ctx: &AddContext) -> Op
             a.time = time;
             CutItem::Anim(a)
         }
-        CutsceneTrack::Keyframes { .. } => return None,
+        CutsceneTrack::Keyframes { .. } | CutsceneTrack::Cutscene { .. } => return None,
+        CutsceneTrack::Letterbox { keys } => CutItem::Bars(LetterboxKey {
+            time,
+            amount: if keys.is_empty() || bars_now < 0.5 {
+                1.0
+            } else {
+                0.0
+            },
+            ease: Ease::Linear,
+        }),
         CutsceneTrack::Audio { sounds } => {
             let times: Vec<f32> = sounds.iter().map(|s| s.time).collect();
             let mut s =
@@ -753,7 +852,7 @@ pub fn add_item(cut: &mut Cutscene, t: usize, time: f32, ctx: &AddContext) -> Op
     find_items(cut, &[(t, it)]).into_iter().next()
 }
 
-/// Sets the ease of the selected shots and fade keys.
+/// Sets the ease of the selected shots, fade keys and letterbox keys.
 pub fn set_ease(cut: &mut Cutscene, sel: &BTreeSet<CutSel>, ease: Ease) {
     for s in sel {
         match cut.tracks.get_mut(s.track) {
@@ -763,6 +862,11 @@ pub fn set_ease(cut: &mut Cutscene, sel: &BTreeSet<CutSel>, ease: Ease) {
                 }
             }
             Some(CutsceneTrack::Fade { keys }) => {
+                if let Some(k) = keys.get_mut(s.item) {
+                    k.ease = ease;
+                }
+            }
+            Some(CutsceneTrack::Letterbox { keys }) => {
                 if let Some(k) = keys.get_mut(s.item) {
                     k.ease = ease;
                 }
@@ -821,6 +925,10 @@ pub enum CutField {
     Color(u8),
     /// The preset a weather cue turns to.
     Preset,
+    /// How far a letterbox key brings the bars in.
+    Amount,
+    /// An inner cutscene's file.
+    File,
 }
 
 /// An on/off setting of the selected item.
@@ -854,7 +962,7 @@ pub fn fields(track: &CutsceneTrack, i: usize) -> Vec<(CutField, &'static str, S
     let Some(it) = item(track, i) else {
         return Vec::new();
     };
-    let label = if matches!(it, CutItem::Keys { .. }) {
+    let label = if matches!(it, CutItem::Keys { .. } | CutItem::Inner { .. }) {
         "Start"
     } else {
         "Time"
@@ -927,6 +1035,11 @@ pub fn fields(track: &CutsceneTrack, i: usize) -> Vec<(CutField, &'static str, S
             out.push((CutField::Preset, "Preset", c.preset.clone()));
             out.push((CutField::Fade, "Fade", num(c.fade)));
         }
+        CutItem::Bars(k) => {
+            out.push((CutField::Amount, "Bars", num(k.amount)));
+            out.push((CutField::Ease, "Ease", k.ease.name()));
+        }
+        CutItem::Inner { file, .. } => out.push((CutField::File, "File", file)),
     }
     out
 }
@@ -1005,6 +1118,16 @@ pub fn set_field(
         (CutItem::Shot(s), CutField::Blend) => s.blend = tidy(number()?),
         (CutItem::Shot(s), CutField::Ease) => s.ease = ease_named(&word)?,
         (CutItem::Fade(k), CutField::Ease) => k.ease = ease_named(&word)?,
+        (CutItem::Bars(k), CutField::Ease) => k.ease = ease_named(&word)?,
+        (CutItem::Bars(k), CutField::Amount) => k.amount = number()?.clamp(0.0, 1.0),
+        (CutItem::Inner { file, length, .. }, CutField::File) => {
+            let path = word.replace('\\', "/");
+            if !path.is_empty() && !path.to_ascii_lowercase().ends_with(EXTENSION) {
+                return Err(format!("\"{word}\" isn't a cutscene (a {EXTENSION} file)"));
+            }
+            *file = path;
+            *length = 0.0;
+        }
         (CutItem::Anim(a), CutField::Clip) => {
             a.clip = word;
             if !a.clip.is_empty() {
@@ -1438,6 +1561,10 @@ pub enum TimeAction {
     SelectAll,
     /// Open another of the scene's cutscenes, by index in the picker.
     Open(usize),
+    /// Set the selected inner cutscene's file (from the ▾ menu's list).
+    InnerFile(usize),
+    /// Open track `n`'s inner cutscene.
+    OpenInner(usize),
     /// Make a new cutscene file.
     New,
     /// Write the cutscene to its file.
@@ -1448,6 +1575,17 @@ pub enum TimeAction {
     Undo,
     /// Redo the last undone edit.
     Redo,
+}
+
+/// What the Timeline draws over the scene view while looking through.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TimelineOverlay {
+    /// The fade colour (alpha 0: clear).
+    pub fade: [f32; 4],
+    /// The subtitle showing.
+    pub subtitle: Option<String>,
+    /// How far the letterbox bars are in, 0 to 1.
+    pub letterbox: f32,
 }
 
 /// The panel's state.
@@ -1499,6 +1637,8 @@ pub struct Timeline {
     pub(super) offer: Vec<PathBuf>,
     /// The project's sounds the ▾ menu offered.
     pub(super) sound_offer: Vec<String>,
+    /// The project's cutscenes an inner cutscene's ▾ menu offered.
+    pub(super) inner_offer: Vec<String>,
     /// The selected Cutscene Player's file last opened by selecting it.
     followed: Option<PathBuf>,
     /// Whether the "turn on Record" hint was shown.
@@ -1537,6 +1677,7 @@ impl Default for Timeline {
             live: None,
             offer: Vec::new(),
             sound_offer: Vec::new(),
+            inner_offer: Vec::new(),
             followed: None,
             hinted: false,
             body: None,
@@ -1756,8 +1897,8 @@ impl Ui {
         }
         let editing = self.play == PlayState::Editing;
         let cam = if editing && self.timeline_shown() {
-            self.shown_cutscene()
-                .map(|cut| (camera_at(&cut, doc, self.timeline.time), true))
+            self.played_cutscene(doc)
+                .map(|(cut, _)| (camera_at(&cut, doc, self.timeline.time), true))
         } else {
             None
         };
@@ -1787,9 +1928,61 @@ impl Ui {
         self.camera.fov = crate::view::VIEW_FOV;
     }
 
-    /// The cutscene with a drag in progress applied (what the sheet and
-    /// the scene show).
-    pub(super) fn shown_cutscene(&self) -> Option<Cutscene> {
+    /// Opens track `t`'s inner cutscene in the Timeline (saving this one
+    /// first): double-clicking its bar, or its Open button.
+    pub(super) fn timeline_open_inner(&mut self, doc: &Document, t: usize) {
+        let file = match self.cutscene().and_then(|c| c.tracks.get(t)) {
+            Some(CutsceneTrack::Cutscene { file, .. }) => file.trim().to_string(),
+            _ => return,
+        };
+        if file.is_empty() {
+            self.log(
+                LogLevel::Warn,
+                "This Cutscene track names no file yet: pick one in the side panel",
+            );
+            return;
+        }
+        let path = doc.resolve(&file);
+        if path.is_file() {
+            self.open_cutscene(&path);
+        } else {
+            self.log(LogLevel::Warn, format!("There's no cutscene at {file}"));
+        }
+    }
+
+    /// Reads an inner cutscene for the previews: `file` relative to the
+    /// scene's folder, through the shared cache.
+    fn inner_loader(
+        doc: &Document,
+    ) -> impl FnMut(&str) -> Result<std::sync::Arc<Cutscene>, String> + '_ {
+        move |file: &str| {
+            automata_assets::load_cutscene(&doc.resolve(file).to_string_lossy())
+                .map_err(|e| e.to_string())
+        }
+    }
+
+    /// The cutscene with a drag in progress applied, and its inner
+    /// cutscenes' lengths filled in (what the sheet shows).
+    pub(super) fn shown_cutscene(&self, doc: &Document) -> Option<Cutscene> {
+        let mut cut = self.raw_shown_cutscene()?;
+        let rel = self.timeline.rel.clone();
+        let _ = cut.fill_inner_lengths(&rel, &mut Self::inner_loader(doc));
+        Some(cut)
+    }
+
+    /// The cutscene as it plays, inner cutscenes [expanded](Cutscene::expanded)
+    /// into it (what the scene view shows), and what went wrong inside.
+    pub(super) fn played_cutscene(&self, doc: &Document) -> Option<(Cutscene, Vec<String>)> {
+        let cut = self.raw_shown_cutscene()?;
+        if !cut.has_inner() {
+            return Some((cut, Vec::new()));
+        }
+        let rel = self.timeline.rel.clone();
+        Some(cut.expanded_from(&rel, &mut Self::inner_loader(doc)))
+    }
+
+    /// The cutscene with a drag in progress applied.
+    fn raw_shown_cutscene(&self) -> Option<Cutscene> {
         let mut cut = self.cutscene()?.clone();
         match self.timeline.drag {
             Some(CutDrag::Move {
@@ -1819,8 +2012,8 @@ impl Ui {
         if !self.timeline_shown() || self.play != PlayState::Editing {
             return Vec::new();
         }
-        self.shown_cutscene()
-            .map(|cut| poses_at(&cut, doc, self.timeline.time))
+        self.played_cutscene(doc)
+            .map(|(cut, _)| poses_at(&cut, doc, self.timeline.time))
             .unwrap_or_default()
     }
 
@@ -1831,22 +2024,25 @@ impl Ui {
         if !self.timeline_shown() || self.play != PlayState::Editing {
             return Vec::new();
         }
-        self.shown_cutscene()
-            .map(|cut| clips_at(&cut, doc, self.timeline.time))
+        self.played_cutscene(doc)
+            .map(|(cut, _)| clips_at(&cut, doc, self.timeline.time))
             .unwrap_or_default()
     }
 
-    /// The fade colour and subtitle drawn over the scene view while
-    /// looking through the cutscene camera.
+    /// The fade colour, subtitle and letterbox bars (0 to 1) drawn over
+    /// the scene view while looking through the cutscene camera.
     #[must_use]
-    pub fn timeline_overlay(&self) -> Option<([f32; 4], Option<String>)> {
+    pub fn timeline_overlay(&self, doc: &Document) -> Option<TimelineOverlay> {
         if !self.timeline.look || !self.timeline_shown() || self.play != PlayState::Editing {
             return None;
         }
-        let cut = self.cutscene()?;
+        let (cut, _) = self.played_cutscene(doc)?;
         let t = self.timeline.time;
-        let fade = cut.fade_at(t).unwrap_or([0.0; 4]);
-        Some((fade, cut.subtitle_at(t).map(str::to_string)))
+        Some(TimelineOverlay {
+            fade: cut.fade_at(t).unwrap_or([0.0; 4]),
+            subtitle: cut.subtitle_at(t).map(str::to_string),
+            letterbox: cut.letterbox_at(t),
+        })
     }
 
     /// Records edits as keys at the playhead: `edits` lists entity ids,
@@ -2215,7 +2411,10 @@ impl Ui {
                             .filter(|s| {
                                 !matches!(
                                     c.tracks.get(s.track),
-                                    Some(CutsceneTrack::Keyframes { .. })
+                                    Some(
+                                        CutsceneTrack::Keyframes { .. }
+                                            | CutsceneTrack::Cutscene { .. }
+                                    )
                                 )
                             })
                             .collect();
@@ -2241,6 +2440,12 @@ impl Ui {
                     self.open_cutscene(&path);
                 }
             }
+            TimeAction::InnerFile(i) => {
+                if let Some(file) = self.timeline.inner_offer.get(i).cloned() {
+                    self.commit_cut_prop(CutProp::Field(CutField::File), &file);
+                }
+            }
+            TimeAction::OpenInner(t) => self.timeline_open_inner(doc, t),
             TimeAction::New => {
                 self.open_file_dialog(super::menus::DialogKind::ChooseCutscene, Some(doc));
             }
@@ -2349,6 +2554,92 @@ fn tidy_signed(v: f32) -> f32 {
 mod tests {
     use super::*;
     use automata_assets::cutscene::{AnimItem, SoundItem};
+
+    #[test]
+    fn letterbox_keys_bring_the_bars_in_then_out() {
+        let mut cut = Cutscene::new();
+        cut.tracks.push(new_track("Letterbox", "").unwrap());
+        let ctx = AddContext::default();
+        let first = add_item(&mut cut, 0, 1.0, &ctx).unwrap();
+        assert_eq!(item_label(&cut.tracks[0], first.item), "100%");
+        // In: the next key takes them out, and the one after brings them in.
+        add_item(&mut cut, 0, 5.0, &ctx).unwrap();
+        add_item(&mut cut, 0, 7.0, &ctx).unwrap();
+        let amounts: Vec<f32> = match &cut.tracks[0] {
+            CutsceneTrack::Letterbox { keys } => keys.iter().map(|k| k.amount).collect(),
+            _ => panic!(),
+        };
+        assert_eq!(amounts, vec![1.0, 0.0, 1.0]);
+        assert!(!has_bars(&cut.tracks[0]), "keys are diamonds");
+        set_field(&mut cut, 0, 1, CutField::Amount, "0.25").unwrap();
+        set_field(&mut cut, 0, 2, CutField::Amount, "4").unwrap();
+        set_ease(&mut cut, &BTreeSet::from([CutSel::new(0, 0)]), Ease::Smooth);
+        let names: Vec<_> = fields(&cut.tracks[0], 0).into_iter().map(|f| f.1).collect();
+        assert_eq!(names, vec!["Time", "Bars", "Ease"]);
+        match &cut.tracks[0] {
+            CutsceneTrack::Letterbox { keys } => {
+                assert_eq!(keys[0].ease, Ease::Smooth);
+                assert_eq!(keys[1].amount, 0.25);
+                assert_eq!(keys[2].amount, 1.0, "clamped");
+            }
+            _ => panic!(),
+        }
+        assert!(KINDS.contains(&"Letterbox") && KINDS.contains(&"Cutscene"));
+    }
+
+    #[test]
+    fn a_cutscene_track_holds_one_inner_cutscene() {
+        let mut cut = Cutscene::new();
+        cut.tracks.push(new_track("Camera", "").unwrap());
+        cut.tracks.push(new_track("Cutscene", "").unwrap());
+        assert_eq!(track_label(&cut.tracks[1]), "Cutscene");
+        assert_eq!(item_count(&cut.tracks[1]), 1);
+        assert!(has_bars(&cut.tracks[1]));
+        assert_eq!(add_item(&mut cut, 1, 2.0, &AddContext::default()), None);
+        assert_eq!(item_label(&cut.tracks[1], 0), "(no cutscene)");
+        let err = set_field(&mut cut, 1, 0, CutField::File, "door.clip.ron").unwrap_err();
+        assert!(err.contains("isn't a cutscene"), "{err}");
+        set_field(
+            &mut cut,
+            1,
+            0,
+            CutField::File,
+            "cutscenes\\Door.cutscene.ron",
+        )
+        .unwrap();
+        set_field(&mut cut, 1, 0, CutField::Time, "2.5").unwrap();
+        assert_eq!(track_label(&cut.tracks[1]), "Cutscene · Door");
+        assert_eq!(
+            fields(&cut.tracks[1], 0),
+            vec![
+                (CutField::Time, "Start", "2.5".to_string()),
+                (
+                    CutField::File,
+                    "File",
+                    "cutscenes/Door.cutscene.ron".to_string()
+                ),
+            ]
+        );
+        // Unknown length: a one-second bar; known: its length.
+        assert_eq!(
+            item_span(&cut.tracks[1], 0, 9.0, &mut |_| None),
+            Some((2.5, 3.5))
+        );
+        if let CutsceneTrack::Cutscene { length, .. } = &mut cut.tracks[1] {
+            *length = 4.0;
+        }
+        assert_eq!(
+            item_span(&cut.tracks[1], 0, 9.0, &mut |_| None),
+            Some((2.5, 6.5))
+        );
+        // Moving it moves its start; deleting it removes the track.
+        let sel = move_items(&mut cut, &BTreeSet::from([CutSel::new(1, 0)]), 0.5);
+        assert_eq!(item_time(&cut.tracks[1], 0), Some(3.0));
+        delete_items(&mut cut, &sel);
+        assert_eq!(cut.tracks.len(), 1);
+        assert_eq!(inner_name("a/b/Intro.Cutscene.ron"), "Intro");
+        assert_eq!(inner_name("odd.ron"), "odd.ron");
+    }
 
     /// Two shots, a sound, an event, a line and a fade.
     fn scene() -> Cutscene {

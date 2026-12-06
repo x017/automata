@@ -6110,9 +6110,14 @@ impl Ui {
         let info = if rel.is_empty() {
             Err("No cutscene: drop a .cutscene.ron here".to_string())
         } else {
-            match automata_assets::cutscene::load_cutscene(&file.to_string_lossy()) {
-                Ok(cut) => {
-                    let problems = cut.problems();
+            match automata_assets::cutscene::load_expanded(&file.to_string_lossy()) {
+                Ok((cut, inner)) => {
+                    // The file's own problems, then its inner cutscenes'.
+                    let mut problems =
+                        automata_assets::cutscene::load_cutscene(&file.to_string_lossy())
+                            .map(|raw| raw.problems())
+                            .unwrap_or_default();
+                    problems.extend(inner);
                     let line = format!("{:.1} s · {} tracks", cut.duration(), cut.tracks.len());
                     Ok((line, problems.into_iter().next()))
                 }
@@ -7113,7 +7118,7 @@ impl Ui {
         }
 
         if editing {
-            self.draw_timeline_overlay(canvas, rect);
+            self.draw_timeline_overlay(canvas, doc, rect);
             self.tool_group(canvas, rect);
             self.draw_camera_preview(canvas, selected, rect);
         } else {

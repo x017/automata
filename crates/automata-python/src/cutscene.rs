@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use automata_assets::cutscene::{
-    AnimItem, Cutscene, CutsceneTrack, EventItem, FadeKey, Line, Shot, SoundItem, VideoCue,
-    VideoOp, VisKey, WeatherCue,
+    AnimItem, Cutscene, CutsceneTrack, EventItem, FadeKey, LetterboxKey, Line, Shot, SoundItem,
+    VideoCue, VideoOp, VisKey, WeatherCue,
 };
 use automata_assets::key_clip::Ease;
 use automata_scene::{CutsceneOptions, CutscenePlayer, SceneWorld};
@@ -45,8 +45,9 @@ fn entity_of(entity: &str, what: &str) -> PyResult<String> {
 }
 
 /// A cutscene: tracks of camera shots, animation clips, keyframes,
-/// sounds, video requests, show/hide keys, events, subtitles, fades and
-/// weather, bound to scene entities by name. Save it as `<name>.cutscene.ron` and
+/// sounds, video requests, show/hide keys, events, subtitles, fades,
+/// weather, letterbox bars and other cutscenes, bound to scene entities by
+/// name. Save it as `<name>.cutscene.ron` and
 /// play it with a `CutscenePlayer` component or
 /// `ctx.cutscene.play(path)`. Oberon's Timeline edits the same files.
 ///
@@ -63,7 +64,9 @@ fn entity_of(entity: &str, what: &str) -> PyResult<String> {
 ///     .subtitle(1.0, "intro.hello", 2.5)
 ///     .show(2.0, "Ghost")
 ///     .event(4.0, "door_slam")
-///     .weather(2.0, "storm", fade=6.0))
+///     .weather(2.0, "storm", fade=6.0)
+///     .letterbox(0.0, 0.0).letterbox(1.0, 1.0, ease="in_out_sine")
+///     .cutscene(5.0, "cutscenes/door_opens.cutscene.ron"))
 /// intro.save("cutscenes/intro.cutscene.ron")
 /// ```
 #[pyclass(name = "Cutscene", module = "automata._core")]
@@ -461,6 +464,82 @@ impl PyCutscene {
         Ok(slf)
     }
 
+    /// A letterbox key: at `time` the cinema bars are `amount` of the way
+    /// in (0 none, 1 a 2.39:1 picture), travelling to the next key along
+    /// `ease`. They're drawn under the subtitles.
+    #[pyo3(signature = (time, amount, ease="linear"))]
+    fn letterbox<'py>(
+        slf: Bound<'py, Self>,
+        time: f32,
+        amount: f32,
+        ease: &str,
+    ) -> PyResult<Bound<'py, Self>> {
+        let time = time_of(time, "a letterbox key")?;
+        if !(amount.is_finite() && (0.0..=1.0).contains(&amount)) {
+            return Err(PyValueError::new_err("a letterbox amount is 0 to 1"));
+        }
+        let key = LetterboxKey {
+            time,
+            amount,
+            ease: ease_of(ease)?,
+        };
+        {
+            let mut this = slf.borrow_mut();
+            if let CutsceneTrack::Letterbox { keys } = this.track(
+                |t| matches!(t, CutsceneTrack::Letterbox { .. }),
+                || CutsceneTrack::Letterbox { keys: Vec::new() },
+            ) {
+                keys.retain(|k| (k.time - time).abs() > 1e-6);
+                keys.push(key);
+            }
+            this.inner.tidy();
+        }
+        Ok(slf)
+    }
+
+    /// Another cutscene, played from `start` on this one's clock: its
+    /// shots, sounds, events and the rest happen as if they were this
+    /// one's, moved `start` seconds on; skipping lands its end too.
+    /// `file` is relative to the scene's folder, like a Cutscene Player's.
+    fn cutscene<'py>(slf: Bound<'py, Self>, start: f32, file: &str) -> PyResult<Bound<'py, Self>> {
+        let start = time_of(start, "an inner cutscene")?;
+        let file = file.trim().replace('\\', "/");
+        if !automata_assets::cutscene::is_cutscene_path(std::path::Path::new(&file)) {
+            return Err(PyValueError::new_err(format!(
+                "{file:?}: a cutscene's file name ends in .cutscene.ron"
+            )));
+        }
+        slf.borrow_mut().inner.tracks.push(CutsceneTrack::Cutscene {
+            start,
+            file,
+            length: 0.0,
+        });
+        Ok(slf)
+    }
+
+    /// How far the letterbox bars are in at `time` (0 to 1).
+    fn letterbox_at(&self, time: f32) -> f32 {
+        self.inner.letterbox_at(time)
+    }
+
+    /// The cutscene as it plays, with its inner cutscenes read and joined
+    /// in (their files relative to `folder`; the asset root when omitted),
+    /// and a list of what went wrong (missing files, a cutscene inside
+    /// itself...). Its `fade_at`, `letterbox_at`, `subtitle_at` and
+    /// `duration` are what a player sees.
+    #[pyo3(signature = (folder=None))]
+    #[allow(clippy::needless_pass_by_value)] // pyo3 converts paths into owned values
+    fn expanded(&self, folder: Option<PathBuf>) -> (Self, Vec<String>) {
+        let (inner, problems) = self.inner.expanded(&mut |file| {
+            let path = folder.as_ref().map_or_else(
+                || file.to_string(),
+                |f| f.join(file).to_string_lossy().into_owned(),
+            );
+            automata_assets::load_cutscene(&path).map_err(|e| e.to_string())
+        });
+        (Self { inner }, problems)
+    }
+
     /// The weather its cues make at `time` (a dict of weather fields),
     /// starting from `base` (a preset name or fields dict; clear when
     /// omitted). `None` without weather cues.
@@ -520,13 +599,17 @@ impl PyCutscene {
     }
 
     /// Its tracks as `(kind, entity)` pairs (`("Camera", "")`,
-    /// `("Animation", "Hero")`…).
+    /// `("Animation", "Hero")`…; a Cutscene track's second part is its
+    /// file).
     #[getter]
     fn tracks(&self) -> Vec<(String, String)> {
         self.inner
             .tracks
             .iter()
-            .map(|t| (t.kind().to_string(), t.entity().to_string()))
+            .map(|t| match t {
+                CutsceneTrack::Cutscene { file, .. } => (t.kind().to_string(), file.clone()),
+                _ => (t.kind().to_string(), t.entity().to_string()),
+            })
             .collect()
     }
 
@@ -720,7 +803,7 @@ pub enum CutsceneCommand {
     OverlayDrawn,
 }
 
-/// The fade and subtitle of the cutscene playing in `world` as HUD shapes
+/// The letterbox bars, fade and subtitle of the cutscene playing in `world` as HUD shapes
 /// over a `size` screen: what the game loop draws for a plain
 /// `Game` (behaviour scripts' host draws its own, translated).
 #[must_use]
@@ -729,6 +812,16 @@ pub fn overlay_items(world: &SceneWorld, size: (u32, u32)) -> Vec<crate::screen:
     let (w, h) = (size.0 as f32, size.1 as f32);
     let overlay = automata_scene::cutscene_overlay(world);
     let mut items = Vec::new();
+    let bar = automata_assets::letterbox_bar(overlay.letterbox, w, h);
+    if bar > 0.0 {
+        for y in [bar / 2.0, h - bar / 2.0] {
+            items.push(crate::screen::HudItem::Rect {
+                center: (w / 2.0, y),
+                size: (w, bar),
+                color: [0.0, 0.0, 0.0, 1.0],
+            });
+        }
+    }
     if let Some(color) = overlay.fade.filter(|c| c[3] > 0.0) {
         items.push(crate::screen::HudItem::Rect {
             center: (w / 2.0, h / 2.0),
@@ -906,6 +999,12 @@ impl PyFrameCutscene {
     #[getter]
     fn subtitle(&self) -> Option<String> {
         self.overlay.subtitle.clone()
+    }
+
+    /// How far the letterbox bars are in (0 to 1; 0 when none is playing).
+    #[getter]
+    fn letterbox(&self) -> f32 {
+        self.overlay.letterbox
     }
 
     /// Recent news, oldest first: `(seq, path, channel)`.

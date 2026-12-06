@@ -1,7 +1,8 @@
 # Cutscenes
 
 A **cutscene** puts camera shots, animation, keyframes, sounds, videos,
-show/hide, events, subtitles, fades and weather on one clock. The cutscene is a
+show/hide, events, subtitles, fades, weather, letterbox bars and other
+cutscenes on one clock. The cutscene is a
 `.cutscene.ron` file. A **Cutscene Player** component plays it when the
 game starts, or a script plays it with `ctx.cutscene.play(...)`.
 
@@ -45,8 +46,8 @@ tab's **Open or New Cutscene…** (a new one goes in `cutscenes/`). With an
 entity selected whose Cutscene Player names a file, the tab opens that
 file.
 
-Each track is a row under a time ruler. Shots, clips and sounds are
-bars; keys, cues, events and lines are diamonds. Selecting an item shows
+Each track is a row under a time ruler. Shots, clips, sounds and inner
+cutscenes are bars; keys, cues, events and lines are diamonds. Selecting an item shows
 its fields on the right: time, blend and ease, clip, volume, text and so
 on, with a ▾ menu of eases, the project's sounds or video cues.
 
@@ -54,17 +55,19 @@ on, with a ▾ menu of eases, the project's sounds or video cues.
 |---|---|
 | Move the playhead | Drag in the ruler, type a time, or **←** / **→** a frame, **Home** / **End**. |
 | Preview | **▶** (or **Space**) plays the cutscene in the scene view, without pressing Play. |
-| See the shot | **Look Through** (**L**) makes the scene view the cutscene camera at the playhead, with the fade and subtitle over it. Orbiting the view turns it off. |
+| See the shot | **Look Through** (**L**) makes the scene view the cutscene camera at the playhead, with the letterbox bars, fade and subtitle over it. Orbiting the view turns it off. |
 | Key the camera | **+ Shot From View** (**K**) adds a shot where the scene view is, at the playhead. A shot's **Set From View** moves it there. |
 | Add a track | **+ Track**. Animation, Keyframes, Video and Visibility tracks drive the selected entity, by name. |
 | Add an item | Double-click a row, or right-click → **Add to … Here**. |
 | Move items | Drag them (a box selects several). They snap to frames, other items and the playhead; hold **Alt** not to. |
 | Blend or trim | Drag the handle at the end of a bar: a shot's or clip's blend, a sound's length, a Keyframes clip's length. |
+| Open an inner cutscene | Double-click its bar on a Cutscene track, or its **Open** button. |
 | Copy and paste | **Ctrl+C**, **Ctrl+X**, **Ctrl+V** (at the playhead), **Del**, **Ctrl+A**. |
 | Undo | **Ctrl+Z**, **Ctrl+Shift+Z** or **Ctrl+Y**: each edit or drag is one step. |
 
 Scrubbing poses the scene as the cutscene would at that moment:
-keyframed properties, visibility, characters' clips and the weather. Leaving the
+keyframed properties, visibility, characters' clips and the weather,
+including what inner cutscenes do. Leaving the
 Timeline puts it back as saved, so the pose never ends up in the scene
 file.
 
@@ -79,6 +82,36 @@ The file stays plain RON: **Edit as Text** opens it in a code tab. It
 saves with the scene (**Ctrl+S** in the panel saves just the cutscene), on
 Play, and when another cutscene opens. During Play, the playhead follows
 the cutscene that's playing.
+
+### Cutscenes inside cutscenes
+
+A **Cutscene** track plays another cutscene file from its **Start**, on
+this one's clock. Use it to build a long scene from short pieces, or to
+reuse one moment (a door opening, a bow) in several cutscenes. Pick the
+file from the ▾ menu in the side panel.
+
+The inner cutscene runs as if its items were the outer one's, moved on by
+the start time:
+
+- its shots join the outer camera, and its fade and letterbox keys join
+  the outer Fade and Letterbox tracks, so one camera, one fade and one pair
+  of bars play;
+- its events reach scripts as `cutscene:<name>`, like the outer one's
+  (the news names the outer file);
+- the outer cutscene lasts at least until the inner one ends;
+- skipping lands the inner cutscene's end state too.
+
+Inner cutscenes can hold cutscenes of their own, up to eight levels. A
+cutscene that contains itself, directly or through others, plays that
+part once; `automata check` reports it as an error.
+
+### Letterbox bars
+
+A **Letterbox** track brings black cinema bars in above and below the
+picture. Each key sets how far in they are (**Bars**, 0 to 1), easing to
+the next. At 1 the picture between them is 2.39:1, however wide the
+screen is. The bars are drawn under the subtitles. A game's own HUD stays
+on top; `ctx.cutscene.letterbox` tells it how far the bars are in.
 
 ### Hand over to the game
 
@@ -119,6 +152,8 @@ seconds from the start, and entities are named.
         Subtitles(lines: [(time: 4.0, duration: 2.2, text: "intro.welcome")]),
         Fade(keys: [(time: 0.0, color: (0.0, 0.0, 0.0, 1.0)), (time: 1.2, color: (0.0, 0.0, 0.0, 0.0))]),
         Weather(cues: [(time: 2.0, preset: "rain", fade: 4.0)]),
+        Letterbox(keys: [(time: 0.0, amount: 0.0), (time: 1.0, amount: 1.0, ease: "in_out_sine")]),
+        Cutscene(start: 6.0, file: "cutscenes/bow.cutscene.ron"),
     ],
 )
 ```
@@ -135,6 +170,8 @@ seconds from the start, and entities are named.
 | `Subtitles` | `lines`: `time`, `duration`, `text` | Text at the bottom of the screen. Text that's a key of the game's [string tables](scripting.md#languages) shows in the player's language. |
 | `Fade` | `keys`: `time`, `color`, `ease` | A colour over the whole screen, blending between keys. The alpha is the cover: `(0, 0, 0, 1)` is black. |
 | `Weather` | `cues`: `time`, `preset`, `fade` | Turns the Environment's [weather](../guides/rendering-and-lights.md#weather-in-cutscenes) to the preset (`clear`, `rain`, `storm`, `snow`, `sandstorm`, `fog`, `windy`) over `fade` seconds. Skipping lands on the last cue's weather. |
+| `Letterbox` | `keys`: `time`, `amount`, `ease` | Cinema bars, `amount` of the way in (0 to 1; at 1 the picture is 2.39:1), blending between keys. Before the first key there are none. Only the first Letterbox track counts. |
+| `Cutscene` | `start`, `file` | Plays another cutscene file from `start`, on this one's clock (see [Cutscenes inside cutscenes](#cutscenes-inside-cutscenes)). `file` is relative to the scene's folder. |
 
 The eases are the ones keyframe clips use (`linear`, `in_out_sine`,
 `out_back`…).
@@ -151,6 +188,7 @@ A skip jumps to the **end state**:
   game is started;
 - `keep` sounds start; the others don't;
 - the weather is the last cue's, at once;
+- inner cutscenes land their end states too;
 - the camera goes back to the game's.
 
 Events the cutscene hadn't reached **don't fire**. So a script that does
@@ -164,6 +202,7 @@ ctx.cutscene.play("cutscenes/gate.cutscene.ron", skippable=True, hold_input=True
 ctx.cutscene.skip()        # to the end state (even an unskippable one)
 ctx.cutscene.stop()        # where it is, without the end state
 ctx.cutscene.playing       # and .path, .time, .length, .skippable, .holds_input
+ctx.cutscene.letterbox     # how far the bars are in, 0 to 1
 
 ctx.subscribe("cutscene:finished", lambda msg: open_gate())   # msg.data is the file
 ctx.subscribe("cutscene:door_slam", lambda msg: shake())      # an Events item
@@ -178,8 +217,8 @@ its events, then `cutscene:finished`. A skipped one sends
 
 In a game written with `at.Game` instead of behaviour scripts, `ctx.cutscene`
 works the same way, with the fade (`ctx.cutscene.fade`), the subtitle
-(`ctx.cutscene.subtitle`) and recent news (`ctx.cutscene.news`, as
-`(seq, path, what)`). The engine draws the fade and the subtitle as written (string-table keys
+(`ctx.cutscene.subtitle`), the bars (`ctx.cutscene.letterbox`) and recent news (`ctx.cutscene.news`, as
+`(seq, path, what)`). The engine draws the bars, the fade and the subtitle as written (string-table keys
 are translated only for behaviour scripts). See
 the [API reference](../api-reference.md#cutscenes-ctxcutscene).
 
@@ -201,12 +240,16 @@ import automata as at
     .event(5.6, "applause")
     .subtitle(4.0, "Good evening, and welcome!", 2.2)
     .fade(0.0, (0, 0, 0, 1)).fade(1.2, (0, 0, 0, 0))
+    .letterbox(0.0, 0.0).letterbox(1.0, 1.0, ease="in_out_sine")
+    .cutscene(6.0, "cutscenes/bow.cutscene.ron")
     .save("cutscenes/opening.cutscene.ron"))
 ```
 
 `at.Cutscene.load(path)` reads a file. `.problems()` lists what
-`automata check` would say. `.fade_at(t)` and `.subtitle_at(t)` sample it,
-and `.duration`, `.tracks` and `.entities` describe it.
+`automata check` would say. `.fade_at(t)`, `.letterbox_at(t)` and
+`.subtitle_at(t)` sample it, and `.duration`, `.tracks` and `.entities`
+describe it. `.expanded(folder=None)` returns the cutscene as it plays,
+with its inner cutscenes read and joined in, and a list of what went wrong.
 
 ## Checks
 
@@ -214,3 +257,5 @@ and `.duration`, `.tracks` and `.entities` describe it.
 missing, outside the project or unreadable. They also warn about entity
 names the scene lacks, video cues for entities without a Video Player,
 missing sounds, reserved event names, and a second Play On Start player.
+Inner cutscenes are checked the same way, as part of the outer one. One
+that's missing, or that contains itself, is an error.

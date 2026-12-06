@@ -373,7 +373,7 @@ fn parse_weather_request(v: &Json) -> Option<WeatherRequest> {
 
 /// The cutscene playing in `world` and its recent news, as the script
 /// side's `Backend.cutscene_state` gives it: `{"path", "time", "length",
-/// "skippable", "hold", "fade", "sub", "news"}` (only `news` when none
+/// "skippable", "hold", "fade", "sub", "bars", "news"}` (only `news` when none
 /// plays), or `None` with neither. Files inside `base` (the scene's
 /// folder: Play pins paths to it) are given relative to it, as scripts
 /// name them.
@@ -414,6 +414,7 @@ pub fn cutscene_json(world: &automata_scene::SceneWorld, base: &Path) -> Option<
             "sub",
             overlay.subtitle.as_deref().map_or(Json::Null, Json::from),
         ),
+        ("bars", Json::Float(f64::from(overlay.letterbox))),
         ("news", Json::Arr(news)),
     ]))
 }

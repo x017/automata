@@ -7,7 +7,7 @@
 //! frames, to other items and to the playhead; hold Alt to place them
 //! freely); drag a bar's handle to set its blend, crossfade or length;
 //! drag the background to box select; double-click a row to add an item
-//! there; right-click for eases, copy and paste; the wheel scrolls rows,
+//! there (or an inner cutscene's bar to open it); right-click for eases, copy and paste; the wheel scrolls rows,
 //! Ctrl+wheel zooms and Shift+wheel (or the middle button) scrolls in
 //! time.
 
@@ -44,6 +44,8 @@ fn kind_ink(track: &CutsceneTrack) -> Color {
         CutsceneTrack::Subtitles { .. } => color::entity_icon(),
         CutsceneTrack::Fade { .. } => color::light_icon(),
         CutsceneTrack::Weather { .. } => color::axis_z(),
+        CutsceneTrack::Letterbox { .. } => color::text(),
+        CutsceneTrack::Cutscene { .. } => color::accent_soft(),
     }
 }
 
@@ -127,7 +129,7 @@ impl Ui {
         let sounds = self.cutscene().cloned().map(|c| self.cut_sounds(doc, &c));
         let sounds = sounds.unwrap_or_default();
         self.cut_drag_step(lay, &sounds);
-        let Some(cut) = self.shown_cutscene() else {
+        let Some(cut) = self.shown_cutscene(doc) else {
             self.clip = saved_clip;
             return;
         };
@@ -670,6 +672,18 @@ impl Ui {
                     }
                     canvas.polyline(&points, faded(ink, 0.8), 1.5);
                 }
+                // How far the bars are in, as a line rising to the top.
+                CutsceneTrack::Letterbox { keys } if !keys.is_empty() => {
+                    let mut points = Vec::new();
+                    let mut x = rows.x.max(self.cut_x(rows, 0.0));
+                    while x <= rows.x + rows.w {
+                        let at = self.cut_t(rows, x);
+                        let amount = cut.letterbox_at(at);
+                        points.push((x, y + ROW_H - 4.0 - amount * (ROW_H - 8.0)));
+                        x += 3.0;
+                    }
+                    canvas.polyline(&points, faded(ink, 0.8), 1.5);
+                }
                 _ => {}
             }
             for i in 0..timeline::item_count(track) {
@@ -980,6 +994,18 @@ impl Ui {
                         moved: false,
                     });
                 }
+                // Double-clicking an inner cutscene opens it.
+                Some((s, _))
+                    if self.p.double_click
+                        && !adding
+                        && matches!(
+                            cut.tracks.get(s.track),
+                            Some(CutsceneTrack::Cutscene { .. })
+                        ) =>
+                {
+                    self.timeline.drag = None;
+                    self.timeline_open_inner(doc, s.track);
+                }
                 Some((s, _)) => {
                     if adding {
                         if !self.timeline.sel.remove(&s) {
@@ -1048,7 +1074,11 @@ impl Ui {
             let eased = self.timeline.sel.iter().any(|s| {
                 matches!(
                     cut.tracks.get(s.track),
-                    Some(CutsceneTrack::Camera { .. } | CutsceneTrack::Fade { .. })
+                    Some(
+                        CutsceneTrack::Camera { .. }
+                            | CutsceneTrack::Fade { .. }
+                            | CutsceneTrack::Letterbox { .. }
+                    )
                 )
             });
             if eased {
@@ -1292,10 +1322,15 @@ impl Ui {
                             | CutField::Name
                             | CutField::Text
                             | CutField::Preset
+                            | CutField::File
                     );
                     let more = matches!(
                         field,
-                        CutField::Ease | CutField::Sound | CutField::Op | CutField::Preset
+                        CutField::Ease
+                            | CutField::Sound
+                            | CutField::Op
+                            | CutField::Preset
+                            | CutField::File
                     );
                     let fw = if more { field_w - 24.0 } else { field_w };
                     let r = Rect::new(x + label_w, y, fw, layout::FIELD_H);
@@ -1330,6 +1365,13 @@ impl Ui {
                         CutField::Blend => Some("Seconds to move from the shot before (0: a cut)"),
                         CutField::Fade => Some("Seconds to crossfade from the clip before"),
                         CutField::Duration => Some("Seconds it lasts (0 for a sound: to its end)"),
+                        CutField::Amount => Some(
+                            "How far the bars are in: 0 none, 1 a cinema-wide picture (2.39:1)",
+                        ),
+                        CutField::File => Some(
+                            "The cutscene that plays from Start, on this one's clock (relative \
+                             to the scene's folder)",
+                        ),
                         _ => None,
                     };
                     if let Some(tip) = tip {
@@ -1370,6 +1412,30 @@ impl Ui {
                     self.tip(r, "Move the shot to where the scene view is");
                     y += 28.0;
                 }
+                if let CutsceneTrack::Cutscene { file, length, .. } = track {
+                    let r = Rect::new(x, y + 2.0, w, 22.0);
+                    let style = if file.trim().is_empty() {
+                        ButtonStyle::Disabled
+                    } else {
+                        ButtonStyle::Normal
+                    };
+                    if self.button(canvas, r, "Open", style) && !file.trim().is_empty() {
+                        self.cut_action_now(TimeAction::OpenInner(s.track));
+                    }
+                    self.tip(r, "Edit it in the Timeline (or double-click its bar)");
+                    y += 28.0;
+                    if *length > 0.0 {
+                        label(canvas, y, "Plays for");
+                        canvas.text(
+                            x + label_w,
+                            y + (layout::FIELD_H - layout::SMALL_SIZE) / 2.0 - 1.0,
+                            layout::SMALL_SIZE,
+                            &format!("{} s", timeline::num(*length)),
+                            color::text(),
+                        );
+                        y += layout::ROW_STEP;
+                    }
+                }
                 let hint = match track {
                     CutsceneTrack::Events { events } => events
                         .get(s.item)
@@ -1380,6 +1446,13 @@ impl Ui {
                     ),
                     CutsceneTrack::Animation { .. } => Some(
                         "A clip of the character's model, or a graph state (scrubbing shows clips)"
+                            .into(),
+                    ),
+                    CutsceneTrack::Letterbox { .. } => {
+                        Some("Drawn under the subtitles; a game's HUD stays on top".into())
+                    }
+                    CutsceneTrack::Cutscene { .. } => Some(
+                        "Its shots, fades and bars join this one's; skipping lands its end too"
                             .into(),
                     ),
                     _ => None,
@@ -1413,7 +1486,12 @@ impl Ui {
                     &format!("auto ({:.2})", cut.duration()),
                 );
                 y += layout::ROW_STEP + 4.0;
-                let problems = cut.problems();
+                let mut problems = cut.problems();
+                if cut.has_inner() {
+                    if let Some((_, inner)) = self.played_cutscene(doc) {
+                        problems.extend(inner);
+                    }
+                }
                 for p in problems.iter().take(4) {
                     canvas.text_clipped(x, y, layout::SMALL_SIZE, p, color::warn(), w);
                     y += 16.0;
@@ -1480,6 +1558,38 @@ impl Ui {
                     MenuItem::ui(n, "", UiAction::Time(TimeAction::WeatherPreset(i)), true)
                 })
                 .collect(),
+            CutField::File => {
+                let root = self.project_root.clone();
+                let open = self.timeline.path.clone();
+                let files: Vec<String> = crate::models::project_files(&root, 200, |p| {
+                    automata_assets::cutscene::is_cutscene_path(p)
+                })
+                .iter()
+                .filter(|p| open.as_deref() != Some(p.as_path()))
+                .map(|p| doc.relative(p))
+                .collect();
+                if files.is_empty() {
+                    return vec![MenuItem {
+                        label: "No other cutscenes in the project".into(),
+                        shortcut: "",
+                        action: None,
+                        enabled: false,
+                    }];
+                }
+                self.timeline.inner_offer.clone_from(&files);
+                files
+                    .iter()
+                    .enumerate()
+                    .map(|(i, f)| {
+                        MenuItem::ui(
+                            f.clone(),
+                            "",
+                            UiAction::Time(TimeAction::InnerFile(i)),
+                            true,
+                        )
+                    })
+                    .collect()
+            }
             CutField::Sound => {
                 let root = self.project_root.clone();
                 let sounds: Vec<String> = crate::sounds::project_sounds(&root, 200)
@@ -1507,12 +1617,24 @@ impl Ui {
         }
     }
 
-    /// The cutscene's fade and subtitle over the scene view while looking
-    /// through its camera, and a badge saying so.
-    pub(super) fn draw_timeline_overlay(&mut self, canvas: &mut Canvas, rect: Rect) {
-        let Some((fade, subtitle)) = self.timeline_overlay() else {
+    /// The cutscene's letterbox bars, fade and subtitle over the scene
+    /// view while looking through its camera, and a badge saying so.
+    pub(super) fn draw_timeline_overlay(
+        &mut self,
+        canvas: &mut Canvas,
+        doc: &Document,
+        rect: Rect,
+    ) {
+        let Some(overlay) = self.timeline_overlay(doc) else {
             return;
         };
+        let (fade, subtitle) = (overlay.fade, overlay.subtitle);
+        let bar = automata_assets::letterbox_bar(overlay.letterbox, rect.w, rect.h);
+        if bar > 0.0 {
+            let black = Color::from_rgba8(0, 0, 0, 255);
+            canvas.fill_rect(rect.x, rect.y, rect.w, bar, black);
+            canvas.fill_rect(rect.x, rect.y + rect.h - bar, rect.w, bar, black);
+        }
         if fade[3] > 0.0 {
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
             let c = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
@@ -1671,9 +1793,14 @@ mod tests {
         assert_ne!(ui.camera, before);
         assert!((ui.camera.fov - 45.0).abs() < 1e-4);
         assert!((ui.camera.eye() - glam::Vec3::new(0.0, 2.4, 9.0)).length() < 1e-3);
-        let (fade, line) = ui.timeline_overlay().unwrap();
-        assert!(fade[3] < 1e-3);
-        assert!(line.is_some(), "a subtitle at 2 s");
+        let overlay = ui.timeline_overlay(&doc).unwrap();
+        assert!(overlay.fade[3] < 1e-3);
+        assert!(overlay.subtitle.is_some(), "a subtitle at 2 s");
+        assert!(
+            overlay.letterbox > 0.0 && overlay.letterbox < 1.0,
+            "the bars are coming in: {}",
+            overlay.letterbox
+        );
         // Scrubbing into the close-up follows it.
         ui.timeline.time = 5.5;
         ui.frame(&mut canvas, &doc, Pointer::default(), None);
@@ -1692,6 +1819,91 @@ mod tests {
         // Hiding the tab ends the preview.
         ui.bottom_tab = BottomTab::Console;
         assert_eq!(ui.timeline_poses(&doc), Vec::new());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_inner_cutscene_shows_as_a_bar_poses_the_stage_and_opens_on_double_click() {
+        let (dir, doc, file) = stage("inner");
+        // A two-second bow that hides the Spotlight and brings the bars in.
+        let inner = dir.join("bow.cutscene.ron");
+        std::fs::write(
+            &inner,
+            r#"(length: 2.0, tracks: [
+                Visibility(entity: "Spotlight", keys: [(time: 0.5, visible: false)]),
+                Letterbox(keys: [(time: 0.0, amount: 0.0), (time: 1.0, amount: 1.0)]),
+            ])"#,
+        )
+        .unwrap();
+        let mut cut = Cutscene::parse(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        // Only the bow's bars (the opening's own would join them).
+        cut.tracks
+            .retain(|t| !matches!(t, CutsceneTrack::Letterbox { .. }));
+        cut.tracks.push(CutsceneTrack::Cutscene {
+            start: 1.0,
+            file: inner.to_string_lossy().into_owned(),
+            length: 0.0,
+        });
+        cut.save(&file).unwrap();
+        let (mut ui, mut canvas) = open(&doc, &file);
+        let row = ui.cutscene().unwrap().tracks.len() - 1;
+        // Its bar runs for the bow's two seconds.
+        let shown = ui.shown_cutscene(&doc).unwrap();
+        let span = super::timeline::item_span(&shown.tracks[row], 0, 8.0, &mut |_| None);
+        assert_eq!(span, Some((1.0, 3.0)));
+        assert_eq!(super::timeline::item_label(&shown.tracks[row], 0), "bow");
+        // Scrubbing into it poses what the bow does.
+        let spot = id(&doc, "Spotlight");
+        ui.timeline.time = 1.25;
+        assert_ne!(
+            prop(&ui.timeline_poses(&doc), spot, "visible"),
+            Some(KeyValue::Bool(false))
+        );
+        ui.timeline.time = 2.0;
+        assert_eq!(
+            prop(&ui.timeline_poses(&doc), spot, "visible"),
+            Some(KeyValue::Bool(false))
+        );
+        // Looking through, its bars are half in at 1.5 s.
+        ui.timeline.time = 1.5;
+        ui.timeline_action(TimeAction::LookThrough, &doc);
+        let overlay = ui.timeline_overlay(&doc).unwrap();
+        assert!(
+            (overlay.letterbox - 0.5).abs() < 1e-4,
+            "{}",
+            overlay.letterbox
+        );
+        ui.timeline_action(TimeAction::LookThrough, &doc);
+        // The file keeps only the track, not the bow's items.
+        assert_eq!(ui.cutscene().unwrap().tracks.len(), cut.tracks.len());
+        // Double-clicking the bar opens the bow (scrolled to its row).
+        #[allow(clippy::cast_precision_loss)]
+        {
+            ui.timeline.scroll = row as f32 - 1.0;
+        }
+        ui.frame(&mut canvas, &doc, Pointer::default(), None);
+        let lay = sheet_layout(ui.timeline.body.unwrap());
+        let y = ui.cut_row_y(lay.rows, row) + ROW_H / 2.0;
+        assert!(y < lay.rows.y + lay.rows.h, "the row is on screen");
+        let x = ui.cut_x(lay.rows, 2.0);
+        ui.frame(&mut canvas, &doc, at(x, y, true, true), None);
+        ui.frame(&mut canvas, &doc, at(x, y, false, false), None);
+        assert_eq!(
+            ui.timeline_path(),
+            Some(file.as_path()),
+            "one click selects"
+        );
+        let double = Pointer {
+            double_click: true,
+            ..at(x, y, true, true)
+        };
+        ui.frame(&mut canvas, &doc, double, None);
+        ui.frame(&mut canvas, &doc, at(x, y, false, false), None);
+        assert_eq!(ui.timeline_path(), Some(inner.as_path()));
+        assert!(matches!(
+            ui.cutscene().unwrap().tracks[1],
+            CutsceneTrack::Letterbox { .. }
+        ));
         let _ = std::fs::remove_dir_all(dir);
     }
 
