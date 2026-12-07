@@ -28,6 +28,7 @@ mod events;
 mod foliage;
 mod game;
 mod gamepads;
+mod hit_volumes;
 mod joints;
 mod key_clip;
 mod keys;
@@ -128,6 +129,7 @@ pub fn init_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<physics_components::PyCharacterVelocity>()?;
     m.add_class::<joints::PyJoint>()?;
     m.add_class::<zones::PyForceZone>()?;
+    m.add_class::<hit_volumes::PyHitVolume>()?;
     m.add_class::<weather::PyFogVolume>()?;
     m.add_class::<weather::PyFrameWeather>()?;
     m.add_class::<weather::PyWeather>()?;

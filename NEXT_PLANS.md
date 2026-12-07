@@ -1181,7 +1181,7 @@ on a background thread). Everything else is game code, or an example.
 
 | Question | Proposal |
 |---|---|
-| Hits | Hit volumes are queried in Rust each fixed step and swept from the last pose. They report through `on_hit` with the volume's name, so a game decides what a hit means. There's no health or damage in the engine; attributes already hold numbers. |
+| Hits | Hit volumes are queried in Rust each fixed step and swept from the last pose. They report through `on_hit` with the volume's name, so a game decides what a hit means. There's no health or damage in the engine; attributes already hold numbers. Done in L1a ✅. |
 | Time | One world time scale that every system follows, plus a per-entity override. |
 | Streaming | A `.world.ron` grid of cell scenes loaded on a background thread. f32 positions are fine within a few kilometres. Moving the world's origin is only worth doing if worlds grow past that. |
 

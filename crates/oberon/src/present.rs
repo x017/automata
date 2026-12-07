@@ -1011,6 +1011,11 @@ impl EditorApp {
                     }
                 });
             }
+            Intent::SetHitText { id, which, text } => {
+                self.doc.modify(id, false, |d| {
+                    crate::fields_hit::set_text(d, which, &text);
+                });
+            }
             Intent::DropToFloor => self.drop_to_floor(),
             Intent::SaveReplay => {
                 if self.bridge.is_some() {

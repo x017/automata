@@ -126,6 +126,7 @@ pub fn read(data: &EntityData, property: &str) -> Option<KeyValue> {
         "camera.target" => KeyValue::Vec3(data.camera_3d.as_ref()?.target.into()),
         "camera.fov" => KeyValue::Float(data.camera_3d.as_ref()?.fov_y_degrees),
         "audio_source.volume" => KeyValue::Float(data.audio_source.as_ref()?.volume),
+        "hit_volume.active" => KeyValue::Bool(data.hit_volume.as_ref()?.active),
         _ => return None,
     })
 }
@@ -236,6 +237,12 @@ pub fn write(data: &mut EntityData, property: &str, value: KeyValue) -> bool {
                 return false;
             };
             s.volume = a[0].max(0.0);
+        }
+        "hit_volume" if field == "active" => {
+            let Some(v) = data.hit_volume.as_mut() else {
+                return false;
+            };
+            v.active = a[0] > 0.5;
         }
         _ => return false,
     }
@@ -353,6 +360,25 @@ mod tests {
             KeyValue::Float(90.0),
             "recorded values are tidied"
         );
+    }
+
+    #[test]
+    fn a_hit_volume_is_switched_by_keys() {
+        let mut d = EntityData {
+            hit_volume: Some(automata_physics::HitVolume::sphere(0.2).active(false)),
+            ..EntityData::default()
+        };
+        assert!(keyable(&d).contains(&"hit_volume.active".to_string()));
+        assert!(!keyable(&lamp()).contains(&"hit_volume.active".to_string()));
+        assert_eq!(label("hit_volume.active"), "Hit Volume Active");
+        assert_eq!(read(&d, "hit_volume.active"), Some(KeyValue::Bool(false)));
+        assert!(write(&mut d, "hit_volume.active", KeyValue::Bool(true)));
+        assert_eq!(read(&d, "hit_volume.active"), Some(KeyValue::Bool(true)));
+        assert!(!write(
+            &mut lamp(),
+            "hit_volume.active",
+            KeyValue::Bool(true)
+        ));
     }
 
     #[test]

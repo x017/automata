@@ -373,6 +373,8 @@ every collider drawn over the game:
 - **Faint = sensor.** **Dimmed = asleep:** a body at rest that the physics
   has stopped simulating until something touches it.
 - **Red dots = contacts:** where colliders touch this step.
+- **Orange = [hit volumes](#hit-volumes):** bright while active, faint
+  while resting.
 
 ```python
 def update(entity, ctx):
@@ -637,6 +639,123 @@ adds one if it has none) with an updraft. The Force Zone section picks the
 **Enabled**, with a line saying what the strength means. Colliders (3D and
 2D) have a **Surface Speed** row for conveyors. `automata check` warns about
 a zone without a collider, or whose collider isn't a trigger.
+
+## Hit volumes
+
+A **Hit Volume** is a shape that is only **active** for part of an
+animation, or while something is switched on: a fist mid-punch, a boot
+mid-kick, a stomp, spikes that pop up. It isn't a collider. Nothing bumps
+into it and it weighs nothing. It only reports what it touches.
+
+- **Each thing once per activation.** One swing hits each target once,
+  however long the fist stays inside it. Switch it off and on again (or
+  call `restart()`) and the same things can be hit again.
+- **Fast swings don't miss.** Every physics step it sweeps from where it
+  was to where it is now, in steps no longer than its own thinnest part,
+  so a blade moving 50 m/s still hits a thin pole it jumps right over.
+- **The engine says what was touched; the game says what it means.**
+  There's no health or damage built in. A hit can hurt an enemy, kick a
+  ball, press a switch or break a crate. Your script decides.
+
+```python
+fist = (
+    at.Entity("Fist")
+    .add(at.Transform())
+    .add(at.Attach("Hero", bone="hand_r"))               # swings with the hand
+    .add(at.HitVolume.sphere(0.12, name="jab", on_event="jab_on", off_event="jab_off",
+                             layer="PlayerHits", collides_with=["Enemies"]))
+)
+spikes = (
+    at.Entity("Spikes")
+    .add(at.Transform(position=(4, 0, 0)))
+    .add(at.HitVolume.box((2, 0.3, 2), active=True))     # live from the start
+)
+boot = at.HitVolume.capsule(0.25, 0.08, offset=(0, -0.2, 0))  # along the bone
+```
+
+| Shape | Size |
+|---|---|
+| `HitVolume.sphere(radius=0.3)` | A ball |
+| `HitVolume.box(size=(1, 1, 1))` | Full size along each axis (2 numbers for 2D) |
+| `HitVolume.capsule(half_height=0.5, radius=0.1)` | Along the entity's Y axis: a limb, a blade |
+
+Options on every shape: `name` (what hits carry; empty means the entity's
+name), `offset` (where the centre sits, in the entity's axes), `active`,
+`on_event` / `off_event`, `layer`, `collides_with` and `sensors` (also
+touch trigger colliders). A size that isn't above 0 raises `ValueError`.
+
+**What switches it.** Three things can switch a volume, and you can mix them:
+
+1. **Animation events.** `on_event` switches it on and `off_event` off.
+   The events come from the nearest animated model: the entity's own, or
+   else the one it's attached to (or its parent's). If the clip that
+   switched it on stops before `off_event` (another animation cut the swing
+   short), it switches off by itself.
+2. **Keyframe clips.** Key `hit_volume.active` on and off (see
+   [Keyframe clips](../oberon/keyframe-clips.md)).
+3. **Scripts.** Set `entity.hit_volume.active`.
+
+**What it can touch.** It sits on a [collision layer](#collision-layers)
+and touches what that layer touches, narrowed by `collides_with`. It never
+touches the character it belongs to: the entity it's attached to or
+parented under, up to the top, and anything else attached to that. So a
+hero's sword can't hit the hero's own shield. Trigger colliders are
+skipped unless `sensors` is on. Hidden volumes do nothing.
+
+**2D.** A volume plays in the 2D world when its entity, or the one it
+belongs to, has a 2D collider or is a sprite. That covers a platformer's
+stomp under the feet, or a 2D fighter's kick.
+
+### Hit volumes in scripts
+
+What a volume touches comes to `on_hit(entity, ctx, hit)`. Both the
+volume's own script and the script of the entity it belongs to get it, so
+a hero's script hears its fist's hits:
+
+```python
+def on_hit(entity, ctx, hit):
+    # hit.volume: "jab"   hit.entity: the Fist   hit.other: what it touched
+    # hit.point: where (world)   hit.direction: which way the fist moved
+    if hit.other is not None and "hp" in hit.other.attributes:
+        hit.other.attributes["hp"] -= 10        # the game's rule, not the engine's
+```
+
+Each hit is also published on the channel `<entity>:hit:<volume>`
+(`ctx.subscribe("Fist:hit:jab", ...)`, the data is the hit).
+
+`entity.hit_volume` has settable `active`, plus `restart()` (start a new
+activation: on, and what it already hit can be hit again, for a combo's
+next swing), `name`, `shape`, `activations` (how many times it has
+switched on) and `hits` (the latest 16, oldest first). The key store
+reaches it too: `ctx.get("Spikes:hit_volume:active")`.
+
+```python
+def update(entity, ctx):                 # spikes that pulse every 2 seconds
+    entity.hit_volume.active = int(ctx.time.elapsed) % 2 == 0
+```
+
+A Rust game reads the hits as events in its update:
+`ctx.events().read::<automata_physics::HitEvent>()`. Like every engine
+event, a hit stays readable for two frames, so keep each volume's last
+`hit.seq` and skip the ones you've seen.
+
+### Hit volumes in Oberon
+
+**Add Component → Hit Volume** adds a ball. The Hit Volume section has the
+**Name**, **Shape** (Sphere, Box, Capsule) and its size, **Offset**,
+**Active**, **On Event** / **Off Event** (type the animation event names),
+**Layer** and **Collides With**, and **Hits Triggers**. A line under them
+says how it gets switched. To swing it with a hand or a foot, add
+**Attach To Bone** as well.
+
+The scene view draws every hit volume: bright orange when Active is on,
+faint when it waits for an event, white when selected. With **Show
+Colliders** on in Play, the outlines light up at the moment each volume
+is active, which is the quickest way to check a swing's timing.
+
+`automata check` reports a shape whose size isn't above 0. It also warns
+about a volume that waits for animation events when neither it nor what it's
+attached to is animated, and about a layer that isn't in Physics Settings.
 
 ## Vehicles
 

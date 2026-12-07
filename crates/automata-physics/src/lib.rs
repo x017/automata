@@ -52,6 +52,8 @@ pub mod det;
 pub mod determinism;
 pub mod events;
 pub mod grass;
+pub mod hit_volume;
+pub mod hit_volume_draw;
 pub mod joint;
 pub mod layers;
 pub mod model_shape;
@@ -74,6 +76,12 @@ pub use components::{
 pub use debug::{record_debug_lines, DebugBody, DebugLine, DebugLines};
 pub use events::{ContactForce, PhysicsEvent};
 pub use grass::record_grass_pushers;
+pub use hit_volume::{
+    HitEvent, HitReport, HitShape, HitVolume, HitVolumeEdit, HitVolumeState, RECENT_HITS,
+};
+pub use hit_volume_draw::{
+    add_hit_volume_lines, hit_shape_outline, HIT_ACTIVE_COLOR, HIT_RESTING_COLOR,
+};
 pub use joint::{Joint, JointEdit, JointKind, JointMotor, JointState};
 pub use layers::{CollisionLayers, DEFAULT_LAYER, MAX_LAYERS};
 pub use model_shape::{auto_model_shape, box_fill, collider_problem};

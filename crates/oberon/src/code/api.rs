@@ -814,6 +814,12 @@ const ENTITY: &[Member] = &[
         None,
     ),
     prop(
+        "hit_volume",
+        "HitVolume | None",
+        "This entity's Hit Volume: active (settable), restart(); name, shape, activations, hits. Hits go to on_hit(entity, ctx, hit).",
+        None,
+    ),
+    prop(
         "vehicle",
         "Vehicle | None",
         "This entity's Vehicle: throttle, steer, brake, controls (settable), drive(t, s, b); speed, grounded, steering, wheels.",

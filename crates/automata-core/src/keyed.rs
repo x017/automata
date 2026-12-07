@@ -1,5 +1,6 @@
 //! Keyframe clips' values for the components `automata_scene` doesn't
-//! own: entity [`Attributes`] and an [`AudioSource`]'s volume.
+//! own: entity [`Attributes`], an [`AudioSource`]'s volume and whether a
+//! hit volume is active.
 //!
 //! The animator leaves them in a [`KeyedValues`] component (see
 //! [`automata_scene::key_anim`]); [`apply_keyed_values`] puts them on the
@@ -61,8 +62,8 @@ fn blend(have: Option<&AttributeValue>, value: KeyValue, weight: f32) -> Option<
 }
 
 /// Applies (and clears) the keyframe values animators left for entity
-/// attributes (`attributes.<name>`) and audio volume
-/// (`audio_source.volume`). Run after [`automata_scene::animate`]; the
+/// attributes (`attributes.<name>`), audio volume
+/// (`audio_source.volume`) and hit volumes (`hit_volume.active`). Run after [`automata_scene::animate`]; the
 /// core runner and Oberon's Play both do. Returns the entities whose
 /// attributes changed.
 pub fn apply_keyed_values(world: &mut SceneWorld) -> Vec<Entity> {
@@ -78,6 +79,15 @@ pub fn apply_keyed_values(world: &mut SceneWorld) -> Vec<Entity> {
             if property == "audio_source.volume" {
                 if let Ok(mut source) = world.get::<&mut AudioSource>(entity) {
                     source.volume = mix(source.volume, value.to_array()[0], weight).max(0.0);
+                }
+                continue;
+            }
+            if property == "hit_volume.active" {
+                // A flag steps: the stronger side of a blend wins.
+                if weight >= 0.5 {
+                    if let Ok(mut volume) = world.get::<&mut automata_physics::HitVolume>(entity) {
+                        volume.active = value.to_array()[0] > 0.5;
+                    }
                 }
                 continue;
             }
@@ -158,5 +168,35 @@ mod tests {
             world.get::<&Attributes>(bare).unwrap().0["speed"],
             AttributeValue::Float(2.0)
         );
+    }
+
+    #[test]
+    fn keys_switch_hit_volumes() {
+        let mut world = SceneWorld::new();
+        let e = world.spawn((
+            automata_physics::HitVolume::sphere(0.2),
+            KeyedValues(vec![(
+                "hit_volume.active".into(),
+                KeyValue::Bool(true),
+                1.0,
+            )]),
+        ));
+        let _ = apply_keyed_values(&mut world);
+        assert!(world.get::<&automata_physics::HitVolume>(e).unwrap().active);
+        // The weaker side of a blend leaves it be.
+        world.get::<&mut KeyedValues>(e).unwrap().0.push((
+            "hit_volume.active".into(),
+            KeyValue::Bool(false),
+            0.3,
+        ));
+        let _ = apply_keyed_values(&mut world);
+        assert!(world.get::<&automata_physics::HitVolume>(e).unwrap().active);
+        world.get::<&mut KeyedValues>(e).unwrap().0.push((
+            "hit_volume.active".into(),
+            KeyValue::Bool(false),
+            1.0,
+        ));
+        let _ = apply_keyed_values(&mut world);
+        assert!(!world.get::<&automata_physics::HitVolume>(e).unwrap().active);
     }
 }

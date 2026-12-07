@@ -237,12 +237,19 @@ impl<'a, F: FnMut(&mut AppContext<'_>)> Runtime<'a, F> {
         // under the HUD.
         if self.world.physics_debug() {
             if let Some(renderer) = &self.state.renderer {
+                let mut lines3d = self.world.physics3d_ref().debug_lines();
+                let mut lines2d = self.world.physics2d_ref().debug_lines();
+                automata_physics::add_hit_volume_lines(
+                    self.world.scene().world(),
+                    &mut lines3d,
+                    &mut lines2d,
+                );
                 automata_physics::record_debug_lines(
                     &mut self.state.draw,
                     renderer.size(),
                     &renderer.white_texture(),
-                    &self.world.physics3d_ref().debug_lines(),
-                    &self.world.physics2d_ref().debug_lines(),
+                    &lines3d,
+                    &lines2d,
                 );
             }
         }

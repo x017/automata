@@ -50,6 +50,9 @@ mod vehicles;
 
 #[path = "state3d.rs"]
 mod state;
+
+#[path = "hits3d.rs"]
+mod hits;
 pub use state::PhysicsState3D;
 
 use crate::components::{
@@ -145,6 +148,8 @@ pub struct PhysicsWorld3D {
     vehicles: Map<Entity, vehicles::VehicleSlot>,
     /// Steps taken (H3a: the step order scripts' changes land in).
     steps: u64,
+    /// The hits hit volumes made this frame (L1a).
+    frame_hits: Vec<crate::hit_volume::HitEvent>,
 }
 
 /// What a built model shape depends on: the loaded model (by identity, so
@@ -240,6 +245,7 @@ impl PhysicsWorld3D {
             zones: zone_world::ZoneState::default(),
             vehicles: Map::new(),
             steps: 0,
+            frame_hits: Vec::new(),
         }
     }
 
@@ -1059,6 +1065,7 @@ impl PhysicsWorld3D {
 
         tick.broken_joints = self.update_joints(scene, dt);
         self.write_back_transforms(scene);
+        tick.hits = self.sweep_hit_volumes(scene);
         self.report_ragdolls(scene);
         self.report_vehicles(scene);
         tick

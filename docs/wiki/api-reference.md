@@ -641,7 +641,7 @@ A keyframe clip. `prop` is a property path: `transform.position` /
 `rotation` (degrees) / `scale`, `mesh_visual.color` / `emissive`,
 `point_light.*` and `spot_light.*` (`color`, `intensity`, `range`),
 `directional_light.color` / `ambient`, `camera.position` / `target` /
-`fov`, `audio_source.volume`, `attributes.<name>`, or `material.p0` /
+`fov`, `audio_source.volume`, `hit_volume.active`, `attributes.<name>`, or `material.p0` /
 `p1` (and their `.x` … `.w`). `value` is a number, `True`/`False`,
 `(x, y, z)` or `(r, g, b, a)`. A path that can't be keyed or an unknown ease
 raises `ValueError`, and a value of the wrong kind raises `TypeError`. A key
@@ -765,6 +765,16 @@ at.ForceZone.impulse(direction=(0, 1, 0), strength=10.0, *, falloff="none",
 # falloff: "none" | "linear" | "smooth". Getters: kind, direction, strength,
 # falloff, enabled. See guides/physics.md#moving-platforms-conveyors-and-force-zones.
 
+at.HitVolume.sphere(radius=0.3, **opts)    # a shape that reports what it touches
+at.HitVolume.box(size=(1, 1, 1), **opts)   #   while it's active (size: 2 or 3 numbers)
+at.HitVolume.capsule(half_height=0.5, radius=0.1, **opts)   # along local Y
+# opts (keyword only): name="", offset=None, active=False, on_event="",
+# off_event="", layer="", collides_with=None, sensors=False. Each thing it
+# touches is reported once per activation to on_hit(entity, ctx, hit); fast
+# moves are swept. A size not above 0 raises ValueError. Getters: shape,
+# size, name, offset, active, on_event, off_event, layer, collides_with,
+# sensors. Saved as hit_volume in scene files. See guides/physics.md#hit-volumes.
+
 at.Wheel(position=(0, 0, 0), radius=0.35, *, suspension=0.3, travel=0.2,
          stiffness=40.0, damping=4.0, grip=2.0, steers=False, drives=True,
          node="")            # one wheel of a 3D Vehicle; position: chassis axes
@@ -817,6 +827,9 @@ view.zone_edit(on=, strength=, direction=)   # applied after the callback
 view.vehicle_state -> dict | None  # {"t", "s", "b", "ctl", "n", "speed", "gnd",
                                    #  "steering", "wheels": [{"on", "spin", "steer", "susp"}]}
 view.vehicle_edit(throttle=, steer=, brake=, controls=)   # an input turns controls off
+view.hit_volume_state -> dict | None   # {"name", "shape", "on", "n", "own",
+                                       #  "hits": [[seq, other id, point, direction, volume]]}
+view.hit_volume_edit(active=None, restart=False)   # applied after the callback
 ctx.physics.zone_force(entity) / ctx.physics2d.zone_force(entity) -> (x, y, z)
 ctx.physics.launch(entity) -> (x, y, z) | None   # a jump pad's, this frame
 ctx.physics.ground(entity) -> int | None         # id of what it stands on
@@ -1196,8 +1209,11 @@ environment do the same.
 Plays an Oberon scene file with its behaviour scripts:
 `start(entity, ctx)`, `update(entity, ctx)`, `stop(entity, ctx)`, and
 `on_animation_event(entity, ctx, name)` for the entity's own animation
-events, and `on_joint_broken(entity, ctx)` when its joint snaps. It returns
-the number of frames run.
+events, `on_joint_broken(entity, ctx)` when its joint snaps, and
+`on_hit(entity, ctx, hit)` for what its [hit volume](guides/physics.md#hit-volumes)
+(or one attached to it) touches. `hit` is a `VolumeHit`: `volume` (the name),
+`entity` (the one with the volume), `other`, `point`, `direction`, `seq`. It
+returns the number of frames run.
 
 | `entity` | |
 |---|---|
@@ -1212,6 +1228,7 @@ the number of frames run.
 | `joint` | `kind`, `connected` (settable), `value`, `angle`, `attached`, `broken`, `force`, and settable `enabled`, `motor_speed`, `motor_target`, `limits`, `break_force`; or `None` without a Joint ([Physics → Joints](guides/physics.md#joints)) |
 | `zone` | A Force Zone's `kind`, `falloff`, and settable `enabled`, `strength`, `direction`; or `None` without one ([Physics → Force Zones](guides/physics.md#moving-platforms-conveyors-and-force-zones)) |
 | `zone_force` | The push (m/s²) Force Zones give this character now; `(0, 0, 0)` outside them |
+| `hit_volume` | The Hit Volume (`EntityHitVolume`): settable `active`, `restart()`, `name`, `shape`, `activations`, `hits` (the latest 16 `VolumeHit`s); or `None` without one ([Physics → Hit volumes](guides/physics.md#hit-volumes)) |
 | `vehicle` | The Vehicle (`EntityVehicle`): settable `throttle`, `steer`, `brake`, `controls`; `drive(throttle, steer, brake)`; `speed`, `grounded`, `steering`, `wheels` (`VehicleWheel`: `grounded`, `spin`, `steer`, `suspension`); or `None` without one ([Physics → Vehicles](guides/physics.md#vehicles)) |
 | `launched` | The take-off velocity a jump pad gave this character this frame, or `None` |
 | `ground` | The entity a character stands on (a lift, a conveyor), or `None` in the air |

@@ -40,6 +40,9 @@ mod cars;
 
 #[path = "state2d.rs"]
 mod state;
+
+#[path = "hits2d.rs"]
+mod hits;
 pub use state::PhysicsState2D;
 
 use crate::components::{
@@ -187,6 +190,8 @@ pub struct PhysicsWorld2D {
     cars: Map<Entity, cars::CarSlot>,
     /// Steps taken (H3a: the step order scripts' changes land in).
     steps: u64,
+    /// The hits hit volumes made this frame (L1a).
+    frame_hits: Vec<crate::hit_volume::HitEvent>,
 }
 
 impl std::fmt::Debug for PhysicsWorld2D {
@@ -248,6 +253,7 @@ impl PhysicsWorld2D {
             zones: zone_world::ZoneState::default(),
             cars: Map::new(),
             steps: 0,
+            frame_hits: Vec::new(),
         }
     }
 
@@ -870,6 +876,7 @@ impl PhysicsWorld2D {
 
         tick.broken_joints = self.update_joints(scene, dt);
         self.write_back_transforms(scene);
+        tick.hits = self.sweep_hit_volumes(scene);
         self.report_cars(scene);
         tick
     }

@@ -208,6 +208,7 @@ Write values plainly:
 | `directional_light.color`, `.ambient` | colour, number | Directional Light |
 | `camera.position`, `.target`, `.fov` | vector, number | Camera |
 | `audio_source.volume` | number | Audio Source (a playing sound gets louder or quieter as it plays) |
+| `hit_volume.active` | flag | [Hit Volume](../guides/physics.md#hit-volumes). Key it on and off to time a swing or a hazard |
 | `weather.rain`, `.snow`, `.dust`, `.wetness`, `.snow_cover`, `.wind`, `.gusts`, `.clouds`, `.haze`, `.fog_noise`, `.dim`, `.lightning` | number (0..1) | Environment. A key sets that field of the [weather](../guides/rendering-and-lights.md#weather) and leaves the rest fading as they were |
 | `weather.haze_color` | colour (RGB) | Environment |
 | `attributes.<name>` | number, flag, vector or colour | Nothing. The clip adds the attribute if it's missing. An existing attribute keeps its type, so an `Int` stays a whole number. Text can't be animated |

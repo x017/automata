@@ -260,6 +260,10 @@ impl PyEntity {
                     StagedComponent::ForceZone(v) => {
                         Py::new(py, crate::zones::PyForceZone::from_inner(v.clone()))?.into_any()
                     }
+                    StagedComponent::HitVolume(v) => {
+                        Py::new(py, crate::hit_volumes::PyHitVolume::from_inner(v.clone()))?
+                            .into_any()
+                    }
                     StagedComponent::FogVolume(v) => {
                         Py::new(py, crate::weather::PyFogVolume::from_inner(*v))?.into_any()
                     }
@@ -582,6 +586,9 @@ fn spawn_staged(scene: &mut Scene, staged: &StagedEntity) -> EntityId {
             StagedComponent::ForceZone(c) => {
                 let _ = scene.world_mut().insert_one(id, c.clone());
             }
+            StagedComponent::HitVolume(c) => {
+                let _ = scene.world_mut().insert_one(id, c.clone());
+            }
             StagedComponent::FogVolume(c) => drop(scene.world_mut().insert_one(id, *c)),
             StagedComponent::Vehicle(c) => {
                 let _ = scene.world_mut().insert_one(id, c.clone());
@@ -687,6 +694,8 @@ pub struct FrameWrites {
     pub joints: Vec<(u64, automata_physics::JointEdit)>,
     /// Changes to entities' Force Zones, in call order.
     pub zones: Vec<(u64, automata_physics::ZoneEdit)>,
+    /// Hit volumes switched on, off or restarted, in call order.
+    pub hit_volumes: Vec<(u64, automata_physics::HitVolumeEdit)>,
     /// Vehicle inputs set by scripts, in call order.
     pub vehicles: Vec<(u64, automata_physics::VehicleEdit)>,
     /// Attaching entities to bones (`None` detaches), in call order.
@@ -791,6 +800,16 @@ pub fn apply_writes(scene: &mut Scene, writes: &WriteQueue) {
                 .get::<&mut automata_physics::ForceZone>(entity)
             {
                 edit.apply(&mut zone);
+            }
+        }
+    }
+    for (bits, edit) in drained.hit_volumes {
+        if let Some(entity) = EntityId::from_bits(bits) {
+            if let Ok(mut volume) = scene
+                .world_mut()
+                .get::<&mut automata_physics::HitVolume>(entity)
+            {
+                edit.apply(&mut volume);
             }
         }
     }
@@ -903,12 +922,38 @@ struct EntitySnapshot {
     animation: Option<automata_scene::AnimationState>,
     joint: Option<(automata_physics::Joint, automata_physics::JointState)>,
     zone: Option<automata_physics::ForceZone>,
+    hit_volume: Option<HitVolumeSnapshot>,
     vehicle: Option<(automata_physics::Vehicle, automata_physics::VehicleState)>,
     attached: Option<(String, String)>,
     nav_agent: Option<automata_nav::NavAgent>,
     ragdoll: Option<automata_scene::RagdollStatus>,
     sprite: Option<automata_scene::Sprite2D>,
     hidden: bool,
+}
+
+/// A hit volume, its state and its owner (entity bits, when that isn't
+/// itself), as of the frame's start.
+type HitVolumeSnapshot = (
+    automata_physics::HitVolume,
+    automata_physics::HitVolumeState,
+    Option<u64>,
+);
+
+fn hit_volume_snapshot(
+    world: &automata_scene::SceneWorld,
+    id: EntityId,
+) -> Option<HitVolumeSnapshot> {
+    let volume = world.get::<&automata_physics::HitVolume>(id).ok()?;
+    let state = world
+        .get::<&automata_physics::HitVolumeState>(id)
+        .map(|s| (*s).clone())
+        .unwrap_or_default();
+    let owner = automata_physics::hit_volume::owner_root(world, id);
+    Some((
+        (*volume).clone(),
+        state,
+        (owner != id).then(|| owner.to_bits().get()),
+    ))
 }
 
 /// Read access to the scene during the update callback.
@@ -977,6 +1022,7 @@ impl SceneView {
                             .get::<&automata_physics::ForceZone>(id)
                             .ok()
                             .map(|z| (*z).clone()),
+                        hit_volume: hit_volume_snapshot(world, id),
                         vehicle: world.get::<&automata_physics::Vehicle>(id).ok().map(|v| {
                             let state = world
                                 .get::<&automata_physics::VehicleState>(id)
@@ -1201,6 +1247,7 @@ pub struct EntityView {
     animation: Option<automata_scene::AnimationState>,
     joint: Option<(automata_physics::Joint, automata_physics::JointState)>,
     zone: Option<automata_physics::ForceZone>,
+    hit_volume: Option<HitVolumeSnapshot>,
     vehicle: Option<(automata_physics::Vehicle, automata_physics::VehicleState)>,
     attached: Option<(String, String)>,
     nav_agent: Option<automata_nav::NavAgent>,
@@ -1227,6 +1274,7 @@ impl EntityView {
             animation: snapshot.animation.clone(),
             joint: snapshot.joint.clone(),
             zone: snapshot.zone.clone(),
+            hit_volume: snapshot.hit_volume.clone(),
             vehicle: snapshot.vehicle.clone(),
             attached: snapshot.attached.clone(),
             nav_agent: snapshot.nav_agent.clone(),
@@ -1568,6 +1616,34 @@ impl EntityView {
         }
         self.writes.borrow_mut().zones.push((self.id, edit));
         Ok(())
+    }
+
+    /// The entity's hit volume as `{"name", "shape", "on", "n", "own",
+    /// "hits"}` (hits as `[seq, other id, point, direction, volume]`), or
+    /// `None` without one. Behaviour scripts read it through
+    /// `entity.hit_volume` and get its hits in `on_hit`.
+    #[getter]
+    fn hit_volume_state<'py>(
+        &self,
+        py: Python<'py>,
+    ) -> PyResult<Option<Bound<'py, pyo3::types::PyDict>>> {
+        self.hit_volume
+            .as_ref()
+            .map(|(v, s, owner)| crate::hit_volumes::hit_volume_dict(py, v, s, *owner))
+            .transpose()
+    }
+
+    /// Switches the hit volume (applied after the callback returns):
+    /// `active` on or off; `restart=True` starts a new activation (on, and
+    /// what it hit can be hit again). Behaviour scripts use
+    /// `entity.hit_volume.active = True` and `entity.hit_volume.restart()`.
+    #[pyo3(signature = (active = None, restart = false))]
+    fn hit_volume_edit(&mut self, active: Option<bool>, restart: bool) {
+        let edit = automata_physics::HitVolumeEdit { active, restart };
+        if let Some((volume, _, _)) = &mut self.hit_volume {
+            edit.apply(volume);
+        }
+        self.writes.borrow_mut().hit_volumes.push((self.id, edit));
     }
 
     /// The vehicle as `{"t", "s", "b"}` (its inputs), `"speed"`, `"gnd"`

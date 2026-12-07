@@ -932,11 +932,23 @@ fn check_entity(
             check_model(project, base, who, model, out);
         }
     }
+    check_physics_parts(file, entity, out);
+}
+
+/// Checks an entity's joint, Force Zone, Hit Volume and Vehicle.
+fn check_physics_parts(
+    file: &automata_core::scene_file::SceneFile,
+    entity: &automata_core::scene_file::EntityData,
+    out: &mut Vec<Message>,
+) {
     if let Some(joint) = &entity.joint {
         check_joint(file, entity, joint, out);
     }
     if entity.force_zone.is_some() {
         check_zone(entity, out);
+    }
+    if let Some(volume) = &entity.hit_volume {
+        check_hit_volume(file, entity, volume, out);
     }
     if let Some(vehicle) = &entity.vehicle {
         check_vehicle(entity, vehicle, out);
@@ -1266,6 +1278,36 @@ fn check_zone(entity: &automata_core::scene_file::EntityData, out: &mut Vec<Mess
             "{who}: its Force Zone's collider isn't a trigger, so nothing gets inside"
         ))),
         Some(true) => {}
+    }
+}
+
+/// Checks a Hit Volume: a shape with a size, and when animation events
+/// switch it, something animated on it or on what it's attached to.
+fn check_hit_volume(
+    file: &automata_core::scene_file::SceneFile,
+    entity: &automata_core::scene_file::EntityData,
+    volume: &automata_physics::HitVolume,
+    out: &mut Vec<Message>,
+) {
+    let who = entity.name.as_deref().unwrap_or("an entity");
+    if let Some(problem) = volume.shape.problem() {
+        out.push(Message::error(format!("{who}: its Hit Volume: {problem}")));
+    }
+    let events = !volume.on_event.trim().is_empty() || !volume.off_event.trim().is_empty();
+    if !events {
+        return;
+    }
+    let animated = entity.animation.is_some()
+        || entity.attach.as_ref().is_some_and(|a| {
+            file.entities
+                .iter()
+                .any(|e| e.name.as_deref() == Some(a.to.as_str()) && e.animation.is_some())
+        });
+    if !animated {
+        out.push(Message::warn(format!(
+            "{who}: its Hit Volume waits for animation events, but neither it nor what it's \
+             attached to plays an animation (attach it to a bone of an animated model)"
+        )));
     }
 }
 
@@ -1982,6 +2024,15 @@ fn check_layer_names(
         }
         if let Some(t) = &e.terrain {
             named.push((t.collision_layer.as_str(), true));
+        }
+        if let Some(v) = &e.hit_volume {
+            named.push((v.layer.as_str(), true));
+            named.extend(
+                v.collides_with
+                    .iter()
+                    .flatten()
+                    .map(|n| (n.as_str(), false)),
+            );
         }
         for (name, own) in named {
             if table.index(name).is_some() {
@@ -4584,6 +4635,70 @@ mod tests {
         assert!(texts.iter().all(|t| t.starts_with("Ghost:")), "{texts:?}");
         assert!(texts.iter().any(|t| t.contains("Rigidbody")), "{texts:?}");
         assert!(texts.iter().any(|t| t.contains("\"Nobody\"")), "{texts:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn validation_checks_hit_volumes() {
+        use automata_core::scene_file::{AttachData, EntityData, SceneFile};
+        use automata_physics::HitVolume;
+        let dir = project("hit-volumes");
+        let scene = SceneFile {
+            version: 1,
+            entities: vec![
+                EntityData {
+                    name: Some("Hero".into()),
+                    animation: Some(automata_core::scene_file::Animation::default()),
+                    ..Default::default()
+                },
+                EntityData {
+                    name: Some("Fist".into()),
+                    hit_volume: Some(HitVolume::sphere(0.1).events("swing", "")),
+                    attach: Some(AttachData {
+                        to: "Hero".into(),
+                        bone: "hand".into(),
+                    }),
+                    ..Default::default()
+                },
+                EntityData {
+                    name: Some("Kick".into()),
+                    hit_volume: Some(HitVolume::sphere(0.1).events("kick", "").on_layer("Feet")),
+                    ..Default::default()
+                },
+                EntityData {
+                    name: Some("Spikes".into()),
+                    hit_volume: Some(HitVolume::sphere(0.0)),
+                    ..Default::default()
+                },
+            ],
+        };
+        std::fs::write(dir.join("h.ron"), scene.to_ron().unwrap()).unwrap();
+        let cfg = BuildConfig {
+            start_scene: Some("h.ron".into()),
+            ..BuildConfig::default()
+        };
+        let all = validate(&dir, &cfg);
+        let texts = |level: Level| -> Vec<String> {
+            all.iter()
+                .filter(|m| m.level == level)
+                .map(|m| m.text.clone())
+                .collect()
+        };
+        let warnings = texts(Level::Warning);
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert!(
+            warnings.iter().all(|t| t.starts_with("Kick:")),
+            "{warnings:?}"
+        );
+        assert!(warnings.iter().any(|t| t.contains("animation events")));
+        assert!(warnings.iter().any(|t| t.contains("\"Feet\"")));
+        let errors = texts(Level::Error);
+        assert!(
+            errors
+                .iter()
+                .any(|t| t.starts_with("Spikes:") && t.contains("radius")),
+            "{errors:?}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -9,7 +9,7 @@
 //! (about 17 ms at 60 Hz) and makes motion as smooth as the screen.
 //!
 //! The smoothed pose is written into the entity's
-//! [`Transform`](automata_scene::Transform), so scripts and cameras that
+//! [`Transform`], so scripts and cameras that
 //! follow a body see what's drawn (no jitter between a camera and its
 //! target). Before the next step the true pose goes back in, so physics
 //! never sees the smoothed one. A script that moves the entity itself in

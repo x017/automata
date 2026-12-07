@@ -1322,6 +1322,12 @@ class EntityView:
     def zone_edit(self, **changes: Any) -> None:
         """Change the Force Zone: ``on``, ``strength``, ``direction``."""
     @property
+    def hit_volume_state(self) -> Optional[dict[str, Any]]:
+        """The hit volume as ``{"name", "shape", "on", "n", "own", "hits"}``,
+        or None."""
+    def hit_volume_edit(self, active: Optional[bool] = None, restart: bool = False) -> None:
+        """Switch the hit volume on or off, or start a new activation."""
+    @property
     def vehicle_state(self) -> Optional[dict[str, Any]]:
         """The Vehicle's inputs and state (``t``, ``s``, ``b``, ``speed``,
         ``gnd``, ``wheels`` ...), or None."""
@@ -2979,6 +2985,80 @@ class ForceZone:
     def falloff(self) -> str: ...
     @property
     def enabled(self) -> bool: ...
+
+class HitVolume:
+    """A shape that reports what it touches while it's active: a fist
+    mid-punch, a kick, a stomp, a hazard switched on. Not a collider.
+
+    Each physics step while active it sweeps from its last pose to its new
+    one and reports each entity it touches once per activation to
+    ``on_hit(entity, ctx, hit)``. ``on_event``/``off_event`` (animation
+    events), keyframe clips (``hit_volume.active``) and scripts switch it;
+    ``layer`` and ``collides_with`` pick what it can touch."""
+
+    @classmethod
+    def sphere(
+        cls,
+        radius: float = 0.3,
+        *,
+        name: str = "",
+        offset: Optional[tuple[float, ...]] = None,
+        active: bool = False,
+        on_event: str = "",
+        off_event: str = "",
+        layer: str = "",
+        collides_with: Optional[list[str]] = None,
+        sensors: bool = False,
+    ) -> HitVolume: ...
+    @classmethod
+    def box(
+        cls,
+        size: tuple[float, ...] = (1.0, 1.0, 1.0),
+        *,
+        name: str = "",
+        offset: Optional[tuple[float, ...]] = None,
+        active: bool = False,
+        on_event: str = "",
+        off_event: str = "",
+        layer: str = "",
+        collides_with: Optional[list[str]] = None,
+        sensors: bool = False,
+    ) -> HitVolume: ...
+    @classmethod
+    def capsule(
+        cls,
+        half_height: float = 0.5,
+        radius: float = 0.1,
+        *,
+        name: str = "",
+        offset: Optional[tuple[float, ...]] = None,
+        active: bool = False,
+        on_event: str = "",
+        off_event: str = "",
+        layer: str = "",
+        collides_with: Optional[list[str]] = None,
+        sensors: bool = False,
+    ) -> HitVolume: ...
+    @property
+    def shape(self) -> str: ...
+    @property
+    def size(self) -> list[float]: ...
+    @property
+    def name(self) -> str: ...
+    @property
+    def offset(self) -> tuple[float, float, float]: ...
+    @property
+    def active(self) -> bool: ...
+    @property
+    def on_event(self) -> str: ...
+    @property
+    def off_event(self) -> str: ...
+    @property
+    def layer(self) -> str: ...
+    @property
+    def collides_with(self) -> Optional[list[str]]: ...
+    @property
+    def sensors(self) -> bool: ...
 
 class Wheel:
     """One wheel of a 3D ``Vehicle``: where its suspension hangs from (the

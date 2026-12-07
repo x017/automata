@@ -695,10 +695,10 @@ impl PlaySession {
     /// Colliders.
     #[must_use]
     pub fn collider_lines(&self) -> ColliderLines {
-        ColliderLines {
-            world3d: self.physics.debug_lines(),
-            world2d: self.physics2d.debug_lines(),
-        }
+        let mut world3d = self.physics.debug_lines();
+        let mut world2d = self.physics2d.debug_lines();
+        automata_physics::add_hit_volume_lines(self.scene.world(), &mut world3d, &mut world2d);
+        ColliderLines { world3d, world2d }
     }
 
     /// The outlines of `doc`'s colliders where they stand (no simulation),
@@ -1224,6 +1224,7 @@ impl PlaySession {
                         .get::<&automata_physics::ForceZone>(entity)
                         .ok()
                         .map(|z| (*z).clone()),
+                    hit_volume: self.hit_volume_view(entity),
                     vehicle: world
                         .get::<&automata_physics::Vehicle>(entity)
                         .ok()
@@ -1281,6 +1282,34 @@ impl PlaySession {
                 })
             })
             .collect()
+    }
+
+    /// An entity's hit volume for scripts, its hits' entities as
+    /// document ids.
+    fn hit_volume_view(&self, entity: Entity) -> Option<crate::bridge::HitVolumeView> {
+        let world = self.scene.world();
+        let volume = world.get::<&automata_physics::HitVolume>(entity).ok()?;
+        let state = world
+            .get::<&automata_physics::HitVolumeState>(entity)
+            .map(|s| (*s).clone())
+            .unwrap_or_default();
+        let owner = automata_physics::hit_volume::owner_root(world, entity);
+        Some(crate::bridge::HitVolumeView {
+            volume: (*volume).clone(),
+            activations: state.activations,
+            owner: (owner != entity).then(|| self.doc_id(owner)).flatten(),
+            hits: state
+                .hits
+                .iter()
+                .map(|h| crate::bridge::HitView {
+                    seq: h.seq,
+                    other: self.doc_id(h.other),
+                    point: h.point.to_array(),
+                    direction: h.direction.to_array(),
+                    volume: h.volume.clone(),
+                })
+                .collect(),
+        })
     }
 
     /// The animation graphs running, for the graph editor: `(entity index
@@ -1369,6 +1398,11 @@ impl PlaySession {
                     .and_then(|slot| slot.data.force_zone.as_mut())
                 {
                     edit.apply(z);
+                }
+            }
+            if let Some(edit) = &w.hit_volume {
+                if let Ok(mut volume) = world.get::<&mut automata_physics::HitVolume>(entity) {
+                    edit.apply(&mut volume);
                 }
             }
             if let Some(edit) = &w.vehicle {

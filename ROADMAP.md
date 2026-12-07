@@ -3273,7 +3273,7 @@ a game's own scripts, built with these blocks. The plan is in
 
 ### L1. Gameplay building blocks ⬜ M
 
-#### L1a. Hit volumes ⬜ M
+#### L1a. Hit volumes ✅ M
 Shapes on an entity or a bone (through Attach To Bone) that are only
 **active** for part of an animation. Animation events and keyframe clips
 switch them on and off. While one is active, it sweeps from its last pose
@@ -3284,6 +3284,30 @@ the volume's name. Collision layers decide what can touch what. This
 covers attacks in any genre, a kick in a sports game, a stomp in a
 platformer, and a hazard that switches on and off. Oberon draws the
 volumes in the scene view, brighter while they're active.
+
+Done: a `HitVolume` component (sphere, box or capsule, with an offset, a
+name, a layer and Collides With, and whether it also touches triggers).
+Each physics step, the 3D and 2D worlds sweep every active volume from its
+last pose to its new one in moves no longer than its thinnest part (at
+most 24 a step), so a fast swing still hits a thin pole. The hit point is
+where the sweep first touched. Each thing is reported once per activation,
+never the volume's own character (what it's attached to or parented
+under, and everything else on it), and hidden volumes rest. It switches
+from its `active` flag (scripts, and a new keyable `hit_volume.active`
+flag in keyframe clips), from `on_event` / `off_event` animation events of
+the nearest animated model, and off by itself when the clip that switched
+it on stops early. Scripts get `on_hit(entity, ctx, hit)` on the volume's
+script and on its owner's, plus the channel `<name>:hit:<volume>`;
+`entity.hit_volume` has `active`, `restart()` (the next swing of a
+combo), `activations` and the latest hits. Rust games read `HitEvent`s
+from the event queue. Python has `at.HitVolume.sphere` / `box` / `capsule`,
+saved in scene files. Oberon has a Hit Volume section (with its own Layer
+and Collides With), draws the volumes in the scene view (bright when
+active, faint when waiting, white when selected) and adds them to Show
+Colliders, where they light up while active. `automata check` reports bad
+sizes, events with nothing animated to send them, and unknown layers. A
+script conformance scenario holds Oberon's Play and `run_scene` to the
+same results.
 
 #### L1b. Time control and input buffering ⬜ S
 A world **time scale** that slows or freezes the game, with entities that
@@ -3439,7 +3463,7 @@ Reorder any time by telling me.
 | 83 | G2c Cutscenes in cutscenes, and letterbox bars | M | ✅ |
 | 84 | K3a Graph shaders | M | ✅ |
 | 85 | K3b Oberon Shader Graph editor | L | ✅ |
-| 86 | L1a Hit volumes | M | ⬜ |
+| 86 | L1a Hit volumes | M | ✅ |
 | 87 | L1b Time control and input buffering | S | ⬜ |
 | 88 | L1c Projectiles | M | ⬜ |
 | 89 | L1d Camera targeting | S | ⬜ |

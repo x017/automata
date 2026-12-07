@@ -293,7 +293,8 @@ every collider drawn over the game:</p>
 Physics Settings gets its own colour, in order.</li><li><strong>Shade = body type:</strong> full colour for dynamic bodies, pale (washed
 towards white) for kinematic ones, dark for fixed ones and colliders
 without a Rigidbody.</li><li><strong>Faint = sensor.</strong> <strong>Dimmed = asleep:</strong> a body at rest that the physics
-has stopped simulating until something touches it.</li><li><strong>Red dots = contacts:</strong> where colliders touch this step.</li></ul>
+has stopped simulating until something touches it.</li><li><strong>Red dots = contacts:</strong> where colliders touch this step.</li><li><strong>Orange = <a href="#hit-volumes">hit volumes</a>:</strong> bright while active, faint
+while resting.</li></ul>
 <div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">def</span> <span class="tok-f">update</span>(entity, ctx):
     <span class="tok-k">if</span> ctx.input.just_pressed(<span class="tok-s">&quot;c&quot;</span>):
         ctx.physics.debug = <span class="tok-k">not</span> ctx.physics.debug</code></pre></div>
@@ -473,6 +474,88 @@ adds one if it has none) with an updraft. The Force Zone section picks the
 <strong>Enabled</strong>, with a line saying what the strength means. Colliders (3D and
 2D) have a <strong>Surface Speed</strong> row for conveyors. <code>automata check</code> warns about
 a zone without a collider, or whose collider isn't a trigger.</p>
+<h2 id="hit-volumes">Hit volumes<a class="anchor" href="#hit-volumes" aria-label="Link to this section">#</a></h2>
+<p>A <strong>Hit Volume</strong> is a shape that is only <strong>active</strong> for part of an
+animation, or while something is switched on: a fist mid-punch, a boot
+mid-kick, a stomp, spikes that pop up. It isn't a collider. Nothing bumps
+into it and it weighs nothing. It only reports what it touches.</p>
+<ul><li><strong>Each thing once per activation.</strong> One swing hits each target once,
+however long the fist stays inside it. Switch it off and on again (or
+call <code>restart()</code>) and the same things can be hit again.</li><li><strong>Fast swings don't miss.</strong> Every physics step it sweeps from where it
+was to where it is now, in steps no longer than its own thinnest part,
+so a blade moving 50 m/s still hits a thin pole it jumps right over.</li><li><strong>The engine says what was touched; the game says what it means.</strong>
+There's no health or damage built in. A hit can hurt an enemy, kick a
+ball, press a switch or break a crate. Your script decides.</li></ul>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>fist = (
+    at.Entity(<span class="tok-s">&quot;Fist&quot;</span>)
+    .add(at.Transform())
+    .add(at.Attach(<span class="tok-s">&quot;Hero&quot;</span>, bone=<span class="tok-s">&quot;hand_r&quot;</span>))               <span class="tok-c"># swings with the hand</span>
+    .add(at.HitVolume.sphere(<span class="tok-n">0.12</span>, name=<span class="tok-s">&quot;jab&quot;</span>, on_event=<span class="tok-s">&quot;jab_on&quot;</span>, off_event=<span class="tok-s">&quot;jab_off&quot;</span>,
+                             layer=<span class="tok-s">&quot;PlayerHits&quot;</span>, collides_with=[<span class="tok-s">&quot;Enemies&quot;</span>]))
+)
+spikes = (
+    at.Entity(<span class="tok-s">&quot;Spikes&quot;</span>)
+    .add(at.Transform(position=(<span class="tok-n">4</span>, <span class="tok-n">0</span>, <span class="tok-n">0</span>)))
+    .add(at.HitVolume.box((<span class="tok-n">2</span>, <span class="tok-n">0.3</span>, <span class="tok-n">2</span>), active=<span class="tok-b">True</span>))     <span class="tok-c"># live from the start</span>
+)
+boot = at.HitVolume.capsule(<span class="tok-n">0.25</span>, <span class="tok-n">0.08</span>, offset=(<span class="tok-n">0</span>, -<span class="tok-n">0.2</span>, <span class="tok-n">0</span>))  <span class="tok-c"># along the bone</span></code></pre></div>
+<div class="table"><table><thead><tr><th>Shape</th><th>Size</th></tr></thead><tbody><tr><td><code>HitVolume.sphere(radius=0.3)</code></td><td>A ball</td></tr><tr><td><code>HitVolume.box(size=(1, 1, 1))</code></td><td>Full size along each axis (2 numbers for 2D)</td></tr><tr><td><code>HitVolume.capsule(half_height=0.5, radius=0.1)</code></td><td>Along the entity's Y axis: a limb, a blade</td></tr></tbody></table></div>
+<p>Options on every shape: <code>name</code> (what hits carry; empty means the entity's
+name), <code>offset</code> (where the centre sits, in the entity's axes), <code>active</code>,
+<code>on_event</code> / <code>off_event</code>, <code>layer</code>, <code>collides_with</code> and <code>sensors</code> (also
+touch trigger colliders). A size that isn't above 0 raises <code>ValueError</code>.</p>
+<p><strong>What switches it.</strong> Three things can switch a volume, and you can mix them:</p>
+<ol><li><strong>Animation events.</strong> <code>on_event</code> switches it on and <code>off_event</code> off.
+The events come from the nearest animated model: the entity's own, or
+else the one it's attached to (or its parent's). If the clip that
+switched it on stops before <code>off_event</code> (another animation cut the swing
+short), it switches off by itself.</li><li><strong>Keyframe clips.</strong> Key <code>hit_volume.active</code> on and off (see
+<a href="../oberon/keyframe-clips.html">Keyframe clips</a>).</li><li><strong>Scripts.</strong> Set <code>entity.hit_volume.active</code>.</li></ol>
+<p><strong>What it can touch.</strong> It sits on a <a href="#collision-layers">collision layer</a>
+and touches what that layer touches, narrowed by <code>collides_with</code>. It never
+touches the character it belongs to: the entity it's attached to or
+parented under, up to the top, and anything else attached to that. So a
+hero's sword can't hit the hero's own shield. Trigger colliders are
+skipped unless <code>sensors</code> is on. Hidden volumes do nothing.</p>
+<p><strong>2D.</strong> A volume plays in the 2D world when its entity, or the one it
+belongs to, has a 2D collider or is a sprite. That covers a platformer's
+stomp under the feet, or a 2D fighter's kick.</p>
+<h3 id="hit-volumes-in-scripts">Hit volumes in scripts<a class="anchor" href="#hit-volumes-in-scripts" aria-label="Link to this section">#</a></h3>
+<p>What a volume touches comes to <code>on_hit(entity, ctx, hit)</code>. Both the
+volume's own script and the script of the entity it belongs to get it, so
+a hero's script hears its fist's hits:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">def</span> <span class="tok-f">on_hit</span>(entity, ctx, hit):
+    <span class="tok-c"># hit.volume: &quot;jab&quot;   hit.entity: the Fist   hit.other: what it touched</span>
+    <span class="tok-c"># hit.point: where (world)   hit.direction: which way the fist moved</span>
+    <span class="tok-k">if</span> hit.other <span class="tok-k">is</span> <span class="tok-k">not</span> <span class="tok-b">None</span> <span class="tok-k">and</span> <span class="tok-s">&quot;hp&quot;</span> <span class="tok-k">in</span> hit.other.attributes:
+        hit.other.attributes[<span class="tok-s">&quot;hp&quot;</span>] -= <span class="tok-n">10</span>        <span class="tok-c"># the game&#x27;s rule, not the engine&#x27;s</span></code></pre></div>
+<p>Each hit is also published on the channel <code>&lt;entity&gt;:hit:&lt;volume&gt;</code>
+(<code>ctx.subscribe(&quot;Fist:hit:jab&quot;, ...)</code>, the data is the hit).</p>
+<p><code>entity.hit_volume</code> has settable <code>active</code>, plus <code>restart()</code> (start a new
+activation: on, and what it already hit can be hit again, for a combo's
+next swing), <code>name</code>, <code>shape</code>, <code>activations</code> (how many times it has
+switched on) and <code>hits</code> (the latest 16, oldest first). The key store
+reaches it too: <code>ctx.get(&quot;Spikes:hit_volume:active&quot;)</code>.</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">def</span> <span class="tok-f">update</span>(entity, ctx):                 <span class="tok-c"># spikes that pulse every 2 seconds</span>
+    entity.hit_volume.active = <span class="tok-b">int</span>(ctx.time.elapsed) % <span class="tok-n">2</span> == <span class="tok-n">0</span></code></pre></div>
+<p>A Rust game reads the hits as events in its update:
+<code>ctx.events().read::&lt;automata_physics::HitEvent&gt;()</code>. Like every engine
+event, a hit stays readable for two frames, so keep each volume's last
+<code>hit.seq</code> and skip the ones you've seen.</p>
+<h3 id="hit-volumes-in-oberon">Hit volumes in Oberon<a class="anchor" href="#hit-volumes-in-oberon" aria-label="Link to this section">#</a></h3>
+<p><strong>Add Component → Hit Volume</strong> adds a ball. The Hit Volume section has the
+<strong>Name</strong>, <strong>Shape</strong> (Sphere, Box, Capsule) and its size, <strong>Offset</strong>,
+<strong>Active</strong>, <strong>On Event</strong> / <strong>Off Event</strong> (type the animation event names),
+<strong>Layer</strong> and <strong>Collides With</strong>, and <strong>Hits Triggers</strong>. A line under them
+says how it gets switched. To swing it with a hand or a foot, add
+<strong>Attach To Bone</strong> as well.</p>
+<p>The scene view draws every hit volume: bright orange when Active is on,
+faint when it waits for an event, white when selected. With <strong>Show
+Colliders</strong> on in Play, the outlines light up at the moment each volume
+is active, which is the quickest way to check a swing's timing.</p>
+<p><code>automata check</code> reports a shape whose size isn't above 0. It also warns
+about a volume that waits for animation events when neither it nor what it's
+attached to is animated, and about a layer that isn't in Physics Settings.</p>
 <h2 id="vehicles">Vehicles<a class="anchor" href="#vehicles" aria-label="Link to this section">#</a></h2>
 <p>A <strong>Vehicle</strong> drives the entity's dynamic Rigidbody like a car. Its
 collider is the chassis (its size and density give the weight). Every
@@ -698,7 +781,7 @@ try <code>friction(0.2)</code> on the wall or clamp velocity yourself.</li></ul>
     <footer class="pager"><a class="prev" href="touch-controls.html"><small>Previous</small>Touch controls</a><a class="next" href="events-and-resources.html"><small>Next</small>Events &amp; resources</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/guides/physics.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#bodies">Bodies</a></li><li class="l3"><a href="#body-settings">Body settings</a></li><li class="l2"><a href="#colliders">Colliders</a></li><li class="l3"><a href="#colliders-from-models">Colliders from models</a></li><li class="l2"><a href="#physics-rate-and-smooth-motion">Physics rate and smooth motion</a></li><li class="l2"><a href="#collision-layers">Collision layers</a></li><li class="l2"><a href="#one-way-platforms">One-way platforms</a></li><li class="l2"><a href="#2d-shapes">2D shapes</a></li><li class="l2"><a href="#the-per-frame-toolbox">The per-frame toolbox</a></li><li class="l2"><a href="#asking-about-shapes">Asking about shapes</a></li><li class="l2"><a href="#show-colliders">Show Colliders</a></li><li class="l2"><a href="#water">Water</a></li><li class="l3"><a href="#ripples-and-wakes">Ripples and wakes</a></li><li class="l3"><a href="#splashes-and-spray">Splashes and spray</a></li><li class="l2"><a href="#joints">Joints</a></li><li class="l3"><a href="#joints-in-scripts">Joints in scripts</a></li><li class="l3"><a href="#joints-in-oberon">Joints in Oberon</a></li><li class="l2"><a href="#moving-platforms-conveyors-and-force-zones">Moving platforms, conveyors and Force Zones</a></li><li class="l3"><a href="#force-zones-in-scripts">Force Zones in scripts</a></li><li class="l3"><a href="#force-zones-in-oberon">Force Zones in Oberon</a></li><li class="l2"><a href="#vehicles">Vehicles</a></li><li class="l3"><a href="#vehicles-in-scripts">Vehicles in scripts</a></li><li class="l3"><a href="#vehicles-in-oberon">Vehicles in Oberon</a></li><li class="l2"><a href="#deterministic-physics-and-snapshots">Deterministic physics and snapshots</a></li><li class="l2"><a href="#replays">Replays</a></li><li class="l2"><a href="#the-character-controller">The character controller</a></li><li class="l2"><a href="#common-pitfalls">Common pitfalls</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#bodies">Bodies</a></li><li class="l3"><a href="#body-settings">Body settings</a></li><li class="l2"><a href="#colliders">Colliders</a></li><li class="l3"><a href="#colliders-from-models">Colliders from models</a></li><li class="l2"><a href="#physics-rate-and-smooth-motion">Physics rate and smooth motion</a></li><li class="l2"><a href="#collision-layers">Collision layers</a></li><li class="l2"><a href="#one-way-platforms">One-way platforms</a></li><li class="l2"><a href="#2d-shapes">2D shapes</a></li><li class="l2"><a href="#the-per-frame-toolbox">The per-frame toolbox</a></li><li class="l2"><a href="#asking-about-shapes">Asking about shapes</a></li><li class="l2"><a href="#show-colliders">Show Colliders</a></li><li class="l2"><a href="#water">Water</a></li><li class="l3"><a href="#ripples-and-wakes">Ripples and wakes</a></li><li class="l3"><a href="#splashes-and-spray">Splashes and spray</a></li><li class="l2"><a href="#joints">Joints</a></li><li class="l3"><a href="#joints-in-scripts">Joints in scripts</a></li><li class="l3"><a href="#joints-in-oberon">Joints in Oberon</a></li><li class="l2"><a href="#moving-platforms-conveyors-and-force-zones">Moving platforms, conveyors and Force Zones</a></li><li class="l3"><a href="#force-zones-in-scripts">Force Zones in scripts</a></li><li class="l3"><a href="#force-zones-in-oberon">Force Zones in Oberon</a></li><li class="l2"><a href="#hit-volumes">Hit volumes</a></li><li class="l3"><a href="#hit-volumes-in-scripts">Hit volumes in scripts</a></li><li class="l3"><a href="#hit-volumes-in-oberon">Hit volumes in Oberon</a></li><li class="l2"><a href="#vehicles">Vehicles</a></li><li class="l3"><a href="#vehicles-in-scripts">Vehicles in scripts</a></li><li class="l3"><a href="#vehicles-in-oberon">Vehicles in Oberon</a></li><li class="l2"><a href="#deterministic-physics-and-snapshots">Deterministic physics and snapshots</a></li><li class="l2"><a href="#replays">Replays</a></li><li class="l2"><a href="#the-character-controller">The character controller</a></li><li class="l2"><a href="#common-pitfalls">Common pitfalls</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

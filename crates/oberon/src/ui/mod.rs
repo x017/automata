@@ -40,6 +40,7 @@ mod code_view;
 pub mod dialogs;
 pub mod file_browser;
 pub mod graphics;
+mod hit_volume_ui;
 pub mod key_editor;
 mod key_sheet;
 mod layers_ui;
@@ -370,6 +371,15 @@ pub enum Intent {
         id: u64,
         /// The kind.
         kind: String,
+    },
+    /// Set a word of Hit Volume `id` (its name or an event; "" is none).
+    SetHitText {
+        /// The hit volume's entity.
+        id: u64,
+        /// Which word.
+        which: crate::fields_hit::HitText,
+        /// The word.
+        text: String,
     },
     /// Drop the selection onto whatever is under it (one undo step).
     DropToFloor,
@@ -882,6 +892,7 @@ impl Intent {
             | Self::SetJointTarget { id, .. }
             | Self::Edit2D { id, .. }
             | Self::EditLayers { id, .. }
+            | Self::SetHitText { id, .. }
             | Self::SetAttach { id, .. }
             | Self::SetNavLink { id, .. }
             | Self::EditWheels { id, .. }
@@ -926,6 +937,7 @@ impl Intent {
             | Self::SetJointTarget { id, .. }
             | Self::Edit2D { id, .. }
             | Self::EditLayers { id, .. }
+            | Self::SetHitText { id, .. }
             | Self::SetAttach { id, .. }
             | Self::SetNavLink { id, .. }
             | Self::EditWheels { id, .. }
@@ -1102,6 +1114,8 @@ enum EditTarget {
     LevelLayerName(i32),
     /// A Snap Point's kind.
     SnapKind,
+    /// A Hit Volume's name or one of its events.
+    HitText(crate::fields_hit::HitText),
 }
 
 #[derive(Debug, Clone)]
@@ -1771,6 +1785,7 @@ impl Ui {
             }
             EditTarget::DialogName => self.submit_dialog(&edit.buffer),
             EditTarget::Text2D(which) => Self::commit_text_2d(edit.id, which, &edit.buffer),
+            EditTarget::HitText(which) => Some(Self::commit_hit_text(edit.id, which, &edit.buffer)),
             EditTarget::SnapKind => Some(Intent::SetSnapKind {
                 id: edit.id,
                 kind: edit.buffer.trim().to_string(),
@@ -3732,6 +3747,16 @@ impl Ui {
             y = ny;
             if open {
                 y = self.zone_rows(canvas, x, y, w, e);
+                y += 6.0;
+            }
+        }
+
+        if d.hit_volume.is_some() {
+            let kind = ComponentKind::HitVolume;
+            let (ny, open) = self.section(canvas, x, y, w, kind.label(), id, Some(kind), false);
+            y = ny;
+            if open {
+                y = self.hit_volume_rows(canvas, x, y, w, e);
                 y += 6.0;
             }
         }
@@ -7077,6 +7102,7 @@ impl Ui {
             }
             draw_markers(canvas, doc, &proj, rect);
             self.draw_snap_points(canvas, doc, &proj);
+            hit_volume_ui::draw_hit_volumes(canvas, doc, &proj);
             block::draw_cutters(canvas, doc, &proj);
             draw_camera_frustums(canvas, doc, &proj, selected.map(|e| e.id));
             sprite2d::draw_camera_2d_frames(canvas, doc, &proj);
@@ -9743,8 +9769,9 @@ mod tests {
         ui.project_root = root.clone();
         ui.frame(&mut c, &doc, Pointer::default(), None);
         // Sweep the Inspector's right edge and middle: the quick buttons.
-        // A click that opens a dialog (the Material row's chooser) would
-        // swallow the rest, so close it each time.
+        // A click that opens a dialog (the Material row's chooser) or a
+        // menu (Add Component, two columns tall) would swallow the rest, so
+        // close them each time.
         let insp = lay().inspector;
         let mut saved = Vec::new();
         for x in [insp.x + insp.w - 30.0, insp.x + insp.w * 0.62] {
@@ -9756,6 +9783,7 @@ mod tests {
                     }
                 }
                 ui.dialog = None;
+                ui.menu = None;
             }
         }
         let turned = ImportSettings {
@@ -10558,6 +10586,65 @@ mod tests {
                 kind: "door".into()
             })
         );
+    }
+
+    #[test]
+    fn a_hit_volumes_events_are_typed_in_the_inspector_and_it_shows_in_the_view() {
+        use crate::fields_hit::HitText;
+        let mut c = canvas();
+        let mut doc = Document::new();
+        let i = doc.add_entity_named("Fist");
+        let id = doc.entities[i].id;
+        assert!(doc.add_component(id, ComponentKind::HitVolume));
+        doc.select(Some(id));
+        let mut ui = Ui::new();
+        ui.frame(&mut c, &doc, Pointer::default(), None);
+        let insp = lay().inspector;
+        let x = insp.x + layout::PAD + layout::LABEL_W + 30.0;
+        let mut found = Vec::new();
+        for y in ((insp.y + layout::TITLEBAR_H) as i32..(insp.y + insp.h) as i32).step_by(4) {
+            click(&mut ui, &mut c, &doc, x, y as f32);
+            if let Some(EditTarget::HitText(which)) = ui.edit.as_ref().map(|e| e.target) {
+                if !found.contains(&which) {
+                    found.push(which);
+                }
+            }
+            ui.edit = None;
+            ui.menu = None;
+        }
+        assert_eq!(found, [HitText::Name, HitText::OnEvent, HitText::OffEvent]);
+        ui.edit = Some(TextEdit {
+            id,
+            target: EditTarget::HitText(HitText::OnEvent),
+            buffer: String::new(),
+            rect: Rect::default(),
+            fresh: true,
+            attr: None,
+        });
+        ui.type_text(" swing ");
+        assert_eq!(
+            ui.edit_key(EditKey::Enter),
+            Some(Intent::SetHitText {
+                id,
+                which: HitText::OnEvent,
+                text: "swing".into()
+            })
+        );
+        // Its outline in the scene view: brighter while it's on.
+        doc.select(None);
+        let mut lines = |on: bool| {
+            doc.modify(id, false, |data| {
+                data.hit_volume.as_mut().unwrap().active = on;
+            });
+            let mut c = canvas();
+            Ui::new().frame(&mut c, &doc, Pointer::default(), None);
+            c.pixels()
+                .chunks(4)
+                .filter(|p| p[0] > 200 && p[1] < 140 && p[2] < 90)
+                .count()
+        };
+        let (bright, faint) = (lines(true), lines(false));
+        assert!(bright > 20 && faint < bright / 4, "{bright} vs {faint}");
     }
 
     #[test]

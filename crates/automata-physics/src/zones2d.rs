@@ -104,6 +104,7 @@ impl PhysicsWorld2D {
     /// once per frame, before its steps.
     pub fn begin_frame(&mut self) {
         self.zones.launches.clear();
+        self.frame_hits.clear();
     }
 
     /// The acceleration (m/s², `z` zero) the Force Zones give `entity`

@@ -1,6 +1,6 @@
 //! Collision layers in the Inspector: the scene's layer list and table on
-//! its Physics Settings, and the layer of each collider, tilemap and
-//! terrain (see [`automata_physics::layers`]).
+//! its Physics Settings, and the layer of each collider, tilemap, terrain
+//! and hit volume (see [`automata_physics::layers`]).
 //!
 //! Renaming or removing a layer edits the whole scene at once, so nothing
 //! is left pointing at a name that's gone.
@@ -25,6 +25,8 @@ pub enum LayerOwner {
     Tilemap,
     /// Its terrain.
     Terrain,
+    /// Its hit volume.
+    HitVolume,
 }
 
 /// A collision layer edit.
@@ -42,12 +44,12 @@ pub enum LayerEdit {
     /// Puts the entity's collider, tilemap or terrain on a layer
     /// ("" is Default).
     Set(LayerOwner, String),
-    /// Sets which layers the entity's collider collides with (`None`:
-    /// whatever its layer does).
-    CollidesWith(Option<Vec<String>>),
-    /// Adds or takes one layer from the collider's Collides With (starting
-    /// from every layer when it has none).
-    ToggleCollidesWith(String),
+    /// Sets which layers the entity's collider (or hit volume) collides
+    /// with (`None`: whatever its layer does).
+    CollidesWith(LayerOwner, Option<Vec<String>>),
+    /// Adds or takes one layer from the collider's (or hit volume's)
+    /// Collides With (starting from every layer when it has none).
+    ToggleCollidesWith(LayerOwner, String),
 }
 
 /// The scene's layer names, Default first, from the first Physics
@@ -92,9 +94,13 @@ pub fn collider_layer(d: &EntityData) -> Option<&str> {
         .or_else(|| d.collider_2d.as_ref().map(|c| c.layer.as_str()))
 }
 
-/// What an entity's collider collides with (`None`: its layer's choice).
+/// What an entity's collider (or, for [`LayerOwner::HitVolume`], its hit
+/// volume) collides with (`None`: its layer's choice).
 #[must_use]
-pub fn collides_with(d: &EntityData) -> Option<&Vec<String>> {
+pub fn collides_with(d: &EntityData, owner: LayerOwner) -> Option<&Vec<String>> {
+    if owner == LayerOwner::HitVolume {
+        return d.hit_volume.as_ref()?.collides_with.as_ref();
+    }
     d.collider_3d
         .as_ref()
         .map(|c| c.collides_with.as_ref())
@@ -128,21 +134,21 @@ pub fn apply(edit: &LayerEdit, target: usize, entities: &mut [EntityData]) -> bo
                 set_layer(d, *owner, name);
             }
         }
-        LayerEdit::CollidesWith(list) => {
+        LayerEdit::CollidesWith(owner, list) => {
             if let Some(d) = entities.get_mut(target) {
-                set_collides_with(d, list.clone());
+                set_collides_with(d, *owner, list.clone());
             }
         }
-        LayerEdit::ToggleCollidesWith(name) => {
+        LayerEdit::ToggleCollidesWith(owner, name) => {
             let all = scene_layers(entities.iter());
             if let Some(d) = entities.get_mut(target) {
-                let mut list = collides_with(d).cloned().unwrap_or(all);
+                let mut list = collides_with(d, *owner).cloned().unwrap_or(all);
                 if let Some(i) = list.iter().position(|n| same(n, name)) {
                     list.remove(i);
                 } else {
                     list.push(name.clone());
                 }
-                set_collides_with(d, Some(list));
+                set_collides_with(d, *owner, Some(list));
             }
         }
     }
@@ -169,10 +175,21 @@ fn set_layer(d: &mut EntityData, owner: LayerOwner, name: String) {
                 t.collision_layer = name;
             }
         }
+        LayerOwner::HitVolume => {
+            if let Some(v) = &mut d.hit_volume {
+                v.layer = name;
+            }
+        }
     }
 }
 
-fn set_collides_with(d: &mut EntityData, list: Option<Vec<String>>) {
+fn set_collides_with(d: &mut EntityData, owner: LayerOwner, list: Option<Vec<String>>) {
+    if owner == LayerOwner::HitVolume {
+        if let Some(v) = &mut d.hit_volume {
+            v.collides_with = list;
+        }
+        return;
+    }
     if let Some(c) = &mut d.collider_3d {
         c.collides_with.clone_from(&list);
     }
@@ -226,6 +243,10 @@ fn each_name(d: &mut EntityData, mut f: impl FnMut(&mut String)) {
     }
     if let Some(t) = &mut d.terrain {
         f(&mut t.collision_layer);
+    }
+    if let Some(v) = &mut d.hit_volume {
+        f(&mut v.layer);
+        v.collides_with.iter_mut().flatten().for_each(&mut f);
     }
 }
 
@@ -289,6 +310,9 @@ fn remove(target: usize, n: usize, entities: &mut [EntityData]) {
             if let Some(list) = &mut c.collides_with {
                 list.retain(|l| *l != gone);
             }
+        }
+        if let Some(list) = d.hit_volume.as_mut().and_then(|v| v.collides_with.as_mut()) {
+            list.retain(|l| *l != gone);
         }
         each_name(d, |name| {
             if *name == gone {
@@ -444,6 +468,33 @@ mod tests {
     }
 
     #[test]
+    fn hit_volumes_have_their_own_layer_and_follow_renames() {
+        let mut s = scene();
+        s[3].hit_volume = Some(automata_physics::HitVolume::sphere(0.2));
+        assert!(apply(
+            &LayerEdit::Set(LayerOwner::HitVolume, "Coins".into()),
+            3,
+            &mut s
+        ));
+        assert!(apply(
+            &LayerEdit::ToggleCollidesWith(LayerOwner::HitVolume, "Coins".into()),
+            3,
+            &mut s
+        ));
+        let v = s[3].hit_volume.clone().unwrap();
+        assert_eq!(v.layer, "Coins");
+        assert_eq!(v.collides_with.unwrap(), ["Default", "Player"]);
+        // The collider beside it is left alone.
+        assert_eq!(s[3].collider_3d.as_ref().unwrap().layer, "Player");
+        assert_eq!(collides_with(&s[3], LayerOwner::Collider), None);
+        assert!(apply(&LayerEdit::Rename(0, "Hero".into()), 0, &mut s));
+        let v = s[3].hit_volume.clone().unwrap();
+        assert_eq!(v.collides_with.unwrap(), ["Default", "Hero"]);
+        assert!(apply(&LayerEdit::Remove(1), 0, &mut s));
+        assert_eq!(s[3].hit_volume.as_ref().unwrap().layer, "");
+    }
+
+    #[test]
     fn touch_and_collides_with_edits() {
         let mut s = scene();
         assert!(apply(
@@ -459,15 +510,25 @@ mod tests {
 
         // The hero starts with its layer's choice; a toggle starts from all.
         assert!(apply(
-            &LayerEdit::ToggleCollidesWith("Coins".into()),
+            &LayerEdit::ToggleCollidesWith(LayerOwner::Collider, "Coins".into()),
             3,
             &mut s
         ));
-        assert_eq!(collides_with(&s[3]).unwrap(), &["Default", "Player"]);
-        assert_eq!(collides_with_label(collides_with(&s[3])), "Default, Player");
-        assert!(apply(&LayerEdit::CollidesWith(None), 3, &mut s));
         assert_eq!(
-            collides_with_label(collides_with(&s[3])),
+            collides_with(&s[3], LayerOwner::Collider).unwrap(),
+            &["Default", "Player"]
+        );
+        assert_eq!(
+            collides_with_label(collides_with(&s[3], LayerOwner::Collider)),
+            "Default, Player"
+        );
+        assert!(apply(
+            &LayerEdit::CollidesWith(LayerOwner::Collider, None),
+            3,
+            &mut s
+        ));
+        assert_eq!(
+            collides_with_label(collides_with(&s[3], LayerOwner::Collider)),
             "What its layer collides with"
         );
 

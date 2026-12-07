@@ -2227,6 +2227,8 @@ pub enum StagedComponent {
     Joint(automata_physics::Joint),
     /// Pushes what's inside the entity's sensor collider.
     ForceZone(automata_physics::ForceZone),
+    /// Reports what it touches while it's active.
+    HitVolume(automata_physics::HitVolume),
     /// A box of fog.
     FogVolume(automata_scene::FogVolume),
     /// Drives the entity's body like a car.
@@ -2341,6 +2343,9 @@ pub fn extract_component(obj: &Bound<'_, PyAny>) -> PyResult<StagedComponent> {
     if let Ok(z) = obj.cast::<crate::zones::PyForceZone>() {
         return Ok(StagedComponent::ForceZone(z.get().inner()));
     }
+    if let Ok(v) = obj.cast::<crate::hit_volumes::PyHitVolume>() {
+        return Ok(StagedComponent::HitVolume(v.get().inner()));
+    }
     if let Ok(f) = obj.cast::<crate::weather::PyFogVolume>() {
         return Ok(StagedComponent::FogVolume(f.get().inner()));
     }
@@ -2391,7 +2396,7 @@ pub fn extract_component(obj: &Bound<'_, PyAny>) -> PyResult<StagedComponent> {
         "unsupported component type {typename}; expected Transform, Camera3D, Camera2D, \
          RigidBody, Collider3D, Collider2D, CharacterController, CharacterVelocity, \
          MeshRenderer, DirectionalLight, PointLight, SpotLight, Environment, PostShader, Water, \
-         AudioSource, VideoPlayer, CutscenePlayer, Hidden, NetworkObject, ParticleEmitter, Animation, Grass, Scatter, Terrain, Joint, ForceZone, FogVolume, Vehicle, \
+         AudioSource, VideoPlayer, CutscenePlayer, Hidden, NetworkObject, ParticleEmitter, Animation, Grass, Scatter, Terrain, Joint, ForceZone, HitVolume, FogVolume, Vehicle, \
          Attach, NavAgent, Navigation, NavLink, Ragdoll, Sprite, Tilemap, CameraFollow2D, Layers2D, Block, PrefabBrush, or SnapPoint"
     )))
 }

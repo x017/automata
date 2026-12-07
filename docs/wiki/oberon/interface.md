@@ -154,7 +154,7 @@ Shows the selected entity.
 - **Name** at the top.
 - **Components**: Transform, Mesh Renderer, Directional Light, Point
   Light, Spot Light, Camera, Environment, Rigidbody, Collider, Joint, Force Zone,
-  Vehicle, Character Controller, Physics Settings (the scene's physics rate,
+  Hit Volume, Vehicle, Character Controller, Physics Settings (the scene's physics rate,
   Smooth Motion and collision layers), Script. Colliders, solid tilemaps
   and solid terrain have a **Layer** row. Rigidbodies have **Lock Move**,
   **Lock Turn**, **Fast** and **Max Speed**; colliders a **One-Way** box,

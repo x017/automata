@@ -157,6 +157,8 @@ pub struct PhysicsTick {
     /// Entities whose [`crate::Joint`] snapped this step (past its
     /// `break_force`).
     pub broken_joints: Vec<Entity>,
+    /// What active hit volumes touched this step (L1a).
+    pub hits: Vec<crate::hit_volume::HitEvent>,
 }
 
 /// Something hitting water hard enough to splash.

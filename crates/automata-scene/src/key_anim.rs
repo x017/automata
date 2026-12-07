@@ -6,10 +6,10 @@
 //! model, an empty rig's) under their file names, with one extra rig node
 //! per animated property ([`KeyChannel`]). So crossfades, graphs, blend
 //! spaces and events treat them like any clip; each frame the animator's
-//! pose holds every property's blended value, and [`apply_key_writes`]
+//! pose holds every property's blended value, and `apply_key_writes`
 //! puts it on the target entity: its `Transform`, mesh colour, light,
 //! camera, or (through [`KeyedValues`], for `automata_core`) its
-//! attributes and audio volume.
+//! attributes, audio volume and hit volume's `active` flag.
 
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
@@ -295,7 +295,10 @@ pub(crate) fn apply_key_writes(world: &mut SceneWorld, writes: Vec<KeyWrites>) {
                 continue;
             };
             let property = binding.property.as_str();
-            if property.starts_with("attributes.") || property == "audio_source.volume" {
+            if property.starts_with("attributes.")
+                || property == "audio_source.volume"
+                || property == "hit_volume.active"
+            {
                 let entry = (property.to_string(), binding.kind.like(value), weight);
                 if let Ok(mut keyed) = world.get::<&mut KeyedValues>(entity) {
                     keyed.set(entry);

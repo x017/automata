@@ -152,6 +152,7 @@ impl Ui {
             LayerOwner::Collider => layers::collider_layer(&e.data).map(String::from),
             LayerOwner::Tilemap => e.data.tilemap.as_ref().map(|m| m.collision_layer.clone()),
             LayerOwner::Terrain => e.data.terrain.as_ref().map(|t| t.collision_layer.clone()),
+            LayerOwner::HitVolume => e.data.hit_volume.as_ref().map(|v| v.layer.clone()),
         };
         let Some(current) = current else {
             return y;
@@ -189,17 +190,18 @@ impl Ui {
             }
             items
         });
-        if owner != LayerOwner::Collider || names.len() < 2 {
+        let filters = matches!(owner, LayerOwner::Collider | LayerOwner::HitVolume);
+        if !filters || names.len() < 2 {
             return y;
         }
-        let list = layers::collides_with(&e.data).cloned();
+        let list = layers::collides_with(&e.data, owner).cloned();
         let text = layers::collides_with_label(list.as_ref());
         y = self.menu_row(canvas, x, y, w, "Collides With", (&text, false), || {
             let mut items = vec![item(
                 "What its layer collides with".into(),
                 Some(list.is_none()),
                 id,
-                LayerEdit::CollidesWith(None),
+                LayerEdit::CollidesWith(owner, None),
             )];
             items.push(menus::MenuItem {
                 label: "-".into(),
@@ -215,7 +217,7 @@ impl Ui {
                     n.clone(),
                     Some(on),
                     id,
-                    LayerEdit::ToggleCollidesWith(n.clone()),
+                    LayerEdit::ToggleCollidesWith(owner, n.clone()),
                 )
             }));
             items

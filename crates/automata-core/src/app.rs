@@ -512,8 +512,9 @@ impl WorldState {
     /// accumulated time hold (the remainder carries over to the next frame);
     /// with [`PhysicsClock::EveryFrame`], one. The scene's
     /// [`PhysicsSettings`](automata_physics::PhysicsSettings) override
-    /// `timestep` and can turn smoothing off. Collision and contact-force
-    /// events are pushed onto the event queue.
+    /// `timestep` and can turn smoothing off. Collision, contact-force and
+    /// hit-volume ([`HitEvent`](automata_physics::HitEvent)) events are
+    /// pushed onto the event queue.
     pub(crate) fn step_physics(&mut self, delta: f32, timestep: f32, clock: PhysicsClock) {
         let settings = automata_physics::PhysicsSettings::find(self.scene.world());
         let timestep = settings
@@ -603,6 +604,10 @@ impl WorldState {
             self.events.send(event);
         }
         for event in tick.contact_forces {
+            self.events.send(event);
+        }
+        // What active hit volumes touched (`events.read::<HitEvent>()`).
+        for event in tick.hits {
             self.events.send(event);
         }
     }

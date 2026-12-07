@@ -742,6 +742,8 @@ pub enum ValueKind {
     Rgba,
     /// An attribute: a number, vector, colour or flag (flags step).
     Attribute,
+    /// On or off (steps from key to key).
+    Flag,
 }
 
 impl ValueKind {
@@ -755,6 +757,7 @@ impl ValueKind {
                 matches!(value, KeyValue::Vec3(_) | KeyValue::Color(_))
             }
             ValueKind::Attribute => true,
+            ValueKind::Flag => matches!(value, KeyValue::Bool(_)),
         }
     }
 
@@ -767,6 +770,7 @@ impl ValueKind {
             ValueKind::Rgb => "a colour (r, g, b)",
             ValueKind::Rgba => "a colour (r, g, b, a)",
             ValueKind::Attribute => "a number, vector, colour or flag",
+            ValueKind::Flag => "on or off (true or false)",
         }
     }
 }
@@ -800,6 +804,9 @@ pub const KEYABLE: &[(&str, ValueKind, &str)] = &[
     ("camera.target", ValueKind::Vector, "Camera"),
     ("camera.fov", ValueKind::Number, "Camera"),
     ("audio_source.volume", ValueKind::Number, "Audio Source"),
+    // A hit volume switched on for part of a clip (a punch's active
+    // frames, a hazard's pulse).
+    ("hit_volume.active", ValueKind::Flag, "Hit Volume"),
     // The Environment's weather (`automata_renderer::WEATHER_FIELDS`),
     // 0 to 1 (the haze colour linear RGB).
     ("weather.rain", ValueKind::Number, "Environment"),

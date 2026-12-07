@@ -105,6 +105,8 @@ pub struct EntityState {
     pub joint: Option<(automata_physics::Joint, automata_physics::JointState)>,
     /// The entity's Force Zone, if it has one.
     pub zone: Option<automata_physics::ForceZone>,
+    /// The entity's hit volume and its latest hits, if it has one.
+    pub hit_volume: Option<HitVolumeView>,
     /// The entity's vehicle (settings and inputs) and what it did in the
     /// last physics step, if it's one.
     pub vehicle: Option<(automata_physics::Vehicle, automata_physics::VehicleState)>,
@@ -128,6 +130,35 @@ pub struct EntityState {
     pub net: Option<automata_core::NetIdentity>,
     /// Kept out of the picture (`entity.visible` is False).
     pub hidden: bool,
+}
+
+/// An entity's hit volume as scripts see it (`entity.hit_volume`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct HitVolumeView {
+    /// The settings (and whether it's on).
+    pub volume: automata_physics::HitVolume,
+    /// Activations so far.
+    pub activations: u32,
+    /// The entity it belongs to (what it's attached to or parented
+    /// under, at the top), when that isn't itself.
+    pub owner: Option<u64>,
+    /// The latest hits, oldest first.
+    pub hits: Vec<HitView>,
+}
+
+/// One hit, with the touched entity as a document id.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HitView {
+    /// Counts up from 1 per volume.
+    pub seq: u64,
+    /// What it touched (`None`: something scripts can't see).
+    pub other: Option<u64>,
+    /// Where, in the world.
+    pub point: [f32; 3],
+    /// Which way the volume was moving.
+    pub direction: [f32; 3],
+    /// The volume's name.
+    pub volume: String,
 }
 
 /// An entity's Video Player as scripts see it (`entity.video`).
@@ -912,6 +943,9 @@ pub struct EntityWrite {
     pub joint: Option<automata_physics::JointEdit>,
     /// Changes to the entity's Force Zone.
     pub zone: Option<automata_physics::ZoneEdit>,
+    /// Switching the entity's hit volume (`entity.hit_volume.active`,
+    /// `restart()`).
+    pub hit_volume: Option<automata_physics::HitVolumeEdit>,
     /// The vehicle inputs a script set.
     pub vehicle: Option<automata_physics::VehicleEdit>,
     /// Attach the entity to a bone, or detach it.
@@ -1698,6 +1732,9 @@ fn state_json(e: &EntityState) -> Json {
             ]),
         );
     }
+    if let Some(hv) = &e.hit_volume {
+        obj.set("hv", hit_volume_json(hv));
+    }
     if let Some((v, st)) = &e.vehicle {
         obj.set("veh", vehicle_json(v, st));
     }
@@ -2086,6 +2123,43 @@ fn parse_vehicle(v: &Json) -> Option<automata_physics::VehicleEdit> {
     (!edit.is_empty()).then_some(edit)
 }
 
+/// `{"name", "shape", "on", "n", "own", "hits"}`: a hit volume's name
+/// (its own; scripts fall back to the entity's), shape kind, whether it's
+/// on, activations so far, its owner's id (null: itself) and the latest
+/// hits as `[seq, other id or null, point, direction, volume]`.
+fn hit_volume_json(hv: &HitVolumeView) -> Json {
+    #[allow(clippy::cast_possible_wrap)] // entity ids are small
+    let id = |v: u64| Json::Int(v as i64);
+    let hits = hv.hits.iter().map(|h| {
+        Json::Arr(vec![
+            Json::Int(i64::try_from(h.seq).unwrap_or(i64::MAX)),
+            h.other.map_or(Json::Null, id),
+            Json::floats(&h.point),
+            Json::floats(&h.direction),
+            Json::from(h.volume.as_str()),
+        ])
+    });
+    Json::obj([
+        ("name", Json::from(hv.volume.name.as_str())),
+        ("shape", Json::from(hv.volume.shape.name())),
+        ("on", Json::Bool(hv.volume.active)),
+        ("n", Json::Int(i64::from(hv.activations))),
+        ("own", hv.owner.map_or(Json::Null, id)),
+        ("hits", Json::Arr(hits.collect())),
+    ])
+}
+
+/// One `entity.hit_volume` write: `"on"` (a bool) and `"rs"` (true:
+/// restart).
+fn parse_hit_volume(v: &Json) -> Option<automata_physics::HitVolumeEdit> {
+    v.as_obj()?;
+    let edit = automata_physics::HitVolumeEdit {
+        active: v.get("on").and_then(Json::as_bool),
+        restart: matches!(v.get("rs"), Some(Json::Bool(true))),
+    };
+    (edit != automata_physics::HitVolumeEdit::default()).then_some(edit)
+}
+
 /// One `entity.zone` write: only the keys a script set (`"on"`, `"str"`,
 /// `"dir"`: 3 numbers).
 fn parse_zone(v: &Json) -> Option<automata_physics::ZoneEdit> {
@@ -2299,6 +2373,7 @@ fn parse_write(w: &Json) -> Option<EntityWrite> {
             .collect(),
         joint: w.get("joint").and_then(parse_joint),
         zone: w.get("zone").and_then(parse_zone),
+        hit_volume: w.get("hv").and_then(parse_hit_volume),
         vehicle: w.get("veh").and_then(parse_vehicle),
         attach: w.get("att").and_then(parse_attach),
         nav: w.get("nav").and_then(parse_nav),

@@ -35,6 +35,12 @@ with a ``get(key)`` method returning the start-of-frame value of:
   angle, slider position or anchor distance), ``attached``, ``broken``,
   ``force`` (newtons), ``motor`` (``[speed, target or None]`` or None),
   ``limits`` (``[min, max]`` or None) and ``bf`` (break force, 0 = never);
+- ``hv``: the entity's hit volume or None: a dict with ``name`` (its own,
+  may be empty), ``shape``, ``on`` (active), ``n`` (activations so far),
+  ``own`` (the id of the entity it belongs to, or None for itself) and
+  ``hits``: the latest hits, ``[seq, other id, point, direction, volume]``
+  oldest first, ``seq`` counting up per volume (the host hands each new
+  one to ``on_hit`` once);
 - ``view``: the engine's own handle (run_scene only).
 
 Scripts read those values and write new ones. **Writes are visible to every
@@ -52,8 +58,9 @@ data)`` delivers a :class:`Message` at once to every function subscribed
 with ``ctx.subscribe(pattern, fn)``. Patterns match exactly, or with ``*``
 and ``?`` wildcards (``"*:animation:hit"``). The engine publishes animation
 events as ``<entity name>:animation:<event>`` at the start of the frame
-after the playhead passes them, just before ``update`` runs, and
-``<entity name>:joint:broken`` the frame after a joint snaps.
+after the playhead passes them, just before ``update`` runs,
+``<entity name>:joint:broken`` the frame after a joint snaps and
+``<entity name>:hit:<volume name>`` for each thing a hit volume touches.
 """
 
 from __future__ import annotations
@@ -87,6 +94,8 @@ __all__ = [
     "EntityAnimation",
     "EntityAudio",
     "EntityJoint",
+    "EntityHitVolume",
+    "VolumeHit",
     "EntityVehicle",
     "VehicleWheel",
     "EntityNav",
@@ -961,6 +970,102 @@ class EntityZone:
         return f"ForceZone({self._e.name!r}, {self.kind}, strength={self.strength:g})"
 
 
+class VolumeHit:
+    """Something a hit volume touched, as ``on_hit(entity, ctx, hit)`` gets
+    it: ``volume`` (the volume's name, else its entity's), ``entity`` (the
+    entity with the volume), ``other`` (what it touched; None if that's
+    gone), ``point`` (where, in the world) and ``direction`` (which way the
+    volume was moving, unit length). The engine only says what was touched:
+    the game decides what a hit means (damage, a kick, a switch)."""
+
+    __slots__ = ("volume", "entity", "other", "point", "direction", "seq")
+
+    volume: str
+    entity: Entity
+    other: Entity | None
+    point: Vec3
+    direction: Vec3
+    seq: int
+
+    def __init__(self, volume, entity, other, point, direction, seq=0):
+        self.volume = str(volume)
+        self.entity = entity
+        self.other = other
+        self.point = (float(point[0]), float(point[1]), float(point[2]))
+        self.direction = (float(direction[0]), float(direction[1]), float(direction[2]))
+        self.seq = int(seq)
+
+    def __repr__(self):
+        return f"VolumeHit({self.volume!r} -> {getattr(self.other, 'name', None)!r})"
+
+
+class EntityHitVolume:
+    """An entity's hit volume as a script sees it (``entity.hit_volume``).
+
+    It reports what it touches only while ``active``; each thing once per
+    activation. Animation events and keyframe clips usually switch it, but
+    a script can too::
+
+        spikes.hit_volume.active = not spikes.hit_volume.active
+        fist.hit_volume.restart()  # the combo's next swing: hit them again
+    """
+
+    __slots__ = ("_e",)
+
+    def __init__(self, entity):
+        self._e = entity
+
+    def _st(self):
+        return self._e._record.get("hv") or {}
+
+    @property
+    def name(self) -> str:
+        """The name hits carry: the volume's own, else its entity's."""
+        return str(self._st().get("name") or self._e.name)
+
+    @property
+    def shape(self) -> str:
+        """``"sphere"``, ``"box"`` or ``"capsule"``."""
+        return str(self._st().get("shape", "sphere"))
+
+    @property
+    def active(self) -> bool:
+        """Whether it's on (with this frame's own writes)."""
+        w = self._e._hv_w or {}
+        if w.get("rs"):
+            return True
+        if "on" in w:
+            return bool(w["on"])
+        return bool(self._st().get("on", False))
+
+    @active.setter
+    def active(self, on: bool) -> None:
+        self._e._hv_set("on", bool(on))
+
+    @property
+    def activations(self) -> int:
+        """How many times it has switched on (or restarted) so far."""
+        return int(self._st().get("n", 0))
+
+    @property
+    def hits(self) -> list[VolumeHit]:
+        """Its latest hits (up to 16), oldest first."""
+        host = self._e._host
+        return [
+            VolumeHit(vol or self.name, self._e, host.entities.get(int(o)) if o is not None
+                      else None, p, d, seq)
+            for seq, o, p, d, vol in (self._st().get("hits") or ())
+        ]
+
+    def restart(self) -> None:
+        """Starts a new activation: on, and what it already hit can be hit
+        again (a combo's next swing, a hazard's next pulse)."""
+        self._e._hv_set("rs", True)
+
+    def __repr__(self):
+        return f"HitVolume({self.name!r}, {self.shape}, active={self.active})"
+
+
 class VehicleWheel:
     """One wheel of ``entity.vehicle`` as the last physics step left it."""
 
@@ -1225,6 +1330,8 @@ class Entity:
         self._joint_read = False
         self._joint_w: dict[str, Any] | None = None
         self._joint_was_broken = False
+        self._hit_seen = 0  # the last hit delivered
+        self._hv_w: dict[str, Any] | None = None
         self._zone_st: dict[str, Any] | None = None
         self._zone_read = False
         self._zone_w: dict[str, Any] | None = None
@@ -1252,6 +1359,7 @@ class Entity:
         self._zone_st = None
         self._zone_read = False
         self._zone_w = None
+        self._hv_w = None
         self._veh_st = None
         self._veh_read = False
         self._veh_w = None
@@ -1364,6 +1472,21 @@ class Entity:
             self._zone_w = {}
         self._zone_w[key] = value
         self._dirty.add("zone")
+
+    @property
+    def hit_volume(self) -> EntityHitVolume | None:
+        """The entity's hit volume (``active``, ``name``, ``shape``,
+        ``activations``, ``hits``, ``restart()``), or None without one. What
+        it touches comes to ``on_hit(entity, ctx, hit)``."""
+        return EntityHitVolume(self) if self._record.get("hv") is not None else None
+
+    def _hv_set(self, key, value):
+        if self._record.get("hv") is None:
+            raise AttributeError(f"{self.name!r} has no HitVolume")
+        if self._hv_w is None:
+            self._hv_w = {}
+        self._hv_w[key] = value
+        self._dirty.add("hv")
 
     @property
     def vehicle(self) -> EntityVehicle | None:
@@ -1585,6 +1708,8 @@ class Entity:
             w["joint"] = dict(self._joint_w)
         if self._zone_w:
             w["zone"] = dict(self._zone_w)
+        if self._hv_w:
+            w["hv"] = dict(self._hv_w)
         if self._veh_w:
             w["veh"] = dict(self._veh_w)
         if self._nav_w:
@@ -6577,6 +6702,10 @@ _ZONE_FIELDS = {
     "strength": (lambda z: z.strength, lambda z, v: _set_attr(z, "strength", v)),
     "direction": (lambda z: z.direction, lambda z, v: _set_attr(z, "direction", v)),
 }
+_HIT_VOLUME_FIELDS = {
+    "active": (lambda h: h.active, lambda h, v: _set_attr(h, "active", v)),
+    "activations": (lambda h: h.activations, None),
+}
 _VEHICLE_FIELDS = {
     "throttle": (lambda v: v.throttle, lambda v, x: _set_attr(v, "throttle", x)),
     "steer": (lambda v: v.steer, lambda v, x: _set_attr(v, "steer", x)),
@@ -6592,6 +6721,7 @@ COMPONENTS = {
     "transform": (lambda e: e.transform, "no Transform", _TRANSFORM_FIELDS),
     "joint": (lambda e: e.joint, "no Joint", _JOINT_FIELDS),
     "zone": (lambda e: e.zone, "no ForceZone", _ZONE_FIELDS),
+    "hit_volume": (lambda e: e.hit_volume, "no HitVolume", _HIT_VOLUME_FIELDS),
     "vehicle": (lambda e: e.vehicle, "no Vehicle", _VEHICLE_FIELDS),
     "attr": (lambda e: e.attributes, "no attributes", None),  # fields: its attributes
 }
@@ -11324,6 +11454,7 @@ class ScriptHost:
         self._deliver_animation_events()
         self._deliver_cutscene_news(news)
         self._deliver_joint_breaks()
+        self._deliver_hits()
         if self._timers:
             self._tick_timers(t.delta)
         for e in list(self.entities.values()):
@@ -11776,6 +11907,45 @@ class ScriptHost:
                 continue
             channel = f"{e.name or e.id}:joint:broken"
             self.publish(Message(channel, float(rec.get("force", 0.0)), e, "broken"))
+
+    def _deliver_hits(self):
+        """Hands each hit volume's new hits to ``on_hit(entity, ctx, hit)``:
+        the volume entity's script, and the script of the entity it belongs
+        to (what it's attached to or parented under) when that's another;
+        then to the channel ``<name>:hit:<volume>`` (data: the
+        :class:`VolumeHit`)."""
+        for e in list(self.entities.values()):
+            rec = e._record.get("hv")
+            hits = rec.get("hits") if rec else None
+            if not hits:
+                continue
+            if int(hits[-1][0]) < e._hit_seen:
+                e._hit_seen = 0  # a new volume counts from 1 again
+            fresh = [h for h in hits if int(h[0]) > e._hit_seen]
+            if not fresh:
+                continue
+            e._hit_seen = int(fresh[-1][0])
+            own = rec.get("own")
+            owner = self.entities.get(int(own)) if own is not None else None
+            for seq, other, point, direction, volume in fresh:
+                if e.id not in self.entities:
+                    break  # despawned by a handler
+                hit = VolumeHit(
+                    volume or e.name,
+                    e,
+                    self.entities.get(int(other)) if other is not None else None,
+                    point,
+                    direction,
+                    seq,
+                )
+                for who in (e, owner):
+                    if who is None or not who.script or who.id not in self.started:
+                        continue
+                    s = self.script(who.script)
+                    if s is not None:
+                        self.call(s, "on_hit", who, hit)
+                channel = f"{e.name or e.id}:hit:{hit.volume}"
+                self.publish(Message(channel, hit, e, "hit"))
 
     def _collect(self):
         writes = [w for w in (e._writes() for e in self.entities.values()) if w]

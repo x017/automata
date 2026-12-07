@@ -371,6 +371,8 @@ pub enum Field {
     TwoD(crate::fields2d::Field2D),
     /// A Force Zone's number, or a collider's Surface Speed.
     Zone(crate::fields_zone::ZoneField),
+    /// A Hit Volume's size or offset.
+    Hit(crate::fields_hit::HitField),
     /// A Vehicle's number, or one of its wheels'.
     Vehicle(crate::fields_vehicle::VehicleField),
     /// A Block's number (size, shape settings, texture placement).
@@ -591,6 +593,8 @@ pub enum Flag {
     TwoD(crate::fields2d::Flag2D),
     /// The Force Zone pushes.
     ZoneEnabled,
+    /// A Hit Volume's checkbox.
+    Hit(crate::fields_hit::HitFlag),
     /// A Vehicle's checkbox.
     Vehicle(crate::fields_vehicle::VehicleFlag),
     /// A Block's checkbox.
@@ -642,6 +646,8 @@ pub enum Choice {
     ZoneKind,
     /// None → Linear → Smooth Force Zone falloff.
     ZoneFalloff,
+    /// Sphere → Box → Capsule Hit Volume.
+    HitShape,
     /// A Block's shape: Box, Wedge, Stairs, Cylinder, Arch.
     BlockKind,
 }
@@ -915,6 +921,7 @@ pub fn get(data: &EntityData, field: Field) -> Option<f32> {
         F::Nav(_) | F::NavBake(_) => return nav_get(data, field),
         F::TwoD(f) => return crate::fields2d::get(data, f),
         F::Zone(f) => return crate::fields_zone::get(data, f),
+        F::Hit(f) => return crate::fields_hit::get(data, f),
         F::Vehicle(f) => return crate::fields_vehicle::get(data, f),
         F::Block(f) => return crate::fields_block::get(data, f),
         F::PrefabBrush(f) => return crate::fields_prefab_brush::get(data, f),
@@ -1083,6 +1090,7 @@ pub fn range(field: Field) -> (f32, f32) {
     match field {
         F::TwoD(f) => crate::fields2d::range(f),
         F::Zone(f) => crate::fields_zone::range(f),
+        F::Hit(f) => crate::fields_hit::range(f),
         F::Vehicle(f) => crate::fields_vehicle::range(f),
         F::Block(f) => crate::fields_block::range(f),
         F::PrefabBrush(f) => crate::fields_prefab_brush::range(f),
@@ -1248,6 +1256,7 @@ pub fn scrub_step(field: Field) -> f32 {
     match field {
         F::TwoD(f) => crate::fields2d::scrub_step(f),
         F::Zone(f) => crate::fields_zone::scrub_step(f),
+        F::Hit(f) => crate::fields_hit::scrub_step(f),
         F::Vehicle(f) => crate::fields_vehicle::scrub_step(f),
         F::Block(f) => crate::fields_block::scrub_step(f),
         F::PrefabBrush(f) => crate::fields_prefab_brush::scrub_step(f),
@@ -1801,6 +1810,7 @@ pub fn set(data: &mut EntityData, field: Field, value: f32) -> bool {
         F::Nav(_) | F::NavBake(_) => return nav_set(data, field, v),
         F::TwoD(f) => return crate::fields2d::set(data, f, v),
         F::Zone(f) => return crate::fields_zone::set(data, f, v),
+        F::Hit(f) => return crate::fields_hit::set(data, f, v),
         F::Vehicle(f) => return crate::fields_vehicle::set(data, f, v),
         F::Block(f) => return crate::fields_block::set(data, f, v),
         F::PrefabBrush(f) => return crate::fields_prefab_brush::set(data, f, v),
@@ -1874,6 +1884,7 @@ pub fn get_flag(data: &EntityData, flag: Flag) -> Option<bool> {
         Flag::RagdollActive => data.ragdoll.as_ref()?.active,
         Flag::TwoD(f) => return crate::fields2d::get_flag(data, f),
         Flag::ZoneEnabled => data.force_zone.as_ref()?.enabled,
+        Flag::Hit(f) => return crate::fields_hit::get_flag(data, f),
         Flag::Vehicle(f) => return crate::fields_vehicle::get_flag(data, f),
         Flag::Block(f) => return crate::fields_block::get_flag(data, f),
     })
@@ -2056,6 +2067,7 @@ pub fn toggle(data: &mut EntityData, flag: Flag) -> bool {
         Flag::TwoD(f) => return crate::fields2d::toggle(data, f),
         Flag::Vehicle(f) => return crate::fields_vehicle::toggle(data, f),
         Flag::Block(f) => return crate::fields_block::toggle(data, f),
+        Flag::Hit(f) => return crate::fields_hit::toggle(data, f),
         Flag::ZoneEnabled => match &mut data.force_zone {
             Some(z) => z.enabled = !z.enabled,
             None => return false,
@@ -2157,6 +2169,7 @@ pub fn choice_label(data: &EntityData, choice: Choice) -> Option<&'static str> {
         Choice::PhysicsRate => physics_rate_label(data.physics_settings.as_ref()?.rate),
         Choice::ZoneKind => crate::fields_zone::kind_label(data.force_zone.as_ref()?.kind),
         Choice::ZoneFalloff => crate::fields_zone::falloff_label(data.force_zone.as_ref()?.falloff),
+        Choice::HitShape => crate::fields_hit::shape_label(&data.hit_volume.as_ref()?.shape),
         Choice::BlockKind => crate::fields_block::kind_label(data)?,
     })
 }
@@ -2389,6 +2402,7 @@ pub fn cycle(data: &mut EntityData, choice: Choice) -> bool {
         }
         Choice::ZoneKind => return crate::fields_zone::cycle_kind(data),
         Choice::ZoneFalloff => return crate::fields_zone::cycle_falloff(data),
+        Choice::HitShape => return crate::fields_hit::cycle_shape(data),
         Choice::BlockKind => return crate::fields_block::cycle_kind(data),
     }
     true

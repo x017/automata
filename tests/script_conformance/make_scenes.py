@@ -90,6 +90,13 @@ def scenes():
     yield "vehicles", s
 
     s = at.Scene()
+    s.add(plain("Dummy").add(at.Collider3D.cuboid(0.1, 2.0, 2.0)))
+    s.add(scripted("Fist", "fist.py", (-5.0, 0.0, 0.0))
+          .add(at.HitVolume.sphere(0.1, name="jab")))
+    s.add(scripted("Watcher", "watcher.py", (0.0, 5.0, 0.0)))
+    yield "hit_volumes", s
+
+    s = at.Scene()
     s.add(plain("Ground", (0.0, -0.5, 0.0)).add(at.Collider3D.cuboid(20.0, 1.0, 20.0)))
     s.add(plain("Ball", (0.0, 10.0, 0.0)).add(at.RigidBody.dynamic())
           .add(at.Collider3D.ball(0.5)))

@@ -273,6 +273,8 @@ class _ViewRecord:
             }
         if key == "zone":
             return v.zone_state
+        if key == "hv":
+            return v.hit_volume_state
         if key == "veh":
             return v.vehicle_state
         if key in ("push", "launch", "gnd"):
@@ -437,6 +439,12 @@ class _EngineBackend(api.Backend):
             if veh:
                 names = {"t": "throttle", "s": "steer", "b": "brake", "ctl": "controls"}
                 view.vehicle_edit(**{names[k]: val for k, val in veh.items() if k in names})
+            hv = w.get("hv")
+            if hv:
+                view.hit_volume_edit(
+                    active=bool(hv["on"]) if "on" in hv else None,
+                    restart=bool(hv.get("rs")),
+                )
             zone = w.get("zone")
             if zone:
                 changes = {}
