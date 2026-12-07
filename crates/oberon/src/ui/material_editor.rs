@@ -36,11 +36,52 @@ pub fn create_shader(path: &Path, kind: automata_renderer::ShaderKind) -> Result
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
+    if automata_assets::shader_graph::is_shader_graph_path(path) {
+        let graph = automata_assets::shader_graph::ShaderGraph::template(kind.into());
+        return graph
+            .save(path)
+            .map_err(|e| format!("{}: {e}", path.display()));
+    }
     let template = match kind {
         automata_renderer::ShaderKind::Material => automata_renderer::MATERIAL_TEMPLATE,
         automata_renderer::ShaderKind::Post => automata_renderer::POST_TEMPLATE,
     };
     std::fs::write(path, template).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// A material shader graph's exposed numbers (empty for WGSL shaders, or
+/// a graph with problems).
+#[must_use]
+pub fn graph_params(shader: &Path) -> Vec<automata_assets::shader_graph::GraphParam> {
+    if !automata_assets::shader_graph::is_shader_graph_path(shader) {
+        return Vec::new();
+    }
+    let name = crate::files::display_name(shader);
+    automata_assets::shader::load_shader_file(
+        shader,
+        &name,
+        automata_assets::shader::ShaderKind::Material,
+    )
+    .map(|a| a.params.clone())
+    .unwrap_or_default()
+}
+
+/// Fills `params` (a material's shader numbers) out to cover every graph
+/// param, with their defaults, so typing one number keeps the others.
+fn pad_with_defaults(params: &mut Vec<f32>, graph: &[automata_assets::shader_graph::GraphParam]) {
+    let end = graph
+        .iter()
+        .map(|p| p.slot + p.default.len())
+        .max()
+        .unwrap_or(0);
+    for p in graph {
+        for (i, v) in p.default.iter().enumerate() {
+            if p.slot + i >= params.len() && p.slot + i < end {
+                params.resize(p.slot + i, 0.0);
+                params.push(*v);
+            }
+        }
+    }
 }
 
 /// The shape the material preview shows.
@@ -367,6 +408,24 @@ impl Ui {
         if file == *before {
             return;
         }
+        // A graph's numbers the file doesn't set yet keep their defaults
+        // when another one is typed.
+        if file.shader == before.shader && file.shader_params.len() > before.shader_params.len() {
+            let shader = file.shader.trim();
+            if !shader.is_empty() {
+                let path = automata_assets::material::map_path(&self.code.tabs[idx].path, shader);
+                // An edit grows the numbers only to reach the one it sets:
+                // the last.
+                let mut padded = before.shader_params.clone();
+                pad_with_defaults(&mut padded, &graph_params(&path));
+                let last = file.shader_params.len() - 1;
+                if padded.len() <= last {
+                    padded.resize(last + 1, 0.0);
+                }
+                padded[last] = file.shader_params[last];
+                file.shader_params = padded;
+            }
+        }
         let tab = &mut self.code.tabs[idx];
         let text = file.to_ron(&scene_path(&tab.path));
         tab.buf.set_text(&text);
@@ -414,7 +473,10 @@ impl Ui {
         if !automata_assets::shader::is_shader_path(file) {
             self.log(
                 LogLevel::Warn,
-                format!("{} isn't a .wgsl shader", crate::files::display_name(file)),
+                format!(
+                    "{} isn't a shader (.wgsl or .shader.ron)",
+                    crate::files::display_name(file)
+                ),
             );
             return;
         }
@@ -426,19 +488,31 @@ impl Ui {
             }
             self.files_changed(None);
         } else if std::fs::read_to_string(file).is_ok_and(|text| {
-            automata_assets::shader::kind_of_source(&text) == automata_renderer::ShaderKind::Post
+            automata_assets::shader::kind_of(file, &text) == automata_renderer::ShaderKind::Post
         }) {
             self.log(
                 LogLevel::Warn,
                 format!(
-                    "{} is a post shader (fn post): materials need fn material",
+                    "{} is a post shader: materials need a material shader",
                     crate::files::display_name(file)
                 ),
             );
             return;
         }
         let rel = relative_map_path(&material, file);
-        self.edit_material(|f| f.shader = rel);
+        // A graph's numbers start at its params' defaults.
+        let defaults: Vec<f32> = {
+            let params = graph_params(file);
+            let mut values = Vec::new();
+            pad_with_defaults(&mut values, &params);
+            values
+        };
+        self.edit_material(|f| {
+            f.shader = rel;
+            if !defaults.is_empty() {
+                f.shader_params.clone_from(&defaults);
+            }
+        });
         if created {
             self.log(
                 LogLevel::Info,
@@ -743,7 +817,16 @@ impl Ui {
 
         y = self.section_head(canvas, x, y, "Shader");
         y = self.mat_shader_row(canvas, x, y, w, path, file);
-        if !file.shader.trim().is_empty() {
+        let shader = file.shader.trim();
+        let params = if shader.is_empty() {
+            Vec::new()
+        } else {
+            graph_params(&automata_assets::material::map_path(path, shader))
+        };
+        for p in &params {
+            y = self.mat_graph_param(canvas, x, y, w, p, file);
+        }
+        if !shader.is_empty() && params.is_empty() {
             for (i, label) in ["p0.x  y", "p0.z  w", "p1.x  y", "p1.z  w"]
                 .into_iter()
                 .enumerate()
@@ -894,6 +977,73 @@ impl Ui {
                 EditTarget::MatProp(prop),
                 true,
                 &num(prop.get(file)),
+                "",
+            );
+        }
+        y + ROW_H
+    }
+
+    /// A shader graph's param: its name, then a field per number (the
+    /// default until the material sets one), with a swatch for colours.
+    #[allow(clippy::too_many_arguments)]
+    fn mat_graph_param(
+        &mut self,
+        canvas: &mut Canvas,
+        x: f32,
+        y: f32,
+        w: f32,
+        param: &automata_assets::shader_graph::GraphParam,
+        file: &MaterialFile,
+    ) -> f32 {
+        canvas.text_clipped(
+            x,
+            y + 5.0,
+            layout::FONT_SIZE,
+            &param.name,
+            color::text_dim(),
+            LABEL_W - 6.0,
+        );
+        let label = param.slots_label();
+        self.tip(
+            Rect::new(x, y, LABEL_W - 6.0, ROW_H - 4.0),
+            &format!(
+                "{} · shader numbers {label}; keyframes reach them as material.{}",
+                param.name,
+                label.split('…').next().unwrap_or(&label)
+            ),
+        );
+        let value = |i: usize| {
+            file.shader_params
+                .get(param.slot + i)
+                .copied()
+                .unwrap_or(param.default[i])
+        };
+        let n = param.default.len();
+        let mut left = x + LABEL_W;
+        if n >= 3 {
+            let c = [
+                value(0),
+                value(1),
+                value(2),
+                if n == 4 { value(3) } else { 1.0 },
+            ];
+            let sw = Rect::new(left, y + 2.0, ROW_H - 8.0, ROW_H - 8.0);
+            canvas.fill_rounded(sw.x, sw.y, sw.w, sw.h, 3.0, rgba(c));
+            left += sw.w + 6.0;
+        }
+        #[allow(clippy::cast_precision_loss)]
+        let fw = (x + w - left - 6.0 * (n as f32 - 1.0)) / n as f32;
+        for i in 0..n {
+            #[allow(clippy::cast_precision_loss)]
+            let field = Rect::new(left + i as f32 * (fw + 6.0), y, fw, ROW_H - 4.0);
+            #[allow(clippy::cast_possible_truncation)]
+            let prop = MatProp::ShaderParam((param.slot + i) as u8);
+            self.field_box(
+                canvas,
+                field,
+                EditTarget::MatProp(prop),
+                true,
+                &num(value(i)),
                 "",
             );
         }
@@ -1464,5 +1614,42 @@ mod tests {
         ui.set_material_shader(None);
         let f = ui.material_editor_file().unwrap();
         assert!(f.shader.is_empty() && f.shader_params.is_empty());
+    }
+
+    #[test]
+    fn a_shader_graph_shows_its_params_by_name_and_keeps_their_defaults() {
+        let dir = temp("graph");
+        let path = dir.join("materials/field.mat.ron");
+        MaterialFile::default().save(&path).unwrap();
+        let mut ui = Ui::new();
+        let doc = Document::new();
+        let mut canvas = Canvas::new(1400, 900);
+        ui.open_code(&path, None);
+        frame(&mut ui, &mut canvas, &doc, Pointer::default());
+
+        // A new graph is made from the template, and the material starts
+        // from its params' defaults (Rim Colour, Rim Brightness).
+        let graph = dir.join("shaders/field.shader.ron");
+        ui.set_material_shader(Some(&graph));
+        assert!(automata_assets::shader::check_shader_file(&graph, "field").is_none());
+        let mat_tab = ui.code.tabs.iter().position(|t| t.path == path).unwrap();
+        ui.code.active = Some(mat_tab);
+        frame(&mut ui, &mut canvas, &doc, Pointer::default());
+        let f = ui.material_editor_file().unwrap();
+        assert_eq!(f.shader, "../shaders/field.shader.ron");
+        assert_eq!(f.shader_params, vec![0.25, 0.85, 1.0, 2.0]);
+        let params = graph_params(&graph);
+        assert_eq!(params[0].name, "Rim Colour");
+
+        // With the numbers cleared, typing the brightness keeps the
+        // colour's defaults rather than zeroing them.
+        ui.edit_material(|f| f.shader_params.clear());
+        ui.commit_material_prop(MatProp::ShaderParam(3), "4");
+        let f = ui.material_editor_file().unwrap();
+        assert_eq!(f.shader_params, vec![0.25, 0.85, 1.0, 4.0]);
+
+        // The Shader section draws its rows by name (a smoke test).
+        frame(&mut ui, &mut canvas, &doc, Pointer::default());
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

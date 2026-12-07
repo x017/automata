@@ -449,6 +449,16 @@ impl MaterialAsset {
         self.file.params(coverage)
     }
 
+    /// The shader's eight numbers: the file's, then (for a shader graph)
+    /// its params' defaults where the file sets none.
+    #[must_use]
+    pub fn shader_values(&self) -> [f32; automata_renderer::SHADER_PARAMS] {
+        self.shader.as_ref().map_or_else(
+            || self.file.shader_values(),
+            |s| s.values(&self.file.shader_params),
+        )
+    }
+
     /// The decoded map in `slot`, if it has one that loaded.
     #[must_use]
     pub fn map(&self, slot: MapSlot) -> Option<&Arc<Image>> {
@@ -476,7 +486,7 @@ impl MaterialAsset {
                         emissive: tex(MapSlot::Emissive),
                     },
                     shader.as_ref(),
-                    self.file.shader_values(),
+                    self.shader_values(),
                 )
             })
             .clone()

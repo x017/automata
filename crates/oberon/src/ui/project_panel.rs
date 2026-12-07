@@ -741,7 +741,7 @@ impl Ui {
             AssetKind::Shader => {
                 menu.push(item_menu("Edit Shader", open_intent(&item.path, false)));
                 let post = std::fs::read_to_string(&item.path).is_ok_and(|text| {
-                    automata_assets::shader::kind_of_source(&text)
+                    automata_assets::shader::kind_of(&item.path, &text)
                         == automata_renderer::ShaderKind::Post
                 });
                 if let Some(i) = doc.selected_index().filter(|_| post) {

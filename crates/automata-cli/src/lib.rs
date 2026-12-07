@@ -3911,6 +3911,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines)] // a whole project's worth of cases
     fn validation_checks_material_and_post_shaders() {
         use automata_core::scene_file::{EntityData, MeshVisualData, PrimitiveData, SceneFile};
         let dir = project("shaders");
@@ -3931,6 +3932,37 @@ mod tests {
             "(shader: \"../shaders/glow.wgsl\")",
         )
         .unwrap();
+        // Shader graphs: one with a node linking nowhere, one that works.
+        {
+            use automata_assets::shader_graph::{GraphKind, GraphNode, ShaderGraph};
+            let mut field = ShaderGraph::template(GraphKind::Material);
+            field
+                .nodes
+                .push(GraphNode::new("lost", "add").with("a", "zz"));
+            field.save(&dir.join("shaders/field.shader.ron")).unwrap();
+            ShaderGraph::template(GraphKind::Post)
+                .save(&dir.join("shaders/dream.shader.ron"))
+                .unwrap();
+        }
+        std::fs::write(
+            dir.join("materials/field.mat.ron"),
+            "(shader: \"../shaders/field.shader.ron\")",
+        )
+        .unwrap();
+        let graph_entity = |name: &str, material: &str, post: &str| EntityData {
+            name: Some(name.into()),
+            mesh_visual: (!material.is_empty()).then(|| MeshVisualData {
+                primitive: PrimitiveData::Cube { size: 1.0 },
+                color: [1.0; 4],
+                surface: automata_core::scene_file::Surface::default(),
+                draw_distance: 0.0,
+                material: material.into(),
+                parts: Vec::new(),
+            }),
+            post_shader: (!post.is_empty())
+                .then(|| automata_core::scene_file::PostShader::new(post)),
+            ..Default::default()
+        };
         let scene = SceneFile {
             version: 1,
             entities: vec![
@@ -3953,6 +3985,9 @@ mod tests {
                     )),
                     ..Default::default()
                 },
+                graph_entity("Shield", "materials/field.mat.ron", ""),
+                graph_entity("Dream", "", "shaders/dream.shader.ron"),
+                graph_entity("Mixup", "", "shaders/field.shader.ron"),
                 EntityData {
                     name: Some("Gone".into()),
                     post_shader: Some(automata_core::scene_file::PostShader::new(
@@ -3983,6 +4018,22 @@ mod tests {
             "{texts:#?}"
         );
         assert!(!has("Plain"), "{texts:#?}");
+        assert!(
+            has("Error Shield: material materials/field.mat.ron: shader shaders/field.shader.ron:"),
+            "{texts:#?}"
+        );
+        assert!(
+            has("node \"lost\": input \"a\": links to \"zz\", which isn't a node"),
+            "{texts:#?}"
+        );
+        assert!(
+            !has("Dream"),
+            "a working graph post effect is fine: {texts:#?}"
+        );
+        assert!(
+            has("Error Mixup: post shader shaders/field.shader.ron: is a material shader graph"),
+            "{texts:#?}"
+        );
     }
 
     #[test]

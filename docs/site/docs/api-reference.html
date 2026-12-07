@@ -153,7 +153,7 @@ m.bounds                    <span class="tok-c"># ((min x, y, z), (max x, y, z))
 
 at.set_asset_root(path)     <span class="tok-c"># where relative model paths resolve (None resets)</span>
 at.asset_root()             <span class="tok-c"># the current root, or None</span>
-at.check_shader(path)       <span class="tok-c"># a .wgsl by the engine&#x27;s rules: None, or &quot;file:line:col: message&quot;</span>
+at.check_shader(path)       <span class="tok-c"># a .wgsl or .shader.ron by the engine&#x27;s rules: None, or &quot;file:line:col: message&quot;</span>
 at.check_video(path)        <span class="tok-c"># a video by the engine&#x27;s rules: None (plays), or what&#x27;s wrong</span></code></pre></div>
 <p>Plain data; materialized on the GPU by the windowed driver, inert headless.
 <code>Transform.scale</code> sizes the primitive.</p>
@@ -214,13 +214,41 @@ Saved as <code>point_light</code> / <code>spot_light</code> in scene files. Guid
 <h3 id="postshader">PostShader<a class="anchor" href="#postshader" aria-label="Link to this section">#</a></h3>
 <div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>at.PostShader(<span class="tok-s">&quot;shaders/crt.wgsl&quot;</span>, params=[<span class="tok-n">0.08</span>, <span class="tok-n">0.35</span>, <span class="tok-n">1.5</span>, <span class="tok-n">0.6</span>])</code></pre></div>
 <p>A whole-screen effect from your own WGSL (`fn post(in: PostInput) -&gt;
-vec3&lt;f32&gt;`), run after the Environment's grading and before the HUD. The
-first entity with one draws it. <code>params</code> (up to 8 numbers) reach the
-shader as <code>p0</code> and <code>p1</code>. A path that isn't <code>.wgsl</code>, or more than 8 numbers,
-raises <code>ValueError</code>. A shader that breaks the rules leaves the frame
+vec3&lt;f32&gt;<code>) or a</code>.shader.ron<code>graph of kind</code>post`, run after the
+Environment's grading and before the HUD. The first entity with one draws
+it. <code>params</code> (up to 8 numbers) reach the shader as <code>p0</code> and <code>p1</code>; a graph's
+params fill in the ones left out. A path that isn't <code>.wgsl</code> or
+<code>.shader.ron</code>, or more than 8 numbers, raises <code>ValueError</code>. A shader that breaks the rules leaves the frame
 unchanged, and its error goes to the log. Getters: <code>shader</code>, <code>params</code>.
 Saved as <code>post_shader</code> in scene files. Guide: <a href="oberon/shaders.html">Custom
 shaders</a>.</p>
+<h3 id="shadergraph">ShaderGraph<a class="anchor" href="#shadergraph" aria-label="Link to this section">#</a></h3>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>g = (at.ShaderGraph(<span class="tok-s">&quot;material&quot;</span>)              <span class="tok-c"># or &quot;post&quot;</span>
+     .param(<span class="tok-s">&quot;tint&quot;</span>, (<span class="tok-n">0.3</span>, <span class="tok-n">0.8</span>, <span class="tok-n">1.0</span>), name=<span class="tok-s">&quot;Colour&quot;</span>)
+     .input(<span class="tok-s">&quot;n&quot;</span>, <span class="tok-s">&quot;normal&quot;</span>)
+     .number(<span class="tok-s">&quot;half&quot;</span>, <span class="tok-n">0.5</span>)
+     .node(<span class="tok-s">&quot;rim&quot;</span>, <span class="tok-s">&quot;fresnel&quot;</span>, power=<span class="tok-n">2.5</span>, normal=<span class="tok-s">&quot;n&quot;</span>)
+     .node(<span class="tok-s">&quot;glow&quot;</span>, <span class="tok-s">&quot;multiply&quot;</span>, a=<span class="tok-s">&quot;tint&quot;</span>, b=<span class="tok-s">&quot;rim&quot;</span>)
+     .output(<span class="tok-s">&quot;emissive&quot;</span>, <span class="tok-s">&quot;glow&quot;</span>))
+g.save(<span class="tok-s">&quot;shaders/shield.shader.ron&quot;</span>)
+at.ShaderGraph.load(path); at.ShaderGraph.template(<span class="tok-s">&quot;post&quot;</span>)
+at.ShaderGraph.ops(kind=<span class="tok-b">None</span>); at.ShaderGraph.describe(<span class="tok-s">&quot;mix&quot;</span>)</code></pre></div>
+<p>A shader graph: nodes that compile to a material shader or a post effect.
+Use its file where a <code>.wgsl</code> goes (a material's <code>shader</code>, a <code>PostShader</code>).
+Methods return the graph, so calls chain. `node(id, op, at=None,
+**inputs)<code>: an input is a node&#x27;s id (or parts of one:</code>"tex.a"`), a
+number, or 1 to 4 numbers. <code>param(id, default, name=&quot;&quot;)</code> adds a tunable
+number (a material's <code>p0</code>, <code>p1</code> in the order added), <code>number(id, value)</code> a
+constant, <code>input(id, name)</code> a scene input. <code>output(name, value)</code> sets
+<code>color</code>, <code>alpha</code>, <code>normal</code>, <code>roughness</code>, <code>metallic</code>, <code>emissive</code> or <code>cutout</code>
+(post graphs: <code>color</code>). Unknown ops, inputs, outputs or ids raise
+<code>ValueError</code>.</p>
+<p><code>problems()</code> lists what's wrong by node, the engine's checks on the
+generated code included. <code>wgsl(name=&quot;graph&quot;)</code> returns the code, or raises
+<code>ValueError</code> with the problems. <code>params</code> is <code>(name, slots, default)</code> per
+param (<code>slots</code> like <code>&quot;p0.xyz&quot;</code>). <code>defaults()</code> gives the eight numbers a
+material setting none runs with. Also <code>kind</code>, <code>nodes</code>, <code>to_ron()</code>.
+Guide: <a href="oberon/shaders.html#shader-graphs">Shader graphs</a>.</p>
 <h3 id="environment">Environment<a class="anchor" href="#environment" aria-label="Link to this section">#</a></h3>
 <div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>at.Environment(sky_color=(<span class="tok-n">1</span>, <span class="tok-n">1</span>, <span class="tok-n">1</span>), ground_color=(<span class="tok-n">1</span>, <span class="tok-n">1</span>, <span class="tok-n">1</span>),
                background=(<span class="tok-n">0.012</span>, <span class="tok-n">0.012</span>, <span class="tok-n">0.012</span>), exposure=<span class="tok-n">1.0</span>,
@@ -1011,7 +1039,7 @@ the next; <code>hear(listener, hearing=1.0, kinds=None)</code> (noises within
     <footer class="pager"><a class="prev" href="guides/performance.html"><small>Previous</small>Performance</a><a class="next" href="cookbook.html"><small>Next</small>Cookbook</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/api-reference.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#game">Game</a></li><li class="l2"><a href="#scene--entity-staging">Scene &amp; Entity (staging)</a></li><li class="l3"><a href="#transform">Transform</a></li><li class="l3"><a href="#cameras">Cameras</a></li><li class="l3"><a href="#2d-sprites-tilemaps-follow-camera">2D: sprites, tilemaps, follow camera</a></li><li class="l3"><a href="#visuals">Visuals</a></li><li class="l3"><a href="#directionallight">DirectionalLight</a></li><li class="l3"><a href="#pointlight--spotlight">PointLight / SpotLight</a></li><li class="l3"><a href="#postshader">PostShader</a></li><li class="l3"><a href="#environment">Environment</a></li><li class="l3"><a href="#water">Water</a></li><li class="l3"><a href="#terrain">Terrain</a></li><li class="l3"><a href="#block">Block</a></li><li class="l3"><a href="#grass">Grass</a></li><li class="l3"><a href="#scatter">Scatter</a></li><li class="l3"><a href="#prefabbrush">PrefabBrush</a></li><li class="l3"><a href="#snappoint">SnapPoint</a></li><li class="l3"><a href="#particleemitter">ParticleEmitter</a></li><li class="l3"><a href="#animation">Animation</a></li><li class="l3"><a href="#navigation">Navigation</a></li><li class="l3"><a href="#ragdoll">Ragdoll</a></li><li class="l3"><a href="#physics-components">Physics components</a></li><li class="l2"><a href="#framecontext-ctx">FrameContext (ctx)</a></li><li class="l3"><a href="#sceneview--entityview">SceneView / EntityView</a></li><li class="l3"><a href="#input">Input</a></li><li class="l3"><a href="#physics-ctxphysics">Physics (ctx.physics)</a></li><li class="l3"><a href="#run-control-ctxrun">Run control (ctx.run)</a></li><li class="l3"><a href="#audio-ctxaudio">Audio (ctx.audio)</a></li><li class="l3"><a href="#video-ctxvideo">Video (ctx.video)</a></li><li class="l3"><a href="#cutscenes-ctxcutscene">Cutscenes (ctx.cutscene)</a></li><li class="l3"><a href="#weather-ctxweather">Weather (ctx.weather)</a></li><li class="l2"><a href="#input-mapping">Input mapping</a></li><li class="l2"><a href="#enums">Enums</a></li><li class="l2"><a href="#behaviour-scripts-automatarun_scene">Behaviour scripts (automata.run_scene)</a></li><li class="l3"><a href="#ai-helpers-ctxai-automataai">AI helpers (ctx.ai, automata.ai)</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#game">Game</a></li><li class="l2"><a href="#scene--entity-staging">Scene &amp; Entity (staging)</a></li><li class="l3"><a href="#transform">Transform</a></li><li class="l3"><a href="#cameras">Cameras</a></li><li class="l3"><a href="#2d-sprites-tilemaps-follow-camera">2D: sprites, tilemaps, follow camera</a></li><li class="l3"><a href="#visuals">Visuals</a></li><li class="l3"><a href="#directionallight">DirectionalLight</a></li><li class="l3"><a href="#pointlight--spotlight">PointLight / SpotLight</a></li><li class="l3"><a href="#postshader">PostShader</a></li><li class="l3"><a href="#shadergraph">ShaderGraph</a></li><li class="l3"><a href="#environment">Environment</a></li><li class="l3"><a href="#water">Water</a></li><li class="l3"><a href="#terrain">Terrain</a></li><li class="l3"><a href="#block">Block</a></li><li class="l3"><a href="#grass">Grass</a></li><li class="l3"><a href="#scatter">Scatter</a></li><li class="l3"><a href="#prefabbrush">PrefabBrush</a></li><li class="l3"><a href="#snappoint">SnapPoint</a></li><li class="l3"><a href="#particleemitter">ParticleEmitter</a></li><li class="l3"><a href="#animation">Animation</a></li><li class="l3"><a href="#navigation">Navigation</a></li><li class="l3"><a href="#ragdoll">Ragdoll</a></li><li class="l3"><a href="#physics-components">Physics components</a></li><li class="l2"><a href="#framecontext-ctx">FrameContext (ctx)</a></li><li class="l3"><a href="#sceneview--entityview">SceneView / EntityView</a></li><li class="l3"><a href="#input">Input</a></li><li class="l3"><a href="#physics-ctxphysics">Physics (ctx.physics)</a></li><li class="l3"><a href="#run-control-ctxrun">Run control (ctx.run)</a></li><li class="l3"><a href="#audio-ctxaudio">Audio (ctx.audio)</a></li><li class="l3"><a href="#video-ctxvideo">Video (ctx.video)</a></li><li class="l3"><a href="#cutscenes-ctxcutscene">Cutscenes (ctx.cutscene)</a></li><li class="l3"><a href="#weather-ctxweather">Weather (ctx.weather)</a></li><li class="l2"><a href="#input-mapping">Input mapping</a></li><li class="l2"><a href="#enums">Enums</a></li><li class="l2"><a href="#behaviour-scripts-automatarun_scene">Behaviour scripts (automata.run_scene)</a></li><li class="l3"><a href="#ai-helpers-ctxai-automataai">AI helpers (ctx.ai, automata.ai)</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

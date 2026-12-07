@@ -163,7 +163,7 @@ m.bounds                    # ((min x, y, z), (max x, y, z)) or None
 
 at.set_asset_root(path)     # where relative model paths resolve (None resets)
 at.asset_root()             # the current root, or None
-at.check_shader(path)       # a .wgsl by the engine's rules: None, or "file:line:col: message"
+at.check_shader(path)       # a .wgsl or .shader.ron by the engine's rules: None, or "file:line:col: message"
 at.check_video(path)        # a video by the engine's rules: None (plays), or what's wrong
 ```
 
@@ -244,13 +244,47 @@ at.PostShader("shaders/crt.wgsl", params=[0.08, 0.35, 1.5, 0.6])
 ```
 
 A whole-screen effect from your own WGSL (`fn post(in: PostInput) ->
-vec3<f32>`), run after the Environment's grading and before the HUD. The
-first entity with one draws it. `params` (up to 8 numbers) reach the
-shader as `p0` and `p1`. A path that isn't `.wgsl`, or more than 8 numbers,
-raises `ValueError`. A shader that breaks the rules leaves the frame
+vec3<f32>`) or a `.shader.ron` graph of kind `post`, run after the
+Environment's grading and before the HUD. The first entity with one draws
+it. `params` (up to 8 numbers) reach the shader as `p0` and `p1`; a graph's
+params fill in the ones left out. A path that isn't `.wgsl` or
+`.shader.ron`, or more than 8 numbers, raises `ValueError`. A shader that breaks the rules leaves the frame
 unchanged, and its error goes to the log. Getters: `shader`, `params`.
 Saved as `post_shader` in scene files. Guide: [Custom
 shaders](oberon/shaders.md).
+
+### ShaderGraph
+
+```python
+g = (at.ShaderGraph("material")              # or "post"
+     .param("tint", (0.3, 0.8, 1.0), name="Colour")
+     .input("n", "normal")
+     .number("half", 0.5)
+     .node("rim", "fresnel", power=2.5, normal="n")
+     .node("glow", "multiply", a="tint", b="rim")
+     .output("emissive", "glow"))
+g.save("shaders/shield.shader.ron")
+at.ShaderGraph.load(path); at.ShaderGraph.template("post")
+at.ShaderGraph.ops(kind=None); at.ShaderGraph.describe("mix")
+```
+
+A shader graph: nodes that compile to a material shader or a post effect.
+Use its file where a `.wgsl` goes (a material's `shader`, a `PostShader`).
+Methods return the graph, so calls chain. `node(id, op, at=None,
+**inputs)`: an input is a node's id (or parts of one: `"tex.a"`), a
+number, or 1 to 4 numbers. `param(id, default, name="")` adds a tunable
+number (a material's `p0`, `p1` in the order added), `number(id, value)` a
+constant, `input(id, name)` a scene input. `output(name, value)` sets
+`color`, `alpha`, `normal`, `roughness`, `metallic`, `emissive` or `cutout`
+(post graphs: `color`). Unknown ops, inputs, outputs or ids raise
+`ValueError`.
+
+`problems()` lists what's wrong by node, the engine's checks on the
+generated code included. `wgsl(name="graph")` returns the code, or raises
+`ValueError` with the problems. `params` is `(name, slots, default)` per
+param (`slots` like `"p0.xyz"`). `defaults()` gives the eight numbers a
+material setting none runs with. Also `kind`, `nodes`, `to_ron()`.
+Guide: [Shader graphs](oberon/shaders.md#shader-graphs).
 
 ### Environment
 

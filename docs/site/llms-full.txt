@@ -6714,7 +6714,7 @@ default:
 | `tiling` | `(1, 1)` | Texture repeats in U and V |
 | `offset` | `(0, 0)` | Texture shift, in texture widths |
 | `pixelated` | `false` | Crisp (unsmoothed) colour textures |
-| `shader` | none | A [custom shader](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/shaders.md) (`.wgsl`, relative to the material file) that reshapes the surface |
+| `shader` | none | A [custom shader](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/shaders.md) (`.wgsl`, or a `.shader.ron` [graph](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/shaders.md#shader-graphs); relative to the material file) that reshapes the surface |
 | `shader_params` | `[]` | Up to 8 numbers handed to the shader as `p0` and `p1` |
 
 Edited by hand, a saved file reloads in the editor and the running scene
@@ -6769,7 +6769,9 @@ Source: https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/sh
 Write your own [WGSL](https://www.w3.org/TR/WGSL/) to change how a surface
 looks (**material shaders**) or how the whole frame looks (**post
 shaders**). Both are plain `.wgsl` files in your project. Save one and the
-scene changes at once.
+scene changes at once. If you'd rather not write code, wire nodes together
+in a [shader graph](#shader-graphs) (`.shader.ron`) instead; it becomes the
+same kind of shader.
 
 You don't write a whole GPU shader. You write a single function that gets
 fixed inputs and returns a result, and the engine does everything around it:
@@ -6920,6 +6922,100 @@ identifier: 'colr'`. It shows in the Console and in the log (and in the
 material editor, where the shader row turns red). When you save a fix, the
 Console says `shaders/glow.wgsl: shader reloaded`.
 
+## Shader graphs
+
+A shader graph is a `.shader.ron` file of **nodes** wired together. Each
+node does one thing (add, mix, noise, fresnel...), its inputs come from
+other nodes or are plain numbers, and the graph's **outputs** say what the
+surface (or frame) gets. The engine turns the graph into the same WGSL
+function you would write by hand, so everything on this page applies to it
+too: the checks, saving to see the change at once, the error messages, and
+web and Android exports. Use one anywhere a `.wgsl` goes: a material's
+**Shader**, or a Post Shader.
+
+```ron
+// shaders/shield.shader.ron
+(
+    kind: material,
+    nodes: [
+        (id: "tint", op: "param", name: "Colour", value: [0.3, 0.8, 1.0]),
+        (id: "rim", op: "fresnel", inputs: {"power": 2.5}),
+        (id: "glow", op: "multiply", inputs: {"a": "tint", "b": "rim"}),
+    ],
+    output: {"emissive": "glow"},
+)
+```
+
+- `kind` is `material` or `post`.
+- Each node has an `id` (letters, digits and `_`) and an `op`. `inputs`
+  feeds its ports. Ports you leave out take their defaults: the `uv` port
+  of `texture` reads the surface's own coordinates, `fresnel`'s `normal` is
+  the surface's normal, and so on.
+- An input is another node's id (`"rim"`), or some of its parts (`"tex.a"`,
+  `"tint.rgb"`, `"flow.yx"`; `xyzw` or `rgba`), or a number (`2.5`), or 1
+  to 4 numbers (`[0.5, 0.5]`).
+- Values are 1 to 4 numbers wide. Maths works on the widest of its inputs,
+  and narrower ones are widened to fit: a number spreads to every part, a
+  colour gets alpha 1. A value that is too wide is cut short.
+- Nodes can be in any order. Links decide what runs first, and a loop is an
+  error.
+- `at` is where a node sits on the editor's canvas. The engine ignores it.
+
+**Outputs.** Material graphs: `color` (4 numbers), `alpha` (just the
+colour's alpha; below 1 is see-through), `normal`, `roughness`, `metallic`,
+`emissive`, and `cutout` (pixels where it's below 0.5 are cut out). Post
+graphs: `color`. Outputs you leave out stay as the standard surface (or the
+finished frame) has them.
+
+**Params.** `param` nodes are the graph's tunable numbers. `name` is the
+label the material editor shows and `value` is the default (1 to 4
+numbers; 3 or 4 also show a colour swatch). Params take the shader's
+[numbers](#numbers-p0-and-p1) in order: the first param holding 3 numbers
+is `p0.xyz`, then a single number is `p0.w`, and so on, up to eight numbers
+in all. Numbers the material (or Post Shader) leaves out take the params'
+defaults. When you pick a graph in the material editor, its numbers start
+at the defaults and show under the params' names. Hover a name to see which
+numbers it takes. Keyframe clips animate them like any shader number
+(`material.p0.w`).
+
+**Nodes**
+
+| Op | Inputs (defaults) | Gives |
+|---|---|---|
+| `number` | `value`: 1 to 4 numbers | the constant |
+| `param` | `name`, `value` (the default) | the material's numbers (see above) |
+| `input` | `name`: `position`, `normal`, `view`, `uv`, `pixel`, `color`, `roughness`, `metallic`, `emissive`, `time` (post graphs: `uv`, `pixel`, `color`, `resolution`, `time`) | that scene input |
+| `time` | | seconds since the scene started |
+| `uv` | `scale` (1, 1), `offset` (0, 0) | texture coordinates (post graphs: the screen, 0..1) × scale + offset |
+| `combine` | `x`, `y`, `z` (0), `w` (1) | one 4-number vector |
+| `add`, `subtract`, `multiply`, `divide`, `power`, `min`, `max`, `modulo` | `a`, `b` | a with b |
+| `abs`, `negate`, `one_minus`, `floor`, `ceil`, `fract`, `sqrt`, `sin`, `cos`, `saturate` | `a` | the function of a (`one_minus`: 1 − a; `saturate`: kept within 0..1) |
+| `clamp` | `x`, `min` (0), `max` (1) | x kept within min..max |
+| `step` | `edge` (0.5), `x` | 0 below the edge, 1 above |
+| `smoothstep` | `from` (0), `to` (1), `x` | 0 at from, 1 at to, smooth in between |
+| `mix` | `a` (0), `b` (1), `t` (0.5) | a at t = 0, b at t = 1 |
+| `remap` | `x`, `from_min` (0), `from_max` (1), `to_min` (0), `to_max` (1) | x moved from one range to the other |
+| `length`, `distance`, `dot`, `cross`, `normalize` | `a` (and `b`) | vector maths |
+| `luminance` | `color` (the surface's or frame's) | how bright it looks |
+| `texture` | `uv` (the surface's) | the material's base colour map there (post graphs: the finished frame) |
+| `noise` | `p` (world position; post graphs: the screen position), `scale` (1) | smooth noise in 0..1 |
+| `fresnel` | `power` (5), `normal` (the surface's) | 1 at the edges as seen from the camera, 0 face on (material graphs only) |
+| `panner` | `uv` (the surface's), `speed` (0.1, 0), `time` (the scene's) | coordinates sliding by speed per second |
+
+**Problems name the node.** `shaders/shield.shader.ron:7: node "glow":
+input "b": links to "rimm", which isn't a node`. The line is where that
+node is in the file. The Console, the material editor, the code editor (as
+you type, on the node's line) and `automata check` all report it, and the
+surface keeps its standard look until you fix it.
+
+**The generated code** starts with a comment listing which numbers each
+param takes. To see it, call `at.ShaderGraph.load(path).wgsl()` in Python.
+To keep working on a graph as code, paste that into a `.wgsl` file. Until
+Oberon's graph editor arrives, edit graphs as text: double-click one in the
+Files panel. To make one, choose a material's **Shader ▸ Choose…** (or
+**File ▸ New Material Shader…** / **New Post Shader…**) and type a name
+ending in `.shader.ron`. It starts from a working template.
+
 ## In the scene file
 
 ```ron
@@ -6944,10 +7040,23 @@ import automata as at
 entity.add(at.PostShader("shaders/crt.wgsl", params=[0.08, 0.35, 1.5, 0.6]))
 
 at.check_shader("shaders/glow.wgsl")  # None, or "file:line:col: message"
+
+shield = (at.ShaderGraph("material")
+    .param("tint", (0.3, 0.8, 1.0), name="Colour")
+    .node("rim", "fresnel", power=2.5)
+    .node("glow", "multiply", a="tint", b="rim")
+    .output("emissive", "glow"))
+shield.save("shaders/shield.shader.ron")
+print(shield.problems())  # [] when it loads
+print(shield.wgsl())      # the code it becomes
 ```
 
 `check_shader` runs the engine's checks without a GPU, which is handy in
-tests. Material shaders are named in the `.mat.ron` file, and
+tests. It takes graphs too. `at.ShaderGraph` builds, loads
+(`ShaderGraph.load`) and saves graphs. Node inputs are keyword arguments
+(a string links to a node, numbers are values). `.param`, `.number` and
+`.input` add those nodes, and `ShaderGraph.ops()` and
+`ShaderGraph.describe("mix")` list what's available. Material shaders are named in the `.mat.ron` file, and
 `MeshRenderer(material=...)` picks those up.
 
 ## Exporting
@@ -6961,17 +7070,19 @@ tests. Material shaders are named in the `.mat.ron` file, and
 
 ## The Shader Lab
 
-`examples/oberon/shader_lab/` has three showpieces with material shaders and
-three post effects to switch between:
+`examples/oberon/shader_lab/` has four showpieces with material shaders and
+four post effects to switch between. Two of them are shader graphs:
 
 | Shader | Kind | Shows |
 |---|---|---|
 | `hologram` | material | see-through, a bright rim, rolling scanlines, flicker |
 | `dissolve` | material | burning away through noise with a glowing edge (`discard`) |
 | `lava` | material | drifting crust over glowing rock, all from `noise3` |
+| `force_field.shader.ron` | material graph | a see-through shield: a `fresnel` rim and noise bands flowing up it |
 | `crt` | post | a curved old monitor: scanlines, colour fringes, vignette |
 | `ink` | post | comic outlines (edge detection with `image_pixel`) and flat colour bands |
 | `underwater` | post | a wavering, blue-green view (`image` with offsets) |
+| `night_vision.shader.ron` | post graph | green, grainy and scanlined, with dark edges |
 
 ```console
 cargo run -p oberon --release examples/oberon/shader_lab/level.ron
@@ -16294,7 +16405,7 @@ m.bounds                    # ((min x, y, z), (max x, y, z)) or None
 
 at.set_asset_root(path)     # where relative model paths resolve (None resets)
 at.asset_root()             # the current root, or None
-at.check_shader(path)       # a .wgsl by the engine's rules: None, or "file:line:col: message"
+at.check_shader(path)       # a .wgsl or .shader.ron by the engine's rules: None, or "file:line:col: message"
 at.check_video(path)        # a video by the engine's rules: None (plays), or what's wrong
 ```
 
@@ -16375,13 +16486,47 @@ at.PostShader("shaders/crt.wgsl", params=[0.08, 0.35, 1.5, 0.6])
 ```
 
 A whole-screen effect from your own WGSL (`fn post(in: PostInput) ->
-vec3<f32>`), run after the Environment's grading and before the HUD. The
-first entity with one draws it. `params` (up to 8 numbers) reach the
-shader as `p0` and `p1`. A path that isn't `.wgsl`, or more than 8 numbers,
-raises `ValueError`. A shader that breaks the rules leaves the frame
+vec3<f32>`) or a `.shader.ron` graph of kind `post`, run after the
+Environment's grading and before the HUD. The first entity with one draws
+it. `params` (up to 8 numbers) reach the shader as `p0` and `p1`; a graph's
+params fill in the ones left out. A path that isn't `.wgsl` or
+`.shader.ron`, or more than 8 numbers, raises `ValueError`. A shader that breaks the rules leaves the frame
 unchanged, and its error goes to the log. Getters: `shader`, `params`.
 Saved as `post_shader` in scene files. Guide: [Custom
 shaders](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/shaders.md).
+
+### ShaderGraph
+
+```python
+g = (at.ShaderGraph("material")              # or "post"
+     .param("tint", (0.3, 0.8, 1.0), name="Colour")
+     .input("n", "normal")
+     .number("half", 0.5)
+     .node("rim", "fresnel", power=2.5, normal="n")
+     .node("glow", "multiply", a="tint", b="rim")
+     .output("emissive", "glow"))
+g.save("shaders/shield.shader.ron")
+at.ShaderGraph.load(path); at.ShaderGraph.template("post")
+at.ShaderGraph.ops(kind=None); at.ShaderGraph.describe("mix")
+```
+
+A shader graph: nodes that compile to a material shader or a post effect.
+Use its file where a `.wgsl` goes (a material's `shader`, a `PostShader`).
+Methods return the graph, so calls chain. `node(id, op, at=None,
+**inputs)`: an input is a node's id (or parts of one: `"tex.a"`), a
+number, or 1 to 4 numbers. `param(id, default, name="")` adds a tunable
+number (a material's `p0`, `p1` in the order added), `number(id, value)` a
+constant, `input(id, name)` a scene input. `output(name, value)` sets
+`color`, `alpha`, `normal`, `roughness`, `metallic`, `emissive` or `cutout`
+(post graphs: `color`). Unknown ops, inputs, outputs or ids raise
+`ValueError`.
+
+`problems()` lists what's wrong by node, the engine's checks on the
+generated code included. `wgsl(name="graph")` returns the code, or raises
+`ValueError` with the problems. `params` is `(name, slots, default)` per
+param (`slots` like `"p0.xyz"`). `defaults()` gives the eight numbers a
+material setting none runs with. Also `kind`, `nodes`, `to_ron()`.
+Guide: [Shader graphs](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/shaders.md#shader-graphs).
 
 ### Environment
 

@@ -207,19 +207,30 @@ impl CodeTab {
         )
     }
 
-    /// Checks a WGSL tab's text with the engine's shader rules (once per
-    /// edit), showing what's wrong as diagnostics. Python tabs are left to
-    /// the language server.
+    /// Checks a WGSL or shader graph tab's text with the engine's shader
+    /// rules (once per edit), showing what's wrong as diagnostics (a
+    /// graph's at the node's line). Python tabs are left to the language
+    /// server.
     pub fn check_shader(&mut self) {
-        if !syntax::is_wgsl(&self.path) || self.shader_checked == Some(self.buf.version()) {
+        let graph = automata_assets::shader_graph::is_shader_graph_path(&self.path);
+        if !(syntax::is_wgsl(&self.path) || graph)
+            || self.shader_checked == Some(self.buf.version())
+        {
             return;
         }
         self.shader_checked = Some(self.buf.version());
         let text = self.buf.text();
-        let kind = automata_assets::shader::kind_of_source(&text);
+        let kind = automata_assets::shader::kind_of(&self.path, &text);
         let name = self.title();
-        self.diagnostics = match automata_renderer::check_shader(kind, &name, &text) {
-            Ok(_) => Vec::new(),
+        let checked = if graph {
+            automata_assets::shader::ShaderAsset::new(self.path.clone(), &name, kind, text)
+                .error
+                .map_or(Ok(()), Err)
+        } else {
+            automata_renderer::check_shader(kind, &name, &text).map(|_| ())
+        };
+        self.diagnostics = match checked {
+            Ok(()) => Vec::new(),
             Err(e) => {
                 let at = |n: Option<u32>| usize::try_from(n.unwrap_or(1)).unwrap_or(1);
                 let line = at(e.line).saturating_sub(1);
@@ -2018,6 +2029,27 @@ mod tests {
         ed.current_mut().unwrap().buf.type_text("  ");
         assert!(ed.save(0));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "ab(x = 1  \n");
+    }
+
+    #[test]
+    fn shader_graph_tabs_mark_the_broken_node() {
+        use automata_assets::shader_graph::{GraphKind, ShaderGraph};
+        let (_, paths) = editor_files("graph", &["field.shader.ron"]);
+        let file = &paths[0];
+        let text = ShaderGraph::template(GraphKind::Material)
+            .to_ron()
+            .replace("op: \"fresnel\"", "op: \"fresnell\"");
+        std::fs::write(file, &text).unwrap();
+        let mut tab = CodeTab::load(file).unwrap();
+        tab.check_shader();
+        assert_eq!(tab.diagnostics.len(), 1, "{:?}", tab.diagnostics);
+        let d = &tab.diagnostics[0];
+        let line = ShaderGraph::line_of(&text, "rim").unwrap() as usize;
+        assert_eq!(d.start.line, line - 1);
+        assert!(d.message.contains("node \"rim\""), "{}", d.message);
+        tab.buf.set_text(&text.replace("fresnell", "fresnel"));
+        tab.check_shader();
+        assert!(tab.diagnostics.is_empty(), "{:?}", tab.diagnostics);
     }
 
     #[test]

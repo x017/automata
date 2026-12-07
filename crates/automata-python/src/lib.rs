@@ -41,6 +41,7 @@ mod ragdoll;
 mod scene;
 mod screen;
 mod serialize;
+mod shader_graph;
 mod snap;
 mod sprite2d;
 mod stepped;
@@ -77,6 +78,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
 /// # Errors
 ///
 /// When Python can't add a class or function.
+#[allow(clippy::too_many_lines)] // one line per class and function
 pub fn init_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
 
@@ -150,6 +152,7 @@ pub fn init_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<components::PyAudioSource>()?;
     m.add_class::<animation::PyAnimation>()?;
     m.add_class::<key_clip::PyClip>()?;
+    m.add_class::<shader_graph::PyShaderGraph>()?;
     m.add_class::<cutscene::PyCutscene>()?;
     m.add_class::<cutscene::PyCutscenePlayer>()?;
     m.add_class::<cutscene::PyHidden>()?;

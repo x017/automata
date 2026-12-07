@@ -1482,9 +1482,9 @@ impl PyPostShader {
                 params.len()
             )));
         }
-        if !shader.trim().to_ascii_lowercase().ends_with(".wgsl") {
+        if !automata_assets::shader::is_shader_path(std::path::Path::new(shader.trim())) {
             return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                "post shaders are .wgsl files, got {shader:?}"
+                "post shaders are .wgsl files or .shader.ron graphs, got {shader:?}"
             )));
         }
         Ok(Self {
@@ -2156,22 +2156,15 @@ pub fn asset_root() -> Option<String> {
     automata_assets::root().map(|p| p.to_string_lossy().into_owned())
 }
 
-/// Checks a ``.wgsl`` shader file by the engine's rules (no GPU needed):
-/// ``None`` when it's fine, else what's wrong as ``"file:line:col: message"``.
-/// The kind comes from the file: a post effect when it defines
-/// ``fn post(``, otherwise a material shader. Relative paths resolve like
+/// Checks a shader file by the engine's rules (no GPU needed): ``None``
+/// when it's fine, else what's wrong as ``"file:line:col: message"``.
+/// ``.wgsl`` files are a post effect when they define ``fn post(``,
+/// otherwise a material shader; ``.shader.ron`` graphs say which in their
+/// ``kind`` (their problems name the node). Relative paths resolve like
 /// model paths.
 #[pyfunction]
 pub fn check_shader(path: &str) -> Option<String> {
-    let file = automata_assets::resolve(path);
-    let source = match std::fs::read_to_string(&file) {
-        Ok(s) => s,
-        Err(e) => return Some(format!("{path}: {e}")),
-    };
-    let kind = automata_assets::shader::kind_of_source(&source);
-    automata_renderer::check_shader(kind, path, &source)
-        .err()
-        .map(|e| e.to_string())
+    automata_assets::shader::check_shader_file(&automata_assets::resolve(path), path)
 }
 
 /// A component staged on a Python-side entity, ready to be inserted into

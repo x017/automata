@@ -79,7 +79,7 @@
             transform: Some((
                 position: (0.0, -0.05, 0.0),
                 rotation_euler: (0.0, 0.0, 0.0),
-                scale: (10.0, 0.1, 8.0),
+                scale: (11.0, 0.1, 8.0),
             )),
             mesh_visual: Some((
                 primitive: Cube(
@@ -96,7 +96,7 @@
             transform: Some((
                 position: (0.0, 2.0, -3.2),
                 rotation_euler: (0.0, 0.0, 0.0),
-                scale: (10.0, 4.0, 0.2),
+                scale: (11.0, 4.0, 0.2),
             )),
             mesh_visual: Some((
                 primitive: Cube(
@@ -111,7 +111,7 @@
         (
             name: Some("Hologram Plinth"),
             transform: Some((
-                position: (-2.0, 0.35, -0.6),
+                position: (-3.0, 0.35, -0.6),
                 rotation_euler: (0.0, 0.0, 0.0),
                 scale: (0.9, 0.7, 0.9),
             )),
@@ -128,7 +128,7 @@
         (
             name: Some("Hologram"),
             transform: Some((
-                position: (-2.0, 1.2, -0.6),
+                position: (-3.0, 1.2, -0.6),
                 rotation_euler: (-0.0, 0.5, -0.0),
                 scale: (1.0, 1.0, 1.0),
             )),
@@ -143,7 +143,7 @@
         (
             name: Some("Dissolving Crate Plinth"),
             transform: Some((
-                position: (0.0, 0.35, -0.6),
+                position: (-1.0, 0.35, -0.6),
                 rotation_euler: (0.0, 0.0, 0.0),
                 scale: (0.9, 0.7, 0.9),
             )),
@@ -160,7 +160,7 @@
         (
             name: Some("Dissolving Crate"),
             transform: Some((
-                position: (0.0, 1.2, -0.6),
+                position: (-1.0, 1.2, -0.6),
                 rotation_euler: (-0.0, 0.5, -0.0),
                 scale: (1.0, 1.0, 1.0),
             )),
@@ -175,7 +175,7 @@
         (
             name: Some("Lava Ball Plinth"),
             transform: Some((
-                position: (2.0, 0.35, -0.6),
+                position: (1.0, 0.35, -0.6),
                 rotation_euler: (0.0, 0.0, 0.0),
                 scale: (0.9, 0.7, 0.9),
             )),
@@ -192,7 +192,7 @@
         (
             name: Some("Lava Ball"),
             transform: Some((
-                position: (2.0, 1.2, -0.6),
+                position: (1.0, 1.2, -0.6),
                 rotation_euler: (-0.0, 0.5, -0.0),
                 scale: (1.0, 1.0, 1.0),
             )),
@@ -205,9 +205,41 @@
             )),
         ),
         (
+            name: Some("Force Field Plinth"),
+            transform: Some((
+                position: (3.0, 0.35, -0.6),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (0.9, 0.7, 0.9),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.3, 0.3, 0.33, 1.0),
+                surface: (
+                    roughness: Some(0.9),
+                ),
+            )),
+        ),
+        (
+            name: Some("Force Field"),
+            transform: Some((
+                position: (3.0, 1.2, -0.6),
+                rotation_euler: (-0.0, 0.5, -0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Sphere(
+                    size: 0.9,
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+                material: "materials/force_field.mat.ron",
+            )),
+        ),
+        (
             name: Some("Glow"),
             transform: Some((
-                position: (2.0, 1.4, 0.4),
+                position: (1.0, 1.4, 0.4),
                 rotation_euler: (0.0, 0.0, 0.0),
                 scale: (1.0, 1.0, 1.0),
             )),
@@ -220,12 +252,12 @@
         (
             name: Some("Main Camera"),
             transform: Some((
-                position: (0.0, 2.2, 5.2),
+                position: (0.0, 2.4, 6.2),
                 rotation_euler: (0.0, 0.0, 0.0),
                 scale: (1.0, 1.0, 1.0),
             )),
             camera_3d: Some((
-                position: (0.0, 2.2, 5.2),
+                position: (0.0, 2.4, 6.2),
                 target: (0.0, 1.0, -0.6),
                 up: (0.0, 1.0, 0.0),
                 fov_y_degrees: 60.0,

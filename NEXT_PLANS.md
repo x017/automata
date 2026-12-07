@@ -1079,7 +1079,7 @@ they can move up at any time.
 | Optimisation | Every effect has a cost per quality tier and a particle budget. Low uses cheap screen streaks and no occlusion map. Each phase reports frame times before and after on the Lagoon and FPS views. |
 | Shader graph | `.shader.ron` graphs that compile to WGSL. The generated code is visible and can be turned into a normal shader. Graph files stay readable text, like the other assets. |
 
-Status: K1 is done.
+Status: K1 and K2 are done, and K3a.
 
 - **K1a:** one extended `ParticleEmitter` has curves, gradients, flipbooks,
   forces, floor and collider collisions, sub-emitters (presets or
@@ -1120,7 +1120,17 @@ Status: K1 is done.
   its tracks were the parent's; `automata check` catches a cutscene inside
   itself. Curtain Call shows both.
 
-Next is K3a: graph shaders.
+- **K3a:** `.shader.ron` graphs (nodes for maths, texture, time, UV,
+  noise, fresnel, panner, mix, remap and the scene inputs) compile to the
+  same WGSL a hand-written material or post shader is, so they get its
+  checks, hot reload and web and Android export. Params are named shader
+  numbers with defaults that the material editor shows by name and keyframe
+  clips animate. Problems name the node and its line: in the Console, the
+  material editor, the code editor and `automata check`. `at.ShaderGraph`
+  builds them in Python. The Shader Lab adds a Force Field material and a
+  Night Vision post effect made as graphs.
+
+Next is K3b: the Shader Graph editor in Oberon.
 
 ### Still open
 

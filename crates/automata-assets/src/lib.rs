@@ -29,6 +29,7 @@ pub mod key_clip;
 pub mod material;
 mod obj;
 pub mod shader;
+pub mod shader_graph;
 pub mod springs;
 
 use std::collections::BTreeMap;

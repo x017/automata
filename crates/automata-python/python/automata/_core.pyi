@@ -414,14 +414,86 @@ class SpotLight:
     ) -> None: ...
 
 class PostShader:
-    """A post effect: your WGSL ``fn post(in: PostInput) -> vec3<f32>`` run
-    on every pixel of the finished frame, under the HUD (the first entity
-    carrying one draws it). ``params`` (up to eight) reach the shader as
-    ``in.p0`` / ``in.p1``."""
+    """A post effect: your WGSL ``fn post(in: PostInput) -> vec3<f32>`` (or a
+    ``.shader.ron`` graph of kind ``"post"``) run on every pixel of the
+    finished frame, under the HUD (the first entity carrying one draws it).
+    ``params`` (up to eight) reach the shader as ``in.p0`` / ``in.p1``; a
+    graph's params fill in the ones left out."""
 
     shader: str
     params: list[float]
     def __init__(self, shader: str, params: Optional[list[float]] = None) -> None: ...
+
+class ShaderGraph:
+    """A shader graph: nodes wired together that compile to a material shader
+    (``"material"``) or a post effect (``"post"``). Save it as
+    ``<name>.shader.ron`` and name it where a ``.wgsl`` goes (a material
+    file's ``shader``, a ``PostShader``).
+
+    Methods add a node or set an output and return the graph, so calls
+    chain. Node inputs are keyword arguments: a string links to a node by id
+    (or parts of one: ``"tex.a"``, ``"tint.rgb"``), a number or 1 to 4
+    numbers is a value. ``ShaderGraph.ops()`` lists the operations.
+    """
+
+    kind: str
+    """``"material"`` or ``"post"``."""
+    nodes: list[tuple[str, str]]
+    """``(id, op)`` for each node."""
+    params: list[tuple[str, str, list[float]]]
+    """``(name, slots, default)`` for each exposed number; ``slots`` is where
+    it goes (``"p0.xyz"``), which is also its keyframe path after
+    ``material.``. Empty while the graph has problems."""
+    def __init__(self, kind: str = "material") -> None: ...
+    @staticmethod
+    def template(kind: str = "material") -> ShaderGraph:
+        """The graph Oberon starts from: glowing edges, or a tinted frame."""
+        ...
+    @staticmethod
+    def load(path: str | os.PathLike[str]) -> ShaderGraph: ...
+    @staticmethod
+    def ops(kind: Optional[str] = None) -> list[str]:
+        """The operations nodes can run (just those working in ``kind``)."""
+        ...
+    @staticmethod
+    def describe(op: str) -> str:
+        """What ``op`` does, and its input names."""
+        ...
+    def node(
+        self, id: str, op: str, at: Optional[tuple[float, float]] = None, **inputs: Any
+    ) -> ShaderGraph: ...
+    def param(
+        self,
+        id: str,
+        default: float | Sequence[float],
+        name: str = "",
+        at: Optional[tuple[float, float]] = None,
+    ) -> ShaderGraph:
+        """An exposed number: 1 to 4 numbers, shown on the material as
+        ``name``; params take the shader numbers p0, p1 in the order added."""
+        ...
+    def number(
+        self, id: str, value: float | Sequence[float], at: Optional[tuple[float, float]] = None
+    ) -> ShaderGraph: ...
+    def input(self, id: str, name: str, at: Optional[tuple[float, float]] = None) -> ShaderGraph:
+        """A scene input: ``"normal"``, ``"uv"``, ``"color"``, ``"time"``..."""
+        ...
+    def output(self, name: str, value: str | float | Sequence[float]) -> ShaderGraph:
+        """Material graphs: color, alpha, normal, roughness, metallic,
+        emissive, cutout; post graphs: color."""
+        ...
+    def defaults(self) -> list[float]:
+        """The eight shader numbers when a material sets none."""
+        ...
+    def wgsl(self, name: str = "graph") -> str:
+        """The WGSL it compiles to; ``ValueError`` listing its problems when
+        it doesn't."""
+        ...
+    def problems(self) -> list[str]:
+        """What's wrong (by node), the engine's checks included."""
+        ...
+    def save(self, path: str | os.PathLike[str]) -> None: ...
+    def to_ron(self) -> str: ...
 
 class PhysicsSettings:
     """Scene-wide physics (one per scene, usually on an entity called
@@ -3157,8 +3229,9 @@ def set_asset_root(path: str | None) -> None:
     ...
 
 def check_shader(path: str) -> str | None:
-    """Checks a ``.wgsl`` shader by the engine's rules (no GPU needed):
-    ``None`` when fine, else ``"file:line:col: message"``."""
+    """Checks a shader (``.wgsl`` or a ``.shader.ron`` graph) by the engine's
+    rules (no GPU needed): ``None`` when fine, else
+    ``"file:line:col: message"`` (a graph's names the node)."""
     ...
 
 def determinism_check(steps: int = 600) -> str:

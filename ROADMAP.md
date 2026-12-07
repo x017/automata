@@ -3194,9 +3194,9 @@ emitters faster, at the cost of particles falling through whatever is off
 screen or hidden. Revisit if a scene needs more colliding particles than
 the CPU budget allows.
 
-### K3. Shader graph ⬜ L
+### K3. Shader graph 🟡 L
 
-#### K3a. Graph shaders ⬜ M
+#### K3a. Graph shaders ✅ M
 `.shader.ron` node graphs that compile to the WGSL a material shader
 already accepts (`fn material`), and to post shaders (`fn post`). That
 means they get the same validation, hot reload, `file:line` errors and
@@ -3204,6 +3204,31 @@ export to web and Android. The nodes are maths, texture, time, UV,
 noise, fresnel, panner, mix, remap and the scene inputs. Exposed parameters
 show on the material and can be keyed. `automata check` reports graph
 errors by node.
+
+Done: a `.shader.ron` file holds `kind` (material or post), `nodes` (an
+`id`, an `op`, `inputs` linking to other nodes, parts of them like
+`"tex.a"`, or numbers; `at` for the canvas) and `output`. 39 operations:
+values (`number`, `param`, `input`, `time`, `uv`, `combine`), maths (add to
+`modulo`, `one_minus`, `saturate`, `clamp`, `step`, `smoothstep`, `mix`,
+`remap`), vectors (`length` to `normalize`, `luminance`) and `texture`,
+`noise`, `fresnel` and `panner`. Values are 1 to 4 numbers wide, and maths
+widens narrower inputs to the widest. The graph compiles to one `let` per
+node inside `fn material` / `fn post`, then goes through the same checks
+(naga, the WebGL2 translation) and the shader cache as a `.wgsl`, so it
+hot-reloads and ships to the web and Android unchanged. A problem in the
+generated code is traced back to its node, and every message gives the
+node's line in the file: the Console, the material editor's red Shader row,
+the code editor's underline as you type, and `automata check`. `param`
+nodes take the shader numbers in order. Numbers a material or Post Shader
+leaves out take the params' defaults. Choosing a graph in the material
+editor starts from them, its rows show the params' names (with a colour
+swatch and the slots they key as), and typing one keeps the others. Python
+gets `at.ShaderGraph` (build, load, save, `problems()`, `wgsl()`, `ops()`),
+`at.check_shader` and `at.PostShader` take graphs, and naming a new shader
+`*.shader.ron` in Oberon starts it from a working graph template. Example:
+the [Shader Lab](examples/oberon/shader_lab/README.md) adds a Force Field
+(a fresnel rim and flowing noise bands, see-through) and a Night Vision
+post effect, both built as graphs by `build_level.py`.
 
 #### K3b. Oberon Shader Graph editor ⬜ L
 A node canvas (add, connect, group and comment nodes) with a live preview
@@ -3387,7 +3412,7 @@ Reorder any time by telling me.
 | 81 | K2b Weather in Oberon | M | ✅ |
 | 82 | K2c Weather in multiplayer | S | ✅ |
 | 83 | G2c Cutscenes in cutscenes, and letterbox bars | M | ✅ |
-| 84 | K3a Graph shaders | M | ⬜ |
+| 84 | K3a Graph shaders | M | ✅ |
 | 85 | K3b Oberon Shader Graph editor | L | ⬜ |
 | 86 | L1a Hit volumes | M | ⬜ |
 | 87 | L1b Time control and input buffering | S | ⬜ |

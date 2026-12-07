@@ -109,7 +109,11 @@ pub(crate) fn record_post_shader(world: &SceneWorld, draw: &mut automata_rendere
     let mut query = world.query::<(&PostShader, &PostShaderGpu)>();
     if let Some((post, gpu)) = (&mut query).into_iter().next() {
         if let Some(shader) = &gpu.shader {
-            draw.set_post_shader(shader, post.values());
+            let values = gpu
+                .asset
+                .as_ref()
+                .map_or_else(|| post.values(), |a| a.values(&post.params));
+            draw.set_post_shader(shader, values);
         }
     }
 }

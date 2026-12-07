@@ -2321,14 +2321,14 @@ impl EditorApp {
         if path.exists() {
             let kind = std::fs::read_to_string(&path)
                 .map_or(automata_renderer::ShaderKind::Post, |t| {
-                    automata_assets::shader::kind_of_source(&t)
+                    automata_assets::shader::kind_of(&path, &t)
                 });
             if kind == automata_renderer::ShaderKind::Material {
                 self.ui.log(
                     LogLevel::Warn,
                     format!(
-                        "{} is a material shader (fn material): choose it in a \
-                         material's Shader slot instead",
+                        "{} is a material shader: choose it in a material's Shader \
+                         slot instead",
                         path.display()
                     ),
                 );
