@@ -144,6 +144,14 @@ def scenes():
           .add(at.Animation("zoom", clip_files=["anims/zoom.clip.ron"])))
     yield "keyframes", s
 
+    s = at.Scene()
+    s.add(scripted("World", "world.py"))
+    s.add(plain("Lift", (0.0, 0.0, 0.0))
+          .add(at.Animation("rise", clip_files=["anims/rise.clip.ron"])))
+    s.add(scripted("Hero", "hero.py", (3.0, 0.0, 0.0))
+          .add(at.Animation("rise", clip_files=["anims/rise.clip.ron"])))
+    yield "time_scale", s
+
 
 def clips():
     """The keyframe clips scenarios play: (scenario, path, clip)."""
@@ -163,6 +171,10 @@ def clips():
             .key("camera.fov", 0.0, 60.0, ease="in_out_sine")
             .key("camera.fov", 1.0, 90.0))
     yield "keyframes", "anims/zoom.clip.ron", zoom
+    rise = (at.Clip(looping=False)
+            .key("transform.position", 0.0, (0, 0, 0))
+            .key("transform.position", 1.0, (0, 2, 0)))
+    yield "time_scale", "anims/rise.clip.ron", rise
 
 
 def prefabs():

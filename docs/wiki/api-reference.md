@@ -848,7 +848,7 @@ after the callback.
 
 | Member | Contents |
 |---|---|
-| `ctx.time` | `FrameTime`: `delta` (s), `elapsed` (s), `frame` (1-based) |
+| `ctx.time` | `FrameTime`: `delta` (real s), `game_delta` (s after the time scale and freezes), `elapsed` (s), `frame` (1-based); settable `scale`, `freeze(seconds)`, `unfreeze()`, `frozen_for` ([Time control](oberon/scripting.md#time-control)) |
 | `ctx.input` | `Input` snapshot (below) |
 | `ctx.scene` | `SceneView` (below) |
 | `ctx.events` | `Events`: `send(name, payload=None)`, `read(name) -> list` |
@@ -1098,6 +1098,20 @@ ctx.cutscene.news -> [(seq, path, what)]         # started, <event>, skipped, st
 view.visible                                     # read; assign to show or hide
 ```
 
+### Time control
+
+```python
+ctx.time.scale = 0.2            # slow motion from the next frame (0 to 20; 0 stops)
+ctx.time.freeze(0.05)           # stop game time for 0.05 real seconds (hit-stop)
+ctx.time.unfreeze(); ctx.time.frozen_for
+ctx.time.game_delta             # this frame's game seconds; ctx.time.delta stays real
+view.time_scale = 1.0           # its own pace for animation, sprites and particles
+view.time_scale = None          # back on the world's clock
+```
+
+Game seconds drive physics, animation, sprites, particles, cutscenes and
+weather; sound, video and drawing stay on real time.
+
 Requests apply after the frame's update. The engine draws the letterbox
 bars, fade and subtitle over the game. While a cutscene that holds input plays, the
 built-in player and vehicle controls rest; Enter, Space, or a gamepad's
@@ -1235,14 +1249,15 @@ returns the number of frames run.
 | `camera_3d` | The camera as a `Camera3D` (get/set) |
 | `net` | Its place in a network game (`EntityNet`): `mine` (this machine simulates it; always True offline), `id` (the same on every machine), `owner` (a player id), `authority` (`"server"` / `"owner"` / `"predicted"`), `velocity`, `relevant` (False while out of the Network Object's range), `networked`; `None` fields offline ([Multiplayer → Shared objects](oberon/multiplayer.md#shared-objects)) |
 | `view` | The engine's `EntityView` for this frame |
+| `time_scale` | Its own pace (settable; `1` is real time, kept through slow motion and freezes) or `None` on the world's clock: its script's `ctx.time.delta`, timers, tweens, animation, sprites and particles |
 | `despawn()` | At the end of the frame |
 | `drop_through(seconds=0.3)` | Ignore [one-way platforms](guides/physics.md#one-way-platforms) for that long (the longer time wins) |
 
 | `ctx` | |
 |---|---|
-| `time` | `delta`, `elapsed`, `frame` (from 1) |
+| `time` | `delta` (game seconds), `real_delta`, `elapsed`, `frame` (from 1); `scale` (settable), `freeze(seconds)`, `unfreeze()`, `frozen`, `frozen_for` ([Time control](oberon/scripting.md#time-control)) |
 | `scene` | Script entities: `["Name"]`, `find`, `by_id`, `in`, iteration; `spawn(prefab, position=None, rotation=None, scale=None, name=None, attributes=None, owner=None)` (`owner`: a player or id, for the server's network spawns) |
-| `input` | Keys with the aliases `"shift"`, `"ctrl"`, `"alt"` (either side) and `"left"`/`"right"`/`"up"`/`"down"`, or actions bound with `settings.bind`; `axis(neg, pos)`; `any_just_pressed()` (the new key's name, for rebinding); `prompt(name, device=None)` (the key's or action's label on the device in use: `"Space"`, `"A"`, `"×"`), `device` (`"keyboard"`, `"gamepad"`, `"touch"`), `controller` (`"xbox"`, `"playstation"`, `"switch"`, `"steam_deck"`, `"generic"` or `None`; see [Button prompts](oberon/scripting.md#button-prompts)); mouse buttons, `mouse_delta`, `lock_mouse`; `touches` (fingers, or the left mouse button as finger 0); `touch_controls` (on-screen sticks and buttons: `set(sticks, buttons, look, show)`, `visible`, `stick(side)`, `configured`; see [Touch controls](guides/touch-controls.md)) |
+| `input` | Keys with the aliases `"shift"`, `"ctrl"`, `"alt"` (either side) and `"left"`/`"right"`/`"up"`/`"down"`, or actions bound with `settings.bind`; `axis(neg, pos)`; `buffered(name, seconds=0.15, use=True)` (pressed in the last moment and not used yet; True uses it up) and `held_for(name)` (real seconds held), see [Buffered presses](oberon/scripting.md#buffered-presses-and-held-buttons); `any_just_pressed()` (the new key's name, for rebinding); `prompt(name, device=None)` (the key's or action's label on the device in use: `"Space"`, `"A"`, `"×"`), `device` (`"keyboard"`, `"gamepad"`, `"touch"`), `controller` (`"xbox"`, `"playstation"`, `"switch"`, `"steam_deck"`, `"generic"` or `None`; see [Button prompts](oberon/scripting.md#button-prompts)); mouse buttons, `mouse_delta`, `lock_mouse`; `touches` (fingers, or the left mouse button as finger 0); `touch_controls` (on-screen sticks and buttons: `set(sticks, buttons, look, show)`, `visible`, `stick(side)`, `configured`; see [Touch controls](guides/touch-controls.md)) |
 | `physics` | `grounded`, `raycast(origin, direction, max_distance=100.0, ignore=None, layers=None, at=None)` (`layers`: only those [collision layers](guides/physics.md#collision-layers); `at`: a player, their id or an entity they own, to check against where that player saw things, on a network game's server, [lag compensation](oberon/multiplayer.md#fair-hit-checks)), [shape questions](guides/physics.md#asking-about-shapes) `cast_sphere(origin, radius, direction, max_distance=100.0, ignore=None, layers=None)`, `cast_box(origin, size, direction, ..., rotation=None)`, `cast_circle(...)` (each a `Hit` or None), `overlap_sphere(center, radius, ignore=None, layers=None)`, `overlap_box(center, size, ..., rotation=None)`, `overlap_circle(...)`, `point(point, ignore=None, layers=None)` (lists of entities, nearest first), `debug` ([Show Colliders](guides/physics.md#show-colliders)), `step`, `hash()`, `snapshot()`, `restore(snap)` ([determinism](guides/physics.md#deterministic-physics-and-snapshots)), `water_height(x, z)`; the rest of the engine's physics, which also accepts script entities |
 | `nav` | `ready`, `path(start, end, partial=False)` (corner points, or `None`), `path_length(start, end)`, `nearest(point, max_distance=5.0)`, `reachable(start, end)`; points may be entities ([Navigation](oberon/navigation.md#paths-from-scripts)) |
 | `ai` | State machines (`state_machine(states, initial)`), behaviour-tree nodes (`sequence`, `selector`, `parallel`, `action`, `condition`, `wait`, `invert`, `succeed`, `repeat`, `cooldown`; `SUCCESS`, `FAILURE`, `RUNNING`), sight (`can_see(viewer, target, fov=120, distance=20, eye=1.6, aim=1.0, forward=(0, 0, -1), walls=True)`, `visible(viewer, targets=None, ...)`) and hearing (`noise(position_or_entity, radius=10, kind="noise")`, `hear(listener, hearing=1.0, kinds=None)`, `noises`). See [AI helpers](#ai-helpers-ctxai-automataai) |

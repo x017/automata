@@ -360,6 +360,8 @@ struct RunQueues {
     video_commands: crate::video::VideoCommands,
     cutscene_commands: crate::cutscene::CutsceneCommands,
     weather_commands: crate::weather::WeatherCommands,
+    /// `ctx.time` changes to the time scale and freezes.
+    clock_requests: crate::context::ClockQueue,
     /// `Game.on_finish` callbacks, for a stepped run.
     finish_hooks: Vec<Py<PyAny>>,
     /// Replication, once scripts host or join a game.
@@ -398,6 +400,7 @@ impl RunQueues {
             video_commands: Rc::default(),
             cutscene_commands: Rc::default(),
             weather_commands: Rc::default(),
+            clock_requests: Rc::default(),
             finish_hooks: Vec::new(),
             net: RefCell::new(None),
             run_requests: Rc::default(),
@@ -429,6 +432,7 @@ impl RunQueues {
             video_commands: &self.video_commands,
             cutscene_commands: &self.cutscene_commands,
             weather_commands: &self.weather_commands,
+            clock: &self.clock_requests,
             net: &mut net,
             run: &self.run_requests,
             last_skip: &self.last_skip,
@@ -465,6 +469,7 @@ struct FrameExtras<'a> {
     video_commands: &'a crate::video::VideoCommands,
     cutscene_commands: &'a crate::cutscene::CutsceneCommands,
     weather_commands: &'a crate::weather::WeatherCommands,
+    clock: &'a crate::context::ClockQueue,
     net: &'a mut Option<NetRun>,
     run: &'a RunQueue,
     last_skip: &'a Cell<bool>,
@@ -553,11 +558,11 @@ fn run_python_frame(
         Rc::clone(extras.screen),
     );
     let frame = FrameContext::new(
-        FrameTime {
-            delta: ctx.time().delta().as_secs_f64(),
-            elapsed: ctx.time().elapsed_seconds(),
-            frame: ctx.time().frame_count(),
-        },
+        FrameTime::new(
+            ctx.time(),
+            *ctx.world_state().clock(),
+            Rc::clone(extras.clock),
+        ),
         PyInput::snapshot(ctx.input(), ctx.gamepads(), gamepad_events),
         SceneView::snapshot(ctx.scene(), Rc::clone(writes)),
         PyEvents::snapshot(ctx.events(), Rc::clone(outbox)),
@@ -603,6 +608,8 @@ fn run_python_frame(
     apply_writes(ctx.scene(), writes);
     apply_cutscene_queue(ctx, extras.cutscene_commands);
     crate::weather::apply_weather_commands(ctx.scene().world_mut(), extras.weather_commands);
+    let clock = std::mem::take(&mut *extras.clock.borrow_mut());
+    clock.apply(ctx.world_state_mut().clock_mut());
     let skip = apply_run_requests(ctx, extras, physics_queue, resources);
     replicate(ctx, extras.net.as_mut());
     PyEvents::flush(ctx.events(), outbox);

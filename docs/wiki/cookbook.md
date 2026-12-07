@@ -67,6 +67,11 @@ def on_update(self, ctx):
 
 ### Jump buffering (jump pressed just before landing still works)
 
+Behaviour scripts have it built in:
+`if grounded and ctx.input.buffered("jump", 0.12): jump()` (see
+[Buffered presses](oberon/scripting.md#buffered-presses-and-held-buttons)).
+By hand:
+
 ```python
 BUFFER = 0.12
 
@@ -175,7 +180,21 @@ def on_update(self, ctx):
 
 Physics keeps stepping while paused. A character's velocity stays at
 whatever you last wrote, so set it to zero or the player keeps sliding.
-Dynamic bodies (crates) keep settling.
+Dynamic bodies (crates) keep settling. To stop the whole world instead
+(physics, animation, particles), set `ctx.time.scale = 0.0`, and back to
+`1.0` to carry on; menus keep working because input and drawing run on
+real time.
+
+### Slow motion and hit-stop
+
+```python
+def on_update(self, ctx):
+    if self.big_hit:
+        ctx.time.freeze(0.05)       # a twentieth of a second's stop
+    ctx.time.scale = 0.3 if self.focus else 1.0
+```
+
+See [Time control](oberon/scripting.md#time-control).
 
 ### Switching levels
 

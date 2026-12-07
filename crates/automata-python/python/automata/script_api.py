@@ -1409,6 +1409,22 @@ class Entity:
         self._write("hid", not bool(on))
 
     @property
+    def time_scale(self) -> float | None:
+        """Its own pace, left out of the world's time scale and freezes:
+        ``1`` keeps it at full speed while ``ctx.time.scale`` slows the
+        world (the player in a bullet time, a pause menu's entity), ``0.5``
+        half speed. Its animation, sprite, particles, timers and tweens and
+        its script's ``ctx.time.delta`` follow it; physics bodies stay on
+        the world's clock. None (the default) follows the world. Not saved
+        with the scene; set it from ``start``."""
+        v = self._read("ts")
+        return None if v is None else float(v)
+
+    @time_scale.setter
+    def time_scale(self, value: float | None) -> None:
+        self._write("ts", None if value is None else _time_scale(value, "time_scale"))
+
+    @property
     def character_velocity(self) -> Vec3 | None:
         """The Character Controller's velocity, or None without one."""
         return self._read("v")
@@ -1727,6 +1743,8 @@ class Entity:
                 w[key] = self._vals[key]
         if "hid" in d:
             w["hid"] = bool(self._vals.get("hid"))
+        if "ts" in d:
+            w["ts"] = self._vals.get("ts")
         if "attrs" in d and self._attrs is not None:
             w["attrs"] = dict(self._attrs)
         if "att" in d:
@@ -2237,8 +2255,14 @@ class TouchControls:
                      shadow=True)
 
 
+#: How long a press stays in the input buffer at most (real seconds).
+_BUFFER_KEEP = 5.0
+
+
 class Input:
-    """``ctx.input``: keys, mouse buttons, touches, mouse movement and capture."""
+    """``ctx.input``: keys, mouse buttons, touches, mouse movement and
+    capture; presses a moment early (``buffered``) and how long a button's
+    been held (``held_for``)."""
 
     def __init__(self, source):
         self._src = source
@@ -2250,6 +2274,11 @@ class Input:
         self._device: str | None = None  # the last one used, once watched
         self._watch_device = False
         self._raw_touches: list = []
+        # Input buffering: real seconds of play, each watched name's last
+        # press ([time, used]) and when each watched held one went down.
+        self._now = 0.0
+        self._presses: dict = {}
+        self._holds: dict = {}
 
     def _game(self, on_button):
         """``on_button`` minus the buttons ``ctx.ui`` took (pressed on a
@@ -2315,6 +2344,70 @@ class Input:
                     return True
             return False
         return any(on_key(k) for k in keys_for(key))
+
+    # --- buffering: presses a moment early, and how long held ---------------
+
+    def _begin_buffer(self, real_delta):
+        """Notes this frame's presses and releases of the names scripts
+        asked about (``buffered``, ``held_for``)."""
+        self._now += max(0.0, float(real_delta))
+        now = self._now
+        settings = self._settings
+        if settings is not None:
+            # Bound actions are watched from the start.
+            for name in settings._defaults:
+                self._presses.setdefault(name, None)
+                self._holds.setdefault(name, None)
+        for name, entry in self._presses.items():
+            if self.just_pressed(name):
+                self._presses[name] = [now, False]
+            elif entry is not None and now - entry[0] > _BUFFER_KEEP:
+                self._presses[name] = None
+        for name in list(self._holds):
+            if not self.pressed(name):
+                self._holds[name] = None
+            elif self._holds[name] is None:
+                self._holds[name] = now
+
+    def buffered(self, name: str, seconds: float = 0.15, use: bool = True) -> bool:
+        """The key or action was pressed within the last ``seconds`` (real
+        time), and that press hasn't been used yet. It's used up when this
+        says True (``use=False`` only looks). For jump buffering and queued
+        moves: a jump pressed just before landing still happens::
+
+            if entity.grounded and ctx.input.buffered("jump", 0.15):
+                jump()
+
+        Actions bound with ``ctx.settings.bind`` are watched from the
+        start; a plain key name (``"space"``) from the first time a script
+        asks about it."""
+        try:
+            window = float(seconds)
+        except (TypeError, ValueError):
+            raise TypeError(f"buffered takes a number of seconds, not {seconds!r}") from None
+        if not math.isfinite(window) or window < 0.0:
+            raise ValueError(f"buffered takes a number of seconds from 0, not {seconds!r}")
+        if name not in self._presses:
+            self._presses[name] = [self._now, False] if self.just_pressed(name) else None
+        entry = self._presses[name]
+        if entry is None or entry[1] or self._now - entry[0] > window + 1e-9:
+            return False
+        if use:
+            entry[1] = True
+        return True
+
+    def held_for(self, name: str) -> float:
+        """How long the key or action has been held, in real seconds (0
+        when it isn't): for charge-ups. 0 on the frame it goes down. Bound
+        actions are timed from the start, a plain key name from the first
+        time a script asks about it::
+
+            power = min(ctx.input.held_for("fire") / 1.5, 1.0)
+        """
+        if name not in self._holds:
+            self._holds[name] = self._now if self.pressed(name) else None
+        start = self._holds[name]
+        return 0.0 if start is None else self._now - start
 
     # --- which device, and what to call its buttons -----------------------
 
@@ -2511,15 +2604,130 @@ class Input:
             return getattr(raw, name)
 
 
+class _Clock:
+    """The world's time scale and freeze, for drivers that don't keep one
+    (the engine and Oberon do: see :meth:`Backend.time_state`). The same
+    rules as the engine's ``GameClock``."""
+
+    __slots__ = ("scale", "freeze")
+
+    def __init__(self):
+        self.scale = 1.0
+        self.freeze = 0.0
+
+    def tick(self, real):
+        real = max(0.0, float(real))
+        game = (real - min(real, self.freeze)) * self.scale
+        self.freeze = max(0.0, self.freeze - real)
+        return game
+
+    def apply(self, op):
+        if op[0] == "scale":
+            self.scale = float(op[1])
+        elif op[0] == "freeze":
+            self.freeze = max(self.freeze, min(float(op[1]), MAX_FREEZE))
+        elif op[0] == "unfreeze":
+            self.freeze = 0.0
+
+
+#: The largest time scale (``ctx.time.scale``, ``entity.time_scale``).
+MAX_TIME_SCALE = 20.0
+#: The longest freeze (``ctx.time.freeze``), in real seconds.
+MAX_FREEZE = 60.0
+
+
+def _time_scale(value, what):
+    """A time scale: a finite number from 0 (clamped to MAX_TIME_SCALE)."""
+    if isinstance(value, bool):
+        raise TypeError(f"{what} is a number, not {value!r}")
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        raise TypeError(f"{what} is a number, not {value!r}") from None
+    if not math.isfinite(v) or v < 0.0:
+        raise ValueError(f"{what} is a number from 0 (0 stops, 1 is normal speed), not {value!r}")
+    return min(v, MAX_TIME_SCALE)
+
+
 class Time:
-    """``ctx.time``: ``delta`` (seconds since last frame), ``elapsed``
-    (seconds since Play started) and ``frame`` (starting at 1)."""
+    """``ctx.time``: the frame's clock.
+
+    ``delta`` is the seconds this frame in *game* time: real seconds
+    through the world's time :attr:`scale`, minus any :meth:`freeze`. For
+    an entity with its own ``time_scale`` it's that entity's seconds while
+    its script runs. ``real_delta`` is the real seconds, for anything that
+    should keep going in slow motion or a pause (a menu, a photo-mode
+    camera). ``elapsed`` is real seconds since Play started, and ``frame``
+    the frame number (starting at 1).
+
+    ``ctx.time.scale = 0.2`` slows the game, ``0`` stops it,
+    ``ctx.time.freeze(0.05)`` stops it for a moment (an impact). Timers,
+    tweens, animation, particles, cutscenes, weather and physics all
+    follow it. Changes take effect from the next frame.
+    """
 
     def __init__(self):
         self.delta = 0.0
+        self.real_delta = 0.0
         self.elapsed = 0.0
         self.frame = 0
         self.raw = None
+        self._host = None
+        self._scale = 1.0  # the world's, as the frame started
+        self._frozen_for = 0.0
+        self._world_delta = 0.0  # the world's game seconds this frame
+        self._ops = []  # this frame's changes, for the driver
+
+    @property
+    def scale(self) -> float:
+        """The world's time scale: 1 is normal speed, 0.2 slow motion, 0
+        stopped, 2 twice as fast (up to 20). Set it to change it from the
+        next frame. Entities with their own ``time_scale`` keep theirs."""
+        for op in reversed(self._ops):
+            if op[0] == "scale":
+                return op[1]
+        return self._scale
+
+    @scale.setter
+    def scale(self, value: float) -> None:
+        self._ops.append(["scale", _time_scale(value, "ctx.time.scale")])
+
+    def freeze(self, seconds: float) -> None:
+        """Stops game time for ``seconds`` of real time, from the next
+        frame: a hit-stop on an impact (0.03 to 0.1), a dramatic pause, a
+        photo mode (a long one, ended with :meth:`unfreeze`). A longer
+        freeze already running stays; freezes don't add up. Entities with
+        their own ``time_scale`` aren't frozen."""
+        if isinstance(seconds, bool):
+            raise TypeError(f"freeze takes a number of seconds, not {seconds!r}")
+        try:
+            s = float(seconds)
+        except (TypeError, ValueError):
+            raise TypeError(f"freeze takes a number of seconds, not {seconds!r}") from None
+        if not math.isfinite(s) or s < 0.0:
+            raise ValueError(f"freeze takes a number of seconds from 0, not {seconds!r}")
+        if s > 0.0:
+            self._ops.append(["freeze", min(s, MAX_FREEZE)])
+
+    def unfreeze(self) -> None:
+        """Ends a freeze (from the next frame)."""
+        self._ops = [op for op in self._ops if op[0] != "freeze"]
+        self._ops.append(["unfreeze"])
+
+    @property
+    def frozen(self) -> bool:
+        """A freeze is running (as the frame started, or asked for since)."""
+        for op in reversed(self._ops):
+            if op[0] == "freeze":
+                return True
+            if op[0] == "unfreeze":
+                return False
+        return self._frozen_for > 0.0
+
+    @property
+    def frozen_for(self) -> float:
+        """Real seconds of freeze left as the frame started (0: none)."""
+        return self._frozen_for
 
     if not TYPE_CHECKING:  # type checkers flag misspelt names instead
         def __getattr__(self, name):
@@ -9573,6 +9781,7 @@ class Context:
         self._keys = KeyStore(host)
         self.input = Input(input_source)
         self.time = Time()
+        self.time._host = host
         self.physics = Physics(host)
         self.water = Water(host)
         #: Path finding over the navigation mesh (see :class:`Nav`).
@@ -11322,6 +11531,18 @@ class Backend:
         {field: value}]``."""
         raise RuntimeError("weather changes need the engine (run_scene) or Oberon's Play")
 
+    def time_state(self):
+        """The world's clock as the frame starts, ``(scale, frozen_for,
+        game_delta)`` (the frame's game seconds, which the driver's
+        animation and physics run on), or None when the driver keeps no
+        clock: then the script host keeps one itself."""
+        return None
+
+    def time_request(self, op):
+        """``ctx.time``'s changes, sent after the frame's scripts:
+        ``["scale", x]``, ``["freeze", seconds]`` or ``["unfreeze"]``,
+        taking effect from the next frame."""
+
     def camera_3d(self, entity):
         return None
 
@@ -11429,13 +11650,59 @@ class ScriptHost:
         self._cutscene = None  # the cutscene playing, from the backend
         self._cutscene_seen = 0  # the last cutscene news delivered
         self._weather = _UNREAD  # the weather this frame, read when first asked
+        self._clock = _Clock()  # the world's clock, when the driver keeps none
+        self._own_clock = False  # whether _clock is the one in use
 
     # --- frames -----------------------------------------------------------
+
+    def _begin_time(self, delta):
+        """Sets ``ctx.time`` for the frame from the driver's clock (or our
+        own)."""
+        t = self.ctx.time
+        t.real_delta = float(delta)
+        state = self.backend.time_state()
+        self._own_clock = state is None
+        if state is None:
+            game = self._clock.tick(delta)
+            t._scale, t._frozen_for = self._clock.scale, self._clock.freeze
+        else:
+            scale, frozen_for, game = state
+            t._scale, t._frozen_for = float(scale), float(frozen_for)
+        t._world_delta = t.delta = float(game)
+        t._ops = []
+
+    def _end_time(self):
+        """Sends this frame's ``ctx.time`` changes to the driver."""
+        t = self.ctx.time
+        ops, t._ops = t._ops, []
+        for op in ops:
+            if self._own_clock:
+                self._clock.apply(op)
+            self.backend.time_request(op)
+        if ops and not self._own_clock:
+            # Read back what was asked until the driver's next frame says.
+            for op in ops:
+                if op[0] == "scale":
+                    t._scale = op[1]
+                elif op[0] == "freeze":
+                    t._frozen_for = max(t._frozen_for, op[1])
+                else:
+                    t._frozen_for = 0.0
+
+    def _delta_for(self, entity):
+        """``entity``'s seconds this frame: its own ``time_scale`` of real
+        time, else the world's game seconds."""
+        t = self.ctx.time
+        if entity is None:
+            return t._world_delta
+        own = entity._read("ts")
+        return t._world_delta if own is None else t.real_delta * float(own)
 
     def frame(self, records, delta=0.0, elapsed=0.0, frame=0, screen=None):
         """Runs one frame over ``records`` and returns a :class:`FrameOutput`."""
         t = self.ctx.time
-        t.delta, t.elapsed, t.frame = float(delta), float(elapsed), int(frame)
+        t.elapsed, t.frame = float(elapsed), int(frame)
+        self._begin_time(delta)
         if screen:
             self.ctx.hud.size = (int(screen[0]), int(screen[1]))
         news = self._begin_cutscene()
@@ -11443,6 +11710,7 @@ class ScriptHost:
         self.ctx.ui._begin()
         self.ctx.input._begin_touch()
         self.ctx.input._begin_device()
+        self.ctx.input._begin_buffer(t.real_delta)
         self._sync(records)
         if self.replays is not None:
             self.replays.publish_news()
@@ -11463,12 +11731,17 @@ class ScriptHost:
             s = self.script(e.script)
             if s is None:
                 continue
+            # Its own seconds while its script runs (a time_scale).
+            t.delta = self._delta_for(e)
             if e.id not in self.started:
                 self.started.add(e.id)
                 self.call(s, "start", e)
                 if s.broken:
                     continue
+                t.delta = self._delta_for(e)  # start may have set its pace
             self.call(s, "update", e)
+        t.delta = t._world_delta
+        self._end_time()
         return self._collect()
 
     # --- spawning ---------------------------------------------------------
@@ -11614,8 +11887,9 @@ class ScriptHost:
     # --- tweens and timers ------------------------------------------------
 
     def _tick_timers(self, dt):
-        """Advances every timer and tween by ``dt``: the ones made during
-        this frame start next frame."""
+        """Advances every timer and tween by ``dt`` (or, for one made by an
+        entity with its own ``time_scale``, that entity's seconds): the
+        ones made during this frame start next frame."""
         dt = max(0.0, float(dt))
         for item in list(self._timers):
             if not item.active or item.paused:
@@ -11623,7 +11897,8 @@ class ScriptHost:
             script = item.script
             if script is not None and (script.broken or script.module is None):
                 continue  # paused with its script until the file's fixed
-            item._tick(dt)
+            owner = item.owner
+            item._tick(dt if owner is None else max(0.0, self._delta_for(owner)))
         self._timers = [t for t in self._timers if t.active]
 
     def timer(self, seconds, fn, args, repeat, times):

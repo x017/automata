@@ -3309,7 +3309,7 @@ sizes, events with nothing animated to send them, and unknown layers. A
 script conformance scenario holds Oberon's Play and `run_scene` to the
 same results.
 
-#### L1b. Time control and input buffering ⬜ S
+#### L1b. Time control and input buffering ✅ S
 A world **time scale** that slows or freezes the game, with entities that
 can be left out (`ctx.time.scale = 0.2`, `entity.time_scale = 1`). Short
 freezes (`ctx.time.freeze(0.05)`) are for impacts, photo modes and
@@ -3319,6 +3319,26 @@ says whether the action was pressed in the last 0.15 seconds (and uses
 the press up). `ctx.input.held_for("fire")` gives how long an action has
 been held, for charge-ups. This is jump buffering in platformers and
 queued moves in action games.
+
+Done: the engine keeps one game clock (`GameClock`): a scale from 0 to 20
+and freezes measured in real seconds (a second freeze keeps the longer
+one). It ticks once a frame, and physics, keyframe and model animation,
+sprite animation, particles, cutscenes and weather run on its game
+seconds, in the engine and in Oberon's Play. Sound, video, drawing and
+input stay on real time. A `TimeScale` component gives an entity its own
+pace of real time for its animation, sprites and particles; physics bodies
+always follow the world. Behaviour scripts get `ctx.time.scale`,
+`freeze`, `unfreeze`, `frozen`, `frozen_for` and `real_delta`;
+`ctx.time.delta` is game seconds, and timers and tweens follow it.
+`entity.time_scale` sets an entity's own pace for its script's delta,
+timers, tweens, animation and particles. Changes apply from the next
+frame. `ctx.input.buffered(name, seconds, use=True)` and
+`ctx.input.held_for(name)` work on real time, for bound actions and plain
+keys. The engine's Python API has `ctx.time.scale`, `freeze`,
+`unfreeze`, `frozen_for`, `game_delta` and `view.time_scale`. Oberon's
+code completion lists them all. Replays still record real time steps;
+scripts set the scale again as a replay plays. A script conformance scenario holds
+Oberon's Play and `run_scene` to the same results.
 
 #### L1c. Projectiles ⬜ M
 Thousands of fast movers simulated in Rust, with swept collision so they
@@ -3464,7 +3484,7 @@ Reorder any time by telling me.
 | 84 | K3a Graph shaders | M | ✅ |
 | 85 | K3b Oberon Shader Graph editor | L | ✅ |
 | 86 | L1a Hit volumes | M | ✅ |
-| 87 | L1b Time control and input buffering | S | ⬜ |
+| 87 | L1b Time control and input buffering | S | ✅ |
 | 88 | L1c Projectiles | M | ⬜ |
 | 89 | L1d Camera targeting | S | ⬜ |
 | 90 | L2a World streaming | L | ⬜ |

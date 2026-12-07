@@ -1302,16 +1302,20 @@ pub fn animate_on(world: &mut SceneWorld, dt: f32, ground: Option<Ground<'_>>) {
         .next()
         .map_or(Vec3::ZERO, automata_renderer::Environment::wind_vector);
     let mut moves: Vec<(Entity, Vec3)> = Vec::new();
-    let mut bending: Vec<(Entity, Mat4)> = Vec::new();
+    let mut bending: Vec<(Entity, Mat4, f32)> = Vec::new();
     let mut names: Vec<String> = Vec::new();
     let mut key_writes: Vec<crate::key_anim::KeyWrites> = Vec::new();
-    for (entity, animator, renderer, place, ragdoll) in world.query_mut::<(
+    let world_dt = dt;
+    for (entity, animator, renderer, place, ragdoll, own) in world.query_mut::<(
         Entity,
         &mut Animator,
         Option<&mut MeshRenderer>,
         Option<&GlobalTransform>,
         Option<&mut RagdollPose>,
+        Option<&crate::TimeScale>,
     )>() {
+        // An entity keeping its own pace steps on its own clock.
+        let dt = crate::local_dt(own, world_dt);
         let place = place.map_or(Mat4::IDENTITY, |g| g.0);
         animator.set_wind(wind);
         animator.advance_in(dt, place);
@@ -1325,7 +1329,7 @@ pub fn animate_on(world: &mut SceneWorld, dt: f32, ground: Option<Ground<'_>>) {
         // no root motion. Blending back, the IK still runs underneath.
         let limp = ragdoll.as_ref().is_some_and(|r| r.simulating);
         if animator.ik.active() && !limp {
-            bending.push((entity, place));
+            bending.push((entity, place, dt));
             if animator.ik.follows_entities() {
                 animator.ik.target_names(&mut names);
             }
@@ -1347,7 +1351,7 @@ pub fn animate_on(world: &mut SceneWorld, dt: f32, ground: Option<Ground<'_>>) {
     if !bending.is_empty() {
         let found = target_points(world, &names);
         let find = |name: &str| found.iter().find(|(n, _)| n == name).map(|(_, p)| *p);
-        for (entity, place) in bending {
+        for (entity, place, dt) in bending {
             let skip = |e: Entity| e == entity || attached_to(world, e) == Some(entity);
             let on_meshes = |from: Vec3, max: f32| {
                 crate::foliage::raycast_surfaces_except(world, from, Vec3::NEG_Y, max, &skip)

@@ -166,6 +166,8 @@ impl<'a, F: FnMut(&mut AppContext<'_>)> Runtime<'a, F> {
         });
         self.state.last_frame_start = Some(now);
         self.time.advance(delta);
+        let game = self.world.tick_clock(delta);
+        self.time.set_game_delta(game);
         self.world.events_mut().update();
         debug!(frame = self.time.frame_count(), "frame begin");
 
@@ -181,7 +183,7 @@ impl<'a, F: FnMut(&mut AppContext<'_>)> Runtime<'a, F> {
             self.world
                 .drive_vehicles(&self.state.input, &self.state.gamepads, feed.drive);
             self.world.step_physics(
-                delta.as_secs_f32(),
+                game,
                 timestep,
                 crate::app::PhysicsClock::RealTime { smooth: true },
             );
@@ -205,7 +207,7 @@ impl<'a, F: FnMut(&mut AppContext<'_>)> Runtime<'a, F> {
                 renderer.set_quality(quality);
             }
         }
-        self.run_scene_systems(delta, skip);
+        self.run_scene_systems(game, skip);
 
         if *self.quit_requested {
             return FrameStep::Quit;
@@ -221,16 +223,17 @@ impl<'a, F: FnMut(&mut AppContext<'_>)> Runtime<'a, F> {
     /// scene-to-renderer bridge, after the game update. Plain-data
     /// `MeshVisual` components become GPU-backed `MeshRenderer`s here, the
     /// first frame a renderer is available.
-    fn run_scene_systems(&mut self, delta: Duration, skip: bool) {
+    fn run_scene_systems(&mut self, game: f32, skip: bool) {
         self.world.scene_mut().update();
         if let Some(renderer) = &self.state.renderer {
             automata_scene::materialize_visuals(self.world.scene_mut().world_mut(), renderer);
             automata_scene::load_particle_textures(self.world.scene_mut().world_mut(), renderer);
         }
-        self.world.run_cutscenes(delta.as_secs_f32(), skip);
-        self.world.step_weather(delta.as_secs_f32());
-        self.world.animate(delta.as_secs_f32());
-        self.world.simulate_particles(delta.as_secs_f32());
+        // Game seconds: the world's time scale and freezes.
+        self.world.run_cutscenes(game, skip);
+        self.world.step_weather(game);
+        self.world.animate(game);
+        self.world.simulate_particles(game);
         automata_scene::record_draw_list(self.world.scene().world(), &mut self.state.draw);
         automata_physics::record_grass_pushers(self.world.scene().world(), &mut self.state.draw);
         // Show Colliders (`ctx.physics.debug`): outlines over the scene,

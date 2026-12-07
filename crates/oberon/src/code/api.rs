@@ -211,6 +211,18 @@ const INPUT: &[Member] = &[
         ),
         ArgKind::Key,
     ),
+    meth(
+        "buffered",
+        "(action: str, seconds=0.15, use=True) -> bool",
+        "Whether it was pressed in the last moment; uses the press up.",
+        None,
+    ),
+    meth(
+        "held_for",
+        "(action: str) -> float",
+        "Seconds it's been held (0 when up), for charge-ups.",
+        None,
+    ),
     with_arg(
         meth(
             "axis",
@@ -730,9 +742,35 @@ const UI: &[Member] = &[
 ];
 
 const TIME: &[Member] = &[
-    prop("delta", "float", "Seconds since the previous frame.", None),
+    prop(
+        "delta",
+        "float",
+        "Game seconds since the previous frame (slowed by the time scale).",
+        None,
+    ),
+    prop(
+        "real_delta",
+        "float",
+        "Real seconds since the previous frame (for menus and buffering).",
+        None,
+    ),
     prop("elapsed", "float", "Seconds since Play started.", None),
     prop("frame", "int", "Frame number (starts at 1).", None),
+    prop(
+        "scale",
+        "float",
+        "How fast the game runs: 1 normal, 0.2 slow motion, 0 stopped.",
+        None,
+    ),
+    meth(
+        "freeze",
+        "(seconds: float) -> None",
+        "Stops game time briefly, e.g. freeze(0.05) on a big hit.",
+        None,
+    ),
+    meth("unfreeze", "() -> None", "Ends a freeze early.", None),
+    prop("frozen", "bool", "Whether a freeze is running.", None),
+    prop("frozen_for", "float", "Real seconds of freeze left.", None),
 ];
 
 const PHYSICS: &[Member] = &[meth(
@@ -763,6 +801,12 @@ const SCENE: &[Member] = &[
 
 const ENTITY: &[Member] = &[
     prop("name", "str", "The entity's name.", None),
+    prop(
+        "time_scale",
+        "float | None",
+        "Its own pace, kept through slow motion (1 = real time), or None.",
+        None,
+    ),
     prop("id", "int", "Stable id for this Play session.", None),
     prop(
         "transform",

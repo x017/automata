@@ -27,6 +27,8 @@
 //! - [`Sprite2D`], [`Tilemap`] and [`CameraFollow2D`] — 2D games.
 //! - [`CutscenePlayer`] and [`run_cutscenes`] — cutscenes ([`cutscene`]),
 //!   and [`Hidden`], which keeps entities out of the picture.
+//! - [`GameClock`] and [`TimeScale`] — slow motion, freezes, and entities
+//!   that keep their own pace.
 //!
 //! All ECS types needed for common game code (`Entity`, queries) are
 //! re-exported; `hecs` remains available for advanced use.
@@ -57,6 +59,7 @@ mod sprite2d;
 pub mod terrain;
 pub mod tile_pattern;
 pub mod tilemap;
+mod time;
 mod transform;
 mod weather;
 
@@ -123,6 +126,10 @@ pub use tile_pattern::{
     TILE_ORIENTATION, TILE_ROTATE,
 };
 pub use tilemap::{frame_uv, AutoTile, TileClock, Tilemap, MAX_TILEMAP_SIDE};
+pub use time::{
+    begin_entity_time, has_time_scales, local_dt, ClockTick, GameClock, TimeScale, MAX_FREEZE,
+    MAX_TIME_SCALE,
+};
 pub use transform::{propagate_transforms, GlobalTransform, Parent, Transform};
 pub use weather::{
     apply_weather_sync, flash_at, gust_at, last_strike, record_fog_volumes, set_weather,

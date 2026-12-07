@@ -299,6 +299,8 @@ class _ViewRecord:
             return v.net
         if key == "hid":
             return not v.visible
+        if key == "ts":
+            return v.time_scale
         if key == "view":
             return v
         return None
@@ -399,6 +401,8 @@ class _EngineBackend(api.Backend):
                 view.character_velocity = w["v"]
             if "hid" in w:
                 view.visible = not w["hid"]
+            if "ts" in w:
+                view.time_scale = w["ts"]
             if "cam" in w:
                 c = w["cam"]
                 view.camera_3d = _core.Camera3D(position=c[0:3], target=c[3:6], fov=c[6])
@@ -578,6 +582,21 @@ class _EngineBackend(api.Backend):
             "cur": current, "tgt": target, "preset": wx.preset,
             "fade": wx.fade_left, "strikes": wx.strikes,
         }
+
+    def time_state(self) -> Any:
+        t = self.ctx.time if self.ctx is not None else None
+        if t is None or not hasattr(t, "game_delta"):
+            return None
+        return (t.scale, t.frozen_for, t.game_delta)
+
+    def time_request(self, op: list) -> None:
+        t = self.ctx.time
+        if op[0] == "scale":
+            t.scale = float(op[1])
+        elif op[0] == "freeze":
+            t.freeze(float(op[1]))
+        else:
+            t.unfreeze()
 
     def weather_request(self, op: list) -> None:
         self.ctx.weather.set(op[0], op[1], **dict(op[2] or {}))

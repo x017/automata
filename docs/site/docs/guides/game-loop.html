@@ -44,7 +44,11 @@ of the wiki assumes.</p>
 frames = game.run(update)</code></pre></div>
 <p>Every frame, in order:</p>
 <ol><li><strong>Time advances</strong> — <code>ctx.time.delta</code> (seconds since last frame),
-<code>elapsed</code>, <code>frame</code> (1-based counter) are refreshed.</li><li><strong>Events age</strong> — an event sent this frame becomes readable next frame,
+<code>elapsed</code>, <code>frame</code> (1-based counter) are refreshed, and the game clock
+ticks: <code>ctx.time.game_delta</code> is the frame's seconds after the time
+scale and any freeze (<code>ctx.time.scale = 0.2</code>, <code>ctx.time.freeze(0.05)</code>).
+Physics, animation, particles, cutscenes and weather run on game
+seconds; sound, video and drawing on real ones.</li><li><strong>Events age</strong> — an event sent this frame becomes readable next frame,
 then expires.</li><li><strong>Physics steps</strong> — at a fixed rate (60 a second, or the scene's
 <a href="physics.html#physics-rate-and-smooth-motion">Physics Settings</a>), as many
 steps as fit the elapsed time (at most five; a longer stall is dropped

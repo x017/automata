@@ -130,6 +130,8 @@ pub struct EntityState {
     pub net: Option<automata_core::NetIdentity>,
     /// Kept out of the picture (`entity.visible` is False).
     pub hidden: bool,
+    /// Its own pace (`entity.time_scale`), or `None` on the world's clock.
+    pub time_scale: Option<f32>,
 }
 
 /// An entity's hit volume as scripts see it (`entity.hit_volume`).
@@ -325,6 +327,11 @@ pub struct FrameInput {
     /// The scene's weather, for `ctx.weather` (see [`weather_json`]);
     /// `None` under clear skies.
     pub weather: Option<Json>,
+    /// Play's game clock before this frame's tick, for `ctx.time` (its
+    /// scale and freeze left; the runner works out the frame's game
+    /// seconds from the delta it settles on, a replay's when playing one);
+    /// `None` outside Play.
+    pub clock: Option<automata_scene::GameClock>,
 }
 
 /// A weather's fields as a JSON object: numbers, `haze_color` an array.
@@ -799,6 +806,48 @@ pub struct FrameReply {
     pub cutscene: Vec<CutsceneRequest>,
     /// `ctx.weather` requests, in order.
     pub weather: Vec<WeatherRequest>,
+    /// `ctx.time` changes to the time scale and freezes, in order.
+    pub clock: Vec<ClockOp>,
+}
+
+/// A change to the world's game clock (`ctx.time`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ClockOp {
+    /// `ctx.time.scale = x`.
+    Scale(f32),
+    /// `ctx.time.freeze(seconds)`.
+    Freeze(f32),
+    /// `ctx.time.unfreeze()`.
+    Unfreeze,
+}
+
+impl ClockOp {
+    /// `["scale", x]`, `["freeze", seconds]` or `["unfreeze"]`.
+    fn parse(v: &Json) -> Option<Self> {
+        let parts = v.as_arr()?;
+        let number = || {
+            parts
+                .get(1)
+                .and_then(Json::as_f64)
+                .map(|x| x as f32)
+                .filter(|x| x.is_finite())
+        };
+        match parts.first()?.as_str()? {
+            "scale" => number().map(Self::Scale),
+            "freeze" => number().map(Self::Freeze),
+            "unfreeze" => Some(Self::Unfreeze),
+            _ => None,
+        }
+    }
+
+    /// Applies it to `clock`.
+    pub fn apply(self, clock: &mut automata_scene::GameClock) {
+        match self {
+            Self::Scale(x) => clock.set_scale(x),
+            Self::Freeze(s) => clock.freeze(s),
+            Self::Unfreeze => clock.unfreeze(),
+        }
+    }
 }
 
 /// A frame's physics snapshot requests, applied in this order where the
@@ -963,6 +1012,9 @@ pub struct EntityWrite {
     pub drop: Option<f32>,
     /// Hide (`true`) or show it (`entity.visible`).
     pub hidden: Option<bool>,
+    /// Give it its own pace (`Some(Some(scale))`) or put it back on the
+    /// world's clock (`Some(None)`): `entity.time_scale`.
+    pub time_scale: Option<Option<f32>>,
     /// Remove the entity from the running scene.
     pub despawn: bool,
 }
@@ -1270,6 +1322,10 @@ impl ScriptBridge {
             ),
         ]);
         frame_input_json(&mut msg, input);
+        if let Some(clock) = input.clock {
+            // Before the frame's tick: `[scale, frozen_for]`.
+            msg.set("clock", Json::floats(&[clock.scale(), clock.frozen_for()]));
+        }
         // The frame's queries must be in place before the runner can ask.
         self.queries
             .lock()
@@ -1765,6 +1821,9 @@ fn state_json(e: &EntityState) -> Json {
     }
     if e.hidden {
         obj.set("hid", Json::Bool(true));
+    }
+    if let Some(scale) = e.time_scale {
+        obj.set("ts", Json::Float(f64::from(scale)));
     }
     obj
 }
@@ -2385,6 +2444,14 @@ fn parse_write(w: &Json) -> Option<EntityWrite> {
             .and_then(num)
             .filter(|s| s.is_finite() && *s > 0.0),
         hidden: w.get("hid").and_then(Json::as_bool),
+        time_scale: w.get("ts").and_then(|v| match v {
+            Json::Null => Some(None),
+            v => v
+                .as_f64()
+                .map(|x| x as f32)
+                .filter(|x| x.is_finite() && *x >= 0.0)
+                .map(|x| Some(x.min(automata_scene::MAX_TIME_SCALE))),
+        }),
         despawn: matches!(w.get("despawn"), Some(Json::Bool(true))),
     })
 }
@@ -2589,6 +2656,7 @@ pub fn parse_msg(line: &str) -> Option<BridgeMsg> {
                     .iter()
                     .filter_map(parse_weather_request)
                     .collect(),
+                clock: list("clock").iter().filter_map(ClockOp::parse).collect(),
             })
         }
         "bye" => BridgeMsg::Bye,

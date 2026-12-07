@@ -131,6 +131,7 @@ for `entity` and `ctx`.
 | `entity.vehicle` | The entity's Vehicle, or `None`: set `.throttle`, `.steer`, `.brake` (or `.drive(t, s, b)`), read `.speed`, `.grounded`, `.steering`, `.wheels`. Setting an input turns its default controls off ([Physics → Vehicles](../guides/physics.md#vehicles)) |
 | `entity.zone_force`, `entity.launched`, `entity.ground` | What a character feels: the zones' push (m/s²), a jump pad's take-off velocity this frame (or `None`), and what it stands on (or `None`) |
 | `entity.visible` | Whether it's drawn and seen by raycasts; assign `False` to hide it and what's attached under it (its colliders still block). Cutscenes show and hide entities too ([Cutscenes](cutscenes.md#hidden-entities)) |
+| `entity.time_scale` | Its own pace, kept through slow motion and freezes (`1` is real time), or `None` to follow the world ([Time control](#time-control)) |
 | `entity.despawn()` | Remove the entity until Play stops |
 | `entity.state` | A dict of your own that persists between frames (not saved) |
 
@@ -138,13 +139,17 @@ for `entity` and `ctx`.
 
 | Member | Meaning |
 |---|---|
-| `ctx.time.delta` | Seconds since the last frame (multiply speeds by it) |
+| `ctx.time.delta` | Game seconds since the last frame (multiply speeds by it). Slow motion and freezes shrink it ([Time control](#time-control)) |
+| `ctx.time.real_delta` | Real seconds since the last frame, whatever the time scale (menus, pause screens) |
+| `ctx.time.scale`, `ctx.time.freeze(0.05)` | How fast the game runs (assign `0.2` for slow motion), and a short stop for a big hit ([Time control](#time-control)) |
 | `ctx.time.elapsed`, `ctx.time.frame` | Seconds since Play started; frame number, starting at 1 |
 | `ctx.input.pressed("w")` | Key held down |
 | `ctx.input.just_pressed("space")` | Pressed this frame |
 | `ctx.input.just_released("e")` | Released this frame |
 | `ctx.input.axis("a", "d")` | −1, 0, or 1 from two keys; in between when a touch stick holds them |
 | `ctx.input.pressed("jump")` | All of the above also take an action bound with `ctx.settings.bind` ([Settings](#player-settings)) |
+| `ctx.input.buffered("jump", 0.15)` | Pressed in the last 0.15 seconds and not used yet; saying True uses the press up ([Buffered presses](#buffered-presses-and-held-buttons)) |
+| `ctx.input.held_for("fire")` | Seconds it has been held (0 when up), for charge-ups |
 | `ctx.input.any_just_pressed()` | The key that went down this frame (`"k"`, `"mouse_left"`), or `None`. Use it for "press a key" screens |
 | `ctx.input.mouse_delta` | `(dx, dy)` mouse movement in pixels since last frame; +y is down |
 | `ctx.input.mouse_pressed("left")` | Mouse button held (`"left"`, `"right"`, `"middle"`); also `mouse_just_pressed` and `mouse_just_released` |
@@ -713,6 +718,74 @@ made them goes away, and a tween also stops when the entity it moves goes
 away. They pause while their script is paused by an error, and Stop ends
 them all. Functions they call follow hot reloads like subscribers do. If
 one raises, its script pauses like any other script error.
+
+## Time control
+
+`ctx.time.scale` sets how fast the game runs: `1` is normal, `0.2` is slow
+motion, `0` stops it. `ctx.time.freeze(seconds)` stops it for a moment of
+real time and then lets it carry on. A twentieth of a second on a heavy
+hit (hit-stop) makes it land harder; longer ones suit photo modes and
+dramatic beats.
+
+```python
+def on_hit(entity, ctx, hit):
+    ctx.time.freeze(0.05)          # hit-stop
+
+def update(entity, ctx):
+    if entity.state.get("perfect_dodge"):
+        ctx.time.scale = 0.2       # bullet time ...
+        entity.time_scale = 1.0    # ... but the player moves at full speed
+        ctx.after(0.5, end_slow_mo, entity, ctx)
+```
+
+What follows the world's scale: `ctx.time.delta`, timers and tweens,
+keyframe and model animation, sprite animation, particles, physics,
+cutscenes and weather. What doesn't: sound, video, the HUD and the screen
+itself, `ctx.time.real_delta`, and input (so menus and button presses still
+work while the game is stopped). Changes take effect from the next frame;
+reading `ctx.time.scale` straight after setting it gives the new value.
+
+| Member | Meaning |
+|---|---|
+| `ctx.time.scale` | The world's time scale, from 0 up to 20 (assign to change it) |
+| `ctx.time.freeze(seconds)` | Stop game time for that many real seconds (at most 60). A longer freeze already running wins |
+| `ctx.time.unfreeze()` | End a freeze early |
+| `ctx.time.frozen`, `ctx.time.frozen_for` | Whether a freeze is running, and its real seconds left |
+| `ctx.time.delta`, `ctx.time.real_delta` | This frame's game seconds and real seconds |
+
+**Leaving something out.** `entity.time_scale = 1.0` gives an entity its
+own pace: a share of real time that slow motion and freezes don't touch.
+`ctx.time.delta` in its script, its timers and tweens, its animation, its
+sprite frames and its particles all run at that pace. `0.5` makes it half
+speed even when the world isn't slowed; `None` puts it back on the world's
+clock. Physics bodies always move with the world, so a player character
+that should keep full speed in bullet time should be moved by its script
+(a character controller already is).
+
+## Buffered presses and held buttons
+
+`ctx.input.buffered(name, seconds=0.15)` says whether a key or action was
+pressed in the last `seconds` of real time and hasn't been used yet. When
+it says True it uses the press up, so one press is one jump. This is jump
+buffering: a jump pressed a moment before landing still happens. The same
+works for queuing the next move in an action game.
+
+```python
+def update(entity, ctx):
+    if ctx.physics.grounded(entity) and ctx.input.buffered("jump", 0.15):
+        entity.state["vy"] = JUMP_SPEED
+    charge = min(ctx.input.held_for("fire") / 1.5, 1.0)   # 0 to 1 over 1.5 s
+    if ctx.input.just_released("fire"):
+        shoot(entity, ctx, power=entity.state.get("charge", 0.0))
+    entity.state["charge"] = charge
+```
+
+`buffered(name, seconds, use=False)` only looks. `ctx.input.held_for(name)`
+is how long it has been held in real seconds, 0 when it isn't (and on the
+frame it goes down). Actions bound with `ctx.settings.bind` are watched
+from the start; a plain key name such as `"space"` is watched from the
+first time a script asks about it, so ask every frame. Both run on real
+time, so a press during slow motion or a freeze is still caught.
 
 ## Save games
 

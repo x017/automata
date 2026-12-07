@@ -83,6 +83,10 @@ third jump.</p>
     can_jump = <span class="tok-b">self</span>.coyote &gt; <span class="tok-n">0.0</span>
     <span class="tok-c"># ... allow jump while can_jump</span></code></pre></div>
 <h3 id="jump-buffering-jump-pressed-just-before-landing-still-works">Jump buffering (jump pressed just before landing still works)<a class="anchor" href="#jump-buffering-jump-pressed-just-before-landing-still-works" aria-label="Link to this section">#</a></h3>
+<p>Behaviour scripts have it built in:
+<code>if grounded and ctx.input.buffered(&quot;jump&quot;, 0.12): jump()</code> (see
+<a href="oberon/scripting.html#buffered-presses-and-held-buttons">Buffered presses</a>).
+By hand:</p>
 <div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>BUFFER = <span class="tok-n">0.12</span>
 
 <span class="tok-k">def</span> <span class="tok-f">on_start</span>(<span class="tok-b">self</span>):
@@ -164,7 +168,16 @@ third jump.</p>
     <span class="tok-c"># ... game logic</span></code></pre></div>
 <p>Physics keeps stepping while paused. A character's velocity stays at
 whatever you last wrote, so set it to zero or the player keeps sliding.
-Dynamic bodies (crates) keep settling.</p>
+Dynamic bodies (crates) keep settling. To stop the whole world instead
+(physics, animation, particles), set <code>ctx.time.scale = 0.0</code>, and back to
+<code>1.0</code> to carry on; menus keep working because input and drawing run on
+real time.</p>
+<h3 id="slow-motion-and-hit-stop">Slow motion and hit-stop<a class="anchor" href="#slow-motion-and-hit-stop" aria-label="Link to this section">#</a></h3>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">def</span> <span class="tok-f">on_update</span>(<span class="tok-b">self</span>, ctx):
+    <span class="tok-k">if</span> <span class="tok-b">self</span>.big_hit:
+        ctx.time.freeze(<span class="tok-n">0.05</span>)       <span class="tok-c"># a twentieth of a second&#x27;s stop</span>
+    ctx.time.scale = <span class="tok-n">0.3</span> <span class="tok-k">if</span> <span class="tok-b">self</span>.focus <span class="tok-k">else</span> <span class="tok-n">1.0</span></code></pre></div>
+<p>See <a href="oberon/scripting.html#time-control">Time control</a>.</p>
 <h3 id="switching-levels">Switching levels<a class="anchor" href="#switching-levels" aria-label="Link to this section">#</a></h3>
 <div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">def</span> <span class="tok-f">on_level_complete</span>(<span class="tok-b">self</span>, payload):
     <span class="tok-b">self</span>.level += <span class="tok-n">1</span>
@@ -196,7 +209,7 @@ coin table, timers) after loading.</p>
     <footer class="pager"><a class="prev" href="api-reference.html"><small>Previous</small>API reference</a><a class="next" href="engine/architecture.html"><small>Next</small>Architecture</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/cookbook.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#movement">Movement</a></li><li class="l3"><a href="#double-jump">Double jump</a></li><li class="l3"><a href="#coyote-time-jump-shortly-after-leaving-a-ledge">Coyote time (jump shortly after leaving a ledge)</a></li><li class="l3"><a href="#jump-buffering-jump-pressed-just-before-landing-still-works">Jump buffering (jump pressed just before landing still works)</a></li><li class="l2"><a href="#cameras">Cameras</a></li><li class="l3"><a href="#orbit-camera">Orbit camera</a></li><li class="l3"><a href="#screen-shake">Screen shake</a></li><li class="l2"><a href="#spawning--timing">Spawning &amp; timing</a></li><li class="l3"><a href="#spawn-waves-on-a-timer">Spawn waves on a timer</a></li><li class="l3"><a href="#pickup-by-proximity-no-physics-sensors-needed">Pickup by proximity (no physics sensors needed)</a></li><li class="l2"><a href="#flow-control">Flow control</a></li><li class="l3"><a href="#pause">Pause</a></li><li class="l3"><a href="#switching-levels">Switching levels</a></li><li class="l2"><a href="#input">Input</a></li><li class="l3"><a href="#rebindable-controls-screen-core-loop">Rebindable controls screen (core loop)</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#movement">Movement</a></li><li class="l3"><a href="#double-jump">Double jump</a></li><li class="l3"><a href="#coyote-time-jump-shortly-after-leaving-a-ledge">Coyote time (jump shortly after leaving a ledge)</a></li><li class="l3"><a href="#jump-buffering-jump-pressed-just-before-landing-still-works">Jump buffering (jump pressed just before landing still works)</a></li><li class="l2"><a href="#cameras">Cameras</a></li><li class="l3"><a href="#orbit-camera">Orbit camera</a></li><li class="l3"><a href="#screen-shake">Screen shake</a></li><li class="l2"><a href="#spawning--timing">Spawning &amp; timing</a></li><li class="l3"><a href="#spawn-waves-on-a-timer">Spawn waves on a timer</a></li><li class="l3"><a href="#pickup-by-proximity-no-physics-sensors-needed">Pickup by proximity (no physics sensors needed)</a></li><li class="l2"><a href="#flow-control">Flow control</a></li><li class="l3"><a href="#pause">Pause</a></li><li class="l3"><a href="#slow-motion-and-hit-stop">Slow motion and hit-stop</a></li><li class="l3"><a href="#switching-levels">Switching levels</a></li><li class="l2"><a href="#input">Input</a></li><li class="l3"><a href="#rebindable-controls-screen-core-loop">Rebindable controls screen (core loop)</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

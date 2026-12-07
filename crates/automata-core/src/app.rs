@@ -74,6 +74,11 @@ pub struct WorldState {
     physics3d: automata_physics::PhysicsWorld3D,
     physics2d: automata_physics::PhysicsWorld2D,
     physics_accumulator: f32,
+    /// Fractions of a step that headless frames going flat out
+    /// ([`PhysicsClock::EveryFrame`]) owe, in slow motion.
+    physics_credit: f32,
+    /// The world's time scale and freezes.
+    clock: automata_scene::GameClock,
     /// Shows bodies between physics steps (see [`PhysicsClock`]).
     smoothing: automata_physics::MotionSmoothing,
     audio: SharedAudio,
@@ -409,15 +414,42 @@ impl WorldState {
         self.last_drive
     }
 
+    /// The world's game clock: its time scale and any freeze.
+    #[must_use]
+    pub fn clock(&self) -> &automata_scene::GameClock {
+        &self.clock
+    }
+
+    /// The world's game clock, to slow, speed up or freeze the game:
+    /// `world.clock_mut().set_scale(0.2)` for slow motion,
+    /// `freeze(0.05)` for a hit-stop. Changes take effect from the next
+    /// frame. Entities with a [`TimeScale`](automata_scene::TimeScale)
+    /// keep their own pace.
+    pub fn clock_mut(&mut self) -> &mut automata_scene::GameClock {
+        &mut self.clock
+    }
+
+    /// Ticks the game clock for a frame of `real` seconds and gives the
+    /// entities that keep their own pace their steps; returns the game
+    /// seconds.
+    pub(crate) fn tick_clock(&mut self, real: Duration) -> f32 {
+        let real = real.as_secs_f32();
+        automata_scene::begin_entity_time(self.scene.world_mut(), real);
+        self.clock.tick(real)
+    }
+
     /// Starts the simulation over for a replay: fresh physics worlds (step
     /// 0, no bodies until the next step builds them from the scene), no
-    /// carried-over time, smoothing, navigation mesh or queued events.
+    /// carried-over time, smoothing, navigation mesh or queued events,
+    /// and the clock back at normal speed.
     /// The scene itself, the audio engine, the cursor lock and the
     /// graphics settings stay: load the scene again first.
     pub fn reset_simulation(&mut self) {
         self.physics3d = automata_physics::PhysicsWorld3D::default();
         self.physics2d = automata_physics::PhysicsWorld2D::default();
         self.physics_accumulator = 0.0;
+        self.physics_credit = 0.0;
+        self.clock.reset();
         self.smoothing = automata_physics::MotionSmoothing::default();
         self.nav = None;
         self.nav_ready = false;
@@ -508,9 +540,10 @@ impl WorldState {
     }
 
     /// Steps both physics worlds at the fixed timestep. With
-    /// [`PhysicsClock::RealTime`], as many steps as `delta` seconds of
-    /// accumulated time hold (the remainder carries over to the next frame);
-    /// with [`PhysicsClock::EveryFrame`], one. The scene's
+    /// [`PhysicsClock::RealTime`], as many steps as `delta` (game) seconds
+    /// of accumulated time hold (the remainder carries over to the next
+    /// frame); with [`PhysicsClock::EveryFrame`], one (fewer in slow
+    /// motion, none while frozen). The scene's
     /// [`PhysicsSettings`](automata_physics::PhysicsSettings) override
     /// `timestep` and can turn smoothing off. Collision, contact-force and
     /// hit-volume ([`HitEvent`](automata_physics::HitEvent)) events are
@@ -531,7 +564,17 @@ impl WorldState {
             self.smoothing.clear();
         }
         let steps = match clock {
-            PhysicsClock::EveryFrame => 1,
+            // One step a frame at normal speed; in slow motion, one every
+            // few frames.
+            PhysicsClock::EveryFrame => {
+                self.physics_credit += self.clock.last().ratio();
+                let mut steps = 0;
+                while self.physics_credit + 1e-4 >= 1.0 && steps < MAX_PHYSICS_STEPS {
+                    self.physics_credit = (self.physics_credit - 1.0).max(0.0);
+                    steps += 1;
+                }
+                steps
+            }
             PhysicsClock::RealTime { .. } => {
                 self.physics_accumulator += delta.max(0.0);
                 // Whole steps only; a hair of slack so a frame of exactly
@@ -1032,6 +1075,8 @@ impl Application {
                 .unwrap_or_else(|| frame_start.elapsed());
             frame_start = Instant::now();
             self.time.advance(delta);
+            let game = self.world.tick_clock(delta);
+            self.time.set_game_delta(game);
             self.world.events.update();
             debug!(frame = self.time.frame_count(), "frame begin");
 
@@ -1041,8 +1086,7 @@ impl Application {
             }
             if let Some(timestep) = self.config.physics_timestep {
                 self.world.drive_fed_vehicles(feed.drive);
-                self.world
-                    .step_physics(delta.as_secs_f32(), timestep, headless_clock);
+                self.world.step_physics(game, timestep, headless_clock);
             }
             self.world.pump_audio(delta.as_secs_f64());
             let frame = self.time.frame_count();
@@ -1066,10 +1110,10 @@ impl Application {
                 automata_scene::materialize_visuals(world, renderer);
                 automata_scene::load_particle_textures(world, renderer);
             }
-            self.world.run_cutscenes(delta.as_secs_f32(), false);
-            self.world.step_weather(delta.as_secs_f32());
-            self.world.animate(delta.as_secs_f32());
-            self.world.simulate_particles(delta.as_secs_f32());
+            self.world.run_cutscenes(game, false);
+            self.world.step_weather(game);
+            self.world.animate(game);
+            self.world.simulate_particles(game);
             // Record the scene into the throwaway draw list: headless frames
             // exercise the same scene-to-renderer bridge as windowed ones.
             automata_scene::record_draw_list(self.world.scene.world(), &mut draw);
@@ -1569,6 +1613,87 @@ mod tests {
         .unwrap();
         assert_eq!(app.time().frame_count(), 8);
         assert!((app.time().elapsed_seconds() - 2.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_clock_slows_freezes_and_leaves_entities_out() {
+        use automata_physics::{Collider3D, RigidBody};
+        let run = |slow: bool| {
+            let mut app = Application::new(EngineConfig {
+                fixed_delta: Some(0.05),
+                physics_timestep: Some(1.0 / 60.0),
+                ..test_config()
+            });
+            let ball = app.world_mut().scene.spawn((
+                automata_scene::Transform::from_position(glam::Vec3::new(0.0, 50.0, 0.0)),
+                RigidBody::dynamic(),
+                Collider3D::ball(0.5),
+            ));
+            let hero = app
+                .world_mut()
+                .scene
+                .spawn((automata_scene::TimeScale::new(1.0),));
+            let mut seen = Vec::new();
+            let mut frames = 0;
+            app.run(|ctx| {
+                frames += 1;
+                let (real, game) = (ctx.time().delta_seconds(), ctx.time().game_delta_seconds());
+                let step = ctx
+                    .scene()
+                    .world()
+                    .get::<&automata_scene::TimeScale>(hero)
+                    .map(|t| t.step(0.0))
+                    .unwrap();
+                seen.push((real, game, step));
+                if slow && frames == 1 {
+                    ctx.world_state_mut().clock_mut().set_scale(0.5);
+                }
+                if slow && frames == 4 {
+                    ctx.world_state_mut().clock_mut().freeze(0.075);
+                }
+                if frames == 10 {
+                    ctx.request_quit();
+                }
+            })
+            .unwrap();
+            let y = app
+                .world()
+                .scene
+                .world()
+                .get::<&automata_scene::Transform>(ball)
+                .unwrap()
+                .position
+                .y;
+            (seen, y)
+        };
+        let (normal, fell) = run(false);
+        let (slowed, fell_slowly) = run(true);
+        assert!(normal.iter().all(|&(r, g, _)| (r - g).abs() < 1e-6));
+        // From the frame after: half speed, then 0.075 s of freeze over
+        // two frames, then half speed. The hero runs on real time.
+        let game: Vec<f32> = slowed.iter().map(|s| s.1).collect();
+        let want = [
+            0.05, 0.025, 0.025, 0.025, 0.0, 0.0125, 0.025, 0.025, 0.025, 0.025,
+        ];
+        for (g, w) in game.iter().zip(want) {
+            assert!((g - w).abs() < 1e-5, "{game:?}");
+        }
+        assert!(slowed.iter().all(|&(r, _, own)| (r - own).abs() < 1e-6));
+        // The ball fell for less game time.
+        assert!(fell_slowly > fell + 0.5, "{fell_slowly} vs {fell}");
+    }
+
+    #[test]
+    fn flat_out_frames_step_less_often_in_slow_motion() {
+        let mut world = WorldState::default();
+        world.clock_mut().set_scale(0.25);
+        let mut steps = Vec::new();
+        for _ in 0..8 {
+            let game = world.tick_clock(Duration::from_millis(16));
+            world.step_physics(game, 1.0 / 60.0, PhysicsClock::EveryFrame);
+            steps.push(world.physics3d.steps());
+        }
+        assert_eq!(steps, [0, 0, 0, 1, 1, 1, 1, 2]);
     }
 
     #[test]

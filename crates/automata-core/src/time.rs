@@ -15,6 +15,7 @@ pub struct Time {
     delta: Duration,
     elapsed: Duration,
     frame_count: u64,
+    game_delta: f32,
 }
 
 impl Time {
@@ -28,6 +29,15 @@ impl Time {
     #[must_use]
     pub fn delta_seconds(&self) -> f32 {
         self.delta.as_secs_f32()
+    }
+
+    /// Game seconds this frame: [`Self::delta_seconds`] through the world's
+    /// [`GameClock`](automata_scene::GameClock) (its time scale, minus any
+    /// freeze). Animation, particles, cutscenes, weather and physics run
+    /// on it.
+    #[must_use]
+    pub fn game_delta_seconds(&self) -> f32 {
+        self.game_delta
     }
 
     /// Total time elapsed since the main loop started.
@@ -53,6 +63,12 @@ impl Time {
         self.delta = delta;
         self.elapsed += delta;
         self.frame_count += 1;
+        self.game_delta = delta.as_secs_f32();
+    }
+
+    /// Sets this frame's game seconds (after the clock ticked).
+    pub(crate) fn set_game_delta(&mut self, game: f32) {
+        self.game_delta = game;
     }
 }
 

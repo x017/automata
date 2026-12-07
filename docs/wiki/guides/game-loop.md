@@ -17,7 +17,11 @@ frames = game.run(update)
 Every frame, in order:
 
 1. **Time advances** — `ctx.time.delta` (seconds since last frame),
-   `elapsed`, `frame` (1-based counter) are refreshed.
+   `elapsed`, `frame` (1-based counter) are refreshed, and the game clock
+   ticks: `ctx.time.game_delta` is the frame's seconds after the time
+   scale and any freeze (`ctx.time.scale = 0.2`, `ctx.time.freeze(0.05)`).
+   Physics, animation, particles, cutscenes and weather run on game
+   seconds; sound, video and drawing on real ones.
 2. **Events age** — an event sent this frame becomes readable next frame,
    then expires.
 3. **Physics steps** — at a fixed rate (60 a second, or the scene's

@@ -154,6 +154,8 @@ pub struct PlaySession {
     /// `(entity index in doc, ECS entity)` for every entity with a transform.
     map: Vec<(usize, Entity)>,
     accumulator: f32,
+    /// The world's time scale and freezes (`ctx.time.scale`).
+    pub clock: automata_scene::GameClock,
     /// Seconds per physics step: the scene's Physics Settings rate, or
     /// [`TIMESTEP`].
     pub timestep: f32,
@@ -432,6 +434,7 @@ impl PlaySession {
             weather_sound: (automata_scene::WeatherFrame::default(), 0.0),
             problems: Vec::new(),
             weather_remote_told: false,
+            clock: automata_scene::GameClock::default(),
             video_clock: 0.0,
             hud: Vec::new(),
             lock_request: None,
@@ -687,6 +690,7 @@ impl PlaySession {
             snapshots_taken: self.snapshots_taken.clone(),
             cutscene: crate::bridge::cutscene_json(self.scene.world(), &self.doc.base_dir()),
             weather: crate::bridge::weather_json(self.scene.world()),
+            clock: Some(self.clock),
             ..FrameInput::default()
         }
     }
@@ -734,6 +738,9 @@ impl PlaySession {
         self.apply_script_writes(&reply.writes);
         self.apply_cutscene_requests(&reply.cutscene);
         self.apply_weather_requests(&reply.weather);
+        for op in &reply.clock {
+            op.apply(&mut self.clock);
+        }
         self.net.apply(&reply.net);
         self.replicate();
         for s in &reply.sounds {
@@ -1279,6 +1286,10 @@ impl PlaySession {
                             state: self.videos.state(entity),
                         }),
                     hidden: world.satisfies::<&automata_scene::Hidden>(entity),
+                    time_scale: world
+                        .get::<&automata_scene::TimeScale>(entity)
+                        .ok()
+                        .map(|t| t.scale),
                 })
             })
             .collect()
@@ -1371,6 +1382,25 @@ impl PlaySession {
                 .extend(w.vid.iter().map(|&op| video_command(entity, op)));
             if let Some(hidden) = w.hidden {
                 automata_scene::set_visible(self.scene.world_mut(), entity, !hidden);
+            }
+            match w.time_scale {
+                Some(Some(scale)) => {
+                    let world = self.scene.world_mut();
+                    let had = world
+                        .get::<&mut automata_scene::TimeScale>(entity)
+                        .map(|mut own| own.scale = scale)
+                        .is_ok();
+                    if !had {
+                        let _ = world.insert_one(entity, automata_scene::TimeScale::new(scale));
+                    }
+                }
+                Some(None) => {
+                    let _ = self
+                        .scene
+                        .world_mut()
+                        .remove_one::<automata_scene::TimeScale>(entity);
+                }
+                None => {}
             }
             if w.despawn {
                 despawned.push(entity);
@@ -1555,8 +1585,12 @@ impl PlaySession {
             return;
         }
         let skip = std::mem::take(&mut self.skip_cutscene);
-        let frame =
-            automata_scene::run_cutscenes(self.scene.world_mut(), dt.clamp(0.0, 0.25), skip);
+        // Game seconds: real ones through the time scale, minus freezes.
+        // Entities with their own pace step on real time.
+        let real = dt.clamp(0.0, 0.25);
+        automata_scene::begin_entity_time(self.scene.world_mut(), real);
+        let dt = self.clock.tick(real);
+        let frame = automata_scene::run_cutscenes(self.scene.world_mut(), dt, skip);
         for cue in frame.cues {
             if let Some(command) = automata_core::cutscene::video_command(&cue) {
                 self.video_commands.push(command);
@@ -1564,12 +1598,12 @@ impl PlaySession {
                 self.cutscene_cues.push(cue);
             }
         }
-        let weather = automata_scene::step_weather(self.scene.world_mut(), dt.clamp(0.0, 0.25));
+        let weather = automata_scene::step_weather(self.scene.world_mut(), dt);
         let (heard, waited) = &mut self.weather_sound;
         heard.rain = weather.rain;
         heard.wind = weather.wind;
         heard.strikes.extend(weather.strikes);
-        *waited += dt.clamp(0.0, 0.25);
+        *waited += dt;
         if automata_scene::cutscene_holds_input(self.scene.world()) {
             // The built-in controls rest while a cutscene holds the input.
             self.input = PlayInput {
@@ -1577,7 +1611,7 @@ impl PlaySession {
                 ..PlayInput::default()
             };
         }
-        // Animation runs on real time, so it stays smooth between physics
+        // Animation runs every frame, so it stays smooth between physics
         // steps. Feet stand on the colliders.
         let physics = &self.physics;
         let ground = |entity: Entity, from: Vec3, max: f32| {
@@ -1590,7 +1624,7 @@ impl PlaySession {
                 .cast_ray(from, Vec3::NEG_Y, max, &filter)
                 .map(|hit| (hit.point, hit.normal))
         };
-        automata_scene::animate_on(self.scene.world_mut(), dt.clamp(0.0, 0.25), Some(&ground));
+        automata_scene::animate_on(self.scene.world_mut(), dt, Some(&ground));
         // Attributes a keyframe clip animates go on into the display
         // document, where scripts read them.
         for entity in automata_core::apply_keyed_values(self.scene.world_mut()) {
@@ -1605,7 +1639,7 @@ impl PlaySession {
                 entry.data.attributes.clone_from(&have.0);
             }
         }
-        automata_scene::animate_sprites(self.scene.world_mut(), dt.clamp(0.0, 0.25));
+        automata_scene::animate_sprites(self.scene.world_mut(), dt);
         let smooth = self.smoothing_on();
         self.smoothing.restore(self.scene.world_mut());
         if !smooth {
@@ -1625,7 +1659,7 @@ impl PlaySession {
         }
         self.physics.begin_frame();
         self.physics2d.begin_frame();
-        self.accumulator += dt.clamp(0.0, 0.25);
+        self.accumulator += dt;
         let mut steps = 0;
         while self.accumulator >= self.timestep && steps < MAX_STEPS {
             self.accumulator -= self.timestep;
@@ -1646,20 +1680,24 @@ impl PlaySession {
         if steps > 0 || (smooth && !self.smoothing.is_empty()) {
             self.write_back();
         }
-        if steps > 0 {
+        if steps > 0 || automata_scene::has_time_scales(self.scene.world()) {
+            // Emitters keeping their own pace run even while the world's
+            // frozen.
             #[allow(clippy::cast_precision_loss)] // a handful of steps
             automata_physics::simulate_particles(
                 self.scene.world_mut(),
                 &self.physics,
                 steps as f32 * self.timestep,
             );
+        }
+        if steps > 0 {
             // Vehicles' wheels spin, steer and ride their suspension.
             automata_physics::pose_wheels(self.scene.world_mut());
             // The models moved: what's attached to them follows.
             automata_scene::attach_to_bones(self.scene.world_mut());
         }
         // 2D cameras chase their targets where they ended up.
-        automata_scene::follow_cameras_2d(self.scene.world_mut(), dt.clamp(0.0, 0.25));
+        automata_scene::follow_cameras_2d(self.scene.world_mut(), dt);
         automata_scene::propagate_transforms(self.scene.world_mut());
     }
 

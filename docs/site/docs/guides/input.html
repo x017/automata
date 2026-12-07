@@ -107,13 +107,20 @@ them, so the same script reads the same names everywhere.</p>
 triggers, <code>LEFT_THUMB</code>/<code>RIGHT_THUMB</code> (stick clicks), d-pad. Axes:
 <code>LEFT_STICK_X/Y</code>, <code>RIGHT_STICK_X/Y</code>, and more — all in <code>GamepadButton</code> /
 <code>GamepadAxis</code>.</p>
+<h2 id="buffered-presses-and-holds">Buffered presses and holds<a class="anchor" href="#buffered-presses-and-holds" aria-label="Link to this section">#</a></h2>
+<p>Behaviour scripts can ask whether something was pressed a moment ago and
+not acted on yet, and how long it has been held:
+<code>ctx.input.buffered(&quot;jump&quot;, 0.15)</code> (True once per press, for jump
+buffering and queued moves) and <code>ctx.input.held_for(&quot;fire&quot;)</code> (seconds, for
+charge-ups). Both use real time, so slow motion doesn't stretch the
+window. See <a href="../oberon/scripting.html#buffered-presses-and-held-buttons">Buffered presses</a>.</p>
 <h2 id="see-also">See also<a class="anchor" href="#see-also" aria-label="Link to this section">#</a></h2>
 <ul><li><a href="game-loop.html">The Game Loop</a> — where the snapshot comes from</li><li><a href="touch-controls.html">Touch controls</a> — on-screen sticks and buttons</li><li><a href="../cookbook.html#input">Cookbook</a> — double-tap dash, input buffering</li><li><a href="../api-reference.html#input">API Reference</a></li></ul>
     </article>
     <footer class="pager"><a class="prev" href="cameras.html"><small>Previous</small>Cameras</a><a class="next" href="touch-controls.html"><small>Next</small>Touch controls</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/guides/input.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#the-snapshot">The snapshot</a></li><li class="l2"><a href="#action-maps-the-layer-youll-actually-use">Action maps: the layer you'll actually use</a></li><li class="l3"><a href="#binding-kinds">Binding kinds</a></li><li class="l2"><a href="#touch">Touch</a></li><li class="l2"><a href="#gamepads">Gamepads</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#the-snapshot">The snapshot</a></li><li class="l2"><a href="#action-maps-the-layer-youll-actually-use">Action maps: the layer you'll actually use</a></li><li class="l3"><a href="#binding-kinds">Binding kinds</a></li><li class="l2"><a href="#touch">Touch</a></li><li class="l2"><a href="#gamepads">Gamepads</a></li><li class="l2"><a href="#buffered-presses-and-holds">Buffered presses and holds</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

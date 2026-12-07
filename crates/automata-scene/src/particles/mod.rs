@@ -1597,15 +1597,18 @@ fn step_emitters(world: &mut SceneWorld, dt: f32, replay: bool, rays: Option<Par
     // Editors' previews always show the whole effect.
     let eye = if replay { None } else { camera_position(world) };
     let mut finished = Vec::new();
-    for (entity, (emitter, state, global, gpu)) in &mut world.query::<(
+    let world_dt = dt;
+    for (entity, (emitter, state, global, gpu, own)) in &mut world.query::<(
         hecs::Entity,
         (
             &ParticleEmitter,
             &mut ParticleState,
             Option<&GlobalTransform>,
             Option<&GpuParticles>,
+            Option<&crate::TimeScale>,
         ),
     )>() {
+        let dt = crate::local_dt(own, world_dt);
         let place = global.map_or(Mat4::IDENTITY, GlobalTransform::matrix);
         let lod = eye.map_or(1.0, |eye| {
             emitter.lod_at(eye.distance(place.transform_point3(Vec3::ZERO)))

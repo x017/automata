@@ -17,19 +17,134 @@ use crate::gamepads::{PyGamepadEvent, PyGamepads};
 use crate::keys;
 use crate::scene::SceneView;
 
-/// Frame timing information.
-#[pyclass(name = "FrameTime", module = "automata._core", frozen)]
-#[derive(Debug, Clone, Copy)]
+/// Changes to the world's game clock asked for during a frame, applied
+/// after the callback returns.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub struct ClockRequests {
+    /// The new time scale.
+    pub scale: Option<f32>,
+    /// A freeze to start, in real seconds.
+    pub freeze: Option<f32>,
+    /// End the freeze running (before any new one).
+    pub unfreeze: bool,
+}
+
+impl ClockRequests {
+    /// Applies the requests to `clock`.
+    pub fn apply(&self, clock: &mut automata_scene::GameClock) {
+        if let Some(scale) = self.scale {
+            clock.set_scale(scale);
+        }
+        if self.unfreeze {
+            clock.unfreeze();
+        }
+        if let Some(seconds) = self.freeze {
+            clock.freeze(seconds);
+        }
+    }
+}
+
+/// Shared clock requests between the frame's `ctx.time` and the game loop.
+pub type ClockQueue = Rc<RefCell<ClockRequests>>;
+
+/// Frame timing information, and the world's time scale.
+#[pyclass(name = "FrameTime", unsendable, module = "automata._core")]
+#[derive(Debug, Clone)]
 pub struct FrameTime {
-    /// Seconds since the previous frame.
+    /// Real seconds since the previous frame.
     #[pyo3(get)]
     pub delta: f64,
-    /// Seconds since the game started.
+    /// Real seconds since the game started.
     #[pyo3(get)]
     pub elapsed: f64,
     /// Number of frames since the game started (the current frame included).
     #[pyo3(get)]
     pub frame: u64,
+    /// Game seconds this frame: `delta` through the time scale, minus any
+    /// freeze. Animation, particles, cutscenes, weather and physics ran on
+    /// it.
+    #[pyo3(get)]
+    pub game_delta: f64,
+    clock: automata_scene::GameClock,
+    requests: ClockQueue,
+}
+
+impl FrameTime {
+    /// The frame's timing; `clock` is the world's (already ticked) and
+    /// `requests` collects changes to it.
+    #[must_use]
+    pub fn new(
+        time: &automata_core::Time,
+        clock: automata_scene::GameClock,
+        requests: ClockQueue,
+    ) -> Self {
+        Self {
+            delta: time.delta().as_secs_f64(),
+            elapsed: time.elapsed_seconds(),
+            frame: time.frame_count(),
+            game_delta: f64::from(time.game_delta_seconds()),
+            clock,
+            requests,
+        }
+    }
+}
+
+#[pymethods]
+impl FrameTime {
+    /// The world's time scale: 1 is normal speed, 0.2 slow motion, 0
+    /// stopped, 2 twice as fast (up to 20). Setting it takes effect from
+    /// the next frame.
+    #[getter]
+    fn scale(&self) -> f32 {
+        self.requests.borrow().scale.unwrap_or(self.clock.scale())
+    }
+
+    #[setter]
+    fn set_scale(&self, scale: f32) -> PyResult<()> {
+        if !scale.is_finite() || scale < 0.0 {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "the time scale is a number from 0, not {scale}"
+            )));
+        }
+        self.requests.borrow_mut().scale = Some(scale.min(automata_scene::MAX_TIME_SCALE));
+        Ok(())
+    }
+
+    /// Stops game time for `seconds` of real time (a hit-stop, a photo
+    /// mode), from the next frame. A longer freeze already running stays.
+    fn freeze(&self, seconds: f32) -> PyResult<()> {
+        if !seconds.is_finite() || seconds < 0.0 {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "freeze takes a number of seconds from 0, not {seconds}"
+            )));
+        }
+        let mut requests = self.requests.borrow_mut();
+        requests.freeze = Some(requests.freeze.unwrap_or(0.0).max(seconds));
+        Ok(())
+    }
+
+    /// Ends a freeze (from the next frame).
+    fn unfreeze(&self) {
+        let mut requests = self.requests.borrow_mut();
+        requests.unfreeze = true;
+        requests.freeze = None;
+    }
+
+    /// Real seconds of freeze left as the frame started (0: not frozen).
+    #[getter]
+    fn frozen_for(&self) -> f32 {
+        self.clock.frozen_for()
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "FrameTime(frame={}, delta={:.4}, game_delta={:.4}, scale={})",
+            self.frame,
+            self.delta,
+            self.game_delta,
+            self.scale()
+        )
+    }
 }
 
 /// Modifier key state at the start of the frame.

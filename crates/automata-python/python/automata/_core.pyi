@@ -1111,11 +1111,29 @@ class Scene:
         ...
 
 class FrameTime:
-    """Frame timing information."""
+    """Frame timing information, and the world's time scale."""
 
     delta: float
+    """Real seconds since the previous frame."""
     elapsed: float
     frame: int
+    game_delta: float
+    """Game seconds this frame: ``delta`` through the time scale, minus
+    any freeze. Animation, particles, cutscenes, weather and physics ran on
+    it."""
+    frozen_for: float
+    """Real seconds of freeze left (0: not frozen)."""
+    @property
+    def scale(self) -> float:
+        """The world's time scale (1 normal, 0 stopped, up to 20). Setting
+        it takes effect from the next frame."""
+    @scale.setter
+    def scale(self, value: float) -> None: ...
+    def freeze(self, seconds: float) -> None:
+        """Stops game time for ``seconds`` of real time, from the next
+        frame (a longer freeze already running stays)."""
+    def unfreeze(self) -> None:
+        """Ends a freeze (from the next frame)."""
 
 class Modifiers:
     """Modifier key state at the start of the frame."""
@@ -1278,6 +1296,13 @@ class EntityView:
         still block). Setting it shows or hides it after the callback."""
     @visible.setter
     def visible(self, value: bool) -> None: ...
+    @property
+    def time_scale(self) -> Optional[float]:
+        """Its own pace (a share of real time, kept through the world's
+        slow motion and freezes), or None on the world's clock. Setting it
+        applies after the callback."""
+    @time_scale.setter
+    def time_scale(self, value: Optional[float]) -> None: ...
     @property
     def character_velocity(self) -> Optional[Vec3]: ...
     @character_velocity.setter

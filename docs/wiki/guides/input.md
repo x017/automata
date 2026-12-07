@@ -113,6 +113,15 @@ triggers, `LEFT_THUMB`/`RIGHT_THUMB` (stick clicks), d-pad. Axes:
 `LEFT_STICK_X/Y`, `RIGHT_STICK_X/Y`, and more — all in `GamepadButton` /
 `GamepadAxis`.
 
+## Buffered presses and holds
+
+Behaviour scripts can ask whether something was pressed a moment ago and
+not acted on yet, and how long it has been held:
+`ctx.input.buffered("jump", 0.15)` (True once per press, for jump
+buffering and queued moves) and `ctx.input.held_for("fire")` (seconds, for
+charge-ups). Both use real time, so slow motion doesn't stretch the
+window. See [Buffered presses](../oberon/scripting.md#buffered-presses-and-held-buttons).
+
 ## See also
 
 - [The Game Loop](game-loop.md) — where the snapshot comes from

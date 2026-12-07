@@ -680,8 +680,8 @@ pub fn ortho_camera_for(camera: &Camera2D) -> automata_renderer::Camera3D {
 /// Plays every sprite's clip, and every map's animated rule tiles,
 /// forward by `dt` seconds.
 pub fn animate_sprites(world: &mut SceneWorld, dt: f32) {
-    for sprite in world.query_mut::<&mut Sprite2D>() {
-        sprite.advance(dt);
+    for (sprite, own) in world.query_mut::<(&mut Sprite2D, Option<&crate::TimeScale>)>() {
+        sprite.advance(crate::local_dt(own, dt));
     }
     let mut fresh = Vec::new();
     for (entity, _, clock) in world.query_mut::<(hecs::Entity, &Tilemap, Option<&mut TileClock>)>()

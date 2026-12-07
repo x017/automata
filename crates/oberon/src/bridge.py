@@ -577,6 +577,8 @@ class BridgeBackend(api.Backend):
         self.cut_ops = []  # ctx.cutscene's requests, sent back with the reply
         self.weather = None  # the scene's weather, from each frame
         self.wx_ops = []  # ctx.weather's requests, sent back with the reply
+        self.clock = None  # Play's clock: [scale, frozen_for, game seconds]
+        self.clock_ops = []  # ctx.time's changes, sent back with the reply
 
     def networking(self):
         return True  # Oberon runs the session; requests go back in the reply
@@ -718,6 +720,12 @@ class BridgeBackend(api.Backend):
 
     def weather_request(self, op):
         self.wx_ops.append(list(op))
+
+    def time_state(self):
+        return None if not self.clock else tuple(self.clock)
+
+    def time_request(self, op):
+        self.clock_ops.append(list(op))
 
     def source_playing(self, entity):
         return entity.id in self.playing
@@ -915,6 +923,8 @@ class Runner:
         self.backend.cutscene = msg.get("cut")
         # The scene's weather ({"cur", "tgt", "preset", "fade", "strikes"}).
         self.backend.weather = msg.get("wx")
+        # Play's game clock before the frame's tick: [scale, frozen_for].
+        clock = msg.get("clock")
         # [step, "hash"] as the frame starts, and the steps the last reply's
         # snapshots were taken at.
         phys = msg.get("phys")
@@ -930,6 +940,14 @@ class Runner:
         live = dict(run) if run else {"dt": int(round(float(msg.get("dt", 0.0)) * 1e9))}
         tick = self.replays.begin_frame(live, msg.get("screen"))
         delta = api._ns_seconds(int(tick.get("dt") or 0)) if run else msg.get("dt", 0.0)
+        self.backend.clock = None
+        if clock:
+            # The tick Play will make with this delta (a replay's when one
+            # plays, as Play steps with the reply's), clamped as Play does.
+            c = api._Clock()
+            c.scale, c.freeze = float(clock[0]), float(clock[1])
+            game = c.tick(min(float(delta), 0.25))
+            self.backend.clock = (c.scale, c.freeze, game)
         out = self.host.frame(
             msg.get("entities", []),
             delta=delta,
@@ -969,6 +987,9 @@ class Runner:
         if self.backend.wx_ops:
             reply["wx"] = self.backend.wx_ops
             self.backend.wx_ops = []
+        if self.backend.clock_ops:
+            reply["clock"] = self.backend.clock_ops
+            self.backend.clock_ops = []
         if self.backend.splashes:
             reply["splashes"] = self.backend.splashes
             self.backend.splashes = []

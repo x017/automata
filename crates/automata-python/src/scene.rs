@@ -708,6 +708,9 @@ pub struct FrameWrites {
     pub sprites: Vec<(u64, automata_scene::SpriteEdit)>,
     /// Entities dropping through one-way colliders, for how many seconds.
     pub drops: Vec<(u64, f32)>,
+    /// Entities given their own pace (`Some(scale)`) or put back on the
+    /// world's clock (`None`), in call order.
+    pub time_scales: Vec<(u64, Option<f32>)>,
     /// Entities shown (`true`) or hidden, keyed by entity bits.
     pub visibility: HashMap<u64, bool>,
 }
@@ -852,6 +855,25 @@ pub fn apply_writes(scene: &mut Scene, writes: &WriteQueue) {
             edit.apply(scene.world_mut(), entity);
         }
     }
+    for (bits, scale) in drained.time_scales {
+        if let Some(entity) = EntityId::from_bits(bits) {
+            let world = scene.world_mut();
+            match scale {
+                Some(scale) if world.contains(entity) => {
+                    let own = automata_scene::TimeScale::new(scale);
+                    if let Ok(mut have) = world.get::<&mut automata_scene::TimeScale>(entity) {
+                        have.scale = own.scale;
+                        continue;
+                    }
+                    let _ = world.insert_one(entity, own);
+                }
+                Some(_) => {}
+                None => {
+                    let _ = world.remove_one::<automata_scene::TimeScale>(entity);
+                }
+            }
+        }
+    }
     for (bits, seconds) in drained.drops {
         if let Some(entity) = EntityId::from_bits(bits) {
             if scene.world().contains(entity) {
@@ -929,6 +951,7 @@ struct EntitySnapshot {
     ragdoll: Option<automata_scene::RagdollStatus>,
     sprite: Option<automata_scene::Sprite2D>,
     hidden: bool,
+    time_scale: Option<f32>,
 }
 
 /// A hit volume, its state and its owner (entity bits, when that isn't
@@ -1046,6 +1069,10 @@ impl SceneView {
                             .ok()
                             .map(|s| (*s).clone()),
                         hidden: world.satisfies::<&automata_scene::Hidden>(id),
+                        time_scale: world
+                            .get::<&automata_scene::TimeScale>(id)
+                            .ok()
+                            .map(|t| t.scale),
                     }
                 },
             )
@@ -1254,6 +1281,7 @@ pub struct EntityView {
     ragdoll: Option<automata_scene::RagdollStatus>,
     sprite: Option<automata_scene::Sprite2D>,
     hidden: bool,
+    time_scale: Option<f32>,
     writes: WriteQueue,
 }
 
@@ -1281,6 +1309,7 @@ impl EntityView {
             ragdoll: snapshot.ragdoll.clone(),
             sprite: snapshot.sprite.clone(),
             hidden: snapshot.hidden,
+            time_scale: snapshot.time_scale,
             writes,
         }
     }
@@ -1339,6 +1368,31 @@ impl EntityView {
     #[setter]
     fn set_visible(&self, visible: bool) {
         self.writes.borrow_mut().visibility.insert(self.id, visible);
+    }
+
+    /// The entity's own time scale (a `TimeScale`, at the start of the
+    /// frame): it runs at that share of real time whatever the world's
+    /// scale, freezes included. `None` follows the world's clock.
+    #[getter]
+    fn time_scale(&self) -> Option<f32> {
+        self.time_scale
+    }
+
+    /// Queues giving the entity its own pace (`1.0`: full speed while the
+    /// world is slowed or frozen) or, with `None`, putting it back on the
+    /// world's clock (applied after the callback).
+    #[setter]
+    fn set_time_scale(&mut self, scale: Option<f32>) -> PyResult<()> {
+        if scale.is_some_and(|s| !s.is_finite() || s < 0.0) {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "time_scale is a number from 0 (or None), not {}",
+                scale.unwrap_or_default()
+            )));
+        }
+        let scale = scale.map(|s| s.min(automata_scene::MAX_TIME_SCALE));
+        self.time_scale = scale;
+        self.writes.borrow_mut().time_scales.push((self.id, scale));
+        Ok(())
     }
 
     /// The entity's character-controller velocity at the start of the
