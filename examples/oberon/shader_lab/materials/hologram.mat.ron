@@ -3,6 +3,5 @@
 // relative to this file's folder.
 (
     color: (1.0, 1.0, 1.0, 1.0),
-    shader: "../shaders/hologram.wgsl",
-    shader_params: [0.25, 0.85, 1.0, 7.0, 0.5],
+    shader: "../shaders/hologram.shader.ron",
 )

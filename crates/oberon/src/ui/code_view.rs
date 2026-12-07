@@ -137,6 +137,11 @@ impl Ui {
             self.drain_code_events();
             return handled;
         }
+        if self.shader_graph_shown() {
+            let handled = self.shader_graph_key(key, mods);
+            self.drain_code_events();
+            return handled;
+        }
         let handled = self.code.key(key, mods);
         self.drain_code_events();
         handled
@@ -163,6 +168,7 @@ impl Ui {
             || self.material_editor_shown()
             || self.particle_editor_shown()
             || self.anim_editor_shown()
+            || self.shader_graph_shown()
         {
             return;
         }
@@ -615,6 +621,21 @@ impl Ui {
             }
             let bar = Rect::new(rect.x, rect.y, rect.w, 30.0);
             self.anim_source_bar(canvas, bar);
+            rect = Rect::new(rect.x, rect.y + bar.h, rect.w, (rect.h - bar.h).max(0.0));
+        }
+        // And shader graphs in the Shader Graph editor.
+        if let Some(idx) = self.code.active.filter(|&i| {
+            self.code
+                .tabs
+                .get(i)
+                .is_some_and(|t| automata_assets::shader_graph::is_shader_graph_path(&t.path))
+        }) {
+            if self.shader_graph_shown() {
+                self.shader_graph_doc_view(canvas, rect, idx);
+                return;
+            }
+            let bar = Rect::new(rect.x, rect.y, rect.w, 30.0);
+            self.shader_source_bar(canvas, bar);
             rect = Rect::new(rect.x, rect.y + bar.h, rect.w, (rect.h - bar.h).max(0.0));
         }
         // The editor's own zoom: draw in a space scaled by `k` on top of the

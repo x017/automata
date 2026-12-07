@@ -47,7 +47,9 @@ def test_every_shader_passes_the_engine_checks():
 
 
 def test_every_graph_passes_the_checks_and_is_saved_fresh():
-    assert sorted(build_level.GRAPHS) == ["force_field", "night_vision"]
+    assert sorted(build_level.GRAPHS) == [
+        "dissolve", "force_field", "hologram", "lava", "night_vision"
+    ]
     for name, make in build_level.GRAPHS.items():
         path = os.path.join(SHADERS, f"{name}.shader.ron")
         assert at.check_shader(path) is None, name
@@ -68,6 +70,55 @@ def test_the_force_field_glows_at_its_rim_and_is_see_through():
     assert "out.color.a = node_alpha;" in code
     # Its numbers: colour, brightness, flow speed, see-through.
     assert [p[1] for p in build_level.force_field().params] == ["p0.xyz", "p0.w", "p1.x", "p1.y"]
+
+
+# The numbers the hand-written versions were shown with: the graphs'
+# defaults are the same, slot for slot, so either version looks the same.
+FIRST_NUMBERS = {
+    "hologram": [0.25, 0.85, 1.0, 7.0, 0.5],
+    "dissolve": [0.0, 0.6, 3.0, 1.0, 0.45, 0.1, 6.0],
+    "lava": [1.0, 4.0, 3.0],
+}
+
+
+@pytest.mark.parametrize("name", sorted(FIRST_NUMBERS))
+def test_the_rebuilt_materials_keep_their_numbers(name):
+    graph = build_level.GRAPHS[name]()
+    numbers = [v for _, _, value in graph.params for v in value]
+    assert numbers == pytest.approx(FIRST_NUMBERS[name])
+    # The materials wear the graph, and the WGSL original stays beside it.
+    assert build_level.MATERIALS[name]["shader"] == f"../shaders/{name}.shader.ron"
+    assert os.path.isfile(os.path.join(SHADERS, f"{name}.wgsl"))
+    # Every node has a place on the canvas (the file stays readable text).
+    with open(os.path.join(SHADERS, f"{name}.shader.ron"), encoding="utf-8") as f:
+        lines = [line for line in f if "op: " in line]
+    assert len(lines) == len(graph.nodes)
+    assert all("at: (" in line for line in lines)
+
+
+def test_the_hologram_is_see_through_with_scanlines_and_flicker():
+    graph = build_level.hologram()
+    code = graph.wgsl()
+    assert "fresnel" in code or "pow(1.0 - clamp(abs(dot(in.normal, in.view))" in code
+    assert "sin(" in code and "floor(" in code
+    assert "out.color.a = node_see_through;" in code
+    assert "out.emissive = node_light;" in code
+    assert [title for title, _ in graph.groups] == ["Scanlines", "Flicker"]
+    assert len(graph.comments) == 1
+
+
+def test_the_dissolve_cuts_out_and_glows_at_the_edge():
+    code = build_level.dissolve().wgsl()
+    assert "discard" in code
+    assert "smoothstep(" in code
+    assert "out.emissive = node_light;" in code
+
+
+def test_the_lava_glows_where_it_is_hot():
+    code = build_level.lava().wgsl()
+    assert code.count("noise3(") >= 3
+    assert "out.emissive = node_glow;" in code
+    assert "out.roughness = node_rough;" in code
 
 
 def test_every_shader_documents_its_numbers():

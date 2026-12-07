@@ -153,7 +153,7 @@ pub enum AnimAction {
     RemoveCondition(usize),
     /// Test parameter (second) in condition (first).
     CondParam(usize, usize),
-    /// Change condition (first)'s test (see [`cond_op`]).
+    /// Change condition (first)'s test (see `cond_op`).
     CondOp(usize, u8),
     /// Add the model's bone `i` to the layer's mask.
     AddMaskBone(usize),

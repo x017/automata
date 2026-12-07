@@ -1,0 +1,46 @@
+// A shader graph: nodes that compile to a material shader (fn material)
+// or a post effect (fn post). Inputs link to other nodes by id ("noise",
+// "tint.rgb") or hold numbers; param nodes are the shader numbers (p0, p1)
+// a material or Post Shader sets.
+(
+    kind: material,
+    nodes: [
+        (id: "speed", op: "param", name: "Flow Speed", value: [1.0], at: (-3120.0, -280.0)),
+        (id: "size", op: "param", name: "Pattern Size", value: [4.0], at: (-3380.0, -180.0)),
+        (id: "brightness", op: "param", name: "Glow Brightness", value: [3.0], at: (-780.0, -180.0)),
+        (id: "surface", op: "uv", at: (-3380.0, 0.0)),
+        (id: "spread", op: "multiply", inputs: {"a": "surface", "b": "size"}, at: (-3120.0, 100.0)),
+        (id: "p", op: "combine", inputs: {"x": "spread.x", "y": "spread.y"}, at: (-2860.0, -0.0)),
+        (id: "clock", op: "time", at: (-3120.0, -80.0)),
+        (id: "drift", op: "multiply", inputs: {"a": "clock", "b": "speed"}, at: (-2860.0, -220.0)),
+        (id: "flow", op: "multiply", inputs: {"a": "drift", "b": [0.1, 0.0, 0.05]}, at: (-2600.0, -200.0)),
+        (id: "p1", op: "add", inputs: {"a": "p.xyz", "b": "flow"}, at: (-2340.0, -200.0)),
+        (id: "big", op: "noise", inputs: {"p": "p1"}, at: (-2080.0, -80.0)),
+        (id: "p2_scaled", op: "multiply", inputs: {"a": "p.xyz", "b": 2.3}, at: (-2600.0, 20.0)),
+        (id: "p2", op: "subtract", inputs: {"a": "p2_scaled", "b": "flow"}, at: (-2340.0, 20.0)),
+        (id: "middle", op: "noise", inputs: {"p": "p2"}, at: (-2080.0, 120.0)),
+        (id: "p3", op: "multiply", inputs: {"a": "p.xyz", "b": 5.1}, at: (-2080.0, -300.0)),
+        (id: "small", op: "noise", inputs: {"p": "p3"}, at: (-1820.0, -300.0)),
+        (id: "big_part", op: "multiply", inputs: {"a": "big", "b": 0.6}, at: (-1820.0, -80.0)),
+        (id: "middle_part", op: "multiply", inputs: {"a": "middle", "b": 0.3}, at: (-1820.0, 120.0)),
+        (id: "small_part", op: "multiply", inputs: {"a": "small", "b": 0.1}, at: (-1560.0, -200.0)),
+        (id: "big_middle", op: "add", inputs: {"a": "big_part", "b": "middle_part"}, at: (-1560.0, 20.0)),
+        (id: "pattern", op: "add", inputs: {"a": "big_middle", "b": "small_part"}, at: (-1300.0, -80.0)),
+        (id: "heat", op: "smoothstep", inputs: {"from": 0.45, "to": 0.72, "x": "pattern"}, at: (-1040.0, -100.0)),
+        (id: "rock", op: "mix", inputs: {"a": [0.07, 0.05, 0.04], "b": [0.9, 0.3, 0.05], "t": "heat"}, at: (-260.0, -320.0)),
+        (id: "heat2", op: "multiply", inputs: {"a": "heat", "b": "heat"}, at: (-780.0, 0.0)),
+        (id: "strength", op: "multiply", inputs: {"a": "heat2", "b": "brightness"}, at: (-520.0, -80.0)),
+        (id: "glow", op: "multiply", inputs: {"a": [1.0, 0.35, 0.05], "b": "strength"}, at: (-260.0, 140.0)),
+        (id: "rough", op: "mix", inputs: {"a": 0.95, "b": 0.5, "t": "heat"}, at: (-260.0, -80.0)),
+    ],
+    output: {
+        "color": "rock",
+        "emissive": "glow",
+        "metallic": 0.0,
+        "roughness": "rough",
+    },
+    output_at: (0.0, -80.0),
+    groups: [
+        (title: "Three layers of noise", nodes: ["p1", "big", "p2_scaled", "p2", "middle", "p3", "small", "big_part", "middle_part", "small_part", "big_middle", "pattern"]),
+    ],
+)

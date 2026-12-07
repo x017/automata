@@ -243,12 +243,68 @@ you type, on the node's line) and `automata check` all report it, and the
 surface keeps its standard look until you fix it.
 
 **The generated code** starts with a comment listing which numbers each
-param takes. To see it, call `at.ShaderGraph.load(path).wgsl()` in Python.
-To keep working on a graph as code, paste that into a `.wgsl` file. Until
-Oberon's graph editor arrives, edit graphs as text: double-click one in the
-Files panel. To make one, choose a material's **Shader ▸ Choose…** (or
-**File ▸ New Material Shader…** / **New Post Shader…**) and type a name
-ending in `.shader.ron`. It starts from a working template.
+param takes. Oberon shows it with **View Code** (below); in Python, call
+`at.ShaderGraph.load(path).wgsl()`.
+
+To make a graph, choose a material's **Shader ▸ Choose…** (or **File ▸ New
+Material Shader…** / **New Post Shader…**) and type a name ending in
+`.shader.ron`. It starts from a working template.
+
+**Optional extras in the file**, used only by the editor: `output_at` (where
+the Output box sits), `groups: [("Title", ["node", "node"])]` and
+`comments: [("A note", (x, y))]`. The shader is the same with or without
+them, and they stay readable text.
+
+### The Shader Graph editor
+
+Double-click a `.shader.ron` in the Files panel and it opens in a tab with
+three parts: the node canvas, a big live preview, and a panel showing what
+you've selected.
+
+**The canvas.** Each node is a box. Its inputs are on the left, its result
+is on the right, and a small picture shows what it makes on a sphere (for
+post graphs, on the screen). The **Output** box on the far right lists what
+the graph sets.
+
+- **Add a node:** right-click (or double-click) empty canvas, or use the
+  **Add** button. Nodes are sorted into groups such as Values, Arithmetic
+  and Shaping.
+- **Connect:** drag from a node's right edge onto another node's input, or
+  onto a row of the Output. Drag a linked input away to unlink it.
+- **Move, select, pan:** drag a node to move it, Shift-drag to select
+  several with a box, and drag empty canvas to pan. The scroll wheel zooms.
+- **Change a node:** click it and the right-hand panel shows its operation,
+  its inputs (type numbers, or pick how many numbers a value holds) and,
+  for a `param`, its name and default.
+- **Group and comment:** select nodes and press Ctrl+G (or right-click ▸
+  **Group**) to box them under a title. Dragging the title moves the whole
+  group. Right-click ▸ **Add Comment** drops a note on the canvas.
+- **Tidy:** the **Tidy** button (or right-click ▸ **Tidy Up**) lays every
+  node out in columns, each to the left of what it feeds. **Frame** (or F)
+  fits everything in view.
+- Ctrl+D copies the selection, Delete removes it, and right-click on a
+  node ▸ **Use as the Output's …** feeds an output straight from it.
+
+**The live preview** shows the finished material on a **Sphere**, **Cube**,
+**Plane**, or the **Selected** object's own mesh, lit like the material
+editor's preview. A post graph shows as the look over a simple scene.
+Animated graphs (anything using `time`) keep moving. **Pictures** turns the
+small node pictures off if you'd rather have a cleaner canvas.
+
+**Changes show everywhere at once.** Every edit updates every object
+wearing the graph straight away, even before you save. Ctrl+S saves, and
+closing the tab without saving puts things back.
+
+**View Code** shows the WGSL the graph becomes, beside the canvas. Click a
+line to select the node that wrote it, and selecting a node highlights its
+lines. **Convert to Code** writes that code to a `.wgsl` file next to the
+graph, switches the materials using the graph over to it (keeping their
+numbers), and opens it, so you can carry on by hand.
+
+**Undo and text.** Every edit is one step of Ctrl+Z / Ctrl+Y. **Edit as
+Text** shows the same file as text; edit it there and the canvas follows.
+A problem in the graph shows on its node in red (hover it for the
+message) and in the status bar under the canvas.
 
 ## In the scene file
 
@@ -290,7 +346,10 @@ tests. It takes graphs too. `at.ShaderGraph` builds, loads
 (`ShaderGraph.load`) and saves graphs. Node inputs are keyword arguments
 (a string links to a node, numbers are values). `.param`, `.number` and
 `.input` add those nodes, and `ShaderGraph.ops()` and
-`ShaderGraph.describe("mix")` list what's available. Material shaders are named in the `.mat.ron` file, and
+`ShaderGraph.describe("mix")` list what's available. For the editor's
+canvas, `.tidy()` lays the nodes out, `.group("Title", ["a", "b"])` boxes
+some under a title, and `.comment("A note", at=(x, y))` adds a note; read
+them back with `.groups` and `.comments`. Material shaders are named in the `.mat.ron` file, and
 `MeshRenderer(material=...)` picks those up.
 
 ## Exporting
@@ -305,13 +364,16 @@ tests. It takes graphs too. `at.ShaderGraph` builds, loads
 ## The Shader Lab
 
 `examples/oberon/shader_lab/` has four showpieces with material shaders and
-four post effects to switch between. Two of them are shader graphs:
+four post effects to switch between. All four materials are shader graphs,
+and the hologram, dissolve and lava looks are also there as the
+hand-written `.wgsl` they started as, to compare:
 
 | Shader | Kind | Shows |
 |---|---|---|
-| `hologram` | material | see-through, a bright rim, rolling scanlines, flicker |
-| `dissolve` | material | burning away through noise with a glowing edge (`discard`) |
-| `lava` | material | drifting crust over glowing rock, all from `noise3` |
+| `hologram.shader.ron` | material graph | see-through, a bright rim, rolling scanlines, flicker (grouped and commented) |
+| `dissolve.shader.ron` | material graph | burning away through noise with a glowing edge (`cutout`) |
+| `lava.shader.ron` | material graph | drifting crust over glowing rock, from three layers of `noise` |
+| `hologram`, `dissolve`, `lava` | material | the same three, hand-written (`discard`, `noise3`) |
 | `force_field.shader.ron` | material graph | a see-through shield: a `fresnel` rim and noise bands flowing up it |
 | `crt` | post | a curved old monitor: scanlines, colour fringes, vignette |
 | `ink` | post | comic outlines (edge detection with `image_pixel`) and flat colour bands |
@@ -322,8 +384,9 @@ four post effects to switch between. Two of them are shader graphs:
 cargo run -p oberon --release examples/oberon/shader_lab/level.ron
 ```
 
-Open `shaders/lava.wgsl`, change `0.9, 0.3, 0.05` to another colour and
-save. To switch the post effect, drag `shaders/ink.wgsl` onto the **Look**
+Open `shaders/lava.shader.ron` to see it in the Shader Graph editor: click
+the `rock` node and change its `b` colour, and the Lava Ball changes at
+once. Or open `shaders/lava.wgsl`, the same look written by hand. To switch the post effect, drag `shaders/ink.wgsl` onto the **Look**
 entity. Its numbers stay as they were, so set **p0** to `0.85, 0.12, 4, 0`
 (each shader's header says what its numbers do; `build_level.py` lists a
 good start for each in `POST_EFFECTS`).

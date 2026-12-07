@@ -68,6 +68,8 @@ pub struct ViewportRenderer {
     clip_posed: Vec<u64>,
     /// The material editor's preview.
     material: MaterialPreview,
+    /// The Shader Graph editor's preview.
+    graph: GraphPreview,
     /// The Particle editor's preview world, its render target and pixels.
     particles: crate::particle_preview::ParticlePreview,
     particle_target: Option<(RenderTarget, (u32, u32))>,
@@ -110,7 +112,7 @@ impl MaterialPreview {
     /// light from the upper left, and a soft, fogless sky.
     fn build(path: &Path, shape: crate::ui::MaterialShape) -> Scene {
         use crate::ui::MaterialShape;
-        use automata_core::scene_file::{EntityData, SceneFile, TransformData};
+        use automata_core::scene_file::TransformData;
         use automata_core::{MeshVisualData, PrimitiveData};
         let primitive = match shape {
             MaterialShape::Sphere => PrimitiveData::Sphere { size: 1.7 },
@@ -118,10 +120,37 @@ impl MaterialPreview {
             MaterialShape::Plane => PrimitiveData::Quad { size: 1.9 },
         };
         let rotation_euler = match shape {
-            MaterialShape::Sphere => [0.0, 0.0, 0.0],
+            // Turned so the texture's seam is at the back.
+            MaterialShape::Sphere => [0.0, std::f32::consts::PI, 0.0],
             MaterialShape::Cube => [0.45, 0.65, 0.0],
             MaterialShape::Plane => [-0.35, 0.0, 0.0],
         };
+        let mesh = MeshVisualData {
+            primitive,
+            color: [1.0; 4],
+            surface: automata_scene::Surface::default(),
+            draw_distance: 0.0,
+            material: path.to_string_lossy().into_owned(),
+            parts: Vec::new(),
+        };
+        Self::studio(
+            mesh,
+            TransformData {
+                rotation_euler,
+                ..TransformData::default()
+            },
+            None,
+        )
+    }
+
+    /// A studio world: `mesh` placed at `transform`, a key light from the
+    /// upper left, a soft, fogless sky and maybe a post effect.
+    fn studio(
+        mesh: automata_core::MeshVisualData,
+        transform: automata_core::scene_file::TransformData,
+        post: Option<automata_scene::PostShader>,
+    ) -> Scene {
+        use automata_core::scene_file::{EntityData, SceneFile};
         let environment = automata_renderer::Environment {
             fog: false,
             god_rays: 0.0,
@@ -139,6 +168,7 @@ impl MaterialPreview {
             entities: vec![
                 EntityData {
                     environment: Some(environment),
+                    post_shader: post,
                     ..Default::default()
                 },
                 EntityData {
@@ -152,18 +182,8 @@ impl MaterialPreview {
                     ..Default::default()
                 },
                 EntityData {
-                    transform: Some(TransformData {
-                        rotation_euler,
-                        ..TransformData::default()
-                    }),
-                    mesh_visual: Some(MeshVisualData {
-                        primitive,
-                        color: [1.0; 4],
-                        surface: automata_scene::Surface::default(),
-                        draw_distance: 0.0,
-                        material: path.to_string_lossy().into_owned(),
-                        parts: Vec::new(),
-                    }),
+                    transform: Some(transform),
+                    mesh_visual: Some(mesh),
                     ..Default::default()
                 },
             ],
@@ -172,6 +192,120 @@ impl MaterialPreview {
         file.apply_to_world(scene.world_mut());
         scene
     }
+}
+
+/// What a Shader Graph preview shows: the material and shader as
+/// loaded, the request without its clock, and the clock when it moves.
+type GraphKey = (
+    Option<std::sync::Arc<automata_assets::MaterialAsset>>,
+    Option<std::sync::Arc<automata_assets::shader::ShaderAsset>>,
+    crate::ui::shader_graph_editor::GraphPreviewRequest,
+);
+
+/// The Shader Graph editor's preview world, redrawn when the graph,
+/// material, shape or size change (and every frame for a graph that
+/// moves).
+#[derive(Default)]
+struct GraphPreview {
+    scene: Scene,
+    shown: Option<GraphKey>,
+    target: Option<(RenderTarget, (u32, u32))>,
+    frame: Vec<u8>,
+}
+
+/// A stand-in material wearing the graph at `graph`, for previewing a graph
+/// no material uses yet (written to the temp folder once).
+fn graph_stand_in_material(graph: &Path) -> Option<PathBuf> {
+    let dir = std::env::temp_dir().join(format!("oberon-graph-preview-{}", std::process::id()));
+    let stem: String = graph
+        .to_string_lossy()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    let tail = &stem[stem.len().saturating_sub(80)..];
+    let path = dir.join(format!("{tail}.mat.ron"));
+    let file = automata_assets::MaterialFile {
+        shader: std::fs::canonicalize(graph)
+            .unwrap_or_else(|_| graph.to_path_buf())
+            .to_string_lossy()
+            .into_owned(),
+        ..automata_assets::MaterialFile::default()
+    };
+    let text = file.to_ron("preview.mat.ron");
+    if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
+        std::fs::create_dir_all(&dir).ok()?;
+        std::fs::write(&path, text).ok()?;
+    }
+    Some(path)
+}
+
+/// Whether two loaded assets are the same load (or both missing).
+fn same_arc<T>(a: Option<&std::sync::Arc<T>>, b: Option<&std::sync::Arc<T>>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => std::sync::Arc::ptr_eq(a, b),
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+/// The box around a mesh visual's geometry (model files are read).
+fn mesh_bounds(mesh: &automata_core::MeshVisualData) -> Option<(glam::Vec3, glam::Vec3)> {
+    use automata_core::PrimitiveData;
+    let half = |size: f32| {
+        Some((
+            glam::Vec3::splat(-size / 2.0),
+            glam::Vec3::splat(size / 2.0),
+        ))
+    };
+    match &mesh.primitive {
+        PrimitiveData::Cube { size } | PrimitiveData::Sphere { size } => half(*size),
+        PrimitiveData::Quad { size } => Some((
+            glam::Vec3::new(-size / 2.0, -size / 2.0, 0.0),
+            glam::Vec3::new(size / 2.0, size / 2.0, 0.0),
+        )),
+        PrimitiveData::Custom { mesh } => {
+            let mut points = mesh.vertices.iter().map(|v| glam::Vec3::from(v.position));
+            let first = points.next()?;
+            Some(points.fold((first, first), |(lo, hi), p| (lo.min(p), hi.max(p))))
+        }
+        PrimitiveData::Model { path } => automata_assets::load(path).ok().map(|m| (m.min, m.max)),
+    }
+}
+
+/// `mesh` wearing `material`, turned a little and fitted to the
+/// preview's view.
+fn fitted_mesh(
+    mesh: &automata_core::MeshVisualData,
+    material: &Path,
+) -> (
+    automata_core::MeshVisualData,
+    automata_core::scene_file::TransformData,
+) {
+    let (lo, hi) = mesh_bounds(mesh).unwrap_or((glam::Vec3::splat(-0.5), glam::Vec3::splat(0.5)));
+    let extent = (hi - lo).max_element().max(1e-3);
+    let scale = 1.75 / extent;
+    let rotation_euler = [0.3, 0.6, 0.0];
+    let rotation = glam::Quat::from_euler(
+        glam::EulerRot::XYZ,
+        rotation_euler[0],
+        rotation_euler[1],
+        rotation_euler[2],
+    );
+    let centre = rotation * ((lo + hi) / 2.0 * scale);
+    let mut worn = mesh.clone();
+    worn.material = material.to_string_lossy().into_owned();
+    worn.color = [1.0; 4];
+    for part in &mut worn.parts {
+        part.material.clone_from(&worn.material);
+    }
+    (
+        worn,
+        automata_core::scene_file::TransformData {
+            position: (-centre).into(),
+            rotation_euler,
+            scale: [scale; 3],
+        },
+    )
 }
 
 /// A path a script gave (`"sprites/x.png"`), relative to the scene folder.
@@ -252,6 +386,7 @@ impl ViewportRenderer {
             bone_posed: Vec::new(),
             clip_posed: Vec::new(),
             material: MaterialPreview::default(),
+            graph: GraphPreview::default(),
             particles: crate::particle_preview::ParticlePreview::new(),
             particle_target: None,
             particle_frame: Vec::new(),
@@ -356,6 +491,119 @@ impl ViewportRenderer {
                 None,
             );
             p.shown = Some((asset, shape, size));
+        }
+        Some((p.frame.as_slice(), size.0, size.1))
+    }
+
+    /// Renders the Shader Graph editor's live preview: a material graph
+    /// worn by the first material using it (else a plain stand-in) on the
+    /// chosen shape, or a post graph over the studio sphere. `None`
+    /// without a GPU renderer.
+    pub fn render_shader_graph(
+        &mut self,
+        renderer: Option<&mut Renderer>,
+        req: &crate::ui::shader_graph_editor::GraphPreviewRequest,
+    ) -> Option<(&[u8], u32, u32)> {
+        use crate::ui::shader_graph_editor::PreviewShape;
+        use automata_assets::shader_graph::GraphKind;
+        use automata_renderer::ShaderKind;
+        let renderer = renderer?;
+        let size = (req.width.max(1), req.height.max(1));
+        let (shader_kind, material) = match req.kind {
+            GraphKind::Material => (
+                ShaderKind::Material,
+                req.material
+                    .clone()
+                    .or_else(|| graph_stand_in_material(&req.graph)),
+            ),
+            GraphKind::Post => (ShaderKind::Post, None),
+        };
+        let shader = automata_assets::shader::load_shader_file(
+            &req.graph,
+            &req.graph.to_string_lossy(),
+            shader_kind,
+        )
+        .ok();
+        let asset = material
+            .as_ref()
+            .and_then(|m| automata_assets::load_material(&m.to_string_lossy()).ok());
+        let mut key_req = req.clone();
+        if !req.animated {
+            key_req.time = 0.0;
+        }
+        let p = &mut self.graph;
+        // The same files, shape and size (a moving graph's clock aside).
+        let same_setup = p.shown.as_ref().is_some_and(|(a, s, r)| {
+            let mut r = r.clone();
+            r.time = key_req.time;
+            same_arc(a.as_ref(), asset.as_ref())
+                && same_arc(s.as_ref(), shader.as_ref())
+                && r == key_req
+        });
+        let same = same_setup
+            && p.shown
+                .as_ref()
+                .is_some_and(|(_, _, r)| r.time.to_bits() == key_req.time.to_bits());
+        if !same {
+            let structural = !same_setup;
+            if structural {
+                p.scene = match req.kind {
+                    GraphKind::Material => {
+                        let material = material.clone().unwrap_or_default();
+                        let shape = match req.shape {
+                            PreviewShape::Cube => crate::ui::MaterialShape::Cube,
+                            PreviewShape::Plane => crate::ui::MaterialShape::Plane,
+                            PreviewShape::Sphere | PreviewShape::Selected => {
+                                crate::ui::MaterialShape::Sphere
+                            }
+                        };
+                        match (&req.mesh, req.shape) {
+                            (Some(mesh), PreviewShape::Selected) => {
+                                let (mesh, transform) = fitted_mesh(mesh, &material);
+                                MaterialPreview::studio(mesh, transform, None)
+                            }
+                            _ => MaterialPreview::build(&material, shape),
+                        }
+                    }
+                    GraphKind::Post => MaterialPreview::studio(
+                        automata_core::MeshVisualData {
+                            primitive: automata_core::PrimitiveData::Sphere { size: 1.7 },
+                            color: [0.85, 0.55, 0.35, 1.0],
+                            surface: automata_scene::Surface::default(),
+                            draw_distance: 0.0,
+                            material: String::new(),
+                            parts: Vec::new(),
+                        },
+                        automata_core::scene_file::TransformData::default(),
+                        Some(automata_scene::PostShader::new(
+                            std::fs::canonicalize(&req.graph)
+                                .unwrap_or_else(|_| req.graph.clone())
+                                .to_string_lossy()
+                                .into_owned(),
+                        )),
+                    ),
+                };
+                automata_scene::materialize_visuals(p.scene.world_mut(), renderer);
+            }
+            let camera = automata_renderer::Camera3D {
+                fov_y_degrees: 30.0,
+                ..automata_renderer::Camera3D::new(glam::Vec3::new(0.0, 0.0, 4.4), glam::Vec3::ZERO)
+            };
+            Self::draw_world(
+                renderer,
+                &mut p.target,
+                &mut p.frame,
+                p.scene.world(),
+                Some(camera),
+                size,
+                Vec::new(),
+                Some(WaterFrame {
+                    time: req.time,
+                    ripples: None,
+                }),
+                None,
+            );
+            p.shown = Some((asset, shader, key_req));
         }
         Some((p.frame.as_slice(), size.0, size.1))
     }
@@ -470,7 +718,7 @@ impl ViewportRenderer {
     }
 
     /// Characters HUD text used that no font had, since the last call
-    /// (each once per Play), for the Console: see [`missing_glyph_message`].
+    /// (each once per Play), for the Console: see `missing_glyph_message`.
     pub fn take_hud_missing_chars(&mut self) -> Vec<char> {
         std::mem::take(&mut self.hud_missing)
     }

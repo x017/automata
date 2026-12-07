@@ -2838,7 +2838,7 @@ Asked for after G1a: a better particle system, weather (wind, sand, rain,
 snow, fog) that stays fast, and a visual shader creator. They build on each
 other, since weather uses the new particles and both gain from the shader
 graph. Each one has to run on WebGL2 and Android as well as on desktop. The
-plan is in [`NEXT_PLANS.md` #13](NEXT_PLANS.md#13-effects-particles-weather-shader-graph--proposed).
+plan is in [`NEXT_PLANS.md` #13](NEXT_PLANS.md#13-effects-particles-weather-shader-graph--done).
 
 ### K1. Particles 2.0 ✅ L
 
@@ -3194,7 +3194,7 @@ emitters faster, at the cost of particles falling through whatever is off
 screen or hidden. Revisit if a scene needs more colliding particles than
 the CPU budget allows.
 
-### K3. Shader graph 🟡 L
+### K3. Shader graph ✅ L
 
 #### K3a. Graph shaders ✅ M
 `.shader.ron` node graphs that compile to the WGSL a material shader
@@ -3207,7 +3207,8 @@ errors by node.
 
 Done: a `.shader.ron` file holds `kind` (material or post), `nodes` (an
 `id`, an `op`, `inputs` linking to other nodes, parts of them like
-`"tex.a"`, or numbers; `at` for the canvas) and `output`. 39 operations:
+`"tex.a"`, or numbers; `at` for the canvas) and `output`. 39 operations
+(40 since K3b added `random`):
 values (`number`, `param`, `input`, `time`, `uv`, `combine`), maths (add to
 `modulo`, `one_minus`, `saturate`, `clamp`, `step`, `smoothstep`, `mix`,
 `remap`), vectors (`length` to `normalize`, `luminance`) and `texture`,
@@ -3230,12 +3231,36 @@ the [Shader Lab](examples/oberon/shader_lab/README.md) adds a Force Field
 (a fresnel rim and flowing noise bands, see-through) and a Night Vision
 post effect, both built as graphs by `build_level.py`.
 
-#### K3b. Oberon Shader Graph editor ⬜ L
+#### K3b. Oberon Shader Graph editor ✅ L
 A node canvas (add, connect, group and comment nodes) with a live preview
 on a sphere, cube or the selected mesh, and per-node previews. It has
 **View Code**, which shows the generated WGSL and can turn it into a normal
 shader, plus undo and Edit as Text. Example: the Shader Lab's hologram,
 dissolve and lava materials rebuilt as graphs.
+
+Done: a `.shader.ron` opens in a Shader Graph tab. The canvas has nodes
+with their inputs, links and a small picture of each node's result; the
+Add menu (also right-click or double-click) sorted by category; dragging
+links onto inputs or Output rows; box select, move, pan and zoom;
+duplicate, delete, groups (Ctrl+G, drag by the title) and comments; and
+**Tidy**, which lays the graph out in columns. Graph files gain optional
+`output_at`, `groups` and `comments`, ignored by the shader. The right
+panel edits the selection (operation, inputs and widths, param names and
+defaults) and lists the params and outputs. The big preview draws the
+finished material on the GPU on a sphere, cube, plane or the selected
+object's mesh, keeps animated graphs moving, and shows post graphs over a
+small scene. The node pictures are worked out on the CPU, so they also
+work without a GPU. Edits show on every object using the graph before
+saving (an unsaved-preview layer in the shader cache), and closing
+unsaved puts them back. **View Code** shows the WGSL with each node's
+lines linked to it both ways. **Convert to Code** writes a `.wgsl` beside
+the graph, switches its materials over (keeping their numbers) and opens
+it. Every edit is one undo step of the file's text, and **Edit as Text**
+shows that text. New op `random` (a repeatable random number per input).
+Python gains `.group`, `.comment`, `.tidy`, `.groups` and `.comments`.
+Example: the Shader Lab's Hologram, Dissolving Crate and Lava Ball now
+wear graphs with the same params in the same slots, and the hand-written
+`.wgsl` versions stay beside them to compare.
 
 ## Track L: Building blocks for bigger games
 
@@ -3413,7 +3438,7 @@ Reorder any time by telling me.
 | 82 | K2c Weather in multiplayer | S | ✅ |
 | 83 | G2c Cutscenes in cutscenes, and letterbox bars | M | ✅ |
 | 84 | K3a Graph shaders | M | ✅ |
-| 85 | K3b Oberon Shader Graph editor | L | ⬜ |
+| 85 | K3b Oberon Shader Graph editor | L | ✅ |
 | 86 | L1a Hit volumes | M | ⬜ |
 | 87 | L1b Time control and input buffering | S | ⬜ |
 | 88 | L1c Projectiles | M | ⬜ |

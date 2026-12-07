@@ -169,12 +169,52 @@ node is in the file. The Console, the material editor, the code editor (as
 you type, on the node's line) and <code>automata check</code> all report it, and the
 surface keeps its standard look until you fix it.</p>
 <p><strong>The generated code</strong> starts with a comment listing which numbers each
-param takes. To see it, call <code>at.ShaderGraph.load(path).wgsl()</code> in Python.
-To keep working on a graph as code, paste that into a <code>.wgsl</code> file. Until
-Oberon's graph editor arrives, edit graphs as text: double-click one in the
-Files panel. To make one, choose a material's <strong>Shader ▸ Choose…</strong> (or
-<strong>File ▸ New Material Shader…</strong> / <strong>New Post Shader…</strong>) and type a name
-ending in <code>.shader.ron</code>. It starts from a working template.</p>
+param takes. Oberon shows it with <strong>View Code</strong> (below); in Python, call
+<code>at.ShaderGraph.load(path).wgsl()</code>.</p>
+<p>To make a graph, choose a material's <strong>Shader ▸ Choose…</strong> (or <strong>File ▸ New
+Material Shader…</strong> / <strong>New Post Shader…</strong>) and type a name ending in
+<code>.shader.ron</code>. It starts from a working template.</p>
+<p><strong>Optional extras in the file</strong>, used only by the editor: <code>output_at</code> (where
+the Output box sits), <code>groups: [(&quot;Title&quot;, [&quot;node&quot;, &quot;node&quot;])]</code> and
+<code>comments: [(&quot;A note&quot;, (x, y))]</code>. The shader is the same with or without
+them, and they stay readable text.</p>
+<h3 id="the-shader-graph-editor">The Shader Graph editor<a class="anchor" href="#the-shader-graph-editor" aria-label="Link to this section">#</a></h3>
+<p>Double-click a <code>.shader.ron</code> in the Files panel and it opens in a tab with
+three parts: the node canvas, a big live preview, and a panel showing what
+you've selected.</p>
+<p><strong>The canvas.</strong> Each node is a box. Its inputs are on the left, its result
+is on the right, and a small picture shows what it makes on a sphere (for
+post graphs, on the screen). The <strong>Output</strong> box on the far right lists what
+the graph sets.</p>
+<ul><li><strong>Add a node:</strong> right-click (or double-click) empty canvas, or use the
+<strong>Add</strong> button. Nodes are sorted into groups such as Values, Arithmetic
+and Shaping.</li><li><strong>Connect:</strong> drag from a node's right edge onto another node's input, or
+onto a row of the Output. Drag a linked input away to unlink it.</li><li><strong>Move, select, pan:</strong> drag a node to move it, Shift-drag to select
+several with a box, and drag empty canvas to pan. The scroll wheel zooms.</li><li><strong>Change a node:</strong> click it and the right-hand panel shows its operation,
+its inputs (type numbers, or pick how many numbers a value holds) and,
+for a <code>param</code>, its name and default.</li><li><strong>Group and comment:</strong> select nodes and press Ctrl+G (or right-click ▸
+<strong>Group</strong>) to box them under a title. Dragging the title moves the whole
+group. Right-click ▸ <strong>Add Comment</strong> drops a note on the canvas.</li><li><strong>Tidy:</strong> the <strong>Tidy</strong> button (or right-click ▸ <strong>Tidy Up</strong>) lays every
+node out in columns, each to the left of what it feeds. <strong>Frame</strong> (or F)
+fits everything in view.</li><li>Ctrl+D copies the selection, Delete removes it, and right-click on a
+node ▸ <strong>Use as the Output's …</strong> feeds an output straight from it.</li></ul>
+<p><strong>The live preview</strong> shows the finished material on a <strong>Sphere</strong>, <strong>Cube</strong>,
+<strong>Plane</strong>, or the <strong>Selected</strong> object's own mesh, lit like the material
+editor's preview. A post graph shows as the look over a simple scene.
+Animated graphs (anything using <code>time</code>) keep moving. <strong>Pictures</strong> turns the
+small node pictures off if you'd rather have a cleaner canvas.</p>
+<p><strong>Changes show everywhere at once.</strong> Every edit updates every object
+wearing the graph straight away, even before you save. Ctrl+S saves, and
+closing the tab without saving puts things back.</p>
+<p><strong>View Code</strong> shows the WGSL the graph becomes, beside the canvas. Click a
+line to select the node that wrote it, and selecting a node highlights its
+lines. <strong>Convert to Code</strong> writes that code to a <code>.wgsl</code> file next to the
+graph, switches the materials using the graph over to it (keeping their
+numbers), and opens it, so you can carry on by hand.</p>
+<p><strong>Undo and text.</strong> Every edit is one step of Ctrl+Z / Ctrl+Y. <strong>Edit as
+Text</strong> shows the same file as text; edit it there and the canvas follows.
+A problem in the graph shows on its node in red (hover it for the
+message) and in the status bar under the canvas.</p>
 <h2 id="in-the-scene-file">In the scene file<a class="anchor" href="#in-the-scene-file" aria-label="Link to this section">#</a></h2>
 <div class="codeblock" data-lang="ron"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-c">// materials/glow.mat.ron (paths relative to the material file)</span>
 (
@@ -204,7 +244,10 @@ tests. It takes graphs too. <code>at.ShaderGraph</code> builds, loads
 (<code>ShaderGraph.load</code>) and saves graphs. Node inputs are keyword arguments
 (a string links to a node, numbers are values). <code>.param</code>, <code>.number</code> and
 <code>.input</code> add those nodes, and <code>ShaderGraph.ops()</code> and
-<code>ShaderGraph.describe(&quot;mix&quot;)</code> list what's available. Material shaders are named in the <code>.mat.ron</code> file, and
+<code>ShaderGraph.describe(&quot;mix&quot;)</code> list what's available. For the editor's
+canvas, <code>.tidy()</code> lays the nodes out, <code>.group(&quot;Title&quot;, [&quot;a&quot;, &quot;b&quot;])</code> boxes
+some under a title, and <code>.comment(&quot;A note&quot;, at=(x, y))</code> adds a note; read
+them back with <code>.groups</code> and <code>.comments</code>. Material shaders are named in the <code>.mat.ron</code> file, and
 <code>MeshRenderer(material=...)</code> picks those up.</p>
 <h2 id="exporting">Exporting<a class="anchor" href="#exporting" aria-label="Link to this section">#</a></h2>
 <p><code>automata check</code> and every export check the shaders the scene uses:</p>
@@ -213,11 +256,14 @@ the objects wearing it would draw plain.</li><li><strong>A post shader:</strong>
 that's also an error.</li></ul>
 <h2 id="the-shader-lab">The Shader Lab<a class="anchor" href="#the-shader-lab" aria-label="Link to this section">#</a></h2>
 <p><code>examples/oberon/shader_lab/</code> has four showpieces with material shaders and
-four post effects to switch between. Two of them are shader graphs:</p>
-<div class="table"><table><thead><tr><th>Shader</th><th>Kind</th><th>Shows</th></tr></thead><tbody><tr><td><code>hologram</code></td><td>material</td><td>see-through, a bright rim, rolling scanlines, flicker</td></tr><tr><td><code>dissolve</code></td><td>material</td><td>burning away through noise with a glowing edge (<code>discard</code>)</td></tr><tr><td><code>lava</code></td><td>material</td><td>drifting crust over glowing rock, all from <code>noise3</code></td></tr><tr><td><code>force_field.shader.ron</code></td><td>material graph</td><td>a see-through shield: a <code>fresnel</code> rim and noise bands flowing up it</td></tr><tr><td><code>crt</code></td><td>post</td><td>a curved old monitor: scanlines, colour fringes, vignette</td></tr><tr><td><code>ink</code></td><td>post</td><td>comic outlines (edge detection with <code>image_pixel</code>) and flat colour bands</td></tr><tr><td><code>underwater</code></td><td>post</td><td>a wavering, blue-green view (<code>image</code> with offsets)</td></tr><tr><td><code>night_vision.shader.ron</code></td><td>post graph</td><td>green, grainy and scanlined, with dark edges</td></tr></tbody></table></div>
+four post effects to switch between. All four materials are shader graphs,
+and the hologram, dissolve and lava looks are also there as the
+hand-written <code>.wgsl</code> they started as, to compare:</p>
+<div class="table"><table><thead><tr><th>Shader</th><th>Kind</th><th>Shows</th></tr></thead><tbody><tr><td><code>hologram.shader.ron</code></td><td>material graph</td><td>see-through, a bright rim, rolling scanlines, flicker (grouped and commented)</td></tr><tr><td><code>dissolve.shader.ron</code></td><td>material graph</td><td>burning away through noise with a glowing edge (<code>cutout</code>)</td></tr><tr><td><code>lava.shader.ron</code></td><td>material graph</td><td>drifting crust over glowing rock, from three layers of <code>noise</code></td></tr><tr><td><code>hologram</code>, <code>dissolve</code>, <code>lava</code></td><td>material</td><td>the same three, hand-written (<code>discard</code>, <code>noise3</code>)</td></tr><tr><td><code>force_field.shader.ron</code></td><td>material graph</td><td>a see-through shield: a <code>fresnel</code> rim and noise bands flowing up it</td></tr><tr><td><code>crt</code></td><td>post</td><td>a curved old monitor: scanlines, colour fringes, vignette</td></tr><tr><td><code>ink</code></td><td>post</td><td>comic outlines (edge detection with <code>image_pixel</code>) and flat colour bands</td></tr><tr><td><code>underwater</code></td><td>post</td><td>a wavering, blue-green view (<code>image</code> with offsets)</td></tr><tr><td><code>night_vision.shader.ron</code></td><td>post graph</td><td>green, grainy and scanlined, with dark edges</td></tr></tbody></table></div>
 <div class="codeblock" data-lang="console"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>cargo run -p oberon --release examples/oberon/shader_lab/level.ron</code></pre></div>
-<p>Open <code>shaders/lava.wgsl</code>, change <code>0.9, 0.3, 0.05</code> to another colour and
-save. To switch the post effect, drag <code>shaders/ink.wgsl</code> onto the <strong>Look</strong>
+<p>Open <code>shaders/lava.shader.ron</code> to see it in the Shader Graph editor: click
+the <code>rock</code> node and change its <code>b</code> colour, and the Lava Ball changes at
+once. Or open <code>shaders/lava.wgsl</code>, the same look written by hand. To switch the post effect, drag <code>shaders/ink.wgsl</code> onto the <strong>Look</strong>
 entity. Its numbers stay as they were, so set <strong>p0</strong> to <code>0.85, 0.12, 4, 0</code>
 (each shader's header says what its numbers do; <code>build_level.py</code> lists a
 good start for each in <code>POST_EFFECTS</code>).</p>
@@ -225,7 +271,7 @@ good start for each in <code>POST_EFFECTS</code>).</p>
     <footer class="pager"><a class="prev" href="materials.html"><small>Previous</small>Materials</a><a class="next" href="models.html"><small>Next</small>Models</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/oberon/shaders.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#making-one">Making one</a></li><li class="l2"><a href="#material-shaders">Material shaders</a></li><li class="l2"><a href="#post-shaders">Post shaders</a></li><li class="l2"><a href="#numbers-p0-and-p1">Numbers: p0 and p1</a></li><li class="l2"><a href="#helpers">Helpers</a></li><li class="l2"><a href="#the-rules">The rules</a></li><li class="l2"><a href="#shader-graphs">Shader graphs</a></li><li class="l2"><a href="#in-the-scene-file">In the scene file</a></li><li class="l2"><a href="#from-python">From Python</a></li><li class="l2"><a href="#exporting">Exporting</a></li><li class="l2"><a href="#the-shader-lab">The Shader Lab</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#making-one">Making one</a></li><li class="l2"><a href="#material-shaders">Material shaders</a></li><li class="l2"><a href="#post-shaders">Post shaders</a></li><li class="l2"><a href="#numbers-p0-and-p1">Numbers: p0 and p1</a></li><li class="l2"><a href="#helpers">Helpers</a></li><li class="l2"><a href="#the-rules">The rules</a></li><li class="l2"><a href="#shader-graphs">Shader graphs</a></li><li class="l3"><a href="#the-shader-graph-editor">The Shader Graph editor</a></li><li class="l2"><a href="#in-the-scene-file">In the scene file</a></li><li class="l2"><a href="#from-python">From Python</a></li><li class="l2"><a href="#exporting">Exporting</a></li><li class="l2"><a href="#the-shader-lab">The Shader Lab</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

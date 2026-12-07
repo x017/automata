@@ -46,7 +46,7 @@ pub fn is_image_path(path: &Path) -> bool {
         .is_some_and(|e| IMAGE_EXTENSIONS.iter().any(|x| e.eq_ignore_ascii_case(x)))
 }
 
-/// The four texture slots of a material, in [`MaterialFile::maps`] order.
+/// The four texture slots of a material, in the order a material file lists them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MapSlot {
     /// Base colour (sRGB), multiplied with the colour.
@@ -588,6 +588,12 @@ struct MatEntry {
 impl MatEntry {
     fn stale(&self) -> bool {
         self.stamps.iter().any(|(p, t)| crate::modified(p) != *t)
+            // Its shader's file changed, or an editor's unsaved version of
+            // it came or went.
+            || self
+                .result
+                .as_ref()
+                .is_ok_and(|a| a.shader.as_ref().is_some_and(|s| s.stale()))
     }
 }
 

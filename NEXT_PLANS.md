@@ -1054,7 +1054,7 @@ under its own name.
 - Whether the release (v0.1.0) should include the MCP server, or the
   server gets its own first release right after.
 
-## 13. Effects: particles, weather, shader graph 🟡 proposed
+## 13. Effects: particles, weather, shader graph ✅ done
 
 ROADMAP K1–K3. Asked for after G1a: "a better particle system", "windy
 environment like sand, rain, fog … that is actually well optimized", and a
@@ -1079,7 +1079,7 @@ they can move up at any time.
 | Optimisation | Every effect has a cost per quality tier and a particle budget. Low uses cheap screen streaks and no occlusion map. Each phase reports frame times before and after on the Lagoon and FPS views. |
 | Shader graph | `.shader.ron` graphs that compile to WGSL. The generated code is visible and can be turned into a normal shader. Graph files stay readable text, like the other assets. |
 
-Status: K1 and K2 are done, and K3a.
+Status: K1, K2 and K3 are done.
 
 - **K1a:** one extended `ParticleEmitter` has curves, gradients, flipbooks,
   forces, floor and collider collisions, sub-emitters (presets or
@@ -1130,7 +1130,15 @@ Status: K1 and K2 are done, and K3a.
   builds them in Python. The Shader Lab adds a Force Field material and a
   Night Vision post effect made as graphs.
 
-Next is K3b: the Shader Graph editor in Oberon.
+- **K3b:** Oberon's Shader Graph editor: a node canvas (add, link,
+  group, comment, Tidy) with a small picture on every node, a live preview
+  on a sphere, cube, plane or the selected mesh, and edits that show on
+  every object before saving. View Code shows the WGSL linked line by line
+  to the nodes, and Convert to Code turns the graph into a normal shader.
+  Every edit is an undo step of the file's text, which Edit as Text shows.
+  The Shader Lab's hologram, dissolve and lava materials are graphs now.
+
+Next is track L (#14), starting with L1a.
 
 ### Still open
 

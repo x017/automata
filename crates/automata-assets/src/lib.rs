@@ -30,6 +30,8 @@ pub mod material;
 mod obj;
 pub mod shader;
 pub mod shader_graph;
+pub mod shader_graph_edit;
+pub mod shader_graph_preview;
 pub mod springs;
 
 use std::collections::BTreeMap;

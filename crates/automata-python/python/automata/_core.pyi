@@ -444,6 +444,10 @@ class ShaderGraph:
     """``(name, slots, default)`` for each exposed number; ``slots`` is where
     it goes (``"p0.xyz"``), which is also its keyframe path after
     ``material.``. Empty while the graph has problems."""
+    groups: list[tuple[str, list[str]]]
+    """``(title, node ids)`` for each group box on the editor's canvas."""
+    comments: list[tuple[str, tuple[float, float]]]
+    """``(text, (x, y))`` for each note on the editor's canvas."""
     def __init__(self, kind: str = "material") -> None: ...
     @staticmethod
     def template(kind: str = "material") -> ShaderGraph:
@@ -481,6 +485,16 @@ class ShaderGraph:
     def output(self, name: str, value: str | float | Sequence[float]) -> ShaderGraph:
         """Material graphs: color, alpha, normal, roughness, metallic,
         emissive, cutout; post graphs: color."""
+        ...
+    def group(self, title: str, nodes: Sequence[str]) -> ShaderGraph:
+        """Boxes nodes under a title on the editor's canvas (the shader is
+        unchanged); ``ValueError`` for an unknown id."""
+        ...
+    def comment(self, text: str, at: tuple[float, float] = (0.0, 0.0)) -> ShaderGraph:
+        """A note on the editor's canvas."""
+        ...
+    def tidy(self) -> ShaderGraph:
+        """Lays the nodes out in columns, each left of what reads it."""
         ...
     def defaults(self) -> list[float]:
         """The eight shader numbers when a material sets none."""

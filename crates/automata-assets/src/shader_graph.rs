@@ -167,6 +167,37 @@ pub struct ShaderGraph {
     /// the standard surface (or the frame) has them.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub output: BTreeMap<String, Input>,
+    /// Where the editor draws the outputs' node (left out: right of the
+    /// other nodes).
+    #[serde(skip_serializing_if = "is_origin")]
+    pub output_at: [f32; 2],
+    /// Boxes around nodes that belong together (the editor's groups).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<GraphGroup>,
+    /// Notes on the editor's canvas.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub comments: Vec<GraphComment>,
+}
+
+/// A titled box around some nodes; the editor moves them together. It
+/// changes nothing in the shader.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GraphGroup {
+    /// The title over the box.
+    pub title: String,
+    /// The ids of the nodes in it.
+    pub nodes: Vec<String>,
+}
+
+/// A note on the editor's canvas. It changes nothing in the shader.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GraphComment {
+    /// What it says.
+    pub text: String,
+    /// Where it sits (its top-left corner).
+    pub at: [f32; 2],
 }
 
 /// A graph's value types, by how many numbers they hold.
@@ -495,6 +526,13 @@ pub const OPS: &[Op] = &[
         material: "pow(1.0 - clamp(abs(dot({normal}, in.view)), 0.0, 1.0), {power})",
         post: "",
     },
+    op(
+        "random",
+        "A pseudo-random number in 0..1 from a: the same a always gives the same number (floor a moving value, like time × 24, for flicker).",
+        &[of("a", Number, &[0.0])],
+        OpOutput::Is(Number),
+        "hash1({a})",
+    ),
     op(
         "panner",
         "`uv` sliding by `speed` per second (or per `time`).",

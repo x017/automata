@@ -52,6 +52,9 @@ pub struct ShaderAsset {
     pub error: Option<ShaderError>,
     /// The file's modification time when it was read.
     stamp: Option<SystemTime>,
+    /// Which unsaved version ([`set_shader_preview`]) it was made from;
+    /// `None`: the file.
+    preview: Option<u64>,
     gpu: OnceLock<Option<Shader>>,
 }
 
@@ -75,6 +78,7 @@ impl ShaderAsset {
             params,
             error,
             stamp,
+            preview: None,
             gpu: OnceLock::new(),
         }
     }
@@ -98,10 +102,12 @@ impl ShaderAsset {
         out
     }
 
-    /// Whether the file changed since it was read.
+    /// Whether the file changed since it was read (or an editor's unsaved
+    /// version of it did, or came or went).
     #[must_use]
     pub fn stale(&self) -> bool {
-        crate::modified(&self.path) != self.stamp
+        let preview = preview_of(&self.path).map(|(n, _)| n);
+        preview != self.preview || (preview.is_none() && crate::modified(&self.path) != self.stamp)
     }
 
     /// The compiled shader, compiled on first use; `None` when it didn't
@@ -137,7 +143,58 @@ pub struct ShaderReport {
 
 struct Entry {
     stamp: Option<SystemTime>,
+    preview: Option<u64>,
     asset: Arc<ShaderAsset>,
+}
+
+/// Editors' unsaved shader texts by file, each with the number of the
+/// change that made it.
+static PREVIEWS: Mutex<BTreeMap<PathBuf, (u64, String)>> = Mutex::new(BTreeMap::new());
+static PREVIEW_CHANGES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn canonical(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// The unsaved version of the shader file `key` (canonical), if an editor
+/// set one.
+fn preview_of(key: &Path) -> Option<(u64, String)> {
+    PREVIEWS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(key)
+        .cloned()
+}
+
+/// Shows an editor's unsaved `text` of the shader file at `path`
+/// everywhere it's used (`None`: the file again). Returns whether that
+/// changed anything; text the same as the file's clears it.
+pub fn set_shader_preview(path: &Path, text: Option<&str>) -> bool {
+    let key = canonical(path);
+    let mut previews = PREVIEWS.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(text) = text else {
+        return previews.remove(&key).is_some();
+    };
+    if previews.get(&key).is_some_and(|(_, t)| t == text) {
+        return false;
+    }
+    if std::fs::read_to_string(&key).is_ok_and(|t| t == text) {
+        return previews.remove(&key).is_some();
+    }
+    let n = PREVIEW_CHANGES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+    previews.insert(key, (n, text.to_string()));
+    true
+}
+
+/// The shader files showing an editor's unsaved version.
+#[must_use]
+pub fn shader_previews() -> Vec<PathBuf> {
+    PREVIEWS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .keys()
+        .cloned()
+        .collect()
 }
 
 static SHADERS: Mutex<BTreeMap<(PathBuf, bool), Entry>> = Mutex::new(BTreeMap::new());
@@ -287,19 +344,43 @@ pub fn load_shader_file(
     name: &str,
     kind: ShaderKind,
 ) -> Result<Arc<ShaderAsset>, String> {
-    let key = std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
+    let key = canonical(file);
     let stamp = crate::modified(&key);
-    if stamp.is_none() {
+    let cache_key = (key.clone(), kind_key(kind));
+    let preview = preview_of(&key);
+    if stamp.is_none() && preview.is_none() {
         return Err(format!("shader {name} not found"));
     }
-    let cache_key = (key.clone(), kind_key(kind));
     {
         let cache = SHADERS.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(entry) = cache.get(&cache_key) {
-            if entry.stamp == stamp {
+            let fresh = match &preview {
+                Some((n, _)) => entry.preview == Some(*n),
+                None => entry.preview.is_none() && entry.stamp == stamp,
+            };
+            if fresh {
                 return Ok(entry.asset.clone());
             }
         }
+    }
+    // An editor's unsaved version: used as it is, its problems shown by
+    // the editor (not reported on every keystroke).
+    if let Some((n, text)) = preview {
+        let mut asset = ShaderAsset::new(key.clone(), name, kind, text);
+        asset.preview = Some(n);
+        let asset = Arc::new(asset);
+        SHADERS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(
+                cache_key,
+                Entry {
+                    stamp,
+                    preview: Some(n),
+                    asset: asset.clone(),
+                },
+            );
+        return Ok(asset);
     }
     let source = std::fs::read_to_string(&key).map_err(|e| format!("shader {name}: {e}"))?;
     let reloaded = SHADERS
@@ -326,6 +407,7 @@ pub fn load_shader_file(
             cache_key,
             Entry {
                 stamp,
+                preview: None,
                 asset: asset.clone(),
             },
         );
@@ -339,7 +421,10 @@ pub fn shaders_changed() -> bool {
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .iter()
-        .any(|((path, _), e)| crate::modified(path) != e.stamp)
+        .any(|((path, _), e)| {
+            let preview = preview_of(path).map(|(n, _)| n);
+            preview != e.preview || (preview.is_none() && crate::modified(path) != e.stamp)
+        })
 }
 
 /// Forgets every cached shader.
@@ -527,5 +612,40 @@ mod tests {
             ShaderKind::Post
         );
         assert_eq!(kind_of_source("fn postpone() {}"), ShaderKind::Material);
+    }
+
+    #[test]
+    fn an_editors_unsaved_version_is_used_until_saved_or_dropped() {
+        use crate::shader_graph::{GraphKind, ShaderGraph};
+        let dir = temp_dir("preview");
+        let file = dir.join("glow.shader.ron");
+        let saved = ShaderGraph::template(GraphKind::Material);
+        saved.save(&file).unwrap();
+        let a = load_shader_file(&file, "glow.shader.ron", ShaderKind::Material).unwrap();
+        assert_eq!(a.params.len(), 2);
+        assert!(!a.stale());
+        // The file's own text changes nothing.
+        assert!(!set_shader_preview(&file, Some(&saved.to_ron())));
+        let mut edited = saved.clone();
+        edited.remove_nodes(&["rim_brightness".into()]);
+        assert!(set_shader_preview(&file, Some(&edited.to_ron())));
+        assert!(
+            !set_shader_preview(&file, Some(&edited.to_ron())),
+            "same again"
+        );
+        assert!(a.stale(), "what used the file sees the change");
+        assert!(shaders_changed());
+        let b = load_shader_file(&file, "glow.shader.ron", ShaderKind::Material).unwrap();
+        assert_eq!(b.params.len(), 1);
+        assert!(!b.stale());
+        let again = load_shader_file(&file, "glow.shader.ron", ShaderKind::Material).unwrap();
+        assert!(Arc::ptr_eq(&b, &again));
+        assert!(shader_previews().contains(&canonical(&file)));
+        // Dropped: back to the file.
+        assert!(set_shader_preview(&file, None));
+        assert!(b.stale());
+        let c = load_shader_file(&file, "glow.shader.ron", ShaderKind::Material).unwrap();
+        assert_eq!(c.params.len(), 2);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

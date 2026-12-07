@@ -185,6 +185,8 @@ pub enum UiAction {
     UiDoc(super::ui_editor::UiDocAction),
     /// An animation graph editor command.
     Anim(super::anim_editor::AnimAction),
+    /// A Shader Graph editor command.
+    Shader(super::shader_graph_editor::ShaderAction),
     /// An Animation panel (dope sheet) command.
     Key(super::key_editor::KeyAction),
     /// A Timeline command.
@@ -979,6 +981,7 @@ impl Ui {
             UiAction::Gizmo(mode) => self.gizmo = mode,
             UiAction::UiDoc(a) => self.ui_doc_action(a),
             UiAction::Anim(a) => self.anim_action(a),
+            UiAction::Shader(a) => self.shader_action(a),
             UiAction::Key(a) => self.key_action(a, doc),
             UiAction::Time(a) => self.timeline_action(a, doc),
             UiAction::TogglePanel(panel) => {

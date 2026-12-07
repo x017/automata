@@ -1661,6 +1661,7 @@ impl EditorApp {
     /// twice a second).
     fn watch_models(&mut self) {
         self.sync_material_previews();
+        self.sync_shader_graph_previews();
         self.sync_anim_editor();
         let root = self.doc.base_dir();
         if automata_assets::root().as_deref() != Some(root.as_path()) {
@@ -2434,6 +2435,27 @@ impl EditorApp {
             }
         }
         if changed {
+            self.viewport.invalidate();
+        }
+    }
+
+    /// Shows open shader graph tabs' unsaved edits on every material and
+    /// post effect using them (and stops once they're saved or closed).
+    fn sync_shader_graph_previews(&mut self) {
+        let canonical =
+            |p: &std::path::Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        let wanted = self.ui.shader_graph_tab_previews();
+        let mut changed = false;
+        for (path, text) in &wanted {
+            changed |= automata_assets::shader::set_shader_preview(path, text.as_deref());
+        }
+        for shown in automata_assets::shader::shader_previews() {
+            if !wanted.iter().any(|(p, _)| canonical(p) == shown) {
+                changed |= automata_assets::shader::set_shader_preview(&shown, None);
+            }
+        }
+        if changed {
+            automata_assets::refresh();
             self.viewport.invalidate();
         }
     }
@@ -4215,6 +4237,13 @@ impl EditorApp {
                 let img = viewport.render_material(renderer.as_mut(), &path, shape, pw, ph);
                 ui.set_material_preview_image(img);
                 ui.profiler.since("Material preview", t);
+            }
+            // The Shader Graph editor's live preview.
+            if let Some(req) = ui.shader_graph_preview_request(s) {
+                let t = Instant::now();
+                let img = viewport.render_shader_graph(renderer.as_mut(), &req);
+                ui.set_shader_graph_preview_image(img);
+                ui.profiler.since("Shader graph preview", t);
             }
             // The Particle editor's preview (looping, so every frame).
             if let Some(req) = ui.take_particle_preview_request(s) {

@@ -57,6 +57,9 @@ pub mod profiler;
 pub mod project_panel;
 pub mod replay_bar;
 pub mod settings;
+mod shader_graph_canvas;
+pub mod shader_graph_editor;
+mod shader_graph_panels;
 pub mod shape2d;
 mod snapping_ui;
 pub mod springs;
@@ -1084,6 +1087,8 @@ enum EditTarget {
     PartProp(particle_editor::PartProp),
     /// An animation graph editor field.
     AnimProp(anim_editor::AnimProp),
+    /// A Shader Graph editor field.
+    Shader(shader_graph_editor::ShaderProp),
     /// An Animation panel field.
     KeyProp(key_editor::KeyProp),
     /// A Timeline field.
@@ -1391,6 +1396,7 @@ pub struct Ui {
     parted: particle_editor::ParticleEditor,
     /// The animation graph editor (for `.anim.ron` tabs).
     animed: anim_editor::AnimEditor,
+    shaded: shader_graph_editor::ShaderGraphEditor,
     /// The Animation panel (dope sheet).
     keyed: key_editor::KeyEditor,
     /// The Timeline (cutscene editor) panel's state.
@@ -1516,6 +1522,7 @@ impl Ui {
             mated: material_editor::MaterialEditor::default(),
             parted: particle_editor::ParticleEditor::default(),
             animed: anim_editor::AnimEditor::default(),
+            shaded: shader_graph_editor::ShaderGraphEditor::default(),
             keyed: key_editor::KeyEditor::default(),
             timeline: timeline::Timeline::default(),
             posing: bone_posing::BonePosing::default(),
@@ -1792,6 +1799,10 @@ impl Ui {
                 self.commit_anim_prop(prop, &edit.buffer);
                 None
             }
+            EditTarget::Shader(prop) => {
+                self.commit_shader_prop(prop, &edit.buffer);
+                None
+            }
             EditTarget::KeyProp(prop) => {
                 self.commit_key_prop(prop, &edit.buffer);
                 None
@@ -2038,6 +2049,9 @@ impl Ui {
         if self.code.active.is_some() {
             if self.anim_editor_shown() {
                 self.anim_find_model(doc);
+            }
+            if self.shader_graph_shown() {
+                self.shader_find_mesh(doc);
             }
             self.code_view(canvas, lay.viewport);
             self.profiler.since("UI: script / document editor", t);

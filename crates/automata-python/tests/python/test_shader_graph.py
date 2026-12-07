@@ -116,3 +116,26 @@ def test_the_templates_are_working_graphs():
         g = at.ShaderGraph.template(kind)
         assert g.kind == kind and g.problems() == []
         assert g.params
+
+
+def test_groups_comments_and_tidy_lay_out_the_canvas(tmp_path):
+    g = (at.ShaderGraph("material")
+         .param("tint", (1.0, 0.5, 0.2), name="Tint")
+         .node("rim", "fresnel")
+         .node("glow", "multiply", a="tint", b="rim")
+         .output("emissive", "glow"))
+    code = g.wgsl()
+    g.tidy().group("Rim light", ["rim", "glow"]).comment("Glows at the edges", at=(40, -200))
+    # Layout only: the shader is the same.
+    assert g.wgsl() == code
+    assert g.groups == [("Rim light", ["rim", "glow"])]
+    assert g.comments == [("Glows at the edges", (40.0, -200.0))]
+    with pytest.raises(ValueError):
+        g.group("Nope", ["missing"])
+    path = tmp_path / "rim.shader.ron"
+    g.save(str(path))
+    text = path.read_text()
+    assert "Rim light" in text and "Glows at the edges" in text
+    # Tidy gave every node a place: readers sit right of what they read.
+    assert text.count("at: (") >= 3
+    assert at.ShaderGraph.load(str(path)) == g

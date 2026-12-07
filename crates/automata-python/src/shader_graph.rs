@@ -276,6 +276,60 @@ impl PyShaderGraph {
         Ok(slf)
     }
 
+    /// Boxes nodes (by id) under a title on the editor's canvas. Groups
+    /// only tidy the canvas: they don't change the shader. Raises
+    /// `ValueError` for an unknown id.
+    #[allow(clippy::needless_pass_by_value)] // pyo3 hands lists over owned
+    fn group<'py>(
+        mut slf: PyRefMut<'py, Self>,
+        title: &str,
+        nodes: Vec<String>,
+    ) -> PyResult<PyRefMut<'py, Self>> {
+        if let Some(id) = nodes.iter().find(|id| slf.inner.node(id).is_none()) {
+            return Err(PyValueError::new_err(format!("no node {id:?} to group")));
+        }
+        slf.inner.group_nodes(&nodes, title);
+        Ok(slf)
+    }
+
+    /// A note on the editor's canvas at `at`.
+    #[pyo3(signature = (text, at=(0.0, 0.0)))]
+    fn comment<'py>(
+        mut slf: PyRefMut<'py, Self>,
+        text: &str,
+        at: (f32, f32),
+    ) -> PyRefMut<'py, Self> {
+        slf.inner.add_comment(text, [at.0, at.1]);
+        slf
+    }
+
+    /// Lays the nodes out in columns, each left of what reads it (like
+    /// the editor's Tidy), so a graph built without places reads well.
+    fn tidy(mut slf: PyRefMut<'_, Self>) -> PyRefMut<'_, Self> {
+        slf.inner.tidy();
+        slf
+    }
+
+    /// Its groups as `(title, node ids)`.
+    #[getter]
+    fn groups(&self) -> Vec<(String, Vec<String>)> {
+        self.inner
+            .groups
+            .iter()
+            .map(|g| (g.title.clone(), g.nodes.clone()))
+            .collect()
+    }
+
+    /// Its comments as `(text, (x, y))`.
+    #[getter]
+    fn comments(&self) -> Vec<(String, (f32, f32))> {
+        self.inner
+            .comments
+            .iter()
+            .map(|c| (c.text.clone(), (c.at[0], c.at[1])))
+            .collect()
+    }
+
     /// `"material"` or `"post"`.
     #[getter]
     fn kind(&self) -> &'static str {

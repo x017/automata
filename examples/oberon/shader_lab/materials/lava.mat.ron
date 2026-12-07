@@ -3,6 +3,5 @@
 // relative to this file's folder.
 (
     color: (1.0, 1.0, 1.0, 1.0),
-    shader: "../shaders/lava.wgsl",
-    shader_params: [1.0, 4.0, 3.0],
+    shader: "../shaders/lava.shader.ron",
 )
