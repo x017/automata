@@ -172,7 +172,14 @@ jobs:
         run: pip install target/wheels/automata_engine-*.whl
 
       - name: Python tests
-        run: pytest crates/automata-python/tests/python
+        shell: bash
+        run: |
+          set -o pipefail
+          pytest crates/automata-python/tests/python 2>&1 | tee /tmp/python_tests.log
+
+      - name: Annotate Python tests log
+        if: failure()
+        run: python3 .github/scripts/annotate_log.py python_tests
 
       # The same fingerprint on every platform: export.yml, web.yml and
       # android.yml run this check with their own builds.
