@@ -50,6 +50,7 @@ pub mod fields2d;
 pub mod fields_block;
 pub mod fields_hit;
 pub mod fields_prefab_brush;
+pub mod fields_projectile;
 pub mod fields_vehicle;
 pub mod fields_weather;
 pub mod fields_zone;

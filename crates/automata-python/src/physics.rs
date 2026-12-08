@@ -241,7 +241,7 @@ pub fn apply_physics_ops(
 }
 
 /// Extracts an entity id from an int (entity bits) or an `EntityView`.
-fn entity_id(obj: &Bound<'_, PyAny>) -> PyResult<EntityId> {
+pub(crate) fn entity_id(obj: &Bound<'_, PyAny>) -> PyResult<EntityId> {
     if let Ok(bits) = obj.extract::<u64>() {
         return entity_from_bits(bits);
     }

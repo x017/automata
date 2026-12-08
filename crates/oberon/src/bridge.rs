@@ -332,6 +332,140 @@ pub struct FrameInput {
     /// seconds from the delta it settles on, a replay's when playing one);
     /// `None` outside Play.
     pub clock: Option<automata_scene::GameClock>,
+    /// Projectiles for `ctx.projectiles` (see [`projectiles_json`]); `None`
+    /// with none out and no hits.
+    pub projectiles: Option<Json>,
+}
+
+/// A projectile hit as Play keeps it for scripts: its number (counting
+/// up for the session), and its entities as document ids.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShotHitView {
+    /// Counts up across the session (scripts hand out each once).
+    pub n: u64,
+    /// The shot.
+    pub projectile: Option<u64>,
+    /// Who fired it.
+    pub owner: Option<u64>,
+    /// What it struck.
+    pub other: Option<u64>,
+    /// The engine's hit.
+    pub hit: automata_physics::ProjectileHit,
+}
+
+/// Projectiles as the script side's `Backend.projectile_state` gives them:
+/// `{"hits": [[n, shot, owner, other, point, normal, direction, velocity,
+/// name, seq, outcome]...], "counts": {prefab: shots out}}`, or `None`
+/// with neither.
+#[must_use]
+pub fn projectiles_json(hits: &[ShotHitView], counts: &[(String, usize)]) -> Option<Json> {
+    if hits.is_empty() && counts.is_empty() {
+        return None;
+    }
+    #[allow(clippy::cast_possible_wrap)] // ids and counts are small
+    let id = |v: Option<u64>| v.map_or(Json::Null, |v| Json::Int(v as i64));
+    let hits = hits.iter().map(|h| {
+        Json::Arr(vec![
+            id(Some(h.n)),
+            id(h.projectile),
+            id(h.owner),
+            id(h.other),
+            Json::floats(&h.hit.point.to_array()),
+            Json::floats(&h.hit.normal.to_array()),
+            Json::floats(&h.hit.direction.to_array()),
+            Json::floats(&h.hit.velocity.to_array()),
+            Json::from(h.hit.name.as_str()),
+            id(Some(h.hit.seq)),
+            Json::from(h.hit.outcome),
+        ])
+    });
+    #[allow(clippy::cast_possible_wrap)]
+    let counts = counts
+        .iter()
+        .map(|(prefab, n)| (prefab.clone(), Json::Int(*n as i64)));
+    Some(Json::obj([
+        ("hits", Json::Arr(hits.collect())),
+        ("counts", Json::obj(counts)),
+    ]))
+}
+
+/// A script's `ctx.projectiles` request.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ProjectileOp {
+    /// `fire(...)`: entities as document ids.
+    Fire {
+        /// The prefab (relative to the scene's folder) and where.
+        request: automata_physics::FireRequest,
+        /// Who fired it.
+        owner: Option<u64>,
+        /// What a homing shot turns towards.
+        target: Option<u64>,
+    },
+    /// `clear(prefab)`.
+    Clear(Option<String>),
+    /// `steer(shot, ...)`.
+    Steer {
+        /// The shot.
+        shot: u64,
+        /// A new velocity.
+        velocity: Option<[f32; 3]>,
+        /// A new target (`Some(None)`: stop homing).
+        target: Option<Option<u64>>,
+        /// End it.
+        vanish: bool,
+    },
+}
+
+impl ProjectileOp {
+    /// `["fire", prefab, position, velocity, direction, owner, target,
+    /// rotation]` (nulls for what wasn't given), `["clear", prefab or
+    /// null]` or `["steer", id, velocity, target, vanish, stop_homing]`.
+    fn parse(v: &Json) -> Option<Self> {
+        let parts = v.as_arr()?;
+        let vec = |i: usize| parts.get(i).and_then(Json::as_floats::<3>);
+        #[allow(clippy::cast_sign_loss)]
+        let id = |i: usize| {
+            parts
+                .get(i)
+                .and_then(Json::as_i64)
+                .filter(|v| *v > 0)
+                .map(|v| v as u64)
+        };
+        let flag = |i: usize| parts.get(i).and_then(Json::as_bool).unwrap_or(false);
+        match parts.first()?.as_str()? {
+            "fire" => {
+                let prefab = parts.get(1)?.as_str()?.trim().to_string();
+                let rotation =
+                    vec(7).map(|r| glam::Quat::from_euler(glam::EulerRot::XYZ, r[0], r[1], r[2]));
+                Some(Self::Fire {
+                    request: automata_physics::FireRequest {
+                        prefab,
+                        position: glam::Vec3::from_array(vec(2)?),
+                        rotation,
+                        velocity: vec(3).map(glam::Vec3::from_array),
+                        direction: vec(4).map(glam::Vec3::from_array),
+                        owner: None,
+                        target: None,
+                    },
+                    owner: id(5),
+                    target: id(6),
+                })
+            }
+            "clear" => Some(Self::Clear(
+                parts
+                    .get(1)
+                    .and_then(Json::as_str)
+                    .map(|p| p.trim().to_string()),
+            )),
+            "steer" => Some(Self::Steer {
+                shot: id(1)?,
+                velocity: vec(2),
+                target: if flag(5) { Some(None) } else { id(3).map(Some) },
+                vanish: flag(4),
+            }),
+            _ => None,
+        }
+    }
 }
 
 /// A weather's fields as a JSON object: numbers, `haze_color` an array.
@@ -808,6 +942,8 @@ pub struct FrameReply {
     pub weather: Vec<WeatherRequest>,
     /// `ctx.time` changes to the time scale and freezes, in order.
     pub clock: Vec<ClockOp>,
+    /// `ctx.projectiles` requests, in order.
+    pub projectiles: Vec<ProjectileOp>,
 }
 
 /// A change to the world's game clock (`ctx.time`).
@@ -1573,6 +1709,9 @@ fn frame_input_json(msg: &mut Json, input: &FrameInput) {
     }
     if let Some(weather) = &input.weather {
         msg.set("wx", weather.clone());
+    }
+    if let Some(projectiles) = &input.projectiles {
+        msg.set("pj", projectiles.clone());
     }
     let mut mouse = Json::obj([
         (
@@ -2657,6 +2796,7 @@ pub fn parse_msg(line: &str) -> Option<BridgeMsg> {
                     .filter_map(parse_weather_request)
                     .collect(),
                 clock: list("clock").iter().filter_map(ClockOp::parse).collect(),
+                projectiles: list("pj").iter().filter_map(ProjectileOp::parse).collect(),
             })
         }
         "bye" => BridgeMsg::Bye,
@@ -2837,6 +2977,63 @@ mod tests {
         assert_eq!(state_json(&gone).get("hid"), Some(&Json::Bool(true)));
         // An empty world has nothing to say.
         assert!(cutscene_json(&automata_scene::SceneWorld::new(), Path::new("/")).is_none());
+    }
+
+    #[test]
+    fn projectile_requests_cross_the_bridge() {
+        let msg = parse_msg(
+            r#"{"op":"frame","frame":1,"writes":[],"pj":[["fire","prefabs/a.prefab",[1,2,3],null,[0,0,-1],7,null,null],["fire","b.prefab",[0,0,0],[5,0,0],null,null,9,[0,1.5,0]],["fire","c.prefab"],["clear",null],["clear","a.prefab"],["steer",4,[0,1,0],null,false,true],["steer",5,null,8,true,false],["boom"]]}"#,
+        );
+        let Some(BridgeMsg::Frame(FrameReply { projectiles, .. })) = msg else {
+            panic!("{msg:?}");
+        };
+        assert_eq!(projectiles.len(), 6, "{projectiles:?}");
+        let ProjectileOp::Fire {
+            request,
+            owner,
+            target,
+        } = &projectiles[0]
+        else {
+            panic!("{:?}", projectiles[0]);
+        };
+        assert_eq!(request.prefab, "prefabs/a.prefab");
+        assert_eq!(request.position, glam::Vec3::new(1.0, 2.0, 3.0));
+        assert_eq!(
+            (request.velocity, request.direction),
+            (None, Some(glam::Vec3::NEG_Z))
+        );
+        assert_eq!((*owner, *target), (Some(7), None));
+        let ProjectileOp::Fire {
+            request, target, ..
+        } = &projectiles[1]
+        else {
+            panic!();
+        };
+        assert_eq!(*target, Some(9));
+        assert!(request.rotation.is_some());
+        assert_eq!(projectiles[2], ProjectileOp::Clear(None));
+        assert_eq!(projectiles[3], ProjectileOp::Clear(Some("a.prefab".into())));
+        assert_eq!(
+            projectiles[4],
+            ProjectileOp::Steer {
+                shot: 4,
+                velocity: Some([0.0, 1.0, 0.0]),
+                target: Some(None),
+                vanish: false,
+            }
+        );
+        assert_eq!(
+            projectiles[5],
+            ProjectileOp::Steer {
+                shot: 5,
+                velocity: None,
+                target: Some(Some(8)),
+                vanish: true,
+            }
+        );
+        assert!(projectiles_json(&[], &[]).is_none());
+        let counts = projectiles_json(&[], &[("a.prefab".into(), 3)]).unwrap();
+        assert_eq!(counts.dump(), r#"{"hits":[],"counts":{"a.prefab":3}}"#);
     }
 
     #[test]

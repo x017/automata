@@ -59,6 +59,7 @@ pub mod layers;
 pub mod model_shape;
 pub mod one_way;
 pub mod particles;
+pub mod projectile;
 pub mod ripples;
 pub mod shapes2d;
 pub mod smoothing;
@@ -87,6 +88,11 @@ pub use layers::{CollisionLayers, DEFAULT_LAYER, MAX_LAYERS};
 pub use model_shape::{auto_model_shape, box_fill, collider_problem};
 pub use one_way::DropThrough;
 pub use particles::simulate_particles;
+pub use projectile::{
+    clear_projectiles, fire_projectiles, fire_projectiles_with, live_counts, live_projectiles,
+    live_shots, FireRequest, FlightPhase, OnContact, Projectile, ProjectileEdit, ProjectileFlight,
+    ProjectileHit, ProjectileSource, ShotSpawner, MAX_PROJECTILES,
+};
 pub use smoothing::{MotionSmoothing, PhysicsSettings};
 pub use vehicle::{
     default_inputs, pose_wheels, Vehicle, VehicleEdit, VehicleState, Wheel, WheelState,

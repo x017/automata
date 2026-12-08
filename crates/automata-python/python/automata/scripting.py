@@ -316,6 +316,7 @@ class _EngineBackend(api.Backend):
         self._paths: Dict[str, str] = {}
         self._prefabs: Dict[str, Any] = {}  # loaded prefab files, by path
         self._tickets: List[Any] = []  # (stand-in id, engine spawn ticket)
+        self._shot_n = 0  # projectile hits handed to the script host so far
         self._net: Optional[api.NetDriver] = None  # made on first use
 
     def base_dir(self) -> str:
@@ -582,6 +583,39 @@ class _EngineBackend(api.Backend):
             "cur": current, "tgt": target, "preset": wx.preset,
             "fade": wx.fade_left, "strikes": wx.strikes,
         }
+
+    def prepare_projectile(self, prefab: Any) -> Any:
+        path = api._prefab_path(prefab)
+        full = os.path.normpath(self.resolve(path) or path)
+        if not os.path.isfile(full):
+            raise FileNotFoundError(f"no prefab file {path!r} (looked for {full})")
+        return full
+
+    def projectile_state(self) -> Any:
+        p = getattr(self.ctx, "projectiles", None) if self.ctx is not None else None
+        if p is None:
+            return None
+        hits = []
+        for h in p.hits:
+            self._shot_n += 1
+            hits.append([
+                self._shot_n, h.projectile, h.owner, h.other, h.point, h.normal,
+                h.direction, h.velocity, h.name, h.seq, h.outcome,
+            ])
+        counts = p.counts
+        if not hits and not counts:
+            return None
+        return {"hits": hits, "counts": counts}
+
+    def projectile_request(self, op: list) -> None:
+        p = self.ctx.projectiles
+        if op[0] == "fire":
+            p.fire(op[1], op[2], velocity=op[3], direction=op[4], owner=op[5],
+                   target=op[6], rotation=None if op[7] is None else tuple(op[7]))
+        elif op[0] == "clear":
+            p.clear(op[1])
+        else:
+            p.steer(op[1], velocity=op[2], target=op[3], vanish=op[4], stop_homing=op[5])
 
     def time_state(self) -> Any:
         t = self.ctx.time if self.ctx is not None else None

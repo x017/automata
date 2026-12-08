@@ -48,6 +48,8 @@ pub enum Ty {
     Strings,
     /// `ctx.steam`: achievements, stats and the overlay.
     Steam,
+    /// `ctx.projectiles`: fire, steer and clear shots.
+    Projectiles,
 }
 
 /// What a string argument names.
@@ -168,6 +170,12 @@ const CONTEXT: &[Member] = &[
         "Steam",
         "Achievements, stats and the overlay; works offline (and in Play) too.",
         Some(Ty::Steam),
+    ),
+    prop(
+        "projectiles",
+        "Projectiles",
+        "Bullets, arrows, thrown things: fire(prefab, position, velocity), steer, clear, count, hits.",
+        Some(Ty::Projectiles),
     ),
     meth(
         "log",
@@ -773,6 +781,39 @@ const TIME: &[Member] = &[
     prop("frozen_for", "float", "Real seconds of freeze left.", None),
 ];
 
+const PROJECTILES: &[Member] = &[
+    meth(
+        "fire",
+        "(prefab, position, velocity=None, direction=None, owner=None, target=None, rotation=None) -> None",
+        "Fires a shot of a prefab with a Projectile; hits go to on_hit on the owner.",
+        None,
+    ),
+    meth(
+        "steer",
+        "(shot, velocity=None, target=None, vanish=False, stop_homing=False) -> None",
+        "Changes a shot in flight (e.g. hit.projectile), or ends it.",
+        None,
+    ),
+    meth(
+        "clear",
+        "(prefab=None) -> None",
+        "Ends every shot, or only one prefab's.",
+        None,
+    ),
+    meth(
+        "count",
+        "(prefab=None) -> int",
+        "How many shots are out (of a prefab, or all).",
+        None,
+    ),
+    prop(
+        "hits",
+        "list[ShotHit]",
+        "What shots struck since the last frame.",
+        None,
+    ),
+];
+
 const PHYSICS: &[Member] = &[meth(
     "grounded",
     "(entity) -> bool",
@@ -1122,6 +1163,7 @@ impl Ty {
             Self::UiScreen => UI_SCREEN,
             Self::Strings => STRINGS,
             Self::Steam => STEAM,
+            Self::Projectiles => PROJECTILES,
         }
     }
 
@@ -1146,6 +1188,7 @@ impl Ty {
             Self::UiScreen => "UiScreen",
             Self::Strings => "Strings",
             Self::Steam => "Steam",
+            Self::Projectiles => "Projectiles",
         }
     }
 
@@ -1170,6 +1213,7 @@ impl Ty {
             Self::UiScreen => "A game UI screen and the widgets of its UI document, by name.",
             Self::Strings => "Text in the player's language from the string tables (lang/*.csv).",
             Self::Steam => "Steam achievements, stats and overlay (offline-safe).",
+            Self::Projectiles => "Bullets, arrows and thrown things the engine simulates.",
         }
     }
 

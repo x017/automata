@@ -53,6 +53,9 @@ mod state;
 
 #[path = "hits3d.rs"]
 mod hits;
+
+#[path = "projectiles3d.rs"]
+mod projectiles;
 pub use state::PhysicsState3D;
 
 use crate::components::{
@@ -150,6 +153,8 @@ pub struct PhysicsWorld3D {
     steps: u64,
     /// The hits hit volumes made this frame (L1a).
     frame_hits: Vec<crate::hit_volume::HitEvent>,
+    /// The contacts shots made this frame (L1c).
+    frame_shots: Vec<crate::projectile::ProjectileHit>,
 }
 
 /// What a built model shape depends on: the loaded model (by identity, so
@@ -246,6 +251,7 @@ impl PhysicsWorld3D {
             vehicles: Map::new(),
             steps: 0,
             frame_hits: Vec::new(),
+            frame_shots: Vec::new(),
         }
     }
 
@@ -1066,6 +1072,7 @@ impl PhysicsWorld3D {
         tick.broken_joints = self.update_joints(scene, dt);
         self.write_back_transforms(scene);
         tick.hits = self.sweep_hit_volumes(scene);
+        tick.projectile_hits = self.step_projectiles(scene, dt);
         self.report_ragdolls(scene);
         self.report_vehicles(scene);
         tick

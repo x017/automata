@@ -45,6 +45,7 @@ pub fn staged_to_entity_data(entity: &StagedEntity) -> EntityData {
             StagedComponent::Joint(j) => data.joint = Some(j.clone()),
             StagedComponent::ForceZone(z) => data.force_zone = Some(z.clone()),
             StagedComponent::HitVolume(v) => data.hit_volume = Some(v.clone()),
+            StagedComponent::Projectile(p) => data.projectile = Some(p.clone()),
             StagedComponent::FogVolume(f) => data.fog_volume = Some(*f),
             StagedComponent::Vehicle(v) => data.vehicle = Some(v.clone()),
             StagedComponent::Attach(a) => data.attach = Some(a.clone()),
@@ -107,6 +108,7 @@ pub fn entity_data_to_staged(data: &EntityData) -> StagedEntity {
     components.extend(data.joint.clone().map(StagedComponent::Joint));
     components.extend(data.force_zone.clone().map(StagedComponent::ForceZone));
     components.extend(data.hit_volume.clone().map(StagedComponent::HitVolume));
+    components.extend(data.projectile.clone().map(StagedComponent::Projectile));
     components.extend(data.fog_volume.map(StagedComponent::FogVolume));
     components.extend(data.vehicle.clone().map(StagedComponent::Vehicle));
     components.extend(data.attach.clone().map(StagedComponent::Attach));

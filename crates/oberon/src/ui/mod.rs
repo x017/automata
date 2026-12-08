@@ -56,6 +56,7 @@ mod prefab_brush_ui;
 pub mod prefab_panel;
 pub mod profiler;
 pub mod project_panel;
+mod projectile_ui;
 pub mod replay_bar;
 pub mod settings;
 mod shader_graph_canvas;
@@ -371,6 +372,13 @@ pub enum Intent {
         id: u64,
         /// The kind.
         kind: String,
+    },
+    /// Name Projectile `id` ("" is the entity's name).
+    SetProjectileName {
+        /// The projectile's entity.
+        id: u64,
+        /// The name.
+        text: String,
     },
     /// Set a word of Hit Volume `id` (its name or an event; "" is none).
     SetHitText {
@@ -893,6 +901,7 @@ impl Intent {
             | Self::Edit2D { id, .. }
             | Self::EditLayers { id, .. }
             | Self::SetHitText { id, .. }
+            | Self::SetProjectileName { id, .. }
             | Self::SetAttach { id, .. }
             | Self::SetNavLink { id, .. }
             | Self::EditWheels { id, .. }
@@ -938,6 +947,7 @@ impl Intent {
             | Self::Edit2D { id, .. }
             | Self::EditLayers { id, .. }
             | Self::SetHitText { id, .. }
+            | Self::SetProjectileName { id, .. }
             | Self::SetAttach { id, .. }
             | Self::SetNavLink { id, .. }
             | Self::EditWheels { id, .. }
@@ -1116,6 +1126,8 @@ enum EditTarget {
     SnapKind,
     /// A Hit Volume's name or one of its events.
     HitText(crate::fields_hit::HitText),
+    /// A Projectile's name.
+    ProjectileName,
 }
 
 #[derive(Debug, Clone)]
@@ -1786,6 +1798,10 @@ impl Ui {
             EditTarget::DialogName => self.submit_dialog(&edit.buffer),
             EditTarget::Text2D(which) => Self::commit_text_2d(edit.id, which, &edit.buffer),
             EditTarget::HitText(which) => Some(Self::commit_hit_text(edit.id, which, &edit.buffer)),
+            EditTarget::ProjectileName => Some(Intent::SetProjectileName {
+                id: edit.id,
+                text: edit.buffer.trim().to_string(),
+            }),
             EditTarget::SnapKind => Some(Intent::SetSnapKind {
                 id: edit.id,
                 kind: edit.buffer.trim().to_string(),
@@ -3757,6 +3773,16 @@ impl Ui {
             y = ny;
             if open {
                 y = self.hit_volume_rows(canvas, x, y, w, e);
+                y += 6.0;
+            }
+        }
+
+        if d.projectile.is_some() {
+            let kind = ComponentKind::Projectile;
+            let (ny, open) = self.section(canvas, x, y, w, kind.label(), id, Some(kind), false);
+            y = ny;
+            if open {
+                y = self.projectile_rows(canvas, x, y, w, e);
                 y += 6.0;
             }
         }
@@ -10645,6 +10671,48 @@ mod tests {
         };
         let (bright, faint) = (lines(true), lines(false));
         assert!(bright > 20 && faint < bright / 4, "{bright} vs {faint}");
+    }
+
+    #[test]
+    fn a_projectiles_name_is_typed_in_the_inspector() {
+        let mut c = canvas();
+        let mut doc = Document::new();
+        let i = doc.add_entity_named("Arrow");
+        let id = doc.entities[i].id;
+        assert!(doc.add_component(id, ComponentKind::Projectile));
+        doc.modify(id, false, |d| {
+            d.projectile.as_mut().unwrap().on_contact = automata_physics::OnContact::Bounce;
+        });
+        doc.select(Some(id));
+        let mut ui = Ui::new();
+        ui.frame(&mut c, &doc, Pointer::default(), None);
+        let insp = lay().inspector;
+        let x = insp.x + layout::PAD + layout::LABEL_W + 30.0;
+        let mut found = false;
+        for y in ((insp.y + layout::TITLEBAR_H) as i32..(insp.y + insp.h) as i32).step_by(4) {
+            click(&mut ui, &mut c, &doc, x, y as f32);
+            found |= ui.edit.as_ref().map(|e| e.target) == Some(EditTarget::ProjectileName);
+            ui.edit = None;
+            ui.menu = None;
+            ui.dialog = None;
+        }
+        assert!(found, "a name field");
+        ui.edit = Some(TextEdit {
+            id,
+            target: EditTarget::ProjectileName,
+            buffer: String::new(),
+            rect: Rect::default(),
+            fresh: true,
+            attr: None,
+        });
+        ui.type_text(" arrow ");
+        assert_eq!(
+            ui.edit_key(EditKey::Enter),
+            Some(Intent::SetProjectileName {
+                id,
+                text: "arrow".into()
+            })
+        );
     }
 
     #[test]

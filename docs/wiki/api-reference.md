@@ -775,6 +775,16 @@ at.HitVolume.capsule(half_height=0.5, radius=0.1, **opts)   # along local Y
 # size, name, offset, active, on_event, off_event, layer, collides_with,
 # sensors. Saved as hit_volume in scene files. See guides/physics.md#hit-volumes.
 
+at.Projectile(speed=20.0, *, radius=0.05, gravity=0.0, drag=0.0, lifetime=5.0,
+              range=0.0, homing=0.0, on_contact="vanish", bounces=3,
+              restitution=0.6, align=True, push=0.0, name="", layer="",
+              collides_with=None, sensors=False)
+# On a prefab's first entity: how shots fired from it fly (swept each step,
+# so they never pass through thin walls). on_contact: "vanish" | "stop" |
+# "stick" | "bounce". Settings out of range raise ValueError (lifetime above
+# 0 and at most 600). Getters for each. Saved as projectile in scene and
+# prefab files. See guides/physics.md#projectiles.
+
 at.Wheel(position=(0, 0, 0), radius=0.35, *, suspension=0.3, travel=0.2,
          stiffness=40.0, damping=4.0, grip=2.0, steers=False, drives=True,
          node="")            # one wheel of a 3D Vehicle; position: chassis axes
@@ -1117,6 +1127,25 @@ bars, fade and subtitle over the game. While a cutscene that holds input plays, 
 built-in player and vehicle controls rest; Enter, Space, or a gamepad's
 Start or A skips a skippable one.
 
+### Projectiles (ctx.projectiles)
+
+```python
+ctx.projectiles.fire(prefab, position, velocity=None, direction=None,
+                     owner=None, target=None, rotation=None)  # applied after the callback
+ctx.projectiles.steer(shot, velocity=None, target=None, vanish=False, *, stop_homing=False)
+ctx.projectiles.clear(prefab=None)
+ctx.projectiles.count(prefab=None) -> int        # shots out as the frame began
+ctx.projectiles.counts -> {prefab: int}
+ctx.projectiles.hits -> list[ProjectileHit]      # since the last frame, each once
+# ProjectileHit: projectile, owner, other (entity ids), point, normal,
+# direction, velocity, name, seq, outcome ("flying" | "resting" | "stuck" | "parked")
+```
+
+`velocity` (m/s) sets how a shot leaves, else `direction` at its speed,
+else the prefab's facing. `owner` is never struck; `target` is what a
+homing shot turns towards; `rotation` is Euler radians. Finished shots
+are hidden and reused. See [Physics → Projectiles](guides/physics.md#projectiles).
+
 ### Weather (ctx.weather)
 
 The Environment's weather and fog volumes (see
@@ -1226,8 +1255,11 @@ Plays an Oberon scene file with its behaviour scripts:
 events, `on_joint_broken(entity, ctx)` when its joint snaps, and
 `on_hit(entity, ctx, hit)` for what its [hit volume](guides/physics.md#hit-volumes)
 (or one attached to it) touches. `hit` is a `VolumeHit`: `volume` (the name),
-`entity` (the one with the volume), `other`, `point`, `direction`, `seq`. It
-returns the number of frames run.
+`entity` (the one with the volume), `other`, `point`, `direction`, `seq`.
+What a [projectile](guides/physics.md#projectiles) it fired strikes comes to
+`on_hit` too (and to the shot's own script) as a `ShotHit`, a `VolumeHit`
+that adds `projectile` (the shot), `owner`, `normal`, `velocity` and
+`outcome`. It returns the number of frames run.
 
 | `entity` | |
 |---|---|

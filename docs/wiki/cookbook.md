@@ -160,6 +160,37 @@ def on_update(self, ctx):
             ctx.events.send("coin_pickup", {"score": self.score})
 ```
 
+### Shoot (bullets, arrows, thrown things)
+
+Save the shot once as a prefab with a Projectile (here a small glowing
+cube that disappears when it hits):
+
+```python
+bolt = at.Entity("Bolt").add(at.Transform()).add(at.MeshRenderer.cube(0.15))
+bolt.add(at.Projectile(25, name="bolt", lifetime=2))
+at.Prefab(bolt).save("prefabs/bolt.prefab")
+```
+
+Then fire it and read what it struck:
+
+```python
+def on_update(self, ctx):
+    player = ctx.scene["player"]
+    if ctx.input.just_pressed(at.Key.F):
+        x, y, z = player.transform.position
+        ctx.projectiles.fire("prefabs/bolt.prefab", (x + 0.6, y + 0.5, z),
+                             direction=(1.0, 0.0, 0.0), owner=player.id)
+    for hit in ctx.projectiles.hits:          # entity ids; what it means is up to you
+        target = next((e for e in ctx.scene if e.id == hit.other), None)
+        if target is not None and target.name.startswith("crate"):
+            ctx.scene.despawn(hit.other)
+```
+
+Give it `gravity=1` to arc like a thrown thing, `on_contact="bounce"` for a
+ball, or `on_contact="stick"` for an arrow. Shots are swept every step, so
+a fast one can't pass through a thin wall, and finished ones are reused.
+See [Physics → Projectiles](guides/physics.md#projectiles).
+
 ## Flow control
 
 ### Pause

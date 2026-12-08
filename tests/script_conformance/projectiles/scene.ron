@@ -1,0 +1,45 @@
+(
+    version: 1,
+    entities: [
+        (
+            name: Some("Wall"),
+            transform: Some((
+                position: (0.0, 1.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (0.04, 4.0, 4.0),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Gun"),
+            transform: Some((
+                position: (-10.0, 1.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            script: Some((
+                path: "gun.py",
+            )),
+        ),
+        (
+            name: Some("Watcher"),
+            transform: Some((
+                position: (0.0, 5.0, 3.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            script: Some((
+                path: "watcher.py",
+            )),
+        ),
+    ],
+)

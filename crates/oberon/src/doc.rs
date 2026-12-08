@@ -428,6 +428,9 @@ pub enum ComponentKind {
     /// A shape that reports what it touches while it's active: a punch,
     /// a kick, a stomp, a hazard switched on.
     HitVolume,
+    /// Makes a prefab's shots fly: bullets, arrows, thrown things, balls
+    /// (fired by scripts with `ctx.projectiles.fire`).
+    Projectile,
     /// Drives the entity's body like a car: on wheels in 3D, top-down
     /// in 2D.
     Vehicle,
@@ -466,7 +469,7 @@ pub enum ComponentKind {
 
 impl ComponentKind {
     /// Every addable component, in menu order.
-    pub const ALL: [Self; 38] = [
+    pub const ALL: [Self; 39] = [
         Self::Mesh,
         Self::Block,
         Self::Animation,
@@ -489,6 +492,7 @@ impl ComponentKind {
         Self::Joint,
         Self::ForceZone,
         Self::HitVolume,
+        Self::Projectile,
         Self::Vehicle,
         Self::AudioSource,
         Self::VideoPlayer,
@@ -533,6 +537,7 @@ impl ComponentKind {
             Self::Joint => "Joint",
             Self::ForceZone => "Force Zone",
             Self::HitVolume => "Hit Volume",
+            Self::Projectile => "Projectile",
             Self::Vehicle => "Vehicle",
             Self::AudioSource => "Audio Source",
             Self::VideoPlayer => "Video Player",
@@ -577,6 +582,7 @@ impl ComponentKind {
             Self::Joint => data.joint.is_some(),
             Self::ForceZone => data.force_zone.is_some(),
             Self::HitVolume => data.hit_volume.is_some(),
+            Self::Projectile => data.projectile.is_some(),
             Self::Vehicle => data.vehicle.is_some(),
             Self::Block => data.block.is_some(),
             Self::AudioSource => data.audio_source.is_some(),
@@ -731,6 +737,10 @@ impl ComponentKind {
                 data.hit_volume
                     .get_or_insert_with(|| automata_physics::HitVolume::sphere(0.3));
             }
+            Self::Projectile => {
+                data.projectile
+                    .get_or_insert_with(automata_physics::Projectile::default);
+            }
             Self::Block => {
                 data.block
                     .get_or_insert_with(|| automata_scene::Block::cube(glam::Vec3::ONE));
@@ -858,6 +868,7 @@ impl ComponentKind {
             Self::Joint => dst.joint.clone_from(&src.joint),
             Self::ForceZone => dst.force_zone.clone_from(&src.force_zone),
             Self::HitVolume => dst.hit_volume.clone_from(&src.hit_volume),
+            Self::Projectile => dst.projectile.clone_from(&src.projectile),
             Self::Vehicle => dst.vehicle.clone_from(&src.vehicle),
             Self::Block => dst.block.clone_from(&src.block),
             Self::AudioSource => dst.audio_source.clone_from(&src.audio_source),
@@ -905,6 +916,7 @@ impl ComponentKind {
             Self::Joint => data.joint = None,
             Self::ForceZone => data.force_zone = None,
             Self::HitVolume => data.hit_volume = None,
+            Self::Projectile => data.projectile = None,
             Self::Vehicle => data.vehicle = None,
             Self::Block => {
                 data.block = None;

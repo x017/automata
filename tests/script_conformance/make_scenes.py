@@ -97,6 +97,12 @@ def scenes():
     yield "hit_volumes", s
 
     s = at.Scene()
+    s.add(plain("Wall", (0.0, 1.0, 0.0)).add(at.Collider3D.cuboid(0.04, 4.0, 4.0)))
+    s.add(scripted("Gun", "gun.py", (-10.0, 1.0, 0.0)))
+    s.add(scripted("Watcher", "watcher.py", (0.0, 5.0, 3.0)))
+    yield "projectiles", s
+
+    s = at.Scene()
     s.add(plain("Ground", (0.0, -0.5, 0.0)).add(at.Collider3D.cuboid(20.0, 1.0, 20.0)))
     s.add(plain("Ball", (0.0, 10.0, 0.0)).add(at.RigidBody.dynamic())
           .add(at.Collider3D.ball(0.5)))
@@ -184,6 +190,8 @@ def prefabs():
     yield "spawn", "prefabs/pair.prefab", [plain("Left"), plain("Right", (1.0, 0.0, 0.0))]
     buddy = plain("Buddy").add(at.NetworkObject(authority="owner", max_speed=5.0))
     yield "net_objects", "prefabs/buddy.prefab", [buddy]
+    bolt = plain("Bolt").add(at.Projectile(120, name="bolt"))
+    yield "projectiles", "prefabs/bolt.prefab", [bolt]
 
 
 if __name__ == "__main__":

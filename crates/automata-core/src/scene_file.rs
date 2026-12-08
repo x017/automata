@@ -162,6 +162,10 @@ pub struct EntityData {
     /// mid-punch, a kick, a stomp, a hazard switched on).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hit_volume: Option<automata_physics::HitVolume>,
+    /// Makes this (a prefab's first entity) a projectile: how shots fired
+    /// from the prefab fly and what they do on contact.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projectile: Option<automata_physics::Projectile>,
     /// Drives this entity's body like a car: wheels, engine, brakes and
     /// steering (3D), or a top-down car (2D).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -541,6 +545,9 @@ impl SceneFile {
             data.hit_volume = eref
                 .get::<&automata_physics::HitVolume>()
                 .map(|v| (*v).clone());
+            data.projectile = eref
+                .get::<&automata_physics::Projectile>()
+                .map(|p| (*p).clone());
             data.vehicle = eref.get::<&automata_physics::Vehicle>().map(|v| {
                 // The settings only: the inputs are the game's.
                 automata_physics::Vehicle {
@@ -802,6 +809,9 @@ fn insert_gameplay(world: &mut SceneWorld, entity: Entity, data: &EntityData) {
     }
     if let Some(volume) = &data.hit_volume {
         let _ = world.insert_one(entity, volume.clone());
+    }
+    if let Some(projectile) = &data.projectile {
+        let _ = world.insert_one(entity, projectile.clone());
     }
     if let Some(vehicle) = &data.vehicle {
         let _ = world.insert_one(entity, vehicle.clone());
@@ -1467,6 +1477,29 @@ mod tests {
         .unwrap();
         let blade = short.entities[0].hit_volume.clone().unwrap();
         assert!(blade.active && blade.on_event.is_empty());
+    }
+
+    #[test]
+    fn projectiles_round_trip() {
+        use automata_physics::{OnContact, Projectile};
+        let mut world = SceneWorld::new();
+        let arrow = Projectile::arrow(45.0).named("arrow").on_layer("Shots");
+        world.spawn((Name::new("Arrow"), arrow.clone()));
+        let file = SceneFile::from_world(&world);
+        let text = file.to_ron().unwrap();
+        assert!(text.contains("projectile") && text.contains("Stick"));
+        let back = SceneFile::from_ron(&text).unwrap();
+        assert_eq!(back, file);
+        let mut loaded = SceneWorld::new();
+        back.apply_to_world(&mut loaded);
+        assert_eq!(loaded.query::<&Projectile>().iter().next(), Some(&arrow));
+        let short = SceneFile::from_ron(
+            "(version: 1, entities: [(projectile: Some((on_contact: Bounce)))])",
+        )
+        .unwrap();
+        let ball = short.entities[0].projectile.clone().unwrap();
+        assert_eq!(ball.on_contact, OnContact::Bounce);
+        assert!((ball.lifetime - 5.0).abs() < 1e-6, "defaults fill the rest");
     }
 
     #[test]

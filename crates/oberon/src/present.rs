@@ -1011,6 +1011,11 @@ impl EditorApp {
                     }
                 });
             }
+            Intent::SetProjectileName { id, text } => {
+                self.doc.modify(id, false, |d| {
+                    crate::fields_projectile::set_name(d, &text);
+                });
+            }
             Intent::SetHitText { id, which, text } => {
                 self.doc.modify(id, false, |d| {
                     crate::fields_hit::set_text(d, which, &text);

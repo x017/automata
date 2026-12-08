@@ -38,6 +38,7 @@ mod particles;
 mod physics;
 mod physics_components;
 mod prefab_brush;
+mod projectiles;
 mod ragdoll;
 mod scene;
 mod screen;
@@ -130,6 +131,9 @@ pub fn init_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<joints::PyJoint>()?;
     m.add_class::<zones::PyForceZone>()?;
     m.add_class::<hit_volumes::PyHitVolume>()?;
+    m.add_class::<projectiles::PyProjectile>()?;
+    m.add_class::<projectiles::PyProjectileHit>()?;
+    m.add_class::<projectiles::PyFrameProjectiles>()?;
     m.add_class::<weather::PyFogVolume>()?;
     m.add_class::<weather::PyFrameWeather>()?;
     m.add_class::<weather::PyWeather>()?;

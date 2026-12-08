@@ -1434,6 +1434,7 @@ class FrameContext:
     video: Video
     cutscene: FrameCutscene
     weather: FrameWeather
+    projectiles: FrameProjectiles
     run: RunControl
     def quit(self) -> None: ...
 
@@ -3010,6 +3011,117 @@ class ForceZone:
     def falloff(self) -> str: ...
     @property
     def enabled(self) -> bool: ...
+
+class Projectile:
+    """Makes a prefab's entity a shot the engine flies: a bullet, arrow,
+    thrown rock or ball. Not a rigid body: each physics step it sweeps
+    along its path (it can't pass through thin walls), turned by
+    ``gravity`` (1 = the scene's), slowed by ``drag``, steered by
+    ``homing``, and ends after ``lifetime`` seconds or ``range`` metres.
+    ``on_contact`` is ``"vanish"``, ``"stop"``, ``"stick"`` or
+    ``"bounce"`` (up to ``bounces`` times, keeping ``restitution`` of its
+    speed). Fire it with ``ctx.projectiles.fire``."""
+
+    def __init__(
+        self,
+        speed: float = 20.0,
+        *,
+        radius: float = 0.05,
+        gravity: float = 0.0,
+        drag: float = 0.0,
+        lifetime: float = 5.0,
+        range: float = 0.0,
+        homing: float = 0.0,
+        on_contact: str = "vanish",
+        bounces: int = 3,
+        restitution: float = 0.6,
+        align: bool = True,
+        push: float = 0.0,
+        name: str = "",
+        layer: str = "",
+        collides_with: Optional[list[str]] = None,
+        sensors: bool = False,
+    ) -> None: ...
+    @property
+    def speed(self) -> float: ...
+    @property
+    def radius(self) -> float: ...
+    @property
+    def gravity(self) -> float: ...
+    @property
+    def drag(self) -> float: ...
+    @property
+    def lifetime(self) -> float: ...
+    @property
+    def range(self) -> float: ...
+    @property
+    def homing(self) -> float: ...
+    @property
+    def on_contact(self) -> str: ...
+    @property
+    def bounces(self) -> int: ...
+    @property
+    def restitution(self) -> float: ...
+    @property
+    def align(self) -> bool: ...
+    @property
+    def push(self) -> float: ...
+    @property
+    def name(self) -> str: ...
+    @property
+    def layer(self) -> str: ...
+    @property
+    def collides_with(self) -> Optional[list[str]]: ...
+    @property
+    def sensors(self) -> bool: ...
+
+class ProjectileHit:
+    """What a shot struck (entity ids; see ``ctx.projectiles.hits``)."""
+
+    projectile: int
+    owner: Optional[int]
+    other: int
+    point: tuple[float, float, float]
+    normal: tuple[float, float, float]
+    direction: tuple[float, float, float]
+    velocity: tuple[float, float, float]
+    name: str
+    seq: int
+    outcome: str
+    """``"flying"`` (it bounced), ``"resting"``, ``"stuck"`` or ``"parked"``."""
+
+class FrameProjectiles:
+    """``ctx.projectiles``: fires, steers and ends shots (applied after the
+    callback) and lists what they struck."""
+
+    def fire(
+        self,
+        prefab: str,
+        position: tuple[float, ...],
+        velocity: Optional[tuple[float, ...]] = None,
+        direction: Optional[tuple[float, ...]] = None,
+        owner: Any = None,
+        target: Any = None,
+        rotation: Optional[tuple[float, ...]] = None,
+    ) -> None:
+        """Fires a shot of ``prefab`` (whose first entity has a
+        :class:`Projectile`) from ``position``: at ``velocity``, else
+        along ``direction`` at its speed, else the prefab's facing."""
+    def clear(self, prefab: Optional[str] = None) -> None: ...
+    def steer(
+        self,
+        shot: Any,
+        velocity: Optional[tuple[float, ...]] = None,
+        target: Any = None,
+        vanish: bool = False,
+        *,
+        stop_homing: bool = False,
+    ) -> None: ...
+    def count(self, prefab: Optional[str] = None) -> int: ...
+    @property
+    def counts(self) -> dict[str, int]: ...
+    @property
+    def hits(self) -> list[ProjectileHit]: ...
 
 class HitVolume:
     """A shape that reports what it touches while it's active: a fist

@@ -3340,13 +3340,36 @@ code completion lists them all. Replays still record real time steps;
 scripts set the scale again as a replay plays. A script conformance scenario holds
 Oberon's Play and `run_scene` to the same results.
 
-#### L1c. Projectiles ⬜ M
+#### L1c. Projectiles ✅ M
 Thousands of fast movers simulated in Rust, with swept collision so they
 never pass through thin walls: speed, gravity, drag, lifetime, range,
 optional homing, and bounce, stop, stick or vanish on contact.
 `ctx.projectiles.fire(prefab, position, velocity)` spawns them from a pool.
 They report contacts through the same `on_hit` as hit volumes. They're for
 bullets, arrows, thrown objects, sports balls, and patterns of many shots.
+
+Done: a `Projectile` component on a prefab's first entity says how its
+shots fly: speed, radius, a share of gravity, drag, lifetime (up to 600
+s), range, homing in degrees a second, what happens on contact (vanish,
+stop, stick, or bounce with a count and restitution), facing the flight,
+a push for dynamic bodies, and a collision layer. Shots aren't rigid
+bodies: each physics step every flying shot is turned, pulled and slowed,
+then its radius is swept along the whole move (up to four contacts a
+step), so a 1200 m/s bullet still stops at a 4 cm wall; 3,000 shots take
+about 2.6 ms a step in a release build. Shots never strike their owner,
+what belongs to it, other shots or hidden things. A stuck shot moves with
+what it struck. Finished shots are hidden and parked, and the next shot
+from the same prefab reuses one. Shots on a sprite or 2D collider fly in
+the 2D world. Each contact is a `ProjectileHit` event (point, normal,
+direction, velocity, outcome). Behaviour scripts get
+`ctx.projectiles.fire`, `steer`, `clear`, `count` and `hits`; contacts
+come to `on_hit` on the owner and the shot as a `ShotHit`, and to the
+channel `<owner>:hit:<name>`, in the engine and in Oberon's Play. The
+engine's Python API has `at.Projectile` and `ctx.projectiles`. Oberon has
+Add Component → Projectile with its own Inspector section and layers, and
+code completion for `ctx.projectiles`. `automata check` checks the
+Projectiles in every prefab. A script conformance scenario holds Oberon's
+Play and `run_scene` to the same results.
 
 #### L1d. Camera targeting ⬜ S
 A camera that keeps a **target group** in frame, for two players, a
@@ -3485,7 +3508,7 @@ Reorder any time by telling me.
 | 85 | K3b Oberon Shader Graph editor | L | ✅ |
 | 86 | L1a Hit volumes | M | ✅ |
 | 87 | L1b Time control and input buffering | S | ✅ |
-| 88 | L1c Projectiles | M | ⬜ |
+| 88 | L1c Projectiles | M | ✅ |
 | 89 | L1d Camera targeting | S | ⬜ |
 | 90 | L2a World streaming | L | ⬜ |
 | 91 | L2b The World view in Oberon | M | ⬜ |

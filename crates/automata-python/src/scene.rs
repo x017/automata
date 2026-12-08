@@ -264,6 +264,10 @@ impl PyEntity {
                         Py::new(py, crate::hit_volumes::PyHitVolume::from_inner(v.clone()))?
                             .into_any()
                     }
+                    StagedComponent::Projectile(v) => {
+                        Py::new(py, crate::projectiles::PyProjectile::from_inner(v.clone()))?
+                            .into_any()
+                    }
                     StagedComponent::FogVolume(v) => {
                         Py::new(py, crate::weather::PyFogVolume::from_inner(*v))?.into_any()
                     }
@@ -587,6 +591,9 @@ fn spawn_staged(scene: &mut Scene, staged: &StagedEntity) -> EntityId {
                 let _ = scene.world_mut().insert_one(id, c.clone());
             }
             StagedComponent::HitVolume(c) => {
+                let _ = scene.world_mut().insert_one(id, c.clone());
+            }
+            StagedComponent::Projectile(c) => {
                 let _ = scene.world_mut().insert_one(id, c.clone());
             }
             StagedComponent::FogVolume(c) => drop(scene.world_mut().insert_one(id, *c)),

@@ -999,6 +999,41 @@ class VolumeHit:
         return f"VolumeHit({self.volume!r} -> {getattr(self.other, 'name', None)!r})"
 
 
+class ShotHit(VolumeHit):
+    """Something a projectile struck, as ``on_hit(entity, ctx, hit)`` gets
+    it on the shooter (and on the shot, if it has a script): ``volume``
+    (the Projectile's name, else the shot entity's), ``entity`` and
+    ``projectile`` (the shot), ``owner`` (who fired it, or None),
+    ``other`` (what it struck; None if that's gone), ``point`` (where, on
+    the surface), ``normal`` (the surface's, pointing out of it),
+    ``direction`` (which way the shot was going), ``velocity`` (m/s, as it
+    struck) and ``outcome``: ``"flying"`` (it bounced on), ``"resting"``,
+    ``"stuck"`` or ``"parked"`` (it's gone). Tell it from a hit volume's
+    with ``isinstance(hit, ShotHit)`` or ``hit.projectile is not None``.
+    """
+
+    __slots__ = ("projectile", "owner", "normal", "velocity", "outcome")
+
+    projectile: Entity | None
+    owner: Entity | None
+    normal: Vec3
+    velocity: Vec3
+    outcome: str
+
+    def __init__(self, name, shot, owner, other, point, normal, direction, velocity,
+                 outcome, seq=0):
+        super().__init__(name, shot, other, point, direction, seq)
+        self.projectile = shot
+        self.owner = owner
+        self.normal = (float(normal[0]), float(normal[1]), float(normal[2]))
+        self.velocity = (float(velocity[0]), float(velocity[1]), float(velocity[2]))
+        self.outcome = str(outcome)
+
+    def __repr__(self):
+        return (f"ShotHit({self.volume!r} -> {getattr(self.other, 'name', None)!r}, "
+                f"{self.outcome})")
+
+
 class EntityHitVolume:
     """An entity's hit volume as a script sees it (``entity.hit_volume``).
 
@@ -9636,6 +9671,120 @@ WEATHER_FIELDS = (
 )
 
 
+def _vec3_or_none(value, what):
+    """Two or three numbers as a 3-list (z 0), or None."""
+    if value is None:
+        return None
+    v = [float(x) for x in value]
+    if len(v) == 2:
+        v.append(0.0)
+    if len(v) != 3 or not all(math.isfinite(x) for x in v):
+        raise ValueError(f"{what} is 2 or 3 numbers, not {value!r}")
+    return v
+
+
+class Projectiles:
+    """``ctx.projectiles``: bullets, arrows, thrown things, balls and
+    patterns of many shots, simulated by the engine::
+
+        def update(entity, ctx):
+            if ctx.input.just_pressed("f"):
+                ctx.projectiles.fire("prefabs/arrow.prefab",
+                                     entity.transform.position,
+                                     direction=(0, 0, -1), owner=entity)
+
+        def on_hit(entity, ctx, hit):          # on the shooter
+            if hit.other is not None and "hp" in hit.other.state:
+                hit.other.state["hp"] -= 10
+
+    A projectile prefab's first entity has a **Projectile** (Oberon's
+    Inspector, or ``at.Projectile``): its speed, gravity, drag, lifetime,
+    range, homing, radius, and what it does on contact (vanish, stop,
+    stick or bounce). Each physics step the engine moves every shot and
+    sweeps it along its move, so even a very fast one never passes through
+    a thin wall. Shots never strike their ``owner`` or what belongs to it.
+
+    Each contact goes to ``on_hit`` on the owner (and on the shot, if its
+    prefab has a script) as a :class:`ShotHit`, and to the channel
+    ``<owner name>:hit:<projectile name>``; ``hits`` lists the frame's.
+    Finished shots are hidden and reused by the next firing, so firing
+    thousands doesn't keep making entities.
+
+    Requests apply after the frame's scripts have run: a shot fired now
+    flies from the next frame.
+    """
+
+    def __init__(self, host):
+        self._host = host
+
+    def _entity_id(self, entity, what):
+        if entity is None:
+            return None
+        eid = getattr(entity, "id", entity)
+        if isinstance(eid, bool) or not isinstance(eid, int):
+            raise TypeError(f"{what} is an entity (or its id), not {entity!r}")
+        return self._host._driver_id(eid)
+
+    def fire(self, prefab, position, velocity=None, direction=None, owner=None,
+             target=None, rotation=None) -> None:
+        """Fires a shot of ``prefab`` (a ``.prefab`` file whose first entity
+        has a Projectile, relative to the scene's folder) from
+        ``position``. ``velocity`` (m/s) sets how it leaves, else
+        ``direction`` at the Projectile's speed, else the prefab's facing.
+        ``owner`` (who fired it) is never struck and hears its hits in
+        ``on_hit``; ``target`` is what a homing shot turns towards;
+        ``rotation`` (Euler radians) turns it when it doesn't face its
+        flight. A missing prefab file raises ``FileNotFoundError``."""
+        key = self._host.backend.prepare_projectile(prefab)
+        pos = _vec3_or_none(position, "position")
+        if pos is None:
+            raise ValueError("fire needs a position")
+        vel = _vec3_or_none(velocity, "velocity")
+        aim = _vec3_or_none(direction, "direction")
+        if aim is not None and math.hypot(*aim) <= 1e-9:
+            raise ValueError("direction can't be zero")
+        rot = _vec3_or_none(rotation, "rotation")
+        self._host.backend.projectile_request([
+            "fire", key, pos, vel, aim,
+            self._entity_id(owner, "owner"), self._entity_id(target, "target"), rot,
+        ])
+
+    def clear(self, prefab=None) -> None:
+        """Ends every shot in the world, or only ``prefab``'s."""
+        key = None if prefab is None else self._host.backend.prepare_projectile(prefab)
+        self._host.backend.projectile_request(["clear", key])
+
+    def steer(self, shot, velocity=None, target=None, vanish=False, stop_homing=False) -> None:
+        """Changes a shot in flight (``shot``: its entity, e.g. a hit's
+        ``projectile``): a new ``velocity``, a new homing ``target``,
+        ``stop_homing=True``, or ``vanish=True`` to end it now."""
+        self._host.backend.projectile_request([
+            "steer", self._entity_id(shot, "shot"), _vec3_or_none(velocity, "velocity"),
+            self._entity_id(target, "target"), bool(vanish), bool(stop_homing),
+        ])
+
+    def count(self, prefab=None) -> int:
+        """How many shots are out as the frame began (of ``prefab``, or
+        all)."""
+        counts = self._host._shot_counts()
+        if prefab is None:
+            return sum(counts.values())
+        try:
+            key = self._host.backend.prepare_projectile(prefab)
+        except (FileNotFoundError, TypeError):
+            return 0
+        return int(counts.get(key, 0))
+
+    @property
+    def hits(self) -> list:
+        """What shots struck since the last frame (:class:`ShotHit`\ s),
+        oldest first."""
+        return list(self._host._shot_hits)
+
+    def __repr__(self):
+        return f"Projectiles({self.count()} out)"
+
+
 class Weather:
     """``ctx.weather``: the scene's weather, and fades to another::
 
@@ -9797,6 +9946,8 @@ class Context:
         self.cutscene = Cutscene(host)
         #: The scene's weather, and fades to another (see :class:`Weather`).
         self.weather = Weather(host)
+        #: Bullets, arrows, thrown things (see :class:`Projectiles`).
+        self.projectiles = Projectiles(host)
         self.hud = Hud()
         #: Buttons, toggles, sliders, progress bars, panels (see :class:`Ui`).
         self.ui = Ui(host, self.hud, self.input)
@@ -11531,6 +11682,26 @@ class Backend:
         {field: value}]``."""
         raise RuntimeError("weather changes need the engine (run_scene) or Oberon's Play")
 
+    def prepare_projectile(self, prefab):
+        """Checks a ``ctx.projectiles`` prefab, raising if there's no such
+        file, and returns how requests and :meth:`projectile_state`'s
+        counts name it. The default is :meth:`prepare_spawn`'s."""
+        return self.prepare_spawn(prefab)
+
+    def projectile_state(self):
+        """Projectiles as the frame starts, or None with none: a dict with
+        ``hits``, recent ``[n, shot id, owner id, other id, point, normal,
+        direction, velocity, name, seq, outcome]`` (``n`` counts up, so
+        each is handed out once) and ``counts``, ``{prefab: shots out}``."""
+        return None
+
+    def projectile_request(self, op):
+        """``ctx.projectiles``' requests: ``["fire", prefab, position,
+        velocity, direction, owner, target, rotation]`` (None for what
+        wasn't given), ``["clear", prefab or None]`` or ``["steer", shot,
+        velocity, target, vanish, stop_homing]``."""
+        raise RuntimeError("projectiles need the engine (run_scene) or Oberon's Play")
+
     def time_state(self):
         """The world's clock as the frame starts, ``(scale, frozen_for,
         game_delta)`` (the frame's game seconds, which the driver's
@@ -11650,6 +11821,9 @@ class ScriptHost:
         self._cutscene = None  # the cutscene playing, from the backend
         self._cutscene_seen = 0  # the last cutscene news delivered
         self._weather = _UNREAD  # the weather this frame, read when first asked
+        self._shots = _UNREAD  # projectiles this frame, read when first asked
+        self._shot_seen = 0  # the last projectile hit handed out
+        self._shot_hits = []  # the frame's projectile hits (ShotHits)
         self._clock = _Clock()  # the world's clock, when the driver keeps none
         self._own_clock = False  # whether _clock is the one in use
 
@@ -11707,6 +11881,8 @@ class ScriptHost:
             self.ctx.hud.size = (int(screen[0]), int(screen[1]))
         news = self._begin_cutscene()
         self._weather = _UNREAD
+        self._shots = _UNREAD
+        self._shot_hits = []
         self.ctx.ui._begin()
         self.ctx.input._begin_touch()
         self.ctx.input._begin_device()
@@ -11723,6 +11899,7 @@ class ScriptHost:
         self._deliver_cutscene_news(news)
         self._deliver_joint_breaks()
         self._deliver_hits()
+        self._deliver_shot_hits()
         if self._timers:
             self._tick_timers(t.delta)
         for e in list(self.entities.values()):
@@ -12117,6 +12294,60 @@ class ScriptHost:
         if self._cutscene is not None and self._cutscene.get("hold"):
             inp._src = _HeldInput(inp._src)
         return news
+
+    def _shot_state(self):
+        """The backend's projectiles for this frame (asked once a frame)."""
+        if self._shots is _UNREAD:
+            try:
+                self._shots = self.backend.projectile_state()
+            except Exception as exc:  # a driver bug shouldn't stop the scripts
+                self.backend.log("warn", f"projectile state: {exc}")
+                self._shots = None
+        return self._shots
+
+    def _shot_counts(self):
+        st = self._shot_state()
+        return dict(st.get("counts") or {}) if st else {}
+
+    def _deliver_shot_hits(self):
+        """Hands each new projectile hit to ``on_hit(entity, ctx, hit)``:
+        the shooter's script and the shot's own (if it has one); then to
+        the channel ``<owner name>:hit:<projectile name>`` (``<shot
+        name>:...`` with no owner)."""
+        st = self._shot_state()
+        hits = st.get("hits") if st else None
+        if not hits:
+            return
+        if int(hits[-1][0]) < self._shot_seen:
+            self._shot_seen = 0  # the driver started over
+        fresh = [h for h in hits if int(h[0]) > self._shot_seen]
+        if not fresh:
+            return
+        self._shot_seen = int(fresh[-1][0])
+        find = self.entities.get
+        for n, shot, own, other, point, normal, direction, velocity, name, seq, outcome in fresh:
+            shot_e = find(self._script_id(int(shot))) if shot is not None else None
+            owner = find(self._script_id(int(own))) if own is not None else None
+            hit = ShotHit(
+                name or (shot_e.name if shot_e is not None else ""),
+                shot_e,
+                owner,
+                find(self._script_id(int(other))) if other is not None else None,
+                point, normal, direction, velocity, outcome, seq,
+            )
+            self._shot_hits.append(hit)
+            for who in (owner, shot_e):
+                if who is None or not who.script or who.id not in self.started:
+                    continue
+                if who.id not in self.entities:
+                    continue  # despawned by a handler
+                s = self.script(who.script)
+                if s is not None:
+                    self.call(s, "on_hit", who, hit)
+            source = owner if owner is not None else shot_e
+            if source is not None:
+                self.publish(Message(f"{source.name or source.id}:hit:{hit.volume}", hit,
+                                     shot_e or source, "hit"))
 
     def _weather_state(self):
         """The backend's weather for this frame (asked once a frame)."""

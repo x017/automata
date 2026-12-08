@@ -27,6 +27,8 @@ pub enum LayerOwner {
     Terrain,
     /// Its hit volume.
     HitVolume,
+    /// Its projectile (the shots fired from its prefab).
+    Projectile,
 }
 
 /// A collision layer edit.
@@ -100,6 +102,9 @@ pub fn collider_layer(d: &EntityData) -> Option<&str> {
 pub fn collides_with(d: &EntityData, owner: LayerOwner) -> Option<&Vec<String>> {
     if owner == LayerOwner::HitVolume {
         return d.hit_volume.as_ref()?.collides_with.as_ref();
+    }
+    if owner == LayerOwner::Projectile {
+        return d.projectile.as_ref()?.collides_with.as_ref();
     }
     d.collider_3d
         .as_ref()
@@ -180,6 +185,11 @@ fn set_layer(d: &mut EntityData, owner: LayerOwner, name: String) {
                 v.layer = name;
             }
         }
+        LayerOwner::Projectile => {
+            if let Some(p) = &mut d.projectile {
+                p.layer = name;
+            }
+        }
     }
 }
 
@@ -187,6 +197,12 @@ fn set_collides_with(d: &mut EntityData, owner: LayerOwner, list: Option<Vec<Str
     if owner == LayerOwner::HitVolume {
         if let Some(v) = &mut d.hit_volume {
             v.collides_with = list;
+        }
+        return;
+    }
+    if owner == LayerOwner::Projectile {
+        if let Some(p) = &mut d.projectile {
+            p.collides_with = list;
         }
         return;
     }
@@ -247,6 +263,10 @@ fn each_name(d: &mut EntityData, mut f: impl FnMut(&mut String)) {
     if let Some(v) = &mut d.hit_volume {
         f(&mut v.layer);
         v.collides_with.iter_mut().flatten().for_each(&mut f);
+    }
+    if let Some(p) = &mut d.projectile {
+        f(&mut p.layer);
+        p.collides_with.iter_mut().flatten().for_each(&mut f);
     }
 }
 
@@ -312,6 +332,9 @@ fn remove(target: usize, n: usize, entities: &mut [EntityData]) {
             }
         }
         if let Some(list) = d.hit_volume.as_mut().and_then(|v| v.collides_with.as_mut()) {
+            list.retain(|l| *l != gone);
+        }
+        if let Some(list) = d.projectile.as_mut().and_then(|p| p.collides_with.as_mut()) {
             list.retain(|l| *l != gone);
         }
         each_name(d, |name| {

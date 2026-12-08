@@ -757,6 +757,138 @@ is active, which is the quickest way to check a swing's timing.
 about a volume that waits for animation events when neither it nor what it's
 attached to is animated, and about a layer that isn't in Physics Settings.
 
+## Projectiles
+
+A **projectile** is anything fast that's fired or thrown and flies on its
+own: a bullet, an arrow, a thrown rock, a sports ball, a fireball, or a
+pattern of hundreds of shots. The engine moves them all itself, so
+thousands at once are fine.
+
+- **They never pass through thin walls.** Each physics step a shot
+  sweeps along its whole move, so a bullet going 300 m/s still stops at
+  a 2 cm board it would otherwise jump right over.
+- **They aren't rigid bodies.** A shot has no collider and doesn't
+  bounce around in the physics simulation. It follows its own simple
+  flight: speed, a share of gravity, air drag, and optional homing.
+- **Finished shots are reused.** A shot that ends is hidden and the next
+  one fired from the same prefab takes its place, so firing a lot
+  doesn't keep making new entities.
+- **The engine says what was struck; the game says what it means.**
+  There's no damage built in. Hits come to the same `on_hit` that
+  [hit volumes](#hit-volumes) use.
+
+A projectile is a **prefab** whose first entity has a **Projectile**. Its
+model, sprite, particles or light fly with it.
+
+```python
+arrow = at.Entity("Arrow").add(at.Transform()).add(at.MeshRenderer.cube(0.05))
+arrow.add(at.Projectile(60, gravity=1, on_contact="stick", name="arrow",
+                        layer="PlayerShots", collides_with=["World", "Enemies"]))
+at.Prefab(arrow).save("prefabs/arrow.prefab")
+
+ball = at.Entity("Ball").add(at.Transform()).add(at.MeshRenderer.sphere(0.22))
+ball.add(at.Projectile(15, radius=0.11, gravity=1, drag=0.1, on_contact="bounce",
+                       bounces=8, restitution=0.7, lifetime=20, push=2))
+at.Prefab(ball).save("prefabs/ball.prefab")
+```
+
+| Setting | What it does | Default |
+|---|---|---|
+| `speed` | Launch speed (m/s) when fired with a direction | 20 |
+| `radius` | Its size as it sweeps (0: a thin line) | 0.05 |
+| `gravity` | Share of the world's gravity: 0 flies straight, 1 arcs like a thrown thing | 0 |
+| `drag` | How fast air slows it, per second | 0 |
+| `lifetime` | Seconds before it disappears, whatever it's doing (up to 600) | 5 |
+| `range` | Metres it can travel before it disappears (0: no limit) | 0 |
+| `homing` | Degrees a second it turns towards its target (0: none) | 0 |
+| `on_contact` | `"vanish"`, `"stop"`, `"stick"` or `"bounce"` | `"vanish"` |
+| `bounces`, `restitution` | With bounce: how many bounces, and how much speed each keeps (0 to 1) | 3, 0.6 |
+| `align` | Turns it to face where it's going (its -Z in 3D, +X in 2D) | on |
+| `push` | A shove (N·s) it gives a moving physics body it strikes | 0 |
+| `name` | What hits carry (empty: the entity's name) | |
+| `layer`, `collides_with`, `sensors` | What it can strike, as for [collision layers](#collision-layers); `sensors` also counts trigger colliders | |
+
+**What happens on contact.** *Vanish* ends it (a bullet). *Stop* leaves
+it lying where it touched until its lifetime runs out (a thrown rock).
+*Stick* leaves it stuck in what it struck, moving with it (an arrow in a
+moving target). *Bounce* bounces it off the surface up to `bounces`
+times, and the contact after that ends it; once it's slow enough it
+comes to rest instead (a grenade, a ball).
+
+**What it can strike.** A shot never strikes the entity that fired it,
+or anything belonging to the same character (what it's attached to or
+parented under), and never other shots. Hidden things are skipped.
+Collision layers decide the rest.
+
+**2D.** A shot whose prefab has a sprite or a 2D collider flies in the 2D
+world, on X and Y.
+
+### Projectiles in scripts
+
+`ctx.projectiles.fire(prefab, position, ...)` fires a shot. Give it a
+`velocity`, or a `direction` to fly at the Projectile's speed (neither:
+the way the prefab faces).
+
+```python
+import math
+
+def update(entity, ctx):
+    if ctx.input.just_pressed("f"):
+        ctx.projectiles.fire("prefabs/arrow.prefab", entity.transform.position,
+                             direction=(0, 0, -1), owner=entity)
+    if ctx.input.just_pressed("g"):                     # a ring of 24 shots
+        for i in range(24):
+            a = i / 24 * math.tau
+            ctx.projectiles.fire("prefabs/spark.prefab", entity.transform.position,
+                                 velocity=(math.cos(a) * 8, 0, math.sin(a) * 8),
+                                 owner=entity)
+
+def on_hit(entity, ctx, hit):                           # on the shooter
+    # hit.volume: "arrow"   hit.projectile: the shot   hit.other: what it struck
+    # hit.point, hit.normal (the surface's), hit.direction, hit.velocity
+    # hit.outcome: "flying" (bounced), "resting", "stuck" or "parked" (gone)
+    if hit.other is not None and "hp" in hit.other.attributes:
+        hit.other.attributes["hp"] -= 10        # the game's rule, not the engine's
+```
+
+| Call | What it does |
+|---|---|
+| `fire(prefab, position, velocity=None, direction=None, owner=None, target=None, rotation=None)` | Fires a shot. `owner` is never struck and hears its hits; `target` is what a homing shot turns towards |
+| `steer(shot, velocity=None, target=None, vanish=False, stop_homing=False)` | Changes a shot in flight (e.g. `hit.projectile`), or ends it |
+| `clear(prefab=None)` | Ends every shot, or only one prefab's |
+| `count(prefab=None)` | How many shots are out |
+| `hits` | What shots struck since the last frame |
+
+The owner's script gets `on_hit`, and so does the shot's own script if
+its prefab has one. Each hit is also published on the channel
+`<owner>:hit:<name>` (`ctx.subscribe("Hero:hit:arrow", ...)`). To tell a
+shot's hit from a hit volume's, check `hit.projectile is not None`.
+
+Requests apply after the frame's scripts, so a shot fired now flies from
+the next frame. A prefab file that doesn't exist raises
+`FileNotFoundError`.
+
+A Rust game fires with `automata_core::projectiles::fire_from_prefabs`
+(or `automata_physics::fire_projectiles` with its own spawner) and reads
+the hits as events: `ctx.events().read::<automata_physics::ProjectileHit>()`.
+Like every engine event, a hit stays readable for two frames, so skip the
+ones you've seen (by shot and `seq`).
+
+### Projectiles in Oberon
+
+Make the shot (a small model, a sprite, a glowing particle), then
+**Add Component → Projectile**, and save it as a prefab. The Projectile
+section has the **Name**, **Speed**, **Radius**, **Gravity**, **Drag**,
+**Lifetime**, **Range**, **Homing** and **On Contact** (with **Bounces**
+and **Restitution** when it bounces), then **Push**, **Face Flight**,
+**Layer** and **Collides With**, and **Hits Triggers**. A line under them
+says what it does when it hits.
+
+`automata check` looks at every prefab in the project: it reports
+Projectile settings out of range, and warns about a Projectile that also
+has a Rigid Body or Collider (a shot doesn't need them, and they'd get in
+its way).
+
 ## Vehicles
 
 A **Vehicle** drives the entity's dynamic Rigidbody like a car. Its

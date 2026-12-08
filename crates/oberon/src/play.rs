@@ -36,6 +36,36 @@ pub const TIMESTEP: f32 = 1.0 / 60.0;
 /// long stall, e.g. while the window is being dragged).
 const MAX_STEPS: u32 = 5;
 
+/// How many recent projectile hits Play keeps for scripts (a frame's worth
+/// even in a big volley).
+const SHOT_HITS_KEPT: usize = 1024;
+
+/// Firing projectiles in Play: new shots are spawned like a script's
+/// `ctx.scene.spawn` (so they show in the scripts' view), extra parked
+/// ones despawned the same way.
+struct PlayShots<'a>(&'a mut PlaySession);
+
+impl automata_physics::ShotSpawner for PlayShots<'_> {
+    fn world(&mut self) -> &mut automata_scene::SceneWorld {
+        self.0.scene.world_mut()
+    }
+
+    fn spawn_shot(&mut self, request: &automata_physics::FireRequest) -> Result<Entity, String> {
+        let id = self.0.spawn_prefab(&SpawnRequest {
+            prefab: request.prefab.clone(),
+            position: Some(request.position.to_array()),
+            ..SpawnRequest::default()
+        })?;
+        self.0
+            .entity_of(id)
+            .ok_or_else(|| format!("{}: its first entity has no transform", request.prefab))
+    }
+
+    fn despawn_shot(&mut self, entity: Entity) {
+        self.0.despawn(entity);
+    }
+}
+
 /// Player walking speed (m/s); sprinting doubles it.
 const WALK_SPEED: f32 = 5.0;
 /// Upward speed of a jump (m/s).
@@ -156,6 +186,12 @@ pub struct PlaySession {
     accumulator: f32,
     /// The world's time scale and freezes (`ctx.time.scale`).
     pub clock: automata_scene::GameClock,
+    /// Recent projectile hits for scripts, numbered, newest last.
+    shot_hits: std::collections::VecDeque<crate::bridge::ShotHitView>,
+    /// Projectile hits so far (the next one's number less one).
+    shot_hit_count: u64,
+    /// Firing problems already told (once each per session).
+    shot_problems: HashSet<String>,
     /// Seconds per physics step: the scene's Physics Settings rate, or
     /// [`TIMESTEP`].
     pub timestep: f32,
@@ -435,6 +471,9 @@ impl PlaySession {
             problems: Vec::new(),
             weather_remote_told: false,
             clock: automata_scene::GameClock::default(),
+            shot_hits: std::collections::VecDeque::new(),
+            shot_hit_count: 0,
+            shot_problems: HashSet::new(),
             video_clock: 0.0,
             hud: Vec::new(),
             lock_request: None,
@@ -691,6 +730,10 @@ impl PlaySession {
             cutscene: crate::bridge::cutscene_json(self.scene.world(), &self.doc.base_dir()),
             weather: crate::bridge::weather_json(self.scene.world()),
             clock: Some(self.clock),
+            projectiles: crate::bridge::projectiles_json(
+                &self.shot_hits.iter().cloned().collect::<Vec<_>>(),
+                &automata_physics::live_counts(self.scene.world()),
+            ),
             ..FrameInput::default()
         }
     }
@@ -741,6 +784,7 @@ impl PlaySession {
         for op in &reply.clock {
             op.apply(&mut self.clock);
         }
+        self.apply_projectile_ops(&reply.projectiles);
         self.net.apply(&reply.net);
         self.replicate();
         for s in &reply.sounds {
@@ -1762,12 +1806,95 @@ impl PlaySession {
         );
         self.physics.sync_from_scene(world);
         self.physics.move_characters(world, timestep);
-        let _tick = self.physics.step(world, timestep);
+        let tick = self.physics.step(world, timestep);
         self.physics2d.sync_from_scene(world);
         self.physics2d.move_characters(world, timestep);
-        let _tick = self.physics2d.step(world, timestep);
+        let tick2d = self.physics2d.step(world, timestep);
+        for hit in tick
+            .projectile_hits
+            .into_iter()
+            .chain(tick2d.projectile_hits)
+        {
+            self.keep_shot_hit(hit);
+        }
         self.elapsed += timestep;
         self.steps += 1;
+    }
+
+    /// Keeps a projectile hit for scripts (the latest [`SHOT_HITS_KEPT`]).
+    fn keep_shot_hit(&mut self, hit: automata_physics::ProjectileHit) {
+        self.shot_hit_count += 1;
+        let view = crate::bridge::ShotHitView {
+            n: self.shot_hit_count,
+            projectile: self.doc_id(hit.projectile),
+            owner: hit.owner.and_then(|o| self.doc_id(o)),
+            other: self.doc_id(hit.other),
+            hit,
+        };
+        self.shot_hits.push_back(view);
+        while self.shot_hits.len() > SHOT_HITS_KEPT {
+            self.shot_hits.pop_front();
+        }
+    }
+
+    /// Carries out scripts' `ctx.projectiles` requests in order: fires
+    /// (parked shots reused, new ones spawned from their prefabs like
+    /// `ctx.scene.spawn`), clears and steering.
+    fn apply_projectile_ops(&mut self, ops: &[crate::bridge::ProjectileOp]) {
+        use crate::bridge::ProjectileOp;
+        let mut fires = Vec::new();
+        for op in ops {
+            match op {
+                ProjectileOp::Fire {
+                    request,
+                    owner,
+                    target,
+                } => {
+                    let mut request = request.clone();
+                    request.owner = owner.and_then(|id| self.entity_of(id));
+                    request.target = target.and_then(|id| self.entity_of(id));
+                    fires.push(request);
+                }
+                ProjectileOp::Clear(prefab) => {
+                    self.fire_shots(&mut fires);
+                    automata_physics::clear_projectiles(self.scene.world_mut(), prefab.as_deref());
+                }
+                ProjectileOp::Steer {
+                    shot,
+                    velocity,
+                    target,
+                    vanish,
+                } => {
+                    self.fire_shots(&mut fires);
+                    let Some(entity) = self.entity_of(*shot) else {
+                        continue;
+                    };
+                    let edit = automata_physics::ProjectileEdit {
+                        velocity: velocity.map(Vec3::from_array),
+                        target: target.map(|t| t.and_then(|id| self.entity_of(id))),
+                        vanish: *vanish,
+                    };
+                    edit.apply(self.scene.world_mut(), entity);
+                }
+            }
+        }
+        self.fire_shots(&mut fires);
+    }
+
+    /// Fires the queued shots (and empties the queue); problems go to the
+    /// Console once each.
+    fn fire_shots(&mut self, fires: &mut Vec<automata_physics::FireRequest>) {
+        if fires.is_empty() {
+            return;
+        }
+        let results = automata_physics::fire_projectiles_with(&mut PlayShots(self), fires);
+        fires.clear();
+        for e in results.into_iter().filter_map(Result::err) {
+            let message = format!("ctx.projectiles.fire: {e}");
+            if self.shot_problems.insert(message.clone()) {
+                self.problems.push(message);
+            }
+        }
     }
 
     /// Turns the input into each character's desired velocity.
@@ -4360,6 +4487,100 @@ pub(crate) mod tests {
 
     /// `ctx.weather.set` requests fade the scene's weather, the frame tells
     /// scripts where it stands, and a bad request is a problem.
+    #[test]
+    fn scripts_fire_projectiles_that_report_hits_and_are_reused() {
+        use crate::bridge::{FrameReply, ProjectileOp};
+        use crate::json::Json;
+        let dir = std::env::temp_dir().join(format!("oberon_shots_{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("prefabs")).unwrap();
+        let bolt = automata_core::SceneFile {
+            version: 1,
+            entities: vec![automata_core::EntityData {
+                name: Some("Bolt".into()),
+                transform: Some(TransformData::default()),
+                projectile: Some(automata_physics::Projectile::bullet(50.0).named("bolt")),
+                ..Default::default()
+            }],
+        };
+        std::fs::write(dir.join("prefabs/bolt.prefab"), bolt.to_ron().unwrap()).unwrap();
+        let mut doc = Document::starter();
+        doc.save(Some(&dir.join("level.ron"))).unwrap();
+        let doc = Document::load(&dir.join("level.ron")).unwrap();
+        let ground = doc
+            .entities
+            .iter()
+            .find(|e| e.data.name.as_deref() == Some("Ground"))
+            .unwrap()
+            .id;
+        let sun = doc
+            .entities
+            .iter()
+            .find(|e| e.data.name.as_deref() == Some("Sun"))
+            .unwrap()
+            .id;
+        let mut play = PlaySession::start(&doc);
+        let fire = |prefab: &str| ProjectileOp::Fire {
+            request: automata_physics::FireRequest {
+                prefab: prefab.into(),
+                position: Vec3::new(0.0, 3.0, 0.0),
+                velocity: Some(Vec3::new(0.0, -50.0, 0.0)),
+                ..automata_physics::FireRequest::default()
+            },
+            owner: Some(sun),
+            target: None,
+        };
+        play.apply_frame(&FrameReply {
+            projectiles: vec![fire("prefabs/bolt.prefab"), fire("prefabs/missing.prefab")],
+            ..FrameReply::default()
+        });
+        let entities = play.doc.entities.len();
+        let state = play.frame_input().projectiles.unwrap();
+        let counts = state.get("counts").unwrap();
+        assert_eq!(
+            counts.get("prefabs/bolt.prefab").and_then(Json::as_i64),
+            Some(1)
+        );
+        for _ in 0..10 {
+            play.update(TIMESTEP);
+        }
+        let state = play.frame_input().projectiles.unwrap();
+        let hits = state.get("hits").and_then(Json::as_arr).unwrap();
+        assert_eq!(hits.len(), 1, "{}", state.dump());
+        let hit = hits[0].as_arr().unwrap();
+        assert_eq!(hit[0].as_i64(), Some(1), "numbered");
+        #[allow(clippy::cast_possible_wrap)]
+        let (sun, ground) = (sun as i64, ground as i64);
+        assert_eq!(
+            (hit[2].as_i64(), hit[3].as_i64()),
+            (Some(sun), Some(ground))
+        );
+        assert_eq!(hit[8].as_str(), Some("bolt"));
+        assert_eq!(hit[10].as_str(), Some("parked"));
+        let point = hit[4].as_floats::<3>().unwrap();
+        assert!(point[1].abs() < 0.05, "on the ground: {point:?}");
+        // The finished shot waits, hidden, and the next firing reuses it.
+        play.apply_frame(&FrameReply {
+            projectiles: vec![fire("prefabs/bolt.prefab")],
+            ..FrameReply::default()
+        });
+        assert_eq!(play.doc.entities.len(), entities, "reused");
+        play.apply_frame(&FrameReply {
+            projectiles: vec![ProjectileOp::Clear(None)],
+            ..FrameReply::default()
+        });
+        assert_eq!(
+            automata_physics::live_projectiles(play.scene.world(), None),
+            0
+        );
+        let mut engine = AudioEngine::new();
+        let problems = play.update_audio(&mut engine, &dir);
+        assert!(
+            problems.iter().any(|p| p.contains("missing.prefab")),
+            "{problems:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn scripts_change_the_weather() {
         use crate::bridge::{weather_json, FrameReply, WeatherRequest};

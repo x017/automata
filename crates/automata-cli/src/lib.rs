@@ -809,6 +809,7 @@ pub fn validate(project: &Path, cfg: &BuildConfig) -> Vec<Message> {
     };
     check_fonts(project, &base, &Skip::new(project, cfg), &mut out);
     check_strings(project, &base, &Skip::new(project, cfg), &mut out);
+    check_projectile_prefabs(project, &Skip::new(project, cfg), &mut out);
     if cfg.targets.is_empty() {
         out.push(Message::error("No target platforms selected."));
     }
@@ -949,6 +950,9 @@ fn check_physics_parts(
     }
     if let Some(volume) = &entity.hit_volume {
         check_hit_volume(file, entity, volume, out);
+    }
+    if let Some(projectile) = &entity.projectile {
+        check_projectile(entity, projectile, out);
     }
     if let Some(vehicle) = &entity.vehicle {
         check_vehicle(entity, vehicle, out);
@@ -1307,6 +1311,71 @@ fn check_hit_volume(
         out.push(Message::warn(format!(
             "{who}: its Hit Volume waits for animation events, but neither it nor what it's \
              attached to plays an animation (attach it to a bone of an animated model)"
+        )));
+    }
+}
+
+/// Checks the Projectiles of the project's prefab files (scripts fire
+/// them, so the start scene doesn't name them).
+fn check_projectile_prefabs(project: &Path, skip: &Skip, out: &mut Vec<Message>) {
+    let mut prefabs = Vec::new();
+    let mut stack = vec![project.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(items) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for item in items.flatten() {
+            let path = item.path();
+            let rel = archive::slash_path(path.strip_prefix(project).unwrap_or(&path));
+            if skip.excluded(&rel) || prefabs.len() > 5000 {
+                continue;
+            }
+            match item.file_type() {
+                Ok(t) if t.is_dir() => stack.push(path),
+                Ok(_)
+                    if path
+                        .extension()
+                        .is_some_and(|e| e.eq_ignore_ascii_case("prefab")) =>
+                {
+                    prefabs.push((rel, path));
+                }
+                _ => {}
+            }
+        }
+    }
+    prefabs.sort();
+    for (rel, path) in prefabs {
+        let Some(file) = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|text| automata_core::scene_file::SceneFile::from_ron(&text).ok())
+        else {
+            continue;
+        };
+        for entity in &file.entities {
+            if let Some(projectile) = &entity.projectile {
+                let from = out.len();
+                check_projectile(entity, projectile, out);
+                tag(out, from, &rel, entity.name.as_deref());
+            }
+        }
+    }
+}
+
+/// Checks a Projectile: settings in range, and no body or collider of its
+/// own (shots aren't rigid bodies: a collider would get in their way).
+fn check_projectile(
+    entity: &automata_core::scene_file::EntityData,
+    projectile: &automata_physics::Projectile,
+    out: &mut Vec<Message>,
+) {
+    let who = entity.name.as_deref().unwrap_or("an entity");
+    if let Some(problem) = projectile.problem() {
+        out.push(Message::error(format!("{who}: its Projectile: {problem}")));
+    }
+    if entity.rigid_body.is_some() || entity.collider_3d.is_some() || entity.collider_2d.is_some() {
+        out.push(Message::warn(format!(
+            "{who}: a Projectile moves on its own; remove its Rigid Body and Collider (a 2D shot \
+             only needs a Sprite)"
         )));
     }
 }
@@ -2024,6 +2093,15 @@ fn check_layer_names(
         }
         if let Some(t) = &e.terrain {
             named.push((t.collision_layer.as_str(), true));
+        }
+        if let Some(p) = &e.projectile {
+            named.push((p.layer.as_str(), true));
+            named.extend(
+                p.collides_with
+                    .iter()
+                    .flatten()
+                    .map(|n| (n.as_str(), false)),
+            );
         }
         if let Some(v) = &e.hit_volume {
             named.push((v.layer.as_str(), true));
@@ -4699,6 +4777,66 @@ mod tests {
                 .any(|t| t.starts_with("Spikes:") && t.contains("radius")),
             "{errors:?}"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn validation_checks_projectile_prefabs() {
+        use automata_core::scene_file::{EntityData, SceneFile};
+        use automata_physics::Projectile;
+        let dir = project("projectiles");
+        std::fs::create_dir_all(dir.join("prefabs")).unwrap();
+        let level = SceneFile {
+            version: 1,
+            entities: vec![EntityData {
+                name: Some("Hero".into()),
+                ..Default::default()
+            }],
+        };
+        std::fs::write(dir.join("p.ron"), level.to_ron().unwrap()).unwrap();
+        let prefab = |name: &str, p: Projectile, collider: bool| SceneFile {
+            version: 1,
+            entities: vec![EntityData {
+                name: Some(name.into()),
+                projectile: Some(p),
+                collider_3d: collider.then(|| automata_physics::Collider3D::ball(0.1)),
+                ..Default::default()
+            }],
+        };
+        let write = |file: &str, scene: SceneFile| {
+            std::fs::write(dir.join("prefabs").join(file), scene.to_ron().unwrap()).unwrap();
+        };
+        write(
+            "arrow.prefab",
+            prefab("Arrow", Projectile::arrow(40.0), false),
+        );
+        write("rock.prefab", prefab("Rock", Projectile::default(), true));
+        write(
+            "bad.prefab",
+            prefab(
+                "Bad",
+                Projectile {
+                    lifetime: 0.0,
+                    ..Projectile::default()
+                },
+                false,
+            ),
+        );
+        let cfg = BuildConfig {
+            start_scene: Some("p.ron".into()),
+            ..BuildConfig::default()
+        };
+        let all = validate(&dir, &cfg);
+        let shots: Vec<&Message> = all
+            .iter()
+            .filter(|m| m.file.as_deref().is_some_and(|f| f.starts_with("prefabs/")))
+            .collect();
+        assert_eq!(shots.len(), 2, "{shots:?}");
+        let bad = shots.iter().find(|m| m.level == Level::Error).unwrap();
+        assert!(bad.text.starts_with("Bad:") && bad.text.contains("lifetime"));
+        assert_eq!(bad.file.as_deref(), Some("prefabs/bad.prefab"));
+        let rock = shots.iter().find(|m| m.level == Level::Warning).unwrap();
+        assert!(rock.text.starts_with("Rock:") && rock.text.contains("Collider"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

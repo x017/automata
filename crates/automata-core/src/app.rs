@@ -653,6 +653,10 @@ impl WorldState {
         for event in tick.hits {
             self.events.send(event);
         }
+        // What projectiles struck (`events.read::<ProjectileHit>()`).
+        for event in tick.projectile_hits {
+            self.events.send(event);
+        }
     }
 }
 

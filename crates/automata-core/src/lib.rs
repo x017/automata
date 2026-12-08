@@ -22,6 +22,7 @@ pub mod logging;
 pub mod net;
 pub mod platform;
 pub mod prefab;
+pub mod projectiles;
 mod runtime;
 pub mod scene_file;
 pub mod strings;

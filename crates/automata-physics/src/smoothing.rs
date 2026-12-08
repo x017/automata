@@ -15,8 +15,9 @@
 //! never sees the smoothed one. A script that moves the entity itself in
 //! between wins: the body is teleported there, unsmoothed.
 //!
-//! Smoothed: dynamic [`RigidBody`]s and [`CharacterController`]s (whatever
-//! their body), which physics moves once per step. Kinematic and static bodies, [`Remote`]
+//! Smoothed: dynamic [`RigidBody`]s, [`CharacterController`]s (whatever
+//! their body) and projectiles in flight, which physics moves once per
+//! step. Kinematic and static bodies, [`Remote`]
 //! network copies and everything else move when their scripts move them,
 //! once per frame, so they're already smooth.
 
@@ -257,6 +258,18 @@ impl MotionSmoothing {
             .without::<&Remote>()
         {
             remember(entity, t);
+        }
+        // Shots move once per step too (and stuck ones with what they're in).
+        for (entity, (t, flight)) in
+            &mut scene.query::<(Entity, (&Transform, &crate::projectile::ProjectileFlight))>()
+        {
+            if matches!(
+                flight.phase,
+                crate::projectile::FlightPhase::Flying
+                    | crate::projectile::FlightPhase::Stuck { .. }
+            ) {
+                remember(entity, t);
+            }
         }
     }
 

@@ -649,6 +649,9 @@ pub struct FrameContext {
     /// The weather now and where it's heading; changes to it.
     #[pyo3(get)]
     pub weather: crate::weather::PyFrameWeather,
+    /// Projectiles: fire, steer, clear, count, and what they struck.
+    #[pyo3(get)]
+    pub projectiles: crate::projectiles::PyFrameProjectiles,
     /// Named Python-object storage.
     #[pyo3(get)]
     pub resources: PyResources,
@@ -685,6 +688,7 @@ impl FrameContext {
             video: crate::video::PyVideo::empty(),
             cutscene: crate::cutscene::PyFrameCutscene::empty(),
             weather: crate::weather::PyFrameWeather::empty(),
+            projectiles: crate::projectiles::PyFrameProjectiles::empty(),
             resources,
             run: None,
             quit,
@@ -709,6 +713,13 @@ impl FrameContext {
     #[must_use]
     pub fn with_weather(mut self, weather: crate::weather::PyFrameWeather) -> Self {
         self.weather = weather;
+        self
+    }
+
+    /// Gives the frame its `ctx.projectiles`.
+    #[must_use]
+    pub fn with_projectiles(mut self, projectiles: crate::projectiles::PyFrameProjectiles) -> Self {
+        self.projectiles = projectiles;
         self
     }
 

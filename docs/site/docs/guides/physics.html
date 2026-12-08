@@ -556,6 +556,92 @@ is active, which is the quickest way to check a swing's timing.</p>
 <p><code>automata check</code> reports a shape whose size isn't above 0. It also warns
 about a volume that waits for animation events when neither it nor what it's
 attached to is animated, and about a layer that isn't in Physics Settings.</p>
+<h2 id="projectiles">Projectiles<a class="anchor" href="#projectiles" aria-label="Link to this section">#</a></h2>
+<p>A <strong>projectile</strong> is anything fast that's fired or thrown and flies on its
+own: a bullet, an arrow, a thrown rock, a sports ball, a fireball, or a
+pattern of hundreds of shots. The engine moves them all itself, so
+thousands at once are fine.</p>
+<ul><li><strong>They never pass through thin walls.</strong> Each physics step a shot
+sweeps along its whole move, so a bullet going 300 m/s still stops at
+a 2 cm board it would otherwise jump right over.</li><li><strong>They aren't rigid bodies.</strong> A shot has no collider and doesn't
+bounce around in the physics simulation. It follows its own simple
+flight: speed, a share of gravity, air drag, and optional homing.</li><li><strong>Finished shots are reused.</strong> A shot that ends is hidden and the next
+one fired from the same prefab takes its place, so firing a lot
+doesn't keep making new entities.</li><li><strong>The engine says what was struck; the game says what it means.</strong>
+There's no damage built in. Hits come to the same <code>on_hit</code> that
+<a href="#hit-volumes">hit volumes</a> use.</li></ul>
+<p>A projectile is a <strong>prefab</strong> whose first entity has a <strong>Projectile</strong>. Its
+model, sprite, particles or light fly with it.</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>arrow = at.Entity(<span class="tok-s">&quot;Arrow&quot;</span>).add(at.Transform()).add(at.MeshRenderer.cube(<span class="tok-n">0.05</span>))
+arrow.add(at.Projectile(<span class="tok-n">60</span>, gravity=<span class="tok-n">1</span>, on_contact=<span class="tok-s">&quot;stick&quot;</span>, name=<span class="tok-s">&quot;arrow&quot;</span>,
+                        layer=<span class="tok-s">&quot;PlayerShots&quot;</span>, collides_with=[<span class="tok-s">&quot;World&quot;</span>, <span class="tok-s">&quot;Enemies&quot;</span>]))
+at.Prefab(arrow).save(<span class="tok-s">&quot;prefabs/arrow.prefab&quot;</span>)
+
+ball = at.Entity(<span class="tok-s">&quot;Ball&quot;</span>).add(at.Transform()).add(at.MeshRenderer.sphere(<span class="tok-n">0.22</span>))
+ball.add(at.Projectile(<span class="tok-n">15</span>, radius=<span class="tok-n">0.11</span>, gravity=<span class="tok-n">1</span>, drag=<span class="tok-n">0.1</span>, on_contact=<span class="tok-s">&quot;bounce&quot;</span>,
+                       bounces=<span class="tok-n">8</span>, restitution=<span class="tok-n">0.7</span>, lifetime=<span class="tok-n">20</span>, push=<span class="tok-n">2</span>))
+at.Prefab(ball).save(<span class="tok-s">&quot;prefabs/ball.prefab&quot;</span>)</code></pre></div>
+<div class="table"><table><thead><tr><th>Setting</th><th>What it does</th><th>Default</th></tr></thead><tbody><tr><td><code>speed</code></td><td>Launch speed (m/s) when fired with a direction</td><td>20</td></tr><tr><td><code>radius</code></td><td>Its size as it sweeps (0: a thin line)</td><td>0.05</td></tr><tr><td><code>gravity</code></td><td>Share of the world's gravity: 0 flies straight, 1 arcs like a thrown thing</td><td>0</td></tr><tr><td><code>drag</code></td><td>How fast air slows it, per second</td><td>0</td></tr><tr><td><code>lifetime</code></td><td>Seconds before it disappears, whatever it's doing (up to 600)</td><td>5</td></tr><tr><td><code>range</code></td><td>Metres it can travel before it disappears (0: no limit)</td><td>0</td></tr><tr><td><code>homing</code></td><td>Degrees a second it turns towards its target (0: none)</td><td>0</td></tr><tr><td><code>on_contact</code></td><td><code>&quot;vanish&quot;</code>, <code>&quot;stop&quot;</code>, <code>&quot;stick&quot;</code> or <code>&quot;bounce&quot;</code></td><td><code>&quot;vanish&quot;</code></td></tr><tr><td><code>bounces</code>, <code>restitution</code></td><td>With bounce: how many bounces, and how much speed each keeps (0 to 1)</td><td>3, 0.6</td></tr><tr><td><code>align</code></td><td>Turns it to face where it's going (its -Z in 3D, +X in 2D)</td><td>on</td></tr><tr><td><code>push</code></td><td>A shove (N·s) it gives a moving physics body it strikes</td><td>0</td></tr><tr><td><code>name</code></td><td>What hits carry (empty: the entity's name)</td><td></td></tr><tr><td><code>layer</code>, <code>collides_with</code>, <code>sensors</code></td><td>What it can strike, as for <a href="#collision-layers">collision layers</a>; <code>sensors</code> also counts trigger colliders</td><td></td></tr></tbody></table></div>
+<p><strong>What happens on contact.</strong> <em>Vanish</em> ends it (a bullet). <em>Stop</em> leaves
+it lying where it touched until its lifetime runs out (a thrown rock).
+<em>Stick</em> leaves it stuck in what it struck, moving with it (an arrow in a
+moving target). <em>Bounce</em> bounces it off the surface up to <code>bounces</code>
+times, and the contact after that ends it; once it's slow enough it
+comes to rest instead (a grenade, a ball).</p>
+<p><strong>What it can strike.</strong> A shot never strikes the entity that fired it,
+or anything belonging to the same character (what it's attached to or
+parented under), and never other shots. Hidden things are skipped.
+Collision layers decide the rest.</p>
+<p><strong>2D.</strong> A shot whose prefab has a sprite or a 2D collider flies in the 2D
+world, on X and Y.</p>
+<h3 id="projectiles-in-scripts">Projectiles in scripts<a class="anchor" href="#projectiles-in-scripts" aria-label="Link to this section">#</a></h3>
+<p><code>ctx.projectiles.fire(prefab, position, ...)</code> fires a shot. Give it a
+<code>velocity</code>, or a <code>direction</code> to fly at the Projectile's speed (neither:
+the way the prefab faces).</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">import</span> math
+
+<span class="tok-k">def</span> <span class="tok-f">update</span>(entity, ctx):
+    <span class="tok-k">if</span> ctx.input.just_pressed(<span class="tok-s">&quot;f&quot;</span>):
+        ctx.projectiles.fire(<span class="tok-s">&quot;prefabs/arrow.prefab&quot;</span>, entity.transform.position,
+                             direction=(<span class="tok-n">0</span>, <span class="tok-n">0</span>, -<span class="tok-n">1</span>), owner=entity)
+    <span class="tok-k">if</span> ctx.input.just_pressed(<span class="tok-s">&quot;g&quot;</span>):                     <span class="tok-c"># a ring of 24 shots</span>
+        <span class="tok-k">for</span> i <span class="tok-k">in</span> <span class="tok-b">range</span>(<span class="tok-n">24</span>):
+            a = i / <span class="tok-n">24</span> * math.tau
+            ctx.projectiles.fire(<span class="tok-s">&quot;prefabs/spark.prefab&quot;</span>, entity.transform.position,
+                                 velocity=(math.cos(a) * <span class="tok-n">8</span>, <span class="tok-n">0</span>, math.sin(a) * <span class="tok-n">8</span>),
+                                 owner=entity)
+
+<span class="tok-k">def</span> <span class="tok-f">on_hit</span>(entity, ctx, hit):                           <span class="tok-c"># on the shooter</span>
+    <span class="tok-c"># hit.volume: &quot;arrow&quot;   hit.projectile: the shot   hit.other: what it struck</span>
+    <span class="tok-c"># hit.point, hit.normal (the surface&#x27;s), hit.direction, hit.velocity</span>
+    <span class="tok-c"># hit.outcome: &quot;flying&quot; (bounced), &quot;resting&quot;, &quot;stuck&quot; or &quot;parked&quot; (gone)</span>
+    <span class="tok-k">if</span> hit.other <span class="tok-k">is</span> <span class="tok-k">not</span> <span class="tok-b">None</span> <span class="tok-k">and</span> <span class="tok-s">&quot;hp&quot;</span> <span class="tok-k">in</span> hit.other.attributes:
+        hit.other.attributes[<span class="tok-s">&quot;hp&quot;</span>] -= <span class="tok-n">10</span>        <span class="tok-c"># the game&#x27;s rule, not the engine&#x27;s</span></code></pre></div>
+<div class="table"><table><thead><tr><th>Call</th><th>What it does</th></tr></thead><tbody><tr><td><code>fire(prefab, position, velocity=None, direction=None, owner=None, target=None, rotation=None)</code></td><td>Fires a shot. <code>owner</code> is never struck and hears its hits; <code>target</code> is what a homing shot turns towards</td></tr><tr><td><code>steer(shot, velocity=None, target=None, vanish=False, stop_homing=False)</code></td><td>Changes a shot in flight (e.g. <code>hit.projectile</code>), or ends it</td></tr><tr><td><code>clear(prefab=None)</code></td><td>Ends every shot, or only one prefab's</td></tr><tr><td><code>count(prefab=None)</code></td><td>How many shots are out</td></tr><tr><td><code>hits</code></td><td>What shots struck since the last frame</td></tr></tbody></table></div>
+<p>The owner's script gets <code>on_hit</code>, and so does the shot's own script if
+its prefab has one. Each hit is also published on the channel
+<code>&lt;owner&gt;:hit:&lt;name&gt;</code> (<code>ctx.subscribe(&quot;Hero:hit:arrow&quot;, ...)</code>). To tell a
+shot's hit from a hit volume's, check <code>hit.projectile is not None</code>.</p>
+<p>Requests apply after the frame's scripts, so a shot fired now flies from
+the next frame. A prefab file that doesn't exist raises
+<code>FileNotFoundError</code>.</p>
+<p>A Rust game fires with <code>automata_core::projectiles::fire_from_prefabs</code>
+(or <code>automata_physics::fire_projectiles</code> with its own spawner) and reads
+the hits as events: <code>ctx.events().read::&lt;automata_physics::ProjectileHit&gt;()</code>.
+Like every engine event, a hit stays readable for two frames, so skip the
+ones you've seen (by shot and <code>seq</code>).</p>
+<h3 id="projectiles-in-oberon">Projectiles in Oberon<a class="anchor" href="#projectiles-in-oberon" aria-label="Link to this section">#</a></h3>
+<p>Make the shot (a small model, a sprite, a glowing particle), then
+<strong>Add Component → Projectile</strong>, and save it as a prefab. The Projectile
+section has the <strong>Name</strong>, <strong>Speed</strong>, <strong>Radius</strong>, <strong>Gravity</strong>, <strong>Drag</strong>,
+<strong>Lifetime</strong>, <strong>Range</strong>, <strong>Homing</strong> and <strong>On Contact</strong> (with <strong>Bounces</strong>
+and <strong>Restitution</strong> when it bounces), then <strong>Push</strong>, <strong>Face Flight</strong>,
+<strong>Layer</strong> and <strong>Collides With</strong>, and <strong>Hits Triggers</strong>. A line under them
+says what it does when it hits.</p>
+<p><code>automata check</code> looks at every prefab in the project: it reports
+Projectile settings out of range, and warns about a Projectile that also
+has a Rigid Body or Collider (a shot doesn't need them, and they'd get in
+its way).</p>
 <h2 id="vehicles">Vehicles<a class="anchor" href="#vehicles" aria-label="Link to this section">#</a></h2>
 <p>A <strong>Vehicle</strong> drives the entity's dynamic Rigidbody like a car. Its
 collider is the chassis (its size and density give the weight). Every
@@ -781,7 +867,7 @@ try <code>friction(0.2)</code> on the wall or clamp velocity yourself.</li></ul>
     <footer class="pager"><a class="prev" href="touch-controls.html"><small>Previous</small>Touch controls</a><a class="next" href="events-and-resources.html"><small>Next</small>Events &amp; resources</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/guides/physics.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#bodies">Bodies</a></li><li class="l3"><a href="#body-settings">Body settings</a></li><li class="l2"><a href="#colliders">Colliders</a></li><li class="l3"><a href="#colliders-from-models">Colliders from models</a></li><li class="l2"><a href="#physics-rate-and-smooth-motion">Physics rate and smooth motion</a></li><li class="l2"><a href="#collision-layers">Collision layers</a></li><li class="l2"><a href="#one-way-platforms">One-way platforms</a></li><li class="l2"><a href="#2d-shapes">2D shapes</a></li><li class="l2"><a href="#the-per-frame-toolbox">The per-frame toolbox</a></li><li class="l2"><a href="#asking-about-shapes">Asking about shapes</a></li><li class="l2"><a href="#show-colliders">Show Colliders</a></li><li class="l2"><a href="#water">Water</a></li><li class="l3"><a href="#ripples-and-wakes">Ripples and wakes</a></li><li class="l3"><a href="#splashes-and-spray">Splashes and spray</a></li><li class="l2"><a href="#joints">Joints</a></li><li class="l3"><a href="#joints-in-scripts">Joints in scripts</a></li><li class="l3"><a href="#joints-in-oberon">Joints in Oberon</a></li><li class="l2"><a href="#moving-platforms-conveyors-and-force-zones">Moving platforms, conveyors and Force Zones</a></li><li class="l3"><a href="#force-zones-in-scripts">Force Zones in scripts</a></li><li class="l3"><a href="#force-zones-in-oberon">Force Zones in Oberon</a></li><li class="l2"><a href="#hit-volumes">Hit volumes</a></li><li class="l3"><a href="#hit-volumes-in-scripts">Hit volumes in scripts</a></li><li class="l3"><a href="#hit-volumes-in-oberon">Hit volumes in Oberon</a></li><li class="l2"><a href="#vehicles">Vehicles</a></li><li class="l3"><a href="#vehicles-in-scripts">Vehicles in scripts</a></li><li class="l3"><a href="#vehicles-in-oberon">Vehicles in Oberon</a></li><li class="l2"><a href="#deterministic-physics-and-snapshots">Deterministic physics and snapshots</a></li><li class="l2"><a href="#replays">Replays</a></li><li class="l2"><a href="#the-character-controller">The character controller</a></li><li class="l2"><a href="#common-pitfalls">Common pitfalls</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#bodies">Bodies</a></li><li class="l3"><a href="#body-settings">Body settings</a></li><li class="l2"><a href="#colliders">Colliders</a></li><li class="l3"><a href="#colliders-from-models">Colliders from models</a></li><li class="l2"><a href="#physics-rate-and-smooth-motion">Physics rate and smooth motion</a></li><li class="l2"><a href="#collision-layers">Collision layers</a></li><li class="l2"><a href="#one-way-platforms">One-way platforms</a></li><li class="l2"><a href="#2d-shapes">2D shapes</a></li><li class="l2"><a href="#the-per-frame-toolbox">The per-frame toolbox</a></li><li class="l2"><a href="#asking-about-shapes">Asking about shapes</a></li><li class="l2"><a href="#show-colliders">Show Colliders</a></li><li class="l2"><a href="#water">Water</a></li><li class="l3"><a href="#ripples-and-wakes">Ripples and wakes</a></li><li class="l3"><a href="#splashes-and-spray">Splashes and spray</a></li><li class="l2"><a href="#joints">Joints</a></li><li class="l3"><a href="#joints-in-scripts">Joints in scripts</a></li><li class="l3"><a href="#joints-in-oberon">Joints in Oberon</a></li><li class="l2"><a href="#moving-platforms-conveyors-and-force-zones">Moving platforms, conveyors and Force Zones</a></li><li class="l3"><a href="#force-zones-in-scripts">Force Zones in scripts</a></li><li class="l3"><a href="#force-zones-in-oberon">Force Zones in Oberon</a></li><li class="l2"><a href="#hit-volumes">Hit volumes</a></li><li class="l3"><a href="#hit-volumes-in-scripts">Hit volumes in scripts</a></li><li class="l3"><a href="#hit-volumes-in-oberon">Hit volumes in Oberon</a></li><li class="l2"><a href="#projectiles">Projectiles</a></li><li class="l3"><a href="#projectiles-in-scripts">Projectiles in scripts</a></li><li class="l3"><a href="#projectiles-in-oberon">Projectiles in Oberon</a></li><li class="l2"><a href="#vehicles">Vehicles</a></li><li class="l3"><a href="#vehicles-in-scripts">Vehicles in scripts</a></li><li class="l3"><a href="#vehicles-in-oberon">Vehicles in Oberon</a></li><li class="l2"><a href="#deterministic-physics-and-snapshots">Deterministic physics and snapshots</a></li><li class="l2"><a href="#replays">Replays</a></li><li class="l2"><a href="#the-character-controller">The character controller</a></li><li class="l2"><a href="#common-pitfalls">Common pitfalls</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

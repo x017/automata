@@ -360,6 +360,8 @@ struct RunQueues {
     video_commands: crate::video::VideoCommands,
     cutscene_commands: crate::cutscene::CutsceneCommands,
     weather_commands: crate::weather::WeatherCommands,
+    /// `ctx.projectiles` requests and the hits handed out.
+    projectiles: crate::projectiles::ProjectileQueue,
     /// `ctx.time` changes to the time scale and freezes.
     clock_requests: crate::context::ClockQueue,
     /// `Game.on_finish` callbacks, for a stepped run.
@@ -400,6 +402,7 @@ impl RunQueues {
             video_commands: Rc::default(),
             cutscene_commands: Rc::default(),
             weather_commands: Rc::default(),
+            projectiles: Rc::default(),
             clock_requests: Rc::default(),
             finish_hooks: Vec::new(),
             net: RefCell::new(None),
@@ -432,6 +435,7 @@ impl RunQueues {
             video_commands: &self.video_commands,
             cutscene_commands: &self.cutscene_commands,
             weather_commands: &self.weather_commands,
+            projectiles: &self.projectiles,
             clock: &self.clock_requests,
             net: &mut net,
             run: &self.run_requests,
@@ -469,6 +473,7 @@ struct FrameExtras<'a> {
     video_commands: &'a crate::video::VideoCommands,
     cutscene_commands: &'a crate::cutscene::CutsceneCommands,
     weather_commands: &'a crate::weather::WeatherCommands,
+    projectiles: &'a crate::projectiles::ProjectileQueue,
     clock: &'a crate::context::ClockQueue,
     net: &'a mut Option<NetRun>,
     run: &'a RunQueue,
@@ -585,6 +590,11 @@ fn run_python_frame(
         ctx.scene().world(),
         Rc::clone(extras.weather_commands),
     ))
+    .with_projectiles(crate::projectiles::PyFrameProjectiles::for_frame(
+        ctx.world_state().scene().world(),
+        ctx.world_state().events(),
+        Rc::clone(extras.projectiles),
+    ))
     .with_run(RunControl::new(
         u64::try_from(ctx.time().delta().as_nanos()).unwrap_or(u64::MAX),
         ctx.world_state().last_drive(),
@@ -608,6 +618,7 @@ fn run_python_frame(
     apply_writes(ctx.scene(), writes);
     apply_cutscene_queue(ctx, extras.cutscene_commands);
     crate::weather::apply_weather_commands(ctx.scene().world_mut(), extras.weather_commands);
+    crate::projectiles::apply_projectile_commands(ctx.scene().world_mut(), extras.projectiles);
     let clock = std::mem::take(&mut *extras.clock.borrow_mut());
     clock.apply(ctx.world_state_mut().clock_mut());
     let skip = apply_run_requests(ctx, extras, physics_queue, resources);

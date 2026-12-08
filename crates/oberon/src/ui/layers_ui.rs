@@ -153,6 +153,7 @@ impl Ui {
             LayerOwner::Tilemap => e.data.tilemap.as_ref().map(|m| m.collision_layer.clone()),
             LayerOwner::Terrain => e.data.terrain.as_ref().map(|t| t.collision_layer.clone()),
             LayerOwner::HitVolume => e.data.hit_volume.as_ref().map(|v| v.layer.clone()),
+            LayerOwner::Projectile => e.data.projectile.as_ref().map(|p| p.layer.clone()),
         };
         let Some(current) = current else {
             return y;
@@ -190,7 +191,10 @@ impl Ui {
             }
             items
         });
-        let filters = matches!(owner, LayerOwner::Collider | LayerOwner::HitVolume);
+        let filters = matches!(
+            owner,
+            LayerOwner::Collider | LayerOwner::HitVolume | LayerOwner::Projectile
+        );
         if !filters || names.len() < 2 {
             return y;
         }
