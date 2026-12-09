@@ -10,6 +10,7 @@
 //! automata-cli keygen FILE [--name NAME]
 //! automata-cli check [PROJECT] [--json]
 //! automata-cli schema [COMPONENT] [--list]
+//! automata-cli world bake WORLD.world.ron [--force]
 //! automata-cli --version [--json]
 //! automata-cli stage [PROJECT] [--out DIR]
 //! automata-cli templates path | list
@@ -38,6 +39,7 @@ usage:
   automata-cli keygen FILE [--name \"Your Name\"]
   automata-cli check [PROJECT] [--json]
   automata-cli schema [COMPONENT] [--list]
+  automata-cli world bake WORLD.world.ron [--force]
   automata-cli --version [--json]
   automata-cli stage [PROJECT] [--out DIR] [--zip FILE]
   automata-cli templates path|list
@@ -75,6 +77,9 @@ from it (ctx.net.host(relay=True)) and players join with the code
 (ctx.net.join(\"ABCD-12\")), with no ports opened on their routers. Run it on
 a machine everyone can reach, open UDP and TCP --port (7778) there, and put
 its address in build.ron's relay (\"relay.example.com\").
+`world bake` bakes the far stand-ins of a streamed world: for each cell, its
+terrain on a coarse grid and its big shapes simplified, written next to the
+cell as X_Z.far.obj (skipping cells whose stand-in is newer, unless --force).
 `schema` prints the JSON Schema of scene files: every component and field,
 with types, defaults, ranges and descriptions (COMPONENT: just that one, like
 point_light; `--list`: the component names). `--json` (check, build,
@@ -82,7 +87,7 @@ point_light; `--list`: the component names). `--json` (check, build,
 with a \"protocol\" number saying its shape.";
 
 /// Flags that never take a value (so `check --json PROJECT` keeps PROJECT).
-const SWITCHES: [&str; 4] = ["json", "list", "help", "version"];
+const SWITCHES: [&str; 5] = ["json", "list", "help", "version", "force"];
 
 struct Args {
     positional: Vec<String>,
@@ -251,6 +256,7 @@ pub fn run(args: impl IntoIterator<Item = String>, program: &str) -> Result<(), 
             }
         }
         "schema" => schema(&args)?,
+        "world" => world(&args)?,
         "version" => version(json),
         "serve" => serve(&args)?,
         "relay" => relay(&args)?,
@@ -280,6 +286,48 @@ fn check(args: &Args, json: bool) -> Result<(), String> {
         Ok(())
     } else {
         Err("the project has errors".into())
+    }
+}
+
+/// `world bake WORLD.world.ron [--force]`.
+fn world(args: &Args) -> Result<(), String> {
+    match args.positional.get(1).map(String::as_str) {
+        Some("bake") => {}
+        Some(other) => return Err(format!("unknown world command: {other} (try `world bake`)")),
+        None => return Err("usage: world bake WORLD.world.ron [--force]".into()),
+    }
+    let path = args
+        .positional
+        .get(2)
+        .ok_or("usage: world bake WORLD.world.ron [--force]")?;
+    let full = absolute(Path::new(path));
+    let folder = full.parent().map(Path::to_path_buf).unwrap_or_default();
+    let name = full
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| format!("not a world file: {path}"))?
+        .to_string();
+    automata_assets::set_root(Some(&folder));
+    let report =
+        automata_core::world_stream::bake::bake_world(&name, args.flag("force").is_some())?;
+    for written in &report.written {
+        println!("wrote {}", folder.join(written).display());
+    }
+    for problem in &report.problems {
+        eprintln!("error: {problem}");
+    }
+    println!(
+        "{} stand-in(s) baked, {} already up to date",
+        report.written.len(),
+        report.up_to_date
+    );
+    if report.problems.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{} cell(s) couldn't be baked",
+            report.problems.len()
+        ))
     }
 }
 
@@ -599,6 +647,40 @@ mod tests {
 
     fn run_args(args: &[&str]) -> Result<(), String> {
         run(args.iter().map(ToString::to_string), "automata-cli")
+    }
+
+    #[test]
+    fn world_bake_writes_each_cells_stand_in() {
+        let dir = std::env::temp_dir().join(format!("automata-world-bake-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("big")).unwrap();
+        let world = automata_core::WorldFile {
+            cell_size: 16.0,
+            cells: vec![(0, 0), (1, 0)],
+            ..automata_core::WorldFile::default()
+        };
+        std::fs::write(dir.join("big.world.ron"), world.to_ron().unwrap()).unwrap();
+        let cell = automata_core::scene_file::SceneFile {
+            version: 1,
+            entities: vec![automata_core::scene_file::EntityData {
+                name: Some("Ground".into()),
+                transform: Some(automata_core::scene_file::TransformData::default()),
+                terrain: Some(automata_scene::Terrain::new(16.0, 9)),
+                ..Default::default()
+            }],
+        };
+        std::fs::write(dir.join("big/0_0.cell.ron"), cell.to_ron().unwrap()).unwrap();
+        // Cell (1, 0) is missing: the other still bakes, and it says so.
+        let file = dir.join("big.world.ron");
+        let err = run_args(&["world", "bake", file.to_str().unwrap()]).unwrap_err();
+        assert!(err.contains("1 cell"), "{err}");
+        let obj = std::fs::read_to_string(dir.join("big/0_0.far.obj")).unwrap();
+        assert!(obj.contains("mtllib 0_0.far.mtl") && obj.contains("\nf "));
+        std::fs::write(dir.join("big/1_0.cell.ron"), cell.to_ron().unwrap()).unwrap();
+        run_args(&["world", "bake", "--force", file.to_str().unwrap()]).unwrap();
+        assert!(dir.join("big/1_0.far.obj").is_file());
+        assert!(run_args(&["world", "melt"]).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

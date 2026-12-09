@@ -10154,6 +10154,150 @@ class Weather:
         return f"Weather({name})"
 
 
+class World:
+    """``ctx.world``: the big world streaming in cells, when the scene has
+    a World Streamer::
+
+        def update(self, dt):
+            if not ctx.world.ready:
+                ctx.hud.text("Loading…", (20, 20))      # cells still coming in
+            if ctx.input.just_pressed("f5"):
+                ctx.world.save()                         # into ctx.save["world"]
+
+        def start(self):
+            ctx.world.load()                             # what the save kept
+
+    Cells near the camera (or the streamer's focus entity) load in the
+    background and unload behind it. What the player changes in a cell (an
+    entity moved, destroyed, hidden or shown, or with other attributes) is
+    remembered when the cell unloads, and comes back when it loads again.
+    :meth:`save` puts that memory in the save slot, for every world the
+    game has visited, and :meth:`load` puts it back; :meth:`forget` starts
+    every world over.
+
+    Cells are ``(x, z)`` pairs; cell ``(x, z)`` covers ``x * cell_size`` to
+    ``(x + 1) * cell_size`` along X (and the same along Z). Entities a cell
+    spawned exist only while it's loaded: look them up each time rather
+    than keeping them.
+    """
+
+    def __init__(self, host):
+        self._host = host
+
+    def _st(self):
+        return self._host._world or {}
+
+    @property
+    def active(self) -> bool:
+        """Whether a world is streaming."""
+        return bool(self._st().get("file"))
+
+    @property
+    def file(self) -> str:
+        """The world file streaming (``""``: none)."""
+        return str(self._st().get("file") or "")
+
+    @property
+    def cell_size(self) -> float:
+        """The side of a cell, in metres (0 with no world)."""
+        return float(self._st().get("cell") or 0.0)
+
+    def _cells(self, key):
+        return [tuple(c) for c in self._st().get(key) or ()]
+
+    @property
+    def loaded(self) -> list:
+        """The cells in the world now, as ``(x, z)``."""
+        return self._cells("loaded")
+
+    @property
+    def just_loaded(self) -> list:
+        """Cells that came in since the last frame."""
+        return self._cells("new")
+
+    @property
+    def just_unloaded(self) -> list:
+        """Cells that went since the last frame."""
+        return self._cells("gone")
+
+    @property
+    def ready(self) -> bool:
+        """Whether every cell near the focus is in (False with no world)."""
+        return bool(self._st().get("ready"))
+
+    @property
+    def pending(self) -> int:
+        """Cells being read or placed."""
+        return int(self._st().get("pending") or 0)
+
+    @property
+    def stand_ins(self) -> int:
+        """Far cells showing their baked stand-ins."""
+        return int(self._st().get("stand") or 0)
+
+    @property
+    def focus(self) -> Vec3:
+        """Where cells load around."""
+        f = self._st().get("focus") or (0.0, 0.0, 0.0)
+        return (float(f[0]), float(f[1]), float(f[2]))
+
+    def cell_at(self, point) -> tuple:
+        """The cell ``point`` is in (``(0, 0)`` with no world)."""
+        size = self.cell_size
+        if size <= 0.0:
+            return (0, 0)
+        p = _vec3_or_none(point, "point")
+        return (math.floor(p[0] / size), math.floor(p[2] / size))
+
+    def is_loaded(self, cell) -> bool:
+        """Whether ``cell`` (an ``(x, z)``) is in the world now."""
+        return tuple(cell) in self.loaded
+
+    def focus_on(self, target=None) -> None:
+        """Loads cells around ``target`` from the next frame on: an entity
+        (or its id), wherever it goes; a point; or None for the streamer's
+        own focus again (its focus entity, else the camera). A cutscene
+        far away can load its cells before the camera cuts there."""
+        if target is None:
+            op = ["focus", None]
+        else:
+            eid = getattr(target, "id", target)
+            if isinstance(eid, int) and not isinstance(eid, bool):
+                op = ["focus", self._host._driver_id(eid)]
+            else:
+                op = ["focus", list(_vec3_or_none(target, "target"))]
+        self._host.backend.world_request(op)
+
+    def save(self, key: str = "world") -> None:
+        """Keeps what the player changed in every world in
+        ``ctx.save[key]``. It lands there at the start of the next frame
+        (once this frame's changes are in)."""
+        key = str(key)
+        if key not in self._host._world_saves:
+            self._host._world_saves.append(key)
+        self._host.backend.world_request(["save"])
+
+    def load(self, key: str = "world") -> bool:
+        """Puts back what :meth:`save` kept in ``ctx.save[key]``: loaded
+        cells load again with it, the others when they come in. False
+        when the save has none."""
+        data = self._host.ctx.save.get(str(key))
+        if not isinstance(data, dict):
+            return False
+        self._host.backend.world_request(["load", {str(k): str(v) for k, v in data.items()}])
+        return True
+
+    def forget(self) -> None:
+        """Forgets every change the player made in every world (a new
+        game): loaded cells load again as their files have them."""
+        self._host.backend.world_request(["forget"])
+
+    def __repr__(self):
+        if not self.active:
+            return "World(none)"
+        return f"World({self.file!r}, {len(self.loaded)} cells in)"
+
+
 def _clear_weather():
     out = {name: 0.0 for name in WEATHER_FIELDS}
     out["haze_color"] = [0.6, 0.63, 0.67]
@@ -10184,6 +10328,8 @@ class Context:
         self.cutscene = Cutscene(host)
         #: The scene's weather, and fades to another (see :class:`Weather`).
         self.weather = Weather(host)
+        #: The big world streaming in cells (see :class:`World`).
+        self.world = World(host)
         #: Bullets, arrows, thrown things (see :class:`Projectiles`).
         self.projectiles = Projectiles(host)
         self.hud = Hud()
@@ -11920,6 +12066,21 @@ class Backend:
         {field: value}]``."""
         raise RuntimeError("weather changes need the engine (run_scene) or Oberon's Play")
 
+    def world_state(self):
+        """The world streaming as a dict, or None with none: ``file``,
+        ``cell`` (cell size), ``loaded``, ``new`` and ``gone`` (cells as
+        ``[x, z]``), ``ready``, ``pending``, ``stand`` (stand-ins showing)
+        and ``focus``; plus ``mem`` (world file → memory text) the frame
+        after a ``["save"]`` request, which may come with no world (then
+        the dict has only ``mem``)."""
+        return None
+
+    def world_request(self, op):
+        """``ctx.world``'s requests: ``["focus", None | entity id |
+        [x, y, z]]``, ``["save"]``, ``["load", {file: text}]`` or
+        ``["forget"]``."""
+        raise RuntimeError("world streaming needs the engine (run_scene) or Oberon's Play")
+
     def prepare_projectile(self, prefab):
         """Checks a ``ctx.projectiles`` prefab, raising if there's no such
         file, and returns how requests and :meth:`projectile_state`'s
@@ -12059,6 +12220,8 @@ class ScriptHost:
         self._cutscene = None  # the cutscene playing, from the backend
         self._cutscene_seen = 0  # the last cutscene news delivered
         self._weather = _UNREAD  # the weather this frame, read when first asked
+        self._world = None  # the world streaming, from the backend each frame
+        self._world_saves = []  # ctx.save keys waiting for the world's memory
         self._shots = _UNREAD  # projectiles this frame, read when first asked
         self._shot_seen = 0  # the last projectile hit handed out
         self._shot_hits = []  # the frame's projectile hits (ShotHits)
@@ -12118,6 +12281,7 @@ class ScriptHost:
         if screen:
             self.ctx.hud.size = (int(screen[0]), int(screen[1]))
         news = self._begin_cutscene()
+        self._begin_world()
         self._weather = _UNREAD
         self._shots = _UNREAD
         self._shot_hits = []
@@ -12532,6 +12696,21 @@ class ScriptHost:
         if self._cutscene is not None and self._cutscene.get("hold"):
             inp._src = _HeldInput(inp._src)
         return news
+
+    def _begin_world(self):
+        """Reads the world streaming from the backend, and puts the memory
+        a save asked for into the save slot."""
+        try:
+            st = self.backend.world_state()
+        except Exception as exc:  # a driver bug shouldn't stop the scripts
+            self.backend.log("warn", f"world state: {exc}")
+            st = None
+        self._world = st if st else None
+        mem = st.get("mem") if st else None
+        if mem is not None and self._world_saves:
+            for key in self._world_saves:
+                self.ctx.save[key] = {str(k): str(v) for k, v in dict(mem).items()}
+            self._world_saves = []
 
     def _shot_state(self):
         """The backend's projectiles for this frame (asked once a frame)."""

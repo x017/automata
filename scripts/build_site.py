@@ -109,6 +109,7 @@ NAV: list[tuple[str, list[tuple[str, str]]]] = [
         ("wiki/guides/events-and-resources.md", "Events & resources"),
         ("wiki/guides/oop-style.md", "OOP style"),
         ("wiki/guides/scene-files.md", "Scene files"),
+        ("wiki/guides/world-streaming.md", "Big worlds"),
         ("wiki/guides/project-structure.md", "Project structure"),
         ("wiki/guides/testing.md", "Testing"),
         ("wiki/guides/performance.md", "Performance"),

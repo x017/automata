@@ -59,3 +59,19 @@ def test_the_bench_scenes_run_and_record_frame_stats(tmp_path, monkeypatch):
         height, position = heights[-1]
         assert 0.0 < height < 1.0
         assert position != heights[0][1]
+
+
+def test_the_streaming_bench_flies_over_every_cell(tmp_path, monkeypatch):
+    sys.path.insert(0, BENCH)
+    try:
+        import stream
+    finally:
+        sys.path.remove(BENCH)
+    flying, standing = stream.build(str(tmp_path / "w"), side=3, cell=32.0, props=4, speed=60.0)
+    frames, most, cells = stream.fly(flying, 3, warmup=2)
+    assert cells == {(x, z) for x in range(3) for z in range(3)}, "every cell came in"
+    assert 0 < most <= 9
+    s = stream.summary(frames)
+    assert s["frames"] == len(frames) > 0 and s["median"] <= s["p99"] <= s["worst"]
+    frames, _, cells = stream.fly(standing, 3, warmup=2, max_frames=20)
+    assert 15 <= len(frames) <= 18 and (0, 0) in cells

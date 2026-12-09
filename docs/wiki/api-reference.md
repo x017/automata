@@ -1192,6 +1192,33 @@ cutscene.weather_at(time, base=None) -> dict | None  # base: preset / dict / Wea
 Changes apply after the frame's update. A scene without an Environment
 gets one.
 
+### World streaming (ctx.world)
+
+A world split into cells that load around the player (see
+[Big Worlds](guides/world-streaming.md)):
+
+```python
+at.WorldFile(cell_size=128.0, cells=[], load_distance=0.0, unload_distance=0.0,
+             far_distance=1000.0, spawn_budget_ms=2.0, folder="")
+wf.save(path);  at.WorldFile.load(path);  wf.cells;  wf.load_distance / unload_distance
+wf.cell_scene(world_path, (x, z)) -> str          # where a cell's scene file goes
+wf.far_mesh(world_path, (x, z)) -> str            # its baked stand-in
+wf.cell_at(point) -> (x, z);  wf.cell_bounds(c);  wf.cell_centre(c)
+at.WorldStreamer(file, focus="")                  # on one entity of the main scene
+at.bake_world(path, force=False) -> {"written", "up_to_date", "problems"}
+
+ctx.world.active / file / cell_size / loaded / just_loaded / just_unloaded
+ctx.world.ready / pending / stand_ins / focus
+ctx.world.focus_on(entity | (x, y, z) | None)     # from the next frame
+# behaviour scripts:
+ctx.world.cell_at(point);  ctx.world.is_loaded(cell)
+ctx.world.save(key="world")                       # memory into ctx.save[key], next frame
+ctx.world.load(key="world") -> bool;  ctx.world.forget()
+# at.Game callbacks:
+ctx.world.request_save();  ctx.world.memory() -> {file: text} | None  # the next frame
+ctx.world.load(memory);  ctx.world.forget()
+```
+
 ## Input mapping
 
 ```text

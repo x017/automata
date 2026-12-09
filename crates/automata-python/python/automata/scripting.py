@@ -635,6 +635,33 @@ class _EngineBackend(api.Backend):
     def weather_request(self, op: list) -> None:
         self.ctx.weather.set(op[0], op[1], **dict(op[2] or {}))
 
+    def world_state(self) -> Any:
+        w = getattr(self.ctx, "world", None)
+        if w is None:
+            return None
+        mem = w.memory()
+        if not w.active:
+            return {"mem": mem} if mem is not None else None
+        out = {
+            "file": w.file, "cell": w.cell_size, "loaded": w.loaded, "ready": w.ready,
+            "pending": w.pending, "new": w.just_loaded, "gone": w.just_unloaded,
+            "focus": w.focus, "stand": w.stand_ins,
+        }
+        if mem is not None:
+            out["mem"] = mem
+        return out
+
+    def world_request(self, op: list) -> None:
+        w = self.ctx.world
+        if op[0] == "focus":
+            w.focus_on(None if op[1] is None else (tuple(op[1]) if isinstance(op[1], list) else op[1]))
+        elif op[0] == "save":
+            w.request_save()
+        elif op[0] == "load":
+            w.load(op[1])
+        elif op[0] == "forget":
+            w.forget()
+
     def resolve(self, script: Optional[str]) -> Optional[str]:
         """A scene's script path (relative to the scene file) made absolute."""
         if not script:

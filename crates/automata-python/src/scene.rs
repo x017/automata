@@ -308,6 +308,11 @@ impl PyEntity {
                     StagedComponent::SnapPoint(v) => {
                         Py::new(py, crate::snap::PySnapPoint { inner: v.clone() })?.into_any()
                     }
+                    StagedComponent::WorldStreamer(v) => Py::new(
+                        py,
+                        crate::world_stream::PyWorldStreamer::from_inner(v.clone()),
+                    )?
+                    .into_any(),
                     StagedComponent::PrefabBrush(v) => {
                         Py::new(py, crate::prefab_brush::PyPrefabBrush { inner: v.clone() })?
                             .into_any()
@@ -639,6 +644,7 @@ fn spawn_staged(scene: &mut Scene, staged: &StagedEntity) -> EntityId {
             }
             StagedComponent::PrefabBrush(c) => drop(scene.world_mut().insert_one(id, c.clone())),
             StagedComponent::SnapPoint(c) => drop(scene.world_mut().insert_one(id, c.clone())),
+            StagedComponent::WorldStreamer(c) => drop(scene.world_mut().insert_one(id, c.clone())),
         }
     }
     if !staged.attributes.is_empty() {

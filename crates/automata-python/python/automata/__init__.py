@@ -146,6 +146,9 @@ from ._core import (
     BlockFace,
     PrefabBrush,
     SnapPoint,
+    WorldStreamer,
+    WorldFile,
+    FrameWorld,
     CameraFollow2D,
     Touch,
     Transform,
@@ -164,6 +167,7 @@ from ._core import (
     check_video,
     determinism_check,
     set_asset_root,
+    bake_world,
 )
 
 try:  # not in the web build, which can't run servers
@@ -216,6 +220,7 @@ Component = Union[
     Block,
     PrefabBrush,
     SnapPoint,
+    WorldStreamer,
 ]
 
 #: A per-frame update callback.
@@ -380,6 +385,9 @@ __all__ = [
     "BlockFace",
     "PrefabBrush",
     "SnapPoint",
+    "WorldStreamer",
+    "WorldFile",
+    "FrameWorld",
     "CameraFollow2D",
     "Touch",
     "Transform",
@@ -399,6 +407,7 @@ __all__ = [
     "determinism_check",
     "check_video",
     "set_asset_root",
+    "bake_world",
 ]
 
 

@@ -327,6 +327,9 @@ pub struct FrameInput {
     /// The scene's weather, for `ctx.weather` (see [`weather_json`]);
     /// `None` under clear skies.
     pub weather: Option<Json>,
+    /// The world streaming, for `ctx.world` (see [`world_json`]); `None`
+    /// with none.
+    pub world: Option<Json>,
     /// Play's game clock before this frame's tick, for `ctx.time` (its
     /// scale and freeze left; the runner works out the frame's game
     /// seconds from the delta it settles on, a replay's when playing one);
@@ -501,6 +504,111 @@ pub fn weather_json(world: &automata_scene::SceneWorld) -> Option<Json> {
         ("fade", Json::Float(f64::from(status.fade_left))),
         ("strikes", Json::Int(status.strikes as i64)),
     ]))
+}
+
+/// The world streaming as `ctx.world` reads it (`file`, `cell`, `loaded`,
+/// `new`, `gone`, `ready`, `pending`, `stand`, `focus`), plus `mem`, every
+/// world's memory, the frame after a script asked to save; `None` with
+/// neither.
+#[must_use]
+pub fn world_json(
+    streaming: &automata_core::world_stream::Streaming,
+    memory: Option<&[(String, String)]>,
+) -> Option<Json> {
+    let cells = |cells: &[(i32, i32)]| {
+        Json::Arr(
+            cells
+                .iter()
+                .map(|&(x, z)| Json::Arr(vec![Json::Int(x.into()), Json::Int(z.into())]))
+                .collect(),
+        )
+    };
+    let mut out = match streaming.status() {
+        Some(s) => Json::obj([
+            ("file", Json::from(s.file.as_str())),
+            ("cell", Json::Float(f64::from(s.cell_size))),
+            ("loaded", cells(&s.loaded)),
+            ("new", cells(&s.just_loaded)),
+            ("gone", cells(&s.just_unloaded)),
+            ("ready", Json::Bool(s.ready)),
+            (
+                "pending",
+                Json::Int(i64::try_from(s.pending).unwrap_or(i64::MAX)),
+            ),
+            (
+                "stand",
+                Json::Int(i64::try_from(s.stand_ins).unwrap_or(i64::MAX)),
+            ),
+            ("focus", Json::floats(&s.focus.to_array())),
+        ]),
+        None if memory.is_some() => Json::obj(Vec::<(String, Json)>::new()),
+        None => return None,
+    };
+    if let Some(memory) = memory {
+        out.set(
+            "mem",
+            Json::obj(
+                memory
+                    .iter()
+                    .map(|(file, text)| (file.as_str(), Json::from(text.as_str()))),
+            ),
+        );
+    }
+    Some(out)
+}
+
+/// A script's `ctx.world` request.
+#[derive(Debug, Clone, PartialEq)]
+pub enum WorldRequest {
+    /// Load cells around an entity (by id), a point, or (None) the
+    /// streamer's own focus.
+    Focus(Option<WorldFocus>),
+    /// Send every world's memory with the next frame.
+    Save,
+    /// Put back worlds' memories (their texts).
+    Load(Vec<String>),
+    /// Forget every world's changes.
+    Forget,
+}
+
+/// Where `ctx.world.focus_on` points.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum WorldFocus {
+    /// An entity, by its id.
+    Entity(u64),
+    /// A fixed point.
+    Point([f32; 3]),
+}
+
+impl WorldRequest {
+    /// `["focus", null | id | [x, y, z]]`, `["save"]`, `["load", {file:
+    /// text}]` or `["forget"]`.
+    fn parse(v: &Json) -> Option<Self> {
+        let parts = v.as_arr()?;
+        Some(match parts.first()?.as_str()? {
+            "focus" => Self::Focus(match parts.get(1) {
+                None | Some(Json::Null) => None,
+                Some(Json::Int(id)) => Some(WorldFocus::Entity(u64::try_from(*id).ok()?)),
+                Some(p) => {
+                    let p = p.as_arr()?;
+                    #[allow(clippy::cast_possible_truncation)]
+                    let at = |i: usize| p.get(i).and_then(Json::as_f64).map(|f| f as f32);
+                    Some(WorldFocus::Point([at(0)?, at(1)?, at(2)?]))
+                }
+            }),
+            "save" => Self::Save,
+            "load" => Self::Load(
+                parts
+                    .get(1)?
+                    .as_obj()?
+                    .iter()
+                    .filter_map(|(_, text)| text.as_str().map(str::to_string))
+                    .collect(),
+            ),
+            "forget" => Self::Forget,
+            _ => return None,
+        })
+    }
 }
 
 /// A script's `ctx.weather.set(...)`: a preset (or none: the weather it's
@@ -940,6 +1048,8 @@ pub struct FrameReply {
     pub cutscene: Vec<CutsceneRequest>,
     /// `ctx.weather` requests, in order.
     pub weather: Vec<WeatherRequest>,
+    /// `ctx.world` requests, in order.
+    pub world: Vec<WorldRequest>,
     /// `ctx.time` changes to the time scale and freezes, in order.
     pub clock: Vec<ClockOp>,
     /// `ctx.projectiles` requests, in order.
@@ -1709,6 +1819,9 @@ fn frame_input_json(msg: &mut Json, input: &FrameInput) {
     }
     if let Some(weather) = &input.weather {
         msg.set("wx", weather.clone());
+    }
+    if let Some(world) = &input.world {
+        msg.set("wd", world.clone());
     }
     if let Some(projectiles) = &input.projectiles {
         msg.set("pj", projectiles.clone());
@@ -2795,6 +2908,7 @@ pub fn parse_msg(line: &str) -> Option<BridgeMsg> {
                     .iter()
                     .filter_map(parse_weather_request)
                     .collect(),
+                world: list("wd").iter().filter_map(WorldRequest::parse).collect(),
                 clock: list("clock").iter().filter_map(ClockOp::parse).collect(),
                 projectiles: list("pj").iter().filter_map(ProjectileOp::parse).collect(),
             })
@@ -3086,6 +3200,44 @@ mod tests {
         let mut msg = Json::obj::<&str>([]);
         frame_input_json(&mut msg, &input);
         assert_eq!(msg.get("wx"), Some(&state));
+    }
+
+    #[test]
+    fn world_streaming_crosses_the_bridge() {
+        let msg = parse_msg(
+            r#"{"op":"frame","frame":1,"writes":[],"wd":[["focus",7],["focus",[1,2.5,-3]],["focus",null],["focus"],["save"],["load",{"a.world.ron":"text","b":5}],["forget"],["focus",[1,2]],["focus",-1],["load"],["nope"],"save"]}"#,
+        );
+        let Some(BridgeMsg::Frame(FrameReply { world, .. })) = msg else {
+            panic!("{msg:?}");
+        };
+        assert_eq!(
+            world,
+            vec![
+                WorldRequest::Focus(Some(WorldFocus::Entity(7))),
+                WorldRequest::Focus(Some(WorldFocus::Point([1.0, 2.5, -3.0]))),
+                WorldRequest::Focus(None),
+                WorldRequest::Focus(None),
+                WorldRequest::Save,
+                WorldRequest::Load(vec!["text".into()]),
+                WorldRequest::Forget,
+            ],
+            "malformed requests are dropped"
+        );
+        let streaming = automata_core::world_stream::Streaming::new();
+        assert!(
+            world_json(&streaming, None).is_none(),
+            "no world says nothing"
+        );
+        let saved =
+            world_json(&streaming, Some(&[("a.world.ron".into(), "(v: 1)".into())])).unwrap();
+        assert_eq!(saved.dump(), r#"{"mem":{"a.world.ron":"(v: 1)"}}"#);
+        let input = FrameInput {
+            world: Some(saved.clone()),
+            ..FrameInput::default()
+        };
+        let mut msg = Json::obj::<&str>([]);
+        frame_input_json(&mut msg, &input);
+        assert_eq!(msg.get("wd"), Some(&saved));
     }
 
     #[test]

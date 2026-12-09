@@ -652,6 +652,9 @@ pub struct FrameContext {
     /// Projectiles: fire, steer, clear, count, and what they struck.
     #[pyo3(get)]
     pub projectiles: crate::projectiles::PyFrameProjectiles,
+    /// The big world streaming: cells in, focus, memory for saves.
+    #[pyo3(get)]
+    pub world: crate::world_stream::PyFrameWorld,
     /// Named Python-object storage.
     #[pyo3(get)]
     pub resources: PyResources,
@@ -689,6 +692,7 @@ impl FrameContext {
             cutscene: crate::cutscene::PyFrameCutscene::empty(),
             weather: crate::weather::PyFrameWeather::empty(),
             projectiles: crate::projectiles::PyFrameProjectiles::empty(),
+            world: crate::world_stream::PyFrameWorld::empty(),
             resources,
             run: None,
             quit,
@@ -720,6 +724,13 @@ impl FrameContext {
     #[must_use]
     pub fn with_projectiles(mut self, projectiles: crate::projectiles::PyFrameProjectiles) -> Self {
         self.projectiles = projectiles;
+        self
+    }
+
+    /// Gives the frame its `ctx.world`.
+    #[must_use]
+    pub fn with_world(mut self, world: crate::world_stream::PyFrameWorld) -> Self {
+        self.world = world;
         self
     }
 

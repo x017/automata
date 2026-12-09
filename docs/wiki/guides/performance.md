@@ -117,6 +117,33 @@ The runners can also be used on their own:
   `AUTOMATA_FRAME_STATS_WARMUP` sets the frames to skip (default 30).
   An exported game takes `--headless --frames N --fixed-delta 0.0166667`.
 
+## Streaming a big world
+
+`examples/bench/stream.py` checks that a streamed world stays smooth
+while you cross it fast. It writes a 12 × 12 grid of 128 m cells (each a
+terrain and 200 boxes with colliders) and flies a camera along every row
+at 60 m/s, headless, with fixed 1/60 s frames. Then it stands still in
+the first cell for as many frames. Smooth means the flight's frame times
+look like standing still: reading cells happens on a background thread,
+and placing them is spread over frames.
+
+```sh
+python examples/bench/stream.py            # 12 x 12 cells
+python examples/bench/stream.py --quick    # 6 x 6 cells, about two minutes
+python examples/bench/stream.py --side 8 --props 400 --speed 120
+```
+
+Measured in the sandbox (2026-11, `--quick`, 13 cells in at once):
+
+| Run | Frames | Median ms | 99th % ms | Worst ms |
+|---|---:|---:|---:|---:|
+| Standing | 4,480 | 15.5 | 30.8 | 45.6 |
+| Flying at 60 m/s | 4,481 | 15.6 | 33.0 | 64.9 |
+
+Flying costs about the same as standing. Most of each frame goes to the
+Python script layer handing every entity to scripts (the boxes of 13 cells);
+streaming itself adds little. Compare runs on the same machine.
+
 ## Rendering a big world
 
 `run.py` measures scripts and physics, not drawing. The renderer has its

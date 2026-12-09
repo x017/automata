@@ -100,6 +100,7 @@ hours.
 | Know how many scripted entities a frame can afford | [Guide: Performance](guides/performance.md) |
 | Organize a project past one file | [Guide: Project Structure](guides/project-structure.md) |
 | Save and load scenes as files | [Guide: Scene Files](guides/scene-files.md) |
+| Make a world bigger than memory, loaded in cells as the player moves | [Guide: Big Worlds](guides/world-streaming.md) |
 
 ## The two rules of the frame model
 

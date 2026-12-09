@@ -51,6 +51,7 @@ mod terrain;
 mod vehicles;
 mod video;
 mod weather;
+mod world_stream;
 mod zones;
 
 pub use stepped::{install_step_driver, step_running_game, StepDriver};
@@ -179,6 +180,10 @@ pub fn init_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<blocks::PyBlockFace>()?;
     m.add_class::<prefab_brush::PyPrefabBrush>()?;
     m.add_class::<snap::PySnapPoint>()?;
+    m.add_class::<world_stream::PyWorldStreamer>()?;
+    m.add_class::<world_stream::PyWorldFile>()?;
+    m.add_class::<world_stream::PyFrameWorld>()?;
+    m.add_function(wrap_pyfunction!(world_stream::bake_world, m)?)?;
     m.add_class::<nav::PyNavigation>()?;
     m.add_class::<nav::PyNavLink>()?;
     m.add_class::<animation::PyAnimationRef>()?;

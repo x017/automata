@@ -237,6 +237,15 @@ pub struct PlaySession {
     problems: Vec<String>,
     /// Whether the console was told the server decides the weather.
     weather_remote_told: bool,
+    /// The big world streaming in cells, if the scene has a World
+    /// Streamer.
+    streaming: automata_core::world_stream::Streaming,
+    /// Every world's memory, for the next frame's `ctx.world` (a script
+    /// asked to save).
+    world_memory: Option<Vec<(String, String)>>,
+    /// Cell entities that came in, in the display document and the
+    /// scripts' view while their cell is loaded.
+    streamed: HashSet<Entity>,
     /// [`Self::elapsed`] when videos last advanced (their clock).
     video_clock: f32,
     /// What scripts drew on the HUD in their latest frame.
@@ -470,6 +479,9 @@ impl PlaySession {
             weather_sound: (automata_scene::WeatherFrame::default(), 0.0),
             problems: Vec::new(),
             weather_remote_told: false,
+            streaming: automata_core::world_stream::Streaming::new(),
+            streamed: HashSet::new(),
+            world_memory: None,
             clock: automata_scene::GameClock::default(),
             shot_hits: std::collections::VecDeque::new(),
             shot_hit_count: 0,
@@ -729,6 +741,7 @@ impl PlaySession {
             snapshots_taken: self.snapshots_taken.clone(),
             cutscene: crate::bridge::cutscene_json(self.scene.world(), &self.doc.base_dir()),
             weather: crate::bridge::weather_json(self.scene.world()),
+            world: crate::bridge::world_json(&self.streaming, self.world_memory.as_deref()),
             clock: Some(self.clock),
             projectiles: crate::bridge::projectiles_json(
                 &self.shot_hits.iter().cloned().collect::<Vec<_>>(),
@@ -781,6 +794,7 @@ impl PlaySession {
         self.apply_script_writes(&reply.writes);
         self.apply_cutscene_requests(&reply.cutscene);
         self.apply_weather_requests(&reply.weather);
+        self.apply_world_requests(&reply.world);
         for op in &reply.clock {
             op.apply(&mut self.clock);
         }
@@ -830,6 +844,43 @@ impl PlaySession {
         if reply.settings.graphics.is_some() {
             self.graphics = reply.settings.graphics;
         }
+    }
+
+    /// Carries out `ctx.world`'s requests. The memory a save asked for
+    /// goes out with the next frame (the one just sent had its turn).
+    fn apply_world_requests(&mut self, requests: &[crate::bridge::WorldRequest]) {
+        use crate::bridge::{WorldFocus, WorldRequest};
+        use automata_core::world_stream::Focus;
+        self.world_memory = None;
+        for request in requests {
+            match request {
+                WorldRequest::Focus(None) => self.streaming.set_focus(None),
+                WorldRequest::Focus(Some(WorldFocus::Point(p))) => {
+                    self.streaming.set_focus(Some(Focus::Point(Vec3::from(*p))));
+                }
+                WorldRequest::Focus(Some(WorldFocus::Entity(id))) => {
+                    let focus = self.entity_of(*id).map(Focus::Entity);
+                    self.streaming.set_focus(focus);
+                }
+                WorldRequest::Save => {
+                    self.world_memory = Some(self.streaming.memories(self.scene.world()));
+                }
+                WorldRequest::Load(texts) => {
+                    for text in texts {
+                        if let Err(e) = self.streaming.set_memory(self.scene.world_mut(), text) {
+                            self.problems.push(format!("ctx.world.load: {e}"));
+                        }
+                    }
+                }
+                WorldRequest::Forget => self.streaming.forget(self.scene.world_mut()),
+            }
+        }
+    }
+
+    /// The world streaming (its status, focus and memory).
+    #[must_use]
+    pub fn streaming(&self) -> &automata_core::world_stream::Streaming {
+        &self.streaming
     }
 
     /// Changes the weather as scripts asked (`ctx.weather.set`).
@@ -1178,6 +1229,49 @@ impl PlaySession {
         pin_paths(&self.doc, &mut simulated);
         let world = self.scene.world_mut();
         let entity = automata_core::scene_file::spawn_entity(world, &simulated);
+        self.adopt(entity, data)
+    }
+
+    /// Puts entities of cells that came in into the display document and
+    /// the scripts' view, and takes out those of cells that went.
+    fn follow_cells(&mut self) {
+        let world = self.scene.world();
+        let gone: Vec<Entity> = self
+            .streamed
+            .iter()
+            .copied()
+            .filter(|&e| !world.contains(e))
+            .collect();
+        for entity in gone {
+            self.streamed.remove(&entity);
+            self.forget_entity(entity);
+        }
+        let world = self.scene.world();
+        let mut came = Vec::new();
+        for entity in &mut world
+            .query::<Entity>()
+            .with::<&automata_core::world_stream::CellMember>()
+        {
+            if !self.streamed.contains(&entity) {
+                if let Some(data) = automata_core::SceneFile::entity_data(world, entity) {
+                    came.push((entity, data));
+                }
+            }
+        }
+        for (entity, data) in came {
+            self.streamed.insert(entity);
+            // Without a transform there's nothing for scripts to see.
+            if data.transform.is_some() {
+                self.adopt(entity, data);
+            }
+        }
+    }
+
+    /// Takes an entity already in the simulation into the controls, the
+    /// display document and (with a transform) the scripts' view; returns
+    /// its document id.
+    fn adopt(&mut self, entity: Entity, data: automata_core::EntityData) -> u64 {
+        let world = self.scene.world();
         if world.get::<&CharacterController>(entity).is_ok()
             && world.get::<&automata_nav::NavAgent>(entity).is_err()
         {
@@ -1204,8 +1298,18 @@ impl PlaySession {
 
     /// Removes a simulated entity (a script despawned it).
     fn despawn(&mut self, entity: Entity) {
+        if self.forget_entity(entity) {
+            self.streamed.remove(&entity);
+            let _ = self.scene.world_mut().despawn(entity);
+        }
+    }
+
+    /// Takes an entity out of the display document, the scripts' view and
+    /// the controls (not the simulation); whether it was there.
+    fn forget_entity(&mut self, entity: Entity) -> bool {
         let Some(pos) = self.map.iter().position(|(_, e)| *e == entity) else {
-            return;
+            self.characters.retain(|c| c.entity != entity);
+            return false;
         };
         let (index, _) = self.map.remove(pos);
         for (i, _) in &mut self.map {
@@ -1216,7 +1320,7 @@ impl PlaySession {
         self.doc.entities.remove(index);
         self.scripted.remove(&entity);
         self.characters.retain(|c| c.entity != entity);
-        let _ = self.scene.world_mut().despawn(entity);
+        true
     }
 
     /// Number of entities with a behaviour script.
@@ -1648,6 +1752,9 @@ impl PlaySession {
         heard.wind = weather.wind;
         heard.strikes.extend(weather.strikes);
         *waited += dt;
+        // Cells of a streamed world come and go around the focus.
+        self.streaming.step(self.scene.world_mut());
+        self.follow_cells();
         if automata_scene::cutscene_holds_input(self.scene.world()) {
             // The built-in controls rest while a cutscene holds the input.
             self.input = PlayInput {
@@ -2244,6 +2351,95 @@ pub(crate) mod tests {
     /// Scripts' spawns (`ctx.scene.spawn`, through the bridge's reply):
     /// the prefab's entities join the simulation, the scripts' view and
     /// the display document; a physics cube falls, a player gets the
+    /// A streamed world's cell entities join the display document and the
+    /// scripts' view as their cells come in, and leave with them.
+    #[test]
+    fn streamed_cells_join_and_leave_the_running_game() {
+        use crate::bridge::{WorldFocus, WorldRequest};
+        use automata_core::scene_file::{EntityData, SceneFile, TransformData};
+        use automata_core::world_stream::WorldFile;
+        let dir = std::env::temp_dir().join(format!("oberon_world_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("land")).unwrap();
+        let world_file = WorldFile {
+            cell_size: 32.0,
+            far_distance: 0.0,
+            cells: (0..6).map(|x| (x, 0)).collect(),
+            ..WorldFile::default()
+        };
+        let path = dir.join("land.world.ron");
+        std::fs::write(&path, world_file.to_ron().unwrap()).unwrap();
+        for x in 0..6 {
+            let at = Vec3::new((x as f32 + 0.5) * 32.0, 1.0, 16.0);
+            let cell = SceneFile {
+                version: 1,
+                entities: vec![EntityData {
+                    name: Some(format!("Crate {x}")),
+                    transform: Some(TransformData::from(Transform::from_position(at))),
+                    ..EntityData::default()
+                }],
+            };
+            std::fs::write(
+                dir.join(format!("land/{x}_0.cell.ron")),
+                cell.to_ron().unwrap(),
+            )
+            .unwrap();
+        }
+        let mut doc = Document::starter();
+        let world = doc.create(CreateKind::Empty);
+        doc.entities
+            .iter_mut()
+            .find(|e| e.id == world)
+            .unwrap()
+            .data
+            .world_streamer = Some(automata_core::WorldStreamer {
+            file: path.to_string_lossy().into_owned(),
+            focus: String::new(),
+        });
+        let mut play = PlaySession::start(&doc);
+        let names = |play: &PlaySession| -> Vec<String> {
+            play.script_states(|rel| dir.join(rel))
+                .into_iter()
+                .map(|s| s.name)
+                .filter(|n| n.starts_with("Crate"))
+                .collect()
+        };
+        let go = |play: &mut PlaySession, x: f32| {
+            play.apply_frame(&FrameReply {
+                world: vec![WorldRequest::Focus(Some(WorldFocus::Point([x, 0.0, 16.0])))],
+                ..FrameReply::default()
+            });
+            let start = std::time::Instant::now();
+            loop {
+                play.update(1.0 / 60.0);
+                let s = play.streaming().status().unwrap();
+                if s.ready && s.pending == 0 {
+                    break;
+                }
+                assert!(start.elapsed().as_secs() < 10, "never settled: {s:?}");
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            // Unloading behind happens once the cells ahead are in.
+            for _ in 0..3 {
+                play.update(1.0 / 60.0);
+            }
+        };
+        go(&mut play, 16.0);
+        let near = names(&play);
+        assert!(near.contains(&"Crate 0".to_string()), "{near:?}");
+        assert!(!near.contains(&"Crate 5".to_string()), "{near:?}");
+        assert!(play.doc.entities.iter().any(|e| e.name() == "Crate 0"));
+        go(&mut play, 176.0);
+        let far = names(&play);
+        assert!(far.contains(&"Crate 5".to_string()), "{far:?}");
+        assert!(!far.contains(&"Crate 0".to_string()), "{far:?}");
+        assert!(
+            !play.doc.entities.iter().any(|e| e.name() == "Crate 0"),
+            "the display document lets go too"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// built-in controller, and a missing file is an error.
     #[test]
     fn spawned_prefabs_join_the_running_game() {

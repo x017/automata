@@ -50,6 +50,8 @@ pub enum Ty {
     Steam,
     /// `ctx.projectiles`: fire, steer and clear shots.
     Projectiles,
+    /// `ctx.world`.
+    World,
 }
 
 /// What a string argument names.
@@ -176,6 +178,12 @@ const CONTEXT: &[Member] = &[
         "Projectiles",
         "Bullets, arrows, thrown things: fire(prefab, position, velocity), steer, clear, count, hits.",
         Some(Ty::Projectiles),
+    ),
+    prop(
+        "world",
+        "World",
+        "The big world streaming in cells: loaded, ready, focus_on(), save(), load(), forget().",
+        Some(Ty::World),
     ),
     meth(
         "log",
@@ -814,6 +822,85 @@ const PROJECTILES: &[Member] = &[
     ),
 ];
 
+const WORLD: &[Member] = &[
+    prop(
+        "active",
+        "bool",
+        "Whether a world is streaming (a World Streamer).",
+        None,
+    ),
+    prop("file", "str", "The world file streaming.", None),
+    prop("cell_size", "float", "The side of a cell, in metres.", None),
+    prop(
+        "loaded",
+        "list[(x, z)]",
+        "The cells in the world now.",
+        None,
+    ),
+    prop(
+        "ready",
+        "bool",
+        "Whether every cell near the focus is in.",
+        None,
+    ),
+    prop("pending", "int", "Cells being read or placed.", None),
+    prop(
+        "just_loaded",
+        "list[(x, z)]",
+        "Cells that came in since the last frame.",
+        None,
+    ),
+    prop(
+        "just_unloaded",
+        "list[(x, z)]",
+        "Cells that went since the last frame.",
+        None,
+    ),
+    prop("focus", "(x, y, z)", "Where cells load around.", None),
+    prop(
+        "stand_ins",
+        "int",
+        "Far cells showing their baked stand-ins.",
+        None,
+    ),
+    meth(
+        "cell_at",
+        "(point) -> (x, z)",
+        "The cell a point is in.",
+        None,
+    ),
+    meth(
+        "is_loaded",
+        "(cell) -> bool",
+        "Whether a cell is in the world now.",
+        None,
+    ),
+    meth(
+        "focus_on",
+        "(target=None) -> None",
+        "Loads cells around an entity or a point (None: the camera again).",
+        None,
+    ),
+    meth(
+        "save",
+        "(key=\"world\") -> None",
+        "Keeps what the player changed in every world in ctx.save[key] (next frame).",
+        None,
+    ),
+    meth(
+        "load",
+        "(key=\"world\") -> bool",
+        "Puts back what save() kept; False when the save has none.",
+        None,
+    ),
+    meth(
+        "forget",
+        "() -> None",
+        "Forgets every change in every world (a new game).",
+        None,
+    ),
+];
+
 const PHYSICS: &[Member] = &[meth(
     "grounded",
     "(entity) -> bool",
@@ -1188,6 +1275,7 @@ impl Ty {
             Self::Strings => STRINGS,
             Self::Steam => STEAM,
             Self::Projectiles => PROJECTILES,
+            Self::World => WORLD,
         }
     }
 
@@ -1213,6 +1301,7 @@ impl Ty {
             Self::Strings => "Strings",
             Self::Steam => "Steam",
             Self::Projectiles => "Projectiles",
+            Self::World => "World",
         }
     }
 
@@ -1238,6 +1327,7 @@ impl Ty {
             Self::Strings => "Text in the player's language from the string tables (lang/*.csv).",
             Self::Steam => "Steam achievements, stats and overlay (offline-safe).",
             Self::Projectiles => "Bullets, arrows and thrown things the engine simulates.",
+            Self::World => "A big world streamed in cells around the camera.",
         }
     }
 

@@ -205,6 +205,10 @@ pub struct EntityData {
     /// [`automata_scene::cutscene`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cutscene_player: Option<automata_scene::CutscenePlayer>,
+    /// Streams a big world in cells around the camera (see
+    /// [`crate::world_stream`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub world_streamer: Option<crate::world_stream::WorldStreamer>,
     /// Kept out of the picture and out of physics queries (see
     /// [`automata_scene::Hidden`]); scripts show it with `entity.visible`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -450,157 +454,180 @@ fn capture_2d(world: &SceneWorld, entity: Entity, data: &mut EntityData) {
 }
 
 impl SceneFile {
-    /// Captures every entity in a live world.
+    /// Captures every entity in a live world, but a streamed world's cells
+    /// (their entities and far stand-ins come from the cell files).
     #[must_use]
-    #[allow(clippy::too_many_lines)] // one step per kind of component
     pub fn from_world(world: &SceneWorld) -> Self {
-        let mut entities = Vec::with_capacity(world.len() as usize);
-        for eref in world {
-            let mut data = EntityData::default();
-            if let Some(name) = eref.get::<&Name>() {
-                data.name = Some(name.0.clone());
-            }
-            if let Some(transform) = eref.get::<&Transform>() {
-                data.transform = Some(TransformData::from(*transform));
-            }
-            if let Some(attachment) = eref.get::<&automata_scene::Attachment>() {
-                // Saved as its offset: the transform is wherever the bone was.
-                data.transform = Some(TransformData::from(attachment.offset));
-                data.attach = Some(AttachData {
-                    to: attachment.to.clone(),
-                    bone: attachment.bone.clone(),
-                });
-            }
-            if let Some(camera) = eref.get::<&Camera3D>() {
-                data.camera_3d = Some(*camera);
-            }
-            if let Some(light) = eref.get::<&DirectionalLight>() {
-                data.directional_light = Some(*light);
-            }
-            if let Some(light) = eref.get::<&PointLight>() {
-                data.point_light = Some(*light);
-            }
-            if let Some(light) = eref.get::<&SpotLight>() {
-                data.spot_light = Some(*light);
-            }
-            if let Some(emitter) = eref.get::<&ParticleEmitter>() {
-                data.particle_emitter = Some(ParticleEmitter::clone(&emitter));
-            }
-            if let Some(env) = eref.get::<&Environment>() {
-                data.environment = Some(*env);
-            }
-            data.fog_volume = eref.get::<&automata_scene::FogVolume>().map(|v| *v);
-            data.post_shader = eref
-                .get::<&automata_scene::PostShader>()
-                .map(|p| (*p).clone());
-            if let Some(water) = eref.get::<&Water>() {
-                data.water = Some(*water);
-            }
-            capture_2d(world, eref.entity(), &mut data);
-            data.grass = eref.get::<&automata_scene::Grass>().map(|g| (*g).clone());
-            data.terrain = eref.get::<&automata_scene::Terrain>().map(|t| (*t).clone());
-            data.scatter = eref.get::<&automata_scene::Scatter>().map(|s| (*s).clone());
-            data.block = eref.get::<&automata_scene::Block>().map(|b| (*b).clone());
-            data.prefab_brush = eref
-                .get::<&automata_scene::PrefabBrush>()
-                .map(|b| (*b).clone());
-            data.snap_point = eref
-                .get::<&automata_scene::SnapPoint>()
-                .map(|p| (*p).clone());
-            if let Some(visual) = eref.get::<&MeshVisual>() {
-                let mut mesh = MeshVisualData::from(&*visual);
-                if data.block.is_some() {
-                    // The block rebuilds the triangles; only the look is kept.
-                    mesh.primitive = PrimitiveData::Custom {
-                        mesh: MeshData::new(Vec::new(), Vec::new()),
-                    };
-                    mesh.parts.clear();
-                }
-                data.mesh_visual = Some(mesh);
-            }
-            if let Some(animation) = eref.get::<&Animation>() {
-                data.animation = Some(Animation::clone(&animation));
-            }
-            if let Some(body) = eref.get::<&automata_physics::RigidBody>() {
-                data.rigid_body = Some((*body).clone());
-            }
-            if let Some(collider) = eref.get::<&automata_physics::Collider3D>() {
-                data.collider_3d = Some((*collider).clone());
-            }
-            if let Some(controller) = eref.get::<&automata_physics::CharacterController>() {
-                data.character_controller = Some((*controller).clone());
-            }
-            if let Some(velocity) = eref.get::<&automata_physics::CharacterVelocity>() {
-                data.character_velocity = Some(*velocity);
-            }
-            data.physics_settings = eref
-                .get::<&automata_physics::PhysicsSettings>()
-                .map(|s| (*s).clone());
-            if let Some(joint) = eref.get::<&automata_physics::Joint>() {
-                data.joint = Some((*joint).clone());
-            }
-            data.force_zone = eref
-                .get::<&automata_physics::ForceZone>()
-                .map(|z| (*z).clone());
-            data.hit_volume = eref
-                .get::<&automata_physics::HitVolume>()
-                .map(|v| (*v).clone());
-            data.projectile = eref
-                .get::<&automata_physics::Projectile>()
-                .map(|p| (*p).clone());
-            data.vehicle = eref.get::<&automata_physics::Vehicle>().map(|v| {
-                // The settings only: the inputs are the game's.
-                automata_physics::Vehicle {
-                    throttle: 0.0,
-                    steer: 0.0,
-                    brake: 0.0,
-                    ..(*v).clone()
-                }
-            });
-            if let Some(n) = eref.get::<&automata_nav::Navigation>() {
-                data.navigation = Some((*n).clone());
-            }
-            if let Some(a) = eref.get::<&automata_nav::NavAgent>() {
-                // The settings only: where it's going is the game's.
-                data.nav_agent = Some(automata_nav::NavAgent {
-                    target: None,
-                    state: automata_nav::AgentState::default(),
-                    ..(*a).clone()
-                });
-            }
-            if let Some(l) = eref.get::<&automata_nav::NavLink>() {
-                data.nav_link = Some((*l).clone());
-            }
-            if let Some(r) = eref.get::<&automata_scene::Ragdoll>() {
-                data.ragdoll = Some((*r).clone());
-            }
-            if let Some(attributes) = eref.get::<&Attributes>() {
-                data.attributes = attributes.0.clone();
-            }
-            if let Some(script) = eref.get::<&Script>() {
-                data.script = Some((*script).clone());
-            }
-            if let Some(source) = eref.get::<&crate::AudioSource>() {
-                data.audio_source = Some((*source).clone());
-            }
-            if let Some(video) = eref.get::<&crate::VideoPlayer>() {
-                data.video_player = Some((*video).clone());
-            }
-            if let Some(player) = eref.get::<&automata_scene::CutscenePlayer>() {
-                data.cutscene_player = Some((*player).clone());
-            }
-            data.hidden = eref.has::<automata_scene::Hidden>();
-            if let Some(net) = eref.get::<&crate::NetworkObject>() {
-                data.network_object = Some((*net).clone());
-            }
-            entities.push(data);
-        }
+        let entities = world
+            .iter()
+            .filter(|e| {
+                !e.has::<crate::world_stream::CellMember>()
+                    && !e.has::<crate::world_stream::FarStandIn>()
+            })
+            .filter_map(|e| capture_entity(world, e.entity()))
+            .collect();
         Self {
             version: SCENE_FILE_VERSION,
             entities,
         }
     }
 
+    /// Captures one entity of a live world, as [`SceneFile::from_world`]
+    /// does; `None` if it doesn't exist.
+    #[must_use]
+    pub fn entity_data(world: &SceneWorld, entity: Entity) -> Option<EntityData> {
+        capture_entity(world, entity)
+    }
+}
+
+/// One entity's components as file data.
+#[allow(clippy::too_many_lines)] // one step per kind of component
+fn capture_entity(world: &SceneWorld, entity: Entity) -> Option<EntityData> {
+    let eref = world.entity(entity).ok()?;
+    let mut data = EntityData::default();
+    if let Some(name) = eref.get::<&Name>() {
+        data.name = Some(name.0.clone());
+    }
+    if let Some(transform) = eref.get::<&Transform>() {
+        data.transform = Some(TransformData::from(*transform));
+    }
+    if let Some(attachment) = eref.get::<&automata_scene::Attachment>() {
+        // Saved as its offset: the transform is wherever the bone was.
+        data.transform = Some(TransformData::from(attachment.offset));
+        data.attach = Some(AttachData {
+            to: attachment.to.clone(),
+            bone: attachment.bone.clone(),
+        });
+    }
+    if let Some(camera) = eref.get::<&Camera3D>() {
+        data.camera_3d = Some(*camera);
+    }
+    if let Some(light) = eref.get::<&DirectionalLight>() {
+        data.directional_light = Some(*light);
+    }
+    if let Some(light) = eref.get::<&PointLight>() {
+        data.point_light = Some(*light);
+    }
+    if let Some(light) = eref.get::<&SpotLight>() {
+        data.spot_light = Some(*light);
+    }
+    if let Some(emitter) = eref.get::<&ParticleEmitter>() {
+        data.particle_emitter = Some(ParticleEmitter::clone(&emitter));
+    }
+    if let Some(env) = eref.get::<&Environment>() {
+        data.environment = Some(*env);
+    }
+    data.fog_volume = eref.get::<&automata_scene::FogVolume>().map(|v| *v);
+    data.post_shader = eref
+        .get::<&automata_scene::PostShader>()
+        .map(|p| (*p).clone());
+    if let Some(water) = eref.get::<&Water>() {
+        data.water = Some(*water);
+    }
+    capture_2d(world, eref.entity(), &mut data);
+    data.grass = eref.get::<&automata_scene::Grass>().map(|g| (*g).clone());
+    data.terrain = eref.get::<&automata_scene::Terrain>().map(|t| (*t).clone());
+    data.scatter = eref.get::<&automata_scene::Scatter>().map(|s| (*s).clone());
+    data.block = eref.get::<&automata_scene::Block>().map(|b| (*b).clone());
+    data.prefab_brush = eref
+        .get::<&automata_scene::PrefabBrush>()
+        .map(|b| (*b).clone());
+    data.snap_point = eref
+        .get::<&automata_scene::SnapPoint>()
+        .map(|p| (*p).clone());
+    if let Some(visual) = eref.get::<&MeshVisual>() {
+        let mut mesh = MeshVisualData::from(&*visual);
+        if data.block.is_some() {
+            // The block rebuilds the triangles; only the look is kept.
+            mesh.primitive = PrimitiveData::Custom {
+                mesh: MeshData::new(Vec::new(), Vec::new()),
+            };
+            mesh.parts.clear();
+        }
+        data.mesh_visual = Some(mesh);
+    }
+    if let Some(animation) = eref.get::<&Animation>() {
+        data.animation = Some(Animation::clone(&animation));
+    }
+    if let Some(body) = eref.get::<&automata_physics::RigidBody>() {
+        data.rigid_body = Some((*body).clone());
+    }
+    if let Some(collider) = eref.get::<&automata_physics::Collider3D>() {
+        data.collider_3d = Some((*collider).clone());
+    }
+    if let Some(controller) = eref.get::<&automata_physics::CharacterController>() {
+        data.character_controller = Some((*controller).clone());
+    }
+    if let Some(velocity) = eref.get::<&automata_physics::CharacterVelocity>() {
+        data.character_velocity = Some(*velocity);
+    }
+    data.physics_settings = eref
+        .get::<&automata_physics::PhysicsSettings>()
+        .map(|s| (*s).clone());
+    if let Some(joint) = eref.get::<&automata_physics::Joint>() {
+        data.joint = Some((*joint).clone());
+    }
+    data.force_zone = eref
+        .get::<&automata_physics::ForceZone>()
+        .map(|z| (*z).clone());
+    data.hit_volume = eref
+        .get::<&automata_physics::HitVolume>()
+        .map(|v| (*v).clone());
+    data.projectile = eref
+        .get::<&automata_physics::Projectile>()
+        .map(|p| (*p).clone());
+    data.vehicle = eref.get::<&automata_physics::Vehicle>().map(|v| {
+        // The settings only: the inputs are the game's.
+        automata_physics::Vehicle {
+            throttle: 0.0,
+            steer: 0.0,
+            brake: 0.0,
+            ..(*v).clone()
+        }
+    });
+    if let Some(n) = eref.get::<&automata_nav::Navigation>() {
+        data.navigation = Some((*n).clone());
+    }
+    if let Some(a) = eref.get::<&automata_nav::NavAgent>() {
+        // The settings only: where it's going is the game's.
+        data.nav_agent = Some(automata_nav::NavAgent {
+            target: None,
+            state: automata_nav::AgentState::default(),
+            ..(*a).clone()
+        });
+    }
+    if let Some(l) = eref.get::<&automata_nav::NavLink>() {
+        data.nav_link = Some((*l).clone());
+    }
+    if let Some(r) = eref.get::<&automata_scene::Ragdoll>() {
+        data.ragdoll = Some((*r).clone());
+    }
+    if let Some(attributes) = eref.get::<&Attributes>() {
+        data.attributes = attributes.0.clone();
+    }
+    if let Some(script) = eref.get::<&Script>() {
+        data.script = Some((*script).clone());
+    }
+    if let Some(source) = eref.get::<&crate::AudioSource>() {
+        data.audio_source = Some((*source).clone());
+    }
+    if let Some(video) = eref.get::<&crate::VideoPlayer>() {
+        data.video_player = Some((*video).clone());
+    }
+    if let Some(player) = eref.get::<&automata_scene::CutscenePlayer>() {
+        data.cutscene_player = Some((*player).clone());
+    }
+    if let Some(streamer) = eref.get::<&crate::world_stream::WorldStreamer>() {
+        data.world_streamer = Some((*streamer).clone());
+    }
+    data.hidden = eref.has::<automata_scene::Hidden>();
+    if let Some(net) = eref.get::<&crate::NetworkObject>() {
+        data.network_object = Some((*net).clone());
+    }
+    Some(data)
+}
+
+impl SceneFile {
     /// Spawns every recorded entity into `world`, replacing its contents.
     ///
     /// The inverse of [`SceneFile::from_world`]; editors (Oberon) and
@@ -792,6 +819,9 @@ fn insert_media(world: &mut SceneWorld, entity: Entity, data: &EntityData) {
     if let Some(player) = &data.cutscene_player {
         let _ = world.insert_one(entity, player.clone());
     }
+    if let Some(streamer) = &data.world_streamer {
+        let _ = world.insert_one(entity, streamer.clone());
+    }
     if data.hidden {
         let _ = world.insert_one(entity, automata_scene::Hidden);
     }
@@ -879,6 +909,46 @@ mod tests {
             .unwrap();
         assert_eq!(enemy.attributes, file.entities[0].attributes);
         assert_eq!(enemy.script, file.entities[0].script);
+    }
+
+    #[test]
+    fn world_streamers_round_trip_and_streamed_cells_stay_out() {
+        use crate::world_stream::{CellMember, FarStandIn, WorldStreamer};
+        let file = SceneFile {
+            version: SCENE_FILE_VERSION,
+            entities: vec![
+                EntityData {
+                    name: Some("World".into()),
+                    world_streamer: Some(WorldStreamer {
+                        file: "land.world.ron".into(),
+                        focus: "Hero".into(),
+                    }),
+                    ..EntityData::default()
+                },
+                EntityData::default(),
+            ],
+        };
+        let text = file.to_ron().unwrap();
+        assert_eq!(text.matches("world_streamer").count(), 1, "{text}");
+        assert_eq!(SceneFile::from_ron(&text).unwrap(), file);
+        let mut world = SceneWorld::new();
+        file.apply_to_world(&mut world);
+        // A cell's entities and stand-ins come from the world's files.
+        let crate_ = world.spawn((
+            Name::new("Crate"),
+            CellMember {
+                cell: (0, 0),
+                index: 0,
+            },
+        ));
+        world.spawn((Name::new("Far"), FarStandIn((3, 0))));
+        let saved = SceneFile::from_world(&world);
+        assert_eq!(saved.entities.len(), 2, "{saved:?}");
+        assert!(saved.entities.contains(&file.entities[0]));
+        let one = SceneFile::entity_data(&world, crate_).unwrap();
+        assert_eq!(one.name.as_deref(), Some("Crate"));
+        world.despawn(crate_).unwrap();
+        assert!(SceneFile::entity_data(&world, crate_).is_none());
     }
 
     #[test]

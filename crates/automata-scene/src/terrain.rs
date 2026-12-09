@@ -161,8 +161,29 @@ pub struct Terrain {
     splat: Arc<Vec<[u8; 4]>>,
     revision: u64,
     splat_revision: u64,
+    /// Heights just past each edge, from a neighbouring terrain (see
+    /// [`Terrain::stitch`]), so normals along a seam match; not saved.
+    border: Arc<Border>,
     /// GPU meshes and material (a cache, shared by clones).
     gpu: GpuCache,
+}
+
+/// The heights one sample past each edge of a terrain (from the terrain
+/// next to it), in the order of [`Side`]; empty where there's none.
+#[derive(Clone, Default, PartialEq)]
+struct Border([Vec<f32>; 4]);
+
+/// One side of a terrain square.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    /// The -X edge.
+    MinX,
+    /// The +X edge.
+    MaxX,
+    /// The -Z edge.
+    MinZ,
+    /// The +Z edge.
+    MaxZ,
 }
 
 impl std::fmt::Debug for Terrain {
@@ -237,6 +258,7 @@ impl Terrain {
             splat: Arc::new(vec![[255, 0, 0, 0]; (side * side) as usize]),
             revision: next_revision(),
             splat_revision: next_revision(),
+            border: Arc::default(),
             gpu: GpuCache::default(),
         }
     }
@@ -302,6 +324,7 @@ impl Terrain {
             return Err("terrain: heights must be finite numbers".into());
         }
         self.heights = Arc::new(heights);
+        self.border = Arc::default();
         self.revision = next_revision();
         Ok(())
     }
@@ -345,6 +368,7 @@ impl Terrain {
             })
             .collect();
         self.heights = Arc::new(heights);
+        self.border = Arc::default();
         self.revision = next_revision();
     }
 
@@ -358,6 +382,7 @@ impl Terrain {
         let old = self.clone();
         let (half, step) = (self.size * 0.5, self.size / (resolution - 1) as f32);
         self.resolution = resolution;
+        self.border = Arc::default();
         self.heights = Arc::new(
             (0..resolution * resolution)
                 .map(|k| {
@@ -390,6 +415,176 @@ impl Terrain {
         let last = i64::from(self.resolution) - 1;
         let (i, j) = (i.clamp(0, last), j.clamp(0, last));
         self.heights[(j * (last + 1) + i) as usize]
+    }
+
+    /// Like [`Self::sample`], but one sample past an edge it reads the
+    /// neighbouring terrain's height there when [`Self::stitch`] gave one.
+    fn sample_ext(&self, i: i64, j: i64) -> f32 {
+        let last = i64::from(self.resolution) - 1;
+        let side = if i < 0 {
+            Some((Side::MinX, j))
+        } else if i > last {
+            Some((Side::MaxX, j))
+        } else if j < 0 {
+            Some((Side::MinZ, i))
+        } else if j > last {
+            Some((Side::MaxZ, i))
+        } else {
+            None
+        };
+        if let Some((side, k)) = side {
+            if let Some(h) = self.border.0[side as usize].get(k.clamp(0, last) as usize) {
+                return *h;
+            }
+        }
+        self.sample(i, j)
+    }
+
+    /// Whether a neighbouring terrain has told this one its heights past
+    /// `side` (see [`Self::stitch`]).
+    #[must_use]
+    pub fn has_border(&self, side: Side) -> bool {
+        !self.border.0[side as usize].is_empty()
+    }
+
+    /// Joins this terrain (centred at `here`, world space) to `other`
+    /// (centred at `there`) where they share an edge, so there's no seam.
+    /// With `match_edge`, the shared edge's heights and paint become
+    /// `other`'s (the terrain already showing keeps its look); either way
+    /// this one learns `other`'s heights just past the edge, so the
+    /// lighting runs smoothly across. Terrains must be unrotated and
+    /// unscaled, side by side (edges touching, overlapping along them).
+    /// Returns the side they share, or `None` when they don't touch.
+    pub fn stitch(
+        &mut self,
+        here: Vec3,
+        other: &Terrain,
+        there: Vec3,
+        match_edge: bool,
+    ) -> Option<Side> {
+        let (a, b) = (self.size * 0.5, other.size * 0.5);
+        let d = there - here;
+        let tol = self.spacing().min(other.spacing()) * 0.25;
+        let side = if (d.x - (a + b)).abs() < tol {
+            Side::MaxX
+        } else if (d.x + (a + b)).abs() < tol {
+            Side::MinX
+        } else if (d.z - (a + b)).abs() < tol {
+            Side::MaxZ
+        } else if (d.z + (a + b)).abs() < tol {
+            Side::MinZ
+        } else {
+            return None;
+        };
+        let along_x = matches!(side, Side::MinZ | Side::MaxZ);
+        // They must overlap along the edge, not just meet at a corner.
+        let offset = if along_x { d.x } else { d.z };
+        if offset.abs() >= a + b - tol {
+            return None;
+        }
+        let r = self.resolution as usize;
+        let step = self.spacing();
+        let outward = if matches!(side, Side::MinX | Side::MinZ) {
+            -1.0
+        } else {
+            1.0
+        };
+        let edge_index = |k: usize| match side {
+            Side::MinX => k * r,
+            Side::MaxX => k * r + r - 1,
+            Side::MinZ => k,
+            Side::MaxZ => (r - 1) * r + k,
+        };
+        // Sample k along our edge, `off` metres outward, in other's space.
+        let to_other = |k: usize, off: f32| -> (f32, f32) {
+            let t = -a + k as f32 * step;
+            let n = outward * (a + off);
+            let (x, z) = if along_x { (t, n) } else { (n, t) };
+            (x - d.x, z - d.z)
+        };
+        let mut changed = false;
+        if match_edge {
+            let mut heights = (*self.heights).clone();
+            for k in 0..r {
+                let (x, z) = to_other(k, 0.0);
+                if !other.contains_within(x, z, tol) {
+                    continue;
+                }
+                let h = other.height_at(x, z) + d.y;
+                let slot = &mut heights[edge_index(k)];
+                if (*slot - h).abs() > 1e-6 {
+                    *slot = h;
+                    changed = true;
+                }
+            }
+            if changed {
+                self.heights = Arc::new(heights);
+            }
+            if self.match_splat_edge(side, other, d, tol) {
+                self.splat_revision = next_revision();
+            }
+        }
+        let past: Vec<f32> = (0..r)
+            .map(|k| {
+                let (x, z) = to_other(k, step);
+                if other.contains_within(x, z, tol) {
+                    other.height_at(x, z) + d.y
+                } else {
+                    // Past the neighbour's end: as if the ground went on flat.
+                    self.heights[edge_index(k)]
+                }
+            })
+            .collect();
+        if self.border.0[side as usize] != past {
+            let mut border = (*self.border).clone();
+            border.0[side as usize] = past;
+            self.border = Arc::new(border);
+            changed = true;
+        }
+        if changed {
+            self.revision = next_revision();
+        }
+        Some(side)
+    }
+
+    /// Copies `other`'s paint along the shared edge into ours (the last
+    /// texel row or column). Returns whether anything changed.
+    fn match_splat_edge(&mut self, side: Side, other: &Terrain, d: Vec3, tol: f32) -> bool {
+        let n = self.splat_resolution() as usize;
+        let half = self.size * 0.5;
+        let texel = self.size / n as f32;
+        let inside = texel * 0.5;
+        let mut splat = (*self.splat).clone();
+        let mut changed = false;
+        for k in 0..n {
+            let t = -half + (k as f32 + 0.5) * texel;
+            // Just inside the neighbour, at the same spot along the edge.
+            let (x, z, slot) = match side {
+                Side::MinX => (-half - inside, t, k * n),
+                Side::MaxX => (half + inside, t, k * n + n - 1),
+                Side::MinZ => (t, -half - inside, k),
+                Side::MaxZ => (t, half + inside, (n - 1) * n + k),
+            };
+            let (ox, oz) = (x - d.x, z - d.z);
+            if !other.contains_within(ox, oz, tol + inside) {
+                continue;
+            }
+            let w = normalize_weights(other.weights_at(ox, oz));
+            if splat[slot] != w {
+                splat[slot] = w;
+                changed = true;
+            }
+        }
+        if changed {
+            self.splat = Arc::new(splat);
+        }
+        changed
+    }
+
+    /// [`Self::contains`] with `tol` metres of slack.
+    fn contains_within(&self, x: f32, z: f32, tol: f32) -> bool {
+        let half = self.size * 0.5 + tol;
+        x.abs() <= half && z.abs() <= half
     }
 
     /// Grid coordinates (fractional samples) of a point in the entity's
@@ -752,6 +947,7 @@ impl Terrain {
             })
             .collect();
         self.heights = Arc::new(heights);
+        self.border = Arc::default();
         self.revision = next_revision();
         Ok(())
     }
@@ -782,7 +978,7 @@ impl Terrain {
         self.resolution.hash(&mut hasher);
         for j in i64::from(j0) - 1..=i64::from(j1) + 1 {
             for i in i64::from(i0) - 1..=i64::from(i1) + 1 {
-                self.sample(i, j).to_bits().hash(&mut hasher);
+                self.sample_ext(i, j).to_bits().hash(&mut hasher);
             }
         }
         hasher.finish()
@@ -801,8 +997,8 @@ impl Terrain {
             for i in i0..=i1 {
                 let (ii, jj) = (i64::from(i), i64::from(j));
                 let h = self.sample(ii, jj);
-                let dx = self.sample(ii + 1, jj) - self.sample(ii - 1, jj);
-                let dz = self.sample(ii, jj + 1) - self.sample(ii, jj - 1);
+                let dx = self.sample_ext(ii + 1, jj) - self.sample_ext(ii - 1, jj);
+                let dz = self.sample_ext(ii, jj + 1) - self.sample_ext(ii, jj - 1);
                 let n = Vec3::new(-dx, 2.0 * step, -dz).normalize_or(Vec3::Y);
                 vertices.push(Vertex::new(
                     [-half + i as f32 * step, h, -half + j as f32 * step],
@@ -1629,5 +1825,58 @@ mod tests {
         let world = scene.world();
         let terrain = world.query::<&Terrain>().iter().next().unwrap().clone();
         assert!((raised[1] - 1.0 - terrain.height_at(raised[0], raised[2])).abs() < 1e-3);
+    }
+
+    #[test]
+    fn stitched_neighbours_share_their_edge_heights_paint_and_normals() {
+        // Two 32 m terrains side by side along X, with different ground.
+        let mut west = Terrain::new(32.0, 17);
+        west.set_heights_with(|x, z| 0.1 * x + 0.05 * z);
+        let mut east = Terrain::new(32.0, 33); // finer grid
+        east.set_heights_with(|x, z| 3.0 + 0.2 * (x * 0.3).sin() + 0.02 * z);
+        let mut splat = vec![[0, 0, 255, 0]; (east.splat_resolution().pow(2)) as usize];
+        splat[0] = [0, 255, 0, 0];
+        east.set_splat(splat).unwrap();
+        let (wp, ep) = (Vec3::new(0.0, 1.0, 0.0), Vec3::new(32.0, 0.0, 0.0));
+        assert_eq!(east.stitch(ep, &west, wp, false), Some(Side::MinX));
+        assert_eq!(west.stitch(wp, &east, ep, true), Some(Side::MaxX));
+        assert!(west.has_border(Side::MaxX) && east.has_border(Side::MinX));
+        for k in 0..=16 {
+            let z = -16.0 + k as f32 * 2.0;
+            let w = west.height_at(16.0, z) + wp.y;
+            let e = east.height_at(-16.0, z) + ep.y;
+            assert!((w - e).abs() < 1e-4, "at z={z}: {w} vs {e}");
+        }
+        // The west edge's paint is now the east's (sand, the third layer).
+        let n = west.splat_resolution() as usize;
+        assert_eq!(west.splat()[5 * n + n - 1], [0, 0, 255, 0]);
+        // Normals along the seam lean the same way from both sides (on
+        // matching grids; finer ones measure slopes over a shorter span).
+        let mut a = Terrain::new(32.0, 17);
+        a.set_heights_with(|x, _| 0.02 * x * x);
+        let mut b = Terrain::new(32.0, 17);
+        b.set_heights_with(|x, _| 0.02 * (x + 32.0) * (x + 32.0));
+        let normal = |t: &Terrain, i: usize| {
+            let m = t.chunk_mesh(0, 0);
+            Vec3::from(m.vertices[3 * 17 + i].normal)
+        };
+        let unstitched = normal(&a, 16).dot(normal(&b, 0));
+        b.stitch(ep, &a, Vec3::ZERO, false);
+        a.stitch(Vec3::ZERO, &b, ep, true);
+        let (an, bn) = (normal(&a, 16), normal(&b, 0));
+        assert!(
+            an.dot(bn) > 0.9999 && an.dot(bn) > unstitched,
+            "{an} vs {bn}"
+        );
+        // Terrains that don't touch aren't joined.
+        let far = Terrain::new(32.0, 17);
+        assert_eq!(
+            west.stitch(wp, &far, Vec3::new(100.0, 0.0, 0.0), true),
+            None
+        );
+        assert_eq!(
+            west.stitch(wp, &far, Vec3::new(32.0, 0.0, 32.0), true),
+            None
+        );
     }
 }

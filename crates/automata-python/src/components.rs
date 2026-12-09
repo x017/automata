@@ -2420,6 +2420,8 @@ pub enum StagedComponent {
     Block(automata_scene::Block),
     PrefabBrush(automata_scene::PrefabBrush),
     SnapPoint(automata_scene::SnapPoint),
+    /// Streams a big world in cells.
+    WorldStreamer(automata_core::WorldStreamer),
 }
 
 /// An `AudioSource`, `VideoPlayer`, `NetworkObject` or `PhysicsSettings`.
@@ -2560,13 +2562,16 @@ pub fn extract_component(obj: &Bound<'_, PyAny>) -> PyResult<StagedComponent> {
     if let Ok(p) = obj.cast::<crate::snap::PySnapPoint>() {
         return Ok(StagedComponent::SnapPoint(p.get().inner.clone()));
     }
+    if let Ok(w) = obj.cast::<crate::world_stream::PyWorldStreamer>() {
+        return Ok(StagedComponent::WorldStreamer(w.get().inner.clone()));
+    }
     let typename = obj.get_type().name()?.to_string();
     Err(PyTypeError::new_err(format!(
         "unsupported component type {typename}; expected Transform, Camera3D, Camera2D, \
          RigidBody, Collider3D, Collider2D, CharacterController, CharacterVelocity, \
          MeshRenderer, DirectionalLight, PointLight, SpotLight, Environment, PostShader, Water, \
          AudioSource, VideoPlayer, CutscenePlayer, Hidden, NetworkObject, ParticleEmitter, Animation, Grass, Scatter, Terrain, Joint, ForceZone, HitVolume, Projectile, FogVolume, Vehicle, \
-         Attach, NavAgent, Navigation, NavLink, Ragdoll, Sprite, Tilemap, CameraFollow2D, Layers2D, Block, PrefabBrush, or SnapPoint"
+         Attach, NavAgent, Navigation, NavLink, Ragdoll, Sprite, Tilemap, CameraFollow2D, Layers2D, Block, PrefabBrush, SnapPoint, or WorldStreamer"
     )))
 }
 

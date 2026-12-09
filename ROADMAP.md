@@ -3398,7 +3398,7 @@ lock-on recipe built from them.
 
 ### L2. Big worlds ⬜ L
 
-#### L2a. World streaming ⬜ L
+#### L2a. World streaming ✅ L
 A `.world.ron` divides a world into a grid of cells, each one a scene
 file. Cells around the camera load on a background thread and unload
 behind it, with no hitch. Terrain tiles join up seamlessly, with heights
@@ -3406,6 +3406,28 @@ and paint matching across their edges. Far cells show as cheap stand-in
 meshes (baked automatically), so the skyline is always there. Each cell
 remembers what changed in it through the save game. The performance target
 is steady frame times while moving fast across the world on the bench.
+
+Done: a `.world.ron` (`WorldFile`) names the cell size, the load, unload
+and stand-in distances, a per-frame budget for placing entities, and the
+cells; cell `(x, z)` is `<folder>/<x>_<z>.cell.ron`, a normal scene file
+in world positions. A World Streamer on one entity of the main scene
+loads cells around an entity it names, or what's on screen (a playing
+cutscene's camera, else the first camera); `ctx.world.focus_on` points it
+at an entity or a spot. Cells are read on a background thread, nearest
+first and two at a time, and placed within the budget; cells unload once
+past the unload distance. A terrain coming in takes its neighbours' edge
+heights, slopes and paint, so seams vanish. `automata-cli world bake`
+(and `at.bake_world`) writes each cell's stand-in, a low-detail terrain
+plus merged, simplified meshes in flat colours, shown out to the far
+distance. What the player changed in a cell (destroyed, moved, hidden,
+attributes) is kept when it unloads, and goes in saves through
+`ctx.world.save()` / `load()` (game callbacks: `request_save()` /
+`memory()`). Saving the live scene leaves the cells out. It works in
+`run_scene`, `at.Game` and Oberon's Play (where cell entities join the
+scripts' view while loaded). `examples/bench/stream.py` flies across a
+grid at 60 m/s: frame times match standing still (6 × 6 cells, 13 in at
+once: median 15.6 ms against 15.5, 99th percentile 33.0 against 30.8,
+mostly the script layer). No origin shifting; positions stay f32.
 
 #### L2b. The World view in Oberon ⬜ M
 A grid of the world's cells. You open cells, edit neighbours side by side,
@@ -3527,7 +3549,7 @@ Reorder any time by telling me.
 | 87 | L1b Time control and input buffering | S | ✅ |
 | 88 | L1c Projectiles | M | ✅ |
 | 89 | L1d Camera targeting | S | ✅ |
-| 90 | L2a World streaming | L | ⬜ |
+| 90 | L2a World streaming | L | ✅ |
 | 91 | L2b The World view in Oberon | M | ⬜ |
 | 92 | L3 Example: a streamed world | M | ⬜ |
 

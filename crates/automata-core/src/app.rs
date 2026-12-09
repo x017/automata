@@ -104,6 +104,9 @@ pub struct WorldState {
     /// The weather's rain, wind and thunder (see
     /// [`WorldState::step_weather`]).
     weather_audio: crate::weather::WeatherAudio,
+    /// The big world streaming in cells, if the scene has a World
+    /// Streamer (see [`WorldState::step_streaming`]).
+    streaming: crate::world_stream::Streaming,
 }
 
 /// What a replay feeds the next frame in place of the measured clock and
@@ -301,6 +304,30 @@ impl WorldState {
         let frame = automata_scene::step_weather(self.scene.world_mut(), dt);
         let mut audio = self.audio.borrow_mut();
         self.weather_audio.apply(&mut audio, &frame, dt);
+    }
+
+    /// Loads and unloads the cells of the scene's streamed world around
+    /// its focus (see [`crate::world_stream`]). The frame loops call it
+    /// after the game's update, before the scene's systems.
+    pub fn step_streaming(&mut self) {
+        self.streaming.step(self.scene.world_mut());
+    }
+
+    /// The world streaming (its status, focus and memory).
+    #[must_use]
+    pub fn streaming(&self) -> &crate::world_stream::Streaming {
+        &self.streaming
+    }
+
+    /// The world streaming, mutably, and the scene's world it streams
+    /// into.
+    pub fn streaming_mut(
+        &mut self,
+    ) -> (
+        &mut crate::world_stream::Streaming,
+        &mut automata_scene::SceneWorld,
+    ) {
+        (&mut self.streaming, self.scene.world_mut())
     }
 
     /// The video requests cutscenes made since the last call, for the
@@ -1108,6 +1135,7 @@ impl Application {
                 &mut self.world,
                 &mut self.quit_requested,
             ));
+            self.world.step_streaming();
             self.world.scene.update();
             if let Some(renderer) = camera.as_ref().and_then(HeadlessCamera::renderer) {
                 let world = self.world.scene.world_mut();

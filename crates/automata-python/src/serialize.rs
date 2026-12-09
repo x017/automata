@@ -60,6 +60,7 @@ pub fn staged_to_entity_data(entity: &StagedEntity) -> EntityData {
             StagedComponent::Block(b) => data.block = Some(b.clone()),
             StagedComponent::PrefabBrush(b) => data.prefab_brush = Some(b.clone()),
             StagedComponent::SnapPoint(p) => data.snap_point = Some(p.clone()),
+            StagedComponent::WorldStreamer(w) => data.world_streamer = Some(w.clone()),
             StagedComponent::MeshVisual(v) => data.mesh_visual = Some(MeshVisualData::from(v)),
             StagedComponent::RigidBody(b) => data.rigid_body = Some(b.clone()),
             StagedComponent::Collider3D(c) => data.collider_3d = Some(c.clone()),
@@ -127,6 +128,11 @@ pub fn entity_data_to_staged(data: &EntityData) -> StagedEntity {
     components.extend(data.block.clone().map(StagedComponent::Block));
     components.extend(data.prefab_brush.clone().map(StagedComponent::PrefabBrush));
     components.extend(data.snap_point.clone().map(StagedComponent::SnapPoint));
+    components.extend(
+        data.world_streamer
+            .clone()
+            .map(StagedComponent::WorldStreamer),
+    );
     if let Some(v) = &data.mesh_visual {
         components.push(StagedComponent::MeshVisual(
             automata_scene::MeshVisual::from(v),

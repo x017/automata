@@ -139,6 +139,7 @@ hours.
 | Know how many scripted entities a frame can afford | [Guide: Performance](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/performance.md) |
 | Organize a project past one file | [Guide: Project Structure](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/project-structure.md) |
 | Save and load scenes as files | [Guide: Scene Files](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/scene-files.md) |
+| Make a world bigger than memory, loaded in cells as the player moves | [Guide: Big Worlds](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/world-streaming.md) |
 
 ## The two rules of the frame model
 
@@ -12144,6 +12145,7 @@ automata-cli build my_game --target all     # or linux / windows / macos / andro
 automata-cli build my_game --target server  # a headless dedicated server (Linux)
 automata-cli serve my_game                  # play the web build in your browser
 automata-cli relay                          # a relay for join codes (port 7778)
+automata-cli world bake land.world.ron      # far stand-ins for a streamed world
 ```
 
 `check` and `build` take `--json` for scripts and CI: one JSON object on
@@ -16367,6 +16369,170 @@ recorded at its resting position.
 
 ---
 
+Source: https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/world-streaming.md
+
+# Big Worlds: Streaming
+
+A world too big to keep in memory at once is split into a grid of square
+**cells**, each one an ordinary scene file. Only the cells near the
+player are loaded. As the player moves, cells ahead load on a background
+thread and cells behind are unloaded, so the game doesn't stall while it
+reads files. Terrains in neighbouring cells join up with no seams. Far
+cells show as cheap baked **stand-ins**, so hills and buildings stay on
+the skyline. What the player changes in a cell (a crate destroyed, a door
+opened) is remembered when the cell unloads, and it can go in the save
+game.
+
+Every cell keeps its normal world position. The world doesn't move
+around the player, which keeps physics, scripts and saves simple. That
+works well for worlds a few kilometres across.
+
+## The files
+
+```text
+mygame/
+  main.ron                 # the player, the camera, the sky, and a World Streamer
+  land.world.ron           # the grid
+  land/
+    0_0.cell.ron           # cell (0, 0): a normal scene file
+    1_0.cell.ron
+    0_0.far.obj, .far.mtl  # its baked stand-in (made by `automata-cli world bake`)
+```
+
+`land.world.ron` lists the cells and how far to load:
+
+```ron
+(
+    version: 1,
+    cell_size: 128.0,       // metres along each side
+    load_distance: 0.0,     // 0: 1.25 cells from the focus
+    unload_distance: 0.0,   // 0: half a cell past load_distance (no flicker at an edge)
+    far_distance: 1000.0,   // stand-ins show up to this far (0: no stand-ins)
+    spawn_budget_ms: 2.0,   // time per frame for placing a cell's entities
+    folder: "",             // "": the file's name without .world.ron
+    cells: [(0, 0), (1, 0), (0, 1)],
+)
+```
+
+Cell `(x, z)` covers `x * cell_size` to `(x + 1) * cell_size` along X,
+and the same along Z. Entities in a cell file are at their world
+positions. A cell can be missing from the grid (sea, or a hole in the
+map); a cell can't be listed twice.
+
+## Making a world in Python
+
+```python
+import os
+import automata as at
+
+world = at.WorldFile(cell_size=64.0, cells=[(x, z) for x in range(4) for z in range(4)])
+world.save("land.world.ron")
+os.makedirs("land", exist_ok=True)            # Scene.save doesn't make folders
+for (x, z) in world.cells:
+    cx, _, cz = world.cell_centre((x, z))
+    ground = at.Entity(f"Ground {x} {z}").add(at.Transform(position=(cx, 0.0, cz)))
+    ground.add(at.Terrain(size=64.0, resolution=33).shape(lambda u, v: 3.0 * u))
+    at.Scene().add(ground).save(world.cell_scene("land.world.ron", (x, z)))
+
+at.bake_world("land.world.ron")               # the far stand-ins
+
+main = at.Scene()
+main.add(at.Entity("Player").add(at.Transform(position=(32.0, 2.0, 32.0))))
+main.add(at.Entity("World").add(at.WorldStreamer("land.world.ron", focus="Player")))
+main.save("main.ron")
+at.run_scene("main.ron")
+```
+
+**`at.WorldStreamer(file, focus="")`** goes on one entity of the main
+scene. Cells load around the entity named `focus`. With no `focus` they
+load around what's on screen: a playing cutscene's camera, otherwise the
+scene's first camera.
+
+## Seamless terrain
+
+When a cell comes in, its terrain's edges are matched to the terrains of
+the cells already loaded beside it: the heights, the slopes (so the
+lighting has no crease), and the four paint layers. Put one terrain per
+cell, centred in it, the size of the cell, not rotated or scaled, and the
+edges meet.
+
+## Far stand-ins
+
+`automata-cli world bake land.world.ron` (or `at.bake_world(path)`) writes a
+simple stand-in for every cell: the terrain at low detail, coloured by
+its paint, and the cell's meshes merged and simplified. Stand-ins are
+flat-coloured and have no colliders. A cell whose stand-in is newer than
+its scene file is skipped; `--force` (`force=True`) bakes everything.
+The command lists problems (a cell file missing or broken) and exits
+with an error if there are any.
+
+Cells further than `load_distance` but within `far_distance` show their
+stand-in. When a cell is loaded its stand-in hides.
+
+## What the player changed
+
+When a cell unloads, the streamer notes, per entity: whether it was
+destroyed, and its position, attributes and whether it's hidden if they
+changed. When the cell loads again, those changes come back. This memory
+is kept for the whole run, and goes in the save game:
+
+```python
+def update(entity, ctx):
+    if ctx.input.just_pressed("f5"):
+        ctx.world.save()            # into ctx.save["world"] next frame (written to disk then)
+
+def start(entity, ctx):
+    if not ctx.world.load():        # False: the save has no world in it
+        ctx.world.forget()          # a new game: every cell as its file has it
+```
+
+Entities are matched by name within their cell, so give the entities a
+player can change unique names. Entities a script spawns aren't part of
+any cell and aren't streamed.
+
+## Scripts: `ctx.world`
+
+| Member | Meaning |
+|---|---|
+| `ctx.world.active` | Whether a world is streaming |
+| `ctx.world.file`, `ctx.world.cell_size` | The world file, and a cell's side in metres |
+| `ctx.world.loaded` | The cells in now, as `(x, z)` |
+| `ctx.world.just_loaded`, `ctx.world.just_unloaded` | Cells that came in, or went, since the last frame |
+| `ctx.world.ready` | Every cell near the focus is in (wait for this before dropping the player in) |
+| `ctx.world.pending` | Cells being read or placed |
+| `ctx.world.stand_ins` | Far cells showing stand-ins |
+| `ctx.world.focus` | Where cells load around |
+| `ctx.world.cell_at(point)`, `ctx.world.is_loaded(cell)` | Which cell a point is in; whether a cell is in |
+| `ctx.world.focus_on(target)` | Load around an entity, an `(x, y, z)` point, or (`None`) the streamer's own focus. Use it to load a place before the camera cuts there |
+| `ctx.world.save(key="world")` | Put every world's memory in `ctx.save[key]` next frame |
+| `ctx.world.load(key="world")` | Put back the memory from `ctx.save[key]`; `False` if there is none |
+| `ctx.world.forget()` | Forget every change (a new game) |
+
+`at.Game` update callbacks get the same view as `ctx.world`, with
+`request_save()` (and `memory()` the next frame, a dict of world file to
+text) instead of `save`, and `load(memory)` taking that dict.
+
+Oberon's Play mode streams too: cells come and go around the focus, and
+their entities' scripts run while they're loaded. (Editing a world in
+Oberon is coming in its World view.)
+
+## How smooth it is
+
+Reading a cell file happens on a background thread. Placing its entities
+in the scene is spread over frames, at most `spawn_budget_ms` per frame,
+and at most two cells load at once, nearest first. The streaming bench
+flies across a world at 60 m/s and compares the frame times with standing
+still (see [Performance](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/performance.md#streaming-a-big-world)).
+
+## See also
+
+- [Terrain](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/terrain.md) for sculpting and painting
+- [Scene Files](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/scene-files.md) for the cell file format
+- [Performance](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/performance.md) for the bench
+
+
+---
+
 Source: https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/project-structure.md
 
 # Guide: Project Structure
@@ -16684,6 +16850,33 @@ The runners can also be used on their own:
   and the run writes every frame's time and script time when it ends.
   `AUTOMATA_FRAME_STATS_WARMUP` sets the frames to skip (default 30).
   An exported game takes `--headless --frames N --fixed-delta 0.0166667`.
+
+## Streaming a big world
+
+`examples/bench/stream.py` checks that a streamed world stays smooth
+while you cross it fast. It writes a 12 × 12 grid of 128 m cells (each a
+terrain and 200 boxes with colliders) and flies a camera along every row
+at 60 m/s, headless, with fixed 1/60 s frames. Then it stands still in
+the first cell for as many frames. Smooth means the flight's frame times
+look like standing still: reading cells happens on a background thread,
+and placing them is spread over frames.
+
+```sh
+python examples/bench/stream.py            # 12 x 12 cells
+python examples/bench/stream.py --quick    # 6 x 6 cells, about two minutes
+python examples/bench/stream.py --side 8 --props 400 --speed 120
+```
+
+Measured in the sandbox (2026-11, `--quick`, 13 cells in at once):
+
+| Run | Frames | Median ms | 99th % ms | Worst ms |
+|---|---:|---:|---:|---:|
+| Standing | 4,480 | 15.5 | 30.8 | 45.6 |
+| Flying at 60 m/s | 4,481 | 15.6 | 33.0 | 64.9 |
+
+Flying costs about the same as standing. Most of each frame goes to the
+Python script layer handing every entity to scripts (the boxes of 13 cells);
+streaming itself adds little. Compare runs on the same machine.
 
 ## Rendering a big world
 
@@ -17931,6 +18124,33 @@ cutscene.weather_at(time, base=None) -> dict | None  # base: preset / dict / Wea
 
 Changes apply after the frame's update. A scene without an Environment
 gets one.
+
+### World streaming (ctx.world)
+
+A world split into cells that load around the player (see
+[Big Worlds](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/world-streaming.md)):
+
+```python
+at.WorldFile(cell_size=128.0, cells=[], load_distance=0.0, unload_distance=0.0,
+             far_distance=1000.0, spawn_budget_ms=2.0, folder="")
+wf.save(path);  at.WorldFile.load(path);  wf.cells;  wf.load_distance / unload_distance
+wf.cell_scene(world_path, (x, z)) -> str          # where a cell's scene file goes
+wf.far_mesh(world_path, (x, z)) -> str            # its baked stand-in
+wf.cell_at(point) -> (x, z);  wf.cell_bounds(c);  wf.cell_centre(c)
+at.WorldStreamer(file, focus="")                  # on one entity of the main scene
+at.bake_world(path, force=False) -> {"written", "up_to_date", "problems"}
+
+ctx.world.active / file / cell_size / loaded / just_loaded / just_unloaded
+ctx.world.ready / pending / stand_ins / focus
+ctx.world.focus_on(entity | (x, y, z) | None)     # from the next frame
+# behaviour scripts:
+ctx.world.cell_at(point);  ctx.world.is_loaded(cell)
+ctx.world.save(key="world")                       # memory into ctx.save[key], next frame
+ctx.world.load(key="world") -> bool;  ctx.world.forget()
+# at.Game callbacks:
+ctx.world.request_save();  ctx.world.memory() -> {file: text} | None  # the next frame
+ctx.world.load(memory);  ctx.world.forget()
+```
 
 ## Input mapping
 

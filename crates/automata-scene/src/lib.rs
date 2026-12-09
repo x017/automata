@@ -118,7 +118,7 @@ pub use sprite2d::{
     Sprite2D, SpriteClip, SpriteEdit, SpriteTexture,
 };
 pub use terrain::{
-    default_layers as default_terrain_layers, Sculpt, Terrain, TerrainLayer,
+    default_layers as default_terrain_layers, Sculpt, Side as TerrainSide, Terrain, TerrainLayer,
     MAX_TERRAIN_RESOLUTION, MAX_TERRAIN_SIZE, MIN_TERRAIN_RESOLUTION, TERRAIN_LAYERS,
 };
 pub use tile_pattern::{

@@ -32,6 +32,7 @@ pub mod weather;
 pub mod window;
 #[cfg(not(any(target_os = "android", target_os = "emscripten")))]
 pub mod winit_input;
+pub mod world_stream;
 
 pub use app::{AppContext, AppState, Application, DriveFeed, FrameFeed, SharedAudio, WorldState};
 pub use audio_source::{AudioCommand, AudioSource, AudioSourcePlayer};
@@ -55,5 +56,6 @@ pub use video::{
     VideoTarget,
 };
 pub use window::{WindowConfig, WindowMode};
+pub use world_stream::{Streaming, WorldFile, WorldStreamer};
 
 pub use automata_input::InputState;

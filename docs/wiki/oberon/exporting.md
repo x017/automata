@@ -163,6 +163,7 @@ automata-cli build my_game --target all     # or linux / windows / macos / andro
 automata-cli build my_game --target server  # a headless dedicated server (Linux)
 automata-cli serve my_game                  # play the web build in your browser
 automata-cli relay                          # a relay for join codes (port 7778)
+automata-cli world bake land.world.ron      # far stand-ins for a streamed world
 ```
 
 `check` and `build` take `--json` for scripts and CI: one JSON object on

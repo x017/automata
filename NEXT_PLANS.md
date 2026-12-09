@@ -1185,13 +1185,17 @@ on a background thread). Everything else is game code, or an example.
 | Time | One world time scale that every system follows, plus a per-entity override. Done in L1b ✅. |
 | Projectiles | Shots from a prefab with a Projectile, moved and swept in Rust (not rigid bodies), parked and reused. Hits come through the same `on_hit` as hit volumes. Done in L1c ✅. |
 | Camera targeting | A target group framed by its weighted centre and size, and picking what's nearest the middle of the screen and in sight (or the next left or right). Lock-on is a recipe on top. Done in L1d ✅. |
-| Streaming | A `.world.ron` grid of cell scenes loaded on a background thread. f32 positions are fine within a few kilometres. Moving the world's origin is only worth doing if worlds grow past that. |
+| Streaming | A `.world.ron` grid of cell scenes loaded on a background thread. f32 positions are fine within a few kilometres. Moving the world's origin is only worth doing if worlds grow past that. Done in L2a ✅ (no origin moving). |
 
 ### Still open
 
 - The example's name.
-- Whether streaming should also load cells around points other than the
-  camera (for a second player, or a vehicle far away).
+- ~~Whether streaming should also load cells around points other than the
+  camera (for a second player, or a vehicle far away).~~ One focus at a
+  time, which a game can point anywhere: the World Streamer names an
+  entity, and `ctx.world.focus_on` takes an entity or a point (to load a
+  place before a cut). Several focuses at once can come later if a game
+  needs them.
 
 ## Order
 

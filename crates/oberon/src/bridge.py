@@ -577,6 +577,8 @@ class BridgeBackend(api.Backend):
         self.cut_ops = []  # ctx.cutscene's requests, sent back with the reply
         self.weather = None  # the scene's weather, from each frame
         self.wx_ops = []  # ctx.weather's requests, sent back with the reply
+        self.world = None  # the world streaming, from each frame
+        self.wd_ops = []  # ctx.world's requests, sent back with the reply
         self.shots = None  # projectiles: {"hits", "counts"}, from each frame
         self.pj_ops = []  # ctx.projectiles' requests, sent back with the reply
         self.clock = None  # Play's clock: [scale, frozen_for, game seconds]
@@ -725,6 +727,12 @@ class BridgeBackend(api.Backend):
 
     def projectile_request(self, op):
         self.pj_ops.append(list(op))
+
+    def world_state(self):
+        return self.world
+
+    def world_request(self, op):
+        self.wd_ops.append(list(op))
 
     def weather_request(self, op):
         self.wx_ops.append(list(op))
@@ -931,6 +939,8 @@ class Runner:
         self.backend.cutscene = msg.get("cut")
         # The scene's weather ({"cur", "tgt", "preset", "fade", "strikes"}).
         self.backend.weather = msg.get("wx")
+        # The world streaming ({"file", "cell", "loaded", ..., "mem"}).
+        self.backend.world = msg.get("wd")
         # Projectiles: recent numbered hits and the shots out per prefab.
         self.backend.shots = msg.get("pj")
         # Play's game clock before the frame's tick: [scale, frozen_for].
@@ -997,6 +1007,9 @@ class Runner:
         if self.backend.wx_ops:
             reply["wx"] = self.backend.wx_ops
             self.backend.wx_ops = []
+        if self.backend.wd_ops:
+            reply["wd"] = self.backend.wd_ops
+            self.backend.wd_ops = []
         if self.backend.pj_ops:
             reply["pj"] = self.backend.pj_ops
             self.backend.pj_ops = []

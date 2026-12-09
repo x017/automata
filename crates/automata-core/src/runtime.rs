@@ -224,6 +224,7 @@ impl<'a, F: FnMut(&mut AppContext<'_>)> Runtime<'a, F> {
     /// `MeshVisual` components become GPU-backed `MeshRenderer`s here, the
     /// first frame a renderer is available.
     fn run_scene_systems(&mut self, game: f32, skip: bool) {
+        self.world.step_streaming();
         self.world.scene_mut().update();
         if let Some(renderer) = &self.state.renderer {
             automata_scene::materialize_visuals(self.world.scene_mut().world_mut(), renderer);

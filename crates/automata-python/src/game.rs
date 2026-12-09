@@ -326,7 +326,8 @@ impl PyGame {
     }
 
     /// Serializes the live world — the scene as it currently stands, not as
-    /// it was staged — to RON text.
+    /// it was staged — to RON text. A streamed world's cells stay out:
+    /// they come from their files, with what changed in the world's memory.
     ///
     /// For Oberon this is the save path: physics has run, transforms have
     /// moved, and the file captures the world as it is now.
@@ -360,6 +361,8 @@ struct RunQueues {
     video_commands: crate::video::VideoCommands,
     cutscene_commands: crate::cutscene::CutsceneCommands,
     weather_commands: crate::weather::WeatherCommands,
+    /// `ctx.world` requests and the memory a save asked for.
+    world_commands: crate::world_stream::WorldQueues,
     /// `ctx.projectiles` requests and the hits handed out.
     projectiles: crate::projectiles::ProjectileQueue,
     /// `ctx.time` changes to the time scale and freezes.
@@ -402,6 +405,7 @@ impl RunQueues {
             video_commands: Rc::default(),
             cutscene_commands: Rc::default(),
             weather_commands: Rc::default(),
+            world_commands: Rc::default(),
             projectiles: Rc::default(),
             clock_requests: Rc::default(),
             finish_hooks: Vec::new(),
@@ -435,6 +439,7 @@ impl RunQueues {
             video_commands: &self.video_commands,
             cutscene_commands: &self.cutscene_commands,
             weather_commands: &self.weather_commands,
+            world_commands: &self.world_commands,
             projectiles: &self.projectiles,
             clock: &self.clock_requests,
             net: &mut net,
@@ -473,6 +478,7 @@ struct FrameExtras<'a> {
     video_commands: &'a crate::video::VideoCommands,
     cutscene_commands: &'a crate::cutscene::CutsceneCommands,
     weather_commands: &'a crate::weather::WeatherCommands,
+    world_commands: &'a crate::world_stream::WorldQueues,
     projectiles: &'a crate::projectiles::ProjectileQueue,
     clock: &'a crate::context::ClockQueue,
     net: &'a mut Option<NetRun>,
@@ -532,7 +538,7 @@ fn frame_audio(ctx: &mut AppContext<'_>, extras: &FrameExtras<'_>) -> crate::aud
 }
 
 /// Runs one frame's Python update and applies the buffered writes.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn run_python_frame(
     ctx: &mut AppContext<'_>,
     update: &Bound<'_, PyAny>,
@@ -590,6 +596,10 @@ fn run_python_frame(
         ctx.scene().world(),
         Rc::clone(extras.weather_commands),
     ))
+    .with_world(crate::world_stream::PyFrameWorld::for_frame(
+        ctx.world_state().streaming(),
+        Rc::clone(extras.world_commands),
+    ))
     .with_projectiles(crate::projectiles::PyFrameProjectiles::for_frame(
         ctx.world_state().scene().world(),
         ctx.world_state().events(),
@@ -618,6 +628,10 @@ fn run_python_frame(
     apply_writes(ctx.scene(), writes);
     apply_cutscene_queue(ctx, extras.cutscene_commands);
     crate::weather::apply_weather_commands(ctx.scene().world_mut(), extras.weather_commands);
+    {
+        let (streaming, world) = ctx.world_state_mut().streaming_mut();
+        crate::world_stream::apply_world_commands(streaming, world, extras.world_commands);
+    }
     crate::projectiles::apply_projectile_commands(ctx.scene().world_mut(), extras.projectiles);
     let clock = std::mem::take(&mut *extras.clock.borrow_mut());
     clock.apply(ctx.world_state_mut().clock_mut());
