@@ -3371,13 +3371,30 @@ code completion for `ctx.projectiles`. `automata check` checks the
 Projectiles in every prefab. A script conformance scenario holds Oberon's
 Play and `run_scene` to the same results.
 
-#### L1d. Camera targeting ⬜ S
+#### L1d. Camera targeting ✅ S
 A camera that keeps a **target group** in frame, for two players, a
 player and a target, or a race pack. `ctx.camera.pick(candidates)` finds
 what's nearest the centre of the screen and in sight, and can step to the
 next one left or right. It also smooths the switch between targets. This
 is a general third-person, racing and sports camera, and lock-on is one
 thing a game can build with it.
+
+Done: `Camera3D` gains `to_view` (where a point shows, -1 to 1 across
+the screen), `frame_group` (looks at a group's weighted centre from just
+far enough back that every member and its margin fit, times a padding,
+within distance limits; an orthographic camera widens instead),
+`pick_target` (nearest the middle, or the next left or right of the
+current one, within a distance or angle, with a line-of-sight test the
+caller passes) and `ease_towards` (frame-rate independent smoothing).
+Plain Python has them as `Camera3D.to_screen` (pixels), `frame_group`,
+`pick` and `eased`. Behaviour scripts get `ctx.camera.frame`, `pick`,
+`can_see` and `to_screen`, plus a `smooth` for `look_at`; they check line
+of sight with the physics world's raycasts and can ignore what may stand
+in the way (the player). Adding or dropping a target glides rather than
+cuts. The script sums match the engine's in tests, Oberon's code
+completion lists them, and a script conformance scenario holds Oberon's
+Play and `run_scene` to the same results. The Oberon cameras page has a
+lock-on recipe built from them.
 
 ### L2. Big worlds ⬜ L
 
@@ -3509,7 +3526,7 @@ Reorder any time by telling me.
 | 86 | L1a Hit volumes | M | ✅ |
 | 87 | L1b Time control and input buffering | S | ✅ |
 | 88 | L1c Projectiles | M | ✅ |
-| 89 | L1d Camera targeting | S | ⬜ |
+| 89 | L1d Camera targeting | S | ✅ |
 | 90 | L2a World streaming | L | ⬜ |
 | 91 | L2b The World view in Oberon | M | ⬜ |
 | 92 | L3 Example: a streamed world | M | ⬜ |

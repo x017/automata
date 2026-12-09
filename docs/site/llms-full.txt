@@ -4936,7 +4936,7 @@ for `entity` and `ctx`.
 | `for e in ctx.scene:` | Every entity |
 | `ctx.scene.spawn("prefabs/coin.prefab", position=None, rotation=None, scale=None, name=None, attributes=None, owner=None)` | Add a prefab's entities to the running game; returns the new entity right away ([Spawning](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/prefabs-and-attributes.md#spawning-while-the-game-runs)). In a network game the server's spawns of Network Object prefabs appear for everyone, simulated by `owner` ([Spawning for everyone](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/multiplayer.md#spawning-for-everyone)) |
 | `entity.despawn()` | Remove the entity at the end of the frame |
-| `ctx.camera` | The camera Play renders through, or `None` |
+| `ctx.camera` | The camera Play renders through, or `None`: `follow`, `look_at`, and `frame` (keep a group in view), `pick` (what's nearest the middle and in sight, or the next one left or right), `can_see`, `to_screen` ([Cameras](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/cameras.md#target-groups-and-lock-on)) |
 | `ctx.cutscene.play("cutscenes/intro.cutscene.ron")` / `.skip()` / `.stop()` | Play a cutscene, jump it to its end, or stop it; `.playing`, `.path`, `.time`, `.length`, `.holds_input`, `.letterbox`. Its news comes on `cutscene:started`, `cutscene:<event>`, `cutscene:skipped`, `cutscene:stopped` and `cutscene:finished` ([Cutscenes](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/cutscenes.md#from-scripts)) |
 | `ctx.get(key)`, `ctx.set(key, value)`, `ctx.scan(pattern)`, `ctx.keys(pattern)`, `ctx.ref(key)` | Other entities' state by key, like `"Player:attr:health"` ([Keys](#keys)) |
 | `ctx.subscribe(pattern, fn)`, `ctx.unsubscribe(...)`, `ctx.publish(channel, data)` | Channels: animation events and your own messages ([Channels](#channels)) |
@@ -6018,8 +6018,12 @@ def update(entity, ctx):
 | `cam.position` | Eye `(x, y, z)`. Read it or assign it |
 | `cam.target` | Look-at point `(x, y, z)` |
 | `cam.fov` | Vertical field of view in degrees (clamped to 1–179) |
-| `cam.look_at(point_or_entity)` | Aim at a point or at an entity's position |
+| `cam.look_at(point_or_entity, smooth=0.0)` | Aim at a point or at an entity's position. With `smooth` above 0 (call it every frame) it turns there over a few frames |
 | `cam.follow(entity, offset=(0, 3, 8), smooth=8.0, look_height=0.6)` | Ease toward `entity + offset` and look at the entity. Call it every frame. `smooth=0` snaps |
+| `cam.frame(targets, direction=None, padding=1.2, min_distance=3, max_distance=60, smooth=6.0)` | Keep a group in frame ([below](#target-groups-and-lock-on)) |
+| `cam.pick(candidates, current=None, step=None, max_distance=None, max_angle=None, in_sight=True, ignore=())` | What's nearest the middle of the screen and in sight, or the next one left or right |
+| `cam.can_see(target, ignore=())` | Whether it's on screen with nothing in the way |
+| `cam.to_screen(point_or_entity)` | Where it shows, in `ctx.hud` pixels, or `None` behind the camera |
 
 The same API works in Oberon's Play mode and under `at.run_scene`.
 
@@ -6067,6 +6071,52 @@ def update(entity, ctx):
 def update(entity, ctx):
     goal = 35.0 if ctx.input.pressed("z") else 60.0
     entity.camera.fov += (goal - entity.camera.fov) * min(1.0, 10 * ctx.time.delta)
+```
+
+### Target groups and lock-on
+
+`cam.frame(targets)` keeps several things in frame: two players sharing a
+screen, a player and what they're fighting, a race pack. The camera looks
+at their centre and backs off just far enough that all of them fit (with
+a little room, `padding`), never closer than `min_distance` or farther
+than `max_distance`. Call it every frame. When the group changes, the
+camera glides to the new framing instead of jumping. A target is an
+entity, a name or a point; `(target, weight)` pulls the centre more or
+less, and `(target, weight, radius)` keeps more room round a big one.
+`direction` fixes the way the camera looks; without it the camera keeps
+the way it already faces.
+
+`cam.pick(candidates)` returns the candidate nearest the middle of the
+screen that's in front of the camera, on screen and not hidden behind
+anything. `step="left"` or `"right"` with `current=` returns the next one
+to that side, or `None` when there's nothing further. `ignore` lists what
+may stand in the way, such as the player in front of a third-person
+camera. `max_distance` (metres from the camera) and `max_angle` (degrees
+from the middle of the view, instead of "on screen") narrow it.
+
+**Lock-on** built from them:
+
+```python
+FOES = ("Drone1", "Drone2", "Drone3")
+
+def update(entity, ctx):
+    cam, me = ctx.camera, ctx.scene["Player"]
+    lock = entity.state.get("lock")
+    if ctx.input.just_pressed("tab"):
+        lock = None if lock else cam.pick(FOES, max_distance=25, ignore=me)
+    elif lock and ctx.input.just_pressed("e"):
+        lock = cam.pick(FOES, current=lock, step="right", ignore=me) or lock
+    elif lock and ctx.input.just_pressed("q"):
+        lock = cam.pick(FOES, current=lock, step="left", ignore=me) or lock
+    if lock and ctx.scene.find(lock) is None:
+        lock = None                                   # it's gone
+    entity.state["lock"] = lock
+    if lock:
+        cam.frame([me, (lock, 0.5)], min_distance=6)  # both in view, player nearer the middle
+        x, y = cam.to_screen(lock) or (-100, -100)
+        ctx.hud.image("builtin:ring", x, y, size=(40, 40), color=(1, 0.3, 0.2, 1))
+    else:
+        cam.follow(me)
 ```
 
 More: the [third-person camera tutorial](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/tutorials/third-person-camera.md)
@@ -14463,6 +14513,51 @@ goal = 35.0 if ctx.input.pressed("z") else 60.0
 self.fov += (goal - self.fov) * min(1.0, 10 * ctx.time.delta)
 ```
 
+## Target groups and picking targets
+
+Two helpers that third-person, racing and sports cameras share. Lock-on is
+one thing you can build with them.
+
+- **A target group** keeps several things in frame at once: two players
+  on one screen, a player and what they're fighting, the front of a race.
+  The camera looks at the group's centre and backs off just far enough
+  that everyone fits. A member with more **weight** pulls the centre
+  towards itself, so `(player, 1)` and `(enemy, 0.5)` keeps the player
+  nearer the middle.
+- **Picking** chooses what's nearest the middle of the screen, in front of
+  the camera and on screen. It can also step to the next one left or
+  right of the current one, for flicking between targets.
+
+Every `Camera3D` has them in plain Python games:
+
+```python
+def on_update(self, ctx):
+    view = ctx.scene["camera"].camera_3d
+    p1 = ctx.scene["p1"].transform.position
+    p2 = ctx.scene["p2"].transform.position
+    goal = view.frame_group([p1, p2], direction=(0, -0.6, -1), min_distance=6)
+    ctx.scene["camera"].camera_3d = view.eased(goal, 5.0, ctx.time.delta)   # glides
+
+    foes = [e.transform.position for e in ctx.scene if e.name.startswith("drone")]
+    nearest = view.pick(foes, max_distance=30)              # an index, or None
+    if nearest is not None:
+        x, y = view.to_screen(foes[nearest], size=(1280, 720))
+        ctx.screen.image("sprites/reticle.png", x, y)
+```
+
+`frame_group` and `pick` take the screen `size` (1280×720 unless you say),
+because a wide screen fits more side to side. `pick` doesn't check walls;
+leave out what a raycast says is hidden before asking. `eased` moves part
+of the way each frame, the same at any frame rate.
+
+A Rust game has the same: `Camera3D::frame_group`, `pick_target` (with a
+line-of-sight test you pass in), `to_view` and `ease_towards` in
+`automata_renderer::camera_aim`.
+
+Behaviour scripts get `ctx.camera.frame`, `pick`, `can_see` and
+`to_screen`, which also check line of sight through the physics world.
+See [Oberon: Cameras](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/cameras.md#target-groups-and-lock-on).
+
 ## Several cameras
 
 Only the first camera renders. To cut between views, mark each shot with
@@ -16731,6 +16826,18 @@ Read-only properties: `position`, `target`, `fov` / `center`,
 `half_height`. The first camera entity in the scene wins each frame;
 replace per frame via `EntityView.camera_3d`.
 
+Targeting helpers on `Camera3D` (see [Cameras → Target groups](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/cameras.md#target-groups-and-picking-targets)):
+
+```python
+cam.to_screen(point, size=(1280, 720)) -> (x, y) | None   # pixels from top-left; None behind
+cam.frame_group(targets, direction=None, padding=1.2, min_distance=3.0,
+                max_distance=60.0, size=(1280, 720)) -> Camera3D
+# targets: points, entities, or (target, weight) / (target, weight, radius)
+cam.pick(candidates, current=None, step=None, max_distance=None, max_angle=None,
+         size=(1280, 720)) -> int | None     # step: "left" | "right" | None
+cam.eased(goal, rate, dt) -> Camera3D        # 1 - e^(-rate*dt) of the way; rate 0 snaps
+```
+
 ### 2D: sprites, tilemaps, follow camera
 
 ```text
@@ -17993,9 +18100,13 @@ scripts have run. That's the same model as Oberon's Play mode, from the same
 module (`automata.script_api`).
 
 **`ScriptCamera`**: `position`, `target`, `fov` (read/assign),
-`look_at(point_or_entity)`, and
-`follow(entity, offset=(0, 3, 8), smooth=8.0, look_height=0.6)`. Several
-writes in one frame accumulate. The same API exists in Oberon's Play mode.
+`look_at(point_or_entity, smooth=0.0)`,
+`follow(entity, offset=(0, 3, 8), smooth=8.0, look_height=0.6)`,
+`frame(targets, direction=None, padding=1.2, min_distance=3.0, max_distance=60.0, smooth=6.0)`,
+`pick(candidates, current=None, step=None, max_distance=None, max_angle=None, in_sight=True, ignore=())`,
+`can_see(target, ignore=())` and `to_screen(point_or_entity)` (HUD pixels,
+or `None` behind it). Targets and candidates are entities, names or
+points. Several writes in one frame accumulate. The same API exists in Oberon's Play mode.
 See [Oberon: Cameras](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/cameras.md).
 
 ### AI helpers (`ctx.ai`, `automata.ai`)

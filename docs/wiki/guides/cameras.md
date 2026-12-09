@@ -151,6 +151,51 @@ goal = 35.0 if ctx.input.pressed("z") else 60.0
 self.fov += (goal - self.fov) * min(1.0, 10 * ctx.time.delta)
 ```
 
+## Target groups and picking targets
+
+Two helpers that third-person, racing and sports cameras share. Lock-on is
+one thing you can build with them.
+
+- **A target group** keeps several things in frame at once: two players
+  on one screen, a player and what they're fighting, the front of a race.
+  The camera looks at the group's centre and backs off just far enough
+  that everyone fits. A member with more **weight** pulls the centre
+  towards itself, so `(player, 1)` and `(enemy, 0.5)` keeps the player
+  nearer the middle.
+- **Picking** chooses what's nearest the middle of the screen, in front of
+  the camera and on screen. It can also step to the next one left or
+  right of the current one, for flicking between targets.
+
+Every `Camera3D` has them in plain Python games:
+
+```python
+def on_update(self, ctx):
+    view = ctx.scene["camera"].camera_3d
+    p1 = ctx.scene["p1"].transform.position
+    p2 = ctx.scene["p2"].transform.position
+    goal = view.frame_group([p1, p2], direction=(0, -0.6, -1), min_distance=6)
+    ctx.scene["camera"].camera_3d = view.eased(goal, 5.0, ctx.time.delta)   # glides
+
+    foes = [e.transform.position for e in ctx.scene if e.name.startswith("drone")]
+    nearest = view.pick(foes, max_distance=30)              # an index, or None
+    if nearest is not None:
+        x, y = view.to_screen(foes[nearest], size=(1280, 720))
+        ctx.screen.image("sprites/reticle.png", x, y)
+```
+
+`frame_group` and `pick` take the screen `size` (1280×720 unless you say),
+because a wide screen fits more side to side. `pick` doesn't check walls;
+leave out what a raycast says is hidden before asking. `eased` moves part
+of the way each frame, the same at any frame rate.
+
+A Rust game has the same: `Camera3D::frame_group`, `pick_target` (with a
+line-of-sight test you pass in), `to_view` and `ease_towards` in
+`automata_renderer::camera_aim`.
+
+Behaviour scripts get `ctx.camera.frame`, `pick`, `can_see` and
+`to_screen`, which also check line of sight through the physics world.
+See [Oberon: Cameras](../oberon/cameras.md#target-groups-and-lock-on).
+
 ## Several cameras
 
 Only the first camera renders. To cut between views, mark each shot with

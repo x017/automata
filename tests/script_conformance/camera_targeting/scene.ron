@@ -1,0 +1,114 @@
+(
+    version: 1,
+    entities: [
+        (
+            name: Some("Cam"),
+            transform: Some((
+                position: (0.0, 1.0, 10.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            camera_3d: Some((
+                position: (0.0, 1.0, 10.0),
+                target: (0.0, 1.0, 0.0),
+                up: (0.0, 1.0, 0.0),
+                fov_y_degrees: 60.0,
+                near: 0.1,
+                far: 1000.0,
+            )),
+            script: Some((
+                path: "aim.py",
+            )),
+        ),
+        (
+            name: Some("Left"),
+            transform: Some((
+                position: (-3.0, 1.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (0.6, 1.8, 0.6),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Middle"),
+            transform: Some((
+                position: (0.4, 1.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (0.6, 1.8, 0.6),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Right"),
+            transform: Some((
+                position: (4.0, 1.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (0.6, 1.8, 0.6),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Hidden"),
+            transform: Some((
+                position: (-0.6, 1.0, -6.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (0.6, 1.8, 0.6),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Wall"),
+            transform: Some((
+                position: (-0.6, 1.0, -4.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (2.0, 3.0, 0.2),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+    ],
+)

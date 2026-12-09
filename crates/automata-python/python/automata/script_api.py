@@ -312,11 +312,249 @@ class Camera:
     def fov(self, degrees: float) -> None:
         self._set(6, (min(179.0, max(1.0, float(degrees))),))
 
-    def look_at(self, point: Iterable[float]) -> None:
-        """Aims the camera at a point or an entity."""
-        if hasattr(point, "transform"):
-            point = point.transform.position
-        self.target = point
+    def look_at(self, point: Iterable[float], smooth: float = 0.0) -> None:
+        """Aims the camera at a point or an entity. ``smooth`` above 0
+        turns towards it over a few frames (call it every frame), so a
+        switch between targets slides rather than cuts."""
+        goal = self._point(point)
+        k = self._ease(smooth)
+        cur = self.target
+        self.target = tuple(cur[i] + (goal[i] - cur[i]) * k for i in range(3))
+
+    # -- targeting (L1d): the same sums as the engine's Camera3D ----------
+
+    def _ease(self, smooth):
+        if smooth is None or float(smooth) <= 0.0:
+            return 1.0
+        return 1.0 - math.exp(-float(smooth) * max(self._e._host.ctx.time.delta, 0.0))
+
+    def _screen(self):
+        w, h = self._e._host.ctx.hud.size
+        w, h = float(w) or 1280.0, float(h) or 720.0
+        return w, h
+
+    def _resolve(self, thing):
+        """An entity for a name (None if there's no such entity)."""
+        if isinstance(thing, str):
+            return self._e._host.ctx.scene.find(thing)
+        return thing
+
+    def _point(self, thing):
+        thing = self._resolve(thing)
+        if thing is None:
+            raise ValueError("no such entity")
+        if hasattr(thing, "transform"):
+            return tuple(float(v) for v in thing.transform.position)
+        return _vec(thing, 3)
+
+    def _axes(self):
+        eye, look = self.position, self.target
+        f = tuple(look[i] - eye[i] for i in range(3))
+        n = math.sqrt(sum(v * v for v in f))
+        if n < 1e-6:
+            f = (0.0, -0.3, -1.0)
+            n = math.sqrt(1.09)
+        f = (f[0] / n, f[1] / n, f[2] / n)
+        r = (-f[2], 0.0, f[0])  # f x (0, 1, 0)
+        n = math.hypot(r[0], r[2])
+        r = (1.0, 0.0, 0.0) if n < 1e-6 else (r[0] / n, 0.0, r[2] / n)
+        u = (r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0])
+        return f, r, u
+
+    def _view(self, p, aspect, axes=None):
+        """``(x, y)`` from -1 to 1 across the screen (+y up), or None
+        behind the eye."""
+        f, r, u = axes or self._axes()
+        eye = self.position
+        d = (p[0] - eye[0], p[1] - eye[1], p[2] - eye[2])
+        depth = d[0] * f[0] + d[1] * f[1] + d[2] * f[2]
+        if depth <= 1e-4:
+            return None
+        t = math.tan(math.radians(min(179.0, max(1.0, self.fov))) * 0.5) * depth
+        x = (d[0] * r[0] + d[1] * r[1] + d[2] * r[2]) / (t * max(aspect, 1e-3))
+        y = (d[0] * u[0] + d[1] * u[1] + d[2] * u[2]) / t
+        return (x, y)
+
+    def to_screen(self, point) -> tuple[float, float] | None:
+        """Where a point or an entity shows on screen, in pixels from the
+        top-left like ``ctx.hud`` (off screen outside it), or None behind
+        the camera: put a marker over a target with
+        ``ctx.hud.image(..., *cam.to_screen(foe))``."""
+        w, h = self._screen()
+        s = self._view(self._point(point), w / h)
+        if s is None:
+            return None
+        return ((s[0] + 1.0) * 0.5 * w, (1.0 - s[1]) * 0.5 * h)
+
+    def frame(self, targets, direction=None, padding: float = 1.2, min_distance: float = 3.0,
+              max_distance: float = 60.0, smooth: float = 6.0) -> None:
+        """Keeps a **target group** in frame (call it every frame): two
+        players, a player and what they face, a race pack. Each target is
+        an entity, a name or a point, or ``(target, weight)`` /
+        ``(target, weight, radius)``: a heavier one pulls the centre more
+        (weight 1 and a 1 m margin otherwise). The camera looks at the
+        weighted centre along ``direction`` (else the way it already
+        looks) from just far enough back that every target fits, times
+        ``padding``, between ``min_distance`` and ``max_distance``.
+        ``smooth`` is how quickly it gets there (0 snaps): adding or
+        dropping a target slides rather than cuts."""
+        group = []
+        for t in targets:
+            weight, radius = 1.0, 1.0
+            if isinstance(t, (tuple, list)) and len(t) in (2, 3) and (
+                    hasattr(t[0], "transform") or isinstance(t[0], (str, tuple, list))):
+                weight = float(t[1])
+                radius = float(t[2]) if len(t) == 3 else 1.0
+                if not (weight >= 0.0 and radius >= 0.0 and math.isfinite(weight + radius)):
+                    raise ValueError("a target's weight and radius are numbers from 0")
+                t = t[0]
+            if self._resolve(t) is None:
+                continue  # gone
+            group.append((self._point(t), weight, radius))
+        if not group:
+            return
+        total = sum(g[1] for g in group)
+        if total > 1e-6:
+            c = tuple(sum(g[0][i] * g[1] for g in group) / total for i in range(3))
+        else:
+            c = tuple(sum(g[0][i] for g in group) / len(group) for i in range(3))
+        reach = max(math.dist(g[0], c) + g[2] for g in group)
+        if direction is not None:
+            f = _vec(direction, 3)
+            n = math.sqrt(sum(v * v for v in f))
+            f = self._axes()[0] if n < 1e-6 else (f[0] / n, f[1] / n, f[2] / n)
+        else:
+            f = self._axes()[0]
+        w, h = self._screen()
+        aspect = w / h
+        half_v = math.radians(min(179.0, max(1.0, self.fov))) * 0.5
+        half_h = math.atan(math.tan(half_v) * aspect)
+        lo = max(float(min_distance), 0.0)
+        hi = max(float(max_distance), lo)
+        dist = min(hi, max(lo, reach * max(float(padding), 0.0) / math.sin(min(half_v, half_h))))
+        eye_goal = (c[0] - f[0] * dist, c[1] - f[1] * dist, c[2] - f[2] * dist)
+        k = self._ease(smooth)
+        eye, look = self.position, self.target
+        self.position = tuple(eye[i] + (eye_goal[i] - eye[i]) * k for i in range(3))
+        self.target = tuple(look[i] + (c[i] - look[i]) * k for i in range(3))
+
+    def _in_sight(self, point, target, ignore):
+        """Whether nothing but ``ignore`` stands between the eye and
+        ``point`` (where ``target``, an entity or None, is)."""
+        physics = self._e._host.ctx.physics
+        eye = self.position
+        d = tuple(point[i] - eye[i] for i in range(3))
+        left = math.sqrt(sum(v * v for v in d))
+        if left < 1e-6:
+            return True
+        d = tuple(v / left for v in d)
+        skip = {self._e.id} | {getattr(i, "id", i) for i in ignore}
+        want = getattr(target, "id", None)
+        origin = eye
+        for _ in range(8):
+            hit = physics.raycast(origin, d, left, ignore=self._e)
+            if hit is None:
+                return True
+            got = getattr(hit.entity, "id", None)
+            if (want is not None and got == want) or hit.distance >= left - 0.25:
+                return True
+            if got not in skip:
+                return False
+            step = hit.distance + 0.01
+            origin = tuple(origin[i] + d[i] * step for i in range(3))
+            left -= step
+        return False
+
+    def can_see(self, target, ignore=()) -> bool:
+        """Whether a point, an entity or a name is on screen and in sight
+        (nothing in the way but what ``ignore`` lists: the player, say)."""
+        thing = self._resolve(target)
+        if thing is None:
+            return False
+        p = self._point(thing)
+        w, h = self._screen()
+        s = self._view(p, w / h)
+        if s is None or abs(s[0]) > 1.0 or abs(s[1]) > 1.0:
+            return False
+        return self._in_sight(p, thing if hasattr(thing, "id") else None,
+                              [ignore] if hasattr(ignore, "id") else list(ignore or ()))
+
+    def pick(self, candidates, current=None, step=None, max_distance=None, max_angle=None,
+             in_sight: bool = True, ignore=()):
+        """What a lock-on, an aim assist or a "look at" button chooses:
+        of ``candidates`` (entities, names or points), the one nearest the
+        middle of the screen that's in front, on screen (or within
+        ``max_angle`` degrees of the view), within ``max_distance`` metres
+        of the camera and, with ``in_sight``, not hidden behind anything
+        (but what ``ignore`` lists). ``step="left"`` / ``"right"`` takes
+        the next one to that side of ``current`` instead. Returns the
+        candidate as given, or None when nothing qualifies."""
+        if step in (None, "", "nearest", 0):
+            way = 0
+        elif step in ("left", -1):
+            way = -1
+        elif step in ("right", 1):
+            way = 1
+        else:
+            raise ValueError(f'step is "left", "right" or None, not {step!r}')
+        items = list(candidates)
+        n = len(items)
+        things = [self._resolve(c) for c in items]
+        points = [None if t is None else self._point(t) for t in things]
+        cur = None
+        if current is not None:
+            for i, c in enumerate(items):
+                if c is current or things[i] is current or (
+                        hasattr(current, "id") and getattr(things[i], "id", None) == current.id):
+                    cur = i
+                    break
+            else:
+                cur_thing = self._resolve(current)
+                if cur_thing is not None:
+                    points.append(self._point(cur_thing))
+                    things.append(cur_thing)
+                    items.append(current)
+                    cur = len(items) - 1
+        w, h = self._screen()
+        aspect = w / h
+        axes = self._axes()
+        f = axes[0]
+        eye = self.position
+        start = (0.0, 0.0)
+        if cur is not None:
+            start = self._view(points[cur], aspect, axes) or (0.0, 0.0)
+        ignore = [ignore] if hasattr(ignore, "id") else list(ignore or ())
+        best = None
+        for i, p in enumerate(points):
+            if p is None or i >= n or (way and i == cur):
+                continue
+            s = self._view(p, aspect, axes)
+            if s is None:
+                continue
+            d = (p[0] - eye[0], p[1] - eye[1], p[2] - eye[2])
+            dist = math.sqrt(sum(v * v for v in d))
+            if max_distance is not None and dist > float(max_distance):
+                continue
+            if max_angle is not None:
+                cos = 1.0 if dist < 1e-9 else (d[0] * f[0] + d[1] * f[1] + d[2] * f[2]) / dist
+                if cos < math.cos(math.radians(min(180.0, max(0.0, float(max_angle))))):
+                    continue
+            elif abs(s[0]) > 1.0 or abs(s[1]) > 1.0:
+                continue
+            across = (s[0] - start[0]) * aspect
+            if way == 0:
+                score = math.hypot(s[0] * aspect, s[1])
+            elif way * across > 1e-4:
+                score = way * across + 0.5 * abs(s[1] - start[1])
+            else:
+                continue
+            if best is not None and best[0] <= score:
+                continue
+            if in_sight and not self._in_sight(
+                    p, things[i] if hasattr(things[i], "id") else None, ignore):
+                continue
+            best = (score, i)
+        return None if best is None else items[best[1]]
 
     def follow(
         self,

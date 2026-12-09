@@ -83,6 +83,14 @@ at.Camera2D(center=(<span class="tok-n">0.0</span>, <span class="tok-n">0.0</spa
 <p>Read-only properties: <code>position</code>, <code>target</code>, <code>fov</code> / <code>center</code>,
 <code>half_height</code>. The first camera entity in the scene wins each frame;
 replace per frame via <code>EntityView.camera_3d</code>.</p>
+<p>Targeting helpers on <code>Camera3D</code> (see <a href="guides/cameras.html#target-groups-and-picking-targets">Cameras → Target groups</a>):</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>cam.to_screen(point, size=(<span class="tok-n">1280</span>, <span class="tok-n">720</span>)) -&gt; (x, y) | <span class="tok-b">None</span>   <span class="tok-c"># pixels from top-left; None behind</span>
+cam.frame_group(targets, direction=<span class="tok-b">None</span>, padding=<span class="tok-n">1.2</span>, min_distance=<span class="tok-n">3.0</span>,
+                max_distance=<span class="tok-n">60.0</span>, size=(<span class="tok-n">1280</span>, <span class="tok-n">720</span>)) -&gt; Camera3D
+<span class="tok-c"># targets: points, entities, or (target, weight) / (target, weight, radius)</span>
+cam.pick(candidates, current=<span class="tok-b">None</span>, step=<span class="tok-b">None</span>, max_distance=<span class="tok-b">None</span>, max_angle=<span class="tok-b">None</span>,
+         size=(<span class="tok-n">1280</span>, <span class="tok-n">720</span>)) -&gt; <span class="tok-b">int</span> | <span class="tok-b">None</span>     <span class="tok-c"># step: &quot;left&quot; | &quot;right&quot; | None</span>
+cam.eased(goal, rate, dt) -&gt; Camera3D        <span class="tok-c"># 1 - e^(-rate*dt) of the way; rate 0 snaps</span></code></pre></div>
 <h3 id="2d-sprites-tilemaps-follow-camera">2D: sprites, tilemaps, follow camera<a class="anchor" href="#2d-sprites-tilemaps-follow-camera" aria-label="Link to this section">#</a></h3>
 <div class="codeblock"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>at.SpriteClip(name, first=0, last=None, fps=10.0, looping=True)   # last None: = first
 at.Sprite(image=&quot;&quot;, size=(1, 1), color=(1, 1, 1, 1), flip_x=False, flip_y=False,
@@ -1054,9 +1062,13 @@ by itself; an update callback with its own <code>at.NetSession</code> calls
 scripts have run. That's the same model as Oberon's Play mode, from the same
 module (<code>automata.script_api</code>).</p>
 <p><strong><code>ScriptCamera</code></strong>: <code>position</code>, <code>target</code>, <code>fov</code> (read/assign),
-<code>look_at(point_or_entity)</code>, and
-<code>follow(entity, offset=(0, 3, 8), smooth=8.0, look_height=0.6)</code>. Several
-writes in one frame accumulate. The same API exists in Oberon's Play mode.
+<code>look_at(point_or_entity, smooth=0.0)</code>,
+<code>follow(entity, offset=(0, 3, 8), smooth=8.0, look_height=0.6)</code>,
+<code>frame(targets, direction=None, padding=1.2, min_distance=3.0, max_distance=60.0, smooth=6.0)</code>,
+<code>pick(candidates, current=None, step=None, max_distance=None, max_angle=None, in_sight=True, ignore=())</code>,
+<code>can_see(target, ignore=())</code> and <code>to_screen(point_or_entity)</code> (HUD pixels,
+or <code>None</code> behind it). Targets and candidates are entities, names or
+points. Several writes in one frame accumulate. The same API exists in Oberon's Play mode.
 See <a href="oberon/cameras.html">Oberon: Cameras</a>.</p>
 <h3 id="ai-helpers-ctxai-automataai">AI helpers (<code>ctx.ai</code>, <code>automata.ai</code>)<a class="anchor" href="#ai-helpers-ctxai-automataai" aria-label="Link to this section">#</a></h3>
 <p>Plain Python, in <code>automata.script_api</code> (re-exported as <code>automata.ai</code>).

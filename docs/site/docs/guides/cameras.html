@@ -133,6 +133,40 @@ making the player feel ill.</p>
 for a sense of speed.</p>
 <div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>goal = <span class="tok-n">35.0</span> <span class="tok-k">if</span> ctx.input.pressed(<span class="tok-s">&quot;z&quot;</span>) <span class="tok-k">else</span> <span class="tok-n">60.0</span>
 <span class="tok-b">self</span>.fov += (goal - <span class="tok-b">self</span>.fov) * <span class="tok-b">min</span>(<span class="tok-n">1.0</span>, <span class="tok-n">10</span> * ctx.time.delta)</code></pre></div>
+<h2 id="target-groups-and-picking-targets">Target groups and picking targets<a class="anchor" href="#target-groups-and-picking-targets" aria-label="Link to this section">#</a></h2>
+<p>Two helpers that third-person, racing and sports cameras share. Lock-on is
+one thing you can build with them.</p>
+<ul><li><strong>A target group</strong> keeps several things in frame at once: two players
+on one screen, a player and what they're fighting, the front of a race.
+The camera looks at the group's centre and backs off just far enough
+that everyone fits. A member with more <strong>weight</strong> pulls the centre
+towards itself, so <code>(player, 1)</code> and <code>(enemy, 0.5)</code> keeps the player
+nearer the middle.</li><li><strong>Picking</strong> chooses what's nearest the middle of the screen, in front of
+the camera and on screen. It can also step to the next one left or
+right of the current one, for flicking between targets.</li></ul>
+<p>Every <code>Camera3D</code> has them in plain Python games:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">def</span> <span class="tok-f">on_update</span>(<span class="tok-b">self</span>, ctx):
+    view = ctx.scene[<span class="tok-s">&quot;camera&quot;</span>].camera_3d
+    p1 = ctx.scene[<span class="tok-s">&quot;p1&quot;</span>].transform.position
+    p2 = ctx.scene[<span class="tok-s">&quot;p2&quot;</span>].transform.position
+    goal = view.frame_group([p1, p2], direction=(<span class="tok-n">0</span>, -<span class="tok-n">0.6</span>, -<span class="tok-n">1</span>), min_distance=<span class="tok-n">6</span>)
+    ctx.scene[<span class="tok-s">&quot;camera&quot;</span>].camera_3d = view.eased(goal, <span class="tok-n">5.0</span>, ctx.time.delta)   <span class="tok-c"># glides</span>
+
+    foes = [e.transform.position <span class="tok-k">for</span> e <span class="tok-k">in</span> ctx.scene <span class="tok-k">if</span> e.name.startswith(<span class="tok-s">&quot;drone&quot;</span>)]
+    nearest = view.pick(foes, max_distance=<span class="tok-n">30</span>)              <span class="tok-c"># an index, or None</span>
+    <span class="tok-k">if</span> nearest <span class="tok-k">is</span> <span class="tok-k">not</span> <span class="tok-b">None</span>:
+        x, y = view.to_screen(foes[nearest], size=(<span class="tok-n">1280</span>, <span class="tok-n">720</span>))
+        ctx.screen.image(<span class="tok-s">&quot;sprites/reticle.png&quot;</span>, x, y)</code></pre></div>
+<p><code>frame_group</code> and <code>pick</code> take the screen <code>size</code> (1280×720 unless you say),
+because a wide screen fits more side to side. <code>pick</code> doesn't check walls;
+leave out what a raycast says is hidden before asking. <code>eased</code> moves part
+of the way each frame, the same at any frame rate.</p>
+<p>A Rust game has the same: <code>Camera3D::frame_group</code>, <code>pick_target</code> (with a
+line-of-sight test you pass in), <code>to_view</code> and <code>ease_towards</code> in
+<code>automata_renderer::camera_aim</code>.</p>
+<p>Behaviour scripts get <code>ctx.camera.frame</code>, <code>pick</code>, <code>can_see</code> and
+<code>to_screen</code>, which also check line of sight through the physics world.
+See <a href="../oberon/cameras.html#target-groups-and-lock-on">Oberon: Cameras</a>.</p>
 <h2 id="several-cameras">Several cameras<a class="anchor" href="#several-cameras" aria-label="Link to this section">#</a></h2>
 <p>Only the first camera renders. To cut between views, mark each shot with
 an empty entity: its position is the eye, and a Vec3 attribute <code>look</code>
@@ -152,7 +186,7 @@ does the bookkeeping for you:</p>
     <footer class="pager"><a class="prev" href="grass-and-foliage.html"><small>Previous</small>Grass &amp; foliage</a><a class="next" href="input.html"><small>Next</small>Input</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/guides/cameras.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#the-rules">The rules</a></li><li class="l2"><a href="#camera3d">Camera3D</a></li><li class="l2"><a href="#camera2d">Camera2D</a></li><li class="l2"><a href="#follow-camera">Follow camera</a></li><li class="l2"><a href="#orbit-camera">Orbit camera</a></li><li class="l2"><a href="#camera-rail-cutscenes">Camera rail (cutscenes)</a></li><li class="l2"><a href="#screen-shake">Screen shake</a></li><li class="l2"><a href="#zoom">Zoom</a></li><li class="l2"><a href="#several-cameras">Several cameras</a></li><li class="l2"><a href="#behaviour-scripts">Behaviour scripts</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#the-rules">The rules</a></li><li class="l2"><a href="#camera3d">Camera3D</a></li><li class="l2"><a href="#camera2d">Camera2D</a></li><li class="l2"><a href="#follow-camera">Follow camera</a></li><li class="l2"><a href="#orbit-camera">Orbit camera</a></li><li class="l2"><a href="#camera-rail-cutscenes">Camera rail (cutscenes)</a></li><li class="l2"><a href="#screen-shake">Screen shake</a></li><li class="l2"><a href="#zoom">Zoom</a></li><li class="l2"><a href="#target-groups-and-picking-targets">Target groups and picking targets</a></li><li class="l2"><a href="#several-cameras">Several cameras</a></li><li class="l2"><a href="#behaviour-scripts">Behaviour scripts</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

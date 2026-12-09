@@ -12,6 +12,7 @@
 mod batch;
 pub mod bidi;
 mod camera;
+pub mod camera_aim;
 mod composite;
 mod context;
 mod draw;
@@ -39,6 +40,7 @@ mod water;
 mod weather;
 
 pub use camera::{Camera2D, Camera3D};
+pub use camera_aim::{GroupFraming, GroupTarget, PickStep, TargetPick};
 pub use context::{probe_gpu, GpuSummary, RenderContext};
 pub use draw::{DrawList, MeshLod, Sprite};
 pub use environment::{Environment, PostEffects, Tonemapping};

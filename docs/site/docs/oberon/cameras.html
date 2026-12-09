@@ -77,7 +77,7 @@ handy for quick tests, but a shipped game should always have a camera.</p>
 <div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">def</span> <span class="tok-f">update</span>(entity, ctx):
     cam = ctx.camera                     <span class="tok-c"># the camera Play renders through</span>
     cam.follow(ctx.scene[<span class="tok-s">&quot;Player&quot;</span>])      <span class="tok-c"># smooth third-person follow</span></code></pre></div>
-<div class="table"><table><thead><tr><th>Member</th><th>Meaning</th></tr></thead><tbody><tr><td><code>cam.position</code></td><td>Eye <code>(x, y, z)</code>. Read it or assign it</td></tr><tr><td><code>cam.target</code></td><td>Look-at point <code>(x, y, z)</code></td></tr><tr><td><code>cam.fov</code></td><td>Vertical field of view in degrees (clamped to 1–179)</td></tr><tr><td><code>cam.look_at(point_or_entity)</code></td><td>Aim at a point or at an entity's position</td></tr><tr><td><code>cam.follow(entity, offset=(0, 3, 8), smooth=8.0, look_height=0.6)</code></td><td>Ease toward <code>entity + offset</code> and look at the entity. Call it every frame. <code>smooth=0</code> snaps</td></tr></tbody></table></div>
+<div class="table"><table><thead><tr><th>Member</th><th>Meaning</th></tr></thead><tbody><tr><td><code>cam.position</code></td><td>Eye <code>(x, y, z)</code>. Read it or assign it</td></tr><tr><td><code>cam.target</code></td><td>Look-at point <code>(x, y, z)</code></td></tr><tr><td><code>cam.fov</code></td><td>Vertical field of view in degrees (clamped to 1–179)</td></tr><tr><td><code>cam.look_at(point_or_entity, smooth=0.0)</code></td><td>Aim at a point or at an entity's position. With <code>smooth</code> above 0 (call it every frame) it turns there over a few frames</td></tr><tr><td><code>cam.follow(entity, offset=(0, 3, 8), smooth=8.0, look_height=0.6)</code></td><td>Ease toward <code>entity + offset</code> and look at the entity. Call it every frame. <code>smooth=0</code> snaps</td></tr><tr><td><code>cam.frame(targets, direction=None, padding=1.2, min_distance=3, max_distance=60, smooth=6.0)</code></td><td>Keep a group in frame (<a href="#target-groups-and-lock-on">below</a>)</td></tr><tr><td><code>cam.pick(candidates, current=None, step=None, max_distance=None, max_angle=None, in_sight=True, ignore=())</code></td><td>What's nearest the middle of the screen and in sight, or the next one left or right</td></tr><tr><td><code>cam.can_see(target, ignore=())</code></td><td>Whether it's on screen with nothing in the way</td></tr><tr><td><code>cam.to_screen(point_or_entity)</code></td><td>Where it shows, in <code>ctx.hud</code> pixels, or <code>None</code> behind the camera</td></tr></tbody></table></div>
 <p>The same API works in Oberon's Play mode and under <code>at.run_scene</code>.</p>
 <h3 id="recipes">Recipes<a class="anchor" href="#recipes" aria-label="Link to this section">#</a></h3>
 <p><strong>Fixed security camera that tracks the player</strong></p>
@@ -108,6 +108,45 @@ handy for quick tests, but a shipped game should always have a camera.</p>
 <div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">def</span> <span class="tok-f">update</span>(entity, ctx):
     goal = <span class="tok-n">35.0</span> <span class="tok-k">if</span> ctx.input.pressed(<span class="tok-s">&quot;z&quot;</span>) <span class="tok-k">else</span> <span class="tok-n">60.0</span>
     entity.camera.fov += (goal - entity.camera.fov) * <span class="tok-b">min</span>(<span class="tok-n">1.0</span>, <span class="tok-n">10</span> * ctx.time.delta)</code></pre></div>
+<h3 id="target-groups-and-lock-on">Target groups and lock-on<a class="anchor" href="#target-groups-and-lock-on" aria-label="Link to this section">#</a></h3>
+<p><code>cam.frame(targets)</code> keeps several things in frame: two players sharing a
+screen, a player and what they're fighting, a race pack. The camera looks
+at their centre and backs off just far enough that all of them fit (with
+a little room, <code>padding</code>), never closer than <code>min_distance</code> or farther
+than <code>max_distance</code>. Call it every frame. When the group changes, the
+camera glides to the new framing instead of jumping. A target is an
+entity, a name or a point; <code>(target, weight)</code> pulls the centre more or
+less, and <code>(target, weight, radius)</code> keeps more room round a big one.
+<code>direction</code> fixes the way the camera looks; without it the camera keeps
+the way it already faces.</p>
+<p><code>cam.pick(candidates)</code> returns the candidate nearest the middle of the
+screen that's in front of the camera, on screen and not hidden behind
+anything. <code>step=&quot;left&quot;</code> or <code>&quot;right&quot;</code> with <code>current=</code> returns the next one
+to that side, or <code>None</code> when there's nothing further. <code>ignore</code> lists what
+may stand in the way, such as the player in front of a third-person
+camera. <code>max_distance</code> (metres from the camera) and <code>max_angle</code> (degrees
+from the middle of the view, instead of "on screen") narrow it.</p>
+<p><strong>Lock-on</strong> built from them:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>FOES = (<span class="tok-s">&quot;Drone1&quot;</span>, <span class="tok-s">&quot;Drone2&quot;</span>, <span class="tok-s">&quot;Drone3&quot;</span>)
+
+<span class="tok-k">def</span> <span class="tok-f">update</span>(entity, ctx):
+    cam, me = ctx.camera, ctx.scene[<span class="tok-s">&quot;Player&quot;</span>]
+    lock = entity.state.get(<span class="tok-s">&quot;lock&quot;</span>)
+    <span class="tok-k">if</span> ctx.input.just_pressed(<span class="tok-s">&quot;tab&quot;</span>):
+        lock = <span class="tok-b">None</span> <span class="tok-k">if</span> lock <span class="tok-k">else</span> cam.pick(FOES, max_distance=<span class="tok-n">25</span>, ignore=me)
+    <span class="tok-k">elif</span> lock <span class="tok-k">and</span> ctx.input.just_pressed(<span class="tok-s">&quot;e&quot;</span>):
+        lock = cam.pick(FOES, current=lock, step=<span class="tok-s">&quot;right&quot;</span>, ignore=me) <span class="tok-k">or</span> lock
+    <span class="tok-k">elif</span> lock <span class="tok-k">and</span> ctx.input.just_pressed(<span class="tok-s">&quot;q&quot;</span>):
+        lock = cam.pick(FOES, current=lock, step=<span class="tok-s">&quot;left&quot;</span>, ignore=me) <span class="tok-k">or</span> lock
+    <span class="tok-k">if</span> lock <span class="tok-k">and</span> ctx.scene.find(lock) <span class="tok-k">is</span> <span class="tok-b">None</span>:
+        lock = <span class="tok-b">None</span>                                   <span class="tok-c"># it&#x27;s gone</span>
+    entity.state[<span class="tok-s">&quot;lock&quot;</span>] = lock
+    <span class="tok-k">if</span> lock:
+        cam.frame([me, (lock, <span class="tok-n">0.5</span>)], min_distance=<span class="tok-n">6</span>)  <span class="tok-c"># both in view, player nearer the middle</span>
+        x, y = cam.to_screen(lock) <span class="tok-k">or</span> (-<span class="tok-n">100</span>, -<span class="tok-n">100</span>)
+        ctx.hud.image(<span class="tok-s">&quot;builtin:ring&quot;</span>, x, y, size=(<span class="tok-n">40</span>, <span class="tok-n">40</span>), color=(<span class="tok-n">1</span>, <span class="tok-n">0.3</span>, <span class="tok-n">0.2</span>, <span class="tok-n">1</span>))
+    <span class="tok-k">else</span>:
+        cam.follow(me)</code></pre></div>
 <p>More: the <a href="../tutorials/third-person-camera.html">third-person camera tutorial</a>
 and the <a href="../tutorials/camera-rail.html">camera rail / cutscene tutorial</a>.</p>
 <h2 id="cameras-in-plain-python">Cameras in plain Python<a class="anchor" href="#cameras-in-plain-python" aria-label="Link to this section">#</a></h2>
@@ -117,7 +156,7 @@ and the <a href="../tutorials/camera-rail.html">camera rail / cutscene tutorial<
     <footer class="pager"><a class="prev" href="scripting.html"><small>Previous</small>Scripting</a><a class="next" href="graphics.html"><small>Next</small>Graphics</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/oberon/cameras.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#add-a-camera">Add a camera</a></li><li class="l2"><a href="#camera-fields">Camera fields</a></li><li class="l2"><a href="#see-what-the-camera-sees">See what the camera sees</a></li><li class="l2"><a href="#cameras-in-play-mode">Cameras in Play mode</a></li><li class="l2"><a href="#driving-a-camera-from-a-script">Driving a camera from a script</a></li><li class="l3"><a href="#recipes">Recipes</a></li><li class="l2"><a href="#cameras-in-plain-python">Cameras in plain Python</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#add-a-camera">Add a camera</a></li><li class="l2"><a href="#camera-fields">Camera fields</a></li><li class="l2"><a href="#see-what-the-camera-sees">See what the camera sees</a></li><li class="l2"><a href="#cameras-in-play-mode">Cameras in Play mode</a></li><li class="l2"><a href="#driving-a-camera-from-a-script">Driving a camera from a script</a></li><li class="l3"><a href="#recipes">Recipes</a></li><li class="l3"><a href="#target-groups-and-lock-on">Target groups and lock-on</a></li><li class="l2"><a href="#cameras-in-plain-python">Cameras in plain Python</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

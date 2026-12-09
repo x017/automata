@@ -1184,6 +1184,7 @@ on a background thread). Everything else is game code, or an example.
 | Hits | Hit volumes are queried in Rust each fixed step and swept from the last pose. They report through `on_hit` with the volume's name, so a game decides what a hit means. There's no health or damage in the engine; attributes already hold numbers. Done in L1a ✅. |
 | Time | One world time scale that every system follows, plus a per-entity override. Done in L1b ✅. |
 | Projectiles | Shots from a prefab with a Projectile, moved and swept in Rust (not rigid bodies), parked and reused. Hits come through the same `on_hit` as hit volumes. Done in L1c ✅. |
+| Camera targeting | A target group framed by its weighted centre and size, and picking what's nearest the middle of the screen and in sight (or the next left or right). Lock-on is a recipe on top. Done in L1d ✅. |
 | Streaming | A `.world.ron` grid of cell scenes loaded on a background thread. f32 positions are fine within a few kilometres. Moving the world's origin is only worth doing if worlds grow past that. |
 
 ### Still open

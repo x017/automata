@@ -72,6 +72,35 @@ class Camera3D:
     def target(self) -> Vec3: ...
     @property
     def fov(self) -> float: ...
+    def to_screen(
+        self, point: Any, size: tuple[float, float] = (1280.0, 720.0)
+    ) -> Optional[tuple[float, float]]:
+        """Where a point (or an entity) shows on a screen ``size`` pixels
+        big, in pixels from the top-left; None behind the eye."""
+    def frame_group(
+        self,
+        targets: list[Any],
+        direction: Optional[Vec3] = None,
+        padding: float = 1.2,
+        min_distance: float = 3.0,
+        max_distance: float = 60.0,
+        size: tuple[float, float] = (1280.0, 720.0),
+    ) -> Camera3D:
+        """The camera that keeps ``targets`` (points, entities, or
+        ``(target, weight[, radius])``) in frame."""
+    def pick(
+        self,
+        candidates: list[Any],
+        current: Optional[int] = None,
+        step: Optional[str] = None,
+        max_distance: Optional[float] = None,
+        max_angle: Optional[float] = None,
+        size: tuple[float, float] = (1280.0, 720.0),
+    ) -> Optional[int]:
+        """The index of the candidate nearest the middle of the screen, or
+        with ``step="left"``/``"right"`` the next one from ``current``."""
+    def eased(self, goal: Camera3D, rate: float, dt: float) -> Camera3D:
+        """Part of the way to ``goal``: ``1 - e^(-rate*dt)`` of the gap."""
 
 class Camera2D:
     """An orthographic 2D camera."""

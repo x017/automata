@@ -86,6 +86,18 @@ Read-only properties: `position`, `target`, `fov` / `center`,
 `half_height`. The first camera entity in the scene wins each frame;
 replace per frame via `EntityView.camera_3d`.
 
+Targeting helpers on `Camera3D` (see [Cameras → Target groups](guides/cameras.md#target-groups-and-picking-targets)):
+
+```python
+cam.to_screen(point, size=(1280, 720)) -> (x, y) | None   # pixels from top-left; None behind
+cam.frame_group(targets, direction=None, padding=1.2, min_distance=3.0,
+                max_distance=60.0, size=(1280, 720)) -> Camera3D
+# targets: points, entities, or (target, weight) / (target, weight, radius)
+cam.pick(candidates, current=None, step=None, max_distance=None, max_angle=None,
+         size=(1280, 720)) -> int | None     # step: "left" | "right" | None
+cam.eased(goal, rate, dt) -> Camera3D        # 1 - e^(-rate*dt) of the way; rate 0 snaps
+```
+
 ### 2D: sprites, tilemaps, follow camera
 
 ```text
@@ -1348,9 +1360,13 @@ scripts have run. That's the same model as Oberon's Play mode, from the same
 module (`automata.script_api`).
 
 **`ScriptCamera`**: `position`, `target`, `fov` (read/assign),
-`look_at(point_or_entity)`, and
-`follow(entity, offset=(0, 3, 8), smooth=8.0, look_height=0.6)`. Several
-writes in one frame accumulate. The same API exists in Oberon's Play mode.
+`look_at(point_or_entity, smooth=0.0)`,
+`follow(entity, offset=(0, 3, 8), smooth=8.0, look_height=0.6)`,
+`frame(targets, direction=None, padding=1.2, min_distance=3.0, max_distance=60.0, smooth=6.0)`,
+`pick(candidates, current=None, step=None, max_distance=None, max_angle=None, in_sight=True, ignore=())`,
+`can_see(target, ignore=())` and `to_screen(point_or_entity)` (HUD pixels,
+or `None` behind it). Targets and candidates are entities, names or
+points. Several writes in one frame accumulate. The same API exists in Oberon's Play mode.
 See [Oberon: Cameras](oberon/cameras.md).
 
 ### AI helpers (`ctx.ai`, `automata.ai`)

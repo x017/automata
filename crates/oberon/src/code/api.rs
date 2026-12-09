@@ -946,14 +946,38 @@ const CAMERA: &[Member] = &[
     prop("fov", "float", "Vertical field of view in degrees.", None),
     meth(
         "look_at",
-        "(point_or_entity) -> None",
-        "Aims the camera at a point or an entity.",
+        "(point_or_entity, smooth=0.0) -> None",
+        "Aims the camera at a point or an entity; smooth above 0 turns there over a few frames.",
         None,
     ),
     meth(
         "follow",
         "(entity, offset=(0, 3, 8), smooth=8.0, look_height=0.6) -> None",
         "Eases toward entity + offset and looks at it; call every update.",
+        None,
+    ),
+    meth(
+        "frame",
+        "(targets, direction=None, padding=1.2, min_distance=3, max_distance=60, smooth=6.0) -> None",
+        "Keeps a group in frame (two players, a player and a target); (target, weight) pulls the centre more.",
+        None,
+    ),
+    meth(
+        "pick",
+        "(candidates, current=None, step=None, max_distance=None, max_angle=None, in_sight=True, ignore=()) -> Any",
+        "The candidate nearest the middle of the screen and in sight; step=\"left\"/\"right\" takes the next one.",
+        None,
+    ),
+    meth(
+        "can_see",
+        "(target, ignore=()) -> bool",
+        "Whether an entity or point is on screen with nothing in the way.",
+        None,
+    ),
+    meth(
+        "to_screen",
+        "(point_or_entity) -> (x, y) | None",
+        "Where it shows on screen in HUD pixels (None behind the camera), for markers.",
         None,
     ),
 ];

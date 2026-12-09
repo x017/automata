@@ -79,8 +79,12 @@ def update(entity, ctx):
 | `cam.position` | Eye `(x, y, z)`. Read it or assign it |
 | `cam.target` | Look-at point `(x, y, z)` |
 | `cam.fov` | Vertical field of view in degrees (clamped to 1–179) |
-| `cam.look_at(point_or_entity)` | Aim at a point or at an entity's position |
+| `cam.look_at(point_or_entity, smooth=0.0)` | Aim at a point or at an entity's position. With `smooth` above 0 (call it every frame) it turns there over a few frames |
 | `cam.follow(entity, offset=(0, 3, 8), smooth=8.0, look_height=0.6)` | Ease toward `entity + offset` and look at the entity. Call it every frame. `smooth=0` snaps |
+| `cam.frame(targets, direction=None, padding=1.2, min_distance=3, max_distance=60, smooth=6.0)` | Keep a group in frame ([below](#target-groups-and-lock-on)) |
+| `cam.pick(candidates, current=None, step=None, max_distance=None, max_angle=None, in_sight=True, ignore=())` | What's nearest the middle of the screen and in sight, or the next one left or right |
+| `cam.can_see(target, ignore=())` | Whether it's on screen with nothing in the way |
+| `cam.to_screen(point_or_entity)` | Where it shows, in `ctx.hud` pixels, or `None` behind the camera |
 
 The same API works in Oberon's Play mode and under `at.run_scene`.
 
@@ -128,6 +132,52 @@ def update(entity, ctx):
 def update(entity, ctx):
     goal = 35.0 if ctx.input.pressed("z") else 60.0
     entity.camera.fov += (goal - entity.camera.fov) * min(1.0, 10 * ctx.time.delta)
+```
+
+### Target groups and lock-on
+
+`cam.frame(targets)` keeps several things in frame: two players sharing a
+screen, a player and what they're fighting, a race pack. The camera looks
+at their centre and backs off just far enough that all of them fit (with
+a little room, `padding`), never closer than `min_distance` or farther
+than `max_distance`. Call it every frame. When the group changes, the
+camera glides to the new framing instead of jumping. A target is an
+entity, a name or a point; `(target, weight)` pulls the centre more or
+less, and `(target, weight, radius)` keeps more room round a big one.
+`direction` fixes the way the camera looks; without it the camera keeps
+the way it already faces.
+
+`cam.pick(candidates)` returns the candidate nearest the middle of the
+screen that's in front of the camera, on screen and not hidden behind
+anything. `step="left"` or `"right"` with `current=` returns the next one
+to that side, or `None` when there's nothing further. `ignore` lists what
+may stand in the way, such as the player in front of a third-person
+camera. `max_distance` (metres from the camera) and `max_angle` (degrees
+from the middle of the view, instead of "on screen") narrow it.
+
+**Lock-on** built from them:
+
+```python
+FOES = ("Drone1", "Drone2", "Drone3")
+
+def update(entity, ctx):
+    cam, me = ctx.camera, ctx.scene["Player"]
+    lock = entity.state.get("lock")
+    if ctx.input.just_pressed("tab"):
+        lock = None if lock else cam.pick(FOES, max_distance=25, ignore=me)
+    elif lock and ctx.input.just_pressed("e"):
+        lock = cam.pick(FOES, current=lock, step="right", ignore=me) or lock
+    elif lock and ctx.input.just_pressed("q"):
+        lock = cam.pick(FOES, current=lock, step="left", ignore=me) or lock
+    if lock and ctx.scene.find(lock) is None:
+        lock = None                                   # it's gone
+    entity.state["lock"] = lock
+    if lock:
+        cam.frame([me, (lock, 0.5)], min_distance=6)  # both in view, player nearer the middle
+        x, y = cam.to_screen(lock) or (-100, -100)
+        ctx.hud.image("builtin:ring", x, y, size=(40, 40), color=(1, 0.3, 0.2, 1))
+    else:
+        cam.follow(me)
 ```
 
 More: the [third-person camera tutorial](../tutorials/third-person-camera.md)

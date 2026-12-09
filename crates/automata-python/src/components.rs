@@ -5,7 +5,7 @@
 use automata_renderer::{Camera2D, Camera3D, Environment, PostEffects, Tonemapping, Water};
 use automata_scene::{DirectionalLight, PointLight, SpotLight, Transform};
 use glam::{EulerRot, Quat, Vec2, Vec3};
-use pyo3::exceptions::PyTypeError;
+use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 
 /// Converts a Python 3-tuple of floats to a `Vec3`.
@@ -145,6 +145,170 @@ impl PyCamera3D {
     fn fov(&self) -> f32 {
         self.inner.fov_y_degrees
     }
+
+    /// Where `point` (a point or an entity) shows on a screen `size`
+    /// pixels big: `(x, y)` in pixels from the top-left, like the HUD's
+    /// (off screen outside it), or None behind the eye.
+    #[pyo3(signature = (point, size = (1280.0, 720.0)))]
+    #[allow(clippy::wrong_self_convention)] // pyo3 takes &self
+    fn to_screen(
+        &self,
+        point: &Bound<'_, PyAny>,
+        size: (f32, f32),
+    ) -> PyResult<Option<(f32, f32)>> {
+        let p = camera_point(point)?;
+        let (w, h) = screen_size(size)?;
+        Ok(self
+            .inner
+            .to_view(p, w / h)
+            .map(|s| (f32::midpoint(s.x, 1.0) * w, f32::midpoint(1.0, -s.y) * h)))
+    }
+
+    /// The camera that keeps `targets` in frame: each a point, an entity,
+    /// or `(point_or_entity, weight)` / `(point_or_entity, weight, radius)`
+    /// (weight 1 and a 1 m margin otherwise). It looks at their weighted
+    /// centre along `direction` (else its own) from just far enough back
+    /// that all fit on a screen `size` pixels big, times `padding`,
+    /// between the distance limits. Ease towards it with :meth:`eased`.
+    #[pyo3(signature = (targets, direction = None, padding = 1.2, min_distance = 3.0, max_distance = 60.0, size = (1280.0, 720.0)))]
+    #[allow(clippy::needless_pass_by_value)] // Python arguments
+    fn frame_group(
+        &self,
+        targets: Vec<Bound<'_, PyAny>>,
+        direction: Option<(f32, f32, f32)>,
+        padding: f32,
+        min_distance: f32,
+        max_distance: f32,
+        size: (f32, f32),
+    ) -> PyResult<Self> {
+        let (w, h) = screen_size(size)?;
+        let group = targets
+            .iter()
+            .map(group_target)
+            .collect::<PyResult<Vec<_>>>()?;
+        let framing = automata_renderer::GroupFraming {
+            direction: direction.map(vec3_of),
+            padding,
+            min_distance,
+            max_distance,
+        };
+        Ok(Self {
+            inner: self.inner.frame_group(&group, &framing, w / h),
+        })
+    }
+
+    /// The index of the candidate (points or entities) nearest the middle
+    /// of the screen, in front and on screen (or within `max_angle`
+    /// degrees of the view), within `max_distance` of the eye; with
+    /// `step="left"` / `"right"`, the next one that side of `current` (an
+    /// index). None when nothing qualifies. Leave out what can't be seen
+    /// (a raycast) before asking.
+    #[pyo3(signature = (candidates, current = None, step = None, max_distance = None, max_angle = None, size = (1280.0, 720.0)))]
+    #[allow(clippy::needless_pass_by_value)] // Python arguments
+    fn pick(
+        &self,
+        candidates: Vec<Bound<'_, PyAny>>,
+        current: Option<usize>,
+        step: Option<&str>,
+        max_distance: Option<f32>,
+        max_angle: Option<f32>,
+        size: (f32, f32),
+    ) -> PyResult<Option<usize>> {
+        let (w, h) = screen_size(size)?;
+        let points = candidates
+            .iter()
+            .map(camera_point)
+            .collect::<PyResult<Vec<_>>>()?;
+        let step = match step.map(str::to_ascii_lowercase).as_deref() {
+            None | Some("" | "nearest") => automata_renderer::PickStep::Nearest,
+            Some("left") => automata_renderer::PickStep::Left,
+            Some("right") => automata_renderer::PickStep::Right,
+            Some(other) => {
+                return Err(PyValueError::new_err(format!(
+                    "step is \"left\", \"right\" or None, not {other:?}"
+                )))
+            }
+        };
+        let pick = automata_renderer::TargetPick {
+            current,
+            step,
+            max_distance,
+            max_angle,
+        };
+        Ok(self.inner.pick_target(&points, w / h, &pick, |_| true))
+    }
+
+    /// This camera moved part of the way to `goal` (eye, target and field
+    /// of view), closing `1 - e^(-rate·dt)` of the gap: the same at any
+    /// frame rate, never overshooting. `rate` 0 snaps.
+    fn eased(&self, goal: &Self, rate: f32, dt: f32) -> Self {
+        Self {
+            inner: self.inner.ease_towards(&goal.inner, rate, dt),
+        }
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "Camera3D(position={:?}, target={:?}, fov={})",
+            tuple_of(self.inner.position),
+            tuple_of(self.inner.target),
+            self.inner.fov_y_degrees
+        )
+    }
+}
+
+/// A screen size in pixels, both above 0.
+fn screen_size((w, h): (f32, f32)) -> PyResult<(f32, f32)> {
+    if w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0 {
+        Ok((w, h))
+    } else {
+        Err(PyValueError::new_err(format!(
+            "size is (width, height) in pixels, above 0, not ({w}, {h})"
+        )))
+    }
+}
+
+/// A point, or an entity's position (anything with `transform.position`).
+fn camera_point(obj: &Bound<'_, PyAny>) -> PyResult<Vec3> {
+    if let Ok(t) = obj.getattr("transform") {
+        let p: (f32, f32, f32) = t.getattr("position")?.extract()?;
+        return Ok(vec3_of(p));
+    }
+    let p: Vec<f32> = obj
+        .extract()
+        .map_err(|_| PyTypeError::new_err("expected a point (x, y, z) or an entity"))?;
+    match p.as_slice() {
+        [x, y, z] if p.iter().all(|v| v.is_finite()) => Ok(Vec3::new(*x, *y, *z)),
+        _ => Err(PyValueError::new_err(format!(
+            "a point is 3 finite numbers, got {p:?}"
+        ))),
+    }
+}
+
+/// A target-group member: a point or entity, or `(it, weight[, radius])`.
+fn group_target(obj: &Bound<'_, PyAny>) -> PyResult<automata_renderer::GroupTarget> {
+    if let Ok(tuple) = obj.cast::<pyo3::types::PyTuple>() {
+        let n = tuple.len();
+        let first = tuple.get_item(0).ok();
+        let nested = first.as_ref().is_some_and(|f| {
+            f.hasattr("transform").unwrap_or(false) || f.extract::<Vec<f32>>().is_ok()
+        });
+        if nested && (n == 2 || n == 3) {
+            let mut t = automata_renderer::GroupTarget::at(camera_point(&tuple.get_item(0)?)?);
+            t.weight = tuple.get_item(1)?.extract()?;
+            if n == 3 {
+                t.radius = tuple.get_item(2)?.extract()?;
+            }
+            if !(t.weight.is_finite() && t.weight >= 0.0 && t.radius.is_finite() && t.radius >= 0.0)
+            {
+                return Err(PyValueError::new_err(
+                    "a target's weight and radius are numbers from 0",
+                ));
+            }
+            return Ok(t);
+        }
+    }
+    Ok(automata_renderer::GroupTarget::at(camera_point(obj)?))
 }
 
 impl PyCamera3D {

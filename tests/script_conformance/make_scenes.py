@@ -47,6 +47,15 @@ def scenes():
     yield "camera", s
 
     s = at.Scene()
+    s.add(scripted("Cam", "aim.py", (0.0, 1.0, 10.0))
+          .add(at.Camera3D(position=(0.0, 1.0, 10.0), target=(0.0, 1.0, 0.0), fov=60.0)))
+    for name, x, z in (("Left", -3.0, 0.0), ("Middle", 0.4, 0.0), ("Right", 4.0, 0.0),
+                       ("Hidden", -0.6, -6.0)):
+        s.add(plain(name, (x, 1.0, z)).add(at.Collider3D.cuboid(0.6, 1.8, 0.6)))
+    s.add(plain("Wall", (-0.6, 1.0, -4.0)).add(at.Collider3D.cuboid(2.0, 3.0, 0.2)))
+    yield "camera_targeting", s
+
+    s = at.Scene()
     s.add(plain("Wall", (0.0, 1.0, -5.0)).add(at.Collider3D.cuboid(1.0, 1.0, 1.0)))
     s.add(scripted("Shooter", "shooter.py", (0.0, 1.0, 0.0)))
     yield "raycast", s
