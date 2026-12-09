@@ -725,6 +725,13 @@ pub struct FrameWrites {
 /// Shared write buffer between the per-frame views and the game loop.
 pub type WriteQueue = Rc<RefCell<FrameWrites>>;
 
+/// A write map's entries in entity order.
+fn by_entity<T>(map: HashMap<u64, T>) -> Vec<(u64, T)> {
+    let mut entries: Vec<(u64, T)> = map.into_iter().collect();
+    entries.sort_unstable_by_key(|(bits, _)| *bits);
+    entries
+}
+
 /// Applies buffered writes to the ECS scene.
 #[allow(clippy::too_many_lines)] // one step per kind of component
 pub fn apply_writes(scene: &mut Scene, writes: &WriteQueue) {
@@ -749,22 +756,25 @@ pub fn apply_writes(scene: &mut Scene, writes: &WriteQueue) {
             }
         }
     }
-    for (bits, visible) in drained.visibility {
+    // Inserting a component can move an entity to another archetype, which
+    // changes iteration order; go by entity, not hash order, so a run
+    // repeats exactly.
+    for (bits, visible) in by_entity(drained.visibility) {
         if let Some(entity) = EntityId::from_bits(bits) {
             automata_scene::set_visible(scene.world_mut(), entity, visible);
         }
     }
-    for (bits, velocity) in drained.character_velocities {
+    for (bits, velocity) in by_entity(drained.character_velocities) {
         if let Some(entity) = EntityId::from_bits(bits) {
             let _ = scene.world_mut().insert_one(entity, velocity);
         }
     }
-    for (bits, camera) in drained.cameras_3d {
+    for (bits, camera) in by_entity(drained.cameras_3d) {
         if let Some(entity) = EntityId::from_bits(bits) {
             let _ = scene.world_mut().insert_one(entity, camera);
         }
     }
-    for (bits, map) in drained.attributes {
+    for (bits, map) in by_entity(drained.attributes) {
         if let Some(entity) = EntityId::from_bits(bits) {
             if scene.world().contains(entity) {
                 let _ = scene.world_mut().insert_one(entity, Attributes(map));

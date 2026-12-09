@@ -69,8 +69,9 @@ def test_a_headless_run_shows_fast_pellets_and_settled_crates():
             for name in ("Plain Hopper", "Fast Hopper"):
                 seen[name] = dict(ctx.scene[name].attributes.items())
         # Where the first plain pellet and the gate were, for the failure
-        # message (it went through in every local run; CI saw it stopped
-        # once, unexplained).
+        # message. (Runs used to differ now and then, because the order the
+        # physics bodies were made in changed from run to run; they repeat
+        # exactly now.)
         pellet = ctx.scene.find("Plain Hopper Pellet 1")
         if pellet is not None and frame < 80:
             seen.setdefault("trace", []).append(

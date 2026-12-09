@@ -117,24 +117,32 @@ pub struct Parent(pub hecs::Entity);
 /// treating the revisited entity as a root. Stale [`GlobalTransform`]
 /// components on entities without a [`Transform`] are removed.
 pub fn propagate_transforms(world: &mut SceneWorld) {
-    // Collect locals and parents in one immutable pass.
+    // Collect locals and parents in one immutable pass, remembering the
+    // world's own order.
     let mut locals: HashMap<hecs::Entity, (Mat4, Option<hecs::Entity>)> = HashMap::new();
+    let mut order = Vec::new();
     for (entity, transform) in &mut world.query::<(hecs::Entity, &Transform)>() {
         let parent = world.get::<&Parent>(entity).ok().map(|p| p.0);
         locals.insert(entity, (transform.to_matrix(), parent));
+        order.push(entity);
     }
 
     // Resolve each entity's global matrix, memoizing up the parent chain.
     let mut memo: HashMap<hecs::Entity, Mat4> = HashMap::with_capacity(locals.len());
-    for entity in locals.keys().copied().collect::<Vec<_>>() {
+    for &entity in &order {
         let mut visiting = HashSet::new();
         resolve_global(entity, &locals, &mut memo, &mut visiting);
     }
 
-    // Write back: insert_or_replace GlobalTransform on transformed entities.
-    for (entity, global) in memo {
-        // `insert_one` replaces an existing component of the same type.
-        let _ = world.insert_one(entity, GlobalTransform(global));
+    // Write back in the world's order, not the map's: adding a
+    // GlobalTransform moves an entity to another archetype, and doing that
+    // in hash order would shuffle iteration order (and so the order the
+    // physics world creates bodies in) differently every run.
+    for entity in order {
+        if let Some(&global) = memo.get(&entity) {
+            // `insert_one` replaces an existing component of the same type.
+            let _ = world.insert_one(entity, GlobalTransform(global));
+        }
     }
 
     // Remove GlobalTransform from entities that lost their Transform.
@@ -293,5 +301,24 @@ mod tests {
         scene.world_mut().remove_one::<Transform>(e).unwrap();
         scene.update();
         assert!(scene.world().get::<&GlobalTransform>(e).is_err());
+    }
+
+    #[test]
+    fn first_transforms_keep_the_order_entities_were_made_in() {
+        // Adding GlobalTransform moves each entity to a new archetype; doing
+        // it in hash order used to shuffle iteration order run to run (and
+        // with it the order physics made bodies in).
+        let mut scene = Scene::new();
+        let made: Vec<hecs::Entity> = (0..64u8)
+            .map(|i| scene.spawn((Transform::from_position(Vec3::splat(f32::from(i))),)))
+            .collect();
+        scene.update();
+        let order: Vec<hecs::Entity> = scene
+            .world()
+            .query::<(hecs::Entity, &GlobalTransform)>()
+            .iter()
+            .map(|(e, _)| e)
+            .collect();
+        assert_eq!(order, made);
     }
 }
