@@ -1138,7 +1138,7 @@ Status: K1, K2 and K3 are done.
   Every edit is an undo step of the file's text, which Edit as Text shows.
   The Shader Lab's hologram, dissolve and lava materials are graphs now.
 
-Next is track L (#14), starting with L1a.
+Track L (#14) followed: L1a–L1d, L2a and L2b are done; L3 is next.
 
 ### Still open
 
@@ -1186,6 +1186,7 @@ on a background thread). Everything else is game code, or an example.
 | Projectiles | Shots from a prefab with a Projectile, moved and swept in Rust (not rigid bodies), parked and reused. Hits come through the same `on_hit` as hit volumes. Done in L1c ✅. |
 | Camera targeting | A target group framed by its weighted centre and size, and picking what's nearest the middle of the screen and in sight (or the next left or right). Lock-on is a recipe on top. Done in L1d ✅. |
 | Streaming | A `.world.ron` grid of cell scenes loaded on a background thread. f32 positions are fine within a few kilometres. Moving the world's origin is only worth doing if worlds grow past that. Done in L2a ✅ (no origin moving). |
+| Editing a world | Cells open into the one editor document beside the main scene, so every tool works across them; each entity belongs to the main scene or one cell, by where it came from and where it is. Saving writes only changed cells; Play streams the world as edited. Done in L2b ✅. |
 
 ### Still open
 

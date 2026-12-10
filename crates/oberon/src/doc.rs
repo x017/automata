@@ -17,8 +17,10 @@ use automata_core::{EntityData, MeshVisualData, PrimitiveData, SceneFile, Transf
 
 mod modular;
 mod prefab_paint;
+mod world;
 pub use modular::{local_corners, ArraySpec, DropPlan};
 pub use prefab_paint::SurfaceProbe;
+pub use world::{Owner, WorldAction, WorldEdit, WorldSettings};
 
 /// The maximum number of undo snapshots retained.
 const UNDO_LIMIT: usize = 100;
@@ -77,13 +79,19 @@ pub struct Document {
     /// Entities the Animation panel poses (see [`Document::set_pose`]),
     /// by id.
     posed: HashMap<u64, Posed>,
+    /// The streamed world open for editing (see [`world`]).
+    world: Option<WorldEdit>,
+    /// The world file the streamer names, and why it can't be read.
+    world_problem: Option<(String, String)>,
 }
 
-/// An undo step: the scene as RON, and each entity's id.
+/// An undo step: the scene as RON, each entity's id, and the world's
+/// cells as they were.
 #[derive(Debug, Clone, PartialEq)]
 struct Snapshot {
     ron: String,
     ids: Vec<u64>,
+    world: Option<world::WorldSnap>,
 }
 
 /// An entity shown in a keyframe clip's pose: its own values, the
@@ -1033,6 +1041,16 @@ impl BrushTool {
     }
 }
 
+/// Where a terrain lies, if it's laid flat (not turned or scaled), as
+/// terrains joined edge to edge must be: its centre and half its side.
+fn flat_terrain_at(data: &EntityData) -> Option<(glam::Vec3, f32)> {
+    let terrain = data.terrain.as_ref()?;
+    let t = data.transform.unwrap_or_default();
+    let flat = t.rotation_euler.iter().all(|r| r.abs() < 1e-4)
+        && t.scale.iter().all(|s| (s - 1.0).abs() < 1e-4);
+    flat.then(|| (glam::Vec3::from(t.position), terrain.size * 0.5))
+}
+
 /// One terrain brush dab at world `point` (see [`Document::brush`]): how
 /// far each tool goes per dab scales with the brush, so strokes feel the
 /// same at any size.
@@ -1306,6 +1324,8 @@ impl Document {
             notes: Vec::new(),
             attach_frames: HashMap::new(),
             posed: HashMap::new(),
+            world: None,
+            world_problem: None,
         }
     }
 
@@ -1585,11 +1605,13 @@ impl Document {
     }
 
     /// A copy of the document for play mode: the same entities, ids,
-    /// selection, path and dirty flag, without the undo history.
+    /// selection, path and dirty flag, without the undo history. A
+    /// streamed world's open cells stay out: Play streams them (see
+    /// [`Document::world_unsaved`]).
     #[must_use]
     pub fn play_copy(&self) -> Self {
         Self {
-            entities: self.saved_entities(),
+            entities: self.main_entities(),
             next_id: self.next_id,
             path: self.path.clone(),
             selected: self.selected,
@@ -1604,6 +1626,8 @@ impl Document {
             notes: Vec::new(),
             attach_frames: HashMap::new(),
             posed: HashMap::new(),
+            world: None,
+            world_problem: None,
         }
     }
 
@@ -1742,7 +1766,11 @@ impl Document {
         }
         .to_ron()
         .unwrap_or_default();
-        Snapshot { ron, ids }
+        Snapshot {
+            ron,
+            ids,
+            world: self.world_snap(),
+        }
     }
 
     fn push_undo(&mut self) {
@@ -2062,8 +2090,94 @@ impl Document {
     /// Grass, or else its Scatter; terrain tools sculpt or paint its
     /// Terrain (Flatten levels to the height of `anchor`, where the
     /// stroke began). Part of a stroke: one undo step per stroke.
+    ///
+    /// Terrain tools reach the terrains beside it too (a streamed world's
+    /// cells, or any terrains laid edge to edge): each under the brush gets
+    /// the dab, then their shared edges are joined so no seam opens.
     #[allow(clippy::too_many_arguments)]
     pub fn brush(
+        &mut self,
+        id: u64,
+        tool: BrushTool,
+        point: [f32; 3],
+        normal: [f32; 3],
+        radius: f32,
+        strength: f32,
+        anchor: [f32; 3],
+    ) -> bool {
+        let changed = self.brush_one(id, tool, point, normal, radius, strength, anchor);
+        let flat = self
+            .index_of(id)
+            .is_some_and(|i| flat_terrain_at(&self.entities[i].data).is_some());
+        if !tool.is_terrain() || !flat {
+            return changed;
+        }
+        let others: Vec<u64> = self
+            .entities
+            .iter()
+            .filter(|e| e.id != id)
+            .filter(|e| {
+                flat_terrain_at(&e.data).is_some_and(|(centre, half)| {
+                    let dx = (point[0] - centre.x).abs() - half;
+                    let dz = (point[2] - centre.z).abs() - half;
+                    dx.max(0.0).hypot(dz.max(0.0)) <= radius
+                })
+            })
+            .map(|e| e.id)
+            .collect();
+        let mut touched = vec![id];
+        for other in others {
+            if self.brush_one(other, tool, point, normal, radius, strength, anchor) {
+                touched.push(other);
+            }
+        }
+        if touched.len() > 1 {
+            self.join_terrains(&touched);
+        }
+        changed || touched.len() > 1
+    }
+
+    /// Joins the edges of terrains (by id) that lie side by side: each
+    /// takes the first one's edge (the terrain being painted), or the
+    /// earlier one's in the list, and learns the heights past it.
+    fn join_terrains(&mut self, ids: &[u64]) {
+        for (n, &b) in ids.iter().enumerate().skip(1) {
+            for &a in &ids[..n] {
+                let (Some(ia), Some(ib)) = (self.index_of(a), self.index_of(b)) else {
+                    continue;
+                };
+                let (Some((pa, _)), Some((pb, _))) = (
+                    flat_terrain_at(&self.entities[ia].data),
+                    flat_terrain_at(&self.entities[ib].data),
+                ) else {
+                    continue;
+                };
+                let (Some(ta), Some(tb)) = (
+                    self.entities[ia].data.terrain.clone(),
+                    self.entities[ib].data.terrain.clone(),
+                ) else {
+                    continue;
+                };
+                let mut joined = false;
+                self.modify(b, true, |d| {
+                    if let Some(t) = &mut d.terrain {
+                        joined = t.stitch(pb, &ta, pa, true).is_some();
+                    }
+                });
+                if joined {
+                    let tb = self.entities[ib].data.terrain.clone().unwrap_or(tb);
+                    self.modify(a, true, |d| {
+                        if let Some(t) = &mut d.terrain {
+                            t.stitch(pa, &tb, pb, false);
+                        }
+                    });
+                }
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn brush_one(
         &mut self,
         id: u64,
         tool: BrushTool,
@@ -2867,6 +2981,7 @@ impl Document {
         let Ok(file) = SceneFile::from_ron(&snap.ron) else {
             return;
         };
+        self.put_world_back(snap.world.as_ref());
         let mut unique = snap.ids.clone();
         unique.sort_unstable();
         unique.dedup();
@@ -3511,8 +3626,25 @@ impl Document {
     /// Serializes the document to RON text (the entities' own values, not
     /// a clip's pose).
     pub fn to_ron(&self) -> Result<String, automata_core::SceneFileError> {
+        if self.world.is_some() {
+            // The main scene only: the cells are files of their own.
+            return self
+                .scene_file_from(self.main_entities().into_iter().map(|e| e.data))
+                .to_ron();
+        }
         if self.posed.is_empty() {
             return self.to_scene_file().to_ron();
+        }
+        self.scene_file_from(self.saved_entities().into_iter().map(|e| e.data))
+            .to_ron()
+    }
+
+    /// The text an autosave keeps: like [`Document::to_ron`], but with a
+    /// world's open cells in it too (an autosave is one file, so they come
+    /// back as ordinary entities of the main scene).
+    pub fn autosave_ron(&self) -> Result<String, automata_core::SceneFileError> {
+        if self.world.is_none() {
+            return self.to_ron();
         }
         self.scene_file_from(self.saved_entities().into_iter().map(|e| e.data))
             .to_ron()
@@ -3526,8 +3658,14 @@ impl Document {
                 std::io::Error::new(std::io::ErrorKind::NotFound, "no scene path")
             })?,
         };
+        self.prepare_world_save();
         std::fs::write(&target, self.to_ron().unwrap_or_default())?;
         self.path = Some(target.clone());
+        let problems = self.save_world();
+        if let Some(first) = problems.first() {
+            self.notes.extend(problems.iter().skip(1).cloned());
+            return Err(std::io::Error::other(first.clone()));
+        }
         self.dirty = false;
         Ok(target)
     }
@@ -3542,6 +3680,7 @@ impl Document {
                 // Instances follow their prefab files, which may have
                 // changed since the scene was saved.
                 doc.sync_prefabs_from_files();
+                doc.sync_world();
                 doc
             })
     }

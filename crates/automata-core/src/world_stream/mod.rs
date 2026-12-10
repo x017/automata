@@ -365,6 +365,20 @@ pub struct Streaming {
     /// A world file that failed to open (not retried every frame).
     failed: Option<String>,
     focus: Option<Focus>,
+    /// An editor's unsaved world: used in place of the files.
+    unsaved: Option<Unsaved>,
+}
+
+/// A world an editor has open and hasn't saved: its file and the cells
+/// edited, as scene text (see [`Streaming::set_unsaved`]).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Unsaved {
+    /// The world file's name, as the streamer names it.
+    pub path: String,
+    /// The world file as edited.
+    pub file: WorldFile,
+    /// Cells as edited (scene text), in place of their files.
+    pub cells: BTreeMap<Cell, String>,
 }
 
 impl Streaming {
@@ -372,6 +386,12 @@ impl Streaming {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Streams `unsaved` in place of its files from the next world opened
+    /// (an editor playing a world it hasn't saved).
+    pub fn set_unsaved(&mut self, unsaved: Option<Unsaved>) {
+        self.unsaved = unsaved;
     }
 
     /// Runs a frame of streaming over `world` (after the frame's scripts,
@@ -398,7 +418,15 @@ impl Streaming {
             if self.failed.as_deref() == Some(streamer.file.as_str()) {
                 return;
             }
-            match WorldStream::open(&streamer.file) {
+            let opened = match self.unsaved.as_ref().filter(|u| u.path == streamer.file) {
+                Some(unsaved) => {
+                    let mut stream = WorldStream::with_file(&unsaved.path, unsaved.file.clone());
+                    stream.set_overrides(unsaved.cells.clone());
+                    Ok(stream)
+                }
+                None => WorldStream::open(&streamer.file),
+            };
+            match opened {
                 Ok(mut stream) => {
                     if let Some(memory) = self.parked.remove(&streamer.file) {
                         stream.set_memory_quietly(memory);
@@ -670,6 +698,76 @@ mod tests {
             Vec3::new(5.0, 2.0, 1.0),
             "a focus entity that's gone falls back"
         );
+    }
+
+    #[test]
+    fn an_editors_unsaved_cells_stream_in_place_of_their_files() {
+        use crate::scene_file::{EntityData, SceneFile, TransformData};
+        let dir = std::env::temp_dir().join(format!("automata-unsaved-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("w")).unwrap();
+        let path = dir.join("w.world.ron").to_string_lossy().into_owned();
+        let scene = |name: &str, x: f32| {
+            SceneFile {
+                version: 1,
+                entities: vec![EntityData {
+                    name: Some(name.into()),
+                    transform: Some(TransformData::from(
+                        automata_scene::Transform::from_position(Vec3::new(x, 0.0, 5.0)),
+                    )),
+                    ..EntityData::default()
+                }],
+            }
+            .to_ron()
+            .unwrap()
+        };
+        // On disk: one cell, with "Saved" in it.
+        let on_disk = WorldFile {
+            cell_size: 10.0,
+            far_distance: 0.0,
+            cells: vec![(0, 0)],
+            ..WorldFile::default()
+        };
+        std::fs::write(&path, on_disk.to_ron().unwrap()).unwrap();
+        std::fs::write(dir.join("w/0_0.cell.ron"), scene("Saved", 5.0)).unwrap();
+        // In the editor: that cell changed, and a new one beside it.
+        let edited = WorldFile {
+            cells: vec![(0, 0), (1, 0)],
+            ..on_disk.clone()
+        };
+        let mut cells = BTreeMap::new();
+        cells.insert((0, 0), scene("Edited", 5.0));
+        cells.insert((1, 0), scene("New", 15.0));
+        let mut world = SceneWorld::new();
+        world.spawn((WorldStreamer {
+            file: path.clone(),
+            focus: String::new(),
+        },));
+        let mut streaming = Streaming::new();
+        streaming.set_unsaved(Some(Unsaved {
+            path: path.clone(),
+            file: edited,
+            cells,
+        }));
+        streaming.set_focus(Some(Focus::Point(Vec3::new(10.0, 0.0, 5.0))));
+        let start = std::time::Instant::now();
+        loop {
+            streaming.step(&mut world);
+            let s = streaming.status().unwrap();
+            if s.ready && s.pending == 0 {
+                break;
+            }
+            assert!(start.elapsed().as_secs() < 10, "never settled: {s:?}");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let mut names: Vec<String> = world
+            .query::<&automata_scene::Name>()
+            .iter()
+            .map(|n| n.0.clone())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["Edited", "New"]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

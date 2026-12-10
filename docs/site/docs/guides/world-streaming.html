@@ -68,6 +68,48 @@ works well for worlds a few kilometres across.</p>
 and the same along Z. Entities in a cell file are at their world
 positions. A cell can be missing from the grid (sea, or a hole in the
 map); a cell can't be listed twice.</p>
+<h2 id="making-a-world-in-oberon">Making a world in Oberon<a class="anchor" href="#making-a-world-in-oberon" aria-label="Link to this section">#</a></h2>
+<p>Open the main scene (save it first, so the world's files have a folder)
+and pick the <strong>World</strong> tab in the right dock. <strong>Make a World</strong> writes
+<code>&lt;scene&gt;.world.ron</code> next to the scene and adds a <strong>World</strong> entity with a
+World Streamer pointing at it.</p>
+<p><img src="../../../assets/oberon/world.png" alt="The World tab" loading="lazy" decoding="async"></p>
+<p>The tab shows the grid around your cells, X across and Z down:</p>
+<div class="table"><table><thead><tr><th>Square</th><th>Meaning</th></tr></thead><tbody><tr><td>Light</td><td>An open cell: its entities are in the scene now</td></tr><tr><td>Grey</td><td>A cell on the grid, closed</td></tr><tr><td>Outline</td><td>No cell yet</td></tr><tr><td>Yellow dot</td><td>A closed cell with changes that aren't saved yet</td></tr><tr><td>Red ring</td><td>Where the scene view is looking</td></tr></tbody></table></div>
+<ul><li><strong>Click an empty square</strong> to add a cell, <strong>with ground</strong> (a flat
+terrain the size of the cell, its edges already matching the
+neighbours') or <strong>empty</strong>.</li><li><strong>Click a cell</strong> to open it, click again to close it. Right-click for
+<strong>Open with Neighbours</strong>, <strong>Look at It</strong> and <strong>Take Off the Grid</strong> (its
+file stays on disk).</li><li><strong>Open Around View</strong> opens the cell the scene view looks at and the
+eight around it; <strong>Close All</strong> closes them all.</li></ul>
+<p>Open cells sit side by side in the scene, outlined in blue with their
+coordinates, so you edit them as one place: move things, use prefabs and
+the prefab brush, and sculpt and paint terrain right across a cell edge.
+A terrain brush reaches every flat terrain under it and joins their
+edges as you go, so no seam opens.</p>
+<p><strong>Which cell owns what.</strong> Everything belongs to the main scene or to one
+cell, and the Inspector says which (<em>In world cell (2, 0)</em>), with
+<strong>Move to Main Scene</strong> / <strong>Move Into World</strong> buttons. The main scene
+keeps what must always be there: the player, the camera, the sky, the
+World entity. Something you drag into another open cell moves to it; one
+dragged into a closed cell or a square with no cell moves there when you
+save (the cell is added and opened). New things go into the open cell
+under them, or the main scene if there's none.</p>
+<p><strong>Saving.</strong> Ctrl+S writes the main scene without the cells, the world
+file, and only the cells that changed. Closing a cell with changes keeps
+them (the yellow dot) until you save. Opening, closing and adding cells
+are undo steps. <strong>Play</strong> plays the world as it is in the editor, saved or
+not. Autosave keeps the open cells inside its one file.</p>
+<p>The <strong>Streaming</strong> rows set how near cells load (<em>Auto</em> is 1¼ cells), how
+far stand-ins show, and how much of each frame goes on placing a
+loading cell's things; the cell size can change only while the grid is
+empty. <strong>Bake Changed</strong> saves and bakes the stand-ins of cells changed
+since their last bake; <strong>Bake All</strong> bakes every one again.</p>
+<p><code>automata-cli check</code> reads the start scene's world too: the world file
+and every cell must load and be inside the project (and not excluded
+from the export), the cells' entities are checked like the scene's
+(missing scripts, models, sounds…), and cells with no file or no
+stand-in get a warning.</p>
 <h2 id="making-a-world-in-python">Making a world in Python<a class="anchor" href="#making-a-world-in-python" aria-label="Link to this section">#</a></h2>
 <div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">import</span> os
 <span class="tok-k">import</span> automata <span class="tok-k">as</span> at
@@ -138,12 +180,12 @@ and at most two cells load at once, nearest first. The streaming bench
 flies across a world at 60 m/s and compares the frame times with standing
 still (see <a href="performance.html#streaming-a-big-world">Performance</a>).</p>
 <h2 id="see-also">See also<a class="anchor" href="#see-also" aria-label="Link to this section">#</a></h2>
-<ul><li><a href="../oberon/terrain.html">Terrain</a> for sculpting and painting</li><li><a href="scene-files.html">Scene Files</a> for the cell file format</li><li><a href="performance.html">Performance</a> for the bench</li></ul>
+<ul><li><a href="../oberon/terrain.html">Terrain</a> for sculpting and painting (across cells too)</li><li><a href="scene-files.html">Scene Files</a> for the cell file format</li><li><a href="performance.html">Performance</a> for the bench</li></ul>
     </article>
     <footer class="pager"><a class="prev" href="scene-files.html"><small>Previous</small>Scene files</a><a class="next" href="project-structure.html"><small>Next</small>Project structure</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/guides/world-streaming.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#the-files">The files</a></li><li class="l2"><a href="#making-a-world-in-python">Making a world in Python</a></li><li class="l2"><a href="#seamless-terrain">Seamless terrain</a></li><li class="l2"><a href="#far-stand-ins">Far stand-ins</a></li><li class="l2"><a href="#what-the-player-changed">What the player changed</a></li><li class="l2"><a href="#scripts-ctxworld">Scripts: ctx.world</a></li><li class="l2"><a href="#how-smooth-it-is">How smooth it is</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#the-files">The files</a></li><li class="l2"><a href="#making-a-world-in-oberon">Making a world in Oberon</a></li><li class="l2"><a href="#making-a-world-in-python">Making a world in Python</a></li><li class="l2"><a href="#seamless-terrain">Seamless terrain</a></li><li class="l2"><a href="#far-stand-ins">Far stand-ins</a></li><li class="l2"><a href="#what-the-player-changed">What the player changed</a></li><li class="l2"><a href="#scripts-ctxworld">Scripts: ctx.world</a></li><li class="l2"><a href="#how-smooth-it-is">How smooth it is</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

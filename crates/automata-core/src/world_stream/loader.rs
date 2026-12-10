@@ -13,8 +13,9 @@ use super::Cell;
 /// Work for the loader.
 #[derive(Debug, Clone)]
 pub(crate) enum Job {
-    /// Read, parse and prepare a cell's scene file.
-    Cell(Cell, String),
+    /// Read, parse and prepare a cell's scene file (or, given, this text
+    /// in its place: an editor's unsaved cell).
+    Cell(Cell, String, Option<String>),
     /// Load a far stand-in model into the cache.
     Far(Cell, String),
 }
@@ -31,7 +32,7 @@ pub(crate) enum Done {
 /// Runs a job (on the loader's thread).
 pub(crate) fn run(job: Job, root: Option<PathBuf>) -> Done {
     match job {
-        Job::Cell(cell, path) => Done::Cell(cell, load_cell(&path, root)),
+        Job::Cell(cell, path, text) => Done::Cell(cell, load_cell(&path, text, root)),
         Job::Far(cell, path) => {
             let full = automata_assets::resolve(&path);
             if !full.is_file() {
@@ -47,10 +48,14 @@ pub(crate) fn run(job: Job, root: Option<PathBuf>) -> Done {
     }
 }
 
-fn load_cell(path: &str, root: Option<PathBuf>) -> Result<SceneFile, String> {
-    let full = automata_assets::resolve(path);
-    let text = std::fs::read_to_string(&full)
-        .map_err(|e| format!("can't read cell {}: {e}", full.display()))?;
+fn load_cell(path: &str, text: Option<String>, root: Option<PathBuf>) -> Result<SceneFile, String> {
+    let text = if let Some(text) = text {
+        text
+    } else {
+        let full = automata_assets::resolve(path);
+        std::fs::read_to_string(&full)
+            .map_err(|e| format!("can't read cell {}: {e}", full.display()))?
+    };
     let mut scene = SceneFile::from_ron(&text).map_err(|e| format!("{path}: {e}"))?;
     let root = root
         .or_else(|| std::env::current_dir().ok())

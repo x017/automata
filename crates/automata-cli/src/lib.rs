@@ -791,6 +791,14 @@ pub fn validate(project: &Path, cfg: &BuildConfig) -> Vec<Message> {
                         let from = out.len();
                         check_physics_settings(&file, &mut out);
                         tag(&mut out, from, scene, None);
+                        let skip = Skip::new(project, cfg);
+                        for entity in &file.entities {
+                            if let Some(streamer) = &entity.world_streamer {
+                                let from = out.len();
+                                check_world(project, base, &skip, &streamer.file, &mut out);
+                                tag(&mut out, from, scene, entity.name.as_deref());
+                            }
+                        }
                     }
                 },
             }
@@ -1317,6 +1325,94 @@ fn check_hit_volume(
 
 /// Checks the Projectiles of the project's prefab files (scripts fire
 /// them, so the start scene doesn't name them).
+/// A World Streamer's world: the file reads, ships, and each cell's file
+/// reads, ships and has its entities' files (checked like the scene's).
+/// A cell without a file is empty (a warning), and so is one without a
+/// far stand-in when the world shows them.
+fn check_world(project: &Path, base: &Path, skip: &Skip, rel: &str, out: &mut Vec<Message>) {
+    use automata_core::world_stream::WorldFile;
+    let rel = rel.trim();
+    if rel.is_empty() {
+        out.push(Message::warn(
+            "the World Streamer has no world file and streams nothing",
+        ));
+        return;
+    }
+    let path = automata_assets::join_relative(base, rel);
+    let shipped = |path: &Path| {
+        let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        canon(path)
+            .strip_prefix(canon(project))
+            .is_ok_and(|r| !skip.excluded(&archive::slash_path(r)))
+    };
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        out.push(Message::error(format!("world {rel} not found")).in_file(rel));
+        return;
+    };
+    if !shipped(&path) {
+        out.push(Message::error(format!(
+            "world {rel} is outside the project folder or left out of the export"
+        )));
+    }
+    let file = match WorldFile::from_ron(&text) {
+        Ok(file) => file,
+        Err(e) => {
+            out.push(Message::error(format!("world {rel} doesn't read: {e}")).in_file(rel));
+            return;
+        }
+    };
+    if file.cells.is_empty() {
+        out.push(Message::warn(format!("world {rel} has no cells yet")));
+    }
+    let world_path = archive::slash_path(Path::new(rel));
+    let mut empty = Vec::new();
+    let mut no_stand_in = Vec::new();
+    for &cell in &file.cells {
+        let cell_rel = file.cell_scene(&world_path, cell);
+        let cell_path = automata_assets::join_relative(base, &cell_rel);
+        let Ok(text) = std::fs::read_to_string(&cell_path) else {
+            empty.push(format!("({}, {})", cell.0, cell.1));
+            continue;
+        };
+        if !shipped(&cell_path) {
+            out.push(Message::error(format!(
+                "cell {cell_rel} is left out of the export"
+            )));
+        }
+        match automata_core::scene_file::SceneFile::from_ron(&text) {
+            Ok(scene) => {
+                for entity in &scene.entities {
+                    let from = out.len();
+                    check_entity(project, base, &scene, entity, out);
+                    for m in &mut out[from..] {
+                        m.text = format!("cell ({}, {}): {}", cell.0, cell.1, m.text);
+                    }
+                }
+            }
+            Err(e) => out.push(
+                Message::error(format!("cell {cell_rel} doesn't read: {e}")).in_file(&cell_rel),
+            ),
+        }
+        let far = automata_assets::join_relative(base, &file.far_mesh(&world_path, cell));
+        if file.far_distance > 0.0 && !far.is_file() {
+            no_stand_in.push(format!("({}, {})", cell.0, cell.1));
+        }
+    }
+    if !empty.is_empty() {
+        out.push(Message::warn(format!(
+            "world {rel}: no file for cell(s) {} (they're empty)",
+            empty.join(", ")
+        )));
+    }
+    if !no_stand_in.is_empty() {
+        out.push(Message::warn(format!(
+            "world {rel}: cell(s) {} have no far stand-in (bake the world: \
+             World tab → Bake, or automata-cli world bake)",
+            no_stand_in.join(", ")
+        )));
+    }
+}
+
 fn check_projectile_prefabs(project: &Path, skip: &Skip, out: &mut Vec<Message>) {
     let mut prefabs = Vec::new();
     let mut stack = vec![project.to_path_buf()];
@@ -4318,6 +4414,68 @@ mod tests {
                 .any(|t| t.contains("odd.cutscene.ron: ") && t.contains("finished")),
             "reserved event names: {texts:#?}"
         );
+    }
+
+    #[test]
+    fn validation_checks_a_streamed_worlds_cells() {
+        use automata_core::scene_file::{EntityData, SceneFile, Script};
+        use automata_core::world_stream::WorldFile;
+        let dir = project("world_check");
+        std::fs::create_dir_all(dir.join("land")).unwrap();
+        let world = WorldFile {
+            cells: vec![(0, 0), (1, 0), (2, 0)],
+            ..WorldFile::default()
+        };
+        std::fs::write(dir.join("land.world.ron"), world.to_ron().unwrap()).unwrap();
+        let cell = SceneFile {
+            version: 1,
+            entities: vec![EntityData {
+                name: Some("Shrine".into()),
+                script: Some(Script {
+                    path: "scripts/missing.py".into(),
+                }),
+                ..EntityData::default()
+            }],
+        };
+        std::fs::write(dir.join("land/0_0.cell.ron"), cell.to_ron().unwrap()).unwrap();
+        std::fs::write(dir.join("land/1_0.cell.ron"), "(oops").unwrap();
+        let streamer = |name: &str, file: &str| EntityData {
+            name: Some(name.into()),
+            world_streamer: Some(automata_core::WorldStreamer {
+                file: file.into(),
+                focus: String::new(),
+            }),
+            ..EntityData::default()
+        };
+        let scene = SceneFile {
+            version: 1,
+            entities: vec![
+                streamer("World", "land.world.ron"),
+                streamer("Lost", "gone.world.ron"),
+            ],
+        };
+        std::fs::write(dir.join("level.ron"), scene.to_ron().unwrap()).unwrap();
+        let cfg = BuildConfig {
+            name: "Big".into(),
+            start_scene: Some("level.ron".into()),
+            ..BuildConfig::default()
+        };
+        let texts: Vec<String> = validate(&dir, &cfg)
+            .iter()
+            .map(|m| format!("{:?} {}", m.level, m.text))
+            .collect();
+        for expected in [
+            "Error cell (0, 0): Shrine: script scripts/missing.py not found",
+            "Error cell land/1_0.cell.ron doesn't read",
+            "Warning world land.world.ron: no file for cell(s) (2, 0)",
+            "Warning world land.world.ron: cell(s) (0, 0), (1, 0) have no far stand-in",
+            "Error world gone.world.ron not found",
+        ] {
+            assert!(
+                texts.iter().any(|t| t.contains(expected)),
+                "{expected}: {texts:#?}"
+            );
+        }
     }
 
     #[test]

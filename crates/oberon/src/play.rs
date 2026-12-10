@@ -479,7 +479,12 @@ impl PlaySession {
             weather_sound: (automata_scene::WeatherFrame::default(), 0.0),
             problems: Vec::new(),
             weather_remote_told: false,
-            streaming: automata_core::world_stream::Streaming::new(),
+            streaming: {
+                // A world open in the editor plays as edited, saved or not.
+                let mut streaming = automata_core::world_stream::Streaming::new();
+                streaming.set_unsaved(doc.world_unsaved());
+                streaming
+            },
             streamed: HashSet::new(),
             world_memory: None,
             clock: automata_scene::GameClock::default(),
@@ -2348,9 +2353,6 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Scripts' spawns (`ctx.scene.spawn`, through the bridge's reply):
-    /// the prefab's entities join the simulation, the scripts' view and
-    /// the display document; a physics cube falls, a player gets the
     /// A streamed world's cell entities join the display document and the
     /// scripts' view as their cells come in, and leave with them.
     #[test]
@@ -2440,6 +2442,81 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Playing a world with cells edited and not saved plays the edits:
+    /// the open cell streams from the document, not its file, and isn't
+    /// in the game twice.
+    #[test]
+    fn play_streams_the_cells_as_edited() {
+        use automata_core::scene_file::{EntityData, SceneFile, TransformData};
+        use automata_core::world_stream::WorldFile;
+        let dir = std::env::temp_dir().join(format!("oberon_unsaved_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("land")).unwrap();
+        let path = dir.join("land.world.ron");
+        let world_file = WorldFile {
+            cell_size: 32.0,
+            far_distance: 0.0,
+            cells: vec![(0, 0)],
+            ..WorldFile::default()
+        };
+        std::fs::write(&path, world_file.to_ron().unwrap()).unwrap();
+        let cell = SceneFile {
+            version: 1,
+            entities: vec![EntityData {
+                name: Some("Crate".into()),
+                transform: Some(TransformData::from(Transform::from_position(Vec3::new(
+                    16.0, 1.0, 16.0,
+                )))),
+                ..EntityData::default()
+            }],
+        };
+        std::fs::write(dir.join("land/0_0.cell.ron"), cell.to_ron().unwrap()).unwrap();
+        let mut doc = Document::starter();
+        let world = doc.create(CreateKind::Empty);
+        doc.entities
+            .iter_mut()
+            .find(|e| e.id == world)
+            .unwrap()
+            .data
+            .world_streamer = Some(automata_core::WorldStreamer {
+            file: path.to_string_lossy().into_owned(),
+            focus: String::new(),
+        });
+        doc.sync_world();
+        assert_eq!(doc.open_cell((0, 0)), Ok(1));
+        let id = doc
+            .entities
+            .iter()
+            .find(|e| e.name() == "Crate")
+            .map(|e| e.id)
+            .unwrap();
+        assert!(doc.rename_entity(id, "Edited Crate"));
+        let mut play = PlaySession::start(&doc);
+        let start = std::time::Instant::now();
+        loop {
+            play.update(1.0 / 60.0);
+            let s = play.streaming().status().unwrap();
+            if s.ready && s.pending == 0 && !s.loaded.is_empty() {
+                break;
+            }
+            assert!(start.elapsed().as_secs() < 10, "never settled: {s:?}");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        play.update(1.0 / 60.0);
+        let crates: Vec<String> = play
+            .doc
+            .entities
+            .iter()
+            .map(|e| e.name().to_string())
+            .filter(|n| n == "Crate" || n == "Edited Crate")
+            .collect();
+        assert_eq!(crates, vec!["Edited Crate".to_string()]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Scripts' spawns (`ctx.scene.spawn`, through the bridge's reply):
+    /// the prefab's entities join the simulation, the scripts' view and
+    /// the display document; a physics cube falls, a player gets the
     /// built-in controller, and a missing file is an error.
     #[test]
     fn spawned_prefabs_join_the_running_game() {

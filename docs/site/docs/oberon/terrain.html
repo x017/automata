@@ -55,6 +55,11 @@ Click the brush again to turn it off.</p>
 <p>A bigger brush moves more ground per drag. Each drag is <strong>one undo step</strong>
 (Ctrl+Z). The brushes work in the entity's own space, so a stretched or
 moved terrain sculpts the same way.</p>
+<p>Terrains laid edge to edge (a streamed world's cells, see
+<a href="../guides/world-streaming.html#making-a-world-in-oberon">Big Worlds</a>) are
+sculpted and painted together: the ring reaches every unrotated,
+unscaled terrain under it, and their shared edges are joined after each
+dab, so there's no seam.</p>
 <p>Tips:</p>
 <ul><li>Rough out big shapes first with the 20 m brush, then <strong>Smooth</strong>, then
 add details with smaller brushes.</li><li>For a <strong>cliff</strong>, raise hard with a small brush along the top, then

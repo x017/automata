@@ -3396,7 +3396,7 @@ completion lists them, and a script conformance scenario holds Oberon's
 Play and `run_scene` to the same results. The Oberon cameras page has a
 lock-on recipe built from them.
 
-### L2. Big worlds ⬜ L
+### L2. Big worlds ✅ L
 
 #### L2a. World streaming ✅ L
 A `.world.ron` divides a world into a grid of cells, each one a scene
@@ -3429,11 +3429,40 @@ grid at 60 m/s: frame times match standing still (6 × 6 cells, 13 in at
 once: median 15.6 ms against 15.5, 99th percentile 33.0 against 30.8,
 mostly the script layer). No origin shifting; positions stay f32.
 
-#### L2b. The World view in Oberon ⬜ M
+#### L2b. The World view in Oberon ✅ M
 A grid of the world's cells. You open cells, edit neighbours side by side,
 sculpt and paint terrain across cell edges, move entities from one cell to
 another, and bake the far stand-ins. `automata check` and exports cover
 worlds.
+
+Done: Oberon's right dock has a **World** tab. Without a world, *Make a
+World* writes `<scene>.world.ron` next to the scene and adds a "World"
+entity streaming it. With one, the tab shows the grid around the cells
+(open cells light, closed ones grey, a dot on cells with unsaved
+changes, a ring where the view looks): click a cell to open or close it,
+an empty square to add a cell (with a flat ground the size of the cell
+whose edges match the neighbours', or empty), right-click for open with
+neighbours, look at it, or take it off the grid. *Open Around View* and
+*Close All* work on many at once. Rows set how near cells load, how far
+stand-ins show, and the per-frame placing budget (and the cell size
+while the grid is empty); *Bake Changed* / *Bake All* save, then bake
+the stand-ins. The scene view outlines open cells and their neighbours.
+Open cells' entities sit in the document beside the main scene's, so
+everything (gizmos, brushes, prefabs, scripts' names) works across them;
+the Inspector says which cell an entity is in, with *Move to Main Scene*
+/ *Move Into World*. An entity dragged into another open cell moves
+there; saving moves one dragged into a closed or new cell there too
+(adding and opening it), and new entities join the open cell under them.
+Terrain brushes reach every flat terrain under the brush and join their
+shared edges, so sculpting or painting across a cell edge leaves no
+seam. Opening, closing and adding cells are undo steps; a closed cell
+keeps its changes until saving. Saving writes the main scene (without
+the cells), the world file, and only the cells whose text changed. Play
+streams the world as edited, saved or not. `automata-cli check` reads
+the start scene's world: the world file and each cell read and ship,
+cells' entities are checked like the scene's (missing scripts, models,
+sounds…), and cells without a file or a far stand-in get a warning.
+Exports already copy the cells and stand-ins with the project.
 
 ### L3. Example: a streamed world ⬜ M
 A small example that uses every block: a third-person character crossing
@@ -3550,7 +3579,7 @@ Reorder any time by telling me.
 | 88 | L1c Projectiles | M | ✅ |
 | 89 | L1d Camera targeting | S | ✅ |
 | 90 | L2a World streaming | L | ✅ |
-| 91 | L2b The World view in Oberon | M | ⬜ |
+| 91 | L2b The World view in Oberon | M | ✅ |
 | 92 | L3 Example: a streamed world | M | ⬜ |
 
 Large phases may span several "proceed"s. Each one ends with a pushed,

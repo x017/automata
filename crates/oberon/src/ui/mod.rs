@@ -71,6 +71,7 @@ pub mod timeline;
 mod timeline_sheet;
 pub mod ui_editor;
 mod vehicle;
+mod world;
 
 use dialogs::Dialog;
 pub use graphics::{FrameStats, RightTab};
@@ -309,6 +310,9 @@ pub enum Intent {
     /// A 2D layer edit across the scene (the Layers panel): add, rename,
     /// reorder, put entities on a layer.
     EditLevelLayers(crate::level_layers::LevelLayerEdit),
+    /// Something the World tab asks of a streamed world: open, close or
+    /// add cells, change its numbers, move entities, bake.
+    World(crate::doc::WorldAction),
     /// Write a new rule file next to the tilemap's tileset and add a rule
     /// tile that uses it.
     NewRuleTile(u64),
@@ -3229,6 +3233,7 @@ impl Ui {
                 self.graphics_body(canvas, doc, x, start, w)
             }
             _ if self.right_tab == RightTab::Layers => self.layers_body(canvas, doc, x, start, w),
+            _ if self.right_tab == RightTab::World => self.world_body(canvas, doc, x, start, w),
             Some(idx) => self.inspector_body(canvas, doc, &doc.entities[idx], x, start, w),
             None => {
                 canvas.text(
@@ -3322,6 +3327,7 @@ impl Ui {
         }
         y += 22.0;
         y = self.multi_select_note(canvas, doc, x, y, w);
+        y = self.world_owner_row(canvas, doc, e, x, y, w);
         y = self.prefab_block(canvas, doc, e, x, y, w);
 
         if d.transform.is_some() {
@@ -7122,6 +7128,8 @@ impl Ui {
             }
             if proj.flat() {
                 sprite2d::draw_grid_2d(canvas, &proj, rect);
+            } else {
+                world::draw_cells(canvas, doc, &proj);
             }
             if let Some(id) = brushing.filter(|_| self.brush.tool.is_some_and(BrushTool::is_tile)) {
                 sprite2d::draw_tile_grid(canvas, doc, id, &proj);

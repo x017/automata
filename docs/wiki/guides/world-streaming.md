@@ -46,6 +46,67 @@ and the same along Z. Entities in a cell file are at their world
 positions. A cell can be missing from the grid (sea, or a hole in the
 map); a cell can't be listed twice.
 
+## Making a world in Oberon
+
+Open the main scene (save it first, so the world's files have a folder)
+and pick the **World** tab in the right dock. **Make a World** writes
+`<scene>.world.ron` next to the scene and adds a **World** entity with a
+World Streamer pointing at it.
+
+![The World tab](../../assets/oberon/world.png)
+
+The tab shows the grid around your cells, X across and Z down:
+
+| Square | Meaning |
+|---|---|
+| Light | An open cell: its entities are in the scene now |
+| Grey | A cell on the grid, closed |
+| Outline | No cell yet |
+| Yellow dot | A closed cell with changes that aren't saved yet |
+| Red ring | Where the scene view is looking |
+
+- **Click an empty square** to add a cell, **with ground** (a flat
+  terrain the size of the cell, its edges already matching the
+  neighbours') or **empty**.
+- **Click a cell** to open it, click again to close it. Right-click for
+  **Open with Neighbours**, **Look at It** and **Take Off the Grid** (its
+  file stays on disk).
+- **Open Around View** opens the cell the scene view looks at and the
+  eight around it; **Close All** closes them all.
+
+Open cells sit side by side in the scene, outlined in blue with their
+coordinates, so you edit them as one place: move things, use prefabs and
+the prefab brush, and sculpt and paint terrain right across a cell edge.
+A terrain brush reaches every flat terrain under it and joins their
+edges as you go, so no seam opens.
+
+**Which cell owns what.** Everything belongs to the main scene or to one
+cell, and the Inspector says which (*In world cell (2, 0)*), with
+**Move to Main Scene** / **Move Into World** buttons. The main scene
+keeps what must always be there: the player, the camera, the sky, the
+World entity. Something you drag into another open cell moves to it; one
+dragged into a closed cell or a square with no cell moves there when you
+save (the cell is added and opened). New things go into the open cell
+under them, or the main scene if there's none.
+
+**Saving.** Ctrl+S writes the main scene without the cells, the world
+file, and only the cells that changed. Closing a cell with changes keeps
+them (the yellow dot) until you save. Opening, closing and adding cells
+are undo steps. **Play** plays the world as it is in the editor, saved or
+not. Autosave keeps the open cells inside its one file.
+
+The **Streaming** rows set how near cells load (*Auto* is 1¼ cells), how
+far stand-ins show, and how much of each frame goes on placing a
+loading cell's things; the cell size can change only while the grid is
+empty. **Bake Changed** saves and bakes the stand-ins of cells changed
+since their last bake; **Bake All** bakes every one again.
+
+`automata-cli check` reads the start scene's world too: the world file
+and every cell must load and be inside the project (and not excluded
+from the export), the cells' entities are checked like the scene's
+(missing scripts, models, sounds…), and cells with no file or no
+stand-in get a warning.
+
 ## Making a world in Python
 
 ```python
@@ -153,6 +214,6 @@ still (see [Performance](performance.md#streaming-a-big-world)).
 
 ## See also
 
-- [Terrain](../oberon/terrain.md) for sculpting and painting
+- [Terrain](../oberon/terrain.md) for sculpting and painting (across cells too)
 - [Scene Files](scene-files.md) for the cell file format
 - [Performance](performance.md) for the bench

@@ -28,6 +28,8 @@ pub enum RightTab {
     Graphics,
     /// A 2D level's layers (see [`crate::level_layers`]).
     Layers,
+    /// A streamed world's cells (see [`crate::doc::WorldEdit`]).
+    World,
 }
 
 /// Frame statistics the app reports for the Graphics panel.
@@ -74,6 +76,7 @@ impl Ui {
             (RightTab::Inspector, "Inspector"),
             (RightTab::Graphics, "Graphics"),
             (RightTab::Layers, "Layers"),
+            (RightTab::World, "World"),
         ] {
             let tw = canvas.measure_text(layout::TITLE_SIZE, label) + 22.0;
             let r = Rect::new(x, rect.y, tw, layout::TITLEBAR_H);
@@ -123,7 +126,14 @@ impl Ui {
     }
 
     /// A group heading: medium-weight title with generous space above.
-    fn gfx_heading(&self, canvas: &mut Canvas, x: f32, y: f32, w: f32, title: &str) -> f32 {
+    pub(super) fn gfx_heading(
+        &self,
+        canvas: &mut Canvas,
+        x: f32,
+        y: f32,
+        w: f32,
+        title: &str,
+    ) -> f32 {
         let r = Rect::new(x, y, w, 30.0);
         if self.row_visible(r) {
             canvas.fill_rect(x - 4.0, y, w + 8.0, 1.0, color::border());

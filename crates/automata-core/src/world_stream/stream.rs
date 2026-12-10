@@ -91,6 +91,8 @@ pub struct WorldStream {
     just_unloaded: Vec<Cell>,
     problems: Vec<String>,
     told_missing_far: bool,
+    /// Cells' scene text used in place of their files.
+    overrides: BTreeMap<Cell, String>,
 }
 
 impl WorldStream {
@@ -122,7 +124,16 @@ impl WorldStream {
             just_unloaded: Vec::new(),
             problems: Vec::new(),
             told_missing_far: false,
+            overrides: BTreeMap::new(),
         }
+    }
+
+    /// Uses these scene texts in place of the cells' files (an editor
+    /// playing cells it hasn't saved). Cells already loaded stay as they
+    /// are.
+    pub fn set_overrides(&mut self, cells: BTreeMap<Cell, String>) {
+        self.exists.extend(cells.keys().copied());
+        self.overrides = cells;
     }
 
     /// The world file, as named.
@@ -317,8 +328,11 @@ impl WorldStream {
                 None if in_flight < IN_FLIGHT => {
                     in_flight += 1;
                     self.cells.insert(cell, Slot::Requested { wanted: true });
-                    self.loader
-                        .send(Job::Cell(cell, self.file.cell_scene(&self.path, cell)));
+                    self.loader.send(Job::Cell(
+                        cell,
+                        self.file.cell_scene(&self.path, cell),
+                        self.overrides.get(&cell).cloned(),
+                    ));
                 }
                 Some(_) | None => {}
             }

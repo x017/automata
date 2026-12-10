@@ -124,6 +124,8 @@ pub enum UiAction {
     Rename(u64),
     /// Frame an entity in the scene view.
     Focus(u64),
+    /// Look at a world cell from above in the scene view.
+    FrameCell((i32, i32)),
     /// Copy a component's values to the component clipboard.
     CopyComponent(u64, ComponentKind),
     /// Copy an entity to the entity clipboard.
@@ -969,6 +971,12 @@ impl Ui {
             UiAction::Focus(id) => {
                 if let Some(i) = doc.index_of(id) {
                     self.focus_entity(&doc.entities[i]);
+                }
+            }
+            UiAction::FrameCell(cell) => {
+                if let Some(w) = doc.world() {
+                    let centre = w.file.cell_centre(cell);
+                    self.camera.focus(centre, w.file.cell_size * 0.6);
                 }
             }
             UiAction::CopyComponent(id, kind) => {

@@ -223,6 +223,14 @@ in use; **+ Layer** adds one on top. Locked and hidden layers can't be picked
 in the 2D view or painted with the brush. Full guide:
 [2D games](2d.md#layers).
 
+## World
+
+The fourth tab, for big streamed worlds. It shows the world's grid of
+cells: click one to open it into the scene beside the others (or close
+it), click an empty square to add a cell, set how far cells load and
+stand-ins show, and bake the stand-ins. The Inspector says which cell
+an entity is in. Full guide: [Big Worlds](../guides/world-streaming.md#making-a-world-in-oberon).
+
 ## Console
 
 The bottom dock collects `print()` output from your scripts, Oberon

@@ -48,6 +48,7 @@ use crate::ui::{CursorHint, DialogKind, EditKey, Intent, LogLevel, PlayState, Po
 use crate::view::{GizmoMode, ViewCamera};
 
 mod link;
+mod world;
 
 /// The editor window's initial logical size.
 pub const WINDOW_SIZE: (u32, u32) = (1600, 950);
@@ -1057,6 +1058,7 @@ impl EditorApp {
                     self.ui.log(LogLevel::Error, e);
                 }
             }
+            Intent::World(action) => self.apply_world(action),
             other => self.apply_more(other),
         }
     }
@@ -2612,7 +2614,7 @@ impl EditorApp {
         if !self.doc.dirty() || self.play.is_some() {
             return;
         }
-        let Ok(text) = self.doc.to_ron() else {
+        let Ok(text) = self.doc.autosave_ron() else {
             return;
         };
         match project::write_autosave(&self.ui.project_root, &text) {
@@ -4143,6 +4145,7 @@ impl EditorApp {
         self.ui.profiler.since("AI link: answering tools", t);
         let t = Instant::now();
         self.watch_models();
+        self.doc.sync_world();
         self.ui.profiler.since("Assets: watching files", t);
         let t = Instant::now();
         let mut physics_ms = 0.0;
