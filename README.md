@@ -7,7 +7,7 @@
 **A general-purpose 2D & 3D game engine for independent game development.**
 
 - Native core in **Rust**
-- Gameplay scripting in **Python** (via PyO3, Phase 5)
+- Gameplay scripting in **Python** (via PyO3)
 - Rendering on **wgpu**, physics via **Rapier**, audio via **Kira**
 
 The full project specification — vision, architecture, roadmap, and
@@ -18,8 +18,10 @@ Everything still to build, phased and in order, is in
 
 ## Status
 
-**Phases 1–6 complete** ✅ — project foundation, windowed/headless runtime,
-wgpu rendering, scene/events core, Python bindings, and physics + input.
+**Version 0.1.0** ✅: every phase on the [roadmap](ROADMAP.md) is done
+(92 phases in twelve tracks, from graphics and animation to multiplayer,
+cutscenes, effects and streamed worlds). See [`CHANGELOG.md`](CHANGELOG.md)
+for what's in it and for how version numbers count.
 
 - Rust workspace: `automata-core` (lifecycle, fixed-timestep loop),
   `automata-scene` (hecs ECS, events, resources), `automata-renderer`

@@ -36,6 +36,11 @@ Status: ✅ done · 🔨 in progress · ⬜ not started
 6. **Gates:** `cargo fmt`, clippy `-D warnings` per crate, all test
    suites, CI green, then a report with before/after renders.
 
+When a whole huge feature (a track's worth) is finished, the version goes up
+by one `z`, and after `x.y.9` comes `x.(y+1).0`
+([how versions count](CHANGELOG.md#how-versions-count)). Everything up to
+and including Track L is **0.1.0**.
+
 ---
 
 ## Track A: Graphics
