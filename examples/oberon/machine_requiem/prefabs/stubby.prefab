@@ -1,0 +1,67 @@
+(
+    version: 1,
+    entities: [
+        (
+            name: Some("Stubby"),
+            transform: Some((
+                position: (0.0, 0.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.7, 1.7, 1.7),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/stubby.glb",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            animation: Some((
+                clip: "CharacterArmature|Idle",
+                speed: 1.0,
+                looping: true,
+                play_on_start: true,
+            )),
+            rigid_body: Some((
+                body_type: KinematicPosition,
+                gravity_scale: 1.0,
+                linear_damping: 0.2,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Capsule(
+                    half_height: 0.35,
+                    radius: 0.25,
+                ),
+                density: 1.2,
+                friction: 0.6,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+                offset: (0.0, 0.6, 0.0),
+                layer: "Enemies",
+            )),
+            character_controller: Some((
+                mode: Normal,
+                max_slope_climb_angle: 0.7853982,
+                min_slope_slide_angle: 0.5235988,
+                autostep_height: None,
+                snap_to_ground: Some(0.3),
+                offset: 0.05,
+                slide: true,
+            )),
+            character_velocity: Some((
+                velocity: (0.0, 0.0, 0.0),
+            )),
+            attributes: {
+                "damage": Int(8),
+                "health": Int(40),
+                "kind": Text("stubby"),
+                "max_health": Int(40),
+                "speed": Float(3.6),
+            },
+            script: Some((
+                path: "scripts/enemy.py",
+            )),
+        ),
+    ],
+)

@@ -1,0 +1,1104 @@
+(
+    version: 1,
+    entities: [
+        (
+            name: Some("Sun"),
+            transform: Some((
+                position: (0.0, 0.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            directional_light: Some((
+                direction: (-0.42, -0.62, -0.36),
+                color: (1.0, 0.93, 0.82),
+                ambient: 0.45,
+                shadows: true,
+            )),
+        ),
+        (
+            name: Some("Environment"),
+            transform: Some((
+                position: (0.0, 0.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            environment: Some((
+                sky_color: (0.68, 0.66, 0.6),
+                ground_color: (0.42, 0.4, 0.34),
+                background: (0.56, 0.55, 0.5),
+                exposure: 1.25,
+                tonemapping: Aces,
+                fog: true,
+                fog_color: (0.56, 0.55, 0.5),
+                fog_density: 0.01,
+                fog_start: 10.0,
+                sky: true,
+                zenith_color: (0.42, 0.46, 0.5),
+                sun_size: 3.0,
+                sun_glow: 1.2,
+                clouds: 0.45,
+                lens_flare: 0.6,
+                ambient_occlusion: 1.0,
+                fog_height: 2.5,
+                fog_falloff: 0.2,
+                fog_sun: 1.2,
+                god_rays: 1.0,
+                depth_of_field: 0.35,
+                focus_distance: 0.0,
+                focus_range: 8.0,
+                toon_bands: 0,
+                toon_softness: 0.15,
+                shadow_tint: (1.0, 1.0, 1.0),
+                rim_light: 0.15,
+                painted_sky: false,
+                outline: 0.0,
+                outline_color: (0.05, 0.04, 0.06),
+                pixelate: 0.0,
+                palette: 0,
+                post: (
+                    bloom: 1.6,
+                    contrast: 0.95,
+                    saturation: 0.65,
+                    temperature: 0.04,
+                    tint: 0.0,
+                    lift: (0.04, 0.04, 0.045),
+                    gamma: (1.0, 1.0, 1.0),
+                    gain: (1.1, 1.08, 1.04),
+                    vignette: 0.35,
+                    grain: 0.16,
+                    chromatic_aberration: 0.18,
+                ),
+                wind: 0.25,
+                wind_direction: 120.0,
+            )),
+        ),
+        (
+            name: Some("Ground"),
+            transform: Some((
+                position: (0.0, -0.2, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (64.0, 0.4, 64.0),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.4, 0.38, 0.34, 1.0),
+                surface: (
+                    roughness: Some(0.85),
+                    metallic: Some(0.0),
+                ),
+            )),
+            rigid_body: Some((
+                body_type: Static,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (64.0, 0.4, 64.0),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Wall North"),
+            transform: Some((
+                position: (0.0, 4.0, -32.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (64.0, 8.0, 2.0),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.28, 0.27, 0.25, 1.0),
+                surface: (
+                    roughness: Some(0.85),
+                    metallic: Some(0.0),
+                ),
+            )),
+            rigid_body: Some((
+                body_type: Static,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (64.0, 8.0, 2.0),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Wall South"),
+            transform: Some((
+                position: (0.0, 4.0, 32.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (64.0, 8.0, 2.0),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.28, 0.27, 0.25, 1.0),
+                surface: (
+                    roughness: Some(0.85),
+                    metallic: Some(0.0),
+                ),
+            )),
+            rigid_body: Some((
+                body_type: Static,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (64.0, 8.0, 2.0),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Wall East"),
+            transform: Some((
+                position: (32.0, 4.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (2.0, 8.0, 64.0),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.28, 0.27, 0.25, 1.0),
+                surface: (
+                    roughness: Some(0.85),
+                    metallic: Some(0.0),
+                ),
+            )),
+            rigid_body: Some((
+                body_type: Static,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (2.0, 8.0, 64.0),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Wall West"),
+            transform: Some((
+                position: (-32.0, 4.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (2.0, 8.0, 64.0),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.28, 0.27, 0.25, 1.0),
+                surface: (
+                    roughness: Some(0.85),
+                    metallic: Some(0.0),
+                ),
+            )),
+            rigid_body: Some((
+                body_type: Static,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (2.0, 8.0, 64.0),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Tower A"),
+            transform: Some((
+                position: (-24.0, 6.0, -22.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (8.0, 12.0, 8.0),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.46, 0.44, 0.39, 1.0),
+                surface: (
+                    roughness: Some(0.85),
+                    metallic: Some(0.0),
+                ),
+            )),
+            rigid_body: Some((
+                body_type: Static,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (8.0, 12.0, 8.0),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Tower B"),
+            transform: Some((
+                position: (22.0, 4.5, -24.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (6.0, 9.0, 7.0),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.4, 0.38, 0.34, 1.0),
+                surface: (
+                    roughness: Some(0.85),
+                    metallic: Some(0.0),
+                ),
+            )),
+            rigid_body: Some((
+                body_type: Static,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (6.0, 9.0, 7.0),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Tower C"),
+            transform: Some((
+                position: (25.0, 7.0, 18.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (9.0, 14.0, 8.0),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.46, 0.44, 0.39, 1.0),
+                surface: (
+                    roughness: Some(0.85),
+                    metallic: Some(0.0),
+                ),
+            )),
+            rigid_body: Some((
+                body_type: Static,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (9.0, 14.0, 8.0),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Tower D"),
+            transform: Some((
+                position: (-25.0, 5.0, 20.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (7.0, 10.0, 9.0),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.4, 0.38, 0.34, 1.0),
+                surface: (
+                    roughness: Some(0.85),
+                    metallic: Some(0.0),
+                ),
+            )),
+            rigid_body: Some((
+                body_type: Static,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (7.0, 10.0, 9.0),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Tower E"),
+            transform: Some((
+                position: (-14.0, 2.5, -27.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (5.0, 5.0, 5.0),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.28, 0.27, 0.25, 1.0),
+                surface: (
+                    roughness: Some(0.85),
+                    metallic: Some(0.0),
+                ),
+            )),
+            rigid_body: Some((
+                body_type: Static,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (5.0, 5.0, 5.0),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Tower F"),
+            transform: Some((
+                position: (14.0, 3.0, 26.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (6.0, 6.0, 5.0),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.28, 0.27, 0.25, 1.0),
+                surface: (
+                    roughness: Some(0.85),
+                    metallic: Some(0.0),
+                ),
+            )),
+            rigid_body: Some((
+                body_type: Static,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (6.0, 6.0, 5.0),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Pillar A"),
+            transform: Some((
+                position: (23.0, 3.0, -2.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (2.5, 6.0, 2.5),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.42, 0.34, 0.27, 1.0),
+                surface: (
+                    roughness: Some(0.85),
+                    metallic: Some(0.0),
+                ),
+            )),
+            rigid_body: Some((
+                body_type: Static,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (2.5, 6.0, 2.5),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Pillar B"),
+            transform: Some((
+                position: (-23.0, 2.5, 4.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (2.2, 5.0, 2.2),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.42, 0.34, 0.27, 1.0),
+                surface: (
+                    roughness: Some(0.85),
+                    metallic: Some(0.0),
+                ),
+            )),
+            rigid_body: Some((
+                body_type: Static,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (2.2, 5.0, 2.2),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Arch Left"),
+            transform: Some((
+                position: (-27.0, 3.0, 4.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (2.0, 6.0, 2.0),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.46, 0.44, 0.39, 1.0),
+                surface: (
+                    roughness: Some(0.85),
+                    metallic: Some(0.0),
+                ),
+            )),
+            rigid_body: Some((
+                body_type: Static,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (2.0, 6.0, 2.0),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Arch Right"),
+            transform: Some((
+                position: (-21.0, 3.0, 4.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (2.0, 6.0, 2.0),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.46, 0.44, 0.39, 1.0),
+                surface: (
+                    roughness: Some(0.85),
+                    metallic: Some(0.0),
+                ),
+            )),
+            rigid_body: Some((
+                body_type: Static,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (2.0, 6.0, 2.0),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Arch Top"),
+            transform: Some((
+                position: (-24.0, 5.7, 4.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (8.0, 1.2, 2.0),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.46, 0.44, 0.39, 1.0),
+                surface: (
+                    roughness: Some(0.85),
+                    metallic: Some(0.0),
+                ),
+            )),
+            rigid_body: Some((
+                body_type: Static,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (8.0, 1.2, 2.0),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Rubble 1"),
+            transform: Some((
+                position: (-20.0, 0.5, -6.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (3.0, 1.0, 2.0),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.28, 0.27, 0.25, 1.0),
+                surface: (
+                    roughness: Some(0.85),
+                    metallic: Some(0.0),
+                ),
+            )),
+            rigid_body: Some((
+                body_type: Static,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (3.0, 1.0, 2.0),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Rubble 2"),
+            transform: Some((
+                position: (20.0, 0.6, 6.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (4.0, 1.2, 2.5),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.28, 0.27, 0.25, 1.0),
+                surface: (
+                    roughness: Some(0.85),
+                    metallic: Some(0.0),
+                ),
+            )),
+            rigid_body: Some((
+                body_type: Static,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (4.0, 1.2, 2.5),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Rubble 3"),
+            transform: Some((
+                position: (-6.0, 0.4, -24.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (3.0, 0.8, 2.0),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.28, 0.27, 0.25, 1.0),
+                surface: (
+                    roughness: Some(0.85),
+                    metallic: Some(0.0),
+                ),
+            )),
+            rigid_body: Some((
+                body_type: Static,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (3.0, 0.8, 2.0),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Rubble 4"),
+            transform: Some((
+                position: (8.0, 0.4, 24.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (3.0, 0.8, 3.0),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.28, 0.27, 0.25, 1.0),
+                surface: (
+                    roughness: Some(0.85),
+                    metallic: Some(0.0),
+                ),
+            )),
+            rigid_body: Some((
+                body_type: Static,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (3.0, 0.8, 3.0),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Rubble 5"),
+            transform: Some((
+                position: (26.0, 0.5, -12.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (2.0, 1.0, 3.0),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.28, 0.27, 0.25, 1.0),
+                surface: (
+                    roughness: Some(0.85),
+                    metallic: Some(0.0),
+                ),
+            )),
+            rigid_body: Some((
+                body_type: Static,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (2.0, 1.0, 3.0),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Moon"),
+            transform: Some((
+                position: (-70.0, 55.0, -110.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (18.0, 18.0, 18.0),
+            )),
+            mesh_visual: Some((
+                primitive: Sphere(
+                    size: 1.0,
+                ),
+                color: (0.92, 0.9, 0.84, 1.0),
+                surface: (
+                    roughness: Some(1.0),
+                    emissive: (0.8, 0.8, 0.74),
+                    emissive_strength: 1.4,
+                    glow_light: 0.0,
+                ),
+            )),
+        ),
+        (
+            name: Some("Data Flower 1"),
+            transform: Some((
+                position: (-9.0, 0.3, -6.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (0.25, 0.6, 0.25),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.3, 0.8, 0.9, 1.0),
+                surface: (
+                    roughness: Some(0.85),
+                    metallic: Some(0.0),
+                    emissive: (0.2, 0.8, 1.0),
+                    emissive_strength: 3.0,
+                    glow_light: 6.0,
+                ),
+            )),
+        ),
+        (
+            name: Some("Data Flower 2"),
+            transform: Some((
+                position: (10.0, 0.3, -4.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (0.25, 0.6, 0.25),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.3, 0.8, 0.9, 1.0),
+                surface: (
+                    roughness: Some(0.85),
+                    metallic: Some(0.0),
+                    emissive: (0.2, 0.8, 1.0),
+                    emissive_strength: 3.0,
+                    glow_light: 6.0,
+                ),
+            )),
+        ),
+        (
+            name: Some("Data Flower 3"),
+            transform: Some((
+                position: (-4.0, 0.3, 11.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (0.25, 0.6, 0.25),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.3, 0.8, 0.9, 1.0),
+                surface: (
+                    roughness: Some(0.85),
+                    metallic: Some(0.0),
+                    emissive: (0.2, 0.8, 1.0),
+                    emissive_strength: 3.0,
+                    glow_light: 6.0,
+                ),
+            )),
+        ),
+        (
+            name: Some("Data Flower 4"),
+            transform: Some((
+                position: (6.0, 0.3, 9.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (0.25, 0.6, 0.25),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.3, 0.8, 0.9, 1.0),
+                surface: (
+                    roughness: Some(0.85),
+                    metallic: Some(0.0),
+                    emissive: (0.2, 0.8, 1.0),
+                    emissive_strength: 3.0,
+                    glow_light: 6.0,
+                ),
+            )),
+        ),
+        (
+            name: Some("Data Flower 5"),
+            transform: Some((
+                position: (-16.0, 0.3, 12.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (0.25, 0.6, 0.25),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.3, 0.8, 0.9, 1.0),
+                surface: (
+                    roughness: Some(0.85),
+                    metallic: Some(0.0),
+                    emissive: (0.2, 0.8, 1.0),
+                    emissive_strength: 3.0,
+                    glow_light: 6.0,
+                ),
+            )),
+        ),
+        (
+            name: Some("Data Flower 6"),
+            transform: Some((
+                position: (16.0, 0.3, -10.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (0.25, 0.6, 0.25),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.3, 0.8, 0.9, 1.0),
+                surface: (
+                    roughness: Some(0.85),
+                    metallic: Some(0.0),
+                    emissive: (0.2, 0.8, 1.0),
+                    emissive_strength: 3.0,
+                    glow_light: 6.0,
+                ),
+            )),
+        ),
+        (
+            name: Some("Player"),
+            transform: Some((
+                position: (0.0, 0.0, 8.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.31, 1.31, 1.31),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/echo.glb",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            animation: Some((
+                clip: "CharacterArmature|Idle_Sword",
+                speed: 1.0,
+                looping: true,
+                play_on_start: true,
+            )),
+            rigid_body: Some((
+                body_type: KinematicPosition,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Capsule(
+                    half_height: 0.6,
+                    radius: 0.3,
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+                offset: (0.0, 0.9, 0.0),
+                layer: "Player",
+            )),
+            character_controller: Some((
+                mode: Normal,
+                max_slope_climb_angle: 0.7853982,
+                min_slope_slide_angle: 0.5235988,
+                autostep_height: None,
+                snap_to_ground: Some(0.3),
+                offset: 0.05,
+                slide: true,
+            )),
+            character_velocity: Some((
+                velocity: (0.0, 0.0, 0.0),
+            )),
+            attributes: {
+                "health": Int(100),
+                "max_health": Int(100),
+            },
+            script: Some((
+                path: "scripts/player.py",
+            )),
+        ),
+        (
+            name: Some("Blade"),
+            transform: Some((
+                position: (0.0, -100.0, 8.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/blade.glb",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+        ),
+        (
+            name: Some("Pod"),
+            transform: Some((
+                position: (-0.6, 2.3, 8.2),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/pod.glb",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+        ),
+        (
+            name: Some("Physics"),
+            transform: Some((
+                position: (0.0, 0.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            physics_settings: Some((
+                rate: 60,
+                smooth: true,
+                layers: [
+                    "Enemies",
+                    "Player",
+                ],
+                ignore: [
+                    ("Enemies", "Player"),
+                ],
+            )),
+        ),
+        (
+            name: Some("Camera"),
+            transform: Some((
+                position: (0.0, 5.0, 15.5),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            camera_3d: Some((
+                position: (0.0, 5.0, 15.5),
+                target: (0.0, 1.5, 8.0),
+                up: (0.0, 1.0, 0.0),
+                fov_y_degrees: 62.0,
+                near: 0.1,
+                far: 1000.0,
+            )),
+            script: Some((
+                path: "scripts/camera.py",
+            )),
+        ),
+        (
+            name: Some("Rules"),
+            transform: Some((
+                position: (0.0, 0.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            script: Some((
+                path: "scripts/rules.py",
+            )),
+        ),
+        (
+            name: Some("World"),
+            transform: Some((
+                position: (0.0, 0.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            world_streamer: Some((
+                file: "level.world.ron",
+            )),
+        ),
+    ],
+)

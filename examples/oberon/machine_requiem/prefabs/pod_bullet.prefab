@@ -1,0 +1,36 @@
+(
+    version: 1,
+    entities: [
+        (
+            name: Some("Pod Bullet"),
+            transform: Some((
+                position: (0.0, 0.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (0.16, 0.16, 0.16),
+            )),
+            mesh_visual: Some((
+                primitive: Sphere(
+                    size: 1.0,
+                ),
+                color: (0.6, 0.9, 1.0, 1.0),
+                surface: (
+                    roughness: Some(0.2),
+                    metallic: Some(0.0),
+                    emissive: (0.3, 0.8, 1.0),
+                    emissive_strength: 4.0,
+                    glow_light: 1.5,
+                ),
+            )),
+            attributes: {
+                "damage": Int(7),
+                "dir": Vec3((0.0, 0.0, 1.0)),
+                "life": Float(1.4),
+                "speed": Float(34.0),
+                "team": Text("pod"),
+            },
+            script: Some((
+                path: "scripts/bullet.py",
+            )),
+        ),
+    ],
+)
