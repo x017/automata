@@ -121,6 +121,38 @@ def test_the_lava_glows_where_it_is_hot():
     assert "out.roughness = node_rough;" in code
 
 
+def _slots_used(wgsl):
+    """The shader numbers (`p0.x` … `p1.w`) a hand-written shader reads."""
+    rgba = {"r": "x", "g": "y", "b": "z", "a": "w"}
+    used = set()
+    for vec, parts in re.findall(r"in\.p([01])\.([xyzwrgba]+)", wgsl):
+        used |= {f"p{vec}.{rgba.get(c, c)}" for c in parts}
+    return used
+
+
+def _slots_taken(label):
+    """`p0.w…p1.y` / `p0.xyz` / `p1.x` → every slot it covers."""
+    order = [f"p{v}.{c}" for v in "01" for c in "xyzw"]
+    if "…" in label:
+        a, b = label.split("…")
+        return set(order[order.index(a):order.index(b) + 1])
+    vec, parts = label.split(".")
+    return {f"{vec}.{c}" for c in parts}
+
+
+def test_graphs_and_their_hand_written_twins_share_slots():
+    """A material can switch between `x.shader.ron` and `x.wgsl` and keep
+    its numbers (the README says so)."""
+    twins = [n for n in shader_names() if os.path.exists(os.path.join(SHADERS, f"{n}.shader.ron"))]
+    assert {"hologram", "dissolve", "lava"} <= set(twins)
+    for name in twins:
+        graph = at.ShaderGraph.load(os.path.join(SHADERS, f"{name}.shader.ron"))
+        taken = set().union(*(_slots_taken(label) for _, label, _ in graph.params))
+        with open(os.path.join(SHADERS, f"{name}.wgsl"), encoding="utf-8") as f:
+            used = _slots_used(f.read())
+        assert used == taken, (name, sorted(used), sorted(taken))
+
+
 def test_every_shader_documents_its_numbers():
     for name in shader_names():
         with open(os.path.join(SHADERS, f"{name}.wgsl"), encoding="utf-8") as f:

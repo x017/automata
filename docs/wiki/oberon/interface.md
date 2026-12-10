@@ -152,10 +152,22 @@ Ctrl+V copy, cut and paste cells. See
 Shows the selected entity.
 
 - **Name** at the top.
-- **Components**: Transform, Mesh Renderer, Directional Light, Point
-  Light, Spot Light, Camera, Environment, Rigidbody, Collider, Joint, Force Zone,
-  Hit Volume, Vehicle, Character Controller, Physics Settings (the scene's physics rate,
-  Smooth Motion and collision layers), Script. Colliders, solid tilemaps
+- **Components** (Transform first, then whichever the entity has):
+  - *Looks*: Mesh Renderer, Block, Animation, Directional Light, Point
+    Light, Spot Light, Camera, Environment, Post Shader, Water, Grass,
+    Scatter, Terrain, Particle Emitter.
+  - *Physics*: Rigidbody, Collider, Character Controller, Joint, Force
+    Zone, Hit Volume, Projectile, Vehicle, Ragdoll, Physics Settings (the
+    scene's physics rate, Smooth Motion and collision layers).
+  - *Characters and AI*: Attach To Bone, Nav Agent, Navigation, Nav Link.
+  - *Sound, video and cutscenes*: Audio Source, Video Player, Cutscene
+    Player.
+  - *2D*: Sprite, Tilemap, Camera 2D, Follow Camera 2D, Collider 2D.
+  - *Level building and multiplayer*: Prefab Brush, Snap Point, Network
+    Object.
+  - *Script*.
+
+  Colliders, solid tilemaps
   and solid terrain have a **Layer** row. Rigidbodies have **Lock Move**,
   **Lock Turn**, **Fast** and **Max Speed**; colliders a **One-Way** box,
   **Solid Side** and **Surface Speed** ([Body settings](../guides/physics.md#body-settings),

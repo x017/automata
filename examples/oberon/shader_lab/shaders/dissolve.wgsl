@@ -4,8 +4,10 @@
 //   p0.x    how much is gone, 0..1 (used when p0.y is 0)
 //   p0.y    > 0: burn away and back on its own, this fast
 //   p0.z    noise size (patches per metre)
-//   p1.rgb  edge colour
-//   p1.a    edge brightness
+//   p0.w, p1.x, p1.y  edge colour (red, green, blue: where the graph
+//                     version packs it, so a material can switch between
+//                     the two and keep its numbers)
+//   p1.z    edge brightness
 
 fn material(in: MaterialInput) -> MaterialOutput {
     var out = material_defaults(in);
@@ -21,7 +23,8 @@ fn material(in: MaterialInput) -> MaterialOutput {
         discard;
     }
     let glow = 1.0 - smoothstep(0.0, 0.06, edge);
-    out.emissive = out.emissive + in.p1.rgb * in.p1.a * glow;
+    let edge_colour = vec3<f32>(in.p0.w, in.p1.x, in.p1.y);
+    out.emissive = out.emissive + edge_colour * in.p1.z * glow;
     out.color = vec4<f32>(out.color.rgb * (1.0 - glow), out.color.a);
     return out;
 }

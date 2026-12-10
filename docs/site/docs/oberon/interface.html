@@ -121,10 +121,15 @@ have gone to sleep. A script can turn it on too
 <a href="../guides/physics.html#show-colliders">Show Colliders</a>.</li></ul>
 <h2 id="inspector">Inspector<a class="anchor" href="#inspector" aria-label="Link to this section">#</a></h2>
 <p>Shows the selected entity.</p>
-<ul><li><strong>Name</strong> at the top.</li><li><strong>Components</strong>: Transform, Mesh Renderer, Directional Light, Point
-Light, Spot Light, Camera, Environment, Rigidbody, Collider, Joint, Force Zone,
-Hit Volume, Vehicle, Character Controller, Physics Settings (the scene's physics rate,
-Smooth Motion and collision layers), Script. Colliders, solid tilemaps
+<ul><li><p><strong>Name</strong> at the top.</p></li><li><p><strong>Components</strong> (Transform first, then whichever the entity has):</p>
+<ul><li><em>Looks</em>: Mesh Renderer, Block, Animation, Directional Light, Point
+Light, Spot Light, Camera, Environment, Post Shader, Water, Grass,
+Scatter, Terrain, Particle Emitter.</li><li><em>Physics</em>: Rigidbody, Collider, Character Controller, Joint, Force
+Zone, Hit Volume, Projectile, Vehicle, Ragdoll, Physics Settings (the
+scene's physics rate, Smooth Motion and collision layers).</li><li><em>Characters and AI</em>: Attach To Bone, Nav Agent, Navigation, Nav Link.</li><li><em>Sound, video and cutscenes</em>: Audio Source, Video Player, Cutscene
+Player.</li><li><em>2D</em>: Sprite, Tilemap, Camera 2D, Follow Camera 2D, Collider 2D.</li><li><em>Level building and multiplayer</em>: Prefab Brush, Snap Point, Network
+Object.</li><li><em>Script</em>.</li></ul>
+<p>Colliders, solid tilemaps
 and solid terrain have a <strong>Layer</strong> row. Rigidbodies have <strong>Lock Move</strong>,
 <strong>Lock Turn</strong>, <strong>Fast</strong> and <strong>Max Speed</strong>; colliders a <strong>One-Way</strong> box,
 <strong>Solid Side</strong> and <strong>Surface Speed</strong> (<a href="../guides/physics.html#body-settings">Body settings</a>,
@@ -132,9 +137,9 @@ and solid terrain have a <strong>Layer</strong> row. Rigidbodies have <strong>Lo
 <a href="../guides/physics.html#moving-platforms-conveyors-and-force-zones">Force Zones</a>,
 <a href="../guides/physics.html#vehicles">Vehicles</a>). Each
 section folds open and closed. The <strong>⋮</strong> menu has Reset, Copy/Paste
-Component, and Remove.</li><li><strong>Fields</strong>: drag the label to scrub a number, or click the field and
-type. Colour swatches open a colour picker with hex input.</li><li><strong>Attributes</strong>: custom values your scripts read. See
-<a href="prefabs-and-attributes.html">Prefabs &amp; attributes</a>.</li><li><strong>Add Component</strong> lists every component the entity doesn't have yet.</li></ul>
+Component, and Remove.</p></li><li><p><strong>Fields</strong>: drag the label to scrub a number, or click the field and
+type. Colour swatches open a colour picker with hex input.</p></li><li><p><strong>Attributes</strong>: custom values your scripts read. See
+<a href="prefabs-and-attributes.html">Prefabs &amp; attributes</a>.</p></li><li><p><strong>Add Component</strong> lists every component the entity doesn't have yet.</p></li></ul>
 <p>Every edit is one undo step. Scrubbing a value counts as one step, not
 one per frame.</p>
 <h3 id="surfaces">Surfaces<a class="anchor" href="#surfaces" aria-label="Link to this section">#</a></h3>
