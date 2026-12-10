@@ -53,5 +53,11 @@ twelve tracks.
   input buffering, projectiles, camera targeting, world streaming with
   Oberon's World view, and switching colliders from scripts
   (`entity.solid`).
-- **Examples:** 34 Oberon examples (from Coin Run to The Old Road) and
-  Python examples, each with tests that run on CI.
+- **Examples:** 35 Oberon examples (from Coin Run to The Old Road and
+  Machine Requiem) and Python examples, each with tests that run on CI.
+- **Fixed before release:** an entity attached to a bone of a *scaled*
+  character (and a hit volume riding it) sat where the bone would be at
+  scale 1, short of the hand the model draws; hits from a hit volume on an
+  entity spawned while the game runs came with `hit.other` None (and a
+  character standing on a spawned platform had no `entity.ground`); and
+  `hit.projectile` raised on a hit volume's hit instead of being None.

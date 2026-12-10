@@ -7,12 +7,21 @@ One script, three bodies, chosen by the prefab's ``kind`` attribute:
 - ``boss``: the Garden Engine: a slow colossus with ring bursts, aimed
   spreads and a ground slam, faster and angrier under half health.
 
-Health is the ``health`` attribute; the player's strikes lower it and this
-script explodes the machine when it runs out. Damage to Echo is queued on
-her ``incoming`` attribute (she decides whether it lands).
+Health is the ``health`` attribute; Echo's blade and pod lower it (and a
+cut sets ``knock``, a shove this script plays out), and this script
+explodes the machine when it runs out.
+
+Melee is a hit volume on the machine (the stubby's ``swipe`` in front of
+it, the Garden Engine's ``slam`` around its feet) switched on for a moment
+when the blow lands, so it reaches exactly as far as the volume. Shots are
+engine projectiles (``prefabs/enemy_bullet.prefab``, see bullet.py). Hits
+on Echo are published on ``echo:hurt``; she decides whether they land.
 """
 
 import math
+
+STUBBY_REACH = 1.5  # how close a stubby comes before it swipes (metres)
+FAN_STEP = 0.22  # radians between the Garden Engine's aimed shots
 
 
 def start(entity, ctx):
@@ -37,6 +46,9 @@ def start(entity, ctx):
     s["aim_cd"] = 1.5
     s["slam_cd"] = 4.0
     s["slam"] = 0.0
+    s["strike"] = 0.0  # seconds the melee volume stays on
+    s["knock"] = (0.0, 0.0)
+    s["scale"] = tuple(entity.transform.scale)  # the prefab's size
 
 
 def update(entity, ctx):
@@ -54,6 +66,13 @@ def update(entity, ctx):
         die(entity, ctx)
         return
     s["health"] = health
+    if dt <= 0.0:
+        return  # paused, or a hit-stop: hold still
+    knocked(entity, s, dt)
+    if s["strike"] > 0.0:
+        s["strike"] -= dt
+        if s["strike"] <= 0.0 and entity.hit_volume is not None:
+            entity.hit_volume.active = False
 
     player = ctx.scene.find("Player")
     if player is None:
@@ -88,8 +107,42 @@ def die(entity, ctx):
     entity.despawn()
 
 
-def hurt_player(player, ctx, damage):
-    player.state["pending"] = player.state.get("pending", 0) + damage
+def knocked(entity, s, dt):
+    """Takes up a shove from Echo's blade (the ``knock`` attribute): it
+    slides the machine back and dies away over a few tenths of a second."""
+    knock = entity.attributes.get("knock")
+    if knock is not None and any(knock):
+        entity.attributes["knock"] = (0.0, 0.0, 0.0)
+        if s["kind"] != "boss":  # the colossus doesn't budge
+            s["knock"] = (knock[0], knock[2])
+    kx, kz = s["knock"]
+    fade = math.exp(-9.0 * dt)
+    s["knock"] = (kx * fade, kz * fade)
+
+
+def strike(entity, s, seconds=0.12):
+    """Switches the machine's melee hit volume on for one blow. Each blow is
+    a new activation, so it can hit Echo again."""
+    if entity.hit_volume is not None:
+        entity.hit_volume.restart()
+        s["strike"] = seconds
+
+
+def on_hit(entity, ctx, hit):
+    """The machine's melee volume touched Echo (its shots are bullet.py's)."""
+    if hit.projectile is not None or hit.other is None:
+        return
+    if hit.other.name != "Player":
+        return
+    damage = int(entity.attributes.get("damage", 8))
+    ctx.publish("echo:hurt", {"damage": damage, "point": hit.point})
+    ctx.particles.burst("sparks", hit.point, count=12)
+
+
+def pulse(entity, s, amount):
+    """Squashes the machine around its prefab size (a wind-up's tell)."""
+    sx, sy, sz = s["scale"]
+    entity.transform.scale = (sx * amount, sy / amount, sz * amount)
 
 
 def face(entity, dx, dz):
@@ -98,11 +151,11 @@ def face(entity, dx, dz):
 
 
 def fall(entity, s, dt, gravity=22.0):
-    """Manual gravity for character-driven machines.
+    """Gravity for character-driven machines (once per frame).
 
-    Uses only what every runner has (`entity.grounded`,
-    `entity.character_velocity`): unlike the engine's velocity extras,
-    that also works in Oberon's Play mode and in exported games.
+    A character controller moves only as its script says, so falling is
+    the script's job too. It uses only what every runner has
+    (`entity.grounded`, `entity.character_velocity`).
     """
     vy = s.get("vy", 0.0)
     if entity.grounded and vy <= 0.0:
@@ -135,33 +188,30 @@ def stubby(entity, ctx, player, dt):
     face(entity, dx, dz)
     vy = fall(entity, s, dt)
 
+    kx, kz = s["knock"]
     if s["windup"] > 0.0:
         s["windup"] -= dt
-        entity.character_velocity = (0.0, vy, 0.0)
-        pulse = 1.0 + math.sin(s["t"] * 40.0) * 0.08
-        entity.transform.scale = (pulse, 1.0 / pulse, pulse)
+        entity.character_velocity = (kx, vy, kz)
+        pulse(entity, s, 1.0 + math.sin(s["t"] * 40.0) * 0.08)
         if s["windup"] <= 0.0:
-            entity.transform.scale = (1.0, 1.0, 1.0)
-            if dist < 2.8:
-                hurt_player(player, ctx, int(entity.attributes.get("damage", 8)))
-                ctx.particles.burst(
-                    "sparks", (pos[0] + dx * 0.4, pos[1] + 0.7, pos[2] + dz * 0.4),
-                    count=12)
+            pulse(entity, s, 1.0)
+            strike(entity, s)  # the swipe: whatever's in front gets it
             s["attack_cd"] = 1.5
-    elif dist > 2.0:
+    elif dist > STUBBY_REACH:
         speed = float(entity.attributes.get("speed", 3.6))
         if s["stagger"] > 0.0:
             speed *= 0.2
-        entity.character_velocity = (dx / dist * speed, vy, dz / dist * speed)
+        entity.character_velocity = (dx / dist * speed + kx, vy,
+                                     dz / dist * speed + kz)
     else:
-        entity.character_velocity = (0.0, vy, 0.0)
+        entity.character_velocity = (kx, vy, kz)
         if s["attack_cd"] <= 0.0:
             s["windup"] = 0.45
             s["attack_cd"] = 99.0
 
     if s["windup"] > 0.0:
         animate(entity, "CharacterArmature|Attack", loop=False)
-    elif dist > 2.0:
+    elif dist > STUBBY_REACH:
         animate(entity, "CharacterArmature|Run")
     else:
         animate(entity, "CharacterArmature|Idle")
@@ -190,8 +240,9 @@ def gunner(entity, ctx, player, dt):
     speed = math.hypot(mx, mz)
     if speed > 6.0:
         mx, mz = mx / speed * 6.0, mz / speed * 6.0
-    nx = max(-28.0, min(28.0, pos[0] + mx * dt))
-    nz = max(-28.0, min(28.0, pos[2] + mz * dt))
+    kx, kz = s["knock"]
+    nx = max(-28.0, min(28.0, pos[0] + (mx + kx) * dt))
+    nz = max(-28.0, min(28.0, pos[2] + (mz + kz) * dt))
     entity.transform.position = (
         nx,
         s["base_y"] + math.sin(s["t"] * 2.2) * 0.25,
@@ -202,7 +253,7 @@ def gunner(entity, ctx, player, dt):
     s["fire_cd"] -= dt
     s["burst_cd"] -= dt
     if s["burst"] > 0 and s["burst_cd"] <= 0.0:
-        shot(entity, ctx, player, spread=0.05, speed=11.0, damage=5)
+        shot(entity, ctx, player, spread=0.05, speed=11.0)
         s["burst"] -= 1
         s["burst_cd"] = 0.14
     if s["fire_cd"] <= 0.0 and s["burst"] <= 0:
@@ -223,11 +274,24 @@ def chest(entity):
     return 2.2 if entity.attributes.get("kind") == "boss" else 0.55
 
 
-def shot(entity, ctx, player, spread=0.06, speed=11.0, damage=5):
+def fire(entity, ctx, position, direction, speed):
+    """One engine projectile from ``prefabs/enemy_bullet.prefab``: it can't
+    strike the machine that fired it or any other (collision layers)."""
+    velocity = tuple(c * speed for c in direction)
+    ctx.projectiles.fire("prefabs/enemy_bullet.prefab", position,
+                         velocity=velocity, owner=entity)
+
+
+def shot(entity, ctx, player, spread=0.06, speed=11.0, turn=0.0):
+    """A shot at Echo's chest, ``turn`` radians off to the side (a fan) and
+    up to ``spread`` off at random."""
     px, py, pz = entity.transform.position
     pos = (px, py + chest(entity), pz)
     target = player.transform.position
     aim = [target[0] - pos[0], target[1] + 1.0 - pos[1], target[2] - pos[2]]
+    if turn:
+        c, sn = math.cos(turn), math.sin(turn)
+        aim[0], aim[2] = aim[0] * c - aim[2] * sn, aim[0] * sn + aim[2] * c
     length = math.sqrt(sum(c * c for c in aim)) or 1.0
     aim = [c / length for c in aim]
     aim[0] += ctx.random.uniform(-spread, spread)
@@ -235,10 +299,7 @@ def shot(entity, ctx, player, spread=0.06, speed=11.0, damage=5):
     aim[2] += ctx.random.uniform(-spread, spread)
     length = math.sqrt(sum(c * c for c in aim)) or 1.0
     direction = tuple(c / length for c in aim)
-    ctx.scene.spawn("prefabs/enemy_bullet.prefab",
-                    position=(pos[0], pos[1], pos[2]),
-                    attributes={"dir": direction, "speed": speed,
-                                "damage": damage})
+    fire(entity, ctx, pos, direction, speed)
     ctx.particles.burst("sparks", pos, direction, count=4,
                         color=(8.0, 1.5, 1.5, 1.0))
 
@@ -261,7 +322,6 @@ def boss(entity, ctx, player, dt):
     # Close in to striking range.
     speed = float(entity.attributes.get("speed", 1.7)) * (1.5 if s["phase"] == 2 else 1.0)
     s["stagger"] = max(0.0, s["stagger"] - dt)
-    vy = fall(entity, s, dt)
     if dist > 6.0 and s["stagger"] <= 0.0:
         entity.character_velocity = (dx / dist * speed, vy, dz / dist * speed)
     else:
@@ -271,12 +331,10 @@ def boss(entity, ctx, player, dt):
     s["slam_cd"] -= dt
     if s["slam"] > 0.0:
         s["slam"] -= dt
-        pulse = 1.0 + math.sin(s["t"] * 30.0) * 0.05
-        entity.transform.scale = (pulse, 1.0 / pulse, pulse)
+        pulse(entity, s, 1.0 + math.sin(s["t"] * 30.0) * 0.05)
         if s["slam"] <= 0.0:
-            entity.transform.scale = (1.0, 1.0, 1.0)
-            if dist < 5.5:
-                hurt_player(player, ctx, int(entity.attributes.get("damage", 20)))
+            pulse(entity, s, 1.0)
+            strike(entity, s)  # the shockwave: all around its feet
             ctx.particles.burst("debris", (pos[0], 0.3, pos[2]), count=40)
             ctx.audio.play("sounds/slam.wav", volume=0.7)
             s["slam_cd"] = 4.0 if s["phase"] == 2 else 7.0
@@ -291,14 +349,14 @@ def boss(entity, ctx, player, dt):
         s["ring_cd"] = 5.0 if s["phase"] == 1 else 3.2
         attacked = True
 
-    # Aimed spreads.
+    # Aimed fans: one shot straight at Echo, the rest spread out to either
+    # side, so a sidestep (or a dodge) gets out of the way.
     s["aim_cd"] -= dt
     if s["aim_cd"] <= 0.0:
         shots = 5 if s["phase"] == 1 else 7
         for i in range(shots):
-            offset = (i - (shots - 1) / 2) * 0.14
-            shot(entity, ctx, player, spread=0.02 + abs(offset) * 0.1,
-                 speed=10.0, damage=6)
+            turn = (i - (shots - 1) / 2) * FAN_STEP
+            shot(entity, ctx, player, spread=0.02, speed=10.0, turn=turn)
         s["aim_cd"] = 2.8 if s["phase"] == 1 else 2.0
         attacked = True
 
@@ -319,7 +377,4 @@ def ring(entity, ctx, count):
     for i in range(count):
         angle = phase + i * math.tau / count
         direction = (math.cos(angle), 0.0, math.sin(angle))
-        ctx.scene.spawn("prefabs/enemy_bullet.prefab",
-                        position=(x, y, z),
-                        attributes={"dir": direction, "speed": 8.0,
-                                    "damage": 6})
+        fire(entity, ctx, (x, y, z), direction, 8.0)

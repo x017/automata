@@ -3,11 +3,6 @@
     entities: [
         (
             name: Some("Sun"),
-            transform: Some((
-                position: (0.0, 0.0, 0.0),
-                rotation_euler: (0.0, 0.0, 0.0),
-                scale: (1.0, 1.0, 1.0),
-            )),
             directional_light: Some((
                 direction: (-0.42, -0.62, -0.36),
                 color: (1.0, 0.93, 0.82),
@@ -17,11 +12,6 @@
         ),
         (
             name: Some("Environment"),
-            transform: Some((
-                position: (0.0, 0.0, 0.0),
-                rotation_euler: (0.0, 0.0, 0.0),
-                scale: (1.0, 1.0, 1.0),
-            )),
             environment: Some((
                 sky_color: (0.68, 0.66, 0.6),
                 ground_color: (0.42, 0.4, 0.34),
@@ -1015,15 +1005,26 @@
         (
             name: Some("Blade"),
             transform: Some((
-                position: (0.0, -100.0, 8.0),
+                position: (0.0, 0.8, 0.0),
                 rotation_euler: (0.0, 0.0, 0.0),
                 scale: (1.0, 1.0, 1.0),
             )),
-            mesh_visual: Some((
-                primitive: Model(
-                    path: "models/blade.glb",
+            hit_volume: Some((
+                name: "blade",
+                shape: Capsule(
+                    half_height: 0.5,
+                    radius: 0.2,
                 ),
-                color: (1.0, 1.0, 1.0, 1.0),
+                on_event: "slash_on",
+                off_event: "slash_off",
+                layer: "PlayerHits",
+                collides_with: Some([
+                    "Enemies",
+                ]),
+            )),
+            attach: Some((
+                to: "Player",
+                bone: "Weapon",
             )),
         ),
         (
@@ -1042,20 +1043,22 @@
         ),
         (
             name: Some("Physics"),
-            transform: Some((
-                position: (0.0, 0.0, 0.0),
-                rotation_euler: (0.0, 0.0, 0.0),
-                scale: (1.0, 1.0, 1.0),
-            )),
             physics_settings: Some((
                 rate: 60,
                 smooth: true,
                 layers: [
                     "Enemies",
                     "Player",
+                    "PlayerHits",
+                    "EnemyHits",
                 ],
                 ignore: [
                     ("Enemies", "Player"),
+                    ("PlayerHits", "Player"),
+                    ("PlayerHits", "PlayerHits"),
+                    ("EnemyHits", "Enemies"),
+                    ("EnemyHits", "EnemyHits"),
+                    ("PlayerHits", "EnemyHits"),
                 ],
             )),
         ),
@@ -1087,17 +1090,6 @@
             )),
             script: Some((
                 path: "scripts/rules.py",
-            )),
-        ),
-        (
-            name: Some("World"),
-            transform: Some((
-                position: (0.0, 0.0, 0.0),
-                rotation_euler: (0.0, 0.0, 0.0),
-                scale: (1.0, 1.0, 1.0),
-            )),
-            world_streamer: Some((
-                file: "level.world.ron",
             )),
         ),
     ],

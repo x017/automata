@@ -1,9 +1,10 @@
 """camera: the third-person orbit that follows Echo.
 
-Mouse orbits (captured until Esc); Q / E and the arrow keys work too, so
-the camera can be moved without a mouse. The camera keeps itself out of
-walls with a ray cast, shakes with Echo's hits, and widens a touch while
-it shakes.
+Mouse orbits (captured until Esc pauses); Z / C turn it too, so the
+camera can be moved without a mouse (E is the pod's, and the arrow keys
+move Echo). The camera keeps itself out of walls with a ray cast that only
+looks at the level (a machine walking behind Echo doesn't shove it in),
+shakes with Echo's hits, and widens a touch while it shakes.
 """
 
 import math
@@ -47,9 +48,7 @@ def update(entity, ctx):
     dx, dy = inp.mouse_delta
     s["yaw"] -= dx * SENSITIVITY
     s["pitch"] = max(PITCH_MIN, min(PITCH_MAX, s["pitch"] + dy * SENSITIVITY))
-    s["yaw"] += inp.axis("q", "e") * TURN * dt
-    s["pitch"] = max(PITCH_MIN, min(PITCH_MAX,
-                                    s["pitch"] + (inp.axis("up", "down") or 0.0) * TURN * 0.5 * dt))
+    s["yaw"] += inp.axis("z", "c") * TURN * dt
 
     px, py, pz = player.transform.position
     target = (px, py + 1.4, pz)
@@ -67,7 +66,8 @@ def update(entity, ctx):
     # Keep the camera out of walls.
     direction = normalized((desired[0] - tx, desired[1] - ty, desired[2] - tz))
     length = math.dist(desired, (tx, ty, tz))
-    hit = ctx.physics.raycast((tx, ty, tz), direction, length, ignore=player)
+    hit = ctx.physics.raycast((tx, ty, tz), direction, length, ignore=player,
+                              layers=["Default"])
     if hit is not None:
         point = hit.point
         desired = (point[0] - direction[0] * 0.35,

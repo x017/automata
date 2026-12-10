@@ -1,57 +1,30 @@
-"""bullet: one shot, flown straight.
+"""bullet: what a shot does when it strikes something.
 
-Prefabs set the attributes: ``team`` ("enemy" hurts Echo, "pod" hurts the
-machines), ``dir`` (a unit Vec3), ``speed``, ``damage`` and ``life``
-(seconds). Hits are simple distance tests: the shot is a glowing point,
-not a physics body.
+Shots are engine projectiles (each prefab's Projectile): the engine flies
+them, sweeps every step so a fast shot can't skip through Echo or a wall,
+keeps them off whoever fired them, and reuses finished ones. Collision
+layers pick what each kind can strike (enemy shots: Echo and the level;
+pod shots: machines and the level). This script only says what a hit
+means, from the prefab's attributes: ``team`` ("enemy" hurts Echo, "pod"
+hurts machines) and ``damage``.
+
+Echo isn't hurt directly: she's told (the ``echo:hurt`` channel) and her
+own script decides whether it lands, which is what makes a dodge exact.
 """
 
-
-def start(entity, ctx):
-    s = entity.state
-    s["dir"] = tuple(entity.attributes.get("dir", (0.0, 0.0, 1.0)))
-    s["speed"] = float(entity.attributes.get("speed", 10.0))
-    s["life"] = float(entity.attributes.get("life", 3.0))
-    s["team"] = entity.attributes.get("team", "enemy")
-    s["damage"] = int(entity.attributes.get("damage", 5))
+ENEMY_SPARKS = (10.0, 2.0, 4.0, 1.0)
+POD_SPARKS = (0.4, 6.0, 10.0, 1.0)
 
 
-def update(entity, ctx):
-    s = entity.state
-    dt = ctx.time.delta
-    x, y, z = entity.transform.position
-    dx, dy, dz = s["dir"]
-    x += dx * s["speed"] * dt
-    y += dy * s["speed"] * dt
-    z += dz * s["speed"] * dt
-    entity.transform.position = (x, y, z)
-
-    s["life"] -= dt
-    if s["life"] <= 0.0 or y < -0.5:
-        entity.despawn()
+def on_hit(entity, ctx, hit):
+    other = hit.other
+    damage = int(entity.attributes.get("damage", 5))
+    if entity.attributes.get("team", "enemy") == "enemy":
+        if other is not None and other.name == "Player":
+            ctx.publish("echo:hurt", {"damage": damage, "point": hit.point})
+        ctx.particles.burst("sparks", hit.point, count=8, color=ENEMY_SPARKS)
         return
-
-    if s["team"] == "enemy":
-        player = ctx.scene.find("Player")
-        if player is not None:
-            px, py, pz = player.transform.position
-            if ((px - x) ** 2 + (py + 0.9 - y) ** 2 + (pz - z) ** 2) < 0.9 ** 2:
-                player.state["pending"] = (
-                    player.state.get("pending", 0) + s["damage"])
-                ctx.particles.burst("sparks", (x, y, z), count=8,
-                                    color=(10.0, 2.0, 4.0, 1.0))
-                entity.despawn()
-    else:
-        for other in ctx.scene:
-            if other.attributes.get("kind") is None:
-                continue
-            if other.attributes.get("health", 0) <= 0:
-                continue
-            ox, oy, oz = other.transform.position
-            if ((ox - x) ** 2 + (oy + 0.8 - y) ** 2 + (oz - z) ** 2) < 1.2 ** 2:
-                other.attributes["health"] = (
-                    other.attributes.get("health", 0) - s["damage"])
-                ctx.particles.burst("sparks", (x, y, z), count=6,
-                                    color=(0.4, 6.0, 10.0, 1.0))
-                entity.despawn()
-                return
+    if (other is not None and other.attributes.get("kind") is not None
+            and other.attributes.get("health", 0) > 0):
+        other.attributes["health"] = other.attributes["health"] - damage
+    ctx.particles.burst("sparks", hit.point, count=6, color=POD_SPARKS)

@@ -55,7 +55,9 @@ head bone, wherever the head goes.</p>
 <p>Some details:</p>
 <ul><li><strong>Size.</strong> The attached entity keeps its own size. Neither the model's
 import scale nor the bone's scale is passed on, so a 1 m sword stays 1 m
-long.</li><li><strong>In the editor.</strong> The attachment shows while you edit, on the pose your
+long. The character's own scale does move its bones, though: scale a
+character to 1.3 and its hand is where the bigger model draws it, with
+the sword (still 1 m) in it. The offset is in metres either way.</li><li><strong>In the editor.</strong> The attachment shows while you edit, on the pose your
 character holds. It follows the animation preview too, so you can scrub
 a clip and check the sword stays in the hand.</li><li><strong>Chains.</strong> Attachments can chain: a gem on a sword in a hand. A loop
 (A follows B, B follows A), or a name no entity has, leaves the entity

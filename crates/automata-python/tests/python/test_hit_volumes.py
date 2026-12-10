@@ -134,6 +134,7 @@ def test_the_script_host_delivers_each_hit_once_to_the_volume_and_its_owner(tmp_
     hero = tmp_path / "hero.py"
     hero.write_text(
         "def on_hit(entity, ctx, hit):\n"
+        "    assert hit.projectile is None  # how a script tells it from a shot's\n"
         "    entity.state.setdefault('hits', []).append((hit.volume, hit.entity.name,"
         " hit.other.name, hit.point))\n"
     )
@@ -170,3 +171,41 @@ def test_the_script_host_delivers_each_hit_once_to_the_volume_and_its_owner(tmp_
     assert view.hits[1].other is host.entities[3]
     # No volume: None, and switching one says so.
     assert host.entities[3].hit_volume is None
+
+
+SPIKES = """
+def start(entity, ctx):
+    entity.attributes["hits"] = ""
+    ctx.scene.spawn("crate.prefab", position=(0, 0, 0))
+
+def on_hit(entity, ctx, hit):
+    entity.attributes["hits"] = entity.attributes["hits"] + "%s;" % (
+        None if hit.other is None else hit.other.name)
+"""
+
+
+def test_hits_on_spawned_entities_name_them(tmp_path):
+    # A spawned entity's engine id isn't the id scripts know it by; a hit
+    # on one still names it (this used to give ``hit.other`` None).
+    crate = (
+        at.Entity("Crate")
+        .add(at.Transform())
+        .add(at.RigidBody.fixed())
+        .add(at.Collider3D.cuboid(1, 1, 1))
+    )
+    at.Prefab(crate).save(str(tmp_path / "crate.prefab"))
+    (tmp_path / "spikes.py").write_text(SPIKES)
+    spikes = (
+        at.Entity("Spikes")
+        .add(at.Transform())
+        .add(at.HitVolume.box((2, 2, 2), name="spikes", active=True))
+    )
+    spikes.script = "spikes.py"
+    at.Scene().add(spikes).save(str(tmp_path / "level.ron"))
+    seen = {}
+
+    def after(ctx):
+        seen.update(dict(ctx.scene["Spikes"].attributes))
+
+    at.run_scene(str(tmp_path / "level.ron"), headless=True, max_frames=12, update=after)
+    assert seen["hits"] == "Crate;", seen

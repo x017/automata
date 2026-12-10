@@ -164,11 +164,18 @@ def build():
     player.attributes["max_health"] = 100
     scene.add(player)
 
-    # Echo's blade: a glowing trail the player script swings.
+    # Echo's blade: the sword is the model's own, held by its "Weapon"
+    # bone. This rides that bone with a hit volume up the blade (the bone's
+    # +Y runs along it; the blade is about 1.4 m at Echo's size), switched
+    # on and off by the slash's animation events (models/echo.glb.import.ron).
+    # It belongs to the Player, so scripts/player.py hears its hits.
     scene.add(
         at.Entity("Blade")
-        .add(at.Transform(position=(0, -100, 8)))
-        .add(at.MeshRenderer.model("models/blade.glb"))
+        .add(at.Transform(position=(0.0, 0.8, 0.0)))
+        .add(at.Attach("Player", bone="Weapon"))
+        .add(at.HitVolume.capsule(0.5, 0.2, name="blade", on_event="slash_on",
+                                  off_event="slash_off", layer="PlayerHits",
+                                  collides_with=["Enemies"]))
     )
 
     # The pod: a little support drone, hovering at Echo's shoulder.
@@ -181,9 +188,18 @@ def build():
     # Machines and Echo pass through each other: being body-blocked by a
     # crowd (or shoved into a wall by the boss) was what made close combat
     # feel broken. They still share the world's collisions.
+    # Attacks have layers of their own: Echo's blade and pod shots
+    # (PlayerHits) reach machines, never Echo; the machines' blows and shots
+    # (EnemyHits) reach Echo, never a machine. Everything else (the level)
+    # is on Default.
     scene.add(at.Entity("Physics").add(
-        at.PhysicsSettings(layers=["Enemies", "Player"],
-                           ignore=[("Enemies", "Player")])))
+        at.PhysicsSettings(layers=["Enemies", "Player", "PlayerHits", "EnemyHits"],
+                           ignore=[("Enemies", "Player"),
+                                   ("PlayerHits", "Player"),
+                                   ("PlayerHits", "PlayerHits"),
+                                   ("EnemyHits", "Enemies"),
+                                   ("EnemyHits", "EnemyHits"),
+                                   ("PlayerHits", "EnemyHits")])))
 
     # Third-person camera, driven by scripts/camera.py.
     camera = (

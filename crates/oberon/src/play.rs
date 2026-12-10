@@ -3109,6 +3109,71 @@ pub(crate) mod tests {
         );
     }
 
+    /// Machine Requiem in Play: Echo's sword hits through a hit volume
+    /// attached to her (scaled) model's sword bone, switched by animation
+    /// events; machines and their shots use projectiles, hit volumes and
+    /// messages. Tapping J (the light combo) for a few seconds of play
+    /// kills machines of the first wave, without a script error.
+    #[test]
+    fn machine_requiems_blade_cuts_in_play_mode() {
+        use crate::bridge::{BridgeMsg, ScriptBridge};
+        let python = crate::bridge::default_python();
+        if std::process::Command::new(python)
+            .arg("--version")
+            .output()
+            .is_err()
+        {
+            return;
+        }
+        let game = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/oberon/machine_requiem");
+        let doc = Document::load(&game.join("level.ron")).unwrap();
+        let state = std::env::temp_dir().join(format!("oberon_requiem_{}", std::process::id()));
+        let mut play = PlaySession::start(&doc);
+        play.update(TIMESTEP);
+        let mut bridge = ScriptBridge::start(python, &state, &game).unwrap();
+        let score = |play: &PlaySession| {
+            play.script_states(|p| PathBuf::from(p))
+                .into_iter()
+                .find(|s| s.name == "Rules")
+                .and_then(|s| match s.attributes.get("score") {
+                    Some(automata_core::AttributeValue::Int(n)) => Some(*n),
+                    _ => None,
+                })
+                .unwrap_or(0)
+        };
+        let mut errors = Vec::new();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        while play.elapsed < 9.0 && score(&play) == 0 && std::time::Instant::now() < deadline {
+            for msg in bridge.poll() {
+                match msg {
+                    BridgeMsg::Frame(w) => play.apply_frame(&w),
+                    BridgeMsg::Error { msg, traceback, .. } => {
+                        errors.push(format!("{msg}\n{traceback}"));
+                    }
+                    _ => {}
+                }
+            }
+            // A light swing every quarter second, from 1.5 s on.
+            let tap = play.elapsed > 1.5 && play.elapsed % 0.25 < 0.04;
+            let keys: &[&str] = if tap { &["j"] } else { &[] };
+            let states = play.script_states(|rel| doc.resolve(rel));
+            if bridge.send_frame_with(TIMESTEP, play.elapsed, keys, &states, &play.frame_input()) {
+                play.update(TIMESTEP);
+            } else {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        }
+        drop(bridge.stop());
+        let _ = std::fs::remove_dir_all(&state);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert!(
+            score(&play) > 0,
+            "the blade killed nothing in {:.1} s",
+            play.elapsed
+        );
+    }
+
     #[test]
     fn ragdolls_fall_in_play_mode_and_scripts_stand_them_back_up() {
         let mut doc = Document::starter();

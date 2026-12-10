@@ -3,7 +3,9 @@
 //! An entity with an [`Attachment`] follows a bone of another entity's
 //! animated model (or, with no bone, the entity itself), placed by its
 //! offset in the bone's space. It keeps its own size: the bone's position
-//! and rotation carry it, not the model's scale. [`attach_to_bones`]
+//! and rotation carry it, not the model's scale. A scaled character's
+//! bones are where its scaled model draws them (twice the size, the hand
+//! twice as far out), but the scale itself isn't passed on. [`attach_to_bones`]
 //! places every attached entity, writing its [`Transform`] (now where it
 //! is in the world) and [`GlobalTransform`]; [`crate::animate`] runs it
 //! after posing, and it can run again after anything else moves the
@@ -95,10 +97,18 @@ fn placed(world: &SceneWorld, entity: Entity) -> Mat4 {
         .map_or(Mat4::IDENTITY, |g| g.0)
 }
 
-/// Removes a matrix's scale, keeping its position and rotation.
-fn unscaled(m: Mat4) -> Mat4 {
-    let (_, rotation, translation) = m.to_scale_rotation_translation();
-    Mat4::from_rotation_translation(rotation.normalize(), translation)
+/// Where a bone (`frame`, in its entity's space) is in the world, given
+/// the entity's world matrix: the entity's scale moves the bone (a
+/// character at twice the size has its hand twice as far from its feet)
+/// but isn't kept, so what follows the bone keeps its own size.
+#[must_use]
+pub fn bone_in_world(entity: Mat4, frame: Mat4) -> Mat4 {
+    let (_, rotation, _) = entity.to_scale_rotation_translation();
+    let (_, bone_rotation, bone_position) = frame.to_scale_rotation_translation();
+    Mat4::from_rotation_translation(
+        (rotation.normalize() * bone_rotation).normalize(),
+        entity.transform_point3(bone_position),
+    )
 }
 
 /// Places every attached entity on its bone (see the module docs).
@@ -173,9 +183,9 @@ fn resolve(
         placed_at.insert(entity, m);
         return m;
     };
-    let parent = unscaled(resolve(world, target, attached, placed_at, depth + 1));
+    let parent = resolve(world, target, attached, placed_at, depth + 1);
     let frame = bone_frame(world, target, bone).unwrap_or(Mat4::IDENTITY);
-    let m = parent * frame * offset.to_matrix();
+    let m = bone_in_world(parent, frame) * offset.to_matrix();
     placed_at.insert(entity, m);
     m
 }
@@ -205,7 +215,10 @@ pub fn bone_world(world: &SceneWorld, attachment: &Attachment) -> Mat4 {
     let base = world
         .get::<&GlobalTransform>(target)
         .map_or_else(|_| placed(world, target), |g| g.0);
-    unscaled(base) * bone_frame(world, target, &attachment.bone).unwrap_or(Mat4::IDENTITY)
+    bone_in_world(
+        base,
+        bone_frame(world, target, &attachment.bone).unwrap_or(Mat4::IDENTITY),
+    )
 }
 
 #[cfg(test)]
@@ -298,6 +311,45 @@ mod tests {
         );
         assert!(back.position.distance(offset.position) < 1e-4);
         assert!((back.scale - offset.scale).length() < 1e-4);
+    }
+
+    #[test]
+    fn a_scaled_character_carries_its_attachments_to_its_scaled_bones() {
+        let mut scene = Scene::new();
+        let world = scene.world_mut();
+        // A robot at 1.5 times its size: its hand is 1.5 times as far out.
+        world.spawn((
+            Name::new("Robot"),
+            Transform::from_position(Vec3::new(10.0, 0.0, 0.0)).with_scale(Vec3::splat(1.5)),
+            Animator::new(arm_rig()),
+        ));
+        let sword = world.spawn((
+            Name::new("Sword"),
+            Transform::IDENTITY,
+            Attachment::new(
+                "Robot",
+                "Hand",
+                Transform::from_position(Vec3::new(0.0, 0.2, 0.0)),
+            ),
+        ));
+        attach_to_bones(world);
+        let t = *world.get::<&Transform>(sword).unwrap();
+        // The hand: (10, 0, 0) + 1.5 * 2 * (0.5, 1, 0); the offset isn't
+        // scaled (along -X, the hand's +Y), nor is the sword.
+        assert!(
+            t.position.distance(Vec3::new(11.5 - 0.2, 3.0, 0.0)) < 1e-4,
+            "{t:?}"
+        );
+        assert!((t.scale - Vec3::ONE).length() < 1e-4, "{t:?}");
+        let a = world.get::<&Attachment>(sword).unwrap().clone();
+        let back = offset_for(
+            bone_world(world, &a),
+            world.get::<&GlobalTransform>(sword).unwrap().0,
+        );
+        assert!(
+            back.position.distance(Vec3::new(0.0, 0.2, 0.0)) < 1e-4,
+            "{back:?}"
+        );
     }
 
     #[test]

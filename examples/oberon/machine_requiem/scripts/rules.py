@@ -50,9 +50,8 @@ def spawn_wave(entity, ctx, index):
     s["sub"] = "THE GARDEN ENGINE AWAKENS" if final else "machines inbound"
     s["banner_time"] = 3.0
 
-    player = ctx.scene.find("Player")
-    if player is not None and index > 0:
-        player.state["heal"] = HEAL
+    if index > 0:
+        ctx.publish("echo:heal", HEAL)  # Echo's script applies it
 
     if final:
         ctx.scene.spawn(PREFABS["boss"], position=(0.0, 0.5, -12.0))
@@ -124,9 +123,7 @@ def restart(entity, ctx):
     s["banner"] = "MACHINE REQUIEM"
     s["sub"] = "the garden remembers"
     s["banner_time"] = 3.0
-    player = ctx.scene.find("Player")
-    if player is not None:
-        player.state["heal"] = 100
+    ctx.publish("echo:heal", 100)
 
 
 def draw_hud(entity, ctx):
@@ -135,7 +132,8 @@ def draw_hud(entity, ctx):
     w, h = hud.size
     cx, cy = hud.center
 
-    if s["banner_time"] > 0.0 and s["banner"]:
+    paused = ctx.time.scale == 0.0  # Echo's pause screen is up
+    if s["banner_time"] > 0.0 and s["banner"] and not paused:
         alpha = min(1.0, s["banner_time"])
         hud.text(s["banner"], cx, h * 0.30, size=52, align="center",
                  color=(0.95, 0.93, 0.88, alpha), shadow=True)

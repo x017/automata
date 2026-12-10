@@ -69,7 +69,7 @@ pub use animation::{
     AnimationCommand, AnimationState, Animator, CharacterMotion, FiredEvent, Ground, PlayOptions,
     END_EVENT,
 };
-pub use attach::{attach_to_bones, bone_frame, bone_world, offset_for, Attachment};
+pub use attach::{attach_to_bones, bone_frame, bone_in_world, bone_world, offset_for, Attachment};
 pub use automata_renderer::{ParticleBlend, ParticleSprite};
 pub use blocks::{
     bake_blocks, BakedBlock, Block, BlockFace, BlockKind, BlockMesh, BlockSide, BLOCK_COLOR,

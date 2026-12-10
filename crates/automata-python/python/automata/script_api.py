@@ -1218,6 +1218,10 @@ class VolumeHit:
 
     __slots__ = ("volume", "entity", "other", "point", "direction", "seq")
 
+    #: None: a hit volume's hit, not a shot's (:class:`ShotHit` has the
+    #: shot), so ``hit.projectile is not None`` tells them apart.
+    projectile = None
+
     volume: str
     entity: Entity
     other: Entity | None
@@ -1325,8 +1329,9 @@ class EntityHitVolume:
         """Its latest hits (up to 16), oldest first."""
         host = self._e._host
         return [
-            VolumeHit(vol or self.name, self._e, host.entities.get(int(o)) if o is not None
-                      else None, p, d, seq)
+            VolumeHit(vol or self.name, self._e,
+                      host.entities.get(host._script_id(int(o))) if o is not None else None,
+                      p, d, seq)
             for seq, o, p, d, vol in (self._st().get("hits") or ())
         ]
 
@@ -1728,7 +1733,9 @@ class Entity:
         """What a character stands on (a platform, a conveyor ...), or None
         in the air. Lifts and spinning platforms carry what stands on them."""
         gid = self._read("gnd")
-        return None if gid is None else self._host.entities.get(int(gid))
+        if gid is None:
+            return None
+        return self._host.entities.get(self._host._script_id(int(gid)))
 
     @property
     def zone_force(self) -> Vec3:
@@ -12863,14 +12870,16 @@ class ScriptHost:
                 continue
             e._hit_seen = int(fresh[-1][0])
             own = rec.get("own")
-            owner = self.entities.get(int(own)) if own is not None else None
+            # Driver ids, as scripts know them (a spawned entity's differ).
+            owner = self.entities.get(self._script_id(int(own))) if own is not None else None
             for seq, other, point, direction, volume in fresh:
                 if e.id not in self.entities:
                     break  # despawned by a handler
                 hit = VolumeHit(
                     volume or e.name,
                     e,
-                    self.entities.get(int(other)) if other is not None else None,
+                    self.entities.get(self._script_id(int(other))) if other is not None
+                    else None,
                     point,
                     direction,
                     seq,

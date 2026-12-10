@@ -31,7 +31,9 @@
 use glam::{Mat4, Quat, Vec3};
 use hecs::Entity;
 
-use automata_scene::{bone_frame, Animator, Attachment, Parent, SceneWorld, Transform};
+use automata_scene::{
+    bone_frame, bone_in_world, Animator, Attachment, Parent, SceneWorld, Transform,
+};
 
 /// How many recent hits a volume keeps for scripts to read.
 pub const RECENT_HITS: usize = 16;
@@ -458,9 +460,8 @@ fn placed(world: &SceneWorld, entity: Entity, depth: usize) -> Option<Mat4> {
             return Some(own);
         };
         let base = placed(world, target, depth + 1).unwrap_or(Mat4::IDENTITY);
-        let (_, r, p) = base.to_scale_rotation_translation();
         let frame = bone_frame(world, target, &a.bone).unwrap_or(Mat4::IDENTITY);
-        return Some(Mat4::from_rotation_translation(r.normalize(), p) * frame * offset);
+        return Some(bone_in_world(base, frame) * offset);
     }
     match world.get::<&Parent>(entity).ok().map(|p| p.0) {
         Some(parent) if parent != entity => {

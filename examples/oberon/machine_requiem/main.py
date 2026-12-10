@@ -6,7 +6,7 @@
 
 WASD moves, Space jumps, the left mouse button (or J) swings a light
 combo, the right button (or K) a heavy strike, Shift dodges, E fires the
-pod, and the mouse turns the camera (Esc frees it).
+pod, the mouse turns the camera, and Esc pauses.
 """
 
 import os
