@@ -232,17 +232,25 @@ def test_saves_come_from_the_replay_not_the_disk(tmp_path, keys):
 
 
 def test_a_nondeterministic_game_reports_where_it_drifted(tmp_path, keys):
-    script = BALL + """
-    import time as _t
-    if ctx.time.frame == 30 and _t.perf_counter_ns() % 2 == 0:
-        ctx.physics.apply_impulse(entity, (0, 2, 0))
-    elif ctx.time.frame == 30:
-        ctx.physics.apply_impulse(entity, (0, -1, 0))
+    # Something the replay can't know: how many times the game has run
+    # (kept in a file beside the game, not in it). The recording pushes the
+    # ball up; every playback, running a different number of times, pushes
+    # it down.
+    runs = tmp_path / "runs.txt"
+    game = tmp_path / "game"
+    game.mkdir()
+    script = BALL + f"""
+    if ctx.time.frame == 30:
+        import pathlib as _p
+        _runs = _p.Path({str(runs)!r})
+        _n = int(_runs.read_text()) if _runs.exists() else 0
+        _runs.write_text(str(_n + 1))
+        ctx.physics.apply_impulse(entity, (0, 2, 0) if _n == 0 else (0, -1, 0))
 """
-    path = _project(tmp_path, script)
+    path = _project(game, script)
     _run(path, keys, 130, record="r.replay")
     drifts = []
-    for _ in range(6):
+    for _ in range(2):
         seen = []
 
         def after(ctx):
@@ -253,8 +261,7 @@ def test_a_nondeterministic_game_reports_where_it_drifted(tmp_path, keys):
         at.run_scene(path, headless=True, fixed_delta=1 / 60, max_frames=131, update=after,
                      log_filter="error", replay="r.replay")
         drifts.append(seen[-1])
-    assert all(d in (0, 60) for d in drifts), drifts
-    assert 60 in drifts, "a coin flip off the clock drifts by the first check"
+    assert drifts == [60, 60], "off the replay's script, it drifts by the first check"
 
 
 def test_ctx_run_feeds_time_steps_and_vehicle_controls_and_restarts():
