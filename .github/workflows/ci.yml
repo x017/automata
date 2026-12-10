@@ -39,13 +39,15 @@ jobs:
       # libudev-dev: gilrs (gamepad input) links libudev on Linux.
       - name: Install software GPU
         run: |
-          for i in 1 2 3; do
+          for i in 1 2 3 4 5; do
+            ok=0
             sudo apt-get update && \
             sudo apt-get install -y --no-install-recommends \
-              libegl1 libgl1 mesa-vulkan-drivers libvulkan1 libudev-dev libasound2-dev && break
+              libegl1 libgl1 mesa-vulkan-drivers libvulkan1 libudev-dev libasound2-dev && ok=1 && break
             echo "apt attempt $i failed; retrying in 10s"
             sleep 10
           done
+          [ "$ok" = 1 ] || { echo "::error::apt-get failed 5 times"; exit 1; }
 
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@v2
@@ -155,12 +157,14 @@ jobs:
 
       - name: Install system libraries
         run: |
-          for i in 1 2 3; do
+          for i in 1 2 3 4 5; do
+            ok=0
             sudo apt-get update && \
-            sudo apt-get install -y --no-install-recommends libudev-dev libasound2-dev && break
+            sudo apt-get install -y --no-install-recommends libudev-dev libasound2-dev && ok=1 && break
             echo "apt attempt $i failed; retrying in 10s"
             sleep 10
           done
+          [ "$ok" = 1 ] || { echo "::error::apt-get failed 5 times"; exit 1; }
 
       - name: Install Python build tools
         run: pip install maturin pytest
@@ -244,12 +248,14 @@ jobs:
 
       - name: Install system libraries
         run: |
-          for i in 1 2 3; do
+          for i in 1 2 3 4 5; do
+            ok=0
             sudo apt-get update && \
-            sudo apt-get install -y --no-install-recommends libudev-dev libasound2-dev && break
+            sudo apt-get install -y --no-install-recommends libudev-dev libasound2-dev && ok=1 && break
             echo "apt attempt $i failed; retrying in 10s"
             sleep 10
           done
+          [ "$ok" = 1 ] || { echo "::error::apt-get failed 5 times"; exit 1; }
 
       - name: Build the automata wheel and oberon
         run: |
