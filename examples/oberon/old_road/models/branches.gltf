@@ -1,0 +1,154 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "old_road/pack_assets.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "branches",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "branches",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "dry_branches_medium_01",
+   "pbrMetallicRoughness": {
+    "metallicFactor": 0,
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    }
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  },
+  {
+   "source": 1,
+   "sampler": 0
+  },
+  {
+   "source": 2,
+   "sampler": 0
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "images": [
+  {
+   "uri": "textures/dry_branches_medium_01_diff.jpg"
+  },
+  {
+   "uri": "textures/dry_branches_medium_01_arm.jpg"
+  },
+  {
+   "uri": "textures/dry_branches_medium_01_nor_gl.jpg"
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "branches.bin",
+   "byteLength": 89636
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 26868,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 26868,
+   "byteLength": 26868,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 53736,
+   "byteLength": 17912,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 71648,
+   "byteLength": 17988,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 2239,
+   "type": "VEC3",
+   "min": [
+    -0.5463696122169495,
+    -0.014307394623756409,
+    -0.6894339919090271
+   ],
+   "max": [
+    0.5112401247024536,
+    0.322931706905365,
+    0.6069238185882568
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 2239,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 2239,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5123,
+   "count": 8994,
+   "type": "SCALAR"
+  }
+ ]
+}

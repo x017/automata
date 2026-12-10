@@ -800,7 +800,7 @@ at.Prefab(ball).save("prefabs/ball.prefab")
 | `drag` | How fast air slows it, per second | 0 |
 | `lifetime` | Seconds before it disappears, whatever it's doing (up to 600) | 5 |
 | `range` | Metres it can travel before it disappears (0: no limit) | 0 |
-| `homing` | Degrees a second it turns towards its target (0: none) | 0 |
+| `homing` | Degrees a second it turns towards its target: the middle of the target's collider, so a character is struck in the body, not at its feet (0: none) | 0 |
 | `on_contact` | `"vanish"`, `"stop"`, `"stick"` or `"bounce"` | `"vanish"` |
 | `bounces`, `restitution` | With bounce: how many bounces, and how much speed each keeps (0 to 1) | 3, 0.6 |
 | `align` | Turns it to face where it's going (its -Z in 3D, +X in 2D) | on |

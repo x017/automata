@@ -229,6 +229,55 @@ fn homing_shots_turn_towards_their_target() {
     assert!(!flight(&scene, shot).live());
 }
 
+/// A homing shot steers for the middle of its target's collider: a
+/// character whose origin is at its feet is struck in the body, not
+/// missed by a shot diving into the ground.
+#[test]
+fn homing_shots_aim_at_the_middle_of_their_targets_collider() {
+    let mut scene = SceneWorld::new();
+    let mut physics = PhysicsWorld3D::new();
+    scene.spawn((
+        Name::new("Ground"),
+        Transform::from_position(Vec3::new(0.0, -0.5, 0.0)),
+        RigidBody::fixed(),
+        Collider3D::cuboid(60.0, 1.0, 60.0),
+    ));
+    let target = scene.spawn((
+        Name::new("Dummy"),
+        Transform::from_position(Vec3::new(0.0, 0.0, -12.0)),
+        RigidBody::fixed(),
+        Collider3D::capsule(0.55, 0.3).offset([0.0, 0.9, 0.0]),
+    ));
+    let seeker = Projectile {
+        homing: 240.0,
+        speed: 14.0,
+        ..Projectile::default()
+    };
+    fire(
+        &mut scene,
+        "bolt.prefab",
+        &seeker,
+        FireRequest {
+            // Fired up and off to the side: homing brings it round.
+            position: Vec3::new(0.0, 1.4, 0.0),
+            velocity: Some(Vec3::new(9.0, 6.0, -8.0)),
+            target: Some(target),
+            ..FireRequest::default()
+        },
+    )
+    .unwrap();
+    let mut struck = None;
+    for _ in 0..90 {
+        if let Some(hit) = step3(&mut physics, &mut scene).first() {
+            struck = Some((hit.other, hit.point));
+            break;
+        }
+    }
+    let (other, point) = struck.expect("it struck something");
+    assert_eq!(other, target, "struck the dummy, not the ground ({point})");
+    assert!((0.5..1.6).contains(&point.y), "in the body: {point}");
+}
+
 #[test]
 fn stop_stick_and_bounce() {
     let mut scene = SceneWorld::new();

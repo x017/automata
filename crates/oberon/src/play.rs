@@ -1439,6 +1439,7 @@ impl PlaySession {
                             state: self.videos.state(entity),
                         }),
                     hidden: world.satisfies::<&automata_scene::Hidden>(entity),
+                    unsolid: !automata_physics::solid(world, entity),
                     time_scale: world
                         .get::<&automata_scene::TimeScale>(entity)
                         .ok()
@@ -1533,6 +1534,9 @@ impl PlaySession {
             }
             self.video_commands
                 .extend(w.vid.iter().map(|&op| video_command(entity, op)));
+            if let Some(solid) = w.solid {
+                automata_physics::set_solid(self.scene.world_mut(), entity, solid);
+            }
             if let Some(hidden) = w.hidden {
                 automata_scene::set_visible(self.scene.world_mut(), entity, !hidden);
             }

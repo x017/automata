@@ -489,6 +489,33 @@ pub type Collider2D = Collider<Shape2D>;
 /// Collider with a 3D shape.
 pub type Collider3D = Collider<Shape3D>;
 
+/// Whether `entity`'s collider (2D or 3D) is on: it blocks, is struck by
+/// shots and hit volumes, and is seen by rays. `true` for an entity with
+/// no collider.
+#[must_use]
+pub fn solid(world: &automata_scene::SceneWorld, entity: hecs::Entity) -> bool {
+    if let Ok(c) = world.get::<&Collider3D>(entity) {
+        return c.enabled;
+    }
+    world.get::<&Collider2D>(entity).map_or(true, |c| c.enabled)
+}
+
+/// Switches `entity`'s collider (2D or 3D) on or off: a door that opens, a
+/// foe that fell and is no longer in the way (`entity.solid` in scripts).
+/// Physics picks the change up at its next sync. False when it has no
+/// collider.
+pub fn set_solid(world: &mut automata_scene::SceneWorld, entity: hecs::Entity, on: bool) -> bool {
+    if let Ok(mut c) = world.get::<&mut Collider3D>(entity) {
+        c.enabled = on;
+        return true;
+    }
+    if let Ok(mut c) = world.get::<&mut Collider2D>(entity) {
+        c.enabled = on;
+        return true;
+    }
+    false
+}
+
 impl<S> Collider<S> {
     /// A collider of the given shape with default material properties.
     pub fn new(shape: S) -> Self {

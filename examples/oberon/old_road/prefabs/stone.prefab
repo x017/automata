@@ -1,0 +1,34 @@
+(
+    version: 1,
+    entities: [
+        (
+            name: Some("Stone"),
+            transform: Some((
+                position: (0.0, 0.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (3.0, 3.0, 3.0),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/stone.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            projectile: Some((
+                name: "stone",
+                radius: 0.12,
+                speed: 16.0,
+                gravity: 1.0,
+                drag: 0.05,
+                lifetime: 6.0,
+                range: 0.0,
+                homing: 0.0,
+                on_contact: Bounce,
+                bounces: 3,
+                restitution: 0.35,
+                align: true,
+                push: 3.0,
+            )),
+        ),
+    ],
+)

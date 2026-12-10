@@ -129,8 +129,9 @@ pub struct Projectile {
     pub lifetime: f32,
     /// Metres it can travel before it vanishes (0: no limit).
     pub range: f32,
-    /// How fast it turns towards its target, in degrees per second (0:
-    /// it doesn't home).
+    /// How fast it turns towards its target (the middle of the target's
+    /// collider, or its origin without one), in degrees per second (0: it
+    /// doesn't home).
     pub homing: f32,
     /// What it does on contact.
     pub on_contact: OnContact,
@@ -732,6 +733,22 @@ fn turn_towards(velocity: Vec3, wanted: Vec3, max_angle: f32) -> Vec3 {
     (part * from).normalize_or_zero() * speed
 }
 
+/// Where a homing shot steers for `target`: its collider's centre (its
+/// offset turned and scaled with it), or its origin without one.
+fn aim_point(scene: &SceneWorld, target: Entity) -> Option<Vec3> {
+    let (p, r, s) = world_pose(scene, target)?;
+    let offset = scene
+        .get::<&crate::components::Collider3D>(target)
+        .map(|c| c.offset)
+        .or_else(|_| {
+            scene
+                .get::<&crate::components::Collider2D>(target)
+                .map(|c| c.offset)
+        })
+        .unwrap_or([0.0; 3]);
+    Some(p + r * (Vec3::from(offset) * s))
+}
+
 /// Moves every live shot of this world (`flat`: the 2D world's) by `dt`
 /// seconds: homing, gravity, drag, the swept move and its contacts,
 /// following what stuck ones are stuck in, and parking finished ones.
@@ -756,7 +773,13 @@ pub(crate) fn step_shots(
     // Where targets and what shots are stuck in are (read before any
     // shot moves).
     let mut places: Map<Entity, Option<(Vec3, Quat)>> = Map::new();
+    // Where homing shots steer: the middle of the target's collider, not
+    // its feet (a character's origin is on the ground).
+    let mut aims: Map<Entity, Option<Vec3>> = Map::new();
     for (_, f, _, _) in &shots {
+        if let (FlightPhase::Flying, Some(t)) = (f.phase, f.target) {
+            aims.entry(t).or_insert_with(|| aim_point(scene, t));
+        }
         let wanted = match f.phase {
             FlightPhase::Stuck { to, .. } => Some(to),
             FlightPhase::Flying => f.target,
@@ -791,8 +814,8 @@ pub(crate) fn step_shots(
                 FlightPhase::Flying if !finished => {
                     // Homing, gravity and drag change the velocity first.
                     if settings.homing > 0.0 {
-                        if let Some(Some((p, _))) =
-                            flight.target.map(|t| places.get(&t).copied().flatten())
+                        if let Some(Some(p)) =
+                            flight.target.map(|t| aims.get(&t).copied().flatten())
                         {
                             let mut wanted = p - position;
                             if flat {

@@ -726,6 +726,8 @@ pub struct FrameWrites {
     pub time_scales: Vec<(u64, Option<f32>)>,
     /// Entities shown (`true`) or hidden, keyed by entity bits.
     pub visibility: HashMap<u64, bool>,
+    /// Colliders switched on (`true`) or off, keyed by entity bits.
+    pub solidity: HashMap<u64, bool>,
 }
 
 /// Shared write buffer between the per-frame views and the game loop.
@@ -768,6 +770,11 @@ pub fn apply_writes(scene: &mut Scene, writes: &WriteQueue) {
     for (bits, visible) in by_entity(drained.visibility) {
         if let Some(entity) = EntityId::from_bits(bits) {
             automata_scene::set_visible(scene.world_mut(), entity, visible);
+        }
+    }
+    for (bits, solid) in by_entity(drained.solidity) {
+        if let Some(entity) = EntityId::from_bits(bits) {
+            automata_physics::set_solid(scene.world_mut(), entity, solid);
         }
     }
     for (bits, velocity) in by_entity(drained.character_velocities) {
@@ -974,6 +981,7 @@ struct EntitySnapshot {
     ragdoll: Option<automata_scene::RagdollStatus>,
     sprite: Option<automata_scene::Sprite2D>,
     hidden: bool,
+    solid: bool,
     time_scale: Option<f32>,
 }
 
@@ -1092,6 +1100,7 @@ impl SceneView {
                             .ok()
                             .map(|s| (*s).clone()),
                         hidden: world.satisfies::<&automata_scene::Hidden>(id),
+                        solid: automata_physics::solid(world, id),
                         time_scale: world
                             .get::<&automata_scene::TimeScale>(id)
                             .ok()
@@ -1304,6 +1313,7 @@ pub struct EntityView {
     ragdoll: Option<automata_scene::RagdollStatus>,
     sprite: Option<automata_scene::Sprite2D>,
     hidden: bool,
+    solid: bool,
     time_scale: Option<f32>,
     writes: WriteQueue,
 }
@@ -1332,6 +1342,7 @@ impl EntityView {
             ragdoll: snapshot.ragdoll.clone(),
             sprite: snapshot.sprite.clone(),
             hidden: snapshot.hidden,
+            solid: snapshot.solid,
             time_scale: snapshot.time_scale,
             writes,
         }
@@ -1391,6 +1402,21 @@ impl EntityView {
     #[setter]
     fn set_visible(&self, visible: bool) {
         self.writes.borrow_mut().visibility.insert(self.id, visible);
+    }
+
+    /// Whether its collider is on (at the start of the frame): it blocks,
+    /// is struck by shots and hit volumes, and is seen by rays. `True`
+    /// without a collider.
+    #[getter]
+    fn solid(&self) -> bool {
+        self.solid
+    }
+
+    /// Queues switching its collider on or off (applied after the
+    /// callback; nothing happens without a collider).
+    #[setter]
+    fn set_solid(&self, solid: bool) {
+        self.writes.borrow_mut().solidity.insert(self.id, solid);
     }
 
     /// The entity's own time scale (a `TimeScale`, at the start of the

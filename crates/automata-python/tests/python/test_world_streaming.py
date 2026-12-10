@@ -1,6 +1,8 @@
 """Big worlds streamed in cells: world files, the World Streamer, far
 stand-ins, and ``ctx.world`` (status, focus, and memory kept in saves)."""
 
+import time
+
 import pytest
 
 import automata as at
@@ -199,6 +201,9 @@ def test_run_scene_streams_cells_around_the_walker_and_remembers(tmp_path):
     def after(ctx):
         names = set(ctx.scene.names())
         w = ctx.world
+        # Headless frames don't wait for the clock; give the loading thread
+        # some real time, or a busy machine sees the walker outrun it.
+        time.sleep(0.002 if w.ready else 0.02)
         seen.append((w.loaded, w.ready, "Crate 0" in names, ctx.scene["Walker"].attributes.get("dir"),
                      w.stand_ins))
 

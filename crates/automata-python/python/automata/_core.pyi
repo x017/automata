@@ -1322,9 +1322,17 @@ class EntityView:
     @property
     def visible(self) -> bool:
         """Whether it's drawn and seen by physics queries (its colliders
-        still block). Setting it shows or hides it after the callback."""
+        still block; see `solid`). Setting it shows or hides it after the
+        callback."""
     @visible.setter
     def visible(self, value: bool) -> None: ...
+    @property
+    def solid(self) -> bool:
+        """Whether its collider is on: it blocks, is struck by shots and hit
+        volumes, and is seen by rays. True without a collider. Setting it
+        switches the collider after the callback."""
+    @solid.setter
+    def solid(self, value: bool) -> None: ...
     @property
     def time_scale(self) -> Optional[float]:
         """Its own pace (a share of real time, kept through the world's
@@ -3129,7 +3137,7 @@ class Projectile:
     thrown rock or ball. Not a rigid body: each physics step it sweeps
     along its path (it can't pass through thin walls), turned by
     ``gravity`` (1 = the scene's), slowed by ``drag``, steered by
-    ``homing``, and ends after ``lifetime`` seconds or ``range`` metres.
+    ``homing`` (towards the middle of its target's collider), and ends after ``lifetime`` seconds or ``range`` metres.
     ``on_contact`` is ``"vanish"``, ``"stop"``, ``"stick"`` or
     ``"bounce"`` (up to ``bounces`` times, keeping ``restitution`` of its
     speed). Fire it with ``ctx.projectiles.fire``."""

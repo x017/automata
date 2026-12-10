@@ -3464,7 +3464,7 @@ cells' entities are checked like the scene's (missing scripts, models,
 sounds…), and cells without a file or a far stand-in get a warning.
 Exports already copy the cells and stand-ins with the project.
 
-### L3. Example: a streamed world ⬜ M
+### L3. Example: a streamed world ✅ M
 A small example that uses every block: a third-person character crossing
 two streamed zones (ruins and a forest), switching targets with the camera,
 throwing and firing projectiles, and hitting training dummies with hit
@@ -3472,6 +3472,30 @@ volumes, with a slow-motion moment. The models are semi-realistic, not
 cartoony low-poly, and redistributable (CC0 or CC-BY, credited in the
 example). Guide: **Bigger games**, which covers each block and how a game
 builds its own mechanics with them.
+
+Done: `examples/oberon/old_road`, **The Old Road**. A 256 × 128 m world
+in eight 64 m cells, the Ruins (a Poly Haven modular fort, a statue, a
+fire pit) and the Burnt Wood (dead trees, stumps, mossy rocks), with far
+stand-ins on the skyline. The Wayfarer is the CC0 Universal Animation
+Library mannequin (14 clips, foot IK); Poly Haven scenery and ground
+textures are fetched from CC0 mirrors, checked against SHA-256 and shrunk
+by `pack_assets.py` (4.7 MB in all). Four scripts make the game from
+general blocks: `wayfarer.py` (controller movement, jab → cross through
+buffered input, fists as hit volumes on hand bones switched by animation
+events, lobbed stones and homing bolts, hit-stop), `camera.py`
+(over-the-shoulder camera kept out of walls, lock-on from `pick`/`frame`),
+`dummy.py` (flinch, fall, get up; remembered across unloads) and
+`game.py` (place names, slow motion when a group is cleared). Eight
+headless tests play it. Guide: `docs/wiki/guides/bigger-games.md`.
+
+Engine fixes it turned up: a script that moves a 3D character's
+Transform (a respawn) now takes its body along, where it used to snap
+back to where it was;
+the far stand-in's terrain takes its colour from the layer's texture, not
+just its tint; homing shots steer for the middle of the target's collider
+instead of its feet. New: `entity.solid` switches an entity's collider off
+and on from a script (a door that opened, a foe that fell). Changing a
+`Collider3D`/`Collider2D`'s `enabled` while playing now takes effect too.
 
 ## Run order
 
@@ -3580,7 +3604,7 @@ Reorder any time by telling me.
 | 89 | L1d Camera targeting | S | ✅ |
 | 90 | L2a World streaming | L | ✅ |
 | 91 | L2b The World view in Oberon | M | ✅ |
-| 92 | L3 Example: a streamed world | M | ⬜ |
+| 92 | L3 Example: a streamed world | M | ✅ |
 
 Large phases may span several "proceed"s. Each one ends with a pushed,
 working step and a report on what's left in that phase.

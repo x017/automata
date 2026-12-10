@@ -125,7 +125,8 @@ no checks: they read no keys until it ends. Lantern Gate does both.
 Ticking **Hidden** (in the Transform section) keeps an entity out of the
 picture until something shows it. That covers its mesh, lights, particles
 and sprites, and those of everything attached under it. Raycasts and other
-physics queries skip it, but its colliders still block.
+physics queries skip it, but its colliders still block (a script can
+switch them off with `entity.solid = False`).
 
 Cutscenes show and hide entities on Visibility tracks. Scripts do it with
 `entity.visible = True` or `False`. A hidden entity is hidden while you

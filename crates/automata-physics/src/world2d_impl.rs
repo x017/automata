@@ -156,6 +156,10 @@ pub struct PhysicsWorld2D {
     body_entities: Map<r2::dynamics::RigidBodyHandle, Entity>,
     entity_bodies: Map<Entity, r2::dynamics::RigidBodyHandle>,
     entity_colliders: Map<Entity, ColliderHandle>,
+    /// Each collider's `enabled` as last seen, to switch the physics
+    /// collider when a script changes it (and only then: a ragdoll turns
+    /// its owner's collider off without touching the component).
+    collider_switches: Map<Entity, bool>,
     controllers: Map<Entity, KinematicCharacterController>,
     /// Bodies made kinematic for a [`crate::Remote`] marker, to give their
     /// own type back when it goes.
@@ -240,6 +244,7 @@ impl PhysicsWorld2D {
             body_entities: Map::new(),
             entity_bodies: Map::new(),
             entity_colliders: Map::new(),
+            collider_switches: Map::new(),
             controllers: Map::new(),
             remote: Set::new(),
             grounded: Map::new(),
@@ -441,6 +446,20 @@ impl PhysicsWorld2D {
     }
 
     fn update_existing(&mut self, scene: &mut SceneWorld) {
+        // Colliders a script switched on or off (a door that opens, a foe
+        // that fell and is no longer in the way).
+        for (entity, collider) in &mut scene.query::<(hecs::Entity, &Collider2D)>() {
+            let on = collider.enabled;
+            if self.collider_switches.insert(entity, on) == Some(!on) {
+                if let Some(c) = self
+                    .entity_colliders
+                    .get(&entity)
+                    .and_then(|h| self.colliders.get_mut(*h))
+                {
+                    c.set_enabled(on);
+                }
+            }
+        }
         let mut updates = Vec::new();
         self.max_speeds.clear();
         let mut bodies_query = scene.query::<(hecs::Entity, &RigidBody, Option<&Transform>)>();
@@ -659,6 +678,7 @@ impl PhysicsWorld2D {
             );
         }
         self.entity_colliders.swap_remove(&entity);
+        self.collider_switches.swap_remove(&entity);
         self.controllers.swap_remove(&entity);
         self.grounded.swap_remove(&entity);
         self.zones.forget(entity);

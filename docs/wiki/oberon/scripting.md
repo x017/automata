@@ -131,6 +131,7 @@ for `entity` and `ctx`.
 | `entity.vehicle` | The entity's Vehicle, or `None`: set `.throttle`, `.steer`, `.brake` (or `.drive(t, s, b)`), read `.speed`, `.grounded`, `.steering`, `.wheels`. Setting an input turns its default controls off ([Physics → Vehicles](../guides/physics.md#vehicles)) |
 | `entity.zone_force`, `entity.launched`, `entity.ground` | What a character feels: the zones' push (m/s²), a jump pad's take-off velocity this frame (or `None`), and what it stands on (or `None`) |
 | `entity.visible` | Whether it's drawn and seen by raycasts; assign `False` to hide it and what's attached under it (its colliders still block). Cutscenes show and hide entities too ([Cutscenes](cutscenes.md#hidden-entities)) |
+| `entity.solid` | Whether its collider is on: it blocks, is struck by shots and hit volumes, and is seen by rays. Assign `False` to let everything through (a door that swung open, a foe that fell) and `True` to switch it back. `True` for an entity with no collider |
 | `entity.time_scale` | Its own pace, kept through slow motion and freezes (`1` is real time), or `None` to follow the world ([Time control](#time-control)) |
 | `entity.despawn()` | Remove the entity until Play stops |
 | `entity.state` | A dict of your own that persists between frames (not saved) |

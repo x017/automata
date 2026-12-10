@@ -1682,6 +1682,18 @@ class Entity:
         self._write("hid", not bool(on))
 
     @property
+    def solid(self) -> bool:
+        """Whether its collider is on: it blocks, is struck by shots and hit
+        volumes, and is seen by rays. False lets everything through (a door
+        that opened, a foe that fell). True for an entity with no collider;
+        setting it then does nothing."""
+        return bool(self._read("sol", True))
+
+    @solid.setter
+    def solid(self, on: bool) -> None:
+        self._write("sol", bool(on))
+
+    @property
     def time_scale(self) -> float | None:
         """Its own pace, left out of the world's time scale and freezes:
         ``1`` keeps it at full speed while ``ctx.time.scale`` slows the
@@ -2016,6 +2028,8 @@ class Entity:
                 w[key] = self._vals[key]
         if "hid" in d:
             w["hid"] = bool(self._vals.get("hid"))
+        if "sol" in d:
+            w["sol"] = bool(self._vals.get("sol"))
         if "ts" in d:
             w["ts"] = self._vals.get("ts")
         if "attrs" in d and self._attrs is not None:
@@ -10015,7 +10029,7 @@ class Projectiles:
 
     @property
     def hits(self) -> list:
-        """What shots struck since the last frame (:class:`ShotHit`\ s),
+        """What shots struck since the last frame (:class:`ShotHit` values),
         oldest first."""
         return list(self._host._shot_hits)
 

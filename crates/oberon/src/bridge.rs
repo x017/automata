@@ -130,6 +130,8 @@ pub struct EntityState {
     pub net: Option<automata_core::NetIdentity>,
     /// Kept out of the picture (`entity.visible` is False).
     pub hidden: bool,
+    /// Its collider is switched off (`entity.solid` is False).
+    pub unsolid: bool,
     /// Its own pace (`entity.time_scale`), or `None` on the world's clock.
     pub time_scale: Option<f32>,
 }
@@ -1258,6 +1260,8 @@ pub struct EntityWrite {
     pub drop: Option<f32>,
     /// Hide (`true`) or show it (`entity.visible`).
     pub hidden: Option<bool>,
+    /// Switch its collider on (`true`) or off (`entity.solid`).
+    pub solid: Option<bool>,
     /// Give it its own pace (`Some(Some(scale))`) or put it back on the
     /// world's clock (`Some(None)`): `entity.time_scale`.
     pub time_scale: Option<Option<f32>>,
@@ -2074,6 +2078,9 @@ fn state_json(e: &EntityState) -> Json {
     if e.hidden {
         obj.set("hid", Json::Bool(true));
     }
+    if e.unsolid {
+        obj.set("sol", Json::Bool(false));
+    }
     if let Some(scale) = e.time_scale {
         obj.set("ts", Json::Float(f64::from(scale)));
     }
@@ -2696,6 +2703,7 @@ fn parse_write(w: &Json) -> Option<EntityWrite> {
             .and_then(num)
             .filter(|s| s.is_finite() && *s > 0.0),
         hidden: w.get("hid").and_then(Json::as_bool),
+        solid: w.get("sol").and_then(Json::as_bool),
         time_scale: w.get("ts").and_then(|v| match v {
             Json::Null => Some(None),
             v => v
@@ -3046,7 +3054,7 @@ mod tests {
     #[test]
     fn cutscenes_and_visibility_cross_the_bridge() {
         let msg = parse_msg(
-            r#"{"op":"frame","frame":1,"writes":[{"id":4,"hid":true},{"id":5,"hid":false},{"id":6}],"cut":[["play","cutscenes/a.cutscene.ron",false,true],["skip"],["stop"],["dance"],[]]}"#,
+            r#"{"op":"frame","frame":1,"writes":[{"id":4,"hid":true},{"id":5,"hid":false,"sol":false},{"id":6,"sol":true}],"cut":[["play","cutscenes/a.cutscene.ron",false,true],["skip"],["stop"],["dance"],[]]}"#,
         );
         let Some(BridgeMsg::Frame(FrameReply {
             writes, cutscene, ..
@@ -3056,6 +3064,8 @@ mod tests {
         };
         let hidden: Vec<_> = writes.iter().map(|w| w.hidden).collect();
         assert_eq!(hidden, vec![Some(true), Some(false), None]);
+        let solid: Vec<_> = writes.iter().map(|w| w.solid).collect();
+        assert_eq!(solid, vec![None, Some(false), Some(true)]);
         assert_eq!(
             cutscene,
             vec![
@@ -3089,6 +3099,12 @@ mod tests {
             ..EntityState::default()
         };
         assert_eq!(state_json(&gone).get("hid"), Some(&Json::Bool(true)));
+        assert!(state_json(&shown).get("sol").is_none());
+        let open = EntityState {
+            unsolid: true,
+            ..EntityState::default()
+        };
+        assert_eq!(state_json(&open).get("sol"), Some(&Json::Bool(false)));
         // An empty world has nothing to say.
         assert!(cutscene_json(&automata_scene::SceneWorld::new(), Path::new("/")).is_none());
     }

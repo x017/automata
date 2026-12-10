@@ -2,7 +2,7 @@
 //! while the cell isn't loaded so the skyline is always there.
 //!
 //! A stand-in is the cell's terrain on a coarse grid (coloured by its
-//! paint) plus its meshes simplified by vertex clustering: every vertex
+//! paint: each layer's colour times its texture's average) plus its meshes simplified by vertex clustering: every vertex
 //! snaps to a grid a 48th of a cell wide and triangles that collapse are
 //! dropped, so buildings, cliffs and big rocks keep their shape and small
 //! props vanish. Models use their simplest level of detail; textured ones
@@ -211,6 +211,22 @@ fn add_terrain(groups: &mut BTreeMap<[u8; 3], Vec<[Vec3; 3]>>, terrain: &Terrain
     if picks.last() != Some(&(r - 1)) {
         picks.push(r - 1);
     }
+    // Each layer's colour as it looks from afar: its colour times its
+    // texture's average.
+    let layers: Vec<[f32; 3]> = terrain
+        .layers
+        .iter()
+        .take(TERRAIN_LAYERS)
+        .map(|layer| {
+            let texture = if layer.texture.is_empty() {
+                [1.0; 3]
+            } else {
+                automata_assets::load_image_file(&layer.texture)
+                    .map_or([1.0; 3], |t| average_colour(&t))
+            };
+            [0, 1, 2].map(|k| layer.color[k] * texture[k])
+        })
+        .collect();
     let (half, step) = (terrain.size * 0.5, terrain.spacing());
     let local = |i: u32, j: u32| {
         let (x, z) = (-half + i as f32 * step, -half + j as f32 * step);
@@ -223,9 +239,9 @@ fn add_terrain(groups: &mut BTreeMap<[u8; 3], Vec<[Vec3; 3]>>, terrain: &Terrain
             let centre = (a + c) * 0.5;
             let w = terrain.weights_at(centre.x, centre.z);
             let mut colour = [0.0f32; 3];
-            for (layer, weight) in terrain.layers.iter().zip(w).take(TERRAIN_LAYERS) {
+            for (layer, weight) in layers.iter().zip(w) {
                 for k in 0..3 {
-                    colour[k] += layer.color[k] * weight;
+                    colour[k] += layer[k] * weight;
                 }
             }
             let tris = groups.entry(colour_key(colour)).or_default();
@@ -374,6 +390,31 @@ mod tests {
             .map(|v| Vec3::from(v.position) + Vec3::splat(0.75))
             .collect();
         assert_eq!(cluster(&pts, &small.indices, 2.0).len(), 0);
+    }
+
+    #[test]
+    fn far_terrain_takes_its_layers_texture_colours() {
+        // A plain red texture on a white layer: the far ground is red, not
+        // the layer's white.
+        let dir = std::env::temp_dir().join(format!("automata-far-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let png = dir.join("red.png");
+        image::RgbaImage::from_pixel(8, 8, image::Rgba([255, 0, 0, 255]))
+            .save(&png)
+            .unwrap();
+        let mut terrain = Terrain::new(16.0, 9);
+        terrain.layers[0] = automata_scene::TerrainLayer {
+            color: [1.0, 1.0, 1.0],
+            texture: png.to_string_lossy().into_owned(),
+            tile: 4.0,
+        };
+        let mut world = SceneWorld::new();
+        world.spawn((GlobalTransform(Mat4::IDENTITY), terrain));
+        let far = bake_world_contents(&world, 1.0);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(far.groups.len(), 1, "{:?}", far.groups);
+        let c = far.groups[0].0;
+        assert!(c[0] > 0.99 && c[1] < 0.01 && c[2] < 0.01, "{c:?}");
     }
 
     #[test]

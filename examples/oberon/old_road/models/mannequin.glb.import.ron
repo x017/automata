@@ -1,0 +1,16 @@
+// Import settings for mannequin.glb (The Old Road): the moments in its
+// clips that scripts and hit volumes listen for.
+(
+    events: [
+        // The jab's left fist and the cross's right fist are live while
+        // the arm is out (the Left Fist and Right Fist hit volumes).
+        (clip: "Punch_Jab", time: 0.12, name: "jab_on"),
+        (clip: "Punch_Jab", time: 0.42, name: "jab_off"),
+        (clip: "Punch_Cross", time: 0.16, name: "cross_on"),
+        (clip: "Punch_Cross", time: 0.5, name: "cross_off"),
+        // The throw lets go (scripts/wayfarer.py fires the stone or bolt).
+        (clip: "Spell_Simple_Shoot", time: 0.1, name: "release"),
+        // Footfalls when she lands from a jump.
+        (clip: "Jump_Land", time: 0.05, name: "land"),
+    ],
+)

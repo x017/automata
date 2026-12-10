@@ -299,6 +299,8 @@ class _ViewRecord:
             return v.net
         if key == "hid":
             return not v.visible
+        if key == "sol":
+            return v.solid
         if key == "ts":
             return v.time_scale
         if key == "view":
@@ -402,6 +404,8 @@ class _EngineBackend(api.Backend):
                 view.character_velocity = w["v"]
             if "hid" in w:
                 view.visible = not w["hid"]
+            if "sol" in w:
+                view.solid = w["sol"]
             if "ts" in w:
                 view.time_scale = w["ts"]
             if "cam" in w:

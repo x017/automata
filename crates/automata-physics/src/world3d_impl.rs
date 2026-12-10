@@ -89,6 +89,10 @@ pub struct PhysicsWorld3D {
     body_entities: Map<r3::dynamics::RigidBodyHandle, Entity>,
     entity_bodies: Map<Entity, r3::dynamics::RigidBodyHandle>,
     entity_colliders: Map<Entity, ColliderHandle>,
+    /// Each collider's `enabled` as last seen, to switch the physics
+    /// collider when a script changes it (and only then: a ragdoll turns
+    /// its owner's collider off without touching the component).
+    collider_switches: Map<Entity, bool>,
     /// Entities with a collider but no [`RigidBody`]: simulated as fixed
     /// bodies that follow their [`Transform`] (scripts may move them).
     static_colliders: Map<Entity, Transform>,
@@ -220,6 +224,7 @@ impl PhysicsWorld3D {
             body_entities: Map::new(),
             entity_bodies: Map::new(),
             entity_colliders: Map::new(),
+            collider_switches: Map::new(),
             static_colliders: Map::new(),
             controllers: Map::new(),
             remote: Set::new(),
@@ -613,6 +618,20 @@ impl PhysicsWorld3D {
     }
 
     fn update_existing(&mut self, scene: &mut SceneWorld) {
+        // Colliders a script switched on or off (a door that opens, a foe
+        // that fell and is no longer in the way).
+        for (entity, collider) in &mut scene.query::<(hecs::Entity, &Collider3D)>() {
+            let on = collider.enabled;
+            if self.collider_switches.insert(entity, on) == Some(!on) {
+                if let Some(c) = self
+                    .entity_colliders
+                    .get(&entity)
+                    .and_then(|h| self.colliders.get_mut(*h))
+                {
+                    c.set_enabled(on);
+                }
+            }
+        }
         // Static colliders follow their transform when it changes.
         let mut moved = Vec::new();
         for (entity, last) in &self.static_colliders {
@@ -736,6 +755,7 @@ impl PhysicsWorld3D {
             );
         }
         self.entity_colliders.swap_remove(&entity);
+        self.collider_switches.swap_remove(&entity);
         self.static_colliders.swap_remove(&entity);
         self.controllers.swap_remove(&entity);
         self.grounded.swap_remove(&entity);
@@ -812,9 +832,24 @@ impl PhysicsWorld3D {
             return CharacterMove::default();
         };
         let character_shape = collider.shared_shape().clone();
-        let character_pos = *collider.position();
+        let mut character_pos = *collider.position();
         // It walks through what its layer passes through.
         let groups = collider.collision_groups();
+        // The entity's Transform leads: a script that teleported the
+        // character (respawning it, or moving it to a checkpoint) moves its
+        // body there first, or it would go on from where it was.
+        let body_at = self
+            .bodies
+            .get(body_handle)
+            .map_or(Vector::ZERO, rp::dynamics::RigidBody::translation);
+        let mut start = body_at;
+        if let Ok(t) = scene.get::<&Transform>(entity) {
+            let at = Vector::new(t.position.x, t.position.y, t.position.z);
+            if (at - body_at).length() > 1e-4 {
+                character_pos.translation += at - body_at;
+                start = at;
+            }
+        }
         // And through one-way colliders it isn't above.
         let skipped = self.one_way_skipped(entity, collider_handle, &character_pos);
         let skip = |h: ColliderHandle, _: &r3::geometry::Collider| !skipped.contains(&h);
@@ -874,9 +909,8 @@ impl PhysicsWorld3D {
             // KinematicVelocityBased — those must follow the resolved move
             // too, or the collider stays behind while the scene transform
             // walks on.
-            let pos = body.translation();
             body.set_translation(
-                Vector::new(pos.x + actual.x, pos.y + actual.y, pos.z + actual.z),
+                Vector::new(start.x + actual.x, start.y + actual.y, start.z + actual.z),
                 false,
             );
         }

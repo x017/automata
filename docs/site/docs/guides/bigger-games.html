@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bigger Games: Putting the Pieces Together · AUTOMATA docs</title>
+<meta name="description" content="A small game fits in one scene and a script or two. A bigger one, a third-person game with a world to cross and things to fight, uses the same pieces, just more of them at once. This guide walks…">
+<meta name="theme-color" content="#000000">
+<link rel="stylesheet" href="../_static/docs.css">
+<script>window.DOCS_ROOT = "../";</script>
+<script defer src="../_static/search-index.js"></script>
+<script defer src="../../dither.js"></script>
+<script defer src="../_static/docs.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+  <button class="menu" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="sidebar">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+  </button>
+  <a class="wordmark" href="../../index.html">AUTOMATA</a>
+  <a class="section" href="../index.html">Docs</a>
+  <div class="search" role="search">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.6" fill="none"/><path d="M13.2 13.2 17 17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    <input id="search" type="search" placeholder="Search docs" autocomplete="off" spellcheck="false" aria-label="Search docs" aria-controls="results" aria-autocomplete="list">
+    <kbd>/</kbd>
+    <ul id="results" role="listbox" hidden></ul>
+  </div>
+  <a class="gh" href="https://github.com/x017/automata" rel="noopener">GitHub</a>
+</header>
+<div class="layout">
+  <nav class="sidebar" id="sidebar" aria-label="Documentation"><div class="nav-group"><h2>Start</h2><ul><li><a href="../index.html">Overview</a></li><li><a href="../getting-started.html">Getting started</a></li><li><a href="../tutorials/index.html">All tutorials</a></li></ul></div><div class="nav-group"><h2>Tutorials</h2><ul><li><a href="../tutorials/first-scene.html">Your first scene</a></li><li><a href="../tutorials/coin-collector.html">Coin collector</a></li><li><a href="../tutorials/third-person-camera.html">Third-person camera</a></li><li><a href="../tutorials/camera-rail.html">Camera rail &amp; intro shot</a></li><li><a href="../tutorials/lighting-and-mood.html">Lighting &amp; mood</a></li><li><a href="../tutorials/oberon-to-python.html">From Oberon to Python</a></li><li><a href="../tutorials/fps.html">A first-person shooter</a></li><li><a href="../tutorials/platformer.html">A 2D platformer</a></li><li><a href="../zero-to-hero.html">Zero to hero (Python)</a></li></ul></div><div class="nav-group"><h2>Oberon</h2><ul><li><a href="../oberon/index.html">Introduction</a></li><li><a href="../oberon/interface.html">The interface</a></li><li><a href="../oberon/command-line.html">The oberon command</a></li><li><a href="../oberon/tools-and-json.html">Tools, JSON &amp; headless runs</a></li><li><a href="../oberon/editor-link.html">The editor link</a></li><li><a href="../oberon/puck.html">AI assistants (Puck)</a></li><li><a href="../oberon/puck-setup.html">Setting up Puck</a></li><li><a href="../oberon/scripting.html">Scripting</a></li><li><a href="../oberon/cameras.html">Cameras</a></li><li><a href="../oberon/graphics.html">Graphics</a></li><li><a href="../oberon/code-editor.html">The code editor</a></li><li><a href="../oberon/ui-editor.html">The UI editor</a></li><li><a href="../oberon/materials.html">Materials</a></li><li><a href="../oberon/shaders.html">Custom shaders</a></li><li><a href="../oberon/models.html">Models</a></li><li><a href="../oberon/animation-graphs.html">Animation graphs</a></li><li><a href="../oberon/keyframe-clips.html">Keyframe clips</a></li><li><a href="../oberon/cutscenes.html">Cutscenes</a></li><li><a href="../oberon/attachments-and-ik.html">Attachments &amp; IK</a></li><li><a href="../oberon/ragdolls.html">Ragdolls</a></li><li><a href="../oberon/navigation.html">Navigation</a></li><li><a href="../oberon/ai.html">AI</a></li><li><a href="../oberon/2d.html">2D games</a></li><li><a href="../oberon/blockout.html">Blockout</a></li><li><a href="../oberon/modular-snapping.html">Modular snapping</a></li><li><a href="../oberon/terrain.html">Terrain</a></li><li><a href="../oberon/foliage.html">Grass &amp; foliage</a></li><li><a href="../oberon/prefab-brush.html">Prefab brush</a></li><li><a href="../oberon/audio.html">Audio</a></li><li><a href="../oberon/video.html">Video</a></li><li><a href="../oberon/prefabs-and-attributes.html">Prefabs &amp; attributes</a></li><li><a href="../oberon/multiplayer.html">Multiplayer</a></li><li><a href="../oberon/editor-workflow.html">Editor workflow</a></li><li><a href="../oberon/exporting.html">Exporting your game</a></li><li><a href="../oberon/steam.html">Steam</a></li><li><a href="../oberon/shortcuts.html">Keyboard shortcuts</a></li></ul></div><div class="nav-group"><h2>Python guides</h2><ul><li><a href="game-loop.html">The game loop</a></li><li><a href="scenes-and-entities.html">Scenes &amp; entities</a></li><li><a href="rendering-and-lights.html">Rendering &amp; lights</a></li><li><a href="grass-and-foliage.html">Grass &amp; foliage</a></li><li><a href="cameras.html">Cameras</a></li><li><a href="input.html">Input</a></li><li><a href="touch-controls.html">Touch controls</a></li><li><a href="physics.html">Physics</a></li><li><a href="events-and-resources.html">Events &amp; resources</a></li><li><a href="oop-style.html">OOP style</a></li><li><a href="scene-files.html">Scene files</a></li><li><a href="world-streaming.html">Big worlds</a></li><li><a href="bigger-games.html" aria-current="page">Bigger games</a></li><li><a href="project-structure.html">Project structure</a></li><li><a href="testing.html">Testing</a></li><li><a href="performance.html">Performance</a></li></ul></div><div class="nav-group"><h2>Reference</h2><ul><li><a href="../api-reference.html">API reference</a></li><li><a href="../cookbook.html">Cookbook</a></li></ul></div><div class="nav-group"><h2>Engine</h2><ul><li><a href="../engine/architecture.html">Architecture</a></li><li><a href="../engine/development.html">Development</a></li><li><a href="../engine/api.html">API design</a></li><li><a href="../engine/oberon-design.html">Oberon design</a></li></ul></div></nav>
+  <main id="content" class="article">
+    <article class="prose">
+<h1>Bigger Games: Putting the Pieces Together</h1>
+<p>A small game fits in one scene and a script or two. A bigger one, a
+third-person game with a world to cross and things to fight, uses the same
+pieces, just more of them at once. This guide walks through
+<a href="https://github.com/x017/automata/blob/main/examples/oberon/old_road/README.md" rel="noopener">The Old Road</a>, an example
+game that uses most of them, and shows where each piece comes from.</p>
+<p><img src="../../../assets/old_road.png" alt="The Old Road: the fort's training yard" loading="lazy" decoding="async"></p>
+<p>The rule the engine follows: <strong>it gives you general building blocks, and the
+game's rules live in your scripts.</strong> There's no "melee system", no health
+component and no lock-on mode. There are hit volumes, attributes, camera
+tools, projectiles and a time scale, and The Old Road builds a small
+action game out of them in four scripts. The same blocks make a
+platformer, a sports game or a puzzle game.</p>
+<div class="table"><table><thead><tr><th>What the game does</th><th>Engine block</th><th>Where to read more</th></tr></thead><tbody><tr><td>A world bigger than one scene, loaded around the player</td><td>World streaming</td><td><a href="world-streaming.html">Big Worlds</a></td></tr><tr><td>A character that walks on slopes and steps up kerbs</td><td>Character controller, foot IK</td><td><a href="physics.html#the-character-controller">Physics</a>, <a href="../oberon/attachments-and-ik.html#feet-on-ground">Attachments &amp; IK</a></td></tr><tr><td>Fists that strike only while the arm is out</td><td>Hit volumes, animation events, attach to bone</td><td><a href="physics.html#hit-volumes">Physics</a>, <a href="../oberon/models.html#animation-events">Models</a>, <a href="../oberon/attachments-and-ik.html#attach-to-bone">Attachments &amp; IK</a></td></tr><tr><td>A second press during a jab becomes a cross</td><td>Buffered input</td><td><a href="input.html#buffered-presses-and-holds">Input</a></td></tr><tr><td>Thrown stones and homing bolts</td><td>Projectiles and prefabs</td><td><a href="physics.html#projectiles">Physics</a></td></tr><tr><td>Locking on to a target and keeping both in shot</td><td>Camera target groups and picking</td><td><a href="cameras.html#target-groups-and-picking-targets">Cameras</a></td></tr><tr><td>A hit that feels solid; a slow-motion finish</td><td>Time control</td><td><a href="../oberon/scripting.html#time-control">Scripting</a></td></tr><tr><td>Health, groups, "3 of 3 standing"</td><td>Attributes, messages, the HUD</td><td><a href="../oberon/scripting.html">Scripting</a></td></tr></tbody></table></div>
+<h2 id="the-world-cells-and-the-main-scene">The world: cells and the main scene<a class="anchor" href="#the-world-cells-and-the-main-scene" aria-label="Link to this section">#</a></h2>
+<p>The Old Road is 256 by 128 metres, cut into eight cells of 64 m. Each cell
+is an ordinary scene: a terrain, grass, the props on it, and any training
+dummies. <code>level.ron</code>, the main scene, holds only what is always there:
+the sky, the sun, the player, her fists, the camera, the <strong>World Streamer</strong>
+and the game's rules. As she walks, the cells ahead load in the background
+and the cells behind unload. The far ones show baked stand-ins on the
+skyline.</p>
+<p>Two habits keep this simple:</p>
+<ul><li><strong>Wait for the ground.</strong> The player script does nothing until
+<code>ctx.world.ready</code> says the cells round her are in, so she never falls
+through ground that isn't there yet. After a respawn it waits again.</li><li><strong>Give changeable things unique names.</strong> The streamer remembers what
+changed in a cell when it unloads (matched by name), so a dummy you
+knocked down is still down when you come back.</li></ul>
+<p><code>build_level.py</code> writes the whole world from one height function, so the
+terrain in each cell joins its neighbours and the road runs straight across
+cell edges. Building the world in Oberon's <strong>World</strong> tab works just as well.</p>
+<h2 id="the-character-controller-animation-feet">The character: controller, animation, feet<a class="anchor" href="#the-character-controller-animation-feet" aria-label="Link to this section">#</a></h2>
+<p>The Wayfarer is the mannequin model with an <strong>Animation</strong> (foot IK on), a
+kinematic <strong>Rigid Body</strong>, a capsule <strong>Collider</strong> and a <strong>Character
+Controller</strong>. <code>scripts/wayfarer.py</code> sets <code>entity.character_velocity</code> every
+frame. That velocity is relative to the camera, with acceleration, a turn
+towards where she's going, gravity and a jump. The script then picks the
+clip from her speed: idle, walk, jog or sprint.</p>
+<p>Nothing here is specific to action games. A platformer or a walking
+simulator uses the same controller.</p>
+<h2 id="strikes-hit-volumes-that-follow-the-animation">Strikes: hit volumes that follow the animation<a class="anchor" href="#strikes-hit-volumes-that-follow-the-animation" aria-label="Link to this section">#</a></h2>
+<p>Each fist is its own entity with a <strong>Hit Volume</strong> (a small sphere) that is
+<strong>attached</strong> to the hand bone. The volume isn't live all the time.
+<code>on_event</code> and <code>off_event</code> name <strong>animation events</strong> in the model's import
+settings (<code>models/mannequin.glb.import.ron</code>):</p>
+<div class="codeblock" data-lang="ron"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>(clip: <span class="tok-s">&quot;Punch_Jab&quot;</span>, time: <span class="tok-n">0.12</span>, name: <span class="tok-s">&quot;jab_on&quot;</span>),
+(clip: <span class="tok-s">&quot;Punch_Jab&quot;</span>, time: <span class="tok-n">0.42</span>, name: <span class="tok-s">&quot;jab_off&quot;</span>),</code></pre></div>
+<p>So the left fist strikes only while the jab's arm is out. When it touches
+something solid, <code>on_hit(entity, ctx, hit)</code> runs in the player's script
+with <code>hit.volume</code> ("jab"), <code>hit.other</code> (what was struck) and <code>hit.point</code>.</p>
+<p>What a hit <em>means</em> is up to the game. The Old Road lowers the struck
+thing's <code>health</code> attribute and freezes time for a few hundredths of a
+second (<code>ctx.time.freeze</code>), a "hit stop" that makes a blow feel solid. A
+sports game would kick a ball with the same volume instead.</p>
+<p><strong>Combos are input buffering.</strong> <code>ctx.input.buffered(&quot;punch&quot;, 0.35)</code> is
+true if punch was pressed in the last 0.35 s, and spends the press. Ask
+it once the jab is far enough along, and a press made early in the jab
+becomes the cross.</p>
+<h2 id="shots-projectiles-from-prefabs">Shots: projectiles from prefabs<a class="anchor" href="#shots-projectiles-from-prefabs" aria-label="Link to this section">#</a></h2>
+<p>A throw plays the throwing clip, and its <code>release</code> event fires the shot:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>ctx.projectiles.fire(<span class="tok-s">&quot;prefabs/stone.prefab&quot;</span>, hand, velocity=v, owner=entity)
+ctx.projectiles.fire(<span class="tok-s">&quot;prefabs/bolt.prefab&quot;</span>, hand, direction=aim, owner=entity, target=foe)</code></pre></div>
+<p>The prefab's <strong>Projectile</strong> says how it flies. The stone falls under
+gravity and bounces. The bolt glows (a sphere and a point light in the
+prefab), flies straight and <strong>homes</strong> in on its <code>target</code>: it turns towards
+the middle of the target's collider, so it strikes a character in the body,
+not at the feet. Shots that hit come to the same <code>on_hit</code>, with
+<code>hit.volume</code> set to the projectile's name. Fired shots are pooled, so
+throwing a hundred stones doesn't make a hundred entities.</p>
+<p>The stone is aimed by the script, not the engine: <code>lob()</code> in
+<code>wayfarer.py</code> works out the throw that lands on the target. Aiming is a
+rule of the game.</p>
+<h2 id="lock-on-camera-tools">Lock-on: camera tools<a class="anchor" href="#lock-on-camera-tools" aria-label="Link to this section">#</a></h2>
+<p><code>scripts/camera.py</code> is a third-person orbit camera. The mouse turns it, and
+a ray cast from her head keeps it out of walls. Tab locks on, using three
+general camera tools:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>foe = cam.pick(dummies, max_distance=<span class="tok-n">22</span>, ignore=player)          <span class="tok-c"># nearest the middle of the screen</span>
+cam.frame([player, (foe, <span class="tok-n">0.6</span>)], min_distance=<span class="tok-n">5.5</span>)               <span class="tok-c"># keep both in shot</span>
+ctx.hud.image(<span class="tok-s">&quot;builtin:ring&quot;</span>, *cam.to_screen(foe_chest), size=(<span class="tok-n">44</span>, <span class="tok-n">44</span>))</code></pre></div>
+<p><code>cam.pick(..., current=foe, step=&quot;right&quot;)</code> finds the next one along for
+<strong>Q</strong> and <strong>E</strong>. The camera stores its target's name in an attribute, where
+the player script reads it to face the target, step in to punch, lob
+stones and aim bolts. The same tools keep two co-op players in one shot,
+or put a marker over a quest giver.</p>
+<h2 id="moments-time-control">Moments: time control<a class="anchor" href="#moments-time-control" aria-label="Link to this section">#</a></h2>
+<p><code>ctx.time.scale</code> is how fast the game runs. When the last dummy of a group
+falls, <code>scripts/game.py</code> sets it to <code>0.25</code> for a moment and puts up "You
+cleared the training yard". Cameras and HUD timers that use
+<code>ctx.time.real_delta</code> keep real time while everything else slows down. An
+entity with <code>entity.time_scale = 1.0</code> is left out of slow motion (a
+player who moves at full speed through bullet time).</p>
+<h2 id="rules-attributes-and-messages">Rules: attributes and messages<a class="anchor" href="#rules-attributes-and-messages" aria-label="Link to this section">#</a></h2>
+<p>The game's state is plain data:</p>
+<ul><li>Each dummy has <code>health</code> and <code>group</code> <strong>attributes</strong>, set in the cell and
+shown in the Inspector.</li><li><code>wayfarer.py</code> lowers <code>health</code>. <code>dummy.py</code> notices the drop and reacts:
+it flinches, or falls and publishes <code>dummy:down</code>. While it's down,
+<code>entity.solid = False</code> switches its collider off, so she can step over
+it and her shots fly on. After a while it gets back up.</li><li><code>game.py</code> subscribes to <code>dummy:down</code>, counts who's still standing (for
+the HUD) and decides when it's time for slow motion.</li></ul>
+<p>No script calls another. Each one reads attributes and listens for
+messages, so you can swap one out, say a dummy for a foe that fights back,
+without touching the rest.</p>
+<h2 id="testing-a-bigger-game">Testing a bigger game<a class="anchor" href="#testing-a-bigger-game" aria-label="Link to this section">#</a></h2>
+<p><code>examples/oberon/old_road/tests</code> runs the level headless with scripted
+input. Tab locks on, and a jab and a cross knock a dummy down. Bolts home
+in. The last dummy falling slows time. A streamed level needs one extra
+habit in tests: frames run much faster than real time, so the test's
+update callback waits a few milliseconds while <code>ctx.world.ready</code> is false,
+and the cells stream in as they would in a real game. See
+<a href="testing.html">Testing</a>.</p>
+<h2 id="see-also">See also<a class="anchor" href="#see-also" aria-label="Link to this section">#</a></h2>
+<ul><li><a href="https://github.com/x017/automata/blob/main/examples/oberon/old_road/README.md" rel="noopener">The Old Road</a>: the example</li><li><a href="world-streaming.html">Big Worlds</a>, <a href="physics.html">Physics</a>,
+<a href="cameras.html">Cameras</a>, <a href="input.html">Input</a></li><li><a href="../oberon/scripting.html">Scripting in Oberon</a></li></ul>
+    </article>
+    <footer class="pager"><a class="prev" href="world-streaming.html"><small>Previous</small>Big worlds</a><a class="next" href="project-structure.html"><small>Next</small>Project structure</a></footer>
+    <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/guides/bigger-games.md" rel="noopener">Edit this page on GitHub</a></p>
+  </main>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#the-world-cells-and-the-main-scene">The world: cells and the main scene</a></li><li class="l2"><a href="#the-character-controller-animation-feet">The character: controller, animation, feet</a></li><li class="l2"><a href="#strikes-hit-volumes-that-follow-the-animation">Strikes: hit volumes that follow the animation</a></li><li class="l2"><a href="#shots-projectiles-from-prefabs">Shots: projectiles from prefabs</a></li><li class="l2"><a href="#lock-on-camera-tools">Lock-on: camera tools</a></li><li class="l2"><a href="#moments-time-control">Moments: time control</a></li><li class="l2"><a href="#rules-attributes-and-messages">Rules: attributes and messages</a></li><li class="l2"><a href="#testing-a-bigger-game">Testing a bigger game</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
+</div>
+</body>
+</html>

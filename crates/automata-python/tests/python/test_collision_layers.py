@@ -199,3 +199,52 @@ def test_script_rays_only_see_the_layers_they_name(tmp_path):
         "default": "Crate",
         "nothing": "",
     }
+
+
+def test_colliders_switch_off_and_on_from_scripts():
+    """`entity.solid = False` lets rays (and everything else) through until
+    it's switched back on; it's True for an entity with no collider."""
+    seen = []
+
+    def update(ctx):
+        wall = ctx.scene["Wall"]
+        hit = ctx.physics.raycast((0, 1, 5), (0, 0, -1), 20.0)
+        seen.append((hit is not None, wall.solid, ctx.scene["Marker"].solid))
+        if ctx.time.frame == 2:
+            wall.solid = False
+        elif ctx.time.frame == 4:
+            wall.solid = True
+
+    game = at.Game(headless=True, fixed_delta=1 / 60)
+    game.load_scene(at.Scene()
+                    .add(at.Entity("Wall").add(at.Transform(position=(0, 1, 0)))
+                         .add(at.Collider3D.cuboid(4, 2, 0.4)))
+                    .add(at.Entity("Marker").add(at.Transform())))
+    game.run(update, max_frames=7)
+    assert seen[0] == (True, True, True)
+    assert seen[3] == (False, False, True), seen
+    assert seen[-1] == (True, True, True), seen
+
+
+def test_behaviour_scripts_queue_solid_and_read_it_back(tmp_path):
+    from automata import script_api as api
+
+    class Back(api.Backend):
+        def error(self, report):
+            raise AssertionError(report["traceback"])
+
+    script = tmp_path / "door.py"
+    script.write_text(
+        "def update(entity, ctx):\n"
+        "    entity.state['seen'] = entity.solid\n"
+        "    if ctx.time.frame == 2:\n"
+        "        entity.solid = False\n")
+    host = api.ScriptHost(Back(), api.KeySource())
+    rec = {"id": 1, "name": "Door", "script": str(script)}
+    out = host.frame([rec], delta=1 / 60, frame=1, screen=(800, 600))
+    door = host.entities[1]
+    assert door.state["seen"] is True and out.writes == []
+    out = host.frame([rec], delta=1 / 60, frame=2, screen=(800, 600))
+    assert out.writes == [{"id": 1, "sol": False}]
+    host.frame([dict(rec, sol=False)], delta=1 / 60, frame=3, screen=(800, 600))
+    assert door.state["seen"] is False

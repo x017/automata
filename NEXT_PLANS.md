@@ -1138,7 +1138,7 @@ Status: K1, K2 and K3 are done.
   Every edit is an undo step of the file's text, which Edit as Text shows.
   The Shader Lab's hologram, dissolve and lava materials are graphs now.
 
-Track L (#14) followed: L1a–L1d, L2a and L2b are done; L3 is next.
+Track L (#14) followed: L1a–L1d, L2a, L2b and L3 are done.
 
 ### Still open
 
@@ -1150,7 +1150,7 @@ Track L (#14) followed: L1a–L1d, L2a and L2b are done; L3 is next.
 - ~~Whether weather should replicate in multiplayer, or stay local.~~ The
   server decides it (after K2b). Done in K2c.
 
-## 14. Building blocks for bigger games 🟡 proposed
+## 14. Building blocks for bigger games ✅ done
 
 ROADMAP L1–L3. It came up after G1b, when the user said they plan "an
 openworld hack and slash game like nier automata, not that size". The
@@ -1190,7 +1190,7 @@ on a background thread). Everything else is game code, or an example.
 
 ### Still open
 
-- The example's name.
+- ~~The example's name.~~ **The Old Road** (`examples/oberon/old_road`).
 - ~~Whether streaming should also load cells around points other than the
   camera (for a second player, or a vehicle far away).~~ One focus at a
   time, which a game can point anywhere: the World Streamer names an

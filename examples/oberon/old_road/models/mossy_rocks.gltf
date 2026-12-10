@@ -1,0 +1,154 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "old_road/pack_assets.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "mossy_rocks",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "mossy_rocks",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "rock_moss_set_01",
+   "pbrMetallicRoughness": {
+    "metallicFactor": 0,
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    }
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  },
+  {
+   "source": 1,
+   "sampler": 0
+  },
+  {
+   "source": 2,
+   "sampler": 0
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "images": [
+  {
+   "uri": "textures/rock_moss_set_01_diff.jpg"
+  },
+  {
+   "uri": "textures/rock_moss_set_01_rough.jpg"
+  },
+  {
+   "uri": "textures/rock_moss_set_01_nor_gl.jpg"
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "mossy_rocks.bin",
+   "byteLength": 148336
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 44376,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 44376,
+   "byteLength": 44376,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 88752,
+   "byteLength": 29584,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 118336,
+   "byteLength": 30000,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 3698,
+   "type": "VEC3",
+   "min": [
+    -3.9143834114074707,
+    -0.6557609438896179,
+    -3.808123826980591
+   ],
+   "max": [
+    4.082152366638184,
+    1.1113471984863281,
+    3.130100727081299
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 3698,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 3698,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5123,
+   "count": 15000,
+   "type": "SCALAR"
+  }
+ ]
+}

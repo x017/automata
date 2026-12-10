@@ -835,6 +835,111 @@ fn driven_characters_move_many_times_a_frame_and_place_at_once() {
     );
 }
 
+/// A script that moves a character's Transform (a respawn, a checkpoint)
+/// takes its body along: it goes on from where it was put, not from where
+/// it was.
+#[test]
+fn moving_a_characters_transform_teleports_its_body() {
+    let mut scene = SceneWorld::new();
+    // Ground round the origin (top at y = 0), and lower ground (top at
+    // y = -2) far off, with nothing in between.
+    scene.spawn((
+        Transform::from_position(Vec3::new(0.0, -0.5, 0.0)),
+        RigidBody::fixed(),
+        Collider3D::cuboid(10.0, 1.0, 10.0),
+    ));
+    scene.spawn((
+        Transform::from_position(Vec3::new(50.0, -2.5, 0.0)),
+        RigidBody::fixed(),
+        Collider3D::cuboid(10.0, 1.0, 10.0),
+    ));
+    let walker = scene.spawn((
+        Transform::from_position(Vec3::new(0.0, 0.95, 0.0)),
+        RigidBody::kinematic_position(),
+        Collider3D::capsule(0.5, 0.4),
+        CharacterController::new().snap_to_ground(0.2),
+        CharacterVelocity::new(Vec3::new(0.0, -3.0, 0.0)),
+    ));
+    let mut physics = PhysicsWorld3D::new();
+    step_n(&mut physics, &mut scene, 20);
+    let p = position(&scene, walker);
+    assert!((p.y - 0.9).abs() < 0.1, "standing on the near ground: {p}");
+
+    scene.get::<&mut Transform>(walker).unwrap().position = Vec3::new(50.0, 2.0, 0.0);
+    step_n(&mut physics, &mut scene, 120);
+    let p = position(&scene, walker);
+    assert!((p.x - 50.0).abs() < 0.05, "{p}");
+    assert!((p.y + 1.1).abs() < 0.1, "fell onto the far ground: {p}");
+    let hit = physics.collider_snapshot().cast_ray(
+        Vec3::new(44.0, p.y, 0.0),
+        Vec3::X,
+        10.0,
+        &RayFilter::default(),
+    );
+    let hit_x = hit.map(|h| h.point.x);
+    assert!(
+        hit_x.is_some_and(|x| (x - 49.6).abs() < 0.05),
+        "its collider went too: {hit_x:?}"
+    );
+}
+
+/// A collider switched off (`entity.solid = False`) lets characters and
+/// rays through until it's switched back on.
+#[test]
+fn colliders_switch_off_and_on() {
+    let mut scene = SceneWorld::new();
+    scene.spawn((
+        Transform::from_position(Vec3::new(0.0, -0.5, 0.0)),
+        RigidBody::fixed(),
+        Collider3D::cuboid(40.0, 1.0, 40.0),
+    ));
+    let wall = scene.spawn((
+        Transform::from_position(Vec3::new(3.0, 2.0, 0.0)),
+        Collider3D::cuboid(0.5, 4.0, 10.0),
+    ));
+    let walker = scene.spawn((
+        Transform::from_position(Vec3::new(0.0, 0.95, 0.0)),
+        RigidBody::kinematic_position(),
+        Collider3D::capsule(0.5, 0.4),
+        CharacterController::new().snap_to_ground(0.2),
+        CharacterVelocity::new(Vec3::new(3.0, 0.0, 0.0)),
+    ));
+    let mut physics = PhysicsWorld3D::new();
+    let ray = |physics: &PhysicsWorld3D| {
+        physics
+            .collider_snapshot()
+            .cast_ray(
+                Vec3::new(1.0, 1.0, 3.0),
+                Vec3::X,
+                10.0,
+                &RayFilter::default(),
+            )
+            .map(|h| h.point.x)
+    };
+    step_n(&mut physics, &mut scene, 60);
+    let x = position(&scene, walker).x;
+    assert!((2.2..2.4).contains(&x), "held by the wall: {x}");
+    assert!(ray(&physics).is_some_and(|x| (x - 2.75).abs() < 0.01));
+
+    assert!(automata_physics::set_solid(&mut scene, wall, false));
+    assert!(!automata_physics::solid(&scene, wall));
+    step_n(&mut physics, &mut scene, 30);
+    let x = position(&scene, walker).x;
+    assert!(x > 3.5, "walked through: {x}");
+    assert_eq!(ray(&physics), None);
+
+    automata_physics::set_solid(&mut scene, wall, true);
+    step_n(&mut physics, &mut scene, 1);
+    assert!(ray(&physics).is_some());
+    assert!(automata_physics::solid(&scene, walker));
+    let nothing = scene.spawn((Transform::default(),));
+    assert!(
+        automata_physics::solid(&scene, nothing),
+        "nothing to switch: solid"
+    );
+    assert!(!automata_physics::set_solid(&mut scene, nothing, false));
+}
+
 /// Lag compensation moves some colliders back in a copy of the world.
 #[test]
 fn collider_snapshots_move_colliders_for_a_rewound_check() {
