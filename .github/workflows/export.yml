@@ -17,6 +17,8 @@ on:
       - "Cargo.lock"
       - ".github/workflows/export.yml"
       - "scripts/bundle_oberon.py"
+      - "scripts/install.sh"
+      - "scripts/install.ps1"
       - "scripts/check_completions.py"
       - "scripts/sign_macos.sh"
       - "scripts/check_determinism.py"
@@ -384,11 +386,126 @@ jobs:
         timeout-minutes: 15
         run: python scripts/check_completions.py "$RUNNER_TEMP/mygame"
 
+      # The one-line installers, offline from the archive just made:
+      # install, reinstall, `oberon self/projects/pythons/venv`, uninstall.
+      - name: install.sh, oberon self/projects/pythons, uninstall
+        if: matrix.target == 'linux'
+        timeout-minutes: 10
+        run: |
+          trap 'echo "::error title=install.sh step failed::line $LINENO: $BASH_COMMAND"' ERR
+          set -eo pipefail
+          export HOME="$RUNNER_TEMP/home" PIP_NO_INDEX=1 SHELL=/bin/bash
+          mkdir -p "$HOME"
+          sh scripts/install.sh --archive dist/oberon-linux-x86_64.tar.gz --no-doctor
+          sh scripts/install.sh --archive dist/oberon-linux-x86_64.tar.gz --no-doctor -q   # again: replaces it
+          OB="$HOME/.local/bin/oberon"
+          ROOT="$HOME/.local/share/oberon"
+          test -L "$ROOT/current" && test -f "$ROOT/install.json"
+          grep -q ">>> oberon" "$HOME/.profile"
+          test -f "$HOME/.local/share/applications/oberon.desktop"
+          grep -q "Icon=$ROOT/current/oberon.png" "$HOME/.local/share/applications/oberon.desktop"
+          "$OB" self --json | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['install']['root'] == sys.argv[1], d" "$ROOT"
+          "$OB" pythons
+          cd "$RUNNER_TEMP" && "$OB" new installed-game --template empty
+          "$OB" projects | tee projects.txt
+          grep -q "installed-game  ready" projects.txt
+          (cd installed-game && "$OB" venv)
+          "$OB" self uninstall -y
+          test ! -e "$ROOT" && test ! -e "$OB"
+          if grep -q ">>> oberon" "$HOME/.profile"; then echo "::error::PATH block left in .profile"; exit 1; fi
+          test -d installed-game   # projects are kept
+
+      - name: install.ps1 (PowerShell 5.1 and 7), oberon self/projects/pythons, uninstall
+        if: matrix.target == 'windows'
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:PIP_NO_INDEX = '1'
+          $zip = (Resolve-Path dist/oberon-windows-x86_64.zip).Path
+          $root = Join-Path $env:RUNNER_TEMP 'oberon-home'
+          # Windows PowerShell 5.1, as most people have it.
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/install.ps1 -Archive $zip -Dir $root -NoDoctor
+          if ($LASTEXITCODE -ne 0) { throw "install.ps1 (5.1) failed: $LASTEXITCODE" }
+          # PowerShell 7, the way `irm … | iex` with options runs it; replaces the install.
+          & ([scriptblock]::Create((Get-Content -Raw scripts/install.ps1))) -Archive $zip -Dir $root -NoDoctor -Quiet
+          $ob = Join-Path $root 'current\oberon.exe'
+          if (-not (Test-Path (Join-Path $root 'install.json'))) { throw 'no install.json' }
+          if (-not ((Get-Item (Join-Path $root 'current')).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'current is not a junction' }
+          $userPath = (Get-ItemProperty HKCU:\Environment).Path
+          if ($userPath -notlike "*$root\current*") { throw "not on the user PATH: $userPath" }
+          if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'Oberon.lnk'))) { throw 'no Start menu shortcut' }
+          if (-not (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Oberon')) { throw 'not in Settings > Apps' }
+          $self = & $ob self --json | ConvertFrom-Json
+          if ($self.install.version -ne $self.version) { throw "self: $($self | ConvertTo-Json -Depth 5)" }
+          & $ob pythons
+          Set-Location $env:RUNNER_TEMP
+          & $ob new installed-game --template empty
+          if ($LASTEXITCODE -ne 0) { throw 'oberon new failed' }
+          $projects = & $ob projects | Out-String
+          Write-Host $projects
+          if ($projects -notmatch 'installed-game\s+ready') { throw 'the new project is not listed as ready' }
+          Push-Location installed-game; & $ob venv; Pop-Location
+          & $ob self uninstall -y
+          if ($LASTEXITCODE -ne 0) { throw 'oberon self uninstall failed' }
+          # It finishes in the background once oberon.exe has exited.
+          for ($i = 0; $i -lt 60 -and (Test-Path $root); $i++) { Start-Sleep 1 }
+          if (Test-Path $root) { throw "$root is still there" }
+          if ((Get-ItemProperty HKCU:\Environment).Path -like "*$root*") { throw 'still on the user PATH' }
+          if (-not (Test-Path installed-game)) { throw 'the project was removed' }
+
       - uses: actions/upload-artifact@v4
         with:
           name: oberon-${{ matrix.target }}
-          path: dist/oberon.*
+          path: |
+            dist/oberon-linux-x86_64.tar.gz
+            dist/oberon-windows-x86_64.zip
+          if-no-files-found: error
           retention-days: 14
+
+  # The Oberon downloads and installers on the `oberon` release (always the
+  # newest; what `curl … install.sh | sh` and `oberon self update` fetch)
+  # and on `oberon-v<version>` (for --version).
+  publish-oberon:
+    name: publish oberon
+    needs: [oberon-sdk]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: oberon-*
+          merge-multiple: true
+      - name: Update the oberon releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eo pipefail
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
+          test -n "$version"
+          cp scripts/install.sh scripts/install.ps1 dist/
+          echo "$version" > dist/VERSION
+          (cd dist && sha256sum oberon-linux-x86_64.tar.gz oberon-windows-x86_64.zip install.sh install.ps1 > SHA256SUMS)
+          ls -la dist && cat dist/SHA256SUMS
+          notes="Oberon $version, the AUTOMATA editor and command line.
+
+          Linux:   curl -fsSL https://github.com/$GH_REPO/releases/download/oberon/install.sh | sh
+          Windows: irm https://github.com/$GH_REPO/releases/download/oberon/install.ps1 | iex
+
+          Then: oberon new mygame. Update with oberon self update."
+          for tag in oberon "oberon-v$version"; do
+            title="Oberon $version"
+            [ "$tag" = oberon ] && title="Oberon (newest: $version)"
+            if gh release view "$tag" >/dev/null 2>&1; then
+              gh release edit "$tag" --title "$title" --notes "$notes"
+            else
+              gh release create "$tag" --title "$title" --notes "$notes" --prerelease
+            fi
+            gh release upload "$tag" dist/oberon-linux-x86_64.tar.gz dist/oberon-windows-x86_64.zip \
+              dist/install.sh dist/install.ps1 dist/SHA256SUMS dist/VERSION --clobber
+          done
 
   publish:
     name: publish

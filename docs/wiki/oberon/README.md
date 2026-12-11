@@ -23,6 +23,8 @@ For Play mode, Oberon starts a Python interpreter: the project's own
 `.venv`, or `python3`, or the one you pick in **Settings → Python**. That
 interpreter needs only the standard library.
 
+[Installing Oberon](installing.md) puts it on your `PATH` with one line
+(`curl -fsSL …/install.sh | sh`, or `irm …/install.ps1 | iex` on Windows).
 To start a project from the command line, run `oberon new mygame`. That
 gives you a level, a typed starter script, tests, and a `.venv` with the
 engine and a language server. [The `oberon` command](command-line.md) covers
@@ -33,6 +35,7 @@ this and `oberon run`, `test`, `export` and `doctor`.
 | Page | What it covers |
 |---|---|
 | [The interface](interface.md) | Every panel, moving around the scene, gizmos, Play mode |
+| [Installing Oberon](installing.md) | The one-line installers, `oberon self update`, `oberon projects`, `oberon pythons` and `oberon venv` |
 | [The `oberon` command](command-line.md) | `oberon new`, `run`, `test`, `export`, `doctor`; the project's own Python |
 | [Keyboard shortcuts](shortcuts.md) | The complete list |
 | [Scripting](scripting.md) | Behaviour scripts, the `entity` / `ctx` API, hot reload, errors |

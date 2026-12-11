@@ -39,6 +39,21 @@ for what's in it and for how version numbers count.
 
 ![Oberon](docs/assets/oberon/camera.png)
 
+Install it (Linux x86_64 / Windows 64-bit; no admin rights or Python
+needed):
+
+```console
+curl -fsSL https://github.com/x017/automata/releases/download/oberon/install.sh | sh
+```
+
+```powershell
+irm https://github.com/x017/automata/releases/download/oberon/install.ps1 | iex
+```
+
+Then run `oberon new mygame`. Run `oberon self update` to update, and
+`oberon projects` and `oberon pythons` to manage your projects and their
+Python ([Installing Oberon](docs/wiki/oberon/installing.md)). From source:
+
 ```console
 cargo run -p oberon --release [level.ron]
 ```

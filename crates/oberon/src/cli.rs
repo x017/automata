@@ -4,6 +4,7 @@
 //! oberon [open] [SCENE|FOLDER]   the editor
 //! oberon new NAME [--template 3d|2d|empty]
 //! oberon setup | run | test | export | bench | python | pip | doctor
+//! oberon projects | pythons | venv | self
 //! ```
 //!
 //! Exit codes: 0 success, 1 failure, 2 bad usage. `run`, `test`, `python`
@@ -45,6 +46,15 @@ usage:
   oberon python [ARGS…]          the project's own Python
   oberon pip [ARGS…]             install packages into the project's Python
   oberon doctor                  check the GPU, Python, .venv and editor support
+
+  oberon projects [list|open|path|add|forget|upgrade]
+                                 the projects you've made or opened
+  oberon pythons [list|install VERSION]
+                                 the Pythons Oberon can use, and which run the engine
+  oberon venv [info|rebuild --python VERSION]
+                                 the project's .venv: what's in it, or make it again
+  oberon self [update|uninstall] this Oberon: update or remove it
+
   oberon help [COMMAND]          this, or a command's details (also COMMAND --help)
   oberon --version [--json]
 
@@ -226,6 +236,63 @@ Checks what Oberon needs and says how to fix what's missing: the GPU, the
 bundled Python and wheels, the project's .venv and engine version, and the
 language server behind code completion. Exits 1 when something is broken."
         }
+        "projects" => {
+            "\
+usage: oberon projects [list] [--json]
+       oberon projects open NAME|FOLDER
+       oberon projects path NAME
+       oberon projects add [FOLDER]
+       oberon projects forget NAME|FOLDER | --missing
+       oberon projects upgrade [NAME…] [--all] [--dry-run] [--no-uv]
+
+The projects Oberon knows: every one made with `oberon new`, set up with
+`oberon setup` or opened in the editor (kept in projects.ron in Oberon's
+settings folder). The list shows each one's name, its .venv's state (ready,
+outdated, no-venv, no-engine, missing), the engine in it and when it was
+last used. NAME is the pyproject.toml name, or a unique start of it.
+open starts the editor on it; path prints its folder
+(cd \"$(oberon projects path mygame)\"); forget only drops it from the list.
+upgrade moves projects to this Oberon's engine: it re-pins
+automata-engine in pyproject.toml and reinstalls it in .venv (the current
+project, the ones named, or --all that need it)."
+        }
+        "pythons" => {
+            "\
+usage: oberon pythons [list] [--json]
+       oberon pythons install [VERSION]
+
+Lists the Python interpreters Oberon finds (its own, OBERON_PYTHON, the one
+in Settings, PATH, the Windows py launcher and uv's) with their versions,
+and says which can run the engine: it's a compiled wheel built for one
+CPython version, so a project's .venv must come from a matching one.
+install gets VERSION (default: the engine's) with `uv python install`.
+Switch a project with `oberon venv rebuild --python VERSION|PATH`."
+        }
+        "venv" => {
+            "\
+usage: oberon venv [info] [FOLDER] [--json]
+       oberon venv rebuild [FOLDER] [--python VERSION|PATH] [--no-uv] [--force]
+
+info shows the project's .venv: its Python and where it came from, the
+engine version against this Oberon's, and the packages installed.
+rebuild deletes .venv and makes it again, from another Python with
+--python (3.12, 3.12.7 or a path; checked against the engine wheel, --force
+skips that), then puts back the packages the old one had. For a broken
+.venv, or after moving or upgrading Python."
+        }
+        "self" => {
+            "\
+usage: oberon self [--json]
+       oberon self update [--version V] [--check] [--force]
+       oberon self uninstall [--purge] [-y]
+
+This Oberon's install. With nothing, where it is and where updates come
+from. update downloads the newest Oberon (or V) and switches to it, keeping
+the previous version; --check only says whether there's a newer one.
+uninstall removes Oberon, its command and its menu entry; --purge also its
+settings. Projects are never touched. Both need an Oberon installed with
+install.sh or install.ps1 (they read its install.json)."
+        }
         _ => return None,
     })
 }
@@ -295,6 +362,14 @@ pub enum Command {
     Pip(Vec<String>),
     /// Diagnostics.
     Doctor(Option<PathBuf>),
+    /// `oberon projects …`.
+    Projects(Vec<String>),
+    /// `oberon pythons …`.
+    Pythons(Vec<String>),
+    /// `oberon venv …`.
+    Venv(Vec<String>),
+    /// `oberon self …`.
+    SelfCmd(Vec<String>),
     /// Help, for everything or one command.
     Help(Option<String>),
     /// The version (as JSON for tools).
@@ -423,6 +498,10 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         "export" => Ok(Command::Export(rest.to_vec())),
         "python" => Ok(Command::Python(rest.to_vec())),
         "pip" => Ok(Command::Pip(rest.to_vec())),
+        "projects" => Ok(Command::Projects(rest.to_vec())),
+        "pythons" => Ok(Command::Pythons(rest.to_vec())),
+        "venv" => Ok(Command::Venv(rest.to_vec())),
+        "self" => Ok(Command::SelfCmd(rest.to_vec())),
         "doctor" => {
             let (pos, _) = split(rest, &[], &[])?;
             at_most(&pos, 1, "doctor")?;
@@ -625,6 +704,17 @@ pub fn main(args: &[String]) -> ExitCode {
         Command::Python(args) => python(&args),
         Command::Pip(args) => pip(&args),
         Command::Doctor(project) => Ok(doctor(project.as_deref())),
+        Command::Projects(args) => {
+            crate::projects::command(&args, &|root| open(Some(root)).map(|_| ()))
+                .map(|()| ExitCode::SUCCESS)
+        }
+        Command::Pythons(args) => {
+            crate::pythons::pythons_command(&args).map(|()| ExitCode::SUCCESS)
+        }
+        Command::Venv(args) => {
+            crate::pythons::venv_command(&args, &project).map(|()| ExitCode::SUCCESS)
+        }
+        Command::SelfCmd(args) => crate::selfcmd::command(&args).map(|()| ExitCode::SUCCESS),
     };
     match result {
         Ok(code) => code,
@@ -707,6 +797,9 @@ fn scene_to_open(path: Option<&Path>) -> Result<Option<PathBuf>, String> {
 
 fn open(path: Option<&Path>) -> CliResult {
     let scene = scene_to_open(path)?;
+    if let Some(dir) = scene.as_deref().and_then(Path::parent) {
+        crate::projects::remember(dir);
+    }
     crate::present::run(scene.as_deref()).map_err(|e| {
         format!(
             "{e}\na window needs a display server (X11/Wayland). On a headless machine, \
@@ -767,6 +860,7 @@ fn new(dir: &Path, template: Template, python: Option<PathBuf>, no_venv: bool) -
             return Ok(ExitCode::FAILURE);
         }
     }
+    crate::projects::remember(dir);
     let name = dir.display();
     println!("\nnext:\n  cd {name}\n  oberon open      # the editor\n  oberon run       # play it\n  oberon test      # run tests/\n  code .           # VS Code, with completions from .venv");
     Ok(ExitCode::SUCCESS)
@@ -786,6 +880,7 @@ fn setup(
         no_uv,
     };
     pyenv::setup_venv(&root, &Bundle::find(), &options, &mut |m| println!("  {m}"))?;
+    crate::projects::remember(&root);
     match pyenv::venv_state(&root) {
         VenvState::Ready => println!("ready: .venv has automata-engine {ENGINE_VERSION}"),
         VenvState::Outdated(v) => println!(
@@ -1544,6 +1639,27 @@ mod tests {
             Command::Bench(args("a.ron"))
         );
         assert_eq!(parse(&args("doctor")).unwrap(), Command::Doctor(None));
+        assert_eq!(parse(&args("projects")).unwrap(), Command::Projects(vec![]));
+        assert_eq!(
+            parse(&args("projects upgrade --all")).unwrap(),
+            Command::Projects(args("upgrade --all"))
+        );
+        assert_eq!(
+            parse(&args("pythons install 3.12")).unwrap(),
+            Command::Pythons(args("install 3.12"))
+        );
+        assert_eq!(
+            parse(&args("venv rebuild --python 3.12")).unwrap(),
+            Command::Venv(args("venv rebuild --python 3.12")[1..].to_vec())
+        );
+        assert_eq!(
+            parse(&args("self uninstall -y")).unwrap(),
+            Command::SelfCmd(args("uninstall -y"))
+        );
+        assert_eq!(
+            parse(&args("self update --help")).unwrap(),
+            Command::Help(Some("self".into()))
+        );
         assert_eq!(
             parse(&args("--version")).unwrap(),
             Command::Version { json: false }
@@ -1571,7 +1687,7 @@ mod tests {
         );
         for c in [
             "open", "new", "setup", "run", "test", "export", "bench", "schema", "python", "pip",
-            "doctor",
+            "doctor", "projects", "pythons", "venv", "self",
         ] {
             let text = command_help(c).unwrap_or_else(|| panic!("no help for {c}"));
             assert!(text.starts_with(&format!("usage: oberon {c}")), "{c}");

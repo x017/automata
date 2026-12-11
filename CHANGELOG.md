@@ -100,6 +100,31 @@ crate and the Python wheel (`automata-engine`) take it from there.
   the game at another UI scale without changing the player's saved
   setting. Nothing changes at the default scale of 1.
 
+- **Oberon installs with one line, and can update and remove itself.**
+  `curl -fsSL …/releases/download/oberon/install.sh | sh` (Linux) and
+  `irm …/install.ps1 | iex` (Windows) download the newest Oberon, check
+  its SHA-256 and install it for your user only. They put `oberon` on
+  `PATH` and add a menu entry (Start menu and **Settings > Apps** on
+  Windows). They also do `--version`, offline `--archive` and
+  `--uninstall [--purge]`. Versions sit side by side, and the two newest
+  are kept. **`oberon self update [--check] [--version V]`** and
+  **`oberon self uninstall`** rerun the installer with the choices it
+  recorded. The Export templates workflow tests both installers (Windows
+  PowerShell 5.1 and 7) and publishes the downloads to the `oberon` and
+  `oberon-v<version>` releases. See
+  [Installing Oberon](docs/wiki/oberon/installing.md).
+- **`oberon projects`** lists the projects you've made, set up or opened,
+  with their `.venv` state and engine version. It also has `open`,
+  `path`, `add`, `forget [--missing]`, and `upgrade [--all] [--dry-run]`,
+  which moves projects to this Oberon's engine (re-pinning
+  `pyproject.toml` and reinstalling).
+- **`oberon pythons`** lists the Python interpreters Oberon finds (its
+  own, `PATH`, the `py` launcher and uv). It reads the engine wheel's tags
+  to say which of them can run the engine. `oberon pythons install`
+  gets one with uv. **`oberon venv`** shows a project's `.venv`, and
+  `oberon venv rebuild --python 3.12` makes it again from another
+  interpreter and puts your packages back.
+
 ## 0.1.0
 
 The first version: everything on the [roadmap](ROADMAP.md), 92 phases in

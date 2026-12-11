@@ -33,6 +33,10 @@ lists them all.
 | `oberon schema [COMPONENT] [--list]` | Prints the JSON Schema of scene files: every component and field with its type, default, range and description. |
 | `oberon scene [FILE] [--calls JSON] [--new empty\|starter] [--dry-run]` | Reads or changes a scene file with the [editor link](editor-link.md#without-the-editor-oberon-scene)'s calls, without opening the editor. It always answers in JSON. |
 | `oberon serve [SCENE\|FOLDER] [--port N] [--link-file PATH] [--until-stdin-closes]` | Runs the editor without a window, with its [editor link](editor-link.md#without-a-window-oberon-serve) on, for tools and AI assistants on machines with no display. |
+| `oberon projects [list\|open\|path\|add\|forget\|upgrade]` | The projects you've made or opened, their `.venv` and engine; `upgrade --all` moves them to this Oberon's engine (see [Installing Oberon](installing.md#your-projects-oberon-projects)). |
+| `oberon pythons [list\|install VERSION]` | The Python interpreters Oberon finds and which of them can run the engine (see [Pythons](installing.md#pythons-oberon-pythons-and-oberon-venv)). |
+| `oberon venv [info\|rebuild --python VERSION]` | The project's `.venv`: what's in it, or make it again from another Python. |
+| `oberon self [update\|uninstall]` | This Oberon's install: update it or remove it (see [Installing Oberon](installing.md#updating-and-removing-oberon-self)). |
 | `oberon --version [--json]` | Prints the version. `--json` adds the tool protocol version. |
 
 Commands that work on a project find it from the current folder. The
@@ -148,8 +152,17 @@ cargo build --release -p oberon
 python scripts/bundle_oberon.py --oberon target/release/oberon --out dist/oberon --archive
 ```
 
+The bundle also gets the platform's installer (`install.sh` or
+`install.ps1`) and icon, and the archive is named the way the installers
+download it: `oberon-linux-x86_64.tar.gz`, `oberon-windows-x86_64.zip`.
+
 The Export templates workflow does this for Linux and Windows. On each
 runner it then hides every other Python and checks the result: `oberon new`
 works offline, `doctor`, `test`, `run --headless` and `export check` all
 pass, and `scripts/check_completions.py` confirms that the language server
 completes `ctx.` with docs and flags a misspelt `entity.animaton`.
+Then it installs the archive with the installer (Windows PowerShell 5.1
+and PowerShell 7 on Windows) and runs `oberon self`, `projects`,
+`pythons`, `venv` and `self uninstall`. The job's last step publishes the
+archives, both installers, `SHA256SUMS` and `VERSION` to the `oberon`
+release (the newest one) and to `oberon-v<version>`.

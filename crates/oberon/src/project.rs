@@ -16,6 +16,19 @@ use crate::ui::PanelSizes;
 /// The maximum number of recent scenes remembered.
 pub const RECENT_LIMIT: usize = 12;
 
+/// Oberon's settings folder: `$XDG_CONFIG_HOME/oberon`, else
+/// `~/.config/oberon`, else (Windows without `HOME`) `%APPDATA%\oberon`.
+/// Preferences and the list of projects live here.
+#[must_use]
+pub fn config_dir() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+        .or_else(|| std::env::var_os("APPDATA").map(PathBuf::from))?;
+    Some(base.join("oberon"))
+}
+
 /// Persistent editor preferences.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -99,11 +112,7 @@ impl Prefs {
     /// The preferences file location.
     #[must_use]
     pub fn path() -> Option<PathBuf> {
-        let base = std::env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .filter(|p| p.is_absolute())
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
-        Some(base.join("oberon").join("prefs.ron"))
+        Some(config_dir()?.join("prefs.ron"))
     }
 
     /// Loads preferences (defaults when missing or unreadable).
@@ -135,6 +144,10 @@ impl Prefs {
     pub fn touch_recent(&mut self, path: &Path) {
         let abs = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         self.recent.retain(|p| p != &abs);
+        if let Some(dir) = abs.parent() {
+            // Its project joins `oberon projects`.
+            crate::projects::remember(dir);
+        }
         self.recent.insert(0, abs);
         self.recent.truncate(RECENT_LIMIT);
     }

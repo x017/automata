@@ -11,6 +11,9 @@ Produces::
       python/        a standalone CPython (python-build-standalone)
       wheels/        automata-engine for that Python, basedpyright, pytest
                      and their dependencies
+      install.sh     the installer (install.ps1 on Windows): run from here it
+                     installs this folder; `oberon self` runs it to update
+      oberon.png     the menu icon (oberon.ico on Windows)
       README.txt
 
 so that ``oberon new mygame`` makes a project's ``.venv`` offline on a
@@ -148,6 +151,13 @@ def main():
     run([python, "-m", "pip", "download", "--no-cache-dir", "--quiet", "--only-binary=:all:",
          "--dest", wheels, *DEV_PACKAGES])
 
+    # The installer and icon, for an offline install and `oberon self`.
+    windows = sys.platform.startswith("win")
+    installer = "install.ps1" if windows else "install.sh"
+    shutil.copy2(ROOT / "scripts" / installer, out / installer)
+    icon = "oberon-icon.ico" if windows else "oberon-icon.png"
+    shutil.copy2(ROOT / "docs" / "assets" / icon, out / ("oberon.ico" if windows else "oberon.png"))
+
     version = subprocess.run([out / exe_name, "--version"], capture_output=True, text=True,
                              check=True).stdout.split()[-1]
     (out / "README.txt").write_text(
@@ -159,15 +169,25 @@ def main():
         "  oberon test           run its tests\n"
         "  oberon help           everything else\n\n"
         "python/ and wheels/ give new projects their Python without installing\n"
-        "anything; keep them next to the oberon executable.\n"
+        "anything; keep them next to the oberon executable.\n\n"
+        "To put oberon on your PATH with a menu entry (and get `oberon self update`):\n"
+        + ("  powershell -ExecutionPolicy Bypass -File install.ps1 -Archive ..\\oberon-windows-x86_64.zip\n"
+           if windows else
+           "  sh install.sh --archive ../oberon-linux-x86_64.tar.gz\n")
+        + "or install straight from the release:\n"
+        + ("  irm https://github.com/x017/automata/releases/download/oberon/install.ps1 | iex\n"
+           if windows else
+           "  curl -fsSL https://github.com/x017/automata/releases/download/oberon/install.sh | sh\n")
     )
     names = sorted(p.name for p in wheels.iterdir())
     print(f"\nbundled {out}:\n  {exe_name}\n  python/ ({PBS_PYTHON})\n  wheels/ ({len(names)}): "
           + ", ".join(names))
 
     if args.archive:
-        fmt = "zip" if sys.platform.startswith("win") else "gztar"
-        made = shutil.make_archive(str(out), fmt, root_dir=out.parent, base_dir=out.name)
+        # Named as the installers download them.
+        fmt = "zip" if windows else "gztar"
+        name = out.parent / ("oberon-windows-x86_64" if windows else "oberon-linux-x86_64")
+        made = shutil.make_archive(str(name), fmt, root_dir=out.parent, base_dir=out.name)
         print(f"packed {made}")
 
 
