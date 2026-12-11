@@ -473,7 +473,9 @@ impl Particles {
     }
 
     /// Records `runs` into `pass` (a pass drawing into `format`, its depth
-    /// attached read-only and sampled from `depth`).
+    /// attached read-only and sampled from `depth`). Without `soft`, the
+    /// depth isn't read and every batch draws hard (WebGL2 can't sample a
+    /// depth attachment).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn record(
         &self,
@@ -485,6 +487,7 @@ impl Particles {
         camera_bind: &wgpu::BindGroup,
         light_bind: &wgpu::BindGroup,
         depth: &wgpu::TextureView,
+        soft: bool,
     ) {
         if runs.is_empty() {
             return;
@@ -510,7 +513,7 @@ impl Particles {
                 right.x,
                 right.y,
                 right.z,
-                run.soft.max(0.0),
+                if soft { run.soft.max(0.0) } else { 0.0 },
                 up.x,
                 up.y,
                 up.z,

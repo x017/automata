@@ -611,6 +611,7 @@ impl GpuParticles {
         axes: (Vec3, Vec3),
         sheet: &Texture,
         depth: &wgpu::TextureView,
+        soft: bool,
     ) {
         let (right, up) = axes;
         let ordered = runs
@@ -630,7 +631,7 @@ impl GpuParticles {
                 right.x,
                 right.y,
                 right.z,
-                run.soft.max(0.0),
+                if soft { run.soft.max(0.0) } else { 0.0 },
                 up.x,
                 up.y,
                 up.z,

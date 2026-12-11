@@ -9,6 +9,7 @@ answers every kind of input the web player passes on:
 - Space (or the pad's south button) plays a beep, L locks the pointer
   (mouse movement then turns the cube), G switches between the High and
   Beautiful graphics presets.
+- soft smoke rises from the floor, so both presets draw particles.
 
 CI (web/ci/smoke.mjs) loads it in headless Chromium, drives it with fake
 keys, mouse, touches and a fake gamepad, and reads what the game saw from
@@ -71,6 +72,14 @@ game.load_scene(
         at.Entity("cube")
         .add(at.Transform(position=(0.0, 0.8, 0.0)))
         .add(at.MeshRenderer.cube(size=1.2, color=(0.95, 0.55, 0.20, 1.0)))
+    )
+    # Soft particles meeting the floor: they read the scene's depth, which
+    # WebGL2 can't sample while it's attached, so the engine must draw them
+    # hard there instead of failing wgpu's validation.
+    .add(
+        at.Entity("mist")
+        .add(at.Transform(position=(-2.5, 0.0, -1.0)))
+        .add(at.ParticleEmitter.preset("smoke", soft=0.8, rate=12.0))
     )
 )
 

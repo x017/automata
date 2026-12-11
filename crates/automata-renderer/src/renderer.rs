@@ -196,6 +196,14 @@ pub struct Renderer {
     depth_prepass_pipeline: Option<pipeline::PipelinePair>,
     /// 1x1 stand-ins for the scene copies forward-path water binds.
     scene_placeholder: wgpu::BindGroup,
+    /// Particles read the scene's depth to fade where they meet it, in the
+    /// pass that has that depth attached read-only. Off on WebGL2 and GLES
+    /// ([`RenderContext::supports_read_only_depth`]), where that's a
+    /// validation error: there they get [`Self::no_depth`] and draw hard.
+    soft_particles: bool,
+    /// What particles get bound for the scene's depth when they can't read
+    /// it (1×1, never read: their soft distance is 0).
+    no_depth: wgpu::TextureView,
     /// Animation time source when a draw list sets none.
     clock: std::time::Instant,
     /// Scratch buffer for CPU->surface frame blits (reused across frames).
@@ -362,6 +370,8 @@ impl Renderer {
         let post = crate::post::Post::new(device);
         let ssao = crate::ssao::Ssao::new(device);
         let scene_placeholder = placeholder_scene_bind_group(device, &shared);
+        let soft_particles = ctx.supports_read_only_depth();
+        let no_depth = no_depth_view(device);
         let particles = crate::particles::Particles::new(device, ctx.queue());
         let gpu_particles = crate::gpu_particles::GpuParticles::new(
             device,
@@ -403,6 +413,8 @@ impl Renderer {
             ssao,
             depth_prepass_pipeline: None,
             scene_placeholder,
+            soft_particles,
+            no_depth,
             clock: std::time::Instant::now(),
             blit_scratch: Vec::new(),
             offscreen_sprite_pipeline: None,
@@ -1965,6 +1977,12 @@ impl Renderer {
         format: wgpu::TextureFormat,
         depth: &wgpu::TextureView,
     ) {
+        // Only where the pass may sample its read-only depth (not WebGL2).
+        let (depth, soft) = if self.soft_particles {
+            (depth, true)
+        } else {
+            (&self.no_depth, false)
+        };
         self.particles.record(
             self.ctx.device(),
             pass,
@@ -1974,6 +1992,7 @@ impl Renderer {
             &prepared.camera_3d_bind,
             &prepared.light_bind,
             depth,
+            soft,
         );
         if !prepared.gpu_runs.is_empty() {
             pass.set_bind_group(0, &prepared.camera_3d_bind, &[]);
@@ -1986,6 +2005,7 @@ impl Renderer {
                 crate::particles::billboard_axes(&prepared.camera_3d),
                 self.particles.sheet(),
                 depth,
+                soft,
             );
         }
         if let Some(frame) = &prepared.precip {
@@ -3397,6 +3417,27 @@ fn create_ripple_field(device: &wgpu::Device) -> wgpu::Texture {
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     })
+}
+
+/// A 1×1 stand-in for the scene's depth in the particles' bind groups
+/// (an unfilterable float texture, as the depth is bound).
+fn no_depth_view(device: &wgpu::Device) -> wgpu::TextureView {
+    device
+        .create_texture(&wgpu::TextureDescriptor {
+            label: Some("no depth"),
+            size: wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R32Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        })
+        .create_view(&wgpu::TextureViewDescriptor::default())
 }
 
 fn create_depth_texture(device: &wgpu::Device, size: (u32, u32)) -> wgpu::Texture {
@@ -7024,6 +7065,50 @@ mod tests {
                 streak > dot + 100,
                 "{quality:?}: the streak should reach left, {streak} vs {dot}"
             );
+        }
+    }
+
+    #[test]
+    fn without_read_only_depth_particles_draw_hard_but_still_hide_behind_walls() {
+        // WebGL2 and GLES can't sample a depth texture attached to the
+        // pass: wgpu rejects the frame ("conflicting usages ... RESOURCE
+        // and DEPTH_STENCIL_WRITE"). There particles skip the depth read.
+        use crate::ParticleBlend::Additive;
+        let Some(mut renderer) = pollster::block_on(offscreen()) else {
+            eprintln!("no GPU adapter; skipping particle test");
+            return;
+        };
+        assert_eq!(
+            renderer.soft_particles,
+            renderer.context().supports_read_only_depth()
+        );
+        renderer.soft_particles = false;
+        let size = renderer.size();
+        let sum = |p: [u8; 4]| u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2]);
+        let near = |soft| one_particle([0.0, 0.0, -0.9], [1.0; 4], Additive, soft);
+        for quality in [
+            GraphicsQuality::Low,
+            GraphicsQuality::High,
+            GraphicsQuality::Beautiful,
+        ] {
+            renderer.set_quality(quality);
+            let wall = sum(center_pixel(&particle_frame(&mut renderer, &[]), size));
+            let hard = sum(center_pixel(
+                &particle_frame(&mut renderer, &[near(0.0)]),
+                size,
+            ));
+            let soft = sum(center_pixel(
+                &particle_frame(&mut renderer, &[near(1.0)]),
+                size,
+            ));
+            assert!(hard > wall + 100, "{quality:?}: {hard} over {wall}");
+            assert_eq!(soft, hard, "{quality:?}: soft draws as hard");
+            let hidden = one_particle([0.0, 0.0, -3.0], [1.0; 4], Additive, 1.0);
+            let behind = sum(center_pixel(
+                &particle_frame(&mut renderer, &[hidden]),
+                size,
+            ));
+            assert!(behind <= wall + 3, "{quality:?}: {behind} vs {wall}");
         }
     }
 

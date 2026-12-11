@@ -13979,7 +13979,7 @@ rotate the entity to aim them. Over each particle's life its size goes from
 | `stretch` | s | Streaks particles back along their motion (sparks, rain) |
 | `blend` | `"alpha"` / `"additive"` | Additive adds light, for fire, sparks and magic. Alpha covers what's behind, for smoke and dust |
 | `lit` | `True` / `False` | Lit by the sun and placed lights, like smoke a fire colours. Unlit particles show their colour as-is |
-| `soft` | m | Fades particles out where they meet the scene, so smoke doesn't show a hard line on the ground |
+| `soft` | m | Fades particles out where they meet the scene, so smoke doesn't show a hard line on the ground. Ignored in web builds (WebGL2 can't read the depth buffer while drawing with it), where particles draw hard |
 | `sprite` | `"dot"`, `"spark"`, `"star"`, `"flame"`, `"puff"` | The built-in picture |
 | `texture`, `sheet` | image path; (columns, rows) | Your own image instead. A sprite sheet's frames play over each particle's life |
 | `world_space` | `True` / `False` | On by default: particles stay where they were made when the entity moves, so a moving torch leaves a trail. Off, they move with the entity |

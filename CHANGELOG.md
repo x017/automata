@@ -57,6 +57,14 @@ crate and the Python wheel (`automata-engine`) take it from there.
   and `templates list` show **Outdated**. Templates without the file count
   as outdated. **If you exported a game that won't start, download the
   templates again and build again.**
+- **Fixed: web builds with soft particles stopped on the first frame**
+  with "wgpu error: Validation Error … Attempted to use Texture with
+  'depth' label … with conflicting usages" (rain in Machine Requiem, for
+  one). Soft particles read the scene's depth in the pass that has it
+  attached read-only. WebGL2 and GLES can't do that, and wgpu counts the
+  attachment as written there. On those, particles now draw hard instead
+  (`RenderContext::supports_read_only_depth`); desktop is unchanged. The web
+  smoke test's game has soft smoke now, so CI catches this.
 - **Fixed:** the `modular_keep` level and `game.zip` were still version 1,
   which failed CI and kept the web template from being republished.
 

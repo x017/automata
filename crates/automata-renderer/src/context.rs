@@ -34,6 +34,9 @@ pub struct RenderContext {
     needs_reconfigure: bool,
     /// The adapter renders into `Rgba32Float` targets (GPU particles).
     float_targets: bool,
+    /// The adapter samples a depth texture attached read-only in the same
+    /// pass (soft particles). WebGL2 and GLES can't.
+    read_only_depth: bool,
 }
 
 /// Whether `adapter` can render into and read back `Rgba32Float` textures.
@@ -42,6 +45,17 @@ fn float_targets(adapter: &wgpu::Adapter) -> bool {
         .get_texture_format_features(wgpu::TextureFormat::Rgba32Float)
         .allowed_usages
         .contains(wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING)
+}
+
+/// Whether `adapter` can sample a depth texture while it's attached
+/// read-only (wgpu's `READ_ONLY_DEPTH_STENCIL`). Without it, wgpu counts
+/// the attachment as written, and sampling it in the pass is a validation
+/// error.
+fn read_only_depth(adapter: &wgpu::Adapter) -> bool {
+    adapter
+        .get_downlevel_capabilities()
+        .flags
+        .contains(wgpu::DownlevelFlags::READ_ONLY_DEPTH_STENCIL)
 }
 
 impl RenderContext {
@@ -129,6 +143,7 @@ impl RenderContext {
 
         Ok(Self {
             float_targets: float_targets(&adapter),
+            read_only_depth: read_only_depth(&adapter),
             format: config.format,
             instance: Some(instance),
             adapter: Some(adapter),
@@ -165,6 +180,7 @@ impl RenderContext {
             "offscreen GPU adapter selected"
         );
         let float_targets = float_targets(&adapter);
+        let read_only_depth = read_only_depth(&adapter);
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("automata-offscreen"),
@@ -188,6 +204,7 @@ impl RenderContext {
             format: wgpu::TextureFormat::Rgba8UnormSrgb,
             needs_reconfigure: false,
             float_targets,
+            read_only_depth,
         })
     }
 
@@ -196,6 +213,14 @@ impl RenderContext {
     #[must_use]
     pub fn supports_float_targets(&self) -> bool {
         self.float_targets
+    }
+
+    /// Whether a pass can sample the depth texture it has attached
+    /// read-only, which soft particles need. False on WebGL2 and GLES,
+    /// where particles are drawn hard instead.
+    #[must_use]
+    pub fn supports_read_only_depth(&self) -> bool {
+        self.read_only_depth
     }
 
     /// The GPU device.
