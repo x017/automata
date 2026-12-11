@@ -186,7 +186,7 @@ param(
         if (-not (Test-Path -LiteralPath $receiptFile) -and -not (Test-Path -LiteralPath $versionsDir)) {
             Fail "no Oberon installed in $installDir (pass -Dir if it's elsewhere)"
         }
-        if (-not (Confirm-Step "Remove Oberon from $installDir? Projects are kept.")) { Fail 'cancelled' }
+        if (-not (Confirm-Step "Remove Oberon from ${installDir}? Projects are kept.")) { Fail 'cancelled' }
         # `oberon self uninstall` starts this and exits; wait for it, since
         # a running program can't be deleted.
         if ($env:OBERON_WAIT_PID) {
