@@ -447,7 +447,7 @@
 <div class="ln">    p, c = player.transform.position, coin.transform.position</div>
 <div class="ln">    <span class="k">if</span> math.dist(p, c) &lt; <span class="n">1.0</span>:</div>
 <div class="ln" data-l="pickup">        player.state[<span class="s">"coins"</span>] = player.state.get(<span class="s">"coins"</span>, <span class="n">0</span>) + <span class="n">1</span><span class="ghost" data-ghost="coins" aria-hidden="true"></span></div>
-<div class="ln off" data-l="sparks">        <button class="hash" type="button" data-t="sparks" aria-pressed="false" aria-label="Uncomment: a burst of sparks"># </button><span class="tx">ctx.scene.burst(<span class="s">"sparks"</span>, c)</span></div>
+<div class="ln off" data-l="sparks">        <button class="hash" type="button" data-t="sparks" aria-pressed="false" aria-label="Uncomment: a burst of sparks"># </button><span class="tx">ctx.particles.burst(<span class="s">"sparks"</span>, c)</span></div>
 <div class="ln off" data-l="sound">        <button class="hash" type="button" data-t="sound" aria-pressed="false" aria-label="Uncomment: play a sound"># </button><span class="tx">ctx.audio.play(<span class="s">"assets/coin.wav"</span>)</span></div>
 <div class="ln off" data-l="freeze">        <button class="hash" type="button" data-t="freeze" aria-pressed="false" aria-label="Uncomment: hit-stop"># </button><span class="tx">ctx.time.freeze(<span class="n">0.06</span>)</span></div>
 <div class="ln">        far = [s <span class="k">for</span> s <span class="k">in</span> SPOTS <span class="k">if</span> math.dist(s, c[:<span class="n">2</span>]) &gt; <span class="n">2</span>]</div>
@@ -488,15 +488,15 @@
           <h2 id="api-h">One line each. <span class="soft">The engine does the rest.</span></h2>
         </div>
         <p>Every system is a call on <code>ctx</code>, the object each script gets. Point at a
-          line to see it in a scene from the repository's examples.</p>
+          line to see one of the repository's examples, rendered by the engine.</p>
       </div>
       <div class="calls-grid">
         <ul id="calls" class="rise">
           <li><button type="button" aria-pressed="true" data-img="physics"><span class="i">01</span><span class="call"><em>ctx.</em><span class="m">physics</span>.grounded(player)</span><span class="what">Rapier physics in 2D and 3D: bodies, joints, raycasts and character controllers. <a href="docs/guides/physics.html">Physics guide</a></span></button></li>
-          <li><button type="button" aria-pressed="false" data-img="sparks"><span class="i">02</span><span class="call"><em>ctx.</em><span class="m">scene</span>.burst("sparks", hit.point)</span><span class="what">One-off particle effects from seven presets or your own <code>.particles</code> file, cleaned up when they finish. <a href="docs/api-reference.html">API reference</a></span></button></li>
+          <li><button type="button" aria-pressed="false" data-img="sparks"><span class="i">02</span><span class="call"><em>ctx.</em><span class="m">particles</span>.burst("sparks", hit.point, hit.normal)</span><span class="what">One-off particle effects from 14 presets or your own <code>.particles</code> file, cleaned up when they finish. <a href="docs/api-reference.html">API reference</a></span></button></li>
           <li><button type="button" aria-pressed="false" data-img="combat"><span class="i">03</span><span class="call"><em>ctx.</em><span class="m">projectiles</span>.fire(arrow, pos, direction=aim)</span><span class="what">Shots are swept every step, so they never pass through thin walls. Hit volumes cover swords and fists. <a href="docs/guides/physics.html">Projectiles</a></span></button></li>
           <li><button type="button" aria-pressed="false" data-img="water"><span class="i">04</span><span class="call"><em>ctx.</em><span class="m">weather</span>.set("storm", fade=4.0)</span><span class="what">Sky, water, fog and weather belong to one Environment. Presets fade in: rain, storm, snow, sandstorm, fog and wind. <a href="docs/guides/rendering-and-lights.html">Rendering guide</a></span></button></li>
-          <li><button type="button" aria-pressed="false" data-img="fire"><span class="i">05</span><span class="call"><em>ctx.</em><span class="m">audio</span>.play("fire.ogg", loop_=True)</span><span class="what">Sounds and music through Kira, with fades, panning, playback rate and a low-pass filter. <a href="docs/oberon/audio.html">Audio</a></span></button></li>
+          <li><button type="button" aria-pressed="false" data-img="fire"><span class="i">05</span><span class="call"><em>ctx.</em><span class="m">after</span>(random.uniform(0.8, 3.0), pop, entity, ctx)</span><span class="what">Timers call a function later, and tweens ease any value over time. The campfire pops now and then this way. <a href="docs/oberon/scripting.html#tweens-and-timers">Tweens and timers</a></span></button></li>
           <li><button type="button" aria-pressed="false" data-img="lamps"><span class="i">06</span><span class="call"><em>ctx.</em><span class="m">scene</span>.spawn(lamp, position=p)</span><span class="what">Prefabs spawn whole entities: meshes, lights, colliders and their scripts. <a href="docs/oberon/prefabs-and-attributes.html">Prefabs</a></span></button></li>
           <li><button type="button" aria-pressed="false" data-img="terrain"><span class="i">07</span><span class="call"><em>ctx.</em><span class="m">world</span>.focus_on(player)</span><span class="what">Streamed worlds load cells around whatever you focus on, with far stand-ins baked ahead. <a href="docs/guides/world-streaming.html">World streaming</a></span></button></li>
           <li><button type="button" aria-pressed="false" data-img="menu"><span class="i">08</span><span class="call"><em>ctx.</em><span class="m">settings</span>.rebind("jump", "k")</span><span class="what">Controls are actions that players can rebind, and the change is remembered. Menus and HUDs are UI documents. <a href="docs/guides/input.html">Input</a></span></button></li>
@@ -504,8 +504,8 @@
         <figure class="callshot rise" id="callshot">
           <div class="frame">
             <img class="on" data-name="physics" src="../assets/physics/joint_yard.jpg" width="1280" height="720" alt="The joint yard example: a rope bridge between two posts, a hinged door and a ball hanging from a gallows, all Rapier joints.">
-            <img data-name="sparks" src="../assets/rendering/particles_sparks.jpg" width="800" height="450" alt="A small robot struck by a burst of sparks." loading="lazy">
-            <img data-name="combat" src="../assets/old_road.png" width="960" height="540" alt="Combat on the old road in The Ruins example." loading="lazy">
+            <img data-name="sparks" src="../assets/rendering/particles_sparks.jpg" width="800" height="450" alt="Sparks off a drone hit in the FPS example." loading="lazy">
+            <img data-name="combat" src="../assets/old_road.png" width="960" height="540" alt="The Old Road example: the Wayfarer squares up to a training dummy in the ruins." loading="lazy">
             <img data-name="water" src="../assets/rendering/water_beautiful.jpg" width="1280" height="720" alt="A small island with a jetty on open water under a blue sky." loading="lazy">
             <img data-name="fire" src="../assets/rendering/particles_campfire.jpg" width="1280" height="720" alt="A campfire at night among trees, with smoke and embers rising." loading="lazy">
             <img data-name="lamps" src="../assets/prefabs/lamplight_lane.jpg" width="1280" height="720" alt="A lane at night lit by a row of street lamps placed as prefabs." loading="lazy">
