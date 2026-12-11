@@ -1009,3 +1009,135 @@ fn a_force_pushes_a_2d_body_for_one_step_only() {
     assert!(first > 0.0, "it moved: {first}");
     assert!((v - first).abs() < 1e-5, "and then coasted: {first} -> {v}");
 }
+
+/// How far a ray from `from` along `dir` travels before it hits.
+fn ray_distance(physics: &PhysicsWorld3D, from: Vec3, dir: Vec3) -> Option<f32> {
+    physics
+        .cast_ray(from, dir, 100.0, &RayFilter::everything())
+        .map(|hit| hit.distance)
+}
+
+fn scaled(position: Vec3, scale: Vec3) -> Transform {
+    Transform {
+        position,
+        scale,
+        ..Transform::default()
+    }
+}
+
+#[test]
+fn boxes_balls_and_capsules_follow_their_entity_scale() {
+    let mut scene = SceneWorld::new();
+    // A unit box stretched to 4 × 1 × 2, its centre at the origin.
+    scene.spawn((
+        scaled(Vec3::ZERO, Vec3::new(4.0, 1.0, 2.0)),
+        Collider3D::cuboid(1.0, 1.0, 1.0),
+    ));
+    // A ball takes the largest axis: radius 0.5 × 3.
+    scene.spawn((
+        scaled(Vec3::new(20.0, 0.0, 0.0), Vec3::new(1.0, 3.0, 2.0)),
+        Collider3D::ball(0.5),
+    ));
+    // A capsule: its length from Y (0.5 × 2), its radius from the larger
+    // of X and Z (0.25 × 2). So its top is at 1 + 0.5 = 1.5.
+    scene.spawn((
+        scaled(Vec3::new(40.0, 0.0, 0.0), Vec3::new(1.0, 2.0, 2.0)),
+        Collider3D::capsule(0.5, 0.25),
+    ));
+    let mut physics = PhysicsWorld3D::new();
+    step_n(&mut physics, &mut scene, 1);
+    let near = |d: Option<f32>, want: f32| {
+        let d = d.expect("the ray should hit");
+        assert!((d - want).abs() < 0.01, "hit at {d}, want {want}");
+    };
+    near(
+        ray_distance(&physics, Vec3::new(-10.0, 0.0, 0.0), Vec3::X),
+        8.0,
+    );
+    near(
+        ray_distance(&physics, Vec3::new(0.0, 10.0, 0.0), -Vec3::Y),
+        9.5,
+    );
+    near(
+        ray_distance(&physics, Vec3::new(0.0, 0.0, 10.0), -Vec3::Z),
+        9.0,
+    );
+    near(
+        ray_distance(&physics, Vec3::new(20.0, 10.0, 0.0), -Vec3::Y),
+        8.5,
+    );
+    near(
+        ray_distance(&physics, Vec3::new(40.0, 10.0, 0.0), -Vec3::Y),
+        8.5,
+    );
+    near(
+        ray_distance(&physics, Vec3::new(40.0, 0.0, 10.0), -Vec3::Z),
+        9.5,
+    );
+}
+
+#[test]
+fn a_collider_offset_is_scaled_with_its_entity() {
+    let mut scene = SceneWorld::new();
+    // Offset 1 up, scaled 3 up: the unit box (now 3 tall) sits at y = 3.
+    scene.spawn((
+        scaled(Vec3::ZERO, Vec3::splat(3.0)),
+        RigidBody::fixed(),
+        Collider3D::cuboid(1.0, 1.0, 1.0).offset([0.0, 1.0, 0.0]),
+    ));
+    let mut physics = PhysicsWorld3D::new();
+    step_n(&mut physics, &mut scene, 1);
+    let d = ray_distance(&physics, Vec3::new(0.0, 10.0, 0.0), -Vec3::Y).unwrap();
+    assert!((d - 5.5).abs() < 0.01, "top at {}", 10.0 - d);
+}
+
+#[test]
+fn a_collider_grows_when_its_entity_is_rescaled() {
+    let mut scene = SceneWorld::new();
+    let block = scene.spawn((
+        scaled(Vec3::ZERO, Vec3::ONE),
+        RigidBody::kinematic_position(),
+        Collider3D::cuboid(1.0, 1.0, 1.0).offset([0.0, 0.5, 0.0]),
+    ));
+    let mut physics = PhysicsWorld3D::new();
+    step_n(&mut physics, &mut scene, 1);
+    let top = |physics: &PhysicsWorld3D| {
+        10.0 - ray_distance(physics, Vec3::new(0.0, 10.0, 0.0), -Vec3::Y).unwrap()
+    };
+    assert!((top(&physics) - 1.0).abs() < 0.01);
+    // A script (or a clip) doubles it: the box and its offset follow.
+    scene.get::<&mut Transform>(block).unwrap().scale = Vec3::splat(2.0);
+    step_n(&mut physics, &mut scene, 1);
+    assert!(
+        (top(&physics) - 2.0).abs() < 0.01,
+        "top at {}",
+        top(&physics)
+    );
+    // A ball dropped on it rests on the bigger box.
+    let ball = scene.spawn((
+        Transform::from_position(Vec3::new(0.0, 4.0, 0.0)),
+        RigidBody::dynamic(),
+        Collider3D::ball(0.5),
+    ));
+    step_n(&mut physics, &mut scene, 120);
+    let y = position(&scene, ball).y;
+    assert!((y - 2.5).abs() < 0.1, "ball rests at {y}");
+}
+
+#[test]
+fn a_mirrored_or_flat_scale_still_builds_a_collider() {
+    let mut scene = SceneWorld::new();
+    scene.spawn((
+        scaled(Vec3::ZERO, Vec3::new(-2.0, 1.0, 1.0)),
+        Collider3D::cuboid(1.0, 1.0, 1.0),
+    ));
+    scene.spawn((
+        scaled(Vec3::new(0.0, 0.0, -20.0), Vec3::new(1.0, 0.0, 1.0)),
+        Collider3D::ball(0.5),
+    ));
+    let mut physics = PhysicsWorld3D::new();
+    step_n(&mut physics, &mut scene, 1);
+    let d = ray_distance(&physics, Vec3::new(-10.0, 0.0, 0.0), Vec3::X).unwrap();
+    assert!((d - 9.0).abs() < 0.01, "mirrored box hit at {d}");
+    assert!(ray_distance(&physics, Vec3::new(0.0, 10.0, -20.0), -Vec3::Y).is_some());
+}

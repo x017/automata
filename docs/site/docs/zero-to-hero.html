@@ -265,7 +265,7 @@ scene = (
         .add(at.Transform(position=(<span class="tok-n">0</span>, <span class="tok-n">0</span>, <span class="tok-n">0</span>), scale=(<span class="tok-n">20</span>, <span class="tok-n">1</span>, <span class="tok-n">20</span>)))
         .add(at.MeshRenderer.cube(size=<span class="tok-n">1.0</span>, color=(<span class="tok-n">0.35</span>, <span class="tok-n">0.65</span>, <span class="tok-n">0.30</span>, <span class="tok-n">1.0</span>)))
         .add(at.RigidBody.fixed())
-        .add(at.Collider3D.cuboid(<span class="tok-n">20.0</span>, <span class="tok-n">1.0</span>, <span class="tok-n">20.0</span>))
+        .add(at.Collider3D.cuboid(<span class="tok-n">1.0</span>, <span class="tok-n">1.0</span>, <span class="tok-n">1.0</span>))
     )
     .add(  <span class="tok-c"># a crate: dynamic body falls, bounces a little, rests</span>
         at.Entity(<span class="tok-s">&quot;crate&quot;</span>)
@@ -282,8 +282,10 @@ game.run(<span class="tok-k">lambda</span> ctx: <span class="tok-b">None</span>)
 <p>Run it and watch the crate drop onto the floor.</p>
 <p>Body types:</p>
 <div class="table"><table><thead><tr><th>Factory</th><th>Behavior</th></tr></thead><tbody><tr><td><code>RigidBody.dynamic()</code></td><td>Full simulation: gravity, forces, collisions</td></tr><tr><td><code>RigidBody.fixed()</code></td><td>Never moves; the world itself (floors, walls)</td></tr><tr><td><code>RigidBody.kinematic_velocity()</code></td><td>Moves at a velocity <em>you</em> set (characters)</td></tr><tr><td><code>RigidBody.kinematic_position()</code></td><td>Teleports along a path; pushes dynamics</td></tr></tbody></table></div>
-<p>Collider shapes: <code>Collider3D.cuboid(x, y, z)</code> (full sizes, matching
-<code>Transform.scale</code>), <code>.ball(radius)</code>, <code>.capsule(half_height, radius)</code>.
+<p>Collider shapes: <code>Collider3D.cuboid(x, y, z)</code> (full sizes),
+<code>.ball(radius)</code>, <code>.capsule(half_height, radius)</code>. Like the mesh, a collider
+scales with its entity: the floor's unit cube and unit box are both
+stretched to 20 × 1 × 20 by its <code>Transform.scale</code>.
 Modifiers chain: <code>.friction(0.8)</code>, <code>.restitution(0.3)</code>, <code>.density(2.0)</code>,
 <code>.sensor(True)</code> (detects without blocking).</p>
 <p>The <code>ctx.physics</code> toolbox: <code>apply_impulse</code>, <code>apply_force</code>, <code>velocity</code>,
@@ -304,7 +306,7 @@ scene = (
         .add(at.Transform(position=(<span class="tok-n">0</span>, <span class="tok-n">0</span>, <span class="tok-n">0</span>), scale=(<span class="tok-n">20</span>, <span class="tok-n">1</span>, <span class="tok-n">20</span>)))
         .add(at.MeshRenderer.cube(size=<span class="tok-n">1.0</span>, color=(<span class="tok-n">0.35</span>, <span class="tok-n">0.65</span>, <span class="tok-n">0.30</span>, <span class="tok-n">1.0</span>)))
         .add(at.RigidBody.fixed())
-        .add(at.Collider3D.cuboid(<span class="tok-n">20.0</span>, <span class="tok-n">1.0</span>, <span class="tok-n">20.0</span>))
+        .add(at.Collider3D.cuboid(<span class="tok-n">1.0</span>, <span class="tok-n">1.0</span>, <span class="tok-n">1.0</span>))
     )</code></pre></div>
 <p><code>scene.add</code> returns the scene, but you don't have to chain it: a loop
 works just as well.</p>
@@ -324,7 +326,7 @@ scene = (
         .add(at.Transform(scale=(<span class="tok-n">30</span>, <span class="tok-n">1</span>, <span class="tok-n">8</span>)))
         .add(at.MeshRenderer.cube(color=(<span class="tok-n">0.35</span>, <span class="tok-n">0.65</span>, <span class="tok-n">0.30</span>, <span class="tok-n">1.0</span>)))
         .add(at.RigidBody.fixed())
-        .add(at.Collider3D.cuboid(<span class="tok-n">30</span>, <span class="tok-n">1</span>, <span class="tok-n">8</span>))
+        .add(at.Collider3D.cuboid(<span class="tok-n">1</span>, <span class="tok-n">1</span>, <span class="tok-n">1</span>))
     )
     .add(
         at.Entity(<span class="tok-s">&quot;player&quot;</span>)
@@ -595,7 +597,7 @@ WALK, GRAVITY, JUMP = <span class="tok-n">5.0</span>, <span class="tok-n">20.0</
         <span class="tok-b">self</span>.add(at.Transform(scale=(<span class="tok-n">30</span>, <span class="tok-n">1</span>, <span class="tok-n">8</span>)))
         <span class="tok-b">self</span>.add(at.MeshRenderer.cube(color=(<span class="tok-n">0.35</span>, <span class="tok-n">0.65</span>, <span class="tok-n">0.30</span>, <span class="tok-n">1.0</span>)))
         <span class="tok-b">self</span>.add(at.RigidBody.fixed())
-        <span class="tok-b">self</span>.add(at.Collider3D.cuboid(<span class="tok-n">30</span>, <span class="tok-n">1</span>, <span class="tok-n">8</span>))
+        <span class="tok-b">self</span>.add(at.Collider3D.cuboid(<span class="tok-n">1</span>, <span class="tok-n">1</span>, <span class="tok-n">1</span>))
 
 
 <span class="tok-k">class</span> <span class="tok-f">Player</span>(at.Entity):

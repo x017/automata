@@ -93,6 +93,9 @@ pub struct PhysicsWorld3D {
     /// collider when a script changes it (and only then: a ragdoll turns
     /// its owner's collider off without touching the component).
     collider_switches: Map<Entity, bool>,
+    /// The scale each box, ball and capsule collider was last built at, to
+    /// resize it when its entity's scale changes.
+    collider_scales: Map<Entity, Vec3>,
     /// Entities with a collider but no [`RigidBody`]: simulated as fixed
     /// bodies that follow their [`Transform`] (scripts may move them).
     static_colliders: Map<Entity, Transform>,
@@ -225,6 +228,7 @@ impl PhysicsWorld3D {
             entity_bodies: Map::new(),
             entity_colliders: Map::new(),
             collider_switches: Map::new(),
+            collider_scales: Map::new(),
             static_colliders: Map::new(),
             controllers: Map::new(),
             remote: Set::new(),
@@ -566,23 +570,46 @@ impl PhysicsWorld3D {
         scale: Vec3,
         moving: bool,
     ) {
-        let builder = match &collider.shape {
-            Shape3D::Ball { radius } => ColliderBuilder::ball(*radius),
-            Shape3D::Cuboid { extents } => {
-                ColliderBuilder::cuboid(extents.x / 2.0, extents.y / 2.0, extents.z / 2.0)
-            }
-            Shape3D::Capsule {
-                half_height,
-                radius,
-            } => ColliderBuilder::capsule_y(*half_height, *radius),
-            shape @ (Shape3D::Mesh { .. } | Shape3D::ConvexHull { .. }) => {
-                let Some(built) = self.model_shape(shape, scale, moving) else {
-                    return;
-                };
-                ColliderBuilder::new(built)
-            }
+        let builder = if let Some(shape) = scaled_primitive(&collider.shape, scale) {
+            self.collider_scales.insert(entity, scale);
+            ColliderBuilder::new(shape)
+        } else {
+            let Some(built) = self.model_shape(&collider.shape, scale, moving) else {
+                return;
+            };
+            ColliderBuilder::new(built)
         };
-        self.finish_collider(entity, body, builder, collider);
+        let mut collider = collider.clone();
+        collider.offset = (Vec3::from(collider.offset) * scale).to_array();
+        self.finish_collider(entity, body, builder, &collider);
+    }
+
+    /// Resizes box, ball and capsule colliders whose entity's scale changed
+    /// since they were built (a script or a clip growing it).
+    fn rescale_colliders(&mut self, scene: &SceneWorld) {
+        let mut changed = Vec::new();
+        for (entity, collider, t) in &mut scene.query::<(hecs::Entity, &Collider3D, &Transform)>() {
+            if let Some(last) = self.collider_scales.get(&entity) {
+                if *last != t.scale {
+                    changed.push((entity, collider.clone(), t.scale));
+                }
+            }
+        }
+        for (entity, collider, scale) in changed {
+            let Some(shape) = scaled_primitive(&collider.shape, scale) else {
+                continue;
+            };
+            self.collider_scales.insert(entity, scale);
+            if let Some(c) = self
+                .entity_colliders
+                .get(&entity)
+                .and_then(|h| self.colliders.get_mut(*h))
+            {
+                c.set_shape(shape);
+                let o = Vec3::from(collider.offset) * scale;
+                c.set_translation_wrt_parent(Vector::new(o.x, o.y, o.z));
+            }
+        }
     }
 
     /// Adds a collider of `builder`'s shape with `collider`'s settings to
@@ -618,6 +645,7 @@ impl PhysicsWorld3D {
     }
 
     fn update_existing(&mut self, scene: &mut SceneWorld) {
+        self.rescale_colliders(scene);
         // Colliders a script switched on or off (a door that opens, a foe
         // that fell and is no longer in the way).
         for (entity, collider) in &mut scene.query::<(hecs::Entity, &Collider3D)>() {
@@ -756,6 +784,7 @@ impl PhysicsWorld3D {
         }
         self.entity_colliders.swap_remove(&entity);
         self.collider_switches.swap_remove(&entity);
+        self.collider_scales.swap_remove(&entity);
         self.static_colliders.swap_remove(&entity);
         self.controllers.swap_remove(&entity);
         self.grounded.swap_remove(&entity);
@@ -1938,6 +1967,24 @@ impl ColliderSnapshot {
     pub fn is_empty(&self) -> bool {
         self.colliders.is_empty()
     }
+}
+
+/// A box, ball or capsule collider's engine shape at its entity's `scale`
+/// (see [`Shape3D::scaled`]); `None` for model shapes, which are built
+/// from the model at the scale.
+#[must_use]
+pub fn scaled_primitive(shape: &Shape3D, scale: Vec3) -> Option<r3::geometry::SharedShape> {
+    Some(match shape.scaled(scale) {
+        Shape3D::Ball { radius } => r3::geometry::SharedShape::ball(radius),
+        Shape3D::Cuboid { extents } => {
+            r3::geometry::SharedShape::cuboid(extents.x / 2.0, extents.y / 2.0, extents.z / 2.0)
+        }
+        Shape3D::Capsule {
+            half_height,
+            radius,
+        } => r3::geometry::SharedShape::capsule_y(half_height, radius),
+        Shape3D::Mesh { .. } | Shape3D::ConvexHull { .. } => return None,
+    })
 }
 
 /// A baked block's collision shape at `scale`: its triangles, or their

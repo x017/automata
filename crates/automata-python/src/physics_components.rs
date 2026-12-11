@@ -308,6 +308,8 @@ fn layer_repr(layer: &str, with: Option<&Vec<String>>) -> String {
 }
 
 /// A 3D collider: `Collider3D.ball(r)`, `.cuboid(x, y, z)`, `.capsule(hh, r)`.
+/// Sizes and the offset are in the entity's own units: it scales with the
+/// entity, like its mesh.
 #[pyclass(name = "Collider3D", module = "automata._core", frozen)]
 #[derive(Debug, Clone)]
 pub struct PyCollider3D {
@@ -487,7 +489,8 @@ impl PyCollider3D {
 
 /// A 2D collider: `Collider2D.ball(r)`, `.cuboid(x, y)`, `.capsule(hh, r)`,
 /// `.polygon(points)`, `.segment(a, b)`, `.polyline(points, closed)` or
-/// `.outline(image, size)` (traced from a picture's opaque pixels).
+/// `.outline(image, size)` (traced from a picture's opaque pixels). It
+/// scales with the entity, like its sprite.
 #[pyclass(name = "Collider2D", module = "automata._core", frozen)]
 #[derive(Debug, Clone)]
 pub struct PyCollider2D {

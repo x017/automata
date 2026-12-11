@@ -24,7 +24,13 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// The current scene file format version.
-pub const SCENE_FILE_VERSION: u32 = 1;
+///
+/// - 1: the first.
+/// - 2 (0.1.1): box, ball and capsule colliders, and every collider's
+///   offset, are in the entity's own units and follow its scale, like its
+///   mesh. Version 1 files gave them in metres whatever the scale; loading
+///   one divides them by the scale, so it collides as it did.
+pub const SCENE_FILE_VERSION: u32 = 2;
 
 /// Scene file loading and saving failures.
 #[derive(Debug, thiserror::Error)]
@@ -675,11 +681,37 @@ impl SceneFile {
     /// [`SceneFileError::UnsupportedVersion`] when `version` is newer than
     /// [`SCENE_FILE_VERSION`].
     pub fn from_ron(text: &str) -> Result<Self, SceneFileError> {
-        let file: Self = ron::de::from_str(text)?;
+        let mut file: Self = ron::de::from_str(text)?;
         if file.version > SCENE_FILE_VERSION {
             return Err(SceneFileError::UnsupportedVersion(file.version));
         }
+        if file.version < 2 {
+            for entity in &mut file.entities {
+                unscale_colliders(entity);
+            }
+        }
+        file.version = SCENE_FILE_VERSION;
         Ok(file)
+    }
+}
+
+/// Version 1 to 2: `data`'s colliders, given in metres, into its own units
+/// (divided by its scale), so they keep their size now they follow it.
+fn unscale_colliders(data: &mut EntityData) {
+    let scale = glam::Vec3::from(data.transform.unwrap_or_default().scale);
+    if scale == glam::Vec3::ONE {
+        return;
+    }
+    let inverse = |x: f32| if x.abs() > 1e-6 { 1.0 / x } else { 1.0 };
+    let inv = glam::Vec3::new(inverse(scale.x), inverse(scale.y), inverse(scale.z));
+    if let Some(c) = &mut data.collider_3d {
+        c.shape = c.shape.unscaled(scale);
+        c.offset = (glam::Vec3::from(c.offset) * inv).to_array();
+    }
+    if let Some(c) = &mut data.collider_2d {
+        c.shape = c.shape.unscaled(scale.truncate());
+        c.offset[0] *= inv.x;
+        c.offset[1] *= inv.y;
     }
 }
 
@@ -1861,7 +1893,7 @@ mod tests {
         let scene = Scene::new();
         let file = SceneFile::from_world(scene.world());
         let text = file.to_ron().expect("serialize");
-        assert!(text.contains("version: 1"));
+        assert!(text.contains("version: 2"));
         let back = SceneFile::from_ron(&text).expect("parse");
         assert_eq!(back, file);
     }
@@ -1921,5 +1953,104 @@ mod tests {
         assert_eq!(file.entities.len(), 1);
         assert_eq!(file.entities[0].name.as_deref(), Some("crate"));
         assert!(file.entities[0].transform.is_none());
+    }
+
+    #[test]
+    fn version_1_colliders_keep_their_size_now_they_follow_the_scale() {
+        use automata_physics::{Collider2D, Collider3D, Shape2D, Shape3D};
+        let scaled = |scale: [f32; 3]| TransformData {
+            scale,
+            ..TransformData::default()
+        };
+        let old = SceneFile {
+            version: 1,
+            entities: vec![
+                EntityData {
+                    name: Some("floor".into()),
+                    transform: Some(scaled([40.0, 0.5, 20.0])),
+                    collider_3d: Some(Collider3D::cuboid(40.0, 0.5, 20.0).offset([0.0, 1.0, 4.0])),
+                    ..Default::default()
+                },
+                EntityData {
+                    name: Some("hero".into()),
+                    transform: Some(scaled([2.0, 2.0, 2.0])),
+                    collider_3d: Some(Collider3D::capsule(0.6, 0.3)),
+                    ..Default::default()
+                },
+                EntityData {
+                    name: Some("orb".into()),
+                    transform: Some(scaled([1.0, 4.0, 2.0])),
+                    collider_3d: Some(Collider3D::ball(2.0)),
+                    ..Default::default()
+                },
+                EntityData {
+                    name: Some("rock".into()),
+                    transform: Some(scaled([3.0, 3.0, 3.0])),
+                    collider_3d: Some(Collider3D::mesh("rock.glb").offset([0.0, 3.0, 0.0])),
+                    ..Default::default()
+                },
+                EntityData {
+                    name: Some("plank".into()),
+                    transform: Some(scaled([4.0, 0.5, 1.0])),
+                    collider_2d: Some(Collider2D::cuboid(4.0, 0.5).offset([2.0, 1.0, 0.0])),
+                    ..Default::default()
+                },
+                EntityData {
+                    name: Some("unscaled".into()),
+                    transform: Some(TransformData::default()),
+                    collider_3d: Some(Collider3D::cuboid(2.0, 3.0, 4.0)),
+                    ..Default::default()
+                },
+            ],
+        };
+        let file = SceneFile::from_ron(&old.to_ron().unwrap()).unwrap();
+        assert_eq!(file.version, SCENE_FILE_VERSION);
+        let c3 = |i: usize| file.entities[i].collider_3d.clone().unwrap();
+        let near = |a: glam::Vec3, b: glam::Vec3| assert!(a.abs_diff_eq(b, 1e-5), "{a} vs {b}");
+        let Shape3D::Cuboid { extents } = c3(0).shape else {
+            panic!()
+        };
+        near(extents, glam::Vec3::ONE);
+        near(c3(0).offset.into(), glam::Vec3::new(0.0, 2.0, 0.2));
+        assert_eq!(
+            c3(1).shape,
+            Shape3D::Capsule {
+                half_height: 0.3,
+                radius: 0.15
+            }
+        );
+        assert_eq!(c3(2).shape, Shape3D::Ball { radius: 0.5 });
+        assert_eq!(
+            c3(3).shape,
+            Shape3D::Mesh {
+                model: "rock.glb".into()
+            }
+        );
+        near(c3(3).offset.into(), glam::Vec3::Y);
+        let c2 = file.entities[4].collider_2d.clone().unwrap();
+        assert_eq!(
+            c2.shape,
+            Shape2D::Cuboid {
+                extents: glam::Vec2::ONE
+            }
+        );
+        near(c2.offset.into(), glam::Vec3::new(0.5, 2.0, 0.0));
+        assert_eq!(
+            c3(5).shape,
+            Shape3D::Cuboid {
+                extents: glam::Vec3::new(2.0, 3.0, 4.0)
+            }
+        );
+        // Each scaled back by physics, it's the size it was.
+        assert_eq!(
+            c3(1).shape.scaled(glam::Vec3::splat(2.0)),
+            Shape3D::Capsule {
+                half_height: 0.6,
+                radius: 0.3
+            }
+        );
+        // A current file loads as it is.
+        let again = SceneFile::from_ron(&file.to_ron().unwrap()).unwrap();
+        assert_eq!(again, file);
     }
 }

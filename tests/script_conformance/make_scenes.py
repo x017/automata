@@ -178,6 +178,16 @@ def scenes():
     s.add(scripted("Probe", "probe.py"))
     yield "physics_bodies", s
 
+    s = at.Scene()
+    # Unit boxes, sized by their entities' scale (as meshes are).
+    s.add(at.Entity("Floor").add(at.Transform(position=(0.0, -0.5, 0.0), scale=(20.0, 1.0, 20.0)))
+          .add(at.Collider3D.cuboid(1.0, 1.0, 1.0)))
+    s.add(at.Entity("Block").add(at.Transform(position=(5.0, 0.0, 0.0)))
+          .add(at.RigidBody.kinematic_position())
+          .add(at.Collider3D.cuboid(1.0, 1.0, 1.0).offset(0.0, 0.5, 0.0)))
+    s.add(scripted("Probe", "probe.py"))
+    yield "scaled_colliders", s
+
 
 def clips():
     """The keyframe clips scenarios play: (scenario, path, clip)."""

@@ -67,7 +67,7 @@ def build():
         .add(at.Transform(position=(0.0, -0.25, 0.0), scale=(16.0, 0.5, 16.0)))
         .add(at.MeshRenderer.cube(size=1.0, color=FLOOR, roughness=0.95))
         .add(at.RigidBody.fixed())
-        .add(at.Collider3D.cuboid(16.0, 0.5, 16.0))
+        .add(at.Collider3D.cuboid(1.0, 1.0, 1.0))
     )
     beacon = (
         at.Entity("Beacon")

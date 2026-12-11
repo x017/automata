@@ -75,14 +75,14 @@ def build():
         .add(at.Transform(position=(0.0, -0.25, 0.0), scale=(24.0, 0.5, 24.0)))
         .add(at.MeshRenderer.cube(size=1.0, color=FLOOR, roughness=0.95))
         .add(at.RigidBody.fixed())
-        .add(at.Collider3D.cuboid(24.0, 0.5, 24.0))
+        .add(at.Collider3D.cuboid(1.0, 1.0, 1.0))
     )
     scene.add(
         at.Entity("Pillar")
         .add(at.Transform(position=(4.0, 1.5, 4.0), scale=(1.0, 3.0, 1.0)))
         .add(at.MeshRenderer.cube(size=1.0, color=PILLAR, roughness=0.8))
         .add(at.RigidBody.fixed())
-        .add(at.Collider3D.cuboid(1.0, 3.0, 1.0))
+        .add(at.Collider3D.cuboid(1.0, 1.0, 1.0))
     )
     drone = (
         at.Entity("Drone")

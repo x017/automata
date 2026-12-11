@@ -79,7 +79,7 @@ def block(name, position, size, color, solid=True):
         .add(at.MeshRenderer.cube(size=1.0, color=color, roughness=0.85))
     )
     if solid:
-        entity.add(at.RigidBody.fixed()).add(at.Collider3D.cuboid(*size))
+        entity.add(at.RigidBody.fixed()).add(at.Collider3D.cuboid(1, 1, 1))
     return entity
 
 
@@ -156,7 +156,7 @@ def build():
         .add(at.Transform(position=centre, rotation_euler=(tilt, 0, 0), scale=size))
         .add(at.MeshRenderer.cube(size=1.0, color=STONE, roughness=0.85))
         .add(at.RigidBody.fixed())
-        .add(at.Collider3D.cuboid(*size))
+        .add(at.Collider3D.cuboid(1, 1, 1))
     )
 
     # You.

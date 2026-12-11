@@ -59,11 +59,12 @@ class Camera(at.Entity):
 class Ground(at.Entity):
     def __init__(self):
         super().__init__("ground")
-        # Transform scale stretches the unit cube to match the collider.
+        # Transform scale stretches the unit cube, and its unit box
+        # collider with it.
         self.add(at.Transform(position=(3.0, 0.0, 0.0), scale=(26.0, 1.0, 6.0)))
         self.add(at.MeshRenderer.cube(size=1.0, color=GRASS))
         self.add(at.RigidBody.fixed())
-        self.add(at.Collider3D.cuboid(26.0, 1.0, 6.0))
+        self.add(at.Collider3D.cuboid(1.0, 1.0, 1.0))
 
 
 class Platform(at.Entity):
@@ -74,7 +75,7 @@ class Platform(at.Entity):
         self.add(at.Transform(position=(x, y, 0.0), scale=PLATFORM_SIZE))
         self.add(at.MeshRenderer.cube(size=1.0, color=WOOD))
         self.add(at.RigidBody.fixed())
-        self.add(at.Collider3D.cuboid(*PLATFORM_SIZE))
+        self.add(at.Collider3D.cuboid(1.0, 1.0, 1.0))  # scaled to PLATFORM_SIZE
 
 
 class Coin(at.Entity):

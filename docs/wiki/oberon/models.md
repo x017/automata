@@ -472,10 +472,11 @@ model, and a **Model** row shows which file the shape comes from. Shapes
 built from a model follow the entity's scale and the model's import
 settings by themselves.
 
-A box doesn't scale with the entity. Models are rarely centred on their
-origin (a tree's origin is at its roots), so a fitted box also gets an
-**offset** that centres it on the mesh. After you scale a model, press
-**Fit Collider** to resize the box. Fit keeps the shape you picked. Swapping
+Boxes, balls and capsules scale with the entity too: their sizes and
+offset are in the model's own units, so scaling a model scales its
+collider (since 0.1.1). Models are rarely centred on their origin (a
+tree's origin is at its roots), so a fitted box also gets an **offset**
+that centres it on the mesh. Fit keeps the shape you picked. Swapping
 the model picks the shape again, since the old one was chosen for the old
 model.
 
@@ -533,11 +534,11 @@ tree = (
     .add(at.Transform(position=(2, 0, -3), scale=(1.5, 1.5, 1.5)))
     .add(at.MeshRenderer.model("models/tree.glb"))
     .add(at.RigidBody.fixed())
-    .add(at.Collider3D.cuboid(2.2, 3.6, 2.2).offset(0, 1.8, 0))
-)
+    .add(at.Collider3D.cuboid(1.5, 2.4, 1.5).offset(0, 1.2, 0))  # model units:
+)                                                             # 2.25 × 3.6 m at 1.5
 
 m = at.MeshRenderer.model("models/crate.obj", color=(1, 0.8, 0.8, 1))
-(lo, hi) = m.bounds      # model-space box, e.g. for sizing a collider
+(lo, hi) = m.bounds      # model-space box: a collider of this size fits
 ```
 
 Relative paths resolve against the scene's folder when the scene came from

@@ -2935,7 +2935,8 @@ class RigidBody:
     def gravity_scale(self) -> float: ...
 
 class Collider3D:
-    """A 3D physics collider component."""
+    """A 3D physics collider component. Its sizes and offset are in the
+    entity's own units: it scales with the entity, like its mesh."""
 
     @classmethod
     def ball(cls, radius: float) -> Collider3D: ...
@@ -2975,7 +2976,8 @@ class Collider3D:
     def one_way_direction(self) -> Optional[list[float]]: ...
 
 class Collider2D:
-    """A 2D physics collider component."""
+    """A 2D physics collider component. Its sizes and offset are in the
+    entity's own units: it scales with the entity, like its mesh."""
 
     @classmethod
     def ball(cls, radius: float) -> Collider2D: ...

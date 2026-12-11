@@ -10,7 +10,7 @@ scene = (
         .add(at.Transform(scale=(30, 1, 8)))
         .add(at.MeshRenderer.cube(color=(0.35, 0.65, 0.30, 1.0)))
         .add(at.RigidBody.fixed())
-        .add(at.Collider3D.cuboid(30, 1, 8))
+        .add(at.Collider3D.cuboid(1, 1, 1))
     )
     .add(
         at.Entity("player")

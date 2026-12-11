@@ -76,7 +76,7 @@ def box(scene, name, position, scale, color, *, collider=True, emissive=(0, 0, 0
                                  glow_light=glow_light))
     )
     if collider:
-        entity.add(at.RigidBody.fixed()).add(at.Collider3D.cuboid(*scale))
+        entity.add(at.RigidBody.fixed()).add(at.Collider3D.cuboid(1, 1, 1))
     if script is not None:
         entity.script = script
     for key, value in (attributes or {}).items():
@@ -148,13 +148,17 @@ def build():
 
     # Player: Echo, a blade android with a character controller.
     # The CC0 model stands on its origin (feet), so the entity sits on the
-    # ground and the capsule is offset up to match the model.
+    # ground and the capsule is offset up to match the model. The collider
+    # scales with the model, so its sizes are in the model's units: metres
+    # divided by the scale.
+    scale = 1.31
     player = (
         at.Entity("Player")
-        .add(at.Transform(position=(0, 0, 8), scale=(1.31, 1.31, 1.31)))
+        .add(at.Transform(position=(0, 0, 8), scale=(scale, scale, scale)))
         .add(at.MeshRenderer.model("models/echo.glb"))
         .add(at.RigidBody.kinematic_position())
-        .add(at.Collider3D.capsule(0.6, 0.3).offset(0.0, 0.9, 0.0).layer("Player"))
+        .add(at.Collider3D.capsule(0.6 / scale, 0.3 / scale)
+             .offset(0.0, 0.9 / scale, 0.0).layer("Player"))
         .add(at.CharacterController(snap_to_ground=0.3, offset=0.05))
         .add(at.CharacterVelocity())
         .add(at.Animation(clip="CharacterArmature|Idle_Sword"))

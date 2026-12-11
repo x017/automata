@@ -67,7 +67,7 @@ box and <strong>Max Speed</strong>. <a href="https://github.com/x017/automata/bl
 shows all three: crates that never tip and float down, and a hopper of
 Fast pellets that never skip past a sliding gate.</p>
 <h2 id="colliders">Colliders<a class="anchor" href="#colliders" aria-label="Link to this section">#</a></h2>
-<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>at.Collider3D.cuboid(x, y, z)   <span class="tok-c"># FULL sizes — match Transform.scale exactly</span>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>at.Collider3D.cuboid(x, y, z)   <span class="tok-c"># full sizes, in the entity&#x27;s own units</span>
 at.Collider3D.ball(radius)
 at.Collider3D.capsule(half_height, radius)
 at.Collider3D.mesh(<span class="tok-s">&quot;models/platform.glb&quot;</span>)         <span class="tok-c"># the model&#x27;s own triangles</span>
@@ -82,9 +82,17 @@ at.Collider2D.outline(<span class="tok-s">&quot;sprites/rock.png&quot;</span>, s
 <p>Chainable material modifiers: <code>.friction(0.8)</code>, <code>.restitution(0.3)</code>
 (bounciness), <code>.density(2.0)</code>, <code>.sensor(True)</code> (detect overlap without
 blocking movement — pickups, triggers).</p>
-<aside class="note"><p><strong>Collider sizes are full sizes.</strong> <code>Transform(scale=(40, 1, 40))</code> pairs
-with <code>Collider3D.cuboid(40, 1, 40)</code>. Get this wrong and things float or
-sink by exactly half.</p></aside>
+<aside class="note"><p><strong>Colliders scale with their entity, like its mesh.</strong> Sizes are full
+sizes (not halves) in the entity's own units: a unit cube mesh scaled by
+<code>Transform(scale=(40, 1, 40))</code> pairs with <code>Collider3D.cuboid(1, 1, 1)</code>,
+and both come out 40 × 1 × 40 m. A box stretches along each axis; a ball
+takes the largest axis; a capsule takes its length from Y and its radius
+from the larger of X and Z. The offset is scaled too. Change the scale
+while the game runs (a script, a clip) and the collider follows.</p>
+<p>Before 0.1.1, boxes, balls and capsules ignored the scale and were given
+in metres. Scene files saved then (version 1) are converted when they
+load, so they collide as they did; scripts that build scenes in Python
+need <code>cuboid(1, 1, 1)</code> where they wrote the scale out again.</p></aside>
 <h3 id="colliders-from-models">Colliders from models<a class="anchor" href="#colliders-from-models" aria-label="Link to this section">#</a></h3>
 <p><code>mesh</code> and <code>convex_hull</code> take a model file (relative to the scene, like
 <code>MeshRenderer.model</code>) and build the shape from it when the scene starts,
@@ -236,7 +244,7 @@ shape.</p>
 ctx.physics.velocity(entity)                       <span class="tok-c"># current (vx, vy, vz)</span>
 ctx.physics.set_velocity(entity, (<span class="tok-n">0</span>, <span class="tok-n">5</span>, <span class="tok-n">0</span>))
 ctx.physics.apply_impulse(entity, (<span class="tok-n">0</span>, <span class="tok-n">300</span>, <span class="tok-n">0</span>))     <span class="tok-c"># one-shot kick</span>
-ctx.physics.apply_force(entity, (<span class="tok-n">10</span>, <span class="tok-n">0</span>, <span class="tok-n">0</span>))        <span class="tok-c"># continuous push</span>
+ctx.physics.apply_force(entity, (<span class="tok-n">10</span>, <span class="tok-n">0</span>, <span class="tok-n">0</span>))        <span class="tok-c"># a push for one step (call it each frame)</span>
 ctx.physics.gravity() / ctx.physics.set_gravity((<span class="tok-n">0</span>, -<span class="tok-n">9.81</span>, <span class="tok-n">0</span>))
 ctx.physics.body_count()
 
@@ -247,6 +255,12 @@ ctx.physics.water_height(x, z)      <span class="tok-c"># water surface height t
 ctx.water.splash(entity, <span class="tok-n">2.0</span>)       <span class="tok-c"># rings and foam (scene scripts; see Water)</span></code></pre></div>
 <p><code>ctx.physics2d</code> mirrors the essentials for the 2D world (<code>apply_impulse</code>,
 <code>grounded</code>, <code>body_count</code>).</p>
+<p>All of these work in Oberon's Play as well as in <code>run_scene</code> and exported
+games (since 0.1.1). One difference to know: in Play a script's changes
+(a velocity set, an impulse, gravity) reach the physics at the start of
+the next frame, and a ray's answer comes back the frame after
+<code>cast_ray</code>, as it does everywhere. So write scripts that don't depend on
+a change showing up within the same frame.</p>
 <h2 id="asking-about-shapes">Asking about shapes<a class="anchor" href="#asking-about-shapes" aria-label="Link to this section">#</a></h2>
 <p>A ray is a thin line. To ask "would something this big fit there?" or
 "what's around me?", sweep or place a whole shape. Behaviour scripts
@@ -846,8 +860,9 @@ Collides With lists the other's layer, and that <code>automata check</code>
 doesn't warn about a misspelt layer name.</li><li><strong>A bullet skips past a moving door:</strong> tick <strong>Fast</strong> on the bullet's
 Rigidbody (or make the door thicker).</li><li><strong>Can't jump up through a ledge:</strong> its collider isn't One-Way, or the
 Solid Side points the wrong way; for tiles, check the tile is ticked
-<strong>One-Way Tile</strong>.</li><li><strong>Player falls through the floor:</strong> collider sizes don't match the
-visual scale (use full sizes), or the floor lacks <code>RigidBody.fixed()</code>.</li><li><strong>Kinematic character never moves:</strong> you set <code>Transform.position</code> instead
+<strong>One-Way Tile</strong>.</li><li><strong>Player falls through the floor:</strong> the collider doesn't match the mesh
+(both scale with the entity: a unit cube wants <code>cuboid(1, 1, 1)</code>), or
+the floor lacks <code>RigidBody.fixed()</code>.</li><li><strong>Kinematic character never moves:</strong> you set <code>Transform.position</code> instead
 of <code>character_velocity</code> — the solver only sees the velocity component.</li><li><strong>A shape cast hits the asker:</strong> pass <code>ignore=entity</code>; the sweep starts
 inside your own collider otherwise, and hits it at distance 0.</li><li><strong>Not sure what's colliding with what:</strong> turn on <strong>Show Colliders</strong>
 (View menu, or <code>ctx.physics.debug = True</code>): outlines show each

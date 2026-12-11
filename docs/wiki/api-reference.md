@@ -741,7 +741,7 @@ body.body_type
 # max_speed: units a second, 0 = no cap (ValueError if negative).
 # See guides/physics.md#body-settings.
 
-at.Collider3D.cuboid(x, y, z)      # FULL sizes
+at.Collider3D.cuboid(x, y, z)      # full sizes, scaled with the entity
 at.Collider3D.ball(radius)
 at.Collider3D.capsule(half_height, radius)
 at.Collider3D.mesh(model)          # a model's triangles (static scenery)

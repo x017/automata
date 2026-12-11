@@ -44,6 +44,7 @@ saved_fields! {
     body_entities: crate::det::Map<r2::dynamics::RigidBodyHandle, automata_scene::Entity>,
     entity_bodies: crate::det::Map<automata_scene::Entity, r2::dynamics::RigidBodyHandle>,
     entity_colliders: crate::det::Map<automata_scene::Entity, r2::geometry::ColliderHandle>,
+    collider_scales: crate::det::Map<automata_scene::Entity, glam::Vec2>,
     controllers: crate::det::Map<automata_scene::Entity, r2::control::KinematicCharacterController>,
     remote: crate::det::Set<automata_scene::Entity>,
     grounded: crate::det::Map<automata_scene::Entity, bool>,

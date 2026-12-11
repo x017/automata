@@ -22,7 +22,7 @@ class Ground(at.Entity):
         self.add(at.Transform(scale=(30, 1, 8)))
         self.add(at.MeshRenderer.cube(color=(0.35, 0.65, 0.30, 1.0)))
         self.add(at.RigidBody.fixed())
-        self.add(at.Collider3D.cuboid(30, 1, 8))
+        self.add(at.Collider3D.cuboid(1, 1, 1))
 
 
 class Player(at.Entity):

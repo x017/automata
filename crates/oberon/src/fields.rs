@@ -2899,9 +2899,10 @@ mod tests {
         if let Some(t) = &mut d.transform {
             t.scale = [1.0, 3.0, 1.0];
         }
+        // In the mesh's units: physics scales it by the largest axis, 3.
         assert_eq!(
             crate::doc::fitted_collider(&d).shape,
-            automata_physics::Shape3D::Ball { radius: 3.0 }
+            automata_physics::Shape3D::Ball { radius: 1.0 }
         );
     }
 

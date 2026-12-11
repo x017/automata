@@ -50,7 +50,7 @@ Fast pellets that never skip past a sliding gate.
 ## Colliders
 
 ```python
-at.Collider3D.cuboid(x, y, z)   # FULL sizes — match Transform.scale exactly
+at.Collider3D.cuboid(x, y, z)   # full sizes, in the entity's own units
 at.Collider3D.ball(radius)
 at.Collider3D.capsule(half_height, radius)
 at.Collider3D.mesh("models/platform.glb")         # the model's own triangles
@@ -69,9 +69,18 @@ Chainable material modifiers: `.friction(0.8)`, `.restitution(0.3)`
 (bounciness), `.density(2.0)`, `.sensor(True)` (detect overlap without
 blocking movement — pickups, triggers).
 
-> **Collider sizes are full sizes.** `Transform(scale=(40, 1, 40))` pairs
-> with `Collider3D.cuboid(40, 1, 40)`. Get this wrong and things float or
-> sink by exactly half.
+> **Colliders scale with their entity, like its mesh.** Sizes are full
+> sizes (not halves) in the entity's own units: a unit cube mesh scaled by
+> `Transform(scale=(40, 1, 40))` pairs with `Collider3D.cuboid(1, 1, 1)`,
+> and both come out 40 × 1 × 40 m. A box stretches along each axis; a ball
+> takes the largest axis; a capsule takes its length from Y and its radius
+> from the larger of X and Z. The offset is scaled too. Change the scale
+> while the game runs (a script, a clip) and the collider follows.
+>
+> Before 0.1.1, boxes, balls and capsules ignored the scale and were given
+> in metres. Scene files saved then (version 1) are converted when they
+> load, so they collide as they did; scripts that build scenes in Python
+> need `cuboid(1, 1, 1)` where they wrote the scale out again.
 
 ### Colliders from models
 
@@ -294,7 +303,7 @@ ctx.physics.grounded(player)                       # standing on something?
 ctx.physics.velocity(entity)                       # current (vx, vy, vz)
 ctx.physics.set_velocity(entity, (0, 5, 0))
 ctx.physics.apply_impulse(entity, (0, 300, 0))     # one-shot kick
-ctx.physics.apply_force(entity, (10, 0, 0))        # continuous push
+ctx.physics.apply_force(entity, (10, 0, 0))        # a push for one step (call it each frame)
 ctx.physics.gravity() / ctx.physics.set_gravity((0, -9.81, 0))
 ctx.physics.body_count()
 
@@ -307,6 +316,13 @@ ctx.water.splash(entity, 2.0)       # rings and foam (scene scripts; see Water)
 
 `ctx.physics2d` mirrors the essentials for the 2D world (`apply_impulse`,
 `grounded`, `body_count`).
+
+All of these work in Oberon's Play as well as in `run_scene` and exported
+games (since 0.1.1). One difference to know: in Play a script's changes
+(a velocity set, an impulse, gravity) reach the physics at the start of
+the next frame, and a ray's answer comes back the frame after
+`cast_ray`, as it does everywhere. So write scripts that don't depend on
+a change showing up within the same frame.
 
 ## Asking about shapes
 
@@ -1171,8 +1187,9 @@ def on_update(self, ctx):
 - **Can't jump up through a ledge:** its collider isn't One-Way, or the
   Solid Side points the wrong way; for tiles, check the tile is ticked
   **One-Way Tile**.
-- **Player falls through the floor:** collider sizes don't match the
-  visual scale (use full sizes), or the floor lacks `RigidBody.fixed()`.
+- **Player falls through the floor:** the collider doesn't match the mesh
+  (both scale with the entity: a unit cube wants `cuboid(1, 1, 1)`), or
+  the floor lacks `RigidBody.fixed()`.
 - **Kinematic character never moves:** you set `Transform.position` instead
   of `character_velocity` — the solver only sees the velocity component.
 - **A shape cast hits the asker:** pass `ignore=entity`; the sweep starts

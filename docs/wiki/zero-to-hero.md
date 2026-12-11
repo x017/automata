@@ -333,7 +333,7 @@ scene = (
         .add(at.Transform(position=(0, 0, 0), scale=(20, 1, 20)))
         .add(at.MeshRenderer.cube(size=1.0, color=(0.35, 0.65, 0.30, 1.0)))
         .add(at.RigidBody.fixed())
-        .add(at.Collider3D.cuboid(20.0, 1.0, 20.0))
+        .add(at.Collider3D.cuboid(1.0, 1.0, 1.0))
     )
     .add(  # a crate: dynamic body falls, bounces a little, rests
         at.Entity("crate")
@@ -360,8 +360,10 @@ Body types:
 | `RigidBody.kinematic_velocity()` | Moves at a velocity *you* set (characters) |
 | `RigidBody.kinematic_position()` | Teleports along a path; pushes dynamics |
 
-Collider shapes: `Collider3D.cuboid(x, y, z)` (full sizes, matching
-`Transform.scale`), `.ball(radius)`, `.capsule(half_height, radius)`.
+Collider shapes: `Collider3D.cuboid(x, y, z)` (full sizes),
+`.ball(radius)`, `.capsule(half_height, radius)`. Like the mesh, a collider
+scales with its entity: the floor's unit cube and unit box are both
+stretched to 20 × 1 × 20 by its `Transform.scale`.
 Modifiers chain: `.friction(0.8)`, `.restitution(0.3)`, `.density(2.0)`,
 `.sensor(True)` (detects without blocking).
 
@@ -387,7 +389,7 @@ scene = (
         .add(at.Transform(position=(0, 0, 0), scale=(20, 1, 20)))
         .add(at.MeshRenderer.cube(size=1.0, color=(0.35, 0.65, 0.30, 1.0)))
         .add(at.RigidBody.fixed())
-        .add(at.Collider3D.cuboid(20.0, 1.0, 20.0))
+        .add(at.Collider3D.cuboid(1.0, 1.0, 1.0))
     )
 ```
 
@@ -414,7 +416,7 @@ scene = (
         .add(at.Transform(scale=(30, 1, 8)))
         .add(at.MeshRenderer.cube(color=(0.35, 0.65, 0.30, 1.0)))
         .add(at.RigidBody.fixed())
-        .add(at.Collider3D.cuboid(30, 1, 8))
+        .add(at.Collider3D.cuboid(1, 1, 1))
     )
     .add(
         at.Entity("player")
@@ -734,7 +736,7 @@ class Ground(at.Entity):
         self.add(at.Transform(scale=(30, 1, 8)))
         self.add(at.MeshRenderer.cube(color=(0.35, 0.65, 0.30, 1.0)))
         self.add(at.RigidBody.fixed())
-        self.add(at.Collider3D.cuboid(30, 1, 8))
+        self.add(at.Collider3D.cuboid(1, 1, 1))
 
 
 class Player(at.Entity):

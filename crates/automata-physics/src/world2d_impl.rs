@@ -160,6 +160,9 @@ pub struct PhysicsWorld2D {
     /// collider when a script changes it (and only then: a ragdoll turns
     /// its owner's collider off without touching the component).
     collider_switches: Map<Entity, bool>,
+    /// The scale each collider was last built at, to resize it when its
+    /// entity's scale changes.
+    collider_scales: Map<Entity, glam::Vec2>,
     controllers: Map<Entity, KinematicCharacterController>,
     /// Bodies made kinematic for a [`crate::Remote`] marker, to give their
     /// own type back when it goes.
@@ -245,6 +248,7 @@ impl PhysicsWorld2D {
             entity_bodies: Map::new(),
             entity_colliders: Map::new(),
             collider_switches: Map::new(),
+            collider_scales: Map::new(),
             controllers: Map::new(),
             remote: Set::new(),
             grounded: Map::new(),
@@ -412,7 +416,8 @@ impl PhysicsWorld2D {
             trace!(?entity, "physics: spawned 2D body");
 
             if let Some(c) = collider {
-                self.attach_collider(entity, handle, &c);
+                let scale = transform.map_or(glam::Vec2::ONE, |t| t.scale.truncate());
+                self.attach_collider(entity, handle, &c, scale);
             }
         }
     }
@@ -422,16 +427,19 @@ impl PhysicsWorld2D {
         entity: Entity,
         body: r2::dynamics::RigidBodyHandle,
         collider: &Collider2D,
+        scale: glam::Vec2,
     ) {
         if let Some(problem) = collider.shape.problem() {
             tracing::warn!(?entity, "physics: {problem}; it collides as a small circle");
         }
-        let mut builder = ColliderBuilder::new(shared_shape(&collider.shape))
+        self.collider_scales.insert(entity, scale);
+        let offset = glam::Vec2::new(collider.offset[0], collider.offset[1]) * scale;
+        let mut builder = ColliderBuilder::new(shared_shape(&collider.shape.scaled(scale)))
             .density(collider.density)
             .friction(collider.friction)
             .restitution(collider.restitution)
             .sensor(collider.sensor)
-            .translation(Vector::new(collider.offset[0], collider.offset[1]))
+            .translation(Vector::new(offset.x, offset.y))
             .active_events(ActiveEvents::COLLISION_EVENTS)
             .collision_groups(groups2d(collider.layer_bits(&self.layers)))
             .user_data(entity_to_user_data(entity));
@@ -445,7 +453,36 @@ impl PhysicsWorld2D {
         self.entity_colliders.insert(entity, handle);
     }
 
+    /// Resizes colliders whose entity's scale changed since they were
+    /// built (a script or a clip growing it).
+    fn rescale_colliders(&mut self, scene: &SceneWorld) {
+        let mut changed = Vec::new();
+        for (entity, collider, t) in &mut scene.query::<(hecs::Entity, &Collider2D, &Transform)>() {
+            let scale = t.scale.truncate();
+            if self
+                .collider_scales
+                .get(&entity)
+                .is_some_and(|last| *last != scale)
+            {
+                changed.push((entity, collider.clone(), scale));
+            }
+        }
+        for (entity, collider, scale) in changed {
+            self.collider_scales.insert(entity, scale);
+            if let Some(c) = self
+                .entity_colliders
+                .get(&entity)
+                .and_then(|h| self.colliders.get_mut(*h))
+            {
+                c.set_shape(shared_shape(&collider.shape.scaled(scale)));
+                let o = glam::Vec2::new(collider.offset[0], collider.offset[1]) * scale;
+                c.set_translation_wrt_parent(Vector::new(o.x, o.y));
+            }
+        }
+    }
+
     fn update_existing(&mut self, scene: &mut SceneWorld) {
+        self.rescale_colliders(scene);
         // Colliders a script switched on or off (a door that opens, a foe
         // that fell and is no longer in the way).
         for (entity, collider) in &mut scene.query::<(hecs::Entity, &Collider2D)>() {
@@ -569,7 +606,7 @@ impl PhysicsWorld2D {
                         .insert(RigidBodyBuilder::fixed().pose(pose_2d(&t)).build());
                     self.entity_bodies.insert(entity, handle);
                     self.body_entities.insert(handle, entity);
-                    self.attach_collider(entity, handle, &collider);
+                    self.attach_collider(entity, handle, &collider, t.scale.truncate());
                     self.statics.insert(entity, t);
                     trace!(?entity, "physics: spawned static 2D collider");
                 }
@@ -679,6 +716,7 @@ impl PhysicsWorld2D {
         }
         self.entity_colliders.swap_remove(&entity);
         self.collider_switches.swap_remove(&entity);
+        self.collider_scales.swap_remove(&entity);
         self.controllers.swap_remove(&entity);
         self.grounded.swap_remove(&entity);
         self.zones.forget(entity);

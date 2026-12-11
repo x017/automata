@@ -27,6 +27,24 @@ crate and the Python wheel (`automata-engine`) take it from there.
   script through both and checks they give the same answers.
 - **Fixed:** `apply_force` pushed forever instead of for one physics step
   (3D and 2D).
+- **Colliders follow their entity's scale, like its mesh** (3D and 2D).
+  Boxes, balls and capsules used to ignore `Transform.scale`, so a
+  collider had to repeat the scale in metres, and a script or clip that
+  grew an entity left its collider behind. Now sizes and offsets are in
+  the entity's own units: a unit cube scaled to 40 × 1 × 40 takes
+  `Collider3D.cuboid(1, 1, 1)`. A box stretches along each axis, a ball
+  takes the largest axis, and a capsule takes its length from Y and its
+  radius from X (and Z). Changing the scale at run time resizes the
+  collider. Oberon's **Fit** and **Add Collider** give sizes in the mesh's
+  units, and its 2D shape editor draws at the scale.
+- **Breaking, handled for saved scenes:** scene files are now version 2.
+  Version 1 scenes, prefabs and world cells are converted as they load
+  (sizes and offsets divided by the scale), so they collide as before.
+  Python code that builds scenes and writes the scale into the collider
+  (`scale=size` with `cuboid(*size)`) needs `cuboid(1, 1, 1)` instead.
+  The example games' builders and levels are updated.
+  The conformance scenario `scaled_colliders` checks a scaled floor and a
+  block grown by a script in Play and `run_scene`.
 
 ## 0.1.0
 

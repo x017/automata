@@ -254,8 +254,9 @@ for a polyline, and any problem in yellow ("the polygon's points are
 all on one line"). An invalid shape collides as a small ball until it's fixed.</p>
 <p><strong>Outline From Sprite</strong> (in the Collider 2D section of an entity with a
 Sprite) traces the sprite's current frame round its opaque pixels and makes
-the collider a polygon of that outline. It uses the sprite's size, flips
-and the entity's scale, so the collider matches what you see. Concave
+the collider a polygon of that outline. It uses the sprite's size and
+flips, and the collider scales with the entity like the sprite, so it
+matches what you see. Concave
 outlines are fine. The physics splits them into convex parts. See
 <a href="../guides/physics.html#2d-shapes">2D shapes</a> and the Pebble Hills example.</p>
 <h2 id="limits">Limits<a class="anchor" href="#limits" aria-label="Link to this section">#</a></h2>

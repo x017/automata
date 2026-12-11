@@ -61,7 +61,7 @@ def solid(name, position, size, color, rotation=(0.0, 0.0, 0.0), dynamic=False,
         at.Entity(name)
         .add(at.Transform(position=position, rotation_euler=rotation, scale=size))
         .add(at.MeshRenderer.cube(size=1.0, color=color, **surface))
-        .add(at.Collider3D.cuboid(*size).density(density))
+        .add(at.Collider3D.cuboid(1, 1, 1).density(density))
     )
     if dynamic:
         e.add(at.RigidBody.dynamic())

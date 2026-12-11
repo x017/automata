@@ -530,9 +530,9 @@ pub fn cycle_shape(data: &mut EntityData) -> bool {
 }
 
 /// The polygon for **Outline From Sprite**: entity `id`'s sprite frame
-/// traced round its opaque pixels, sized as the sprite is drawn (its size
-/// times the entity's scale, since colliders don't scale) and placed
-/// round the collider's offset.
+/// traced round its opaque pixels, at the sprite's size (the collider and
+/// the sprite both scale with the entity) and placed round the collider's
+/// offset.
 ///
 /// # Errors
 /// A short reason: no sprite or image, the file can't be read, or the
@@ -549,17 +549,13 @@ pub fn sprite_outline(doc: &crate::doc::Document, id: u64) -> Result<Vec<glam::V
     }
     let file = doc.resolve(&sprite.image);
     let image = automata_assets::load_image_file(&file.to_string_lossy())?;
-    let scale = e.data.transform.map_or([1.0; 3], |t| t.scale);
     let opts = automata_physics::shapes2d::ImageOutline {
         columns: sprite.columns,
         rows: sprite.rows,
         frame: sprite.frame,
-        size: Vec2::new(
-            sprite.size[0] * scale[0].abs(),
-            sprite.size[1] * scale[1].abs(),
-        ),
-        flip_x: sprite.flip_x != (scale[0] < 0.0),
-        flip_y: sprite.flip_y != (scale[1] < 0.0),
+        size: Vec2::new(sprite.size[0], sprite.size[1]),
+        flip_x: sprite.flip_x,
+        flip_y: sprite.flip_y,
         ..Default::default()
     };
     let points = automata_physics::shapes2d::outline_from_image(&image, &opts)
@@ -968,23 +964,24 @@ mod tests {
         });
         let points = sprite_outline(&doc, id).unwrap();
         assert!((3..=8).contains(&points.len()), "{points:?}");
-        // Sprite size 1 × scale 2: it spans about -1..1 across the bottom
-        // and comes to a point at the top.
+        // Sprite size 1: it spans about -0.5..0.5 across the bottom and
+        // comes to a point at the top. The scale (2) isn't baked in: the
+        // collider scales with the entity, as the sprite does.
         let (lo, hi) = points
             .iter()
             .fold((glam::Vec2::MAX, glam::Vec2::MIN), |(lo, hi), p| {
                 (lo.min(*p), hi.max(*p))
             });
         assert!(
-            (lo.x + 1.0).abs() < 0.15 && (hi.x - 1.0).abs() < 0.15,
+            (lo.x + 0.5).abs() < 0.08 && (hi.x - 0.5).abs() < 0.08,
             "{lo} {hi}"
         );
         assert!(
-            (lo.y + 1.0).abs() < 0.15 && (hi.y - 1.0).abs() < 0.15,
+            (lo.y + 0.5).abs() < 0.08 && (hi.y - 0.5).abs() < 0.08,
             "{lo} {hi}"
         );
         let top = points.iter().max_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
-        assert!(top.x.abs() < 0.3, "the point is at the top: {top}");
+        assert!(top.x.abs() < 0.15, "the point is at the top: {top}");
         let mut d = doc.entities[i].data.clone();
         assert!(ShapeEdit::Polygon(points).apply(&mut d));
         assert_eq!(shape_label(&d), Some("Polygon"));

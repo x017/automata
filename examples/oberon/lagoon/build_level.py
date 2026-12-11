@@ -173,7 +173,7 @@ def block(name, center, size, rotation, color):
         at.Entity(name)
         .add(at.Transform(position=center, rotation_euler=rotation, scale=size))
         .add(at.MeshRenderer.cube(size=1.0, color=color))
-        .add(at.Collider3D.cuboid(*size))  # full size: physics ignores scale
+        .add(at.Collider3D.cuboid(1, 1, 1))  # a unit box, scaled to size
     )
 
 
@@ -251,11 +251,11 @@ def build():
             visual = at.MeshRenderer.model(look)
             collider = at.Collider3D.convex_hull(look)
         else:
-            # A unit cube scaled to `size`; box colliders take world sizes.
+            # A unit cube scaled to `size`, and a unit box collider with it.
             # Buoys are glossy painted plastic; the hull is plain wood.
             gloss = 0.25 if name.startswith("Buoy") else None
             visual = at.MeshRenderer.cube(size=1.0, color=look, roughness=gloss)
-            collider = at.Collider3D.cuboid(*size)
+            collider = at.Collider3D.cuboid(1, 1, 1)
         scene.add(
             at.Entity(name)
             .add(at.Transform(position=position, rotation_euler=rotation, scale=size))
@@ -270,7 +270,7 @@ def build():
         .add(at.Transform(position=SWIMMER_AT, scale=SWIMMER_SIZE))
         .add(at.MeshRenderer.cube(size=1.0, color=SWIMMER))
         .add(at.RigidBody.kinematic_position())
-        .add(at.Collider3D.cuboid(*SWIMMER_SIZE))
+        .add(at.Collider3D.cuboid(1, 1, 1))
         .add(at.CharacterController(snap_to_ground=0.2))
         .add(at.CharacterVelocity())
     )
@@ -289,7 +289,7 @@ def build():
         .add(at.Transform(position=boat_at, rotation_euler=(0.0, boat_yaw, 0.0), scale=BOAT_SIZE))
         .add(at.MeshRenderer.cube(size=1.0, color=HULL))
         .add(at.RigidBody.kinematic_position())
-        .add(at.Collider3D.cuboid(*BOAT_SIZE))
+        .add(at.Collider3D.cuboid(1, 1, 1))
     )
     boat.script = "scripts/motor_boat.py"
     for key, value in BOAT_LOOP.items():

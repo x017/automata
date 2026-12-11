@@ -95,21 +95,21 @@ def build(mood="afternoon"):
         .add(at.Transform(position=(0, -0.1, -4), scale=(30, 0.2, 30)))
         .add(at.MeshRenderer.cube(size=1.0, color=(0.36, 0.5, 0.32, 1.0)))
         .add(at.RigidBody.fixed())
-        .add(at.Collider3D.cuboid(30, 0.2, 30))  # full size: physics ignores scale
+        .add(at.Collider3D.cuboid(1, 1, 1))  # a unit box, scaled with the entity
     )
     scene.add(
         at.Entity("Ledge")
         .add(at.Transform(position=(6, 1.0, -9), scale=(4, 2, 3)))
         .add(at.MeshRenderer.cube(size=1.0, color=(0.55, 0.5, 0.45, 1.0)))
         .add(at.RigidBody.fixed())
-        .add(at.Collider3D.cuboid(4, 2, 3))
+        .add(at.Collider3D.cuboid(1, 1, 1))
     )
     player = (
         at.Entity("Player")
         .add(at.Transform(position=(0, 0.9, 0), scale=(0.8, 1.6, 0.8)))
         .add(at.MeshRenderer.cube(size=1.0, color=(1.0, 0.56, 0.24, 1.0)))
         .add(at.RigidBody.kinematic_position())
-        .add(at.Collider3D.cuboid(0.8, 1.6, 0.8))
+        .add(at.Collider3D.cuboid(1, 1, 1))
         .add(at.CharacterController(snap_to_ground=0.3))
         .add(at.CharacterVelocity())
     )

@@ -261,7 +261,72 @@ pub enum Shape2D {
     },
 }
 
+/// `1 / x`, or 1 for a scale too close to 0 to divide by.
+fn inverse(x: f32) -> f32 {
+    if x.abs() > 1e-6 {
+        1.0 / x
+    } else {
+        1.0
+    }
+}
+
 impl Shape2D {
+    /// The shape at its entity's `scale` (X and Y), the way physics builds
+    /// it: boxes and outlines stretch along each axis (a negative scale
+    /// mirrors them), a circle takes the larger axis, a capsule its length
+    /// from Y and its radius from X.
+    #[must_use]
+    pub fn scaled(&self, scale: Vec2) -> Self {
+        let s = scale.abs();
+        // (A mirrored outline winds the other way; physics doesn't mind.)
+        let points = |points: &[Vec2]| points.iter().map(|p| *p * scale).collect::<Vec<_>>();
+        match self {
+            Self::Ball { radius } => Self::Ball {
+                radius: radius * s.max_element(),
+            },
+            Self::Cuboid { extents } => Self::Cuboid {
+                extents: *extents * s,
+            },
+            Self::Capsule {
+                half_height,
+                radius,
+            } => Self::Capsule {
+                half_height: half_height * s.y,
+                radius: radius * s.x,
+            },
+            Self::Polygon { points: p } => Self::Polygon { points: points(p) },
+            Self::Segment { a, b } => Self::Segment {
+                a: *a * scale,
+                b: *b * scale,
+            },
+            Self::Polyline { points: p, closed } => Self::Polyline {
+                points: points(p),
+                closed: *closed,
+            },
+        }
+    }
+
+    /// The shape that [`scaled`](Self::scaled) by `scale` gives this one:
+    /// how a scene saved before colliders followed their entity's scale
+    /// (scene files before version 2) keeps its colliders' size.
+    #[must_use]
+    pub fn unscaled(&self, scale: Vec2) -> Self {
+        let inv = Vec2::new(inverse(scale.x), inverse(scale.y));
+        match self {
+            Self::Ball { radius } => Self::Ball {
+                radius: radius * inverse(scale.abs().max_element()),
+            },
+            Self::Capsule {
+                half_height,
+                radius,
+            } => Self::Capsule {
+                half_height: half_height * inv.y.abs(),
+                radius: radius * inv.x.abs(),
+            },
+            other => other.scaled(inv),
+        }
+    }
+
     /// The shape's display name ("Box", "Circle", "Capsule",
     /// "Polygon", "Segment", "Polyline").
     #[must_use]
@@ -364,10 +429,12 @@ impl Shape2D {
 
 /// A 3D collision shape (used by [`Collider3D`]).
 ///
-/// [`Mesh`](Self::Mesh) and [`ConvexHull`](Self::ConvexHull) keep a model
-/// path, not triangles: the shape is built from the model (with its import
-/// settings) when the collider spawns, scaled by the entity's
-/// [`Transform`](automata_scene::Transform).
+/// Every shape is in the entity's own units and follows its
+/// [`Transform`](automata_scene::Transform) scale, like its mesh (see
+/// [`scaled`](Self::scaled)). [`Mesh`](Self::Mesh) and
+/// [`ConvexHull`](Self::ConvexHull) keep a model path, not triangles: the
+/// shape is built from the model (with its import settings) when the
+/// collider spawns, at the entity's scale.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Shape3D {
     /// Sphere with the given radius.
@@ -407,6 +474,56 @@ pub enum Shape3D {
 }
 
 impl Shape3D {
+    /// A box, ball or capsule at its entity's `scale`, the way physics
+    /// builds it: a box stretches along each axis, a ball takes the largest
+    /// axis, a capsule its length from Y and its radius from the larger of
+    /// X and Z. Model shapes are built from the model at the scale, so they
+    /// come back as they are.
+    #[must_use]
+    pub fn scaled(&self, scale: Vec3) -> Self {
+        let s = scale.abs();
+        match self {
+            Self::Ball { radius } => Self::Ball {
+                radius: radius * s.max_element(),
+            },
+            Self::Cuboid { extents } => Self::Cuboid {
+                extents: *extents * s,
+            },
+            Self::Capsule {
+                half_height,
+                radius,
+            } => Self::Capsule {
+                half_height: half_height * s.y,
+                radius: radius * s.x.max(s.z),
+            },
+            other => other.clone(),
+        }
+    }
+
+    /// The shape that [`scaled`](Self::scaled) by `scale` gives this one:
+    /// how a scene saved before colliders followed their entity's scale
+    /// (scene files before version 2) keeps its colliders' size.
+    #[must_use]
+    pub fn unscaled(&self, scale: Vec3) -> Self {
+        let s = scale.abs();
+        match self {
+            Self::Ball { radius } => Self::Ball {
+                radius: radius * inverse(s.max_element()),
+            },
+            Self::Cuboid { extents } => Self::Cuboid {
+                extents: *extents * Vec3::new(inverse(s.x), inverse(s.y), inverse(s.z)),
+            },
+            Self::Capsule {
+                half_height,
+                radius,
+            } => Self::Capsule {
+                half_height: half_height * inverse(s.y),
+                radius: radius * inverse(s.x.max(s.z)),
+            },
+            other => other.clone(),
+        }
+    }
+
     /// The shape's display name ("Box", "Sphere", "Capsule", "Mesh",
     /// "Convex Hull").
     #[must_use]
@@ -878,5 +995,53 @@ mod tests {
         assert_eq!(controller.snap_to_ground, Some(0.4));
         assert_eq!(controller.autostep_height, Some(0.3));
         assert_eq!(controller.mode, CharacterMode::Normal);
+    }
+
+    #[test]
+    fn shapes_scale_and_unscale_back() {
+        let scale = Vec3::new(2.0, -3.0, 0.5);
+        for shape in [
+            Shape3D::Cuboid {
+                extents: Vec3::new(1.0, 2.0, 3.0),
+            },
+            Shape3D::Ball { radius: 0.5 },
+            Shape3D::Capsule {
+                half_height: 0.6,
+                radius: 0.3,
+            },
+        ] {
+            let back = shape.scaled(scale).unscaled(scale);
+            assert_eq!(format!("{back:.4?}"), format!("{shape:.4?}"));
+        }
+        assert_eq!(
+            Shape3D::Capsule {
+                half_height: 1.0,
+                radius: 1.0
+            }
+            .scaled(scale),
+            Shape3D::Capsule {
+                half_height: 3.0,
+                radius: 2.0
+            }
+        );
+        let mesh = Shape3D::Mesh {
+            model: "a.glb".into(),
+        };
+        assert_eq!(mesh.scaled(scale), mesh);
+        let flat = Vec2::new(-2.0, 4.0);
+        let poly = Shape2D::Polygon {
+            points: vec![Vec2::ZERO, Vec2::X, Vec2::Y],
+        };
+        assert_eq!(
+            poly.scaled(flat),
+            Shape2D::Polygon {
+                points: vec![Vec2::ZERO, Vec2::new(-2.0, 0.0), Vec2::new(0.0, 4.0)]
+            }
+        );
+        assert_eq!(poly.scaled(flat).unscaled(flat), poly);
+        assert_eq!(
+            Shape2D::Ball { radius: 1.0 }.scaled(flat),
+            Shape2D::Ball { radius: 4.0 }
+        );
     }
 }

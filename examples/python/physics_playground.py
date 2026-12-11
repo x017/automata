@@ -55,7 +55,7 @@ game.load_scene(
         .add(at.Transform(position=(0.0, 0.0, 0.0), scale=(40.0, 1.0, 40.0)))
         .add(at.MeshRenderer.cube(size=1.0, color=(0.35, 0.37, 0.42, 1.0)))
         .add(at.RigidBody.fixed())
-        .add(at.Collider3D.cuboid(40.0, 1.0, 40.0))
+        .add(at.Collider3D.cuboid(1.0, 1.0, 1.0))
     )
     .add(
         at.Entity("ball")

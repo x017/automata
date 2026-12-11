@@ -43,7 +43,7 @@ def slab(name, position, size, color, solid=True, yaw=0.0):
         .add(at.MeshRenderer.cube(size=1.0, color=color, roughness=0.9))
     )
     if solid:
-        e = e.add(at.RigidBody.fixed()).add(at.Collider3D.cuboid(*size))  # full size: physics ignores scale
+        e = e.add(at.RigidBody.fixed()).add(at.Collider3D.cuboid(1, 1, 1))  # scaled to size
     return e
 
 

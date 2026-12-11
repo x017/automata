@@ -1,5 +1,5 @@
 (
-    version: 1,
+    version: 2,
     entities: [
         (
             name: Some("Physics"),
@@ -120,7 +120,7 @@
             )),
             collider_3d: Some((
                 shape: Cuboid(
-                    extents: (10.0, 0.2, 10.0),
+                    extents: (1.0, 1.0, 1.0),
                 ),
                 density: 1.0,
                 friction: 0.5,
@@ -155,7 +155,7 @@
             )),
             collider_3d: Some((
                 shape: Cuboid(
-                    extents: (10.4, 0.6, 0.2),
+                    extents: (1.0, 1.0, 1.0),
                 ),
                 density: 1.0,
                 friction: 0.5,
@@ -190,7 +190,7 @@
             )),
             collider_3d: Some((
                 shape: Cuboid(
-                    extents: (10.4, 0.6, 0.2),
+                    extents: (1.0, 1.0, 1.0),
                 ),
                 density: 1.0,
                 friction: 0.5,
@@ -225,7 +225,7 @@
             )),
             collider_3d: Some((
                 shape: Cuboid(
-                    extents: (0.2, 0.6, 10.0),
+                    extents: (1.0, 1.0, 1.0),
                 ),
                 density: 1.0,
                 friction: 0.5,
@@ -260,7 +260,7 @@
             )),
             collider_3d: Some((
                 shape: Cuboid(
-                    extents: (0.2, 0.6, 10.0),
+                    extents: (1.0, 1.0, 1.0),
                 ),
                 density: 1.0,
                 friction: 0.5,
@@ -295,7 +295,7 @@
             )),
             collider_3d: Some((
                 shape: Cuboid(
-                    extents: (5.0, 0.2, 5.0),
+                    extents: (1.0, 1.0, 1.0),
                 ),
                 density: 1.0,
                 friction: 0.5,
@@ -330,7 +330,7 @@
             )),
             collider_3d: Some((
                 shape: Cuboid(
-                    extents: (5.4, 0.5, 0.2),
+                    extents: (1.0, 1.0, 1.0),
                 ),
                 density: 1.0,
                 friction: 0.5,
@@ -365,7 +365,7 @@
             )),
             collider_3d: Some((
                 shape: Cuboid(
-                    extents: (5.4, 0.5, 0.2),
+                    extents: (1.0, 1.0, 1.0),
                 ),
                 density: 1.0,
                 friction: 0.5,
@@ -400,7 +400,7 @@
             )),
             collider_3d: Some((
                 shape: Cuboid(
-                    extents: (0.2, 0.5, 5.0),
+                    extents: (1.0, 1.0, 1.0),
                 ),
                 density: 1.0,
                 friction: 0.5,
@@ -435,7 +435,7 @@
             )),
             collider_3d: Some((
                 shape: Cuboid(
-                    extents: (0.2, 0.5, 5.0),
+                    extents: (1.0, 1.0, 1.0),
                 ),
                 density: 1.0,
                 friction: 0.5,

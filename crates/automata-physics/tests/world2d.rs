@@ -274,3 +274,32 @@ fn remote_bodies_follow_their_transform_in_2d() {
     step_n(&mut physics, &mut scene, 30);
     assert!(position(&scene, ball).y < y - 0.5);
 }
+
+#[test]
+fn colliders_2d_follow_their_entity_scale() {
+    let mut scene = SceneWorld::new();
+    // A unit box stretched 6 wide, offset half a unit up (so 1.5 at scale 3).
+    let floor = scene.spawn((
+        Transform {
+            scale: Vec3::new(6.0, 3.0, 1.0),
+            ..Transform::from_xy(0.0, 0.0)
+        },
+        RigidBody::fixed(),
+        Collider2D::cuboid(1.0, 1.0).offset([0.0, 0.5, 0.0]),
+    ));
+    let mut physics = PhysicsWorld2D::new();
+    step_n(&mut physics, &mut scene, 1);
+    let all = RayFilter::everything();
+    let down = |physics: &PhysicsWorld2D, x: f32| {
+        physics
+            .cast_ray(Vec3::new(x, 10.0, 0.0), -Vec3::Y, 20.0, &all)
+            .map(|hit| 10.0 - hit.distance)
+    };
+    // Top at 1.5 + 1.5 = 3, and 3 m either side.
+    assert!((down(&physics, 2.9).unwrap() - 3.0).abs() < 0.01);
+    assert!(down(&physics, 3.1).is_none());
+    // Rescaling it moves the top: 1 tall, offset 0.5, so the top is at 1.
+    scene.get::<&mut Transform>(floor).unwrap().scale = Vec3::new(6.0, 1.0, 1.0);
+    step_n(&mut physics, &mut scene, 1);
+    assert!((down(&physics, 0.0).unwrap() - 1.0).abs() < 0.01);
+}

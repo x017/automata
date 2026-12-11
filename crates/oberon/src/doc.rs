@@ -177,16 +177,14 @@ pub fn is_block_look(mesh: &MeshVisualData) -> bool {
         && mesh.parts.is_empty()
 }
 
-/// A box collider fitted to the entity's visible mesh (physics ignores
-/// scale, so the collider carries the world size and offset). Entities
-/// without a mesh get a 1 m cube.
+/// A box collider fitted to the entity's visible mesh, in the mesh's own
+/// units (the collider follows the entity's scale, like the mesh).
+/// Entities without a mesh get a unit cube.
 #[must_use]
 pub fn fitted_box(data: &EntityData) -> automata_physics::Collider3D {
     let (center, size) = mesh_bounds(data).unwrap_or((glam::Vec3::ZERO, glam::Vec3::ONE));
-    let scale = glam::Vec3::from(data.transform.map_or([1.0; 3], |t| t.scale));
-    let ext = (size * scale.abs()).max(glam::Vec3::splat(0.01));
-    let offset = center * scale;
-    automata_physics::Collider3D::cuboid(ext.x, ext.y, ext.z).offset(offset.to_array())
+    let ext = size.max(glam::Vec3::splat(0.01));
+    automata_physics::Collider3D::cuboid(ext.x, ext.y, ext.z).offset(center.to_array())
 }
 
 /// The model file an entity shows, if its mesh is one.
@@ -248,10 +246,7 @@ fn fit_animation(data: &mut EntityData) {
 #[must_use]
 pub fn fitted_collider(data: &EntityData) -> automata_physics::Collider3D {
     if let Some(PrimitiveData::Sphere { size }) = data.mesh_visual.as_ref().map(|m| &m.primitive) {
-        let scale = glam::Vec3::from(data.transform.map_or([1.0; 3], |t| t.scale));
-        return automata_physics::Collider3D::ball(
-            (size * 0.5 * scale.abs().max_element()).max(0.005),
-        );
+        return automata_physics::Collider3D::ball((size * 0.5).max(0.005));
     }
     let body = data.rigid_body.as_ref().map(|b| b.body_type);
     model_path(data)
@@ -1364,7 +1359,7 @@ impl Document {
         // A static collider so physics objects land on the ground in play mode.
         doc.entities[ground].data.rigid_body = Some(automata_physics::RigidBody::fixed());
         doc.entities[ground].data.collider_3d =
-            Some(automata_physics::Collider3D::cuboid(20.0, 0.2, 20.0));
+            Some(automata_physics::Collider3D::cuboid(1.0, 1.0, 1.0)); // scaled with it
         let cube = doc.add_entity_named("Cube");
         doc.entities[cube].data.transform = Some(TransformData {
             position: [0.0, 0.5, 0.0],
@@ -3966,10 +3961,10 @@ pub(crate) mod tests {
                 .collider_3d
                 .clone()
         };
-        // A cube of size 1 at scale 2: a 2 m box, centred.
+        // A cube of size 1 at scale 2: a unit box (2 m once scaled), centred.
         let c = collider(&doc).unwrap();
         assert!(
-            matches!(c.shape, automata_physics::Shape3D::Cuboid { extents } if (extents.x - 2.0).abs() < 1e-5),
+            matches!(c.shape, automata_physics::Shape3D::Cuboid { extents } if (extents.x - 1.0).abs() < 1e-5),
             "{c:?}"
         );
         assert_eq!(c.offset, [0.0; 3]);
@@ -3985,16 +3980,17 @@ pub(crate) mod tests {
         assert!(matches!(mesh.primitive, PrimitiveData::Model { .. }));
         assert!(doc.fit_collider(id));
         let c = collider(&doc).unwrap();
-        // Bounds centre (0.5, 2, 0) × scale 2 = offset (1, 4, 0).
+        // The bounds centre (0.5, 2, 0), in the model's units like the size.
         assert!(
-            (c.offset[0] - 1.0).abs() < 1e-5 && (c.offset[1] - 4.0).abs() < 1e-5,
+            (c.offset[0] - 0.5).abs() < 1e-5 && (c.offset[1] - 2.0).abs() < 1e-5,
             "{c:?}"
         );
         let automata_physics::Shape3D::Cuboid { extents } = c.shape else {
             panic!("box collider expected: {c:?}");
         };
-        // Size (1, 2, ~0) × 2 → full extents (2, 4, 0.01 floor).
-        assert!((extents.x - 2.0).abs() < 1e-5 && (extents.y - 4.0).abs() < 1e-5);
+        // Size (1, 2, ~0) → full extents (1, 2, 0.01 floor); physics
+        // scales them by 2.
+        assert!((extents.x - 1.0).abs() < 1e-5 && (extents.y - 2.0).abs() < 1e-5);
         assert!(extents.z > 0.0);
         // Without a collider there is nothing to fit.
         let bare = doc.create(CreateKind::Cube);

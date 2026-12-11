@@ -24,6 +24,7 @@ pub struct ShapePose {
     origin: Vec2,
     angle: f32,
     offset: Vec2,
+    scale: Vec2,
     z: f32,
 }
 
@@ -36,21 +37,25 @@ impl ShapePose {
             origin: Vec2::new(t.position[0], t.position[1]),
             angle: t.rotation_euler[2],
             offset: Vec2::new(c.offset[0], c.offset[1]),
+            scale: Vec2::new(t.scale[0], t.scale[1]),
             z: t.position[2],
         })
     }
 
-    /// A point in the collider's axes, in the world.
+    /// A point in the collider's axes, in the world (the collider follows
+    /// its entity's scale).
     #[must_use]
     pub fn to_world(&self, p: Vec2) -> Vec3 {
-        let w = self.origin + Vec2::from_angle(self.angle).rotate(p + self.offset);
+        let w = self.origin + Vec2::from_angle(self.angle).rotate((p + self.offset) * self.scale);
         w.extend(self.z)
     }
 
     /// A world point in the collider's axes.
     #[must_use]
     pub fn to_local(&self, w: Vec3) -> Vec2 {
-        Vec2::from_angle(-self.angle).rotate(w.truncate() - self.origin) - self.offset
+        let inverse = |x: f32| if x.abs() > 1e-6 { 1.0 / x } else { 1.0 };
+        let unscale = Vec2::new(inverse(self.scale.x), inverse(self.scale.y));
+        Vec2::from_angle(-self.angle).rotate(w.truncate() - self.origin) * unscale - self.offset
     }
 }
 
@@ -253,6 +258,16 @@ mod tests {
         let w = pose.to_world(Vec2::new(1.0, 0.0));
         assert!((w.truncate() - Vec2::new(3.0 + 1f32.cos(), 1f32.sin())).length() < 1e-5);
         assert!((pose.to_local(w) - Vec2::new(1.0, 0.0)).length() < 1e-5);
+    }
+
+    #[test]
+    fn poses_follow_the_entity_scale_like_physics() {
+        let (d, mut t) = entity(Collider2D::segment(Vec2::ZERO, Vec2::X), 3.0, 0.0);
+        t.scale = [2.0, 3.0, 1.0];
+        let pose = ShapePose::new(&d, &t).unwrap();
+        let w = pose.to_world(Vec2::new(1.0, 1.0));
+        assert!((w.truncate() - Vec2::new(5.0, 3.0)).length() < 1e-5);
+        assert!((pose.to_local(w) - Vec2::new(1.0, 1.0)).length() < 1e-5);
     }
 
     #[test]

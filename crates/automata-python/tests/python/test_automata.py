@@ -1460,7 +1460,7 @@ def test_engine_scripts_splash_the_water():
 def test_scene_ron_round_trip_staged():
     scene = _kitchen_sink_scene()
     text = scene.to_ron()
-    assert "version: 1" in text
+    assert "version: 2" in text
     assert 'name: Some("crate")' in text
 
     loaded = at.Scene.from_ron(text)
@@ -1600,7 +1600,7 @@ def test_game_save_scene_captures_the_live_world(tmp_path):
             at.Entity("floor")
             .add(at.Transform(scale=(20, 1, 20)))
             .add(at.RigidBody.fixed())
-            .add(at.Collider3D.cuboid(20, 1, 20))
+            .add(at.Collider3D.cuboid(1, 1, 1))
         )
         .add(
             at.Entity("crate")

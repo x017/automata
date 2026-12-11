@@ -1,5 +1,5 @@
 (
-    version: 1,
+    version: 2,
     entities: [
         (
             name: Some("Sun"),
@@ -84,7 +84,7 @@
             )),
             collider_3d: Some((
                 shape: Cuboid(
-                    extents: (30.0, 0.2, 30.0),
+                    extents: (1.0, 1.0, 1.0),
                 ),
                 density: 1.0,
                 friction: 0.5,
@@ -115,7 +115,7 @@
             )),
             collider_3d: Some((
                 shape: Cuboid(
-                    extents: (4.0, 2.0, 3.0),
+                    extents: (1.0, 1.0, 1.0),
                 ),
                 density: 1.0,
                 friction: 0.5,
@@ -146,7 +146,7 @@
             )),
             collider_3d: Some((
                 shape: Cuboid(
-                    extents: (0.8, 1.6, 0.8),
+                    extents: (1.0, 1.0, 1.0),
                 ),
                 density: 1.0,
                 friction: 0.5,

@@ -62,7 +62,7 @@ def wall(name, position, scale):
         .add(at.Transform(position=position, scale=scale))
         .add(at.MeshRenderer.cube(size=1.0, color=RIM, roughness=0.9))
         .add(at.RigidBody.fixed())
-        .add(at.Collider3D.cuboid(*scale))  # full size: physics ignores scale
+        .add(at.Collider3D.cuboid(1, 1, 1))  # a unit box, scaled with the wall
     )
 
 

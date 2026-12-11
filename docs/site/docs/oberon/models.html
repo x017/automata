@@ -320,10 +320,11 @@ override it. Mesh and Convex Hull appear in the menu when the entity shows a
 model, and a <strong>Model</strong> row shows which file the shape comes from. Shapes
 built from a model follow the entity's scale and the model's import
 settings by themselves.</p>
-<p>A box doesn't scale with the entity. Models are rarely centred on their
-origin (a tree's origin is at its roots), so a fitted box also gets an
-<strong>offset</strong> that centres it on the mesh. After you scale a model, press
-<strong>Fit Collider</strong> to resize the box. Fit keeps the shape you picked. Swapping
+<p>Boxes, balls and capsules scale with the entity too: their sizes and
+offset are in the model's own units, so scaling a model scales its
+collider (since 0.1.1). Models are rarely centred on their origin (a
+tree's origin is at its roots), so a fitted box also gets an <strong>offset</strong>
+that centres it on the mesh. Fit keeps the shape you picked. Swapping
 the model picks the shape again, since the old one was chosen for the old
 model.</p>
 <p>A Mesh collider on a <strong>Dynamic</strong> body shows an error. A triangle mesh has
@@ -365,11 +366,11 @@ tree = (
     .add(at.Transform(position=(<span class="tok-n">2</span>, <span class="tok-n">0</span>, -<span class="tok-n">3</span>), scale=(<span class="tok-n">1.5</span>, <span class="tok-n">1.5</span>, <span class="tok-n">1.5</span>)))
     .add(at.MeshRenderer.model(<span class="tok-s">&quot;models/tree.glb&quot;</span>))
     .add(at.RigidBody.fixed())
-    .add(at.Collider3D.cuboid(<span class="tok-n">2.2</span>, <span class="tok-n">3.6</span>, <span class="tok-n">2.2</span>).offset(<span class="tok-n">0</span>, <span class="tok-n">1.8</span>, <span class="tok-n">0</span>))
-)
+    .add(at.Collider3D.cuboid(<span class="tok-n">1.5</span>, <span class="tok-n">2.4</span>, <span class="tok-n">1.5</span>).offset(<span class="tok-n">0</span>, <span class="tok-n">1.2</span>, <span class="tok-n">0</span>))  <span class="tok-c"># model units:</span>
+)                                                             <span class="tok-c"># 2.25 × 3.6 m at 1.5</span>
 
 m = at.MeshRenderer.model(<span class="tok-s">&quot;models/crate.obj&quot;</span>, color=(<span class="tok-n">1</span>, <span class="tok-n">0.8</span>, <span class="tok-n">0.8</span>, <span class="tok-n">1</span>))
-(lo, hi) = m.bounds      <span class="tok-c"># model-space box, e.g. for sizing a collider</span></code></pre></div>
+(lo, hi) = m.bounds      <span class="tok-c"># model-space box: a collider of this size fits</span></code></pre></div>
 <p>Relative paths resolve against the scene's folder when the scene came from
 <code>Scene.load</code> / <code>run_scene</code>. Otherwise they resolve against your script's
 folder, and you can call <code>at.set_asset_root(path)</code> to choose a folder

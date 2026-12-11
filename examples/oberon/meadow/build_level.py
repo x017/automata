@@ -105,7 +105,7 @@ def build():
         .add(at.Transform(position=(0, -0.15, 0), scale=(2000, 0.3, 2000)))
         .add(at.MeshRenderer.cube(size=1.0, color=SOIL, roughness=0.95))
         .add(at.RigidBody.fixed())
-        .add(at.Collider3D.cuboid(2000, 0.3, 2000))  # full size: physics ignores scale
+        .add(at.Collider3D.cuboid(1, 1, 1))  # a unit box, scaled with the ground
     )
     scene.add(at.Entity("Meadow").add(at.Transform()).add(meadow()))
     scene.add(at.Entity("Wildflowers").add(at.Transform()).add(wildflowers()))
