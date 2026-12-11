@@ -38,9 +38,23 @@ leaving the scene. Scripts open as tabs next to the <strong>Scene</strong> tab. 
 <strong>Esc</strong> to go back to the scene view; the tab stays open.</p>
 <p><img src="../../../assets/oberon/code.png" alt="Editing a script with find" loading="lazy" decoding="async"></p>
 <h2 id="open-a-script">Open a script<a class="anchor" href="#open-a-script" aria-label="Link to this section">#</a></h2>
-<ul><li>Double-click a <code>.py</code> file in <strong>Files</strong> (left sidebar).</li><li><strong>File → New Script…</strong> / <strong>Open Script…</strong>.</li><li>Right-click an entity → <strong>Edit Script</strong>.</li><li>Click a <strong>file:line</strong> link in the Console.</li><li><strong>Ctrl+E</strong> (Go to File): type part of a script name. Open scripts come
-first, most recent first. The command palette (Ctrl+Shift+P) finds
-scripts too.</li></ul>
+<ul><li>Double-click a <code>.py</code> file in <strong>Files</strong> (left sidebar).</li><li><strong>File → New Script…</strong> / <strong>Open Script…</strong>.</li><li>Right-click an entity → <strong>Edit Script</strong>.</li><li>Click a <strong>file:line</strong> link in the Console.</li><li>Select an entity: the Inspector's <strong>Script</strong> section has an <strong>Edit</strong>
+button for its own script, the scripts on its parents, and the scripts
+that use its name (<a href="scripting.html#which-scripts-touch-this-entity">details</a>).</li><li><strong>Ctrl+E</strong> or <strong>Ctrl+Shift+F</strong>: see <a href="#find-a-script">Find a script</a>.</li></ul>
+<h2 id="find-a-script">Find a script<a class="anchor" href="#find-a-script" aria-label="Link to this section">#</a></h2>
+<p><strong>Ctrl+E</strong> (<strong>Find Script</strong>, Edit menu) lists the project's <code>.py</code> files.
+Type part of a name or a folder (<code>enemies/boss</code>). Open scripts come first,
+most recent first, and each row shows the entities the script is on
+(<code>scripts/player.py · on Player</code>). Hidden folders, virtualenvs,
+<code>__pycache__</code>, <code>target</code> and <code>vendor</code> are skipped.</p>
+<p>Press <strong>Tab</strong> to search <strong>inside</strong> the scripts with the same text, or
+open that mode straight away with <strong>Ctrl+Shift+F</strong> (<strong>Search in Scripts</strong>).
+If text is selected in the code editor, the search starts with it.</p>
+<ul><li>Each result is a line, shown as <code>path:line</code> with the match highlighted.
+<strong>Enter</strong> opens the script at that line.</li><li>A query in lower case ignores case. One capital letter makes it match
+case exactly.</li><li>Unsaved edits in open tabs are searched too.</li><li>The search needs at least two characters and lists the first 500 lines.</li></ul>
+<p>Press <strong>Tab</strong> again to go back to names. The command palette
+(Ctrl+Shift+P) finds scripts by name too.</p>
 <h2 id="tabs">Tabs<a class="anchor" href="#tabs" aria-label="Link to this section">#</a></h2>
 <p>The keys are the same as in VS Code, and they also work while the Scene
 tab is showing:</p>
@@ -91,7 +105,9 @@ has a <strong>Restart server</strong> button.</p>
 <ul><li>font size</li><li><strong>Editor scale</strong>: zooms only the code editor (text, gutter, find bar,
 popups and status line) and leaves the rest of the interface alone. You
 can also hold Ctrl and use the wheel over the editor. The whole-interface
-zoom is <strong>Settings → Appearance → Interface scale</strong>.</li><li>current-line highlight</li><li>indentation guides</li><li>whitespace markers</li><li>suggest while typing</li><li>trim trailing whitespace on save</li><li><strong>Save scripts before Play</strong>, on by default, so Play always runs what
+zoom is <strong>Settings → Appearance → Interface scale</strong>.</li><li><strong>Open script on select</strong>: <strong>Off</strong>, <strong>Tab</strong> (open the selected
+entity's script behind the Scene) or <strong>Switch</strong> (open it and show it).
+See <a href="scripting.html#which-scripts-touch-this-entity">Which scripts touch this entity?</a></li><li>current-line highlight</li><li>indentation guides</li><li>whitespace markers</li><li>suggest while typing</li><li>trim trailing whitespace on save</li><li><strong>Save scripts before Play</strong>, on by default, so Play always runs what
 you see</li></ul>
 <p>Prefer another editor? Edit the files in VS Code, Vim, or anything else.
 Oberon hot-reloads saved scripts during Play either way.</p>
@@ -99,7 +115,7 @@ Oberon hot-reloads saved scripts during Play either way.</p>
     <footer class="pager"><a class="prev" href="graphics.html"><small>Previous</small>Graphics</a><a class="next" href="ui-editor.html"><small>Next</small>The UI editor</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/oberon/code-editor.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#open-a-script">Open a script</a></li><li class="l2"><a href="#tabs">Tabs</a></li><li class="l2"><a href="#editing">Editing</a></li><li class="l2"><a href="#completion">Completion</a></li><li class="l2"><a href="#language-servers">Language servers</a></li><li class="l2"><a href="#settings">Settings</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#open-a-script">Open a script</a></li><li class="l2"><a href="#find-a-script">Find a script</a></li><li class="l2"><a href="#tabs">Tabs</a></li><li class="l2"><a href="#editing">Editing</a></li><li class="l2"><a href="#completion">Completion</a></li><li class="l2"><a href="#language-servers">Language servers</a></li><li class="l2"><a href="#settings">Settings</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

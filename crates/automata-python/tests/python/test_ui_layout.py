@@ -104,6 +104,93 @@ def update(entity, ctx):
         settings.ui_scale = float("nan")
 
 
+def test_the_hud_follows_the_players_ui_scale(tmp_path):
+    rig = Rig(tmp_path, """
+def update(entity, ctx):
+    ctx.hud.text("A", 10, 20, 24)
+    ctx.hud.rect(100, 50, 40, 20)
+    ctx.hud.image("icon.png", 5, 6)
+    ctx.hud.image("icon.png", 5, 6, (8, 8))
+    entity.state["size"] = ctx.hud.size
+    entity.state["center"] = ctx.hud.center
+    entity.state["mouse"] = ctx.hud.mouse_position
+""")
+
+    def items():
+        text = rig.text("A")
+        rect = rig.rects()[0]
+        own, sized = [i for i in rig.out.hud if i["k"] == "img"]
+        return text, rect, own, sized
+
+    rig.step((100, 60))
+    text, rect, own, sized = items()
+    assert (text["x"], text["y"], text["size"]) == (10, 20, 24)
+    assert (rect["x"], rect["y"], rect["w"], rect["h"]) == (100, 50, 40, 20)
+    assert "s" not in own
+    assert rig.state["size"] == (800, 600)
+    assert rig.state["mouse"] == (100, 60)
+
+    # The player's UI scale grows everything drawn, and the screen is
+    # smaller in HUD units, so a corner stays a corner.
+    rig.host.ctx.settings.ui_scale = 2.0
+    rig.step((100, 60))
+    text, rect, own, sized = items()
+    assert (text["x"], text["y"], text["size"]) == (20, 40, 48)
+    assert (rect["x"], rect["y"], rect["w"], rect["h"]) == (200, 100, 80, 40)
+    assert (own["x"], own["y"], own["s"]) == (10, 12, 2.0)
+    assert (sized["w"], sized["h"]) == (16, 16)
+    assert rig.state["size"] == pytest.approx((400, 300))
+    assert rig.state["center"] == pytest.approx((200, 150))
+    assert rig.state["mouse"] == pytest.approx((50, 30))
+    assert rig.host.ctx.hud.pixel_size == (800, 600)
+
+    # A fixed scale wins (1: raw pixels whatever the player picks).
+    rig.host.ctx.hud.scale = 1
+    rig.step()
+    text, *_ = items()
+    assert (text["x"], text["size"]) == (10, 24)
+    rig.host.ctx.hud.scale = None
+    assert rig.host.ctx.hud.scale == 2.0
+    with pytest.raises(ValueError):
+        rig.host.ctx.hud.scale = 0
+
+
+def test_ctrl_plus_minus_and_zero_change_the_ui_scale(tmp_path):
+    rig = Rig(tmp_path, "def update(entity, ctx):\n    entity.state['s'] = ctx.ui.scale\n")
+    settings = rig.host.ctx.settings
+    rig.step()
+    rig.tap("ctrl_left", "equal")
+    assert settings.ui_scale == pytest.approx(1.1)
+    rig.step(keys=("ctrl_left", "equal"))
+    assert any(i["k"] == "text" and i["text"] == "UI 120%" for i in rig.out.hud)
+    rig.step()
+    for _ in range(3):
+        rig.tap("ctrl_right", "minus")
+    assert settings.ui_scale == pytest.approx(0.9)
+    rig.tap("ctrl_left", "0")
+    assert settings.ui_scale == 1.0
+    # Without Ctrl, = is the game's.
+    rig.tap("equal")
+    assert settings.ui_scale == 1.0
+    # A game that uses those keys turns them off.
+    rig.host.ctx.ui.scale_keys = False
+    rig.tap("ctrl_left", "equal")
+    assert settings.ui_scale == 1.0
+
+
+def test_oberons_preview_overrides_the_ui_scale_without_saving_it(tmp_path):
+    rig = Rig(tmp_path, "def update(entity, ctx):\n    entity.state['s'] = ctx.ui.scale\n")
+    settings = rig.host.ctx.settings
+    settings.ui_scale = 1.2
+    settings._preview_ui_scale = 2.0
+    rig.step()
+    assert rig.state["s"] == 2.0
+    assert settings._ui_scale == pytest.approx(1.2), "the player's setting is kept"
+    settings._preview_ui_scale = None
+    rig.step()
+    assert rig.state["s"] == pytest.approx(1.2)
+
+
 def test_place_puts_boxes_against_the_edges(tmp_path):
     rig = Rig(tmp_path, "def update(entity, ctx):\n    pass\n")
     rig.step()

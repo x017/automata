@@ -839,6 +839,9 @@ class Runner:
                 host.ctx.input.touch_controls.set(**json.loads(touch))
             except (ValueError, TypeError) as exc:
                 self.backend.log("warn", f"build.ron touch_controls: {exc}")
+        # Ctrl+= / Ctrl+- / Ctrl+0 zoom Oberon itself; the game UI scale
+        # has Ctrl+Alt+= / - / 0 (sent as "uis").
+        host._editor_keys = True
         self.replays.attach(host)
         return host
 
@@ -946,6 +949,12 @@ class Runner:
         self.backend.net = msg.get("net")
         self.backend.water = msg.get("water", [])
         self.backend.gfx = msg.get("gfx")
+        # Oberon's game UI scale preview (absent: the game's own setting).
+        uis = msg.get("uis")
+        settings = self.host.ctx.settings
+        settings._preview_ui_scale = (
+            min(max(float(uis), 0.5), 3.0) if isinstance(uis, (int, float)) else None
+        )
         # The cutscene playing ({"path", "time", ...}) and its recent news.
         self.backend.cutscene = msg.get("cut")
         # The scene's weather ({"cur", "tgt", "preset", "fade", "strikes"}).

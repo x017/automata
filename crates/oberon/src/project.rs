@@ -40,6 +40,9 @@ pub struct Prefs {
     pub autosave_secs: u64,
     /// Interface zoom on top of the display's scale factor (1.0 = 100%).
     pub ui_scale: f32,
+    /// The game UI scale Play previews (`ctx.settings.ui_scale` while
+    /// scripts run); `None` keeps the game's own setting.
+    pub game_ui_scale: Option<f32>,
     /// Show the shortcut hints in the status bar.
     pub status_hints: bool,
     /// Script editor settings.
@@ -77,6 +80,7 @@ impl Default for Prefs {
             language_server: None,
             autosave_secs: 60,
             ui_scale: 1.0,
+            game_ui_scale: None,
             status_hints: true,
             editor: crate::code::EditorSettings::default(),
             graphics_quality: automata_renderer::GraphicsQuality::default(),

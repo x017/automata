@@ -29,6 +29,8 @@ pub enum HudItem {
         center: (f32, f32),
         /// Size in pixels (`None` = the image's own size).
         size: Option<(f32, f32)>,
+        /// Times the image's own size when `size` is `None`.
+        scale: f32,
         /// Tint.
         color: [f32; 4],
         /// Counter-clockwise rotation in radians.
@@ -190,8 +192,10 @@ impl PyScreen {
     }
 
     /// Draws an image file centred at `(x, y)` this frame. `size` defaults
-    /// to the image's own; relative paths resolve against the scene folder.
-    #[pyo3(signature = (path, x, y, size=None, color=(1.0, 1.0, 1.0, 1.0), rotation=0.0))]
+    /// to the image's own, times `scale`; relative paths resolve against
+    /// the scene folder.
+    #[pyo3(signature = (path, x, y, size=None, color=(1.0, 1.0, 1.0, 1.0), rotation=0.0, scale=1.0))]
+    #[allow(clippy::too_many_arguments)]
     fn image(
         &self,
         path: &str,
@@ -200,12 +204,18 @@ impl PyScreen {
         size: Option<(f32, f32)>,
         color: (f32, f32, f32, f32),
         rotation: f32,
+        scale: f32,
     ) {
         let path = self.resolve(path);
         self.queue.borrow_mut().items.push(HudItem::Image {
             path,
             center: (x, y),
             size,
+            scale: if scale.is_finite() && scale > 0.0 {
+                scale
+            } else {
+                1.0
+            },
             color: color4(color),
             rotation,
         });
@@ -421,6 +431,7 @@ impl HudTextures {
                 path,
                 center,
                 size,
+                scale,
                 color,
                 rotation,
             } => {
@@ -431,6 +442,9 @@ impl HudTextures {
                     .rotation(*rotation);
                 if let Some((w, h)) = size {
                     sprite = sprite.size(Vec2::new(*w, *h));
+                } else {
+                    // Its own size, times the HUD's scale (1 = as is).
+                    sprite.size *= *scale;
                 }
                 Some(sprite)
             }

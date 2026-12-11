@@ -12,9 +12,31 @@ leaving the scene. Scripts open as tabs next to the **Scene** tab. Press
 - **File → New Script…** / **Open Script…**.
 - Right-click an entity → **Edit Script**.
 - Click a **file:line** link in the Console.
-- **Ctrl+E** (Go to File): type part of a script name. Open scripts come
-  first, most recent first. The command palette (Ctrl+Shift+P) finds
-  scripts too.
+- Select an entity: the Inspector's **Script** section has an **Edit**
+  button for its own script, the scripts on its parents, and the scripts
+  that use its name ([details](scripting.md#which-scripts-touch-this-entity)).
+- **Ctrl+E** or **Ctrl+Shift+F**: see [Find a script](#find-a-script).
+
+## Find a script
+
+**Ctrl+E** (**Find Script**, Edit menu) lists the project's `.py` files.
+Type part of a name or a folder (`enemies/boss`). Open scripts come first,
+most recent first, and each row shows the entities the script is on
+(`scripts/player.py · on Player`). Hidden folders, virtualenvs,
+`__pycache__`, `target` and `vendor` are skipped.
+
+Press **Tab** to search **inside** the scripts with the same text, or
+open that mode straight away with **Ctrl+Shift+F** (**Search in Scripts**).
+If text is selected in the code editor, the search starts with it.
+- Each result is a line, shown as `path:line` with the match highlighted.
+  **Enter** opens the script at that line.
+- A query in lower case ignores case. One capital letter makes it match
+  case exactly.
+- Unsaved edits in open tabs are searched too.
+- The search needs at least two characters and lists the first 500 lines.
+
+Press **Tab** again to go back to names. The command palette
+(Ctrl+Shift+P) finds scripts by name too.
 
 ## Tabs
 
@@ -107,6 +129,9 @@ has a **Restart server** button.
   popups and status line) and leaves the rest of the interface alone. You
   can also hold Ctrl and use the wheel over the editor. The whole-interface
   zoom is **Settings → Appearance → Interface scale**.
+- **Open script on select**: **Off**, **Tab** (open the selected
+  entity's script behind the Scene) or **Switch** (open it and show it).
+  See [Which scripts touch this entity?](scripting.md#which-scripts-touch-this-entity)
 - current-line highlight
 - indentation guides
 - whitespace markers

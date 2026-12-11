@@ -58,6 +58,8 @@ pub mod profiler;
 pub mod project_panel;
 mod projectile_ui;
 pub mod replay_bar;
+pub mod scale;
+pub mod script_links;
 pub mod settings;
 mod shader_graph_canvas;
 pub mod shader_graph_editor;
@@ -1406,6 +1408,9 @@ pub struct Ui {
     out: Vec<Intent>,
     /// The command palette, while open.
     palette: Option<palette::Palette>,
+    /// The Inspector's scan of scripts naming the selection, and Open
+    /// script on select's last selection.
+    script_links: script_links::ScriptLinkState,
     /// The Settings page shown last.
     settings_page: settings::SettingsPage,
     /// A tooltip requested this frame: anchor and text.
@@ -1541,6 +1546,7 @@ impl Ui {
             clip: (0.0, f32::INFINITY),
             out: Vec::new(),
             palette: None,
+            script_links: script_links::ScriptLinkState::default(),
             settings_page: settings::SettingsPage::default(),
             tip_request: None,
             tip_since: None,
@@ -2004,6 +2010,7 @@ impl Ui {
         self.raw = pointer;
         self.p = pointer;
         self.clip = (0.0, h);
+        self.follow_selection_script(doc);
         self.bar_click_consumed = false;
         self.timeline_frame(doc);
 
@@ -9505,7 +9512,14 @@ mod tests {
             .step_by(5)
         {
             ui.menu = None;
+            // The Script section is below; clicking its header folds it,
+            // which would scroll everything above. Keep it open and put
+            // the scroll back.
+            let scroll = ui.inspector_scroll;
             click(&mut ui, &mut c, &doc, value_x + 9.0, y as f32);
+            if ui.collapsed.remove("Script") {
+                ui.inspector_scroll = scroll;
+            }
             if ui.anim_preview.is_some_and(|p| p.playing && p.id == id) {
                 button_y = Some(y as f32);
                 break;

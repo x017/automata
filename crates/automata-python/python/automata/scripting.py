@@ -526,7 +526,12 @@ class _EngineBackend(api.Backend):
             color = tuple(item["c"])
             if item["k"] == "img":
                 size = (item["w"], item["h"]) if "w" in item else None
-                ctx.screen.image(item["path"], item["x"], item["y"], size, color, item["rot"])
+                if "s" in item:  # the HUD scale, for an image at its own size
+                    ctx.screen.image(item["path"], item["x"], item["y"], size, color, item["rot"],
+                                     scale=item["s"])
+                else:
+                    ctx.screen.image(item["path"], item["x"], item["y"], size, color,
+                                     item["rot"])
             elif item["k"] == "text":
                 shadow, outline = item.get("shadow"), item.get("outline")
                 ctx.screen.text(

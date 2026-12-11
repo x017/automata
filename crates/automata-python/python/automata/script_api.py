@@ -2532,20 +2532,20 @@ class TouchControls:
             ox, oy = s.origin if active else s.rest
             r = s.radius
             base = 2 * r
-            hud.image("builtin:circle", ox, oy, (base, base), (*white, 0.14 if active else 0.08))
-            hud.image("builtin:ring", ox, oy, (base, base), (*white, 0.45 if active else 0.25))
+            hud._image("builtin:circle", ox, oy, (base, base), (*white, 0.14 if active else 0.08))
+            hud._image("builtin:ring", ox, oy, (base, base), (*white, 0.45 if active else 0.25))
             vx, vy = s.vector
             knob = 0.9 * r
-            hud.image("builtin:circle", ox + vx * r * 0.6, oy - vy * r * 0.6, (knob, knob),
+            hud._image("builtin:circle", ox + vx * r * 0.6, oy - vy * r * 0.6, (knob, knob),
                       (*white, 0.55 if active else 0.3))
         for b in self._buttons:
             down = bool(b.fingers)
             x, y = b.center
             d = 2 * b.radius
-            hud.image("builtin:circle", x, y, (d, d), (*white, 0.4 if down else 0.15))
-            hud.image("builtin:ring", x, y, (d, d), (*white, 0.7 if down else 0.4))
+            hud._image("builtin:circle", x, y, (d, d), (*white, 0.4 if down else 0.15))
+            hud._image("builtin:ring", x, y, (d, d), (*white, 0.7 if down else 0.4))
             size = min(0.5 * b.radius, 1.5 * b.radius / max(1.0, _text_ems(b.label)))
-            hud.text(b.label, x, y, size, (*white, 0.95 if down else 0.8), "center",
+            hud._text(b.label, x, y, size, (*white, 0.95 if down else 0.8), "center",
                      shadow=True)
 
 
@@ -2593,7 +2593,7 @@ class Input:
         raw = list(fn()) if fn is not None else []
         self._raw_touches = raw
         ui = self._ui
-        self.touch_controls._update(raw, ui._hud.size if ui is not None else (1280, 720),
+        self.touch_controls._update(raw, ui._hud._pixels if ui is not None else (1280, 720),
                                     ui is not None and "left" in ui._captured)
 
     def _strength(self, name):
@@ -5225,18 +5225,80 @@ class Audio:
 class Hud:
     """``ctx.hud``: draw images and rectangles over the game this frame.
 
-    Coordinates are screen pixels from the top-left; shapes are placed by
+    Coordinates are HUD units from the top-left; shapes are placed by
     their centre. Call every frame you want them shown.
+
+    A HUD unit is ``scale`` screen pixels: the player's
+    ``ctx.settings.ui_scale`` (1 unless they change it, in a settings menu
+    or with Ctrl+= / Ctrl+- / Ctrl+0), so everything drawn here grows and
+    shrinks with it, like ``ctx.ui``. ``size`` and ``center`` are in HUD
+    units too, and ``mouse_position`` gives the cursor in them.
     """
 
     def __init__(self):
         self._items = []
-        self.size = (1280, 720)
+        #: The screen in pixels.
+        self._pixels = (1280, 720)
         self._strings = None
+        self._settings = None
+        self._input = None
+        self._scale = None
+
+    @property
+    def scale(self) -> float:
+        """Screen pixels per HUD unit: ``ctx.settings.ui_scale`` unless set
+        here. Assign a number to fix it (``ctx.hud.scale = 1`` draws in
+        raw pixels whatever the player picks), or None to follow the
+        setting again."""
+        if self._scale is not None:
+            return self._scale
+        if self._settings is not None:
+            return max(float(self._settings.ui_scale), 0.05)
+        return 1.0
+
+    @scale.setter
+    def scale(self, v: float | None) -> None:
+        if v is None:
+            self._scale = None
+            return
+        v = float(v)
+        if not (v > 0 and math.isfinite(v)):
+            raise ValueError(f"hud scale must be a positive number, not {v!r}")
+        self._scale = v
+
+    @property
+    def size(self) -> tuple[float, float]:
+        """The screen in HUD units (in pixels at scale 1)."""
+        s = self.scale
+        w, h = self._pixels
+        if s == 1.0:
+            return (w, h)
+        return (w / s, h / s)
+
+    @size.setter
+    def size(self, v) -> None:
+        s = self.scale
+        self._pixels = (v[0] * s, v[1] * s) if s != 1.0 else (v[0], v[1])
+
+    @property
+    def pixel_size(self) -> tuple[int, int]:
+        """The screen in pixels, whatever the scale."""
+        return (int(self._pixels[0]), int(self._pixels[1]))
 
     @property
     def center(self) -> tuple[float, float]:
-        return (self.size[0] / 2.0, self.size[1] / 2.0)
+        w, h = self.size
+        return (w / 2.0, h / 2.0)
+
+    @property
+    def mouse_position(self) -> tuple[float, float] | None:
+        """The cursor in HUD units, or None (see
+        ``ctx.input.mouse_position``, which is in pixels)."""
+        pos = self._input.mouse_position if self._input is not None else None
+        if pos is None:
+            return None
+        s = self.scale
+        return (pos[0] / s, pos[1] / s)
 
     def image(
         self,
@@ -5247,10 +5309,24 @@ class Hud:
         color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0),
         rotation: float = 0.0,
     ) -> None:
+        """Draws an image file centred at ``(x, y)`` this frame. ``size``
+        is ``(width, height)`` (None: the image's own size, in pixels at
+        scale 1)."""
+        s = self.scale
+        if size is not None:
+            size = (float(size[0]) * s, float(size[1]) * s)
+        self._image(path, float(x) * s, float(y) * s, size, color, rotation, s)
+
+    def _image(self, path, x, y, size=None, color=(1.0, 1.0, 1.0, 1.0), rotation=0.0,
+               own_scale=1.0):
+        """``image`` in screen pixels (``own_scale`` sizes an image drawn at
+        its own size)."""
         item = {"k": "img", "path": str(path), "x": float(x), "y": float(y),
                 "c": list(_vec(color, 4)), "rot": float(rotation)}
         if size is not None:
             item["w"], item["h"] = float(size[0]), float(size[1])
+        elif own_scale != 1.0:
+            item["s"] = float(own_scale)
         self._items.append(item)
 
     def rect(
@@ -5261,6 +5337,12 @@ class Hud:
         height: float,
         color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0),
     ) -> None:
+        """Draws a solid rectangle centred at ``(x, y)`` this frame."""
+        s = self.scale
+        self._rect(float(x) * s, float(y) * s, float(width) * s, float(height) * s, color)
+
+    def _rect(self, x, y, width, height, color=(1.0, 1.0, 1.0, 1.0)):
+        """``rect`` in screen pixels."""
         self._items.append({"k": "rect", "x": float(x), "y": float(y), "w": float(width),
                             "h": float(height), "c": list(_vec(color, 4))})
 
@@ -5278,7 +5360,8 @@ class Hud:
     ) -> None:
         """Draws ``text`` this frame.
 
-        ``size`` is the line height in pixels. ``align`` says where ``x``
+        ``size`` is the line height in HUD units (pixels at ``scale`` 1),
+        like ``x`` and ``y``. ``align`` says where ``x``
         sits on each line: ``"left"`` (its left edge), ``"center"`` or
         ``"right"``. Lines (split on ``\\n``) are centred vertically on
         ``y``. ``shadow`` and ``outline`` take a colour, or True for
@@ -5287,6 +5370,16 @@ class Hud:
         the built-in font). Characters the font lacks are drawn with the
         language's font (``ctx.tr.font()``), then the built-in font.
         """
+        size = float(size)
+        if not (size > 0 and math.isfinite(size)):
+            raise ValueError("text size must be a positive number")
+        s = self.scale
+        self._text(text, float(x) * s, float(y) * s, size * s, color, align, shadow, outline,
+                   font)
+
+    def _text(self, text, x, y, size=24.0, color=(1.0, 1.0, 1.0, 1.0), align="left",
+              shadow=None, outline=None, font=None):
+        """``text`` in screen pixels."""
         a = str(align).lower()
         if a == "centre":
             a = "center"
@@ -6176,6 +6269,11 @@ class Ui:
         self._strings: Strings | None = None
         #: Colours and text size (see :class:`UiTheme`).
         self.theme = UiTheme()
+        #: Ctrl+= / Ctrl+- / Ctrl+0 (Cmd on a Mac) make the game's UI and
+        #: HUD bigger, smaller, or 100% again: they change and save
+        #: ``ctx.settings.ui_scale``. Set False if the game uses those keys.
+        #: (In Oberon's Play the editor keeps Ctrl+=; use Ctrl+Alt+= there.)
+        self.scale_keys = True
         #: The screen size the UI is laid out for, like ``(1280, 720)``:
         #: UI units are scaled so that size fits the real screen (the other
         #: side gets more room). None: UI units are screen pixels.
@@ -6401,7 +6499,7 @@ class Ui:
         if self.design_size is not None:
             dw, dh = float(self.design_size[0]), float(self.design_size[1])
             if dw > 0 and dh > 0:
-                w, h = self._hud.size
+                w, h = self._hud._pixels
                 s = min(w / dw, h / dh)
         if self._settings is not None:
             s *= self._settings.ui_scale
@@ -6412,7 +6510,7 @@ class Ui:
         """The screen in UI units: ``design_size`` stretched to the
         screen's shape (or the screen in pixels)."""
         s = self.scale
-        w, h = self._hud.size
+        w, h = self._hud._pixels
         return (w / s, h / s)
 
     @property
@@ -6883,7 +6981,7 @@ class Ui:
     def _rect(self, x, y, w, h, color):
         s = self.scale
         n = len(self._hud._items)
-        self._hud.rect(x * s, y * s, w * s, h * s, _linear(color))
+        self._hud._rect(x * s, y * s, w * s, h * s, _linear(color))
         self._tag(n)
 
     def _text(self, text, x, y, size, color, align, shadow=None, outline=None, font=None):
@@ -6895,8 +6993,8 @@ class Ui:
             font = self.theme.font
         s = self.scale
         n = len(self._hud._items)
-        self._hud.text(text, x * s, y * s, size * s, _linear(color), align, shadow, outline,
-                       font)
+        self._hud._text(text, x * s, y * s, size * s, _linear(color), align, shadow, outline,
+                        font)
         self._tag(n)
 
     # -- widgets --
@@ -7133,7 +7231,7 @@ class Ui:
         x, y, w, h = self._place("image", x, y, width, height, 64.0, 64.0)
         s = self.scale
         n = len(self._hud._items)
-        self._hud.image(path, (x + w / 2) * s, (y + h / 2) * s, (w * s, h * s), _linear(color))
+        self._hud._image(path, (x + w / 2) * s, (y + h / 2) * s, (w * s, h * s), _linear(color))
         self._tag(n)
 
 
@@ -8986,6 +9084,9 @@ class Settings:
         self._loaded = False
         self._volume = None
         self._ui_scale = None
+        # Oberon's game UI scale preview: wins over the saved setting
+        # without changing it.
+        self._preview_ui_scale = None
         self._graphics = None
         self._language = None
         self._strings = None
@@ -9066,8 +9167,12 @@ class Settings:
 
     @property
     def ui_scale(self) -> float:
-        """How big ``ctx.ui`` draws, 0.5 to 3 (1, the default, is the size
-        the game was made at): for players on phones or big screens."""
+        """How big ``ctx.ui`` and ``ctx.hud`` draw, 0.5 to 3 (1, the
+        default, is the size the game was made at): for players on phones
+        or big screens. Players change it with Ctrl+= / Ctrl+- / Ctrl+0
+        too (see ``ctx.ui.scale_keys``)."""
+        if self._preview_ui_scale is not None:
+            return self._preview_ui_scale
         v = self._load()._ui_scale
         return 1.0 if v is None else v
 
@@ -10380,7 +10485,7 @@ class World:
 
         def update(self, dt):
             if not ctx.world.ready:
-                ctx.hud.text("Loading…", (20, 20))      # cells still coming in
+                ctx.hud.text("Loading…", 20, 20)        # cells still coming in
             if ctx.input.just_pressed("f5"):
                 ctx.world.save()                         # into ctx.save["world"]
 
@@ -10573,6 +10678,8 @@ class Context:
         self.steam = _steam_client(host.backend.log)
         self.settings._strings = self.tr
         self.hud._strings = self.tr
+        self.hud._settings = self.settings
+        self.hud._input = self.input
         self.input._settings = self.settings
         self.ui._settings = self.settings
         self.ui._strings = self.tr
@@ -12514,13 +12621,14 @@ class ScriptHost:
         self._begin_time(delta)
         self.ctx.physics._new_frame()
         if screen:
-            self.ctx.hud.size = (int(screen[0]), int(screen[1]))
+            self.ctx.hud._pixels = (int(screen[0]), int(screen[1]))
         news = self._begin_cutscene()
         self._begin_world()
         self._weather = _UNREAD
         self._shots = _UNREAD
         self._shot_hits = []
         self.ctx.ui._begin()
+        self._ui_scale_keys()
         self.ctx.input._begin_touch()
         self.ctx.input._begin_device()
         self.ctx.input._begin_buffer(t.real_delta)
@@ -13020,6 +13128,44 @@ class ScriptHost:
             self._cutscene_seen = seq
             self.publish(Message(f"cutscene:{channel}", path, None, channel))
 
+    def _ui_scale_keys(self):
+        """Ctrl+= / Ctrl+- / Ctrl+0 (``ctx.ui.scale_keys``): the player's
+        UI scale, saved like any setting."""
+        if not self.ctx.ui.scale_keys or getattr(self, "_editor_keys", False):
+            return
+        src = self.ctx.input._src
+        down = getattr(src, "key_down", None)
+        pressed = getattr(src, "key_pressed", None)
+        if down is None or pressed is None:
+            return
+        if not any(down(k) for k in ("ctrl_left", "ctrl_right", "super_left", "super_right")):
+            return
+        st = self.ctx.settings
+        if pressed("equal") or pressed("numpad_add"):
+            st.ui_scale = round(math.floor(st.ui_scale * 10.0 + 1e-6) / 10.0 + 0.1, 2)
+        elif pressed("minus") or pressed("numpad_subtract"):
+            st.ui_scale = round(math.ceil(st.ui_scale * 10.0 - 1e-6) / 10.0 - 0.1, 2)
+        elif pressed("0") or pressed("numpad_0"):
+            st.ui_scale = 1.0
+        else:
+            return
+        self._scale_toast = (f"UI {round(st.ui_scale * 100)}%", self.ctx.time.elapsed + 1.2)
+
+    def _draw_scale_toast(self):
+        """A moment of "UI 120%" in the top-right corner after a scale key."""
+        toast = getattr(self, "_scale_toast", None)
+        if toast is None:
+            return
+        text, until = toast
+        left = until - self.ctx.time.elapsed
+        if left <= 0.0 or left > 5.0:
+            self._scale_toast = None
+            return
+        w, _ = self.ctx.hud._pixels
+        a = min(1.0, left / 0.3)
+        self.ctx.hud._text(text, w - 24.0, 36.0, 26.0, (1.0, 1.0, 1.0, a), "right",
+                           shadow=(0.0, 0.0, 0.0, 0.6 * a))
+
     def _draw_cutscene(self):
         """The playing cutscene's letterbox bars, fade and subtitle, over
         everything (the bars under the subtitle)."""
@@ -13127,6 +13273,7 @@ class ScriptHost:
         self.ctx.ui._layer_items(self.ctx.hud._items)
         self.ctx.input.touch_controls._draw(self.ctx.hud)
         self._draw_cutscene()
+        self._draw_scale_toast()
         inp = self.ctx.input
         while isinstance(inp._src, _HeldInput):
             inp._src = inp._src._live

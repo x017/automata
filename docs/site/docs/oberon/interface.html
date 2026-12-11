@@ -128,7 +128,10 @@ Scatter, Terrain, Particle Emitter.</li><li><em>Physics</em>: Rigidbody, Collide
 Zone, Hit Volume, Projectile, Vehicle, Ragdoll, Physics Settings (the
 scene's physics rate, Smooth Motion and collision layers).</li><li><em>Characters and AI</em>: Attach To Bone, Nav Agent, Navigation, Nav Link.</li><li><em>Sound, video and cutscenes</em>: Audio Source, Video Player, Cutscene
 Player.</li><li><em>2D</em>: Sprite, Tilemap, Camera 2D, Follow Camera 2D, Collider 2D.</li><li><em>Level building and multiplayer</em>: Prefab Brush, Snap Point, Network
-Object.</li><li><em>Script</em>.</li></ul>
+Object.</li><li><em>Script</em>: every entity has this section. It shows the entity's own
+script, or <strong>Add Script</strong> (makes <code>scripts/&lt;name&gt;.py</code> and attaches it),
+plus <strong>Edit</strong> links to the scripts on its parents and the ones that
+use its name (<a href="scripting.html#which-scripts-touch-this-entity">details</a>).</li></ul>
 <p>Colliders, solid tilemaps
 and solid terrain have a <strong>Layer</strong> row. Rigidbodies have <strong>Lock Move</strong>,
 <strong>Lock Turn</strong>, <strong>Fast</strong> and <strong>Max Speed</strong>; colliders a <strong>One-Way</strong> box,
@@ -199,6 +202,16 @@ side shows shortcut hints for whatever has focus. You can turn the hints
 off in <strong>Settings → Appearance</strong>. While the <a href="editor-link.html">editor link</a>
 is on, an <strong>AI link</strong> badge sits at the right end. Its dot shows whether a
 tool is connected, and clicking it opens <strong>Settings → AI Link</strong>.</p>
+<h2 id="interface-scale">Interface scale<a class="anchor" href="#interface-scale" aria-label="Link to this section">#</a></h2>
+<p><strong>Ctrl+=</strong> / <strong>Ctrl+-</strong> / <strong>Ctrl+0</strong> make the whole editor 10% bigger,
+10% smaller, or 100% again, on top of your display's scaling (60% to 250%).
+<strong>Window → Interface Bigger / Smaller / 100%</strong> do the same. <strong>Settings →
+Appearance</strong> has presets (75%, 90%, 100%, 125%, 150%, 200%), and so does
+the command palette: type <code>interface 125</code>.</p>
+<p>The same page sets the <strong>Game UI scale in Play</strong>: how big your game's
+<code>ctx.ui</code> and <code>ctx.hud</code> draw while you play it in the editor
+(<strong>Ctrl+Alt+=</strong> / <strong>Ctrl+Alt+-</strong>, <strong>Ctrl+Alt+0</strong> for the game's own
+setting). See <a href="scripting.html#scaling-to-any-screen">Scaling to any screen</a>.</p>
 <h2 id="when-something-goes-wrong">When something goes wrong<a class="anchor" href="#when-something-goes-wrong" aria-label="Link to this section">#</a></h2>
 <p>If Oberon hits a bug, it doesn't close: the <strong>Console</strong> shows an error
 ("Oberon hit a bug and skipped what it was doing: …"), and your scene and
@@ -211,7 +224,7 @@ to <code>.oberon/autosave.ron</code> in the project.</p>
     <footer class="pager"><a class="prev" href="index.html"><small>Previous</small>Introduction</a><a class="next" href="command-line.html"><small>Next</small>The oberon command</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/oberon/interface.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#top-bar">Top bar</a></li><li class="l2"><a href="#hierarchy">Hierarchy</a></li><li class="l2"><a href="#files">Files</a></li><li class="l2"><a href="#file-browser">File browser</a></li><li class="l2"><a href="#scene-view">Scene view</a></li><li class="l2"><a href="#inspector">Inspector</a></li><li class="l3"><a href="#surfaces">Surfaces</a></li><li class="l2"><a href="#graphics">Graphics</a></li><li class="l2"><a href="#layers">Layers</a></li><li class="l2"><a href="#world">World</a></li><li class="l2"><a href="#console">Console</a></li><li class="l2"><a href="#assets">Assets</a></li><li class="l2"><a href="#play-mode">Play mode</a></li><li class="l2"><a href="#status-bar">Status bar</a></li><li class="l2"><a href="#when-something-goes-wrong">When something goes wrong</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#top-bar">Top bar</a></li><li class="l2"><a href="#hierarchy">Hierarchy</a></li><li class="l2"><a href="#files">Files</a></li><li class="l2"><a href="#file-browser">File browser</a></li><li class="l2"><a href="#scene-view">Scene view</a></li><li class="l2"><a href="#inspector">Inspector</a></li><li class="l3"><a href="#surfaces">Surfaces</a></li><li class="l2"><a href="#graphics">Graphics</a></li><li class="l2"><a href="#layers">Layers</a></li><li class="l2"><a href="#world">World</a></li><li class="l2"><a href="#console">Console</a></li><li class="l2"><a href="#assets">Assets</a></li><li class="l2"><a href="#play-mode">Play mode</a></li><li class="l2"><a href="#status-bar">Status bar</a></li><li class="l2"><a href="#interface-scale">Interface scale</a></li><li class="l2"><a href="#when-something-goes-wrong">When something goes wrong</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

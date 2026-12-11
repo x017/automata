@@ -72,6 +72,7 @@ pub mod project;
 pub mod pyenv;
 pub mod render;
 pub mod replay;
+pub mod script_search;
 pub mod sounds;
 pub mod text;
 pub mod theme;

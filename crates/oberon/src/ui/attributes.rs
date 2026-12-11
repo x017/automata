@@ -11,7 +11,7 @@ use super::{
     TextEdit, Ui,
 };
 use crate::canvas::Canvas;
-use crate::doc::{Document, EntityEntry};
+use crate::doc::EntityEntry;
 use crate::fields;
 use crate::theme::{color, layout};
 
@@ -148,94 +148,6 @@ impl Ui {
                 attr: Some((s.key, s.value)),
             });
         }
-    }
-
-    /// The attached-script section. Returns the y after it.
-    pub(super) fn script_section(
-        &mut self,
-        canvas: &mut Canvas,
-        doc: &Document,
-        e: &EntityEntry,
-        x: f32,
-        y: f32,
-        w: f32,
-    ) -> f32 {
-        let Some(script) = &e.data.script else {
-            return y;
-        };
-        let (mut y, open) = self.section(canvas, x, y, w, "Script", e.id, None, false);
-        if !open {
-            return y;
-        }
-        let editing = self.play == PlayState::Editing;
-        let path = doc.resolve(&script.path);
-        let exists = path.is_file();
-        if self.row_visible(Rect::new(x, y, w, layout::FIELD_H)) {
-            self.row_label(canvas, x, y, "File");
-            let r = Rect::new(x + layout::LABEL_W, y, w - layout::LABEL_W, layout::FIELD_H);
-            canvas.fill_rounded(r.x, r.y, r.w, r.h, 3.0, color::field());
-            canvas.stroke_rounded(r.x, r.y, r.w, r.h, 3.0, color::border(), 1.0);
-            canvas.text_clipped(
-                r.x + 6.0,
-                r.y + 3.0,
-                layout::FONT_SIZE,
-                &script.path,
-                if exists {
-                    color::accent_soft()
-                } else {
-                    color::danger()
-                },
-                r.w - 12.0,
-            );
-            if self.hot(r) {
-                self.cursor = CursorHint::Pointer;
-                if self.p.double_click {
-                    self.out.push(Intent::OpenScript(path.clone()));
-                }
-            }
-        }
-        y += layout::ROW_STEP;
-        if !exists && self.row_visible(Rect::new(x, y, w, 16.0)) {
-            canvas.text(
-                x,
-                y,
-                layout::SMALL_SIZE,
-                "File not found (Edit creates it)",
-                color::danger(),
-            );
-            y += 18.0;
-        }
-        let bw = (w - layout::LABEL_W - 6.0) / 2.0;
-        let edit_r = Rect::new(x + layout::LABEL_W, y, bw, 22.0);
-        if self.row_visible(edit_r) {
-            if self.button(canvas, edit_r, "Edit Script", ButtonStyle::Accent) {
-                self.out.push(if exists {
-                    Intent::OpenScript(path)
-                } else {
-                    Intent::NewScript(path)
-                });
-            }
-            let detach = Rect::new(edit_r.x + bw + 6.0, y, bw, 22.0);
-            let style = if editing {
-                ButtonStyle::Normal
-            } else {
-                ButtonStyle::Disabled
-            };
-            if self.button(canvas, detach, "Detach", style) {
-                self.out.push(Intent::DetachScript(e.id));
-            }
-        }
-        y += 28.0;
-        for line in [
-            "update(entity, ctx) runs every frame in Play;",
-            "start(entity, ctx) once.",
-        ] {
-            if self.row_visible(Rect::new(x, y, w, 16.0)) {
-                canvas.text(x, y, layout::SMALL_SIZE, line, color::text_dim());
-            }
-            y += 16.0;
-        }
-        y + 8.0
     }
 
     /// The custom attributes section. Returns the y after it.

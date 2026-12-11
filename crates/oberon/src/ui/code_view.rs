@@ -195,6 +195,11 @@ impl Ui {
             match ev {
                 CodeEvent::Info(m) => self.log(LogLevel::Info, m),
                 CodeEvent::Error(m) => self.log(LogLevel::Error, m),
+                CodeEvent::Saved(path) => {
+                    // The Inspector's "used by name" lines may have moved.
+                    self.forget_script_refs();
+                    self.code_requests.push(CodeEvent::Saved(path));
+                }
                 other => self.code_requests.push(other),
             }
         }
@@ -2129,7 +2134,7 @@ mod tests {
         ui.project_root.clone_from(&dir);
         ui.open_code(&paths[0], None);
         ui.open_code(&paths[1], None);
-        ui.open_quick_open();
+        ui.open_quick_open(&crate::doc::Document::starter());
         let p = ui.palette.as_ref().unwrap();
         let m = p.matches();
         assert_eq!((m[0].label.as_str(), m[0].group), ("a.py", "Open"));

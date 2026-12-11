@@ -359,6 +359,38 @@ pub struct EditorSettings {
     pub trim_on_save: bool,
     /// Save modified scripts when entering Play mode.
     pub save_before_play: bool,
+    /// What selecting an entity does with its script (its own, the one on
+    /// what it's attached to, or one that looks it up by name).
+    pub script_on_select: ScriptOnSelect,
+}
+
+/// What selecting an entity does with its script (Settings ▸ Script
+/// Editor).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum ScriptOnSelect {
+    /// Nothing: the Inspector's Script section has the Edit buttons.
+    #[default]
+    Off,
+    /// Open it in a script tab but stay in the Scene view.
+    Tab,
+    /// Open it and switch to it.
+    Switch,
+}
+
+impl ScriptOnSelect {
+    /// Every choice, in Settings order.
+    pub const ALL: [Self; 3] = [Self::Off, Self::Tab, Self::Switch];
+
+    /// The Settings label (Tab: open a tab, Scene stays in front;
+    /// Switch: open it and show it).
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Off => "Off",
+            Self::Tab => "Tab",
+            Self::Switch => "Switch",
+        }
+    }
 }
 
 impl Default for EditorSettings {
@@ -373,6 +405,7 @@ impl Default for EditorSettings {
             auto_complete: true,
             trim_on_save: true,
             save_before_play: true,
+            script_on_select: ScriptOnSelect::Off,
         }
     }
 }
@@ -562,7 +595,22 @@ impl CodeEditor {
         Ok(())
     }
 
-    /// Shows the Scene tab.
+    /// Opens `path` in a tab (caret on 1-based `line`) without showing
+    /// it: the current tab, or the Scene, stays in front.
+    ///
+    /// # Errors
+    ///
+    /// When the file can't be read.
+    pub fn open_in_background(&mut self, path: &Path, line: Option<u32>) -> Result<(), String> {
+        let (active, focused, focus) = (self.active, self.focused, self.focus);
+        self.open(path, line)?;
+        self.active = active;
+        self.focused = focused;
+        self.focus = focus;
+        Ok(())
+    }
+
+    /// Shows the Scene (no script tab).
     pub fn show_scene(&mut self) {
         self.activate(None);
     }

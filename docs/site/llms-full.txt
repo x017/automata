@@ -3557,7 +3557,10 @@ Shows the selected entity.
   - *2D*: Sprite, Tilemap, Camera 2D, Follow Camera 2D, Collider 2D.
   - *Level building and multiplayer*: Prefab Brush, Snap Point, Network
     Object.
-  - *Script*.
+  - *Script*: every entity has this section. It shows the entity's own
+    script, or **Add Script** (makes `scripts/<name>.py` and attaches it),
+    plus **Edit** links to the scripts on its parents and the ones that
+    use its name ([details](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/scripting.md#which-scripts-touch-this-entity)).
 
   Colliders, solid tilemaps
   and solid terrain have a **Layer** row. Rigidbodies have **Lock Move**,
@@ -3676,6 +3679,19 @@ side shows shortcut hints for whatever has focus. You can turn the hints
 off in **Settings → Appearance**. While the [editor link](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/editor-link.md)
 is on, an **AI link** badge sits at the right end. Its dot shows whether a
 tool is connected, and clicking it opens **Settings → AI Link**.
+
+## Interface scale
+
+**Ctrl+=** / **Ctrl+-** / **Ctrl+0** make the whole editor 10% bigger,
+10% smaller, or 100% again, on top of your display's scaling (60% to 250%).
+**Window → Interface Bigger / Smaller / 100%** do the same. **Settings →
+Appearance** has presets (75%, 90%, 100%, 125%, 150%, 200%), and so does
+the command palette: type `interface 125`.
+
+The same page sets the **Game UI scale in Play**: how big your game's
+`ctx.ui` and `ctx.hud` draw while you play it in the editor
+(**Ctrl+Alt+=** / **Ctrl+Alt+-**, **Ctrl+Alt+0** for the game's own
+setting). See [Scaling to any screen](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/scripting.md#scaling-to-any-screen).
 
 ## When something goes wrong
 
@@ -4843,15 +4859,42 @@ if entity.animation is not None:
 
 ## Attach a script
 
-- **Inspector → Add Component → Script…**, or right-click an entity →
-  **Attach Script…**.
-- Pick an existing `.py` file or type a new name. A new file starts from a
-  template: a small character controller with a cheat-sheet docstring.
+- **Inspector → Script → Add Script** makes `scripts/<name>.py`, named
+  after the entity (`Red Crate` → `scripts/red_crate.py`), and attaches it
+  in one click. If that file already exists, the button reads **Attach
+  Script** and attaches it.
+- **Choose…** beside it (or **Add Component → Script…**, or right-click
+  an entity → **Attach Script…**) picks an existing `.py` file or takes a
+  new name.
+- A new file starts from a template: a small character controller with a
+  cheat-sheet docstring.
 - The script path is saved **relative to the scene file**. You can move the
   project folder and the link still works.
 
 Several entities can share one script. Each entity gets its own `entity`
 handle and its own `entity.state`.
+
+### Which scripts touch this entity?
+
+Select a model, by clicking its mesh in the Scene view or its row in the
+Hierarchy. The Inspector's **Script** section lists every script behind it,
+each with an **Edit** button:
+- **its own script**, with **Edit Script** and **Detach**;
+- **On its parents**: the scripts on the entities it's attached to
+  (**Attach To**), nearest first, up the whole chain;
+- **Used by name**: lines of project scripts that look it up by name,
+  such as `ctx.scene["Crate"]` or `ctx.scene.find('Crate')`. **Edit** opens
+  the script at that line. Commented-out lines don't count. After five
+  lines, a button opens the rest in [Search in Scripts](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/code-editor.md#find-a-script).
+
+To open the script as soon as you select something, set **Settings →
+Script Editor → Open script on select**:
+- **Tab** opens it in a tab and keeps the Scene in front. If a script is
+  already in front, the selected entity's script replaces it there.
+- **Switch** opens it and shows it.
+
+Either way, Oberon opens the entity's own script first, then its nearest
+parent's, then the first script that uses its name.
 
 ## The frame model
 
@@ -4934,7 +4977,7 @@ for `entity` and `ctx`.
 | `ctx.input.lock_mouse(True)` | Hide and capture the cursor for mouse look. `False` frees it, and Stop always frees it |
 | `ctx.input.touch_controls` | On-screen sticks and buttons that hold keys on phones ([Touch controls](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/touch-controls.md)) |
 | `ctx.input.mouse_locked` | Whether the cursor is captured |
-| `ctx.input.mouse_position` | `(x, y)` cursor position in screen pixels from the top-left (like `ctx.hud`), or `None` when the cursor is outside the game view or captured |
+| `ctx.input.mouse_position` | `(x, y)` cursor position in screen pixels from the top-left, or `None` when the cursor is outside the game view or captured. `ctx.hud.mouse_position` is the same in HUD units |
 | `ctx.input.mouse_over_ui` | Whether the cursor is over [`ctx.ui`](#game-ui) |
 | `ctx.input.prompt("jump")` | The label to show for an action or key on the device in use: `"Space"`, `"A"`, `"×"`… ([Button prompts](#button-prompts)) |
 | `ctx.input.device`, `ctx.input.controller` | What the player used last (`"keyboard"`, `"gamepad"` or `"touch"`), and the gamepad's family (`"xbox"`, `"playstation"`, `"switch"`, `"steam_deck"`, `"generic"` or `None`) |
@@ -4954,10 +4997,12 @@ for `entity` and `ctx`.
 | `ctx.particles.burst("sparks", position, direction=None, count=None, **fields)` | A one-off particle effect at a point or an entity that cleans up after itself: a preset (`"fire"`, `"smoke"`, `"sparks"`, `"dust"`, `"splash"`, `"magic"`, `"spell"` and more) or a `.particles` effect file from the scene's folder (`"effects/flare.particles"`), with any field changed (`color=(0.3, 1, 0.4, 1)`). `direction` aims it, for example along a hit's `normal`. `count` is how many particles. See [Particles](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/rendering-and-lights.md#particles) |
 | `ctx.particles.emit(entity, count)` | Extra particles from the entity's own Particle Emitter |
 | `ctx.audio.play("sounds/hit.ogg", volume=1, pitch=1, position=None)` | Play a sound once. With a `position` (a point or an entity) it fades with distance |
-| `ctx.hud.image("sprites/crosshair.png", x, y, size=None, color=(1,1,1,1))` | Draw an image this frame, centred on `(x, y)` in screen pixels. `"builtin:circle"` and `"builtin:ring"` are a white disc and ring to tint with `color` |
+| `ctx.hud.image("sprites/crosshair.png", x, y, size=None, color=(1,1,1,1))` | Draw an image this frame, centred on `(x, y)` in HUD units (pixels at UI scale 1). `"builtin:circle"` and `"builtin:ring"` are a white disc and ring to tint with `color` |
 | `ctx.hud.rect(x, y, width, height, color)` | Draw a filled rectangle this frame, centred on `(x, y)` |
 | `ctx.hud.text("100%", x, y, size=24, color=(1,1,1,1), align="left", shadow=None, outline=None, font=None)` | Draw text this frame, in the built-in font or a [font file](#fonts) (see below) |
-| `ctx.hud.size`, `ctx.hud.center` | The game view's size in pixels, and its centre |
+| `ctx.hud.size`, `ctx.hud.center` | The game view's size in HUD units, and its centre |
+| `ctx.hud.scale` | Screen pixels per HUD unit: the player's `ctx.settings.ui_scale` (see [scaling](#scaling-to-any-screen)). Assign a number to fix it (`1` draws in raw pixels), or `None` to follow the setting again |
+| `ctx.hud.pixel_size`, `ctx.hud.mouse_position` | The game view in pixels whatever the scale, and the cursor in HUD units (or `None`) |
 | `ctx.ui.button("Play", x, y)` and friends | Buttons, labels, toggles, sliders, progress bars, panels and images ([Game UI](#game-ui)) |
 | `ctx.scene["Name"]` | Another entity by name (raises `KeyError` if missing) |
 | `ctx.scene.find("Name")` | The same, but returns `None` if missing |
@@ -5200,7 +5245,22 @@ design size, one unit is one pixel.
 The player can make the UI bigger or smaller with
 `ctx.settings.ui_scale` (0.5 to 3, 1 by default), which multiplies the
 scale and is saved with the other [settings](#player-settings). Use it for
-high-DPI screens and phones.
+high-DPI screens and phones. It scales **`ctx.hud`** too: positions,
+sizes and text grow together, and `ctx.hud.size` shrinks to match, so a
+HUD placed against `ctx.hud.size` stays in its corner.
+
+Players can also press **Ctrl+=** / **Ctrl+-** / **Ctrl+0** (⌘ on a Mac)
+in any game for 10% bigger, 10% smaller and 100%. A moment of "UI 120%"
+shows in the top-right corner, and the choice is saved. A game that uses
+those keys for something else turns them off with
+`ctx.ui.scale_keys = False`.
+
+In Oberon's Play, Ctrl+= zooms the editor instead. To try the game at
+another UI scale there, press **Ctrl+Alt+=** / **Ctrl+Alt+-**, or use
+**Window → Game UI Bigger / Smaller** or the presets in **Settings →
+Appearance → Game UI scale in Play**. That previews `ctx.settings.ui_scale`
+without changing the player's saved setting. **Ctrl+Alt+0** hands it back
+to the game.
 
 ![The same pause menu in a tall, phone-shaped window, scaled down to fit its width](https://raw.githubusercontent.com/x017/automata/main/docs/assets/ui/ui_portrait.jpg)
 
@@ -5630,7 +5690,7 @@ game starts:
 |---|---|
 | `ctx.settings.volume = 0.5` | Master volume, 0 to 1 (1 by default) |
 | `ctx.settings.graphics = "low"` | Graphics preset: `"low"`, `"medium"`, `"high"`, `"ultra"` or `"beautiful"`. Until the player picks one, it reads as the preset the game is running at |
-| `ctx.settings.ui_scale = 1.25` | How big `ctx.ui` draws, 0.5 to 3 (1 by default). See [scaling](#scaling-to-any-screen) |
+| `ctx.settings.ui_scale = 1.25` | How big `ctx.ui` and `ctx.hud` draw, 0.5 to 3 (1 by default; Ctrl+= / Ctrl+- / Ctrl+0 in game). See [scaling](#scaling-to-any-screen) |
 | `ctx.settings.language = "ja"` | The language `ctx.tr` gives text in. Until the player picks one, it's the computer's language if the string tables have it, else their first. See [Languages](#languages) |
 | `ctx.settings["sensitivity"] = 0.4` | Any other setting, with the same JSON rules as `ctx.save` |
 | `ctx.settings.reset()` | Everything back to the game's defaults |
@@ -6448,9 +6508,31 @@ leaving the scene. Scripts open as tabs next to the **Scene** tab. Press
 - **File → New Script…** / **Open Script…**.
 - Right-click an entity → **Edit Script**.
 - Click a **file:line** link in the Console.
-- **Ctrl+E** (Go to File): type part of a script name. Open scripts come
-  first, most recent first. The command palette (Ctrl+Shift+P) finds
-  scripts too.
+- Select an entity: the Inspector's **Script** section has an **Edit**
+  button for its own script, the scripts on its parents, and the scripts
+  that use its name ([details](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/scripting.md#which-scripts-touch-this-entity)).
+- **Ctrl+E** or **Ctrl+Shift+F**: see [Find a script](#find-a-script).
+
+## Find a script
+
+**Ctrl+E** (**Find Script**, Edit menu) lists the project's `.py` files.
+Type part of a name or a folder (`enemies/boss`). Open scripts come first,
+most recent first, and each row shows the entities the script is on
+(`scripts/player.py · on Player`). Hidden folders, virtualenvs,
+`__pycache__`, `target` and `vendor` are skipped.
+
+Press **Tab** to search **inside** the scripts with the same text, or
+open that mode straight away with **Ctrl+Shift+F** (**Search in Scripts**).
+If text is selected in the code editor, the search starts with it.
+- Each result is a line, shown as `path:line` with the match highlighted.
+  **Enter** opens the script at that line.
+- A query in lower case ignores case. One capital letter makes it match
+  case exactly.
+- Unsaved edits in open tabs are searched too.
+- The search needs at least two characters and lists the first 500 lines.
+
+Press **Tab** again to go back to names. The command palette
+(Ctrl+Shift+P) finds scripts by name too.
 
 ## Tabs
 
@@ -6543,6 +6625,9 @@ has a **Restart server** button.
   popups and status line) and leaves the rest of the interface alone. You
   can also hold Ctrl and use the wheel over the editor. The whole-interface
   zoom is **Settings → Appearance → Interface scale**.
+- **Open script on select**: **Off**, **Tab** (open the selected
+  entity's script behind the Scene) or **Switch** (open it and show it).
+  See [Which scripts touch this entity?](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/scripting.md#which-scripts-touch-this-entity)
 - current-line highlight
 - indentation guides
 - whitespace markers
@@ -12815,10 +12900,12 @@ means ⌘.
 | Ctrl+Shift+S | Save scene as |
 | Ctrl+P | Play / Stop |
 | Ctrl+Shift+P | Command palette |
-| Ctrl+E | Go to file (scripts by name, open ones first) |
+| Ctrl+E | Find Script: scripts by name or folder, open ones first, with the entities each is on. **Tab** switches to searching inside them |
+| Ctrl+Shift+F | Search in Scripts: every line containing the text (a capital letter matches case), opening at the line. Starts with the code editor's selection |
 | Ctrl+Shift+B | Build the game ([Exporting](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/exporting.md)) |
 | Ctrl+, | Settings |
-| Ctrl+= / Ctrl+− / Ctrl+0 | Interface zoom in / out / reset |
+| Ctrl+= / Ctrl+− / Ctrl+0 | Interface scale bigger / smaller / 100% (presets: Settings › Appearance, or the command palette) |
+| Ctrl+Alt+= / Ctrl+Alt+− / Ctrl+Alt+0 | Game UI scale in Play bigger / smaller / the game's own setting |
 | Ctrl+wheel over the code editor | Editor zoom only (Settings › Script Editor › Editor scale) |
 | Ctrl+Q | Quit |
 | F1 | Keyboard shortcuts |

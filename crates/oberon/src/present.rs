@@ -44,6 +44,7 @@ use crate::play::{PlayInput, PlaySession};
 use crate::project::{self, Prefs};
 use crate::render::ViewportRenderer;
 use crate::replay::{PlayReplay, Seek};
+use crate::ui::scale::ScaleStep;
 use crate::ui::{CursorHint, DialogKind, EditKey, Intent, LogLevel, PlayState, Pointer, Ui};
 use crate::view::{GizmoMode, ViewCamera};
 
@@ -2580,20 +2581,6 @@ impl EditorApp {
         self.ui.open_code(path, line);
     }
 
-    /// Changes the interface zoom by `delta` (0 resets to 100%).
-    fn zoom(&mut self, delta: f32) {
-        let p = &mut self.ui.prefs;
-        p.ui_scale = if delta == 0.0 {
-            1.0
-        } else {
-            ((p.ui_scale + delta) * 10.0).round().clamp(6.0, 25.0) / 10.0
-        };
-        let pct = (p.ui_scale * 100.0).round();
-        self.ui
-            .log(LogLevel::Info, format!("Interface scale {pct}%"));
-        self.save_prefs();
-    }
-
     fn save_prefs(&mut self) {
         if self.headless {
             return;
@@ -3368,6 +3355,7 @@ impl EditorApp {
         );
         frame.run = Some(tick);
         frame.replay = self.replay.command.take();
+        frame.ui_scale = self.ui.game_ui_scale();
         let sent = bridge.send_frame_with(tick.dt(), play.elapsed, &keys, &states, &frame);
         if sent {
             self.input.mouse_delta = (0.0, 0.0);
@@ -3647,6 +3635,7 @@ impl EditorApp {
                 KeyCode::Enter | KeyCode::NumpadEnter => Some(PaletteKey::Enter),
                 KeyCode::Backspace => Some(PaletteKey::Backspace),
                 KeyCode::Escape => Some(PaletteKey::Escape),
+                KeyCode::Tab => Some(PaletteKey::Tab),
                 _ => None,
             };
             match key {
@@ -3732,6 +3721,25 @@ impl EditorApp {
         let chord = self.ui.code.chord_pending();
         let editor_key =
             code_key(code, mods).or_else(|| chord.then(|| code_char(code).map(code::Key::Char))?);
+        // Shortcuts that win over the script editor's own keys: Search in
+        // Scripts (with the editor's selection) and the game UI scale.
+        if ctrl && shift && !alt && code == KeyCode::KeyF {
+            let selection = self.ui.code_selection();
+            self.ui.open_script_search(selection.as_deref());
+            return;
+        }
+        if ctrl && alt {
+            let step = match code {
+                KeyCode::Equal | KeyCode::NumpadAdd => Some(ScaleStep::Up),
+                KeyCode::Minus | KeyCode::NumpadSubtract => Some(ScaleStep::Down),
+                KeyCode::Digit0 | KeyCode::Numpad0 => Some(ScaleStep::Reset),
+                _ => None,
+            };
+            if let Some(step) = step {
+                self.ui.scale_game_ui(step);
+                return;
+            }
+        }
         if self.ui.code_has_focus() {
             if let Some(key) = editor_key {
                 if self.ui.code_key(key, mods) {
@@ -3898,7 +3906,8 @@ impl EditorApp {
             }
             (KeyCode::KeyB, true) if shift => Some(Intent::Build(None)),
             (KeyCode::KeyE, true) if !shift => {
-                self.ui.open_quick_open();
+                let doc = self.play.as_ref().map_or(&self.doc, |p| &p.doc);
+                self.ui.open_quick_open(doc);
                 None
             }
             (KeyCode::Comma, true) => {
@@ -3906,15 +3915,15 @@ impl EditorApp {
                 None
             }
             (KeyCode::Equal | KeyCode::NumpadAdd, true) => {
-                self.zoom(0.1);
+                self.ui.scale_interface(ScaleStep::Up);
                 None
             }
             (KeyCode::Minus | KeyCode::NumpadSubtract, true) => {
-                self.zoom(-0.1);
+                self.ui.scale_interface(ScaleStep::Down);
                 None
             }
             (KeyCode::Digit0 | KeyCode::Numpad0, true) => {
-                self.zoom(0.0);
+                self.ui.scale_interface(ScaleStep::Reset);
                 None
             }
             (KeyCode::KeyS, true) if shift => {

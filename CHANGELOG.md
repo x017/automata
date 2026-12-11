@@ -67,6 +67,38 @@ crate and the Python wheel (`automata-engine`) take it from there.
   smoke test's game has soft smoke now, so CI catches this.
 - **Fixed:** the `modular_keep` level and `game.zip` were still version 1,
   which failed CI and kept the web template from being republished.
+- **Oberon: find and edit the scripts behind what you select.** The
+  Inspector's **Script** section now shows for every entity:
+  - its own script with **Edit Script** and **Detach**, or a one-click
+    **Add Script** that makes `scripts/<name>.py` from the template, named
+    after the entity, and attaches it (**Choose…** picks another);
+  - **On its parents**: the scripts on what it's attached to, up the
+    **Attach To** chain;
+  - **Used by name**: lines of project scripts that look it up
+    (`ctx.scene["Crate"]`), each with **Edit**, which opens at the line.
+
+  **Settings → Script Editor → Open script on select** (Off, Tab, Switch)
+  opens that script when you click a model in the Scene view or Hierarchy.
+- **Oberon: a Python script finder.** **Ctrl+E** (**Find Script**) lists
+  the project's scripts by name or folder, with the entities each is on.
+  **Tab**, or **Ctrl+Shift+F** (**Search in Scripts**), searches inside
+  every script instead: a line per match, highlighted, opening at the line.
+  It's smart case, includes unsaved edits, and starts with the code
+  editor's selection.
+- **Oberon: interface scale shortcuts and presets.** **Window** has
+  Interface Bigger / Smaller / 100% (Ctrl+= / Ctrl+- / Ctrl+0), **Settings
+  → Appearance** has preset buttons (75% to 200%), and the command palette
+  has them too.
+- **Game UI scale.** `ctx.settings.ui_scale` now scales `ctx.hud` as
+  well as `ctx.ui`: positions, sizes and text grow together, and
+  `ctx.hud.size` is in HUD units, so corner layouts stay in their corners.
+  New: `ctx.hud.scale` (assign `1` for raw pixels), `ctx.hud.pixel_size`
+  and `ctx.hud.mouse_position`. Players change the scale with **Ctrl+= /
+  Ctrl+- / Ctrl+0** in any game, and a moment of "UI 120%" confirms it.
+  `ctx.ui.scale_keys = False` turns that off. In Oberon's Play,
+  **Ctrl+Alt+= / - / 0** (or Window and Settings → Appearance) previews
+  the game at another UI scale without changing the player's saved
+  setting. Nothing changes at the default scale of 1.
 
 ## 0.1.0
 

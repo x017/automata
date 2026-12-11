@@ -165,7 +165,10 @@ Shows the selected entity.
   - *2D*: Sprite, Tilemap, Camera 2D, Follow Camera 2D, Collider 2D.
   - *Level building and multiplayer*: Prefab Brush, Snap Point, Network
     Object.
-  - *Script*.
+  - *Script*: every entity has this section. It shows the entity's own
+    script, or **Add Script** (makes `scripts/<name>.py` and attaches it),
+    plus **Edit** links to the scripts on its parents and the ones that
+    use its name ([details](scripting.md#which-scripts-touch-this-entity)).
 
   Colliders, solid tilemaps
   and solid terrain have a **Layer** row. Rigidbodies have **Lock Move**,
@@ -284,6 +287,19 @@ side shows shortcut hints for whatever has focus. You can turn the hints
 off in **Settings → Appearance**. While the [editor link](editor-link.md)
 is on, an **AI link** badge sits at the right end. Its dot shows whether a
 tool is connected, and clicking it opens **Settings → AI Link**.
+
+## Interface scale
+
+**Ctrl+=** / **Ctrl+-** / **Ctrl+0** make the whole editor 10% bigger,
+10% smaller, or 100% again, on top of your display's scaling (60% to 250%).
+**Window → Interface Bigger / Smaller / 100%** do the same. **Settings →
+Appearance** has presets (75%, 90%, 100%, 125%, 150%, 200%), and so does
+the command palette: type `interface 125`.
+
+The same page sets the **Game UI scale in Play**: how big your game's
+`ctx.ui` and `ctx.hud` draw while you play it in the editor
+(**Ctrl+Alt+=** / **Ctrl+Alt+-**, **Ctrl+Alt+0** for the game's own
+setting). See [Scaling to any screen](scripting.md#scaling-to-any-screen).
 
 ## When something goes wrong
 

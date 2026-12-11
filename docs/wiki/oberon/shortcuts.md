@@ -13,10 +13,12 @@ means ⌘.
 | Ctrl+Shift+S | Save scene as |
 | Ctrl+P | Play / Stop |
 | Ctrl+Shift+P | Command palette |
-| Ctrl+E | Go to file (scripts by name, open ones first) |
+| Ctrl+E | Find Script: scripts by name or folder, open ones first, with the entities each is on. **Tab** switches to searching inside them |
+| Ctrl+Shift+F | Search in Scripts: every line containing the text (a capital letter matches case), opening at the line. Starts with the code editor's selection |
 | Ctrl+Shift+B | Build the game ([Exporting](exporting.md)) |
 | Ctrl+, | Settings |
-| Ctrl+= / Ctrl+− / Ctrl+0 | Interface zoom in / out / reset |
+| Ctrl+= / Ctrl+− / Ctrl+0 | Interface scale bigger / smaller / 100% (presets: Settings › Appearance, or the command palette) |
+| Ctrl+Alt+= / Ctrl+Alt+− / Ctrl+Alt+0 | Game UI scale in Play bigger / smaller / the game's own setting |
 | Ctrl+wheel over the code editor | Editor zoom only (Settings › Script Editor › Editor scale) |
 | Ctrl+Q | Quit |
 | F1 | Keyboard shortcuts |

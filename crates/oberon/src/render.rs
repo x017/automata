@@ -699,6 +699,9 @@ impl ViewportRenderer {
                 .rotation(item.rotation);
             if let Some([w, h]) = item.size {
                 sprite = sprite.size(Vec2::new(w, h));
+            } else {
+                // Its own size, times the HUD's scale (1 = as is).
+                sprite.size *= item.own_scale;
             }
             Some(sprite)
         })

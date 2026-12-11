@@ -310,6 +310,7 @@ impl Ui {
         match page {
             SettingsPage::Appearance => {
                 self.prefs.ui_scale = d.ui_scale;
+                self.prefs.game_ui_scale = d.game_ui_scale;
                 self.prefs.status_hints = d.status_hints;
             }
             SettingsPage::Editor => self.prefs.editor = d.editor,
@@ -343,6 +344,7 @@ impl Ui {
     }
 
     fn page_appearance(&mut self, canvas: &mut Canvas, body: Rect, y: &mut f32) {
+        use super::scale::{ScaleStep, GAME_UI_PRESETS, INTERFACE_PRESETS};
         let pct = (self.prefs.ui_scale * 100.0).round();
         if let Some(d) = self.setting_stepper(
             canvas,
@@ -352,10 +354,44 @@ impl Ui {
             "Zoom on top of your display's scaling. Ctrl+= / Ctrl+- / Ctrl+0.",
             &format!("{pct}%"),
         ) {
-            self.prefs.ui_scale = ((pct + d * 10.0) / 100.0).clamp(0.6, 2.5);
-            self.prefs_dirty = true;
+            self.scale_interface(if d > 0.0 {
+                ScaleStep::Up
+            } else {
+                ScaleStep::Down
+            });
         }
-        *y += ROW;
+        *y += ROW - 12.0;
+        let current = Some(self.prefs.ui_scale);
+        if let Some(p) = self.setting_presets(canvas, body, *y, &INTERFACE_PRESETS, current, None) {
+            self.scale_interface(p.map_or(ScaleStep::Reset, ScaleStep::To));
+        }
+        *y += 40.0;
+        let game = self
+            .prefs
+            .game_ui_scale
+            .map_or_else(|| "Game's".to_string(), |s| format!("{:.0}%", s * 100.0));
+        if let Some(d) = self.setting_stepper(
+            canvas,
+            body,
+            *y,
+            "Game UI scale in Play",
+            "Previews ctx.ui and ctx.hud at another ctx.settings.ui_scale. Ctrl+Alt+= / - / 0.",
+            &game,
+        ) {
+            self.scale_game_ui(if d > 0.0 {
+                ScaleStep::Up
+            } else {
+                ScaleStep::Down
+            });
+        }
+        *y += ROW - 12.0;
+        let current = self.prefs.game_ui_scale;
+        if let Some(p) =
+            self.setting_presets(canvas, body, *y, &GAME_UI_PRESETS, current, Some("Game's"))
+        {
+            self.scale_game_ui(p.map_or(ScaleStep::Reset, ScaleStep::To));
+        }
+        *y += 40.0;
         let on = self.prefs.status_hints;
         if self.setting_toggle(
             canvas,
@@ -471,6 +507,23 @@ impl Ui {
             &format!("{pct}%"),
         ) {
             self.prefs.editor.scale = ((pct + d * 10.0) / 100.0).clamp(0.5, 3.0);
+            self.prefs_dirty = true;
+        }
+        *y += ROW;
+        let mode = self.prefs.editor.script_on_select;
+        if let Some(d) = self.setting_stepper(
+            canvas,
+            body,
+            *y,
+            "Open script on select",
+            "Tab: open it behind the Scene. Switch: show it. Its script, its parent's, or one using its name.",
+            mode.label(),
+        ) {
+            use crate::code::ScriptOnSelect;
+            let all = ScriptOnSelect::ALL;
+            let i = all.iter().position(|m| *m == mode).unwrap_or(0);
+            let next = (if d > 0.0 { i + 1 } else { i + all.len() - 1 }) % all.len();
+            self.prefs.editor.script_on_select = all[next];
             self.prefs_dirty = true;
         }
         *y += ROW;
@@ -1143,6 +1196,55 @@ impl Ui {
         hot && self.p.pressed
     }
 
+    /// A row of percent presets, right-aligned under a stepper, the one
+    /// matching `current` lit; `own` adds a first chip for "no value".
+    /// Returns the clicked preset (`Some(None)`: the `own` chip).
+    #[allow(clippy::option_option)]
+    fn setting_presets(
+        &mut self,
+        canvas: &mut Canvas,
+        body: Rect,
+        y: f32,
+        presets: &[u16],
+        current: Option<f32>,
+        own: Option<&str>,
+    ) -> Option<Option<u16>> {
+        let chip_w = 50.0;
+        let gap = 4.0;
+        let n = presets.len() + usize::from(own.is_some());
+        let mut x = body.x + body.w - n as f32 * (chip_w + gap) + gap;
+        let mut clicked = None;
+        if let Some(label) = own {
+            let style = if current.is_none() {
+                ButtonStyle::Active
+            } else {
+                ButtonStyle::Ghost
+            };
+            if self.button(canvas, Rect::new(x, y, chip_w, 24.0), label, style) {
+                clicked = Some(None);
+            }
+            x += chip_w + gap;
+        }
+        for &p in presets {
+            let lit = current.is_some_and(|c| ((c * 100.0).round() - f32::from(p)).abs() < 0.5);
+            let style = if lit {
+                ButtonStyle::Active
+            } else {
+                ButtonStyle::Ghost
+            };
+            if self.button(
+                canvas,
+                Rect::new(x, y, chip_w, 24.0),
+                &format!("{p}%"),
+                style,
+            ) {
+                clicked = Some(Some(p));
+            }
+            x += chip_w + gap;
+        }
+        clicked
+    }
+
     /// A labelled − value + stepper; returns −1 / +1 when clicked.
     fn setting_stepper(
         &mut self,
@@ -1368,11 +1470,11 @@ mod tests {
         ui.open_settings();
         ui.frame(&mut c, &doc, Pointer::default(), None);
         let r = ui.dialog_rect(1600.0, 950.0).unwrap();
-        // First toggle row ("Highlight current line") below the font size
-        // and editor scale steppers.
+        // First toggle row ("Highlight current line") below the font size,
+        // editor scale and open-on-select steppers.
         let body_x = r.x + 190.0 + 24.0;
         let body_w = r.w - 190.0 - 48.0;
-        let y = r.y + 54.0 + 18.0 + 54.0 + 2.0 * ROW;
+        let y = r.y + 54.0 + 18.0 + 54.0 + 3.0 * ROW;
         assert!(ui.prefs.editor.highlight_line);
         assert!(!ui.take_prefs_dirty());
         click(&mut ui, &mut c, &doc, body_x + body_w - 20.0, y + 15.0);

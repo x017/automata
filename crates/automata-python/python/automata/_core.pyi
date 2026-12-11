@@ -2728,6 +2728,7 @@ class Screen:
         size: Optional[tuple[float, float]] = None,
         color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0),
         rotation: float = 0.0,
+        scale: float = 1.0,
     ) -> None: ...
     def rect(
         self,

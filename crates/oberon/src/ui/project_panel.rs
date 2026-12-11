@@ -1118,6 +1118,7 @@ impl Ui {
     pub fn files_changed(&mut self, created: Option<&Path>) {
         self.project.invalidate();
         self.assets.invalidate();
+        self.forget_script_refs();
         if let Some(path) = created {
             self.reveal_in_files(path);
         }

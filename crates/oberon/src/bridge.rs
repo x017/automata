@@ -295,6 +295,10 @@ pub struct FrameInput {
     /// The graphics preset Play renders at (`"high"`), for
     /// `ctx.settings.graphics`; empty when unknown.
     pub graphics: &'static str,
+    /// The game UI scale the editor previews (`ctx.settings.ui_scale`
+    /// while set, without touching the player's saved setting); `None`
+    /// leaves the game's own.
+    pub ui_scale: Option<f32>,
     /// The scene's navigation mesh, for `ctx.nav`. The bridge sends it
     /// when it changes.
     pub nav: Option<Arc<automata_nav::NavMesh>>,
@@ -1017,6 +1021,9 @@ pub struct HudItem {
     pub y: f32,
     /// Size; `None` for an image's own size.
     pub size: Option<[f32; 2]>,
+    /// An image drawn at its own size is this many times bigger (the HUD
+    /// scale, `ctx.settings.ui_scale`).
+    pub own_scale: f32,
     /// RGBA tint.
     pub color: [f32; 4],
     /// Rotation in radians.
@@ -1889,6 +1896,9 @@ fn mesh_json(key: u64, tris: &MeshTris) -> Json {
 fn frame_input_json(msg: &mut Json, input: &FrameInput) {
     if !input.graphics.is_empty() {
         msg.set("gfx", Json::from(input.graphics));
+    }
+    if let Some(scale) = input.ui_scale.filter(|s| s.is_finite()) {
+        msg.set("uis", Json::Float(f64::from(scale)));
     }
     if let Some(cut) = &input.cutscene {
         msg.set("cut", cut.clone());
@@ -2920,6 +2930,7 @@ fn parse_hud(v: &Json) -> Option<HudItem> {
         x: field("x")?,
         y: field("y")?,
         size: field("w").zip(field("h")).map(|(w, h)| [w, h]),
+        own_scale: field("s").filter(|s| *s > 0.0).unwrap_or(1.0),
         color: v
             .get("c")
             .and_then(Json::as_floats::<4>)
@@ -3183,6 +3194,26 @@ mod tests {
         assert_eq!(state_json(&open).get("sol"), Some(&Json::Bool(false)));
         // An empty world has nothing to say.
         assert!(cutscene_json(&automata_scene::SceneWorld::new(), Path::new("/")).is_none());
+    }
+
+    #[test]
+    fn the_game_ui_scale_preview_and_scaled_images_cross_the_bridge() {
+        let mut msg = Json::obj::<&str>([]);
+        frame_input_json(&mut msg, &FrameInput::default());
+        assert!(msg.get("uis").is_none(), "the game's own setting");
+        let input = FrameInput {
+            ui_scale: Some(1.5),
+            ..FrameInput::default()
+        };
+        frame_input_json(&mut msg, &input);
+        assert_eq!(msg.get("uis"), Some(&Json::Float(1.5)));
+        // An image drawn at its own size under a HUD scale says how much
+        // bigger; one with a size doesn't need to.
+        let own = Json::parse(r#"{"k":"img","path":"a.png","x":1,"y":2,"s":2.0}"#).unwrap();
+        let own = parse_hud(&own).unwrap();
+        assert_eq!((own.size, own.own_scale), (None, 2.0));
+        let sized = Json::parse(r#"{"k":"img","path":"a.png","x":1,"y":2,"w":4,"h":4}"#).unwrap();
+        assert_eq!(parse_hud(&sized).unwrap().own_scale, 1.0);
     }
 
     #[test]

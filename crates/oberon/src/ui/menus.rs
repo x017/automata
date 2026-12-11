@@ -5,6 +5,7 @@
 
 use automata_core::EntityData;
 
+use super::scale::ScaleStep;
 use super::{ButtonStyle, CursorHint, Intent, PlayState, Rect, Ui};
 use crate::canvas::Canvas;
 use crate::doc::{ComponentKind, CreateKind, Document};
@@ -169,8 +170,15 @@ pub enum UiAction {
     Settings,
     /// Open the command palette.
     CommandPalette,
-    /// Open Go to File (scripts by name).
+    /// Open Find Script (scripts by name).
     QuickOpen,
+    /// Open Search in Scripts (text inside every script), starting with
+    /// the script editor's selection.
+    SearchScripts,
+    /// Change the editor's interface scale.
+    InterfaceScale(super::scale::ScaleStep),
+    /// Change the game UI scale Play previews.
+    GameUiScale(super::scale::ScaleStep),
     /// Open Settings on the Build page.
     BuildSettings,
     /// A script tab's context menu command.
@@ -266,6 +274,16 @@ impl MenuItem {
         enabled: bool,
     ) -> Self {
         Self::new(label, shortcut, Action::Ui(a), enabled)
+    }
+
+    /// A greyed-out heading row (no action).
+    pub(super) fn header(label: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            shortcut: "",
+            action: None,
+            enabled: false,
+        }
     }
 
     pub(super) fn separator() -> Self {
@@ -593,7 +611,13 @@ impl Ui {
                     UiAction::CommandPalette,
                     true,
                 ),
-                MenuItem::ui("Go to File…", "Ctrl+E", UiAction::QuickOpen, true),
+                MenuItem::ui("Find Script…", "Ctrl+E", UiAction::QuickOpen, true),
+                MenuItem::ui(
+                    "Search in Scripts…",
+                    "Ctrl+Shift+F",
+                    UiAction::SearchScripts,
+                    true,
+                ),
                 MenuItem::ui("Settings…", "Ctrl+,", UiAction::Settings, true),
             ],
             2 => {
@@ -739,6 +763,52 @@ impl Ui {
                     ),
                     MenuItem::separator(),
                     MenuItem::ui("Reset Layout", "", UiAction::ResetLayout, true),
+                    MenuItem::separator(),
+                    MenuItem::header(format!(
+                        "Interface Scale: {:.0}%",
+                        self.prefs.ui_scale * 100.0
+                    )),
+                    MenuItem::ui(
+                        "Interface Bigger",
+                        "Ctrl+=",
+                        UiAction::InterfaceScale(ScaleStep::Up),
+                        true,
+                    ),
+                    MenuItem::ui(
+                        "Interface Smaller",
+                        "Ctrl+-",
+                        UiAction::InterfaceScale(ScaleStep::Down),
+                        true,
+                    ),
+                    MenuItem::ui(
+                        "Interface 100%",
+                        "Ctrl+0",
+                        UiAction::InterfaceScale(ScaleStep::Reset),
+                        true,
+                    ),
+                    MenuItem::header(match self.prefs.game_ui_scale {
+                        Some(s) => format!("Game UI Scale in Play: {:.0}%", s * 100.0),
+                        None => "Game UI Scale in Play: the game's own".into(),
+                    }),
+                    MenuItem::ui(
+                        "Game UI Bigger",
+                        "Ctrl+Alt+=",
+                        UiAction::GameUiScale(ScaleStep::Up),
+                        true,
+                    ),
+                    MenuItem::ui(
+                        "Game UI Smaller",
+                        "Ctrl+Alt+-",
+                        UiAction::GameUiScale(ScaleStep::Down),
+                        true,
+                    ),
+                    MenuItem::ui(
+                        "Game UI: Game's Own Setting",
+                        "Ctrl+Alt+0",
+                        UiAction::GameUiScale(ScaleStep::Reset),
+                        self.prefs.game_ui_scale.is_some(),
+                    ),
+                    MenuItem::ui("Scale Presets…", "", UiAction::Settings, true),
                 ]
             }
             5 => {
@@ -864,12 +934,41 @@ impl Ui {
                     Intent::OpenScript(doc.resolve(&script.path)),
                     true,
                 )),
-                None => items.push(MenuItem::ui(
-                    "Attach Script…",
-                    "",
-                    UiAction::Dialog(DialogKind::AttachScript(id)),
-                    editing,
-                )),
+                None => {
+                    if let Some(e) = doc.index_of(id).map(|i| &doc.entities[i]) {
+                        // Usually the script that moves a model is on
+                        // what it's attached to.
+                        if let Some(p) = super::script_links::parent_scripts(doc, e)
+                            .into_iter()
+                            .next()
+                        {
+                            items.push(MenuItem::intent(
+                                format!("Edit {}'s Script", p.parent),
+                                "",
+                                Intent::OpenScript(p.path),
+                                true,
+                            ));
+                        }
+                        let named = e.data.name.as_deref().is_some_and(|n| !n.is_empty());
+                        if named {
+                            items.push(MenuItem::intent(
+                                "Add Script",
+                                "",
+                                Intent::AttachScript {
+                                    id,
+                                    path: super::script_links::starter_script(doc, e),
+                                },
+                                editing,
+                            ));
+                        }
+                    }
+                    items.push(MenuItem::ui(
+                        "Attach Script…",
+                        "",
+                        UiAction::Dialog(DialogKind::AttachScript(id)),
+                        editing,
+                    ));
+                }
             }
         }
         items.push(MenuItem::separator());
@@ -1078,7 +1177,13 @@ impl Ui {
             }
             UiAction::Settings => self.open_settings(),
             UiAction::CommandPalette => self.open_palette(doc),
-            UiAction::QuickOpen => self.open_quick_open(),
+            UiAction::QuickOpen => self.open_quick_open(doc),
+            UiAction::SearchScripts => {
+                let selection = self.code_selection();
+                self.open_script_search(selection.as_deref());
+            }
+            UiAction::InterfaceScale(step) => self.scale_interface(step),
+            UiAction::GameUiScale(step) => self.scale_game_ui(step),
             UiAction::PickModel(target) => self.open_model_picker(target),
             UiAction::PickSound(target) => self.open_sound_picker(target),
             UiAction::Tab(cmd) => self.tab_command(cmd),
