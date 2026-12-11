@@ -421,14 +421,31 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          # Failures become annotations (readable without the raw log): the
+          # message, the line that threw, and the tail of the last output.
+          $script:lastOut = ''
+          function Annotate([string]$text) {
+            if ($text.Length -gt 6000) { $text = '…' + $text.Substring($text.Length - 6000) }
+            $text = $text.Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A')
+            Write-Host "::error title=install.ps1 smoke test::$text"
+          }
+          trap {
+            Annotate ("$($_.Exception.Message)`nat line $($_.InvocationInfo.ScriptLineNumber): " +
+              "$($_.InvocationInfo.Line.Trim())`n$($_.ScriptStackTrace)`n--- last output ---`n$script:lastOut")
+            exit 1
+          }
+          function Run([scriptblock]$block) {
+            $script:lastOut = (& $block 2>&1 | Out-String)
+            Write-Host $script:lastOut
+          }
           $env:PIP_NO_INDEX = '1'
           $zip = (Resolve-Path dist/oberon-windows-x86_64.zip).Path
           $root = Join-Path $env:RUNNER_TEMP 'oberon-home'
           # Windows PowerShell 5.1, as most people have it.
-          powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/install.ps1 -Archive $zip -Dir $root -NoDoctor
+          Run { powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/install.ps1 -Archive $zip -Dir $root -NoDoctor }
           if ($LASTEXITCODE -ne 0) { throw "install.ps1 (5.1) failed: $LASTEXITCODE" }
           # PowerShell 7, the way `irm … | iex` with options runs it; replaces the install.
-          & ([scriptblock]::Create((Get-Content -Raw scripts/install.ps1))) -Archive $zip -Dir $root -NoDoctor -Quiet
+          Run { & ([scriptblock]::Create((Get-Content -Raw scripts/install.ps1))) -Archive $zip -Dir $root -NoDoctor -Quiet }
           $ob = Join-Path $root 'current\oberon.exe'
           if (-not (Test-Path (Join-Path $root 'install.json'))) { throw 'no install.json' }
           if (-not ((Get-Item (Join-Path $root 'current')).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'current is not a junction' }
@@ -436,17 +453,18 @@ jobs:
           if ($userPath -notlike "*$root\current*") { throw "not on the user PATH: $userPath" }
           if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'Oberon.lnk'))) { throw 'no Start menu shortcut' }
           if (-not (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Oberon')) { throw 'not in Settings > Apps' }
-          $self = & $ob self --json | ConvertFrom-Json
+          $script:lastOut = & $ob self --json | Out-String
+          $self = $script:lastOut | ConvertFrom-Json
           if ($self.install.version -ne $self.version) { throw "self: $($self | ConvertTo-Json -Depth 5)" }
-          & $ob pythons
+          Run { & $ob pythons }
           Set-Location $env:RUNNER_TEMP
-          & $ob new installed-game --template empty
+          Run { & $ob new installed-game --template empty }
           if ($LASTEXITCODE -ne 0) { throw 'oberon new failed' }
           $projects = & $ob projects | Out-String
           Write-Host $projects
           if ($projects -notmatch 'installed-game\s+ready') { throw 'the new project is not listed as ready' }
-          Push-Location installed-game; & $ob venv; Pop-Location
-          & $ob self uninstall -y
+          Push-Location installed-game; Run { & $ob venv }; Pop-Location
+          Run { & $ob self uninstall -y }
           if ($LASTEXITCODE -ne 0) { throw 'oberon self uninstall failed' }
           # It finishes in the background once oberon.exe has exited.
           for ($i = 0; $i -lt 60 -and (Test-Path $root); $i++) { Start-Sleep 1 }
