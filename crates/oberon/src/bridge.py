@@ -583,6 +583,8 @@ class BridgeBackend(api.Backend):
         self.pj_ops = []  # ctx.projectiles' requests, sent back with the reply
         self.clock = None  # Play's clock: [scale, frozen_for, game seconds]
         self.clock_ops = []  # ctx.time's changes, sent back with the reply
+        self.bodies = None  # {"gravity", "n", "n2"}: the physics worlds, from each frame
+        self.body_ops = []  # ctx.physics' pushes and gravity, sent back with the reply
 
     def networking(self):
         return True  # Oberon runs the session; requests go back in the reply
@@ -742,6 +744,15 @@ class BridgeBackend(api.Backend):
 
     def time_request(self, op):
         self.clock_ops.append(list(op))
+
+    def body_world(self):
+        b = self.bodies
+        if not b:
+            return None
+        return tuple(b.get("gravity", (0.0, -9.81, 0.0))), int(b.get("n", 0)), int(b.get("n2", 0))
+
+    def body_request(self, op):
+        self.body_ops.append(list(op))
 
     def source_playing(self, entity):
         return entity.id in self.playing
@@ -945,6 +956,8 @@ class Runner:
         self.backend.shots = msg.get("pj")
         # Play's game clock before the frame's tick: [scale, frozen_for].
         clock = msg.get("clock")
+        # The physics worlds' gravity and body counts.
+        self.backend.bodies = msg.get("bodies")
         # [step, "hash"] as the frame starts, and the steps the last reply's
         # snapshots were taken at.
         phys = msg.get("phys")
@@ -977,6 +990,7 @@ class Runner:
         )
         sys.stdout.flush()
         if self.replays.pending is not None:
+            self.backend.body_ops = []
             self._restart()  # ctx.replay.play: this frame's writes are dropped
             return
         reply = {
@@ -1016,6 +1030,9 @@ class Runner:
         if self.backend.clock_ops:
             reply["clock"] = self.backend.clock_ops
             self.backend.clock_ops = []
+        if self.backend.body_ops:
+            reply["bodies"] = self.backend.body_ops
+            self.backend.body_ops = []
         if self.backend.splashes:
             reply["splashes"] = self.backend.splashes
             self.backend.splashes = []

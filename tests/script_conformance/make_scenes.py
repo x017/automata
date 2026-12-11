@@ -167,6 +167,17 @@ def scenes():
           .add(at.Animation("rise", clip_files=["anims/rise.clip.ron"])))
     yield "time_scale", s
 
+    s = at.Scene()
+    s.add(plain("Floor", (0.0, -0.5, 0.0)).add(at.Collider3D.cuboid(40.0, 1.0, 40.0)))
+    # A 1 m box of density 1 (1 kg) floating without gravity of its own, so
+    # a push changes its velocity by exactly impulse / 1; and a falling ball.
+    s.add(plain("Crate", (0.0, 10.0, 0.0)).add(at.RigidBody("dynamic", gravity_scale=0.0))
+          .add(at.Collider3D.cuboid(1.0, 1.0, 1.0)))
+    s.add(plain("Ball", (6.0, 20.0, 0.0)).add(at.RigidBody.dynamic())
+          .add(at.Collider3D.ball(0.5)))
+    s.add(scripted("Probe", "probe.py"))
+    yield "physics_bodies", s
+
 
 def clips():
     """The keyframe clips scenarios play: (scenario, path, clip)."""

@@ -42,12 +42,9 @@ def test_every_prefab_loads():
 
 #: Extras that exist under `run_scene` but not in Oberon's Play mode or an
 #: exported game. A script using one plays in CI and breaks on the player's
-#: machine (the bug this catches: ctx.physics.velocity in Play).
-RUN_SCENE_ONLY = (
-    "ctx.physics.velocity", "ctx.physics.set_velocity",
-    "ctx.physics.apply_impulse", "ctx.physics.apply_force",
-    "ctx.physics.set_gravity", "ctx.events", "ctx.resources", "ctx.raw",
-)
+#: machine. (ctx.physics' body calls used to be among them; since 0.1.1
+#: they work everywhere.)
+RUN_SCENE_ONLY = ("ctx.events", "ctx.resources", "ctx.raw")
 
 
 def test_scripts_stick_to_what_play_mode_has():

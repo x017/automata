@@ -165,6 +165,10 @@ for `entity` and `ctx`.
 | `ctx.physics.grounded(entity)` | Same as `entity.grounded` |
 | `ctx.physics.raycast(origin, direction, max_distance=100, ignore=None)` | The first collider along a ray, or `None`. Returns a `Hit` with `.entity`, `.point`, `.normal` and `.distance`. `ignore` skips one entity, usually the caster. Sensors are skipped |
 | `ctx.physics.water_height(x, z)` | Height of the water surface at a world point, waves included, or `None` where there's no water |
+| `ctx.physics.velocity(entity)`, `set_velocity(entity, v)` | A physics body's velocity in m/s (as the frame starts; `(0, 0, 0)` without a moving Rigid Body), and setting it for the next step |
+| `ctx.physics.apply_impulse(entity, impulse)`, `apply_force(entity, force)` | Shove a dynamic body (kg·m/s, its velocity changes by impulse ÷ mass), or push it with newtons for the next physics step only (call it every frame for a steady push) |
+| `ctx.physics.gravity()`, `set_gravity(g)`, `body_count()` | The 3D world's gravity (m/s²), changing it from the next step, and how many bodies it simulates. `ctx.physics2d` has `apply_impulse(entity, (x, y))`, `grounded`, `zone_force`, `launch`, `ground` and `body_count()` for the 2D world |
+| `ctx.physics.cast_ray(...)`, `ray_result(key)` | A ray answered next frame (the engine's queued style; `raycast` answers at once). Also `cast_shape` and `overlap` with half sizes, as in the engine |
 | `ctx.physics.step`, `ctx.physics.hash()` | The physics step number and a fingerprint of the physics world, the same on every platform ([determinism](../guides/physics.md#deterministic-physics-and-snapshots)) |
 | `ctx.physics.snapshot()`, `ctx.physics.restore(snap)` | Save the whole physics world in memory and rewind to it later; Play keeps the saved worlds while it runs |
 | `ctx.water.height(x, z)` | The same |
@@ -1174,9 +1178,12 @@ scenes through both runners in CI.
 Under `run_scene`, `ctx` also exposes the full engine:
 - `ctx.events`
 - `ctx.resources`
-- the complete `ctx.physics` (impulses, queued casts, and more)
 - `ctx.quit()`
 - `ctx.raw`, the engine's own frame context
+
+(The whole of `ctx.physics` used to be on this list. Since 0.1.1 every
+physics call works in Oberon too; a test runs the same script in both and
+checks the answers match.)
 
 In Oberon these raise an error that names the member and says it needs
 `run_scene`. See [From Oberon to Python](../tutorials/oberon-to-python.md).

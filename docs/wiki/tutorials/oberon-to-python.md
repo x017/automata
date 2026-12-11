@@ -59,7 +59,8 @@ the file.
 | Everything in [Scripting](../oberon/scripting.md): `entity`, input, `raycast`, audio, HUD, cameras | ✓ | ✓ |
 | When writes apply | After all scripts have run | The same |
 | `ctx.events`, `ctx.resources`, `ctx.quit()` | — | ✓ |
-| The rest of the engine's physics (impulses, queued casts) | — | ✓ |
+| All of `ctx.physics`: impulses, forces, velocities, gravity, queued casts | ✓ | ✓ |
+| When a script's physics changes land | The step after next (scripts answer a frame behind Play) | The next step |
 | Spawning prefab files: `ctx.scene.spawn("prefabs/coin.prefab")` | ✓ | ✓ |
 | Spawning an `at.Prefab` or `at.Entity` built in code | — | ✓ |
 | Multiplayer: `ctx.net.host/join/send`, `net:*` events | ✓ | ✓ |

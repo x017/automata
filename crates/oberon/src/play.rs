@@ -752,6 +752,11 @@ impl PlaySession {
                 &self.shot_hits.iter().cloned().collect::<Vec<_>>(),
                 &automata_physics::live_counts(self.scene.world()),
             ),
+            bodies: Some(crate::bridge::BodyWorld {
+                gravity: self.physics.gravity().to_array(),
+                count: self.physics.body_count(),
+                count_2d: self.physics2d.body_count(),
+            }),
             ..FrameInput::default()
         }
     }
@@ -804,6 +809,7 @@ impl PlaySession {
             op.apply(&mut self.clock);
         }
         self.apply_projectile_ops(&reply.projectiles);
+        self.apply_body_ops(&reply.bodies);
         self.net.apply(&reply.net);
         self.replicate();
         for s in &reply.sounds {
@@ -848,6 +854,37 @@ impl PlaySession {
         }
         if reply.settings.graphics.is_some() {
             self.graphics = reply.settings.graphics;
+        }
+    }
+
+    /// Carries out `ctx.physics`' pushes, velocity changes and gravity
+    /// (they land in the next physics step, as under `run_scene`).
+    fn apply_body_ops(&mut self, ops: &[crate::bridge::BodyOp]) {
+        use crate::bridge::BodyOp;
+        for &op in ops {
+            match op {
+                BodyOp::Gravity(g) => self.physics.set_gravity(Vec3::from(g)),
+                BodyOp::Impulse(id, v) => {
+                    if let Some(e) = self.entity_of(id) {
+                        self.physics.apply_impulse(e, Vec3::from(v));
+                    }
+                }
+                BodyOp::Force(id, v) => {
+                    if let Some(e) = self.entity_of(id) {
+                        self.physics.apply_force(e, Vec3::from(v));
+                    }
+                }
+                BodyOp::Velocity(id, v) => {
+                    if let Some(e) = self.entity_of(id) {
+                        self.physics.set_velocity(e, Vec3::from(v));
+                    }
+                }
+                BodyOp::Impulse2D(id, v) => {
+                    if let Some(e) = self.entity_of(id) {
+                        self.physics2d.apply_impulse(e, Vec3::from(v));
+                    }
+                }
+            }
         }
     }
 
@@ -1350,9 +1387,15 @@ impl PlaySession {
                         .get::<&CharacterVelocity>(entity)
                         .map_or([0.0; 3], |v| v.velocity.to_array())
                 });
+                let body_velocity = world
+                    .get::<&RigidBody>(entity)
+                    .ok()
+                    .filter(|b| b.body_type != BodyType::Static)
+                    .map(|_| self.physics.velocity(entity).to_array());
                 Some(EntityState {
                     id: entry.id,
                     name: entry.name().to_string(),
+                    body_velocity,
                     script: entry.data.script.as_ref().map(|s| resolve(&s.path)),
                     position: t.position,
                     rotation: t.rotation_euler,

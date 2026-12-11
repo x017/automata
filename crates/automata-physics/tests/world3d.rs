@@ -965,3 +965,47 @@ fn collider_snapshots_move_colliders_for_a_rewound_check() {
     assert_eq!(ray(&then, 2.0), Some(target));
     assert_eq!(ray(&now, 0.0), Some(target), "the original is untouched");
 }
+
+#[test]
+fn a_force_pushes_for_one_step_only() {
+    // A 1 kg box (1 m, density 1) floating without gravity.
+    let mut scene = SceneWorld::new();
+    let crate_ = scene.spawn((
+        Transform::from_position(Vec3::new(0.0, 10.0, 0.0)),
+        RigidBody::dynamic().gravity_scale(0.0),
+        Collider3D::cuboid(1.0, 1.0, 1.0),
+    ));
+    let mut physics = PhysicsWorld3D::new();
+    step_n(&mut physics, &mut scene, 1);
+    physics.apply_force(crate_, Vec3::new(60.0, 0.0, 0.0));
+    step_n(&mut physics, &mut scene, 10);
+    // 60 N on 1 kg for 1/60 s: 1 m/s, not 10 (it used to last forever).
+    let v = physics.velocity(crate_).x;
+    assert!((v - 1.0).abs() < 0.01, "v = {v}");
+}
+
+#[test]
+fn a_force_pushes_a_2d_body_for_one_step_only() {
+    let mut scene = SceneWorld::new();
+    let puck = scene.spawn((
+        Transform::from_position(Vec3::new(0.0, 10.0, 0.0)),
+        RigidBody::dynamic().gravity_scale(0.0),
+        Collider2D::cuboid(1.0, 1.0),
+    ));
+    let mut physics = PhysicsWorld2D::new();
+    physics.sync_from_scene(&mut scene);
+    physics.step(&mut scene, DT);
+    let mass_check = physics.velocity(puck).x;
+    assert!(mass_check.abs() < 1e-6);
+    physics.apply_force(puck, Vec3::new(6.0, 0.0, 0.0));
+    let first = {
+        physics.step(&mut scene, DT);
+        physics.velocity(puck).x
+    };
+    for _ in 0..9 {
+        physics.step(&mut scene, DT);
+    }
+    let v = physics.velocity(puck).x;
+    assert!(first > 0.0, "it moved: {first}");
+    assert!((v - first).abs() < 1e-5, "and then coasted: {first} -> {v}");
+}

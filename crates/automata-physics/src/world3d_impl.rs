@@ -1054,6 +1054,10 @@ impl PhysicsWorld3D {
             &events,
         );
         self.steps += 1;
+        // `apply_force` lasts one step (Rapier keeps forces until reset).
+        for (_, body) in self.bodies.iter_mut() {
+            body.reset_forces(false);
+        }
         self.limit_speeds();
         self.carry_characters(scene, carry, dt);
         self.tick_drops(dt);
@@ -1180,7 +1184,7 @@ impl PhysicsWorld3D {
             .map_or(Vec3::ZERO, rapier3d::dynamics::RigidBody::angvel)
     }
 
-    /// Apply a force to a dynamic body (cleared each step).
+    /// Apply a force to a dynamic body for the next step only.
     pub fn apply_force(&mut self, entity: Entity, force: Vec3) {
         if let Some(&handle) = self.entity_bodies.get(&entity) {
             if let Some(body) = self.bodies.get_mut(handle) {

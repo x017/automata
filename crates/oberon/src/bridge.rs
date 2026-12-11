@@ -91,6 +91,9 @@ pub struct EntityState {
     pub scale: [f32; 3],
     /// Character velocity, for character-controlled entities.
     pub velocity: Option<[f32; 3]>,
+    /// A moving physics body's velocity (`ctx.physics.velocity`), for
+    /// entities with a dynamic or kinematic Rigid Body.
+    pub body_velocity: Option<[f32; 3]>,
     /// Whether a character stands on something.
     pub grounded: bool,
     /// Custom attributes.
@@ -340,6 +343,21 @@ pub struct FrameInput {
     /// Projectiles for `ctx.projectiles` (see [`projectiles_json`]); `None`
     /// with none out and no hits.
     pub projectiles: Option<Json>,
+    /// The physics worlds' gravity and body counts, for
+    /// `ctx.physics.gravity()` and `body_count()`; `None` outside Play.
+    pub bodies: Option<BodyWorld>,
+}
+
+/// What `ctx.physics` and `ctx.physics2d` read about the worlds as a
+/// whole.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct BodyWorld {
+    /// The 3D world's gravity (m/s²).
+    pub gravity: [f32; 3],
+    /// Bodies in the 3D world.
+    pub count: usize,
+    /// Bodies in the 2D world.
+    pub count_2d: usize,
 }
 
 /// A projectile hit as Play keeps it for scripts: its number (counting
@@ -1056,6 +1074,49 @@ pub struct FrameReply {
     pub clock: Vec<ClockOp>,
     /// `ctx.projectiles` requests, in order.
     pub projectiles: Vec<ProjectileOp>,
+    /// `ctx.physics` pushes, velocities and gravity, in order.
+    pub bodies: Vec<BodyOp>,
+}
+
+/// A script's change to a physics body or world (`ctx.physics`,
+/// `ctx.physics2d`). Entities are document ids.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum BodyOp {
+    /// `apply_impulse(entity, impulse)` (kg·m/s).
+    Impulse(u64, [f32; 3]),
+    /// `apply_force(entity, force)` (N, for the next step).
+    Force(u64, [f32; 3]),
+    /// `set_velocity(entity, velocity)` (m/s).
+    Velocity(u64, [f32; 3]),
+    /// `set_gravity(gravity)` (m/s², the 3D world).
+    Gravity([f32; 3]),
+    /// `ctx.physics2d.apply_impulse(entity, (x, y))`.
+    Impulse2D(u64, [f32; 3]),
+}
+
+impl BodyOp {
+    /// `["impulse", id, x, y, z]`, `["force", ...]`, `["velocity", ...]`,
+    /// `["impulse2d", id, x, y]` or `["gravity", x, y, z]`.
+    fn parse(v: &Json) -> Option<Self> {
+        let parts = v.as_arr()?;
+        let float = |i: usize| {
+            parts
+                .get(i)
+                .and_then(Json::as_f64)
+                .map(|x| x as f32)
+                .filter(|x| x.is_finite())
+        };
+        let id = || u64::try_from(parts.get(1)?.as_i64()?).ok();
+        let vec3 = |from: usize| Some([float(from)?, float(from + 1)?, float(from + 2)?]);
+        Some(match parts.first()?.as_str()? {
+            "impulse" => Self::Impulse(id()?, vec3(2)?),
+            "force" => Self::Force(id()?, vec3(2)?),
+            "velocity" => Self::Velocity(id()?, vec3(2)?),
+            "impulse2d" => Self::Impulse2D(id()?, [float(2)?, float(3)?, 0.0]),
+            "gravity" => Self::Gravity(vec3(1)?),
+            _ => return None,
+        })
+    }
 }
 
 /// A change to the world's game clock (`ctx.time`).
@@ -1576,6 +1637,17 @@ impl ScriptBridge {
             // Before the frame's tick: `[scale, frozen_for]`.
             msg.set("clock", Json::floats(&[clock.scale(), clock.frozen_for()]));
         }
+        if let Some(b) = input.bodies {
+            #[allow(clippy::cast_possible_wrap)] // body counts are small
+            msg.set(
+                "bodies",
+                Json::obj([
+                    ("gravity", Json::floats(&b.gravity)),
+                    ("n", Json::Int(b.count as i64)),
+                    ("n2", Json::Int(b.count_2d as i64)),
+                ]),
+            );
+        }
         // The frame's queries must be in place before the runner can ask.
         self.queries
             .lock()
@@ -2010,6 +2082,9 @@ fn state_json(e: &EntityState) -> Json {
     ]);
     if let Some(v) = e.velocity {
         obj.set("v", Json::floats(&v));
+    }
+    if let Some(v) = e.body_velocity {
+        obj.set("bv", Json::floats(&v));
     }
     if let Some(c) = e.camera {
         obj.set("cam", Json::floats(&c));
@@ -2919,6 +2994,7 @@ pub fn parse_msg(line: &str) -> Option<BridgeMsg> {
                 world: list("wd").iter().filter_map(WorldRequest::parse).collect(),
                 clock: list("clock").iter().filter_map(ClockOp::parse).collect(),
                 projectiles: list("pj").iter().filter_map(ProjectileOp::parse).collect(),
+                bodies: list("bodies").iter().filter_map(BodyOp::parse).collect(),
             })
         }
         "bye" => BridgeMsg::Bye,

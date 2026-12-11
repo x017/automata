@@ -3047,6 +3047,10 @@ class Hit:
         self.normal = tuple(normal)
         self.distance = float(distance)
 
+    def __iter__(self):
+        # ``entity, point, normal, distance = hit`` works too.
+        return iter((self.entity, self.point, self.normal, self.distance))
+
     def __repr__(self):
         return f"Hit({getattr(self.entity, 'name', None)!r}, distance={self.distance:.2f})"
 
@@ -3130,11 +3134,15 @@ def _query_box(size, rotation):
 
 
 class Physics:
-    """``ctx.physics``: ``grounded``, ``raycast``, shape casts
-    (``cast_sphere``/``cast_box``/``cast_circle``), overlaps
-    (``overlap_sphere``/``overlap_box``/``overlap_circle``), ``point``,
-    ``debug``, and determinism: ``step``, ``hash()``, ``snapshot()`` and
-    ``restore()`` (plus the engine's full physics API under ``run_scene``).
+    """``ctx.physics``: ``grounded``, ``raycast``, ``cast_ray`` /
+    ``ray_result``, shape casts (``cast_sphere``/``cast_box``/
+    ``cast_circle``), overlaps (``overlap_sphere``/``overlap_box``/
+    ``overlap_circle``), ``point``, bodies (``velocity``,
+    ``set_velocity``, ``apply_impulse``, ``apply_force``), the world
+    (``gravity()``, ``set_gravity``, ``body_count()``), what characters
+    feel (``zone_force``, ``launch``, ``ground``), water, ``debug``, and
+    determinism: ``step``, ``hash()``, ``snapshot()`` and ``restore()``.
+    All of it works the same in Oberon's Play, ``run_scene`` and exports.
 
     Every question sees the colliders as they were at the start of the
     frame; sensors are skipped; ``ignore`` skips one entity (usually the
@@ -3144,6 +3152,26 @@ class Physics:
 
     def __init__(self, host):
         self._host = host
+        self._rays_cast = {}  # key -> Hit or None, cast this frame
+        self._rays_ready = {}  # last frame's, for ray_result
+        self._ray_key = 0
+
+    def _new_frame(self):
+        self._rays_ready, self._rays_cast = self._rays_cast, {}
+
+    def _body(self, entity, what):
+        """The driver's id of ``entity`` (an Entity or an id) for a body
+        request, or None for an entity spawned this frame (no body yet)."""
+        sid = getattr(entity, "id", entity)
+        if sid is None:
+            raise TypeError(f"ctx.physics.{what} needs an entity")
+        driver = self._host._driver_id(int(sid))
+        return None if driver < 0 else driver  # a stand-in: not made yet
+
+    def _push(self, kind, entity, vector, n=3):
+        driver = self._body(entity, kind)
+        if driver is not None:
+            self._host.backend.body_request([kind, driver, *_vec(vector, n)])
 
     def _ignore(self, ignore):
         ignore_id = getattr(ignore, "id", ignore)
@@ -3379,6 +3407,141 @@ class Physics:
         sid, point, normal, distance = hit
         return Hit(self._host.entities.get(self._host._script_id(sid)), point, normal, distance)
 
+    def cast_ray(
+        self,
+        origin: Iterable[float],
+        direction: Iterable[float],
+        max_distance: float = 1000.0,
+        exclude: Entity | None = None,
+        layers: Iterable[str] | str | None = None,
+    ) -> int:
+        """Casts a ray now and returns a key; :meth:`ray_result` with the
+        key answers **next frame** (the engine's queued-ray style; most
+        scripts want :meth:`raycast`, which answers straight away)."""
+        self._ray_key += 1
+        self._rays_cast[self._ray_key] = self.raycast(
+            origin, direction, max_distance, ignore=exclude, layers=layers)
+        return self._ray_key
+
+    def ray_result(self, key: int) -> Hit | None:
+        """The hit of a ray :meth:`cast_ray` cast last frame, or None (a
+        miss, or a key that isn't from last frame)."""
+        return self._rays_ready.get(key)
+
+    _SHAPES = {"sphere": 1, "circle": 1, "box": 3, "box2d": 2}
+
+    def _shape(self, shape, size, rotation):
+        n = self._SHAPES.get(shape)
+        if n is None:
+            raise ValueError(f"shape is one of {sorted(self._SHAPES)}, not {shape!r}")
+        half = [_query_size(c, "size") for c in tuple(size)[:n]]
+        if len(half) != n:
+            raise ValueError(f"a {shape} takes {n} half size(s)")
+        rot = tuple(float(c) for c in tuple(rotation)[:3])
+        return half, rot
+
+    def cast_shape(
+        self,
+        shape: str,
+        size: Iterable[float],
+        origin: Iterable[float],
+        direction: Iterable[float],
+        max_distance: float = 1000.0,
+        exclude: Entity | None = None,
+        layers: Iterable[str] | str | None = None,
+        rotation: Iterable[float] = (0.0, 0.0, 0.0),
+    ) -> Hit | None:
+        """The engine's general shape cast: ``shape`` ``"sphere"`` ``[r]``,
+        ``"box"`` ``[hx, hy, hz]``, ``"circle"`` ``[r]`` or ``"box2d"``
+        ``[hx, hy]`` (**half** sizes). :meth:`cast_sphere`,
+        :meth:`cast_box` and :meth:`cast_circle` read better."""
+        half, rot = self._shape(shape, size, rotation)
+        return self._cast(shape, half, rot, origin, direction, max_distance, exclude, layers)
+
+    def overlap(
+        self,
+        shape: str,
+        size: Iterable[float],
+        center: Iterable[float],
+        exclude: Entity | None = None,
+        layers: Iterable[str] | str | None = None,
+        rotation: Iterable[float] = (0.0, 0.0, 0.0),
+    ) -> list[Entity]:
+        """The engine's general overlap (shapes and half sizes as for
+        :meth:`cast_shape`), nearest first."""
+        half, rot = self._shape(shape, size, rotation)
+        return self._overlap(shape, half, rot, center, exclude, layers)
+
+    def splash(self, position: Iterable[float], strength: float = 1.0) -> None:
+        """``ctx.water.splash``: rings and foam in the water."""
+        self._host.ctx.water.splash(position, strength)
+
+    def velocity(self, entity: Entity) -> Vec3:
+        """How fast a physics body (a dynamic or kinematic Rigid Body)
+        moves, in m/s, as the frame starts; (0, 0, 0) without one.
+        Characters read ``entity.character_velocity``."""
+        e = entity if isinstance(entity, Entity) else self._host.entities.get(entity)
+        v = None if e is None else e._read("bv")
+        return (0.0, 0.0, 0.0) if v is None else (float(v[0]), float(v[1]), float(v[2]))
+
+    def set_velocity(self, entity: Entity, velocity: Iterable[float]) -> None:
+        """Sets a body's velocity (m/s) for the next physics step: a
+        kinematic-velocity body moves at it; a dynamic one starts from it.
+        Locked axes stay still."""
+        self._push("velocity", entity, velocity)
+
+    def apply_impulse(self, entity: Entity, impulse: Iterable[float]) -> None:
+        """Shoves a dynamic body (kg·m/s, at its centre of mass) in the
+        next physics step: its velocity changes by impulse ÷ mass."""
+        self._push("impulse", entity, impulse)
+
+    def apply_force(self, entity: Entity, force: Iterable[float]) -> None:
+        """Pushes a dynamic body with ``force`` (newtons) through the next
+        physics step only; call it every frame for a steady push."""
+        self._push("force", entity, force)
+
+    def _world(self):
+        return self._host.backend.body_world()
+
+    def gravity(self) -> Vec3:
+        """The 3D world's gravity in m/s² (the scene's Physics Settings,
+        or the last :meth:`set_gravity`), as the frame starts."""
+        w = self._world()
+        if w is None:
+            return (0.0, -9.81, 0.0)
+        g = w[0]
+        return (float(g[0]), float(g[1]), float(g[2]))
+
+    def set_gravity(self, gravity: Iterable[float]) -> None:
+        """Changes the 3D world's gravity (m/s²) from the next physics
+        step. Characters fall as their scripts say, so it moves bodies."""
+        self._host.backend.body_request(["gravity", *_vec(gravity, 3)])
+
+    def body_count(self) -> int:
+        """How many bodies the 3D world simulates."""
+        w = self._world()
+        return 0 if w is None else int(w[1])
+
+    def zone_force(self, entity: Entity) -> Vec3:
+        """``entity.zone_force``: the push Force Zones give a character."""
+        return self._entity(entity).zone_force
+
+    def launch(self, entity: Entity) -> Vec3 | None:
+        """``entity.launched``: a jump pad's take-off velocity this frame."""
+        return self._entity(entity).launched
+
+    def ground(self, entity: Entity) -> Entity | None:
+        """``entity.ground``: what a character stands on, or None."""
+        return self._entity(entity).ground
+
+    def _entity(self, entity):
+        if isinstance(entity, Entity):
+            return entity
+        e = self._host.entities.get(entity)
+        if e is None:
+            raise KeyError(f"no entity {entity!r}")
+        return e
+
     def water_height(self, x: float, z: float) -> float | None:
         """The height of the water surface at world ``(x, z)``, waves
         included (what floating bodies ride), or None where there's no
@@ -3389,6 +3552,42 @@ class Physics:
     if not TYPE_CHECKING:  # type checkers flag misspelt names instead
         def __getattr__(self, name):
             return self._host.backend.extra("physics", name)
+
+
+class Physics2D:
+    """``ctx.physics2d``: the 2D world's bodies and characters
+    (``apply_impulse``, ``grounded``, ``zone_force``, ``launch``,
+    ``ground``, ``body_count()``). Queries (rays, casts, overlaps) are on
+    ``ctx.physics``: circles and 2D boxes ask the 2D world."""
+
+    def __init__(self, physics):
+        self._physics = physics
+
+    def apply_impulse(self, entity: Entity, impulse: Iterable[float]) -> None:
+        """Shoves a dynamic 2D body (``(x, y)`` in kg·m/s) in the next step."""
+        self._physics._push("impulse2d", entity, tuple(impulse)[:2], 2)
+
+    def grounded(self, entity: Entity) -> bool:
+        """Whether a 2D character stands on something."""
+        return self._physics.grounded(entity)
+
+    def zone_force(self, entity: Entity) -> Vec3:
+        return self._physics.zone_force(entity)
+
+    def launch(self, entity: Entity) -> Vec3 | None:
+        return self._physics.launch(entity)
+
+    def ground(self, entity: Entity) -> Entity | None:
+        return self._physics.ground(entity)
+
+    def body_count(self) -> int:
+        """How many bodies the 2D world simulates."""
+        w = self._physics._world()
+        return 0 if w is None else int(w[2])
+
+    if not TYPE_CHECKING:
+        def __getattr__(self, name):
+            return self._physics._host.backend.extra("physics2d", name)
 
 
 def _player_id(who):
@@ -10335,6 +10534,8 @@ class Context:
         self.time = Time()
         self.time._host = host
         self.physics = Physics(host)
+        #: The 2D world's bodies (see :class:`Physics2D`).
+        self.physics2d = Physics2D(self.physics)
         self.water = Water(host)
         #: Path finding over the navigation mesh (see :class:`Nav`).
         self.nav = Nav(host)
@@ -12134,6 +12335,18 @@ class Backend:
         ``["scale", x]``, ``["freeze", seconds]`` or ``["unfreeze"]``,
         taking effect from the next frame."""
 
+    def body_world(self):
+        """``(gravity, 3D body count, 2D body count)`` as the frame starts,
+        or None without a physics world."""
+        return None
+
+    def body_request(self, op):
+        """A ``ctx.physics`` change for the next physics step, sent after
+        the frame's scripts: ``["impulse", id, x, y, z]``, ``["force",
+        ...]``, ``["velocity", ...]``, ``["impulse2d", id, x, y]`` or
+        ``["gravity", x, y, z]`` (ids as the driver knows them). Drivers
+        without physics ignore it."""
+
     def camera_3d(self, entity):
         return None
 
@@ -12299,6 +12512,7 @@ class ScriptHost:
         t = self.ctx.time
         t.elapsed, t.frame = float(elapsed), int(frame)
         self._begin_time(delta)
+        self.ctx.physics._new_frame()
         if screen:
             self.ctx.hud.size = (int(screen[0]), int(screen[1]))
         news = self._begin_cutscene()

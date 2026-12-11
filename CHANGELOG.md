@@ -15,6 +15,19 @@ Versions are `x.y.z`.
 The version is set once, in `[workspace.package]` in `Cargo.toml`. Every
 crate and the Python wheel (`automata-engine`) take it from there.
 
+## 0.1.1 (in progress): physics you can trust
+
+- **Every physics call works in Oberon's Play.** `ctx.physics.velocity`,
+  `set_velocity`, `apply_impulse`, `apply_force`, `gravity()`,
+  `set_gravity`, `body_count()`, `zone_force`, `launch`, `ground`,
+  `cast_ray`/`ray_result`, `cast_shape`, `overlap` and `splash`, and
+  `ctx.physics2d`, used to work only under `run_scene` and stopped a
+  script in Play with an error. They now work in Play, `run_scene` and
+  exports alike. The script conformance scenario `physics_bodies` runs one
+  script through both and checks they give the same answers.
+- **Fixed:** `apply_force` pushed forever instead of for one physics step
+  (3D and 2D).
+
 ## 0.1.0
 
 The first version: everything on the [roadmap](ROADMAP.md), 92 phases in

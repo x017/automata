@@ -232,6 +232,9 @@ class _ViewRecord:
             return None if t is None else t.scale
         if key == "v":
             return v.character_velocity
+        if key == "bv":
+            ctx = self._backend.ctx
+            return None if ctx is None else ctx.physics.velocity(v)
         if key == "g":
             return self._backend.grounded(v)
         if key == "cam":
@@ -730,6 +733,29 @@ class _EngineBackend(api.Backend):
 
     def splash(self, position: Any, strength: float) -> None:
         self.ctx.physics.splash(tuple(position), strength)
+
+    def body_world(self) -> Any:
+        p = self.ctx.physics
+        return tuple(p.gravity()), int(p.body_count()), int(self.ctx.physics2d.body_count())
+
+    def body_request(self, op: Any) -> None:
+        kind, rest = op[0], op[1:]
+        p = self.ctx.physics
+        if kind == "gravity":
+            p.set_gravity(tuple(rest))
+            return
+        entity, vector = int(rest[0]), tuple(rest[1:])
+        try:
+            if kind == "impulse":
+                p.apply_impulse(entity, vector)
+            elif kind == "force":
+                p.apply_force(entity, vector)
+            elif kind == "velocity":
+                p.set_velocity(entity, vector)
+            elif kind == "impulse2d":
+                self.ctx.physics2d.apply_impulse(entity, vector)
+        except ValueError:
+            pass  # an entity that's gone: nothing to push, as in Play
 
     # --- determinism (H3a) ------------------------------------------------
 
