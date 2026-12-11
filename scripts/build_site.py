@@ -394,7 +394,7 @@ def blocks(lines: list[str], ctx: Context, tight: bool = False) -> str:
             plain = re.sub(r"<[^>]+>", "", rendered)
             if level == 1 and not ctx.title:
                 ctx.title = html.unescape(plain)
-                out.append(f"<h1>{rendered}</h1>")
+                out.append(f"<h1>{pixel_punctuation(rendered)}</h1>")
             else:
                 slug = ctx.unique(slugify(html.unescape(plain)))
                 ctx.headings.append((level, slug, plain))
@@ -566,16 +566,26 @@ def _has_two_paragraphs(body: list[str]) -> bool:
 
 def nav_html(current: str, out_dir: Path) -> str:
     groups = []
-    for group, pages in NAV:
+    for number, (group, pages) in enumerate(NAV, 1):
         links = []
         for source, label in pages:
             href = os.path.relpath(OUT / output_path(source), out_dir).replace(os.sep, "/")
             here = ' aria-current="page"' if source == current else ""
             links.append(f'<li><a href="{href}"{here}>{html.escape(label)}</a></li>')
         groups.append(
-            f'<div class="nav-group"><h2>{html.escape(group)}</h2><ul>{"".join(links)}</ul></div>'
+            f'<div class="nav-group"><h2><span class="n">{number:02d}</span> {html.escape(group)}</h2>'
+            f'<ul>{"".join(links)}</ul></div>'
         )
     return "".join(groups)
+
+
+def pixel_punctuation(rendered: str) -> str:
+    """Sets the stops in a title in the pixel face: Doto draws them as crosses."""
+    parts = re.split(r"(<[^>]+>)", rendered)
+    return "".join(
+        p if p.startswith("<") else re.sub(r"(?<=\w)([.,:])(?![\w#])", r'<span class="pd">\1</span>', p)
+        for p in parts
+    )
 
 
 def toc_html(headings: list[tuple[int, str, str]]) -> str:
@@ -599,7 +609,10 @@ PAGE = """<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title} · AUTOMATA docs</title>
 <meta name="description" content="{description}">
-<meta name="theme-color" content="#000000">
+<meta name="theme-color" content="#0a0a09">
+<link rel="preload" href="{site}fonts/Doto-900.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="{site}fonts/DepartureMono-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{site}site.css">
 <link rel="stylesheet" href="{static}/docs.css">
 <script>window.DOCS_ROOT = "{root}";</script>
 <script defer src="{static}/search-index.js"></script>
@@ -608,23 +621,31 @@ PAGE = """<!doctype html>
 </head>
 <body>
 <a class="skip" href="#content">Skip to content</a>
-<header class="top">
+<header class="topbar">
   <button class="menu" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="sidebar">
-    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    <svg viewBox="0 0 7 7" shape-rendering="crispEdges" aria-hidden="true"><path d="M0 1h7v1H0zM0 3h7v1H0zM0 5h7v1H0z" fill="currentColor"/></svg>
   </button>
-  <a class="wordmark" href="{home}">AUTOMATA</a>
-  <a class="section" href="{root}index.html">Docs</a>
+  <a class="brand" href="{home}" aria-label="AUTOMATA home">
+    <span class="glider" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>AUTOMATA
+  </a>
+  <a class="brand crumb-link" href="{root}index.html"><span class="crumb">Docs</span></a>
   <div class="search" role="search">
-    <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.6" fill="none"/><path d="M13.2 13.2 17 17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    <svg viewBox="0 0 7 7" shape-rendering="crispEdges" aria-hidden="true"><path d="M1 0h3v1H1zM0 1h1v3H0zM4 1h1v3H4zM1 4h3v1H1zM5 5h1v1H5zM6 6h1v1H6z" fill="currentColor"/></svg>
     <input id="search" type="search" placeholder="Search docs" autocomplete="off" spellcheck="false" aria-label="Search docs" aria-controls="results" aria-autocomplete="list">
     <kbd>/</kbd>
     <ul id="results" role="listbox" hidden></ul>
   </div>
-  <a class="gh" href="{repo}" rel="noopener">GitHub</a>
+  <nav class="topnav" aria-label="Site">
+    <a href="{root}tutorials/index.html">Tutorials</a>
+    <a href="{root}api-reference.html">API</a>
+    <a href="{root}oberon/installing.html">Install</a>
+    <a class="gh" href="{repo}" rel="noopener">GitHub</a>
+  </nav>
 </header>
 <div class="layout">
   <nav class="sidebar" id="sidebar" aria-label="Documentation">{nav}</nav>
   <main id="content" class="article">
+    <p class="label crumbs"><span class="n">{number}</span> {group}</p>
     <article class="prose">
 {banner}{body}
     </article>
@@ -653,7 +674,7 @@ def banner_html(src: str, out_dir: Path) -> str:
         return ""
     href = os.path.relpath(SITE / "img" / name, out_dir).replace(os.sep, "/")
     return (
-        f'<figure class="banner" aria-hidden="true"><img src="{href}" width="760" height="240" alt=""></figure>\n'
+        f'<figure class="banner ticks" aria-hidden="true"><img src="{href}" width="760" height="240" alt=""></figure>\n'
     )
 
 
@@ -787,6 +808,7 @@ def build() -> dict[Path, str]:
         root = "" if root == "." else root + "/"
         text = plain_text(body)
         description = describe(body) or text
+        number, group = next((n, g) for n, (g, ps) in enumerate(NAV, 1) if any(s == src for s, _ in ps))
         files[out] = PAGE.format(
             title=html.escape(ctx.title or label),
             description=html.escape(description[:200], quote=True),
@@ -801,8 +823,9 @@ def build() -> dict[Path, str]:
             pager=pager_html(i, flat, out_dir),
             edit=f"{REPO_URL}/edit/{BRANCH}/docs/{src}",
             toc=toc_html(ctx.headings),
+            number=f"{number:02d}",
+            group=html.escape(group),
         )
-        group = next(g for g, ps in NAV if any(s == src for s, _ in ps))
         index.append({
             "t": ctx.title or label,
             "g": group,

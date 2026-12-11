@@ -4,8 +4,11 @@
  *   right. Its numbers are draggable, its commented lines toggle, and the
  *   lines light up as they run. The game logic below mirrors the script line
  *   for line (`step`), with a character controller standing in for Rapier.
- * - The API index: hovering or focusing a call shows it in a real scene.
- * - Small things: the header, reveals, the copy button.
+ * - The install box: Linux and Windows tabs, picked from the platform.
+ * - The hero: the dither shader from dither.js, with the sun on the pointer.
+ * - The API index: hovering or focusing a call shows it in a real scene,
+ *   developing from a one-bit dither.
+ * - Small things: reveals, copy buttons, the dithered footer wordmark.
  *
  * Works without JavaScript (the canvas stays empty and the code still
  * reads), and honours prefers-reduced-motion (the game waits for a click).
@@ -166,13 +169,7 @@
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-  const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-
-  // Header.
-  const top = $("#top");
-  const onScroll = () => top && top.classList.toggle("scrolled", scrollY > 8);
-  addEventListener("scroll", onScroll, { passive: true });
-  onScroll();
+  const D = window.Dither;
 
   // Reveals.
   const rises = $$(".rise");
@@ -185,28 +182,100 @@
     rises.forEach((el) => el.classList.add("in"));
   }
 
-  // Copy.
-  const copy = $("#copy");
-  copy?.addEventListener("click", async () => {
-    const text = $("#cmds").innerText.split("\n").map((l) => l.replace(/^\$ /, "")).join("\n").replace(/\\\n\s+/g, "");
-    try { await navigator.clipboard.writeText(text); copy.textContent = "Copied"; }
-    catch { copy.textContent = "Select and copy"; }
-    setTimeout(() => (copy.textContent = "Copy"), 1600);
-  });
+  // Copy buttons: drop prompts and join "\"-continued lines.
+  const plain = (pre) => pre.innerText.split("\n")
+    .map((l) => l.replace(/^(\$|PS>) /, "")).join("\n").replace(/\\\n\s+/g, "").trim();
+  function copier(button, source) {
+    button?.addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(plain(source())); button.textContent = "Copied"; button.classList.add("ok"); }
+      catch { button.textContent = "Select and copy"; }
+      setTimeout(() => { button.textContent = "Copy"; button.classList.remove("ok"); }, 1600);
+    });
+  }
+  copier($("#copy"), () => $("#cmds"));
 
-  // ---------- the API index ----------
+  // ---------- install: Linux / Windows tabs, preselected from the platform ----------
+  const tabs = $$('#install [role="tab"]');
+  function choose(tab, focus) {
+    for (const t of tabs) {
+      const on = t === tab;
+      t.setAttribute("aria-selected", String(on));
+      t.tabIndex = on ? 0 : -1;
+      $("#" + t.getAttribute("aria-controls")).hidden = !on;
+    }
+    if (focus) tab.focus();
+  }
+  tabs.forEach((t, i) => {
+    t.addEventListener("click", () => choose(t));
+    t.addEventListener("keydown", (e) => {
+      const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (d) { e.preventDefault(); choose(tabs[(i + d + tabs.length) % tabs.length], true); }
+    });
+  });
+  const platform = (navigator.userAgentData?.platform || navigator.platform || navigator.userAgent || "").toLowerCase();
+  if (/win/.test(platform)) choose($("#tab-windows"));
+  if (/mac/.test(platform) && !/iphone|ipad/.test(platform)) $("#install")?.classList.add("is-mac");
+  copier($("#copy-install"), () => $('#install [role="tabpanel"]:not([hidden]) pre'));
+
+  // ---------- the hero: the dither shader, with the sun on the pointer ----------
+  const art = $("#hero-art");
+  if (art) {
+    const ctl = D ? D.scene($("#scene"), { pixel: 2, time: 3, orbit: 0.15, sun: [0.1, 0.25] }) : { ok: false };
+    if (!ctl.ok) art.classList.add("still");
+    else {
+      art.addEventListener("pointermove", (e) => {
+        const r = art.getBoundingClientRect();
+        ctl.sun(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2);
+      });
+      art.addEventListener("pointerleave", () => ctl.sun(0.1, 0.25));
+      if (matchMedia("(hover: none)").matches) $("#art-hint").textContent = "drag to move the sun";
+    }
+  }
+
+  // ---------- the API index: each switch develops from a dither ----------
   const calls = $$("#calls button");
   const figure = $("#callshot");
+  const shotFrame = figure && $(".frame", figure);
+  const veil = shotFrame && document.createElement("canvas");
+  if (veil) { veil.setAttribute("aria-hidden", "true"); shotFrame.appendChild(veil); }
+  let current = calls.find((b) => b.getAttribute("aria-pressed") === "true");
   function pick(btn) {
+    if (btn === current) return;
+    current = btn;
     for (const b of calls) b.setAttribute("aria-pressed", String(b === btn));
-    for (const img of $$("img", figure)) img.classList.toggle("on", img.dataset.name === btn.dataset.img);
+    const img = $$("img", figure).find((i) => i.dataset.name === btn.dataset.img);
+    for (const i of $$("img", figure)) i.classList.toggle("on", i === img);
     const cap = $("#callcap");
     if (cap) cap.innerHTML = btn.querySelector(".what").innerHTML;
+    const num = $("#callnum");
+    if (num) num.textContent = `${btn.querySelector(".i").textContent} / ${String(calls.length).padStart(2, "0")}`;
+    if (D && veil && img) D.reveal(veil, img, { hold: 60, duration: 420 });
   }
   for (const b of calls) {
     b.addEventListener("click", () => pick(b));
     b.addEventListener("focus", () => pick(b));
     b.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") pick(b); });
+  }
+
+  // Oberon's screenshot develops as it scrolls in.
+  const shot = $("#oberon-img");
+  if (D && shot) D.develop(shot, { pixel: 2, hold: 150, duration: 1000 });
+
+  // ---------- the footer wordmark, dithered at two CSS pixels a dot ----------
+  const mark = $("#wordmark");
+  if (D && mark) {
+    const canvas = $("canvas", mark);
+    let lastW = 0;
+    const drawMark = () => {
+      const w = Math.round(mark.clientWidth / 2);
+      if (!w || w === lastW) return;
+      lastW = w;
+      canvas.width = w;
+      D.wordmark(canvas, "AUTOMATA");
+      mark.classList.add("drawn");
+    };
+    (document.fonts ? document.fonts.ready : Promise.resolve()).then(drawMark);
+    if ("ResizeObserver" in window) new ResizeObserver(drawMark).observe(mark);
   }
 
   // ---------- the playground ----------
@@ -222,13 +291,8 @@
   const coinsEl = $("#coins");
   const scaleEl = $("#scale");
   const reachEl = $("#reach");
-  const COLORS = {};
-  const readColors = () => {
-    COLORS.py = css("--py") || "#d4ff3a";
-    COLORS.rs = css("--rs") || "#ff6a3d";
-    COLORS.text = css("--text") || "#f3f1ea";
-  };
-  readColors();
+  const INK = "#f2f0eb", ACC = "#d4ff3a";
+  const bayer = D ? D.bayer : () => 0.5;
 
   // Status line: "Reloaded player.py", like Oberon's Console.
   let statusTimer = 0;
@@ -348,8 +412,9 @@
     wake();
   });
 
-  // Sizing.
-  let W = 0, H = 0, dpr = 1;
+  // ---------- drawing: pixel art on a grid of P CSS pixels ----------
+  const P = 3;
+  let W = 0, H = 0, dpr = 1, layer = null, slowTile = null;
   const view = { s: 30, ox: 0, oy: 0 };
   function resize() {
     const r = canvas.getBoundingClientRect();
@@ -361,10 +426,74 @@
     view.s = Math.min(W / 12.8, H / 10.6);
     view.ox = W / 2;
     view.oy = H - Math.max(view.s * 0.8, (H - view.s * 9.6) / 2);
+    layer = buildLayer();
     draw();
   }
   const X = (x) => view.ox + x * view.s;
   const Y = (y) => view.oy - y * view.s;
+  const cell = (v) => Math.floor(v / P);
+  // Fills the cells of a box where `density(cx, cy)` beats the Bayer threshold.
+  function dither(c, x0, y0, x1, y1, density) {
+    for (let cy = cell(y0); cy <= cell(y1 - 0.01); cy++) {
+      for (let cx = cell(x0); cx <= cell(x1 - 0.01); cx++) {
+        if (density(cx, cy) > bayer(cx, cy)) c.fillRect(cx * P, cy * P, P, P);
+      }
+    }
+  }
+  function dot(c, x, y) { c.fillRect(cell(x) * P, cell(y) * P, P, P); }
+  function line(c, x0, y0, x1, y1) {
+    const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / P));
+    for (let i = 0; i <= n; i++) dot(c, x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n);
+  }
+
+  // The still part, drawn once per size: the metre grid, the walls and the platforms.
+  function buildLayer() {
+    const off = document.createElement("canvas");
+    off.width = canvas.width; off.height = canvas.height;
+    const c = off.getContext("2d");
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const s = view.s, ground = Y(0);
+    // Metre dots, like Oberon's scene view; the origin column in ink.
+    for (let gx = -20; gx <= 20; gx++) {
+      for (let gy = 1; gy <= 24; gy++) {
+        const x = X(gx), y = Y(gy);
+        if (x < 0 || x > W || y < 0) continue;
+        c.fillStyle = gx === 0 ? "rgba(242,240,235,.38)" : "rgba(242,240,235,.16)";
+        dot(c, x, y);
+      }
+    }
+    // The walls: a sparse dither.
+    c.fillStyle = "rgba(242,240,235,.5)";
+    dither(c, 0, 0, X(-WALL), ground, () => 0.07);
+    dither(c, X(WALL), 0, W, ground, () => 0.07);
+    // Platforms: a lit top face (in perspective), an ink edge, a front face fading down.
+    const dx = s * 0.34, dy = s * 0.22;
+    for (const p of SURFACES) {
+      const x0 = p.ground ? 0 : X(p.x0), x1 = p.ground ? W : X(p.x1), y0 = Y(p.top);
+      const h = p.ground ? H - y0 : s * 0.42;
+      if (!p.ground) {
+        c.fillStyle = INK;
+        dither(c, x0, y0 - dy, x1 + dx, y0, (cx, cy) => {
+          const py = cy * P + P / 2, px = cx * P + P / 2, k = (y0 - py) / dy;
+          const left = x0 + dx * k, right = x1 + dx * k;
+          return px >= left && px <= right ? 0.22 + 0.1 * (1 - k) : 0;
+        });
+      }
+      c.fillStyle = INK;
+      dither(c, x0, y0 + P, x1, y0 + h, (cx, cy) => {
+        const k = (cy * P - y0) / (p.ground ? s * 3 : h);
+        return p.ground ? 0.45 * Math.pow(Math.max(0, 1 - k), 2) : 0.5 - 0.3 * k;
+      });
+      for (let x = cell(x0) * P; x < x1; x += P) c.fillRect(x, cell(y0) * P, P, P);
+    }
+    // One sixteenth of lime, for time.scale.
+    slowTile = document.createElement("canvas");
+    slowTile.width = slowTile.height = Math.round(4 * P * dpr);
+    const t = slowTile.getContext("2d");
+    t.fillStyle = "rgba(212,255,58,.55)";
+    t.fillRect(0, 0, Math.round(P * dpr), Math.round(P * dpr));
+    return off;
+  }
 
   // Effects.
   const sparks = [];
@@ -378,130 +507,91 @@
 
   function draw(t = 0) {
     const c = ctx2d;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.clearRect(0, 0, canvas.width, canvas.height);
+    if (layer) c.drawImage(layer, 0, 0);
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    c.clearRect(0, 0, W, H);
     const s = view.s;
+    c.font = '11px "Departure Mono", monospace';
+    c.textBaseline = "alphabetic";
 
-    // The grid, like Oberon's scene view.
-    c.lineWidth = 1;
-    for (let gx = -20; gx <= 20; gx++) {
-      c.strokeStyle = gx === 0 ? "rgba(92,144,230,.30)" : "rgba(255,255,255,.045)";
-      c.beginPath(); c.moveTo(Math.round(X(gx)) + 0.5, 0); c.lineTo(Math.round(X(gx)) + 0.5, Y(0)); c.stroke();
-    }
-    for (let gy = 1; gy <= 24; gy++) {
-      const yy = Y(gy);
-      if (yy < 0) break;
-      c.strokeStyle = "rgba(255,255,255,.045)";
-      c.beginPath(); c.moveTo(0, Math.round(yy) + 0.5); c.lineTo(W, Math.round(yy) + 0.5); c.stroke();
-    }
-
-    // Surfaces, with a little depth.
-    const dx = s * 0.34, dy = s * 0.22;
-    for (const p of SURFACES) {
-      const x0 = X(p.ground ? -24 : p.x0), x1 = X(p.ground ? 24 : p.x1), y0 = Y(p.top);
-      const h = p.ground ? H - y0 : s * 0.42;
-      c.fillStyle = "#121211";
-      c.beginPath(); c.moveTo(x0, y0); c.lineTo(x0 + dx, y0 - dy); c.lineTo(x1 + dx, y0 - dy); c.lineTo(x1, y0); c.closePath(); c.fill();
-      c.fillStyle = p.ground ? "#0b0b0a" : "#0e0e0d";
-      c.fillRect(x0, y0, x1 - x0, h);
-      c.strokeStyle = "rgba(243,241,234,.85)";
-      c.lineWidth = 1.5;
-      c.beginPath(); c.moveTo(x0, y0 + 0.75); c.lineTo(x1, y0 + 0.75); c.stroke();
-      c.strokeStyle = "rgba(243,241,234,.18)";
-      c.lineWidth = 1;
-      c.beginPath(); c.moveTo(x0, y0); c.lineTo(x0 + dx, y0 - dy); c.lineTo(x1 + dx, y0 - dy); c.lineTo(x1, y0); c.stroke();
-      if (!p.ground) {
-        c.strokeRect(x0 + 0.5, y0 + 0.5, x1 - x0, h);
-      }
-    }
-    // Hatching under the ground line.
-    c.save();
-    c.beginPath(); c.rect(0, Y(0) + 2, W, H); c.clip();
-    c.strokeStyle = "rgba(255,255,255,.035)";
-    for (let hx = -H; hx < W; hx += 12) { c.beginPath(); c.moveTo(hx, H); c.lineTo(hx + H, 0); c.stroke(); }
-    c.restore();
-    // The walls.
-    c.fillStyle = "rgba(255,255,255,.03)";
-    c.fillRect(0, 0, X(-WALL), Y(0));
-    c.fillRect(X(WALL), 0, W - X(WALL), Y(0));
-
-    // The coin.
+    // The coin: a lime disc that spins, with a dithered rim.
     const coin = game.coin;
     const bob = Math.sin(t * 3 + coin.x) * 0.12;
     const cx = X(coin.x), cy = Y(coin.y + bob);
-    const spin = Math.abs(Math.cos(t * 2.6));
-    c.save();
-    c.shadowColor = COLORS.py; c.shadowBlur = 18;
-    c.fillStyle = COLORS.py;
-    c.beginPath(); c.ellipse(cx, cy, Math.max(1.5, s * 0.3 * spin), s * 0.3, 0, 0, Math.PI * 2); c.fill();
-    c.restore();
-    c.strokeStyle = "rgba(212,255,58,.22)";
-    c.setLineDash([3, 4]);
-    c.beginPath(); c.arc(cx, cy, s * 1.0, 0, Math.PI * 2); c.stroke();
-    c.setLineDash([]);
-    c.fillStyle = "rgba(212,255,58,.75)";
-    c.font = `500 ${Math.round(Math.max(10, Math.min(13, s * 0.3)))}px "JetBrains Mono", monospace`;
-    c.fillText("Coin", cx + s * 0.45, cy - s * 0.45);
+    const r = s * 0.3, rx = Math.max(P * 0.75, r * Math.abs(Math.cos(t * 2.6)));
+    c.fillStyle = ACC;
+    dither(c, cx - rx, cy - r, cx + rx + P, cy + r + P, (gx, gy) => {
+      const u = (gx * P + P / 2 - cx) / rx, v = (gy * P + P / 2 - cy) / r;
+      const d = u * u + v * v;
+      return d > 1 ? 0 : 1.15 - d * 0.6 - (u + v) * 0.12;
+    });
+    // Its pickup radius, math.dist(p, c) < 1.0, as dotted pixels.
+    c.fillStyle = "rgba(212,255,58,.4)";
+    const steps = Math.max(12, Math.round((Math.PI * 2 * s) / (P * 3)));
+    for (let i = 0; i < steps; i += 1) {
+      const a = (i / steps) * Math.PI * 2 + t * 0.4;
+      dot(c, cx + Math.cos(a) * s, cy + Math.sin(a) * s);
+    }
+    c.fillStyle = ACC;
+    c.fillText("Coin", Math.round(cx + s * 0.5), Math.round(cy - s * 0.5));
 
-    // The player.
+    // The player: an ink capsule, shaded away from where it faces.
     const p = game.p;
     const squash = 1 - p.land * 0.18;
     const pw = RADIUS * 2 * s * (2 - squash), ph = HALF * 2 * s * squash;
     const px = X(p.x), feet = Y(p.y - HALF);
-    // Ground check.
+    const left = px - pw / 2, top = feet - ph;
+    c.fillStyle = INK;
+    dither(c, left, top, left + pw, feet, (gx, gy) => {
+      const u = (gx * P + P / 2 - left) / pw, v = (gy * P + P / 2 - top) / ph;
+      // Round the corners off.
+      const ex = Math.max(0, Math.abs(u - 0.5) - 0.2) / 0.3, ey = Math.max(0, Math.abs(v - 0.5) - 0.35) / 0.15;
+      if (ex * ex + ey * ey > 1) return 0;
+      const side = p.face > 0 ? 1 - u : u;
+      return side > 0.72 ? 0.55 : 1.01;
+    });
+    c.fillStyle = "#000";
+    dot(c, px + p.face * pw * 0.2, feet - ph * 0.72);
     if (p.grounded) {
-      c.strokeStyle = "rgba(120,204,112,.9)";
-      c.lineWidth = 2;
-      c.beginPath(); c.moveTo(px - pw * 0.35, feet + 3); c.lineTo(px + pw * 0.35, feet + 3); c.stroke();
+      c.fillStyle = ACC;
+      for (let x = px - pw * 0.4; x <= px + pw * 0.4; x += P) dot(c, x, feet + P);
     }
-    c.fillStyle = COLORS.text;
-    roundRect(c, px - pw / 2, feet - ph, pw, ph, Math.min(pw / 2, ph / 2));
-    c.fill();
-    // Eye.
-    c.fillStyle = "#050505";
-    c.beginPath(); c.arc(px + p.face * pw * 0.2, feet - ph * 0.72, Math.max(1.6, s * 0.07), 0, Math.PI * 2); c.fill();
-    // character_velocity, drawn as an arrow.
+    // character_velocity, drawn as a pixel arrow.
     const vx = p.vx * 0.09 * s, vy = -p.vy * 0.09 * s;
     const ax = px, ay = feet - ph / 2;
-    if (Math.hypot(vx, vy) > 4) {
-      c.strokeStyle = COLORS.py; c.fillStyle = COLORS.py; c.lineWidth = 1.6;
-      c.beginPath(); c.moveTo(ax, ay); c.lineTo(ax + vx, ay + vy); c.stroke();
-      const a = Math.atan2(vy, vx);
-      c.beginPath();
-      c.moveTo(ax + vx, ay + vy);
-      c.lineTo(ax + vx - Math.cos(a - 0.45) * 7, ay + vy - Math.sin(a - 0.45) * 7);
-      c.lineTo(ax + vx - Math.cos(a + 0.45) * 7, ay + vy - Math.sin(a + 0.45) * 7);
-      c.closePath(); c.fill();
+    if (Math.hypot(vx, vy) > 6) {
+      c.fillStyle = ACC;
+      line(c, ax, ay, ax + vx, ay + vy);
+      const a = Math.atan2(vy, vx), k = P * 2.4;
+      line(c, ax + vx, ay + vy, ax + vx - Math.cos(a - 0.7) * k, ay + vy - Math.sin(a - 0.7) * k);
+      line(c, ax + vx, ay + vy, ax + vx - Math.cos(a + 0.7) * k, ay + vy - Math.sin(a + 0.7) * k);
     }
-    c.fillStyle = "rgba(243,241,234,.7)";
-    c.fillText("Player", px - pw / 2, feet - ph - s * 0.3);
+    c.fillStyle = "rgba(242,240,235,.7)";
+    c.fillText("Player", Math.round(left), Math.round(top - s * 0.3));
 
-    // Sparks.
+    // Sparks and landing puffs.
     for (const k of sparks) {
       const a = 1 - k.t / k.life;
-      c.fillStyle = a > 0.5 ? `rgba(255,255,255,${a})` : `rgba(212,255,58,${a * 1.6})`;
-      c.fillRect(X(k.x) - 1.5, Y(k.y) - 1.5, 3, 3);
+      c.fillStyle = a > 0.5 ? INK : ACC;
+      if (a > bayer(cell(X(k.x)), cell(Y(k.y))) * 0.8) dot(c, X(k.x), Y(k.y));
     }
     for (const d of landPuffs) {
       const a = 1 - d.t / 0.3;
-      c.strokeStyle = `rgba(243,241,234,${a * 0.5})`;
-      c.beginPath(); c.moveTo(X(d.x) - s * (0.3 + d.t * 3), Y(d.y)); c.lineTo(X(d.x) - s * (0.6 + d.t * 4), Y(d.y)); c.stroke();
-      c.beginPath(); c.moveTo(X(d.x) + s * (0.3 + d.t * 3), Y(d.y)); c.lineTo(X(d.x) + s * (0.6 + d.t * 4), Y(d.y)); c.stroke();
+      c.fillStyle = `rgba(242,240,235,${a * 0.6})`;
+      for (const side of [-1, 1]) {
+        for (let k = 0.3 + d.t * 3; k < 0.6 + d.t * 4; k += P / s) dot(c, X(d.x) + side * s * k, Y(d.y) - P);
+      }
     }
 
     // Slow motion and hit-stop.
-    if (game.on.slow) {
-      const g = c.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75);
-      g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(80,110,0,.22)");
-      c.fillStyle = g; c.fillRect(0, 0, W, H);
+    if (game.on.slow && slowTile) {
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.fillStyle = c.createPattern(slowTile, "repeat");
+      c.fillRect(0, 0, canvas.width, canvas.height);
+      c.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
-    if (flash > 0) { c.fillStyle = `rgba(255,255,255,${flash * 0.12})`; c.fillRect(0, 0, W, H); }
-  }
-
-  function roundRect(c, x, y, w, h, r) {
-    c.beginPath();
-    c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r);
-    c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();
+    if (flash > 0) { c.fillStyle = `rgba(242,240,235,${flash * 0.14})`; c.fillRect(0, 0, W, H); }
   }
 
   // Live values next to the code, like a debugger, ten times a second.

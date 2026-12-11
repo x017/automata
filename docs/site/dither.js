@@ -3,6 +3,7 @@
 //
 //   Dither.scene(canvas, opts)  live ray-marched scene (WebGL), the hero art
 //   Dither.develop(img)         screenshot starts dithered, dissolves to colour
+//   Dither.reveal(canvas, img)  the same, again, each time a picture swaps in
 //   Dither.swatch(canvas, a, b) two-tone dithered sky/ground swatch
 //   Dither.moon(canvas)         dithered lit sphere
 //   Dither.wordmark(canvas, t)  text filled with a dithered fade
@@ -238,6 +239,47 @@ void main(){
     return ctl;
   }
 
+  // Turns the canvas's picture into ink-and-black in place. Returns the pixels
+  // and each dot's Bayer threshold (the order it dissolves in), or null when
+  // the image can't be read back (another origin).
+  function oneBit(ctx, w, h) {
+    let data;
+    try { data = ctx.getImageData(0, 0, w, h); } catch { return null; }
+    const thresholds = new Float32Array(w * h);
+    const px = data.data;
+    for (let y = 0, i = 0; y < h; y++) {
+      for (let x = 0; x < w; x++, i++) {
+        const o = i * 4;
+        // Lift the dark UI so the dither has something to say, then threshold.
+        const l = Math.min(1, Math.pow((0.2126 * px[o] + 0.7152 * px[o + 1] + 0.0722 * px[o + 2]) / 255, 0.7) * 1.25);
+        const b = bayer(x, y);
+        const on = l > b;
+        px[o] = on ? INK[0] : 0; px[o + 1] = on ? INK[1] : 0; px[o + 2] = on ? INK[2] : 0; px[o + 3] = 255;
+        thresholds[i] = b;
+      }
+    }
+    ctx.putImageData(data, 0, 0);
+    return { data, thresholds };
+  }
+
+  // Dissolves a one-bit picture in Bayer order, revealing what's under it.
+  function fade(ctx, data, thresholds, opts, done) {
+    const start = performance.now() + (opts.hold ?? 350);
+    const dur = opts.duration ?? 1100;
+    const px = data.data;
+    let cancelled = false;
+    function step(now) {
+      if (cancelled) return;
+      const k = Math.max(0, Math.min(1, (now - start) / dur));
+      const e = k * k * (3 - 2 * k);
+      for (let i = 0; i < thresholds.length; i++) px[i * 4 + 3] = thresholds[i] < e ? 0 : 255;
+      ctx.putImageData(data, 0, 0);
+      if (k < 1) requestAnimationFrame(step); else done();
+    }
+    requestAnimationFrame(step);
+    return () => { cancelled = true; };
+  }
+
   // ---------------------------------------------------------------- develop
   /**
    * The image first appears as a one-bit dither of itself, then dissolves to
@@ -262,36 +304,12 @@ void main(){
       canvas.width = w; canvas.height = h;
       ctx = canvas.getContext("2d", { willReadFrequently: true });
       ctx.drawImage(img, 0, 0, w, h);
-      try { data = ctx.getImageData(0, 0, w, h); } catch { wrap.replaceWith(img); return false; }
-      thresholds = new Float32Array(w * h);
-      const px = data.data;
-      for (let y = 0, i = 0; y < h; y++) {
-        for (let x = 0; x < w; x++, i++) {
-          const o = i * 4;
-          // Lift the dark UI so the dither has something to say, then threshold.
-          const l = Math.min(1, Math.pow((0.2126 * px[o] + 0.7152 * px[o + 1] + 0.0722 * px[o + 2]) / 255, 0.7) * 1.25);
-          const b = bayer(x, y);
-          const on = l > b;
-          px[o] = on ? INK[0] : 0; px[o + 1] = on ? INK[1] : 0; px[o + 2] = on ? INK[2] : 0; px[o + 3] = 255;
-          thresholds[i] = b;
-        }
-      }
-      ctx.putImageData(data, 0, 0);
+      const done = oneBit(ctx, w, h);
+      if (!done) { wrap.replaceWith(img); return false; }
+      ({ data, thresholds } = done);
       return true;
     }
-    function dissolve() {
-      const start = performance.now() + (opts.hold ?? 350);
-      const dur = opts.duration ?? 1100;
-      const px = data.data;
-      function step(now) {
-        const k = Math.max(0, Math.min(1, (now - start) / dur));
-        const e = k * k * (3 - 2 * k);
-        for (let i = 0; i < thresholds.length; i++) px[i * 4 + 3] = thresholds[i] < e ? 0 : 255;
-        ctx.putImageData(data, 0, 0);
-        if (k < 1) requestAnimationFrame(step); else canvas.remove();
-      }
-      requestAnimationFrame(step);
-    }
+    const dissolve = () => fade(ctx, data, thresholds, opts, () => canvas.remove());
     const ready = () => img.complete && img.naturalWidth > 0;
     const io = new IntersectionObserver(([e]) => {
       if (!e.isIntersecting || !ready()) return;
@@ -300,6 +318,29 @@ void main(){
     }, { rootMargin: "0px 0px -15% 0px" });
     const go = () => { if (prepare()) io.observe(wrap); };
     if (ready()) go(); else img.addEventListener("load", go, { once: true });
+  }
+
+  // ----------------------------------------------------------------- reveal
+  /**
+   * Covers `img` (laid out with object-fit: cover under `canvas`) with a
+   * one-bit dither of itself, then dissolves it. For pictures that swap in
+   * place; call it again for the next one, and the last run stops.
+   */
+  const running = new WeakMap();
+  function reveal(canvas, img, opts = {}) {
+    running.get(canvas)?.();
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (reduced || !img.complete || !img.naturalWidth) { ctx.clearRect(0, 0, canvas.width, canvas.height); return; }
+    const pixel = opts.pixel || 2;
+    const r = canvas.getBoundingClientRect();
+    const w = Math.max(1, Math.round(r.width / pixel)), h = Math.max(1, Math.round(r.height / pixel));
+    canvas.width = w; canvas.height = h;
+    const scale = Math.max(w / img.naturalWidth, h / img.naturalHeight);
+    const dw = img.naturalWidth * scale, dh = img.naturalHeight * scale;
+    ctx.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh);
+    const done = oneBit(ctx, w, h);
+    if (!done) { ctx.clearRect(0, 0, w, h); return; }
+    running.set(canvas, fade(ctx, done.data, done.thresholds, opts, () => ctx.clearRect(0, 0, w, h)));
   }
 
   // ------------------------------------------------------------------- 2D art
@@ -375,5 +416,5 @@ void main(){
     ctx.putImageData(img, 0, 0);
   }
 
-  window.Dither = { scene, develop, swatch, moon, wordmark, bayer, reduced };
+  window.Dither = { scene, develop, reveal, swatch, moon, wordmark, bayer, reduced };
 })();

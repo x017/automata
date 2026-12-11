@@ -1,0 +1,189 @@
+/* AUTOMATA site: the shared design system for the landing page and the docs.
+ *
+ * Ink on black, one-bit. Doto (a dot-matrix face) for display, Departure Mono
+ * (a pixel monospace) for labels and the interface, Geist for reading and
+ * Geist Mono for code. The one colour, phosphor lime, means "this runs" or
+ * "this is yours to press". All fonts are OFL and live in docs/site/fonts/.
+ *
+ * Paths here are relative to docs/site/, so this file must stay there.
+ */
+@font-face { font-family: "Doto"; src: url("fonts/Doto-900.woff2") format("woff2"); font-weight: 700 900; font-display: swap; }
+@font-face { font-family: "Doto"; src: url("fonts/Doto-400.woff2") format("woff2"); font-weight: 100 600; font-display: swap; }
+@font-face { font-family: "Departure Mono"; src: url("fonts/DepartureMono-Regular.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "Geist"; src: url("fonts/Geist-Variable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Geist Mono"; src: url("fonts/GeistMono-Variable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+
+:root {
+  --bg: #0a0a09;
+  --bg-2: #0f0f0e;     /* panels */
+  --bg-3: #161614;     /* raised, hover */
+  --line: #232320;     /* hairlines */
+  --line-2: #34342f;   /* stronger hairlines, inputs */
+  --ink: #f2f0eb;
+  --body: #c9c6be;     /* 11.6:1 on --bg */
+  --dim: #94918a;      /* 6.3:1 */
+  --faint: #6d6b65;    /* 3.6:1: decoration and large labels only */
+  --acc: #d4ff3a;      /* phosphor: runs, live, press */
+  --acc-dim: rgba(212, 255, 58, .12);
+
+  --display: "Doto", "Departure Mono", ui-monospace, monospace;
+  --pixel: "Departure Mono", ui-monospace, monospace;
+  --sans: "Geist", ui-sans-serif, system-ui, sans-serif;
+  --mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+
+  --top: 56px;
+  --ease: cubic-bezier(.2, .7, .2, 1);
+
+  /* One-bit tiles, the CSS side of dither.js: 1/16, 1/4 and 1/2 ink. */
+  --d16: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4' shape-rendering='crispEdges'%3E%3Crect width='1' height='1' fill='%23f2f0eb'/%3E%3C/svg%3E");
+  --d25: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='2' height='2' shape-rendering='crispEdges'%3E%3Crect width='1' height='1' fill='%23f2f0eb'/%3E%3C/svg%3E");
+  --d50: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='2' height='2' shape-rendering='crispEdges'%3E%3Crect width='1' height='1' fill='%23f2f0eb'/%3E%3Crect x='1' y='1' width='1' height='1' fill='%23f2f0eb'/%3E%3C/svg%3E");
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { background: var(--bg); scroll-padding-top: calc(var(--top) + 24px); scrollbar-color: var(--line-2) var(--bg); -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--body);
+  font: 400 16px/1.65 var(--sans);
+  -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+}
+::selection { background: var(--acc); color: #000; }
+:focus-visible { outline: 1px solid var(--acc); outline-offset: 3px; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--line-2); border: 3px solid var(--bg); }
+a { color: inherit; }
+code, kbd, pre, samp { font-family: var(--mono); }
+img { max-width: 100%; }
+
+.skip { position: absolute; left: -999px; top: 8px; z-index: 100; background: var(--acc); color: #000; padding: 8px 14px; font: 12px var(--pixel); text-transform: uppercase; }
+.skip:focus { left: 8px; }
+
+/* ---------------------------------------------------------------- labels */
+/* [01] SECTION: the pixel label used for kickers, nav groups and metadata. */
+.label {
+  font: 400 11px/1 var(--pixel); letter-spacing: .08em; text-transform: uppercase;
+  color: var(--dim); display: inline-flex; align-items: center; gap: 10px;
+}
+.label::before { content: ""; width: 6px; height: 6px; background: currentColor; flex: none; }
+.label.acc { color: var(--acc); }
+.label .n { color: var(--faint); }
+.label.bare::before { display: none; }
+
+/* ------------------------------------------------------------- the top bar */
+.topbar {
+  position: sticky; top: 0; z-index: 40; height: var(--top);
+  display: flex; align-items: center; gap: 22px; padding: 0 clamp(16px, 3vw, 32px);
+  background: rgba(10, 10, 9, .86); backdrop-filter: blur(14px) saturate(1.2); -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  border-bottom: 1px solid var(--line);
+}
+.brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; font: 400 13px/1 var(--pixel); letter-spacing: .16em; }
+/* The mark: a 3x3 glider, the automaton every cellular-automata person knows. */
+.brand .glider { width: 15px; height: 15px; display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); gap: 1px; flex: none; }
+.brand .glider i { background: var(--ink); }
+.brand .glider i:nth-child(1), .brand .glider i:nth-child(3), .brand .glider i:nth-child(4), .brand .glider i:nth-child(5) { background: transparent; }
+.brand .glider i:nth-child(9) { background: var(--acc); }
+.brand .crumb { color: var(--dim); padding-left: 12px; border-left: 1px solid var(--line-2); letter-spacing: .08em; }
+.brand:hover .crumb { color: var(--ink); }
+.topnav { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+.topnav a {
+  font: 400 11px/1 var(--pixel); letter-spacing: .08em; text-transform: uppercase;
+  color: var(--dim); text-decoration: none; padding: 9px 10px;
+}
+.topnav a:hover, .topnav a[aria-current="page"] { color: var(--ink); }
+.topnav a.gh { color: var(--ink); border: 1px solid var(--line-2); margin-left: 10px; padding: 8px 12px; }
+.topnav a.gh:hover { border-color: var(--ink); }
+
+/* ----------------------------------------------------------------- buttons */
+.btn {
+  display: inline-flex; align-items: center; gap: 10px; height: 40px; padding: 0 16px;
+  font: 400 12px/1 var(--pixel); letter-spacing: .08em; text-transform: uppercase; text-decoration: none;
+  color: var(--ink); background: transparent; border: 1px solid var(--line-2); cursor: pointer;
+  transition: background-color 120ms var(--ease), color 120ms var(--ease), border-color 120ms var(--ease);
+}
+.btn:hover { border-color: var(--ink); }
+.btn.solid { background: var(--ink); color: #000; border-color: var(--ink); }
+.btn.solid:hover { background: var(--acc); border-color: var(--acc); }
+.btn .arr { width: 10px; height: 10px; flex: none; image-rendering: pixelated; }
+.btn-sm {
+  font: 400 10.5px/1 var(--pixel); letter-spacing: .08em; text-transform: uppercase;
+  color: var(--dim); background: var(--bg); border: 1px solid var(--line-2); padding: 6px 9px; cursor: pointer;
+}
+.btn-sm:hover { color: var(--ink); border-color: var(--ink); }
+.btn-sm.ok { color: var(--acc); border-color: var(--acc); }
+
+kbd {
+  display: inline-block; min-width: 22px; padding: 3px 6px 2px; text-align: center;
+  font: 400 11px/1.2 var(--pixel); color: var(--ink);
+  background: var(--bg-3); border: 1px solid var(--line-2); border-bottom-width: 2px;
+}
+
+/* ------------------------------------------------- frames with corner ticks */
+/* Four 7px corner brackets, drawn with gradients, so any box reads as a viewport. */
+.ticks { position: relative; }
+.ticks::after {
+  content: ""; position: absolute; inset: -1px; pointer-events: none; z-index: 2;
+  --t: 7px; --c: var(--ink);
+  background:
+    linear-gradient(var(--c), var(--c)) top left / var(--t) 1px,
+    linear-gradient(var(--c), var(--c)) top left / 1px var(--t),
+    linear-gradient(var(--c), var(--c)) top right / var(--t) 1px,
+    linear-gradient(var(--c), var(--c)) top right / 1px var(--t),
+    linear-gradient(var(--c), var(--c)) bottom left / var(--t) 1px,
+    linear-gradient(var(--c), var(--c)) bottom left / 1px var(--t),
+    linear-gradient(var(--c), var(--c)) bottom right / var(--t) 1px,
+    linear-gradient(var(--c), var(--c)) bottom right / 1px var(--t);
+  background-repeat: no-repeat;
+}
+
+/* A dithered rule: a strip of 1/4 ink. */
+.drule { height: 4px; background: var(--d25); opacity: .35; image-rendering: pixelated; }
+
+/* -------------------------------------------------------------- terminals */
+.term { border: 1px solid var(--line-2); background: var(--bg-2); }
+.term-bar {
+  display: flex; align-items: center; gap: 4px; min-height: 40px; padding: 0 8px 0 0;
+  border-bottom: 1px solid var(--line);
+}
+.term-bar .t { font: 400 11px/1 var(--pixel); letter-spacing: .08em; text-transform: uppercase; color: var(--dim); padding: 0 16px; align-self: stretch; display: flex; align-items: center; border-right: 1px solid var(--line); }
+.term-bar .grow { flex: 1; }
+.tabs { display: flex; align-self: stretch; }
+.tabs button {
+  font: 400 11px/1 var(--pixel); letter-spacing: .08em; text-transform: uppercase;
+  color: var(--dim); background: none; border: 0; border-right: 1px solid var(--line); padding: 0 16px; cursor: pointer;
+  position: relative;
+}
+.tabs button:hover { color: var(--ink); }
+.tabs button[aria-selected="true"] { color: var(--ink); background: var(--bg); }
+.tabs button[aria-selected="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--acc); }
+.term pre {
+  margin: 0; padding: 18px 20px; overflow-x: auto;
+  font: 400 14px/1.7 var(--mono); color: var(--ink); white-space: pre;
+}
+.term .p { color: var(--acc); user-select: none; }
+.term .c { color: var(--faint); }
+
+/* -------------------------------------------------------------- code tokens */
+/* Monochrome with one signal: structure in ink weight, literals in lime. */
+.tok-k, .k { color: var(--ink); font-weight: 600; }
+.tok-f, .f { color: var(--ink); }
+.tok-s, .s { color: #d8d2bd; }
+.tok-n, .n { color: var(--acc); }
+.tok-c, .c { color: #7d7a73; font-style: normal; }
+.tok-b { color: #b9c7d6; }
+.tok-d { color: #e2cf9b; }
+.tok-t { color: #b9c7d6; }
+.tok-p { color: var(--acc); user-select: none; }
+.tok-o { color: var(--dim); }
+
+/* --------------------------------------------------------------- develop */
+.develop { position: relative; display: block; }
+.develop canvas { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; pointer-events: none; }
+
+@media (max-width: 860px) {
+  .topnav a:not(.gh):not(.keep) { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}
