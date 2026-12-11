@@ -56,6 +56,44 @@ pub const TEMPLATE_URL: &str =
 /// The settings file inside a project.
 pub const CONFIG_FILE: &str = "build.ron";
 
+/// The file in a template folder (and archive) saying what engine is in it.
+pub const TEMPLATE_INFO: &str = "template.ron";
+
+/// What a template says about the engine inside it, in [`TEMPLATE_INFO`].
+/// `automata-cli templates pack` writes it, so CI's templates carry the
+/// engine they were built from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TemplateInfo {
+    /// The engine version (from `Cargo.toml`).
+    pub version: String,
+    /// The newest scene file version its engine reads
+    /// ([`automata_core::scene_file::SCENE_FILE_VERSION`]).
+    pub scene_format: u32,
+}
+
+impl TemplateInfo {
+    /// This engine's.
+    #[must_use]
+    pub fn current() -> Self {
+        Self {
+            version: VERSION.to_string(),
+            scene_format: automata_core::scene_file::SCENE_FILE_VERSION,
+        }
+    }
+
+    /// As RON, for [`TEMPLATE_INFO`].
+    #[must_use]
+    pub fn to_ron(&self) -> String {
+        format!(
+            "(version: {:?}, scene_format: {})\n",
+            self.version, self.scene_format
+        )
+    }
+}
+
+/// Templates from before [`TEMPLATE_INFO`] read scene files up to version 1.
+const UNSTAMPED_SCENE_FORMAT: u32 = 1;
+
 /// A platform a game can be exported to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Target {
@@ -2422,6 +2460,64 @@ pub fn find_template(target: Target) -> Option<PathBuf> {
     dir.join(target.player_file()).is_file().then_some(dir)
 }
 
+/// What the template in `dir` says about its engine, if it says anything
+/// (templates made before 0.1.1 don't).
+#[must_use]
+pub fn template_info(dir: &Path) -> Option<TemplateInfo> {
+    let text = std::fs::read_to_string(dir.join(TEMPLATE_INFO)).ok()?;
+    ron::from_str(&text).ok()
+}
+
+/// Why the template in `dir` can't build this engine's games, if it can't:
+/// its engine reads older scene files than this one saves, so the game
+/// would stop at its first scene. Downloading the templates again fixes it.
+#[must_use]
+pub fn template_outdated(dir: &Path, target: Target) -> Option<String> {
+    let has = template_info(dir).map_or(UNSTAMPED_SCENE_FORMAT, |i| i.scene_format);
+    let wants = automata_core::scene_file::SCENE_FILE_VERSION;
+    (has < wants).then(|| {
+        format!(
+            "the {} template is older than this engine: it reads scene files up to version {has}, and this engine saves version {wants}, so the game would stop at its first scene",
+            target.label()
+        )
+    })
+}
+
+/// The installed template for `target`, downloading the published one
+/// first when the installed one is [outdated](template_outdated). `None`
+/// when none is installed. The result can still be outdated (the download
+/// failed, or the published template hasn't caught up yet); [`export`]
+/// refuses those.
+pub fn current_template(target: Target, progress: &mut dyn FnMut(Message)) -> Option<PathBuf> {
+    let dir = find_template(target)?;
+    let Some(why) = template_outdated(&dir, target) else {
+        return Some(dir);
+    };
+    progress(Message::warn(format!(
+        "{why}: downloading the current one…"
+    )));
+    match download_template(target) {
+        Ok(new) => {
+            if let Some(still) = template_outdated(&new, target) {
+                progress(Message::error(format!(
+                    "{still}. The published template hasn't caught up with this engine yet (its CI build may still be running)."
+                )));
+            } else {
+                progress(Message::info(format!(
+                    "Installed the current {} template: {}",
+                    target.label(),
+                    new.display()
+                )));
+            }
+            Some(new)
+        }
+        Err(e) => {
+            progress(Message::error(e));
+            Some(dir)
+        }
+    }
+}
+
 /// Whether a template folder bundles its own Python (a development
 /// template doesn't, and needs Python with `automata` installed). The
 /// Android template APK always does.
@@ -2451,6 +2547,11 @@ pub fn install_template(archive_path: &Path, target: Target) -> Result<PathBuf, 
         if android::zip::read(&bytes).is_err() {
             let _ = std::fs::remove_dir_all(&staging);
             return Err(format!("{} is not an APK", archive_path.display()));
+        }
+        // The APK carries its TemplateInfo inside; keep a copy beside it,
+        // so reading it doesn't mean opening the APK.
+        if let Some(info) = android::template_info_text(&bytes) {
+            std::fs::write(staging.join(TEMPLATE_INFO), info).map_err(|e| e.to_string())?;
         }
         std::fs::write(staging.join(android::TEMPLATE_FILE), bytes).map_err(|e| e.to_string())?;
     } else {
@@ -2614,19 +2715,26 @@ fn asset_api_url(json: &str, name: &str) -> Option<String> {
     })
 }
 
-/// Packs a template folder (player + optional `runtime/`) into an archive.
-/// CI uses this to publish templates.
+/// Packs a template folder (player + optional `runtime/`) into an archive,
+/// with a [`TEMPLATE_INFO`] for this engine. CI uses this to publish
+/// templates. For Android, `dir` is the template APK, and `dest` gets a
+/// copy with the [`TemplateInfo`] inside.
 ///
 /// # Errors
 ///
 /// When the folder holds no player or the archive can't be written.
 pub fn pack_template(dir: &Path, target: Target, dest: &Path) -> Result<(), String> {
+    let info = TemplateInfo::current().to_ron();
     if target == Target::Android {
-        return Err("the Android template is an APK already: install it as it is".into());
+        let apk = std::fs::read(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let stamped =
+            android::stamp_template(&apk, &info).map_err(|e| format!("{}: {e}", dir.display()))?;
+        return std::fs::write(dest, stamped).map_err(|e| format!("{}: {e}", dest.display()));
     }
     if !dir.join(target.player_file()).is_file() {
         return Err(format!("{} has no {}", dir.display(), target.player_file()));
     }
+    std::fs::write(dir.join(TEMPLATE_INFO), info).map_err(|e| e.to_string())?;
     let entries = archive::entries(dir, "", &|rel| {
         executable_in_build(target, rel, target.player_file())
     })
@@ -2658,6 +2766,9 @@ pub fn install_dev_template(player: &Path, target: Target) -> Result<PathBuf, St
     let to = dest.join(target.player_file());
     std::fs::copy(player, &to).map_err(|e| format!("{}: {e}", player.display()))?;
     make_executable(&to);
+    // Built from this checkout: the same engine as this one.
+    std::fs::write(dest.join(TEMPLATE_INFO), TemplateInfo::current().to_ron())
+        .map_err(|e| e.to_string())?;
     Ok(dest)
 }
 
@@ -2688,6 +2799,41 @@ pub struct Exported {
     pub standalone: bool,
 }
 
+/// Reports `project`'s problems to `progress`, then errors when one is an
+/// error or the template is [outdated](template_outdated).
+fn ready_to_export(
+    project: &Path,
+    cfg: &BuildConfig,
+    target: Target,
+    template: &Path,
+    progress: &mut dyn FnMut(Message),
+) -> Result<(), String> {
+    let mut failed = false;
+    for p in validate(project, cfg) {
+        failed |= p.level == Level::Error;
+        progress(p);
+    }
+    if failed {
+        return Err("the project has errors; fix them and build again".into());
+    }
+    refuse_outdated(template, target)
+}
+
+/// An error when `template` is installed but [outdated](template_outdated).
+/// A missing template gets each exporter's own "no template" error.
+fn refuse_outdated(template: &Path, target: Target) -> Result<(), String> {
+    let installed = template
+        .join(target.template_target().player_file())
+        .is_file();
+    match template_outdated(template, target) {
+        Some(why) if installed => Err(format!(
+            "{why}. Download the templates again: Build ▸ Download Export Templates in Oberon, or `automata-cli templates download --target {}`",
+            target.template_target().name()
+        )),
+        _ => Ok(()),
+    }
+}
+
 /// Exports `project` for `target` using the template in `template`.
 /// `progress` receives messages as the export runs.
 ///
@@ -2701,15 +2847,7 @@ pub fn export(
     template: &Path,
     progress: &mut dyn FnMut(Message),
 ) -> Result<Exported, String> {
-    let problems = validate(project, cfg);
-    let mut failed = false;
-    for p in problems {
-        failed |= p.level == Level::Error;
-        progress(p);
-    }
-    if failed {
-        return Err("the project has errors; fix them and build again".into());
-    }
+    ready_to_export(project, cfg, target, template, progress)?;
     match target {
         Target::Android => return android::export(project, cfg, template, progress),
         Target::MacOS => return macos::export(project, cfg, template, progress),
@@ -3169,6 +3307,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(target.player_file()), b"player").unwrap();
+        std::fs::write(dir.join(TEMPLATE_INFO), TemplateInfo::current().to_ron()).unwrap();
         if runtime {
             std::fs::create_dir_all(dir.join("runtime/bin")).unwrap();
             std::fs::write(dir.join("runtime/bin/python3"), b"py").unwrap();
@@ -3502,6 +3641,7 @@ mod tests {
             b"whl",
         )
         .unwrap();
+        std::fs::write(dir.join(TEMPLATE_INFO), TemplateInfo::current().to_ron()).unwrap();
         // Left over from a hand-made site: a build writes its own.
         std::fs::write(dir.join("player.json"), b"{}").unwrap();
         std::fs::write(dir.join("game.zip"), b"old").unwrap();
@@ -3716,6 +3856,106 @@ mod tests {
         assert!(check_bundle_id("game").is_err());
         assert!(check_bundle_id("com..game").is_err());
         assert!(check_bundle_id("com.my_game").is_err());
+    }
+
+    #[test]
+    fn template_info_round_trips_and_says_whether_a_template_is_outdated() {
+        let info = TemplateInfo::current();
+        assert_eq!(info.version, VERSION);
+        assert_eq!(
+            info.scene_format,
+            automata_core::scene_file::SCENE_FILE_VERSION
+        );
+        assert_eq!(ron::from_str::<TemplateInfo>(&info.to_ron()).unwrap(), info);
+
+        let tpl = template("info", Target::Linux, true);
+        assert_eq!(template_info(&tpl), Some(info.clone()));
+        assert_eq!(template_outdated(&tpl, Target::Linux), None);
+        // A template from before template.ron (0.1.0's) reads version 1
+        // scenes only: the one behind "scene file version 2 is newer than
+        // supported version 1".
+        std::fs::remove_file(tpl.join(TEMPLATE_INFO)).unwrap();
+        assert_eq!(template_info(&tpl), None);
+        let why = template_outdated(&tpl, Target::Linux).unwrap();
+        assert!(why.contains("up to version 1"), "{why}");
+        // As does one that says so.
+        let old = TemplateInfo {
+            version: "0.1.0".into(),
+            scene_format: 1,
+        };
+        std::fs::write(tpl.join(TEMPLATE_INFO), old.to_ron()).unwrap();
+        assert!(template_outdated(&tpl, Target::Linux).is_some());
+        // A newer engine's template builds older scenes fine.
+        let newer = TemplateInfo {
+            version: "9.9.9".into(),
+            scene_format: info.scene_format + 1,
+        };
+        std::fs::write(tpl.join(TEMPLATE_INFO), newer.to_ron()).unwrap();
+        assert_eq!(template_outdated(&tpl, Target::Linux), None);
+        let _ = std::fs::remove_dir_all(&tpl);
+    }
+
+    #[test]
+    fn exports_refuse_an_outdated_template() {
+        let dir = project("outdated");
+        let cfg = BuildConfig::for_project(&dir, Some(&dir.join("level.ron")));
+        for (target, tpl) in [
+            (
+                Target::Linux,
+                template("outdated-linux", Target::Linux, true),
+            ),
+            (
+                Target::Server,
+                template("outdated-server", Target::Linux, true),
+            ),
+            (Target::Web, web_template("outdated-web")),
+        ] {
+            std::fs::remove_file(tpl.join(TEMPLATE_INFO)).unwrap();
+            let err = export(&dir, &cfg, target, &tpl, &mut |_| {}).unwrap_err();
+            assert!(err.contains("older than this engine"), "{err}");
+            assert!(err.contains("templates download"), "{err}");
+            let _ = std::fs::remove_dir_all(&tpl);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn packed_templates_carry_their_template_info() {
+        let tpl = template("pack-info", Target::Linux, true);
+        std::fs::remove_file(tpl.join(TEMPLATE_INFO)).unwrap();
+        let archive = tpl.with_extension("tar.gz");
+        pack_template(&tpl, Target::Linux, &archive).unwrap();
+        let out = tpl.with_extension("out");
+        let _ = std::fs::remove_dir_all(&out);
+        archive::extract_tar_gz(&archive, &out).unwrap();
+        assert_eq!(template_info(&out), Some(TemplateInfo::current()));
+
+        // Android: the info goes inside the APK, and installing it puts a
+        // copy beside it; builds from it leave it out.
+        let apk = tpl.with_extension("apk");
+        std::fs::write(&apk, android::tests::template()).unwrap();
+        let stamped = tpl.with_extension("stamped.apk");
+        pack_template(&apk, Target::Android, &stamped).unwrap();
+        let bytes = std::fs::read(&stamped).unwrap();
+        assert_eq!(
+            android::template_info_text(&bytes),
+            Some(TemplateInfo::current().to_ron())
+        );
+        // Stamping again replaces it rather than adding a second one.
+        std::fs::write(&apk, &bytes).unwrap();
+        pack_template(&apk, Target::Android, &stamped).unwrap();
+        let entries = android::zip::read(&std::fs::read(&stamped).unwrap()).unwrap();
+        let infos = entries
+            .iter()
+            .filter(|e| e.name == android::TEMPLATE_INFO_ENTRY)
+            .count();
+        assert_eq!(infos, 1);
+        assert!(pack_template(&archive, Target::Android, &stamped).is_err());
+        for p in [archive, apk, stamped] {
+            let _ = std::fs::remove_file(p);
+        }
+        let _ = std::fs::remove_dir_all(&out);
+        let _ = std::fs::remove_dir_all(&tpl);
     }
 
     #[test]
@@ -5644,10 +5884,22 @@ mod tests {
         let dir = install_template(&archive, Target::Linux).unwrap();
         assert_eq!(find_template(Target::Linux), Some(dir.clone()));
         assert!(template_has_runtime(&dir));
+        assert_eq!(template_info(&dir), Some(TemplateInfo::current()));
         assert!(
             install_template(&archive, Target::Windows).is_err(),
             "wrong platform"
         );
+        // An Android template keeps its info beside the APK; one from
+        // before template.ron is outdated.
+        let apk = tpl.with_extension("apk");
+        std::fs::write(&apk, android::tests::template()).unwrap();
+        let android_dir = install_template(&apk, Target::Android).unwrap();
+        assert!(template_outdated(&android_dir, Target::Android).is_some());
+        pack_template(&apk, Target::Android, &apk).unwrap();
+        let android_dir = install_template(&apk, Target::Android).unwrap();
+        assert_eq!(template_info(&android_dir), Some(TemplateInfo::current()));
+        assert_eq!(template_outdated(&android_dir, Target::Android), None);
+        let _ = std::fs::remove_file(&apk);
         std::env::remove_var("AUTOMATA_TEMPLATES");
     }
 }

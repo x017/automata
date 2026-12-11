@@ -128,8 +128,22 @@ uses it as a <strong>Development</strong> template for your own platform.</p>
 players.</li><li><strong>Development</strong>: the game uses the Python on <code>PATH</code>, which must have
 <code>automata</code> installed. Oberon sets one up automatically when you run a
 source checkout and no template is installed yet. It's fine for testing
-on your own machine, but don't ship it.</li><li><strong>Not installed</strong>: Build downloads it the first time you build for
+on your own machine, but don't ship it.</li><li><strong>Outdated</strong>: installed, but older than the engine you're using. Its
+engine reads older scene files than yours saves, so a game built from
+it would stop at its first scene with "scene file version 2 is newer
+than supported version 1". Build downloads the current one first, and
+won't build from an outdated template.</li><li><strong>Not installed</strong>: Build downloads it the first time you build for
 that platform.</li></ul>
+<p>Each template holds a <code>template.ron</code> naming its engine version and the
+newest scene file version that engine reads. That's how Oberon and
+<code>automata-cli</code> tell an outdated template from a current one, even when
+the engine version hasn't changed. Templates from before 0.1.1 don't have
+the file, and count as outdated. If you build with
+<code>automata-cli build --template DIR</code>, the same check applies.</p>
+<p>If a game you exported stops at once with "scene file version … is newer
+than supported version …", it was built from an outdated template. To fix
+it, download the templates again (<strong>Build ▸ Download Export Templates</strong>, or
+<code>automata-cli templates download</code>), then build again.</p>
 <p>Templates live in <code>~/.local/share/automata/templates/&lt;version&gt;/</code> on Linux,
 <code>~/Library/Application Support/automata/templates/&lt;version&gt;/</code> on macOS and
 <code>%APPDATA%\automata\templates\&lt;version&gt;\</code> on Windows. You can choose
@@ -139,7 +153,7 @@ another folder by setting <code>AUTOMATA_TEMPLATES</code>.</p>
 line (it was called <code>automata-export</code> before). Use it in CI, or for
 code-first games that don't use Oberon:</p>
 <div class="codeblock" data-lang="bash"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>cargo build --release -p automata-cli
-automata-cli templates download             # once per engine version
+automata-cli templates download             # once per engine version (and when `templates list` says outdated)
 automata-cli init my_game --scene level.ron # writes build.ron
 automata-cli check my_game                  # validate without building
 automata-cli stage my_game --out staged/    # just the game folder

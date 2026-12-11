@@ -985,6 +985,12 @@ impl Ui {
                     color::success(),
                     "Update",
                 ),
+                TemplateState::Outdated => (
+                    "Outdated",
+                    "Older than this engine: its games can't load the scenes this engine saves. Download it again (Build does this too).",
+                    color::warn(),
+                    "Download",
+                ),
                 TemplateState::Development => (
                     "Development",
                     "A development template: the game uses the Python on PATH. Download the release one to ship.",

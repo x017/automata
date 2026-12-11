@@ -32,6 +32,9 @@ pub const TEMPLATE_FILE: &str = "automata-template.apk";
 pub const GAME_PREFIX: &str = "assets/automata/game/";
 /// The APK entry holding the hash of the game files.
 pub const STAMP: &str = "assets/automata/stamp";
+/// The template APK's entry with its [`crate::TemplateInfo`]. Games leave it
+/// out, like everything under `assets/automata/` in the template.
+pub const TEMPLATE_INFO_ENTRY: &str = "assets/automata/template.ron";
 
 /// A length, offset or index as a 32-bit field. [`build_apk`] stops
 /// before an APK reaches 4 GB, so every one fits.
@@ -318,6 +321,35 @@ fn signing_key(
         "Android: signing with this machine's debug key, for testing. To publish, make your own key (automata-cli keygen FILE) and set android.key in build.ron.",
     ));
     Ok((key, "the debug key".into()))
+}
+
+/// `apk` with `info` (a [`crate::TemplateInfo`] in RON) as its
+/// [`TEMPLATE_INFO_ENTRY`], replacing an older one. The result is unsigned:
+/// every build from the template signs its own APK.
+///
+/// # Errors
+///
+/// When `apk` isn't an APK.
+pub fn stamp_template(apk: &[u8], info: &str) -> Result<Vec<u8>, String> {
+    let mut entries: Vec<zip::Entry> = zip::read(apk)?
+        .into_iter()
+        .filter(|e| e.name != TEMPLATE_INFO_ENTRY && !old_signature(&e.name))
+        .collect();
+    if !entries.iter().any(|e| e.name == "AndroidManifest.xml") {
+        return Err("not an APK (no AndroidManifest.xml)".into());
+    }
+    entries.push(zip::Entry::new(TEMPLATE_INFO_ENTRY, info.as_bytes()));
+    Ok(zip::write(&entries).concat())
+}
+
+/// The [`TEMPLATE_INFO_ENTRY`] of a template APK, if it has one.
+#[must_use]
+pub fn template_info_text(apk: &[u8]) -> Option<String> {
+    let entry = zip::read(apk)
+        .ok()?
+        .into_iter()
+        .find(|e| e.name == TEMPLATE_INFO_ENTRY)?;
+    String::from_utf8(entry.bytes().ok()?).ok()
 }
 
 /// The installed Android template folder's APK, if there is one.

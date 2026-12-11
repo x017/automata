@@ -45,6 +45,20 @@ crate and the Python wheel (`automata-engine`) take it from there.
   The example games' builders and levels are updated.
   The conformance scenario `scaled_colliders` checks a scaled floor and a
   block grown by a script in Play and `run_scene`.
+- **Fixed: games exported after the scene format change wouldn't start.**
+  Templates are kept per engine version, and the version stayed 0.1.0, so
+  a template downloaded before the change was still used. Its engine
+  reads only version 1 scenes, so the game stopped at once with "scene
+  file version 2 is newer than supported version 1" on every platform.
+  Templates now carry a `template.ron` with their engine version and the
+  newest scene file version they read. Oberon's Build and
+  `automata-cli build`/`check` download a newer template when the
+  installed one is outdated (or don't build, saying why). The Build page
+  and `templates list` show **Outdated**. Templates without the file count
+  as outdated. **If you exported a game that won't start, download the
+  templates again and build again.**
+- **Fixed:** the `modular_keep` level and `game.zip` were still version 1,
+  which failed CI and kept the web template from being republished.
 
 ## 0.1.0
 

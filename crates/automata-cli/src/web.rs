@@ -107,7 +107,10 @@ pub fn export(
             .map_err(|e| format!("could not clear {}: {e}", folder.display()))?;
     }
     crate::copy_tree(template, &folder, &|rel| {
-        rel != CONFIG && rel != GAME_ZIP && !rel.ends_with(".installing")
+        rel != CONFIG
+            && rel != GAME_ZIP
+            && rel != crate::TEMPLATE_INFO
+            && !rel.ends_with(".installing")
     })?;
 
     // The game: staged next to the build, zipped into it.

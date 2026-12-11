@@ -147,6 +147,10 @@ jobs:
           cli=target/debug/automata-cli
           export AUTOMATA_TEMPLATES="$RUNNER_TEMP/templates"
           export AUTOMATA_ANDROID_KEY="$RUNNER_TEMP/android-debug.key"
+          # Stamp the template with the engine in it (template.ron), so an
+          # engine that saves newer scenes knows to fetch a newer template.
+          $cli templates pack dist/automata-template-android.apk --target android \
+            --out dist/automata-template-android.apk
           $cli templates install dist/automata-template-android.apk --target android
           cp -r examples/oberon/coin_run "$RUNNER_TEMP/coin_run"
           $cli init "$RUNNER_TEMP/coin_run" --scene level.ron --name "Coin Run" --package org.automata.coinrun

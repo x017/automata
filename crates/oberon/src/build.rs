@@ -263,41 +263,65 @@ impl BuildJob {
     }
 }
 
-/// The installed template for `target`. Falls back to a development
-/// template built from an `automata-player` next to the Oberon executable
-/// (a `cargo build` checkout), so exports work before templates are
-/// downloaded.
+/// The installed template for `target`, downloading it when it's missing
+/// or [outdated](automata_cli::template_outdated) (its engine reads older
+/// scene files than this one saves). Falls back to a development template
+/// built from an `automata-player` next to the Oberon executable (a `cargo
+/// build` checkout), so exports work before templates are downloaded. An
+/// outdated template that couldn't be replaced is still returned, and the
+/// export says why it can't use it.
 fn template_for(target: Target, log: &mut dyn FnMut(Level, String)) -> Option<PathBuf> {
-    if let Some(dir) = automata_cli::find_template(target) {
-        return Some(dir);
-    }
-    // 1. Download the standalone template (bundled Python).
-    log(
-        Level::Info,
-        format!(
-            "No {} export template installed: downloading it (one time, about 15-75 MB)…",
-            target.label()
+    let installed = automata_cli::find_template(target);
+    match installed
+        .as_deref()
+        .map(|dir| automata_cli::template_outdated(dir, target))
+    {
+        Some(None) => return installed,
+        Some(Some(why)) => log(
+            Level::Warning,
+            format!("{why}: downloading the current one…"),
         ),
-    );
+        // 1. Download the standalone template (bundled Python).
+        None => log(
+            Level::Info,
+            format!(
+                "No {} export template installed: downloading it (one time, about 15-75 MB)…",
+                target.label()
+            ),
+        ),
+    }
+    let mut fallback = installed;
     match automata_cli::download_template(target) {
-        Ok(dir) => {
-            log(
-                Level::Info,
-                format!(
-                    "Installed the {} template: {}",
-                    target.label(),
-                    dir.display()
-                ),
-            );
-            return Some(dir);
-        }
+        Ok(dir) => match automata_cli::template_outdated(&dir, target) {
+            None => {
+                log(
+                    Level::Info,
+                    format!(
+                        "Installed the {} template: {}",
+                        target.label(),
+                        dir.display()
+                    ),
+                );
+                return Some(dir);
+            }
+            Some(why) => {
+                log(
+                    Level::Warning,
+                    format!("{why}: the published template hasn't caught up with this engine yet."),
+                );
+                fallback = Some(dir);
+            }
+        },
         Err(e) => log(Level::Warning, e),
     }
     // 2. A development template from this machine's player (host only).
     if Target::host() != Some(target) {
-        return None;
+        return fallback;
     }
-    let player = sibling_player(target).or_else(|| build_player_from_source(target, log))?;
+    let Some(player) = sibling_player(target).or_else(|| build_player_from_source(target, log))
+    else {
+        return fallback;
+    };
     match automata_cli::install_dev_template(&player, target) {
         Ok(dir) => {
             log(
@@ -311,7 +335,7 @@ fn template_for(target: Target, log: &mut dyn FnMut(Level, String)) -> Option<Pa
         }
         Err(e) => {
             log(Level::Warning, e);
-            None
+            fallback
         }
     }
 }
@@ -383,6 +407,9 @@ fn sibling_player(target: Target) -> Option<PathBuf> {
 pub enum TemplateState {
     /// Installed with a bundled Python: builds are standalone.
     Ready,
+    /// Installed, but older than this engine: its games can't load the
+    /// scenes this engine saves. Building downloads it again.
+    Outdated,
     /// A development template: builds use the Python on `PATH`.
     Development,
     /// Not installed.
@@ -393,6 +420,9 @@ pub enum TemplateState {
 #[must_use]
 pub fn template_state(target: Target) -> TemplateState {
     match automata_cli::find_template(target) {
+        Some(dir) if automata_cli::template_outdated(&dir, target).is_some() => {
+            TemplateState::Outdated
+        }
         Some(dir) if automata_cli::template_has_runtime(&dir) => TemplateState::Ready,
         Some(_) => TemplateState::Development,
         None => TemplateState::Missing,

@@ -138,8 +138,25 @@ The Build page shows each template's state:
   `automata` installed. Oberon sets one up automatically when you run a
   source checkout and no template is installed yet. It's fine for testing
   on your own machine, but don't ship it.
+- **Outdated**: installed, but older than the engine you're using. Its
+  engine reads older scene files than yours saves, so a game built from
+  it would stop at its first scene with "scene file version 2 is newer
+  than supported version 1". Build downloads the current one first, and
+  won't build from an outdated template.
 - **Not installed**: Build downloads it the first time you build for
   that platform.
+
+Each template holds a `template.ron` naming its engine version and the
+newest scene file version that engine reads. That's how Oberon and
+`automata-cli` tell an outdated template from a current one, even when
+the engine version hasn't changed. Templates from before 0.1.1 don't have
+the file, and count as outdated. If you build with
+`automata-cli build --template DIR`, the same check applies.
+
+If a game you exported stops at once with "scene file version … is newer
+than supported version …", it was built from an outdated template. To fix
+it, download the templates again (**Build ▸ Download Export Templates**, or
+`automata-cli templates download`), then build again.
 
 Templates live in `~/.local/share/automata/templates/<version>/` on Linux,
 `~/Library/Application Support/automata/templates/<version>/` on macOS and
@@ -154,7 +171,7 @@ code-first games that don't use Oberon:
 
 ```bash
 cargo build --release -p automata-cli
-automata-cli templates download             # once per engine version
+automata-cli templates download             # once per engine version (and when `templates list` says outdated)
 automata-cli init my_game --scene level.ron # writes build.ron
 automata-cli check my_game                  # validate without building
 automata-cli stage my_game --out staged/    # just the game folder

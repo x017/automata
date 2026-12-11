@@ -195,7 +195,7 @@ pub fn run(args: impl IntoIterator<Item = String>, program: &str) -> Result<(), 
             for target in targets {
                 let template = match args.flag("template") {
                     Some(dir) => PathBuf::from(dir),
-                    None => crate::find_template(target).ok_or_else(|| {
+                    None => crate::current_template(target, &mut |m| print(&m)).ok_or_else(|| {
                         format!(
                             "no {} template installed in {} (run: {program} templates download --target {})",
                             target.label(),
@@ -437,7 +437,13 @@ fn build_json(args: &Args, program: &str) -> Result<(), String> {
         let mut fields = vec![("target".to_string(), Value::Str(target.name().into()))];
         let template = match args.flag("template") {
             Some(dir) => Some(PathBuf::from(dir)),
-            None => crate::find_template(target),
+            None => crate::current_template(target, &mut |m| {
+                if m.level == Level::Info {
+                    log.push(Value::Str(m.text));
+                } else if !problems.contains(&m) {
+                    problems.push(m);
+                }
+            }),
         };
         let result = match template {
             None => Err(format!(
@@ -583,6 +589,11 @@ fn templates(args: &Args, program: &str) -> Result<(), String> {
             println!("templates in {}", crate::templates_dir().display());
             for t in Target::ALL {
                 match crate::find_template(t) {
+                    Some(dir) if crate::template_outdated(&dir, t).is_some() => println!(
+                        "  {:<8} outdated (older than this engine: run {program} templates download --target {})",
+                        t.name(),
+                        t.name()
+                    ),
                     Some(dir) if crate::template_has_runtime(&dir) => {
                         println!("  {:<8} installed", t.name());
                     }
@@ -599,6 +610,11 @@ fn templates(args: &Args, program: &str) -> Result<(), String> {
                 println!("downloading the {} template…", t.label());
                 let dir = crate::download_template(t)?;
                 println!("installed {}", dir.display());
+                if let Some(why) = crate::template_outdated(&dir, t) {
+                    eprintln!(
+                        "warning: {why}; the published template hasn't caught up with this engine yet"
+                    );
+                }
             }
         }
         "install" => {
