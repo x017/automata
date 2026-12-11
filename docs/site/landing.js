@@ -1,524 +1,602 @@
 /* AUTOMATA landing page.
  *
- * A tiny hidden-line 3D renderer on a 2D canvas, drawn to look like Oberon's
- * scene view: a fading grid, red and blue axis lines, flat-shaded solids with
- * bright edges, and a move gizmo on the selected entity. Two scenes use it:
- * the hero (a player hopping across platforms, collecting coins) and the
- * coin.py playground, whose numbers are draggable and feed the same logic as
- * the real script. Plain script, no dependencies.
+ * - The playground: player.py on the left runs the little platformer on the
+ *   right. Its numbers are draggable, its commented lines toggle, and the
+ *   lines light up as they run. The game logic below mirrors the script line
+ *   for line (`step`), with a character controller standing in for Rapier.
+ * - The API index: hovering or focusing a call shows it in a real scene.
+ * - Small things: the header, reveals, the copy button.
+ *
+ * Works without JavaScript (the canvas stays empty and the code still
+ * reads), and honours prefers-reduced-motion (the game waits for a click).
  */
-"use strict";
 (() => {
+  "use strict";
+
+  // ---------- the game: the same logic as player.py ----------
+
+  const DEFAULTS = { SPEED: 6.0, JUMP: 9.5, GRAVITY: 20.0 };
+  const SPOTS = [[-5.6, 1], [-3.5, 2.9], [0, 4.8], [3.5, 2.9], [-4, 6.7], [4, 6.7], [0, 8.6], [5.6, 1]];
+  const SURFACES = [
+    { x0: -6, x1: 6, top: 0, ground: true },
+    { x0: -5, x1: -2, top: 2 },
+    { x0: 2, x1: 5, top: 2 },
+    { x0: -1.5, x1: 1.5, top: 3.9 },
+    { x0: -5.5, x1: -2.5, top: 5.8 },
+    { x0: 2.5, x1: 5.5, top: 5.8 },
+    { x0: -1.5, x1: 1.5, top: 7.7 },
+  ];
+  const HALF = 0.5;   // the player's capsule: centre to feet
+  const RADIUS = 0.32;
+  const WALL = 6;
+
+  function makeGame(rand = Math.random) {
+    return {
+      k: { ...DEFAULTS },
+      on: { slow: false, sparks: false, sound: false, freeze: false },
+      p: { x: -3, y: HALF, vy: 0, vx: 0, grounded: true, coins: 0, face: 1, land: 0 },
+      coin: { x: SPOTS[1][0], y: SPOTS[1][1] },
+      rand,
+      move: 0,
+      ran: "if",       // which branch of `if grounded` ran last
+      events: [],
+    };
+  }
+
+  function surfaceUnder(x, feet) {
+    let best = null;
+    for (const s of SURFACES) {
+      if (x < s.x0 - 0.12 || x > s.x1 + 0.12) continue;
+      if (feet >= s.top - 0.06 && (!best || s.top > best.top)) best = s;
+    }
+    return best;
+  }
+
+  // One frame of update(player, ctx), then the character controller moves the
+  // capsule (one-way platforms, snap to ground) and grounded is read back.
+  function step(g, dt, input) {
+    const { k, p } = g;
+    const move = input.move;                                   // ctx.input.axis("a", "d")
+    let vy = p.vy;                                             // player.state.get("vy", 0.0)
+    if (p.grounded) {
+      vy = input.jump ? k.JUMP : -1.0;
+      g.ran = "if";
+    } else {
+      vy -= k.GRAVITY * dt;
+      g.ran = "else";
+    }
+    p.vy = vy;
+    p.vx = move * k.SPEED;
+    g.move = move;
+    if (move) p.face = Math.sign(move);
+
+    // The controller.
+    const ox = p.x, feetOld = p.y - HALF;
+    p.x = Math.max(-WALL + RADIUS, Math.min(WALL - RADIUS, p.x + p.vx * dt));
+    let ny = p.y + vy * dt;
+    const wasGrounded = p.grounded;
+    p.grounded = false;
+    if (vy <= 0) {
+      const feetNew = ny - HALF;
+      for (const s of SURFACES) {
+        if (p.x < s.x0 - 0.12 || p.x > s.x1 + 0.12) continue;
+        if (feetOld >= s.top - 0.06 && feetNew <= s.top + 0.02) {
+          ny = s.top + HALF;
+          p.grounded = true;
+          break;
+        }
+      }
+    }
+    if (ny - HALF < 0) { ny = HALF; p.grounded = true; }
+    if (p.grounded && !wasGrounded) p.land = 1;
+    p.y = ny;
+    void ox;
+
+    // coin = ctx.scene["Coin"]; if math.dist(p, c) < 1.0: ...
+    const c = g.coin;
+    if (Math.hypot(p.x - c.x, p.y - c.y) < 1.0) {
+      p.coins += 1;
+      g.events.push({ kind: "coin", x: c.x, y: c.y });
+      const far = SPOTS.filter((s) => Math.hypot(s[0] - c.x, s[1] - c.y) > 2);
+      const [x, y] = far[Math.floor(g.rand() * far.length)];
+      g.coin = { x, y };
+    }
+  }
+
+  // The autopilot: a player who has read the constants. It walks toward the
+  // coin, and climbs through the platforms it can reach with this JUMP.
+  function autopilot(g, ai) {
+    const { p, k, coin } = g;
+    const jumpHeight = (k.JUMP * k.JUMP) / (2 * k.GRAVITY);
+    let jump = false;
+    if (p.grounded) {
+      ai.stuck = false;
+      const cur = surfaceUnder(p.x, p.y - HALF) || SURFACES[0];
+      const goal = SURFACES.filter((s) => coin.x >= s.x0 && coin.x <= s.x1 && s.top <= coin.y - 0.5)
+        .sort((a, b) => b.top - a.top)[0] || SURFACES[0];
+      ai.goalX = coin.x;
+      if (goal === cur) {
+        if (coin.y > p.y + 0.7 && Math.abs(coin.x - p.x) < 0.9) jump = true;
+      } else if (goal.top < cur.top) {
+        // Walk off the nearer edge if the coin is underneath.
+        if (coin.x > cur.x0 - 0.4 && coin.x < cur.x1 + 0.4) {
+          ai.goalX = coin.x - cur.x0 < cur.x1 - coin.x ? cur.x0 - 0.6 : cur.x1 + 0.6;
+        }
+      } else if (goal.top > cur.top) {
+        const reach = (s) => s.top > cur.top && s.top - cur.top < jumpHeight - 0.08;
+        let next = reach(goal) ? goal : null;
+        if (!next) {
+          next = SURFACES.filter((s) => reach(s) && s.top < goal.top)
+            .sort((a, b) => b.top - a.top || Math.abs((a.x0 + a.x1) / 2 - coin.x) - Math.abs((b.x0 + b.x1) / 2 - coin.x))[0];
+        }
+        if (next) {
+          ai.goalX = Math.max(next.x0 + 0.6, Math.min(next.x1 - 0.6, p.x));
+          const takeoff = k.SPEED * (k.JUMP / k.GRAVITY) * 0.55 + 0.3;
+          const dir = Math.sign(ai.goalX - p.x);
+          const atEdge = !cur.ground && ((dir > 0 && p.x > cur.x1 - 0.25) || (dir < 0 && p.x < cur.x0 + 0.25));
+          if (Math.abs(p.x - ai.goalX) < takeoff || atEdge) jump = true;
+        } else {
+          ai.stuck = true;   // out of reach with this JUMP: it tries anyway
+          if (Math.abs(coin.x - p.x) < 0.9) jump = true;
+        }
+      }
+      // A beat on the ground before each jump reads better than a pogo stick.
+      if (jump) {
+        ai.wait = (ai.wait || 0) + 1;
+        if (ai.wait < 4) return { move: 0, jump: false };
+        ai.wait = 0;
+      }
+    }
+    // Falling toward a lower coin: steer for it.
+    if (p.grounded) ai.from = p.y - HALF;
+    else if (p.vy < 0 && coin.y < p.y - 0.6 && p.y - HALF < ai.from - 0.3) ai.goalX = coin.x;
+    const dx = ai.goalX - p.x;
+    // Like a gamepad stick: full tilt far away, easing off near the goal.
+    const move = Math.abs(dx) > 0.05 ? Math.max(-1, Math.min(1, dx / (k.SPEED * 0.08))) : 0;
+    return { move, jump };
+  }
+
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = { makeGame, step, autopilot, DEFAULTS, SPOTS };
+    return;
+  }
+
+  // ---------- page ----------
+
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const COL = {
-    text: [242, 240, 235], body: [207, 204, 197], dim: [161, 159, 152], faint: [124, 122, 117],
-    x: [230, 92, 92], y: [120, 204, 112], z: [92, 144, 230], coin: [242, 193, 78], grid: [118, 126, 150],
-  };
-  const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a.toFixed(3)})`;
-  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-  const lerp = (a, b, t) => a + (b - a) * t;
-  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-  const norm = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
-  const LIGHT = norm([0.45, 1, 0.3]);
-  const NEAR = 0.15;
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
-  // ---------- meshes (unit size, outward counter-clockwise faces) ----------
-  const BOX = {
-    verts: Array.from({ length: 8 }, (_, i) => [(i & 1) - 0.5, ((i >> 1) & 1) - 0.5, ((i >> 2) & 1) - 0.5]),
-    faces: [[0, 4, 6, 2], [1, 3, 7, 5], [0, 1, 5, 4], [2, 6, 7, 3], [0, 2, 3, 1], [4, 5, 7, 6]],
-  };
-  function disc(n) {
-    const verts = [];
-    for (const z of [0.5, -0.5]) {
-      for (let i = 0; i < n; i++) {
-        const a = (i / n) * Math.PI * 2 + Math.PI / n;
-        verts.push([Math.cos(a) * 0.5, Math.sin(a) * 0.5, z]);
-      }
-    }
-    const faces = [Array.from({ length: n }, (_, i) => i), Array.from({ length: n }, (_, i) => 2 * n - 1 - i)];
-    for (let i = 0; i < n; i++) faces.push([i, n + i, n + ((i + 1) % n), (i + 1) % n]);
-    return { verts, faces };
-  }
-  const COIN = disc(8);
-
-  // ---------- view: camera, projection, drawing ----------
-  class View {
-    constructor(canvas, cam) {
-      this.canvas = canvas;
-      this.g = canvas.getContext("2d");
-      Object.assign(this, { yaw: 0.6, pitch: 0.4, dist: 14, target: [0, 1, 0], fov: 48, cx: 0.5, cy: 0.5 }, cam);
-      this.resize();
-      new ResizeObserver(() => { this.resize(); this.onResize?.(); }).observe(canvas);
-    }
-    resize() {
-      const r = this.canvas.getBoundingClientRect();
-      this.dpr = Math.min(2, devicePixelRatio || 1);
-      this.w = Math.max(1, r.width);
-      this.h = Math.max(1, r.height);
-      this.canvas.width = Math.round(this.w * this.dpr);
-      this.canvas.height = Math.round(this.h * this.dpr);
-    }
-    begin() {
-      const { g } = this;
-      g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-      g.fillStyle = "#000";
-      g.fillRect(0, 0, this.w, this.h);
-      const cp = Math.cos(this.pitch), t = this.target;
-      this.eye = [t[0] + this.dist * cp * Math.sin(this.yaw), t[1] + this.dist * Math.sin(this.pitch), t[2] + this.dist * cp * Math.cos(this.yaw)];
-      this.f = norm(sub(t, this.eye));
-      this.r = norm(cross(this.f, [0, 1, 0]));
-      this.u = cross(this.r, this.f);
-      this.focal = (Math.min(this.h, this.w * 0.9) / 2) / Math.tan((this.fov * Math.PI) / 360);
-      this.faces = [];
-    }
-    cam(p) { const d = sub(p, this.eye); return [dot(d, this.r), dot(d, this.u), dot(d, this.f)]; }
-    scr(c) { const s = this.focal / c[2]; return [this.w * this.cx + c[0] * s, this.h * this.cy - c[1] * s]; }
-    point(p) { const c = this.cam(p); return c[2] < NEAR ? null : this.scr(c); }
-    seg(a, b) {
-      let A = this.cam(a), B = this.cam(b);
-      if (A[2] < NEAR && B[2] < NEAR) return null;
-      if (A[2] < NEAR) { const k = (NEAR - A[2]) / (B[2] - A[2]); A = A.map((v, i) => lerp(v, B[i], k)); }
-      else if (B[2] < NEAR) { const k = (NEAR - B[2]) / (A[2] - B[2]); B = B.map((v, i) => lerp(v, A[i], k)); }
-      return [this.scr(A), this.scr(B)];
-    }
-
-    /** Ground grid on y = 0, fading out with distance from the origin. */
-    grid(n, fade, strength = 0.42) {
-      const buckets = Array.from({ length: 7 }, () => new Path2D());
-      const axes = { x: new Path2D(), z: new Path2D() };
-      const steps = 2 * n;
-      for (let i = -n; i <= n; i++) {
-        for (let k = 0; k < steps; k++) {
-          const s0 = -n + k, s1 = s0 + 1, mid = s0 + 0.5;
-          for (const dir of [0, 1]) {
-            const a = dir ? [s0, 0, i] : [i, 0, s0];
-            const b = dir ? [s1, 0, i] : [i, 0, s1];
-            const alpha = 1 - Math.hypot(dir ? mid : i, dir ? i : mid) / fade;
-            if (alpha <= 0.02) continue;
-            const sg = this.seg(a, b);
-            if (!sg) continue;
-            const path = i === 0 ? (dir ? axes.x : axes.z) : buckets[Math.min(6, Math.floor(alpha * 7))];
-            path.moveTo(sg[0][0], sg[0][1]);
-            path.lineTo(sg[1][0], sg[1][1]);
-          }
-        }
-      }
-      const { g } = this;
-      g.lineWidth = 1;
-      buckets.forEach((p, i) => { g.strokeStyle = rgba(COL.grid, ((i + 0.5) / 7) * strength); g.stroke(p); });
-      g.lineWidth = 1.3;
-      g.strokeStyle = rgba(COL.x, 0.75); g.stroke(axes.x);
-      g.strokeStyle = rgba(COL.z, 0.75); g.stroke(axes.z);
-    }
-
-    /** Queue a mesh instance; faces from every instance are depth-sorted in end(). */
-    mesh(m, { pos, scale = [1, 1, 1], yaw = 0, color = COL.dim, alpha = 1, glow = 0 }) {
-      const cy = Math.cos(yaw), sy = Math.sin(yaw);
-      const world = m.verts.map((v) => {
-        const x = v[0] * scale[0], y = v[1] * scale[1], z = v[2] * scale[2];
-        return [x * cy + z * sy + pos[0], y + pos[1], -x * sy + z * cy + pos[2]];
-      });
-      for (const f of m.faces) {
-        const p0 = world[f[0]], p1 = world[f[1]], p2 = world[f[2]];
-        const n = norm(cross(sub(p1, p0), sub(p2, p0)));
-        if (dot(n, sub(this.eye, p0)) <= 0) continue;
-        const cams = f.map((i) => this.cam(world[i]));
-        if (cams.some((c) => c[2] < NEAR)) continue;
-        const depth = cams.reduce((s, c) => s + c[2], 0) / cams.length;
-        const light = 0.35 + 0.65 * Math.max(0, dot(n, LIGHT));
-        this.faces.push({ pts: cams.map((c) => this.scr(c)), depth, color, alpha, light, glow });
-      }
-    }
-
-    end(fog = [10, 34]) {
-      const { g } = this;
-      this.faces.sort((a, b) => b.depth - a.depth);
-      g.lineJoin = "round";
-      for (const f of this.faces) {
-        const fade = clamp(1.1 - (f.depth - fog[0]) / (fog[1] - fog[0]), 0.28, 1) * f.alpha;
-        g.beginPath();
-        f.pts.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])));
-        g.closePath();
-        const k = (0.05 + f.glow * 0.1) * f.light;
-        g.fillStyle = `rgba(${Math.round(4 + f.color[0] * k)},${Math.round(4 + f.color[1] * k)},${Math.round(4 + f.color[2] * k)},${Math.min(1, f.alpha * 1.4).toFixed(3)})`;
-        g.fill();
-        g.lineWidth = 1.15;
-        g.strokeStyle = rgba(f.color, fade);
-        g.stroke();
-      }
-    }
-
-    /** Oberon-style move gizmo: three axis arrows that always draw on top. */
-    gizmo(at, len = 1.1) {
-      const o = this.point(at);
-      if (!o) return;
-      const { g } = this;
-      for (const [axis, c] of [[[len, 0, 0], COL.x], [[0, len, 0], COL.y], [[0, 0, len], COL.z]]) {
-        const e = this.point([at[0] + axis[0], at[1] + axis[1], at[2] + axis[2]]);
-        if (!e) continue;
-        const dx = e[0] - o[0], dy = e[1] - o[1], l = Math.hypot(dx, dy) || 1;
-        const ux = dx / l, uy = dy / l;
-        g.strokeStyle = rgba(c, 1);
-        g.lineWidth = 2;
-        g.beginPath(); g.moveTo(o[0], o[1]); g.lineTo(e[0], e[1]); g.stroke();
-        g.fillStyle = rgba(c, 1);
-        g.beginPath();
-        g.moveTo(e[0] + ux * 9, e[1] + uy * 9);
-        g.lineTo(e[0] - uy * 4.5, e[1] + ux * 4.5);
-        g.lineTo(e[0] + uy * 4.5, e[1] - ux * 4.5);
-        g.fill();
-      }
-      g.fillStyle = rgba(COL.text, 1);
-      g.beginPath(); g.arc(o[0], o[1], 3, 0, Math.PI * 2); g.fill();
-    }
-
-    ring(c, radius, color, alpha, dashed = true) {
-      const { g } = this;
-      g.beginPath();
-      let started = false;
-      for (let i = 0; i <= 48; i++) {
-        const a = (i / 48) * Math.PI * 2;
-        const p = this.point([c[0] + Math.cos(a) * radius, 0.01, c[2] + Math.sin(a) * radius]);
-        if (!p) { started = false; continue; }
-        if (started) g.lineTo(p[0], p[1]); else { g.moveTo(p[0], p[1]); started = true; }
-      }
-      g.setLineDash(dashed ? [5, 5] : []);
-      g.lineWidth = 1.2;
-      g.strokeStyle = rgba(color, alpha);
-      g.stroke();
-      g.setLineDash([]);
-    }
-
-    line(a, b, color, alpha, dash = []) {
-      const s = this.seg(a, b);
-      if (!s) return;
-      const { g } = this;
-      g.setLineDash(dash);
-      g.lineWidth = 1;
-      g.strokeStyle = rgba(color, alpha);
-      g.beginPath(); g.moveTo(s[0][0], s[0][1]); g.lineTo(s[1][0], s[1][1]); g.stroke();
-      g.setLineDash([]);
-    }
-
-    label(p, text, color, alpha = 1, dx = 10, dy = -10, size = 12) {
-      const s = this.point(p);
-      if (!s) return;
-      const { g } = this;
-      g.font = `600 ${size}px Bricolage, system-ui, sans-serif`;
-      g.fillStyle = rgba(color, alpha);
-      g.fillText(text, s[0] + dx, s[1] + dy);
-    }
-  }
-
-  // ---------- a run loop that sleeps while off screen ----------
-  function animate(canvas, frame) {
-    let visible = true, raf = 0, last = performance.now(), t = 0;
-    const tick = (now) => {
-      raf = 0;
-      t += Math.min(0.05, (now - last) / 1000);
-      last = now;
-      frame(t);
-      if (visible && !reduced) raf = requestAnimationFrame(tick);
-    };
-    const kick = () => { if (!raf) { last = performance.now(); raf = requestAnimationFrame(tick); } };
-    new IntersectionObserver(([e]) => { visible = e.isIntersecting; if (visible) kick(); }).observe(canvas);
-    return { redraw: kick, time: () => t };
-  }
-
-  // Orbit by dragging; vertical page scrolling keeps working on touch.
-  function orbit(view, canvas, onMove) {
-    let drag = null;
-    canvas.addEventListener("pointerdown", (e) => {
-      drag = { x: e.clientX, y: e.clientY, yaw: view.yaw, pitch: view.pitch };
-      canvas.setPointerCapture(e.pointerId);
-      canvas.classList.add("dragging");
-    });
-    canvas.addEventListener("pointermove", (e) => {
-      if (!drag) return;
-      view.yaw = drag.yaw - (e.clientX - drag.x) * 0.006;
-      view.pitch = clamp(drag.pitch + (e.clientY - drag.y) * 0.004, 0.12, 1.15);
-      onMove();
-    });
-    const up = () => { drag = null; canvas.classList.remove("dragging"); };
-    canvas.addEventListener("pointerup", up);
-    canvas.addEventListener("pointercancel", up);
-    return () => drag !== null;
-  }
-
-  // ---------- line numbers for the code panel (before the numbers get their listeners) ----------
-  const code = document.getElementById("code");
-  if (code) code.innerHTML = code.innerHTML.split("\n").map((l) => `<span class="line">${l || " "}</span>`).join("");
-
-  // ---------- hero: a lap of a tiny platformer ----------
-  (function hero() {
-    const canvas = document.getElementById("world");
-    if (!canvas) return;
-    const view = new View(canvas, { yaw: 0.55, pitch: 0.38, dist: 21, target: [0.6, 1.2, 0], fov: 44 });
-    const layout = () => {
-      const wide = view.w > 760;
-      view.cx = wide ? 0.68 : 0.5;
-      view.cy = wide ? 0.47 : 0.5;
-      view.dist = wide ? 21 : 17;
-    };
-    layout();
-    view.onResize = () => { layout(); loop.redraw(); };
-
-    const platforms = [
-      { pos: [-4.5, 0.5, 0.5], scale: [2.4, 1, 2.4] },
-      { pos: [-1, 1, -1.5], scale: [2.2, 2, 2.2] },
-      { pos: [2.6, 0.75, 0.2], scale: [2.4, 1.5, 2.4] },
-      { pos: [5.8, 1.5, -1.8], scale: [2, 3, 2] },
-      { pos: [-7.5, 2, -5], scale: [1, 4, 1] },
-      { pos: [0.5, 0.15, -6.2], scale: [15, 0.3, 0.5] },
-    ];
-    // Hops between platform tops, then a walk back along the front.
-    const P = (x, y, z) => [x, y, z];
-    const plan = [
-      ["rest", P(-7, 0, 3), 0.5],
-      ["hop", P(-4.5, 1, 0.5)], ["rest", null, 0.22],
-      ["hop", P(-1, 2, -1.5)], ["rest", null, 0.22],
-      ["hop", P(2.6, 1.5, 0.2)], ["rest", null, 0.22],
-      ["hop", P(5.8, 3, -1.8)], ["rest", null, 0.4],
-      ["hop", P(8, 0, 1.4)], ["rest", null, 0.2],
-      ["walk", P(7, 0, 3.3)], ["walk", P(-7, 0, 3)],
-    ];
-    const segs = [];
-    let at = plan[0][1], clock = 0;
-    for (const [kind, to, d] of plan) {
-      if (kind === "rest") { segs.push({ kind, a: at, b: at, t0: clock, dur: d }); clock += d; continue; }
-      const dist = Math.hypot(to[0] - at[0], to[2] - at[2]);
-      const dur = kind === "hop" ? 0.5 + dist * 0.07 + Math.abs(to[1] - at[1]) * 0.05 : dist / 3.4;
-      segs.push({ kind, a: at, b: to, t0: clock, dur });
-      clock += dur;
-      at = to;
-    }
-    const LAP = clock;
-
-    function playerAt(lt) {
-      const s = segs.find((g) => lt < g.t0 + g.dur) || segs[segs.length - 1];
-      const k = clamp((lt - s.t0) / s.dur, 0, 1);
-      const pos = s.a.map((v, i) => lerp(v, s.b[i], k));
-      let squash = 1;
-      if (s.kind === "hop") {
-        const h = 1.1 + Math.max(0, s.b[1] - s.a[1]);
-        pos[1] += h * 4 * k * (1 - k);
-        squash = 1 + 0.08 * Math.sin(k * Math.PI);
-      } else if (s.kind === "rest") {
-        squash = 1 - 0.12 * Math.sin(k * Math.PI);
-      } else {
-        pos[1] += Math.abs(Math.sin(lt * 9)) * 0.06;
-      }
-      return { pos, squash, s, k };
-    }
-
-    // Coins sit at each hop's apex and along the walk back.
-    const coins = [];
-    for (const s of segs) {
-      if (s.kind === "hop" && s.b[1] > 0) coins.push({ tc: s.t0 + s.dur / 2 });
-    }
-    const walk = segs[segs.length - 1];
-    for (const k of [0.3, 0.65]) coins.push({ tc: walk.t0 + walk.dur * k });
-    for (const c of coins) { const p = playerAt(c.tc).pos; c.home = [p[0], p[1] + 0.75, p[2]]; }
-
-    let heading = 0;
-    const dragging = orbit(view, canvas, () => loop.redraw());
-    let drift = 0;
-    const loop = animate(canvas, (t) => {
-      if (!dragging()) { drift += (reduced ? 0 : 1) * 0.016; view.yaw += Math.sin(drift * 0.35) * 0.0009; }
-      const lt = reduced ? 3.1 : t % LAP;
-      view.begin();
-      view.grid(13, 13.5);
-      for (const p of platforms) view.mesh(BOX, { ...p, color: COL.dim });
-
-      const pl = playerAt(lt);
-      const dir = sub(pl.s.b, pl.s.a);
-      if (Math.hypot(dir[0], dir[2]) > 0.01) heading = Math.atan2(dir[0], dir[2]);
-      const ph = 1.4 * pl.squash;
-      view.mesh(BOX, { pos: [pl.pos[0], pl.pos[1] + ph / 2, pl.pos[2]], scale: [0.72 / Math.sqrt(pl.squash), ph, 0.72 / Math.sqrt(pl.squash)], yaw: heading, color: COL.text, glow: 1 });
-
-      const pops = [];
-      for (const c of coins) {
-        const age = lt - c.tc;
-        const spawn = clamp(lt / 0.4, 0, 1);
-        if (age > 0.45) { if (age < 1) pops.push({ c, age }); continue; }
-        const up = age > 0 ? age * 2.2 : 0;
-        const s = (age > 0 ? 1 - age / 0.45 : 1) * spawn;
-        if (s <= 0.01) continue;
-        const bob = Math.sin(t * 3 + c.home[0]) * 0.12;
-        view.mesh(COIN, { pos: [c.home[0], c.home[1] + bob + up, c.home[2]], scale: [0.62 * s, 0.62 * s, 0.12 * s], yaw: t * 2.5 + c.home[0], color: COL.coin, glow: 0.6 });
-        if (age > 0) pops.push({ c, age });
-      }
-      view.end([12, 34]);
-
-      // Drop line from the player to the ground, like a placement guide.
-      const foot = [pl.pos[0], 0, pl.pos[2]];
-      if (pl.pos[1] > 0.05) view.line(foot, pl.pos, COL.faint, 0.6, [3, 4]);
-      view.gizmo([pl.pos[0], pl.pos[1] + ph / 2, pl.pos[2]], 1.05);
-      view.label([pl.pos[0], pl.pos[1] + ph + 0.1, pl.pos[2]], "Player", COL.text, 0.85, 12, -4);
-      for (const { c, age } of pops) {
-        view.label(c.home, "+1", COL.coin, clamp(1 - age, 0, 1), -6, -14 - age * 34, 15);
-      }
-    });
-  })();
-
-  // ---------- coin.py playground ----------
-  (function playground() {
-    const canvas = document.getElementById("coins");
-    if (!canvas) return;
-    const DEFAULTS = { radius: 1.1, amp: 0.15, freq: 3, spin: 2.5 };
-    const P = { ...DEFAULTS };
-    const view = new View(canvas, { yaw: 0.42, pitch: 0.56, dist: 9.2, target: [0, 0.45, 0.8], fov: 42, cy: 0.42 });
-    const coins = [[-2.6, 0.95, 0.45], [0, 0.95, 1.0], [2.6, 0.95, 1.55]].map((home) => ({ home, collected: false, at: 0 }));
-    const log = document.getElementById("log");
-    const count = document.getElementById("count");
-    let total = 0, lap = -1;
-    const PLAYER_Y = 0.6, SPAN = 5, SPEED = 2.1;
-
-    function print(text) {
-      if (reduced) return;
-      log.querySelector(".empty")?.remove();
-      const li = document.createElement("li");
-      li.innerHTML = `<span>›</span>${text}<em class="src">coin.py:24</em>`;
-      log.appendChild(li);
-      while (log.children.length > 4) log.firstElementChild.remove();
-      total += 1;
-      count.textContent = `${total} collected`;
-    }
-
-    const dragging = orbit(view, canvas, () => loop.redraw());
-    const loop = animate(canvas, (t) => {
-      const tt = reduced ? 2.4 : t;
-      const legLen = (2 * SPAN) / SPEED;
-      const n = Math.floor(tt / legLen);
-      const k = (tt % legLen) / legLen;
-      const px = n % 2 === 0 ? -SPAN + 2 * SPAN * k : SPAN - 2 * SPAN * k;
-      if (n !== lap) { lap = n; for (const c of coins) c.collected = false; }
-      if (!dragging() && !reduced) view.yaw = 0.42 + Math.sin(tt * 0.15) * 0.12;
-      const player = [px, PLAYER_Y, 0];
-
-      view.begin();
-      view.grid(9, 9.5, 0.36);
-      view.line([-SPAN, 0.01, 0], [SPAN, 0.01, 0], COL.text, 0.28, [2, 6]);
-      for (const c of coins) {
-        const [hx, hy, hz] = c.home;
-        const dy = PLAYER_Y - hy;
-        const flat = Math.sqrt(Math.max(0, P.radius * P.radius - dy * dy));
-        const inside = Math.hypot(px - hx, dy, -hz) < P.radius;
-        view.ring([hx, 0, hz], flat, c.collected || inside ? COL.coin : COL.dim, c.collected ? 0.35 : inside ? 0.9 : 0.55);
-        // the script: collect when the player is within PICKUP_RADIUS
-        if (!c.collected && !reduced && Math.hypot(px - hx, PLAYER_Y - hy, 0 - hz) < P.radius) {
-          c.collected = true; c.at = tt; print("+1");
-        }
-      }
-      view.mesh(BOX, { pos: [px, PLAYER_Y, 0], scale: [0.6, 1.2, 0.6], yaw: n % 2 ? Math.PI : 0, color: COL.text, glow: 1 });
-      for (const c of coins) {
-        const [hx, hy, hz] = c.home;
-        const age = c.collected ? tt - c.at : -1;
-        if (age > 0.4) continue;
-        const s = age >= 0 ? 1 - age / 0.4 : 1;
-        const bob = P.amp * Math.sin(tt * P.freq + hx);
-        view.mesh(COIN, { pos: [hx, hy + bob + Math.max(0, age) * 2, hz], scale: [0.7 * s, 0.7 * s, 0.13 * s], yaw: tt * P.spin, color: COL.coin, glow: 0.6 });
-      }
-      view.end([6, 20]);
-      view.gizmo([player[0], player[1], player[2]], 0.9);
-      coins.forEach((c, i) => view.label([c.home[0], 0, c.home[2]], `Coin ${i + 1}`, COL.faint, 0.9, 8, 16, 11));
-    });
-
-    // Draggable numbers: horizontal drag, or arrow keys when focused.
-    const nums = [...document.querySelectorAll(".num")];
-    const show = (el) => {
-      const k = el.dataset.k;
-      el.textContent = P[k].toFixed(+el.dataset.dec);
-      el.setAttribute("aria-valuenow", P[k].toFixed(+el.dataset.dec));
-    };
-    for (const el of nums) {
-      const k = el.dataset.k, min = +el.dataset.min, max = +el.dataset.max, step = +el.dataset.step;
-      el.setAttribute("role", "slider");
-      el.setAttribute("aria-valuemin", min);
-      el.setAttribute("aria-valuemax", max);
-      show(el);
-      const set = (v) => { P[k] = clamp(Math.round(v / step) * step, min, max); show(el); if (reduced) loop.redraw(); };
-      let drag = null;
-      el.addEventListener("pointerdown", (e) => {
-        drag = { x: e.clientX, v: P[k] };
-        el.setPointerCapture(e.pointerId);
-        el.classList.add("active");
-        e.preventDefault();
-      });
-      el.addEventListener("pointermove", (e) => { if (drag) set(drag.v + ((e.clientX - drag.x) / 220) * (max - min)); });
-      const end = () => { drag = null; el.classList.remove("active"); };
-      el.addEventListener("pointerup", end);
-      el.addEventListener("pointercancel", end);
-      el.addEventListener("keydown", (e) => {
-        const big = e.shiftKey ? 10 : 1;
-        if (e.key === "ArrowRight" || e.key === "ArrowUp") { set(P[k] + step * big); e.preventDefault(); }
-        else if (e.key === "ArrowLeft" || e.key === "ArrowDown") { set(P[k] - step * big); e.preventDefault(); }
-        else if (e.key === "Home") { set(min); e.preventDefault(); }
-        else if (e.key === "End") { set(max); e.preventDefault(); }
-      });
-    }
-    document.getElementById("reset")?.addEventListener("click", () => {
-      Object.assign(P, DEFAULTS);
-      nums.forEach(show);
-      loop.redraw();
-    });
-  })();
-
-  // ---------- Oberon tour ----------
-  (function tour() {
-    const stops = [...document.querySelectorAll("#stops button")];
-    const imgs = [...document.querySelectorAll("#shot img")];
-    const focus = document.getElementById("focus");
-    const caption = document.getElementById("caption");
-    if (!stops.length || !focus) return;
-    const select = (btn) => {
-      for (const b of stops) b.setAttribute("aria-pressed", String(b === btn));
-      for (const img of imgs) img.classList.toggle("on", img.dataset.name === btn.dataset.img);
-      const [x, y, w, h] = btn.dataset.rect.split(" ").map(Number);
-      Object.assign(focus.style, { left: `${(x / 1600) * 100}%`, top: `${(y / 950) * 100}%`, width: `${(w / 1600) * 100}%`, height: `${(h / 950) * 100}%` });
-      focus.classList.toggle("below", y < 80);
-      focus.firstElementChild.textContent = btn.querySelector(".name").textContent;
-      caption.textContent = btn.querySelector(".desc").textContent;
-    };
-    for (const b of stops) {
-      b.addEventListener("click", () => select(b));
-      b.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") select(b); });
-      b.addEventListener("focus", () => select(b));
-    }
-    select(stops[0]);
-  })();
-
-  // ---------- header, reveals, copy, footer wordmark ----------
-  const top = document.getElementById("top");
-  const onScroll = () => top.classList.toggle("scrolled", scrollY > 24);
+  // Header.
+  const top = $("#top");
+  const onScroll = () => top && top.classList.toggle("scrolled", scrollY > 8);
   addEventListener("scroll", onScroll, { passive: true });
   onScroll();
 
-  const io = new IntersectionObserver((entries) => {
-    for (const e of entries) if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); }
-  }, { rootMargin: "0px 0px -8% 0px" });
-  document.querySelectorAll(".rise").forEach((el) => io.observe(el));
+  // Reveals.
+  const rises = $$(".rise");
+  if ("IntersectionObserver" in window && !reduced) {
+    const io = new IntersectionObserver((entries) => {
+      for (const e of entries) if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); }
+    }, { rootMargin: "0px 0px -8% 0px" });
+    rises.forEach((el) => io.observe(el));
+  } else {
+    rises.forEach((el) => el.classList.add("in"));
+  }
 
-  const copy = document.getElementById("copy");
+  // Copy.
+  const copy = $("#copy");
   copy?.addEventListener("click", async () => {
-    const text = [...document.getElementById("cmds").childNodes]
-      .filter((n) => !(n.classList && n.classList.contains("p")))
-      .map((n) => n.textContent).join("");
+    const text = $("#cmds").innerText.split("\n").map((l) => l.replace(/^\$ /, "")).join("\n").replace(/\\\n\s+/g, "");
     try { await navigator.clipboard.writeText(text); copy.textContent = "Copied"; }
     catch { copy.textContent = "Select and copy"; }
     setTimeout(() => (copy.textContent = "Copy"), 1600);
   });
 
-  // Fit the footer wordmark to the column width without distorting the letters.
-  const giant = document.getElementById("giant");
-  const fit = () => {
-    giant.style.fontSize = "100px";
-    const cs = getComputedStyle(giant.parentElement);
-    const w = giant.parentElement.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-    giant.style.fontSize = `${(100 * w) / giant.scrollWidth}px`;
+  // ---------- the API index ----------
+  const calls = $$("#calls button");
+  const figure = $("#callshot");
+  function pick(btn) {
+    for (const b of calls) b.setAttribute("aria-pressed", String(b === btn));
+    for (const img of $$("img", figure)) img.classList.toggle("on", img.dataset.name === btn.dataset.img);
+    const cap = $("#callcap");
+    if (cap) cap.innerHTML = btn.querySelector(".what").innerHTML;
+  }
+  for (const b of calls) {
+    b.addEventListener("click", () => pick(b));
+    b.addEventListener("focus", () => pick(b));
+    b.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") pick(b); });
+  }
+
+  // ---------- the playground ----------
+  const canvas = $("#game");
+  if (!canvas) return;
+  const ctx2d = canvas.getContext("2d");
+  const game = makeGame();
+  const ai = { goalX: 0, from: 0 };
+  const lines = Object.fromEntries($$("#code [data-l]").map((el) => [el.dataset.l, el]));
+  const ghosts = Object.fromEntries($$("#code [data-ghost]").map((el) => [el.dataset.ghost, el]));
+  const status = $("#status");
+  const driver = $("#driver");
+  const coinsEl = $("#coins");
+  const scaleEl = $("#scale");
+  const reachEl = $("#reach");
+  const COLORS = {};
+  const readColors = () => {
+    COLORS.py = css("--py") || "#d4ff3a";
+    COLORS.rs = css("--rs") || "#ff6a3d";
+    COLORS.text = css("--text") || "#f3f1ea";
   };
-  document.fonts.ready.then(fit);
-  new ResizeObserver(() => fit()).observe(giant.parentElement);
+  readColors();
+
+  // Status line: "Reloaded player.py", like Oberon's Console.
+  let statusTimer = 0;
+  function reloaded() {
+    if (!status) return;
+    status.textContent = "Reloaded player.py";
+    status.classList.add("flash");
+    clearTimeout(statusTimer);
+    statusTimer = setTimeout(() => { status.textContent = "Playing"; status.classList.remove("flash"); }, 1400);
+  }
+
+  // Draggable numbers.
+  const nums = $$("#code .num");
+  for (const el of nums) {
+    const key = el.dataset.k;
+    const min = +el.dataset.min, max = +el.dataset.max, stepBy = +el.dataset.step, dec = +el.dataset.dec;
+    const set = (v) => {
+      v = Math.max(min, Math.min(max, Math.round(v / stepBy) * stepBy));
+      game.k[key] = v;
+      el.textContent = v.toFixed(dec);
+      el.setAttribute("aria-valuenow", v.toFixed(dec));
+      reloaded();
+    };
+    el.setAttribute("role", "slider");
+    el.setAttribute("aria-valuemin", String(min));
+    el.setAttribute("aria-valuemax", String(max));
+    el.setAttribute("aria-valuenow", el.textContent);
+    let drag = null;
+    el.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      el.setPointerCapture(e.pointerId);
+      drag = { x: e.clientX, v: game.k[key] };
+      el.classList.add("drag");
+      document.body.classList.add("scrubbing");
+    });
+    el.addEventListener("pointermove", (e) => { if (drag) set(drag.v + ((e.clientX - drag.x) / 240) * (max - min)); });
+    const end = () => { drag = null; el.classList.remove("drag"); document.body.classList.remove("scrubbing"); };
+    el.addEventListener("pointerup", end);
+    el.addEventListener("pointercancel", end);
+    el.addEventListener("keydown", (e) => {
+      const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+      if (d) { e.preventDefault(); set(game.k[key] + d * stepBy * (e.shiftKey ? 10 : 1)); }
+    });
+  }
+
+  // Commented lines: click the # to switch them on.
+  const toggles = $$("#code .hash");
+  for (const b of toggles) {
+    b.addEventListener("click", () => {
+      const on = b.getAttribute("aria-pressed") !== "true";
+      b.setAttribute("aria-pressed", String(on));
+      b.setAttribute("aria-label", b.getAttribute("aria-label").replace(on ? "Uncomment" : "Comment out", on ? "Comment out" : "Uncomment"));
+      b.closest(".ln").classList.toggle("off", !on);
+      game.on[b.dataset.t] = on;
+      if (on && b.dataset.t === "sound") audio();
+      reloaded();
+      wake();
+    });
+  }
+
+  $("#reset")?.addEventListener("click", () => {
+    for (const el of nums) {
+      game.k[el.dataset.k] = DEFAULTS[el.dataset.k];
+      el.textContent = DEFAULTS[el.dataset.k].toFixed(+el.dataset.dec);
+      el.setAttribute("aria-valuenow", el.textContent);
+    }
+    for (const b of toggles) {
+      b.setAttribute("aria-pressed", "false");
+      b.setAttribute("aria-label", b.getAttribute("aria-label").replace("Comment out", "Uncomment"));
+      b.closest(".ln").classList.add("off");
+      game.on[b.dataset.t] = false;
+    }
+    reloaded();
+  });
+
+  // ctx.audio.play("assets/coin.wav"): a two-note blip, only after a click.
+  let ac = null;
+  function audio() {
+    try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch { ac = null; }
+  }
+  function blip() {
+    if (!ac) return;
+    const t = ac.currentTime;
+    for (const [f, dt] of [[988, 0], [1319, 0.07]]) {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = "square";
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t + dt);
+      g.gain.exponentialRampToValueAtTime(0.06, t + dt + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dt + 0.16);
+      o.connect(g).connect(ac.destination);
+      o.start(t + dt);
+      o.stop(t + dt + 0.18);
+    }
+  }
+
+  // Keyboard: only while the game has focus, so the page still scrolls.
+  const keys = new Set();
+  let jumpQueued = false, manualUntil = 0;
+  const LEFT = ["a", "arrowleft"], RIGHT = ["d", "arrowright"], JUMPK = [" ", "w", "arrowup"];
+  canvas.addEventListener("keydown", (e) => {
+    const key = e.key.toLowerCase();
+    if (![...LEFT, ...RIGHT, ...JUMPK].includes(key)) return;
+    e.preventDefault();
+    if (JUMPK.includes(key) && !keys.has(key)) jumpQueued = true;
+    keys.add(key);
+    manualUntil = performance.now() + 3500;
+    wake();
+  });
+  canvas.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
+  canvas.addEventListener("blur", () => keys.clear());
+  canvas.addEventListener("pointerdown", () => {
+    canvas.focus();
+    // A tap on a touch screen jumps.
+    jumpQueued = true;
+    manualUntil = performance.now() + 3500;
+    wake();
+  });
+
+  // Sizing.
+  let W = 0, H = 0, dpr = 1;
+  const view = { s: 30, ox: 0, oy: 0 };
+  function resize() {
+    const r = canvas.getBoundingClientRect();
+    dpr = Math.min(2, devicePixelRatio || 1);
+    W = r.width; H = r.height;
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    // Fit 12.8 m across, or 10.6 m up, whichever is tighter.
+    view.s = Math.min(W / 12.8, H / 10.6);
+    view.ox = W / 2;
+    view.oy = H - Math.max(view.s * 0.8, (H - view.s * 9.6) / 2);
+    draw();
+  }
+  const X = (x) => view.ox + x * view.s;
+  const Y = (y) => view.oy - y * view.s;
+
+  // Effects.
+  const sparks = [];
+  let flash = 0, freezeLeft = 0, landPuffs = [];
+  function burst(x, y) {
+    for (let i = 0; i < 26; i++) {
+      const a = Math.random() * Math.PI * 2, v = 2 + Math.random() * 6;
+      sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v + 2, life: 0.5 + Math.random() * 0.5, t: 0 });
+    }
+  }
+
+  function draw(t = 0) {
+    const c = ctx2d;
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.clearRect(0, 0, W, H);
+    const s = view.s;
+
+    // The grid, like Oberon's scene view.
+    c.lineWidth = 1;
+    for (let gx = -20; gx <= 20; gx++) {
+      c.strokeStyle = gx === 0 ? "rgba(92,144,230,.30)" : "rgba(255,255,255,.045)";
+      c.beginPath(); c.moveTo(Math.round(X(gx)) + 0.5, 0); c.lineTo(Math.round(X(gx)) + 0.5, Y(0)); c.stroke();
+    }
+    for (let gy = 1; gy <= 24; gy++) {
+      const yy = Y(gy);
+      if (yy < 0) break;
+      c.strokeStyle = "rgba(255,255,255,.045)";
+      c.beginPath(); c.moveTo(0, Math.round(yy) + 0.5); c.lineTo(W, Math.round(yy) + 0.5); c.stroke();
+    }
+
+    // Surfaces, with a little depth.
+    const dx = s * 0.34, dy = s * 0.22;
+    for (const p of SURFACES) {
+      const x0 = X(p.ground ? -24 : p.x0), x1 = X(p.ground ? 24 : p.x1), y0 = Y(p.top);
+      const h = p.ground ? H - y0 : s * 0.42;
+      c.fillStyle = "#121211";
+      c.beginPath(); c.moveTo(x0, y0); c.lineTo(x0 + dx, y0 - dy); c.lineTo(x1 + dx, y0 - dy); c.lineTo(x1, y0); c.closePath(); c.fill();
+      c.fillStyle = p.ground ? "#0b0b0a" : "#0e0e0d";
+      c.fillRect(x0, y0, x1 - x0, h);
+      c.strokeStyle = "rgba(243,241,234,.85)";
+      c.lineWidth = 1.5;
+      c.beginPath(); c.moveTo(x0, y0 + 0.75); c.lineTo(x1, y0 + 0.75); c.stroke();
+      c.strokeStyle = "rgba(243,241,234,.18)";
+      c.lineWidth = 1;
+      c.beginPath(); c.moveTo(x0, y0); c.lineTo(x0 + dx, y0 - dy); c.lineTo(x1 + dx, y0 - dy); c.lineTo(x1, y0); c.stroke();
+      if (!p.ground) {
+        c.strokeRect(x0 + 0.5, y0 + 0.5, x1 - x0, h);
+      }
+    }
+    // Hatching under the ground line.
+    c.save();
+    c.beginPath(); c.rect(0, Y(0) + 2, W, H); c.clip();
+    c.strokeStyle = "rgba(255,255,255,.035)";
+    for (let hx = -H; hx < W; hx += 12) { c.beginPath(); c.moveTo(hx, H); c.lineTo(hx + H, 0); c.stroke(); }
+    c.restore();
+    // The walls.
+    c.fillStyle = "rgba(255,255,255,.03)";
+    c.fillRect(0, 0, X(-WALL), Y(0));
+    c.fillRect(X(WALL), 0, W - X(WALL), Y(0));
+
+    // The coin.
+    const coin = game.coin;
+    const bob = Math.sin(t * 3 + coin.x) * 0.12;
+    const cx = X(coin.x), cy = Y(coin.y + bob);
+    const spin = Math.abs(Math.cos(t * 2.6));
+    c.save();
+    c.shadowColor = COLORS.py; c.shadowBlur = 18;
+    c.fillStyle = COLORS.py;
+    c.beginPath(); c.ellipse(cx, cy, Math.max(1.5, s * 0.3 * spin), s * 0.3, 0, 0, Math.PI * 2); c.fill();
+    c.restore();
+    c.strokeStyle = "rgba(212,255,58,.22)";
+    c.setLineDash([3, 4]);
+    c.beginPath(); c.arc(cx, cy, s * 1.0, 0, Math.PI * 2); c.stroke();
+    c.setLineDash([]);
+    c.fillStyle = "rgba(212,255,58,.75)";
+    c.font = `500 ${Math.round(Math.max(10, Math.min(13, s * 0.3)))}px "JetBrains Mono", monospace`;
+    c.fillText("Coin", cx + s * 0.45, cy - s * 0.45);
+
+    // The player.
+    const p = game.p;
+    const squash = 1 - p.land * 0.18;
+    const pw = RADIUS * 2 * s * (2 - squash), ph = HALF * 2 * s * squash;
+    const px = X(p.x), feet = Y(p.y - HALF);
+    // Ground check.
+    if (p.grounded) {
+      c.strokeStyle = "rgba(120,204,112,.9)";
+      c.lineWidth = 2;
+      c.beginPath(); c.moveTo(px - pw * 0.35, feet + 3); c.lineTo(px + pw * 0.35, feet + 3); c.stroke();
+    }
+    c.fillStyle = COLORS.text;
+    roundRect(c, px - pw / 2, feet - ph, pw, ph, Math.min(pw / 2, ph / 2));
+    c.fill();
+    // Eye.
+    c.fillStyle = "#050505";
+    c.beginPath(); c.arc(px + p.face * pw * 0.2, feet - ph * 0.72, Math.max(1.6, s * 0.07), 0, Math.PI * 2); c.fill();
+    // character_velocity, drawn as an arrow.
+    const vx = p.vx * 0.09 * s, vy = -p.vy * 0.09 * s;
+    const ax = px, ay = feet - ph / 2;
+    if (Math.hypot(vx, vy) > 4) {
+      c.strokeStyle = COLORS.py; c.fillStyle = COLORS.py; c.lineWidth = 1.6;
+      c.beginPath(); c.moveTo(ax, ay); c.lineTo(ax + vx, ay + vy); c.stroke();
+      const a = Math.atan2(vy, vx);
+      c.beginPath();
+      c.moveTo(ax + vx, ay + vy);
+      c.lineTo(ax + vx - Math.cos(a - 0.45) * 7, ay + vy - Math.sin(a - 0.45) * 7);
+      c.lineTo(ax + vx - Math.cos(a + 0.45) * 7, ay + vy - Math.sin(a + 0.45) * 7);
+      c.closePath(); c.fill();
+    }
+    c.fillStyle = "rgba(243,241,234,.7)";
+    c.fillText("Player", px - pw / 2, feet - ph - s * 0.3);
+
+    // Sparks.
+    for (const k of sparks) {
+      const a = 1 - k.t / k.life;
+      c.fillStyle = a > 0.5 ? `rgba(255,255,255,${a})` : `rgba(212,255,58,${a * 1.6})`;
+      c.fillRect(X(k.x) - 1.5, Y(k.y) - 1.5, 3, 3);
+    }
+    for (const d of landPuffs) {
+      const a = 1 - d.t / 0.3;
+      c.strokeStyle = `rgba(243,241,234,${a * 0.5})`;
+      c.beginPath(); c.moveTo(X(d.x) - s * (0.3 + d.t * 3), Y(d.y)); c.lineTo(X(d.x) - s * (0.6 + d.t * 4), Y(d.y)); c.stroke();
+      c.beginPath(); c.moveTo(X(d.x) + s * (0.3 + d.t * 3), Y(d.y)); c.lineTo(X(d.x) + s * (0.6 + d.t * 4), Y(d.y)); c.stroke();
+    }
+
+    // Slow motion and hit-stop.
+    if (game.on.slow) {
+      const g = c.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75);
+      g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(80,110,0,.22)");
+      c.fillStyle = g; c.fillRect(0, 0, W, H);
+    }
+    if (flash > 0) { c.fillStyle = `rgba(255,255,255,${flash * 0.12})`; c.fillRect(0, 0, W, H); }
+  }
+
+  function roundRect(c, x, y, w, h, r) {
+    c.beginPath();
+    c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();
+  }
+
+  // Live values next to the code, like a debugger, ten times a second.
+  let lastGhost = 0, lastRan = "", hitTimer = 0;
+  const fmt = (v) => (Math.abs(v) < 0.005 ? "0.0" : v.toFixed(2).replace(/0$/, ""));
+  function annotate(now) {
+    if (game.ran !== lastRan) {
+      lines.jump?.classList.toggle("run", game.ran === "if");
+      lines.fall?.classList.toggle("run", game.ran === "else");
+      lastRan = game.ran;
+    }
+    if (now - lastGhost < 100) return;
+    lastGhost = now;
+    const set = (k, v) => { if (ghosts[k] && ghosts[k].textContent !== v) ghosts[k].textContent = v; };
+    set("move", `# ${fmt(game.move)}`);
+    set("grounded", `# ${game.p.grounded ? "True" : "False"}`);
+    set("vy", `# ${fmt(game.p.vy)}`);
+    set("coins", `# ${game.p.coins}`);
+    if (coinsEl) coinsEl.textContent = String(game.p.coins);
+    if (driver) {
+      const manual = now < manualUntil;
+      driver.textContent = manual ? "You" : "Autopilot";
+      driver.classList.toggle("you", manual);
+    }
+    if (scaleEl) scaleEl.hidden = !game.on.slow;
+    if (reachEl) reachEl.hidden = !(ai.stuck && now >= manualUntil);
+  }
+
+  function onCoin(ev) {
+    lines.pickup?.classList.add("hit");
+    const flashLines = ["sparks", "sound", "freeze"].filter((k) => game.on[k]);
+    for (const k of flashLines) lines[k]?.classList.add("hit");
+    clearTimeout(hitTimer);
+    hitTimer = setTimeout(() => $$("#code .hit").forEach((el) => el.classList.remove("hit")), 450);
+    if (game.on.sparks) burst(ev.x, ev.y);
+    if (game.on.sound) blip();
+    if (game.on.freeze) { freezeLeft = 0.06; flash = 1; }
+  }
+
+  // The loop: fixed 1/60 s steps of game time, paused off screen.
+  const FIXED = 1 / 60;
+  let acc = 0, last = 0, t = 0, running = false, visible = true, raf = 0, started = !reduced;
+  function frame(now) {
+    raf = 0;
+    if (!running) return;
+    const real = Math.min(0.05, last ? (now - last) / 1000 : FIXED);
+    last = now;
+    if (freezeLeft > 0) {
+      freezeLeft -= real;
+    } else {
+      acc += real * (game.on.slow ? 0.3 : 1);
+      while (acc >= FIXED) {
+        acc -= FIXED;
+        t += FIXED;
+        let input;
+        if (performance.now() < manualUntil) {
+          const l = LEFT.some((k) => keys.has(k)), r = RIGHT.some((k) => keys.has(k));
+          input = { move: (r ? 1 : 0) - (l ? 1 : 0), jump: jumpQueued };
+          jumpQueued = false;
+        } else {
+          input = autopilot(game, ai);
+          jumpQueued = false;
+        }
+        step(game, FIXED, input);
+        for (const ev of game.events.splice(0)) onCoin(ev);
+        if (game.p.land >= 1) landPuffs.push({ x: game.p.x, y: game.p.y - HALF, t: 0 });
+        game.p.land = Math.max(0, game.p.land - FIXED * 6);
+        for (const k of sparks) { k.t += FIXED; k.x += k.vx * FIXED; k.y += k.vy * FIXED; k.vy -= 14 * FIXED; }
+        for (let i = sparks.length - 1; i >= 0; i--) if (sparks[i].t > sparks[i].life) sparks.splice(i, 1);
+        for (const d of landPuffs) d.t += FIXED;
+        landPuffs = landPuffs.filter((d) => d.t < 0.3);
+      }
+    }
+    flash = Math.max(0, flash - real * 6);
+    draw(t);
+    annotate(now);
+    raf = requestAnimationFrame(frame);
+  }
+  function play() {
+    const should = visible && started && !document.hidden;
+    if (should && !running) { running = true; last = 0; raf = raf || requestAnimationFrame(frame); }
+    if (!should) running = false;
+  }
+  function wake() { if (!started) { started = true; $("#ide")?.classList.remove("waiting"); } play(); }
+
+  if (reduced) $("#ide")?.classList.add("waiting");
+  $("#start-game")?.addEventListener("click", () => { canvas.focus(); wake(); });
+  if ("IntersectionObserver" in window) {
+    new IntersectionObserver((e) => { visible = e[0].isIntersecting; play(); }).observe(canvas);
+  }
+  document.addEventListener("visibilitychange", play);
+  if ("ResizeObserver" in window) new ResizeObserver(resize).observe(canvas);
+  else addEventListener("resize", resize);
+  resize();
+  annotate(performance.now());
+  document.fonts?.ready.then(() => draw(t));
+  play();
 })();

@@ -89,16 +89,19 @@ python3 -m http.server -d docs 8000     # preview at http://localhost:8000/site/
 <p>New pages must be added to <code>NAV</code> in the script to get a sidebar entry. The
 page styles and scripts live in <code>scripts/site/</code> and are copied into
 <code>docs/site/docs/_static/</code>.</p>
-<p><strong>Landing page</strong> (<code>docs/site/index.html</code> + <code>docs/site/landing.js</code>). It is
-set in Michroma for the wordmark and headlines, Bricolage Grotesque for body
-text, and JetBrains Mono for code. All three are OFL and vendored in
-<code>docs/site/fonts/</code>. <code>landing.js</code> is a tiny hidden-line 3D
-renderer on a 2D canvas, styled after Oberon's scene view. It draws the hero
-scene and the <code>coin.py</code> playground, whose yellow numbers are draggable
-sliders running the same logic as the tutorial script. It also drives the
-Oberon tour, which highlights regions of the screenshots in
-<code>docs/assets/oberon/</code>. If you regenerate those screenshots with a different
-layout, update the <code>data-rect</code> values (in 1600×950 pixels) in <code>index.html</code>.</p>
+<p><strong>Landing page</strong> (<code>docs/site/index.html</code> + <code>docs/site/landing.js</code>). It
+leads with Python: acid yellow (<code>--py</code>) marks your code and orange (<code>--rs</code>)
+the Rust engine. It is set in Michroma for the wordmark and headlines,
+Bricolage Grotesque for body text, and JetBrains Mono for code. All three are
+OFL and vendored in <code>docs/site/fonts/</code>. The hero is a playground: <code>player.py</code>
+beside a small platformer on a canvas. Its numbers are draggable, its
+commented lines toggle (slow motion, sparks, a sound, hit-stop), and the
+<code>if grounded</code> branch lights up as it runs. <code>step()</code> in <code>landing.js</code> mirrors
+the script line for line, so <strong>if you change the script in <code>index.html</code>,
+change <code>step()</code> (and <code>SPOTS</code>/<code>SURFACES</code>) to match</strong>. When nobody is playing,
+<code>autopilot()</code> drives the player; it can be checked headless with Node,
+because the file exports the game functions when <code>module</code> exists. The API
+index shows screenshots from <code>docs/assets/</code>, one per <code>ctx</code> call.</p>
 <p><strong>Docs pages</strong> use editorial type (Geist with Instrument Serif for display)
 and one-bit dithered art. <code>docs/site/dither.js</code> provides the dither-to-colour
 "develop" effect on screenshots. The section banners in <code>docs/site/img/</code>

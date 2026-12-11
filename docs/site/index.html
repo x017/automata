@@ -3,14 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AUTOMATA: Rust underneath, Python on top</title>
-<meta name="description" content="AUTOMATA is a 2D and 3D game engine with a Rust core and a Python gameplay API, plus Oberon, a native editor where you build the scene, write the scripts, and press Play.">
-<meta name="theme-color" content="#000000">
-<meta property="og:title" content="AUTOMATA">
-<meta property="og:description" content="Rust underneath. Python on top. A game engine and editor you can read.">
+<title>AUTOMATA: write your game in Python</title>
+<meta name="description" content="AUTOMATA is a 2D and 3D game engine where your game is plain Python and the engine underneath is Rust: physics, rendering, audio and networking. Oberon, its native editor, puts the scene, the scripts and Play in one window.">
+<meta name="theme-color" content="#050505">
+<meta property="og:title" content="AUTOMATA: write your game in Python">
+<meta property="og:description" content="Your game is plain Python. The engine underneath is Rust. Plus Oberon, a native editor where you build the scene, write the scripts and press Play.">
 <meta property="og:image" content="../assets/oberon/editor.png">
 <script>document.documentElement.classList.add("js")</script>
-<link rel="preload" href="fonts/BricolageGrotesque-Variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/Michroma-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/JetBrainsMono-Variable.woff2" as="font" type="font/woff2" crossorigin>
 <style>
   @font-face {
     font-family: "Bricolage";
@@ -29,24 +30,24 @@
   }
 
   :root {
-    --bg: #000;
-    --panel: #080808;
-    --raised: #121212;
-    --line: #1f1f1e;
-    --line-2: #2c2c2a;
-    --text: #f2f0eb;
-    --body: #cfccc5;     /* 12.6:1 on black */
-    --dim: #a19f98;      /* 7.9:1 */
-    --faint: #7c7a75;    /* 4.6:1, small labels only */
-    --x: #e65c5c;
-    --y: #78cc70;
-    --z: #5c90e6;
-    --coin: #f2c14e;
+    --bg: #050505;
+    --panel: #0a0a09;
+    --raised: #121211;
+    --line: #1e1e1c;
+    --line-2: #2d2d2a;
+    --text: #f3f1ea;
+    --body: #c9c6be;     /* 11.9:1 on --bg */
+    --dim: #9a978f;      /* 7.0:1 */
+    --faint: #7a7872;    /* 4.6:1, small labels only */
+    --py: #d4ff3a;       /* Python: your code */
+    --py-dim: rgba(212, 255, 58, .14);
+    --rs: #ff6a3d;       /* Rust: the engine */
+    --rs-dim: rgba(255, 106, 61, .13);
     --sans: "Bricolage", ui-sans-serif, system-ui, sans-serif;
     --mono: "JetBrains Mono", ui-monospace, monospace;
     --display: "Michroma", "Bricolage", ui-sans-serif, sans-serif;
-    --gutter: clamp(20px, 4.5vw, 72px);
-    --max: 1320px;
+    --gutter: clamp(18px, 4vw, 64px);
+    --max: 1360px;
     --ease: cubic-bezier(.2, .7, .2, 1);
     color-scheme: dark;
   }
@@ -57,39 +58,34 @@
     margin: 0;
     color: var(--body);
     font: 400 17px/1.6 var(--sans);
-    font-stretch: 100%;
     font-variant-numeric: tabular-nums;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
   }
-  ::selection { background: var(--text); color: #000; }
-  :focus-visible { outline: 2px solid var(--text); outline-offset: 3px; border-radius: 4px; }
-  ::-webkit-scrollbar { width: 10px; height: 10px; }
-  ::-webkit-scrollbar-track { background: var(--bg); }
-  ::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 10px; border: 2px solid var(--bg); }
-
+  body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: none; }
+  ::selection { background: var(--py); color: #000; }
+  :focus-visible { outline: 2px solid var(--py); outline-offset: 3px; border-radius: 4px; }
   a { color: inherit; }
   img { display: block; max-width: 100%; height: auto; }
-  h1, h2, h3 { margin: 0; color: var(--text); text-wrap: balance; }
+  h1, h2, h3 { margin: 0; color: var(--text); font-weight: 400; text-wrap: balance; }
   p { margin: 0; text-wrap: pretty; }
-  code, pre, kbd { font-family: var(--mono); font-size: .88em; }
-  p code { color: var(--text); background: var(--raised); padding: .1em .38em; border-radius: 5px; }
+  code, pre, kbd { font-family: var(--mono); font-size: .86em; }
+  p code, li code { color: var(--text); background: var(--raised); padding: .12em .4em; border-radius: 5px; }
+  kbd { color: var(--text); border: 1px solid var(--line-2); border-bottom-width: 2px; border-radius: 6px; padding: .1em .45em; }
+  .py { color: var(--py); }
+  .rs { color: var(--rs); }
 
   .wrap { max-width: var(--max); margin: 0 auto; padding: 0 var(--gutter); }
   .skip { position: absolute; left: -999px; top: 8px; z-index: 50; background: var(--text); color: #000; padding: 8px 14px; border-radius: 8px; }
   .skip:focus { left: 8px; }
 
   /* ---------- header ---------- */
-  .top {
-    position: fixed; inset: 0 0 auto 0; z-index: 20;
-    transition: background .3s var(--ease), border-color .3s var(--ease);
-    border-bottom: 1px solid transparent;
-  }
-  .top.scrolled { background: rgba(0, 0, 0, .92); border-color: var(--line); }
-  .top .wrap { display: flex; align-items: center; gap: 28px; height: 64px; }
-  .mark { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; color: var(--text); font-family: var(--display); font-weight: 400; letter-spacing: .2em; font-size: 13px; }
+  .top { position: fixed; inset: 0 0 auto 0; z-index: 20; border-bottom: 1px solid transparent; transition: background .3s, border-color .3s; }
+  .top.scrolled { background: rgba(5, 5, 5, .9); backdrop-filter: blur(10px); border-color: var(--line); }
+  .top .wrap { display: flex; align-items: center; gap: 24px; height: 64px; }
+  .mark { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; color: var(--text); font-family: var(--display); letter-spacing: .2em; font-size: 13px; }
   .mark svg { width: 18px; height: 18px; }
-  .top nav { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+  .top nav { margin-left: auto; display: flex; align-items: center; gap: 2px; }
   .top nav a { text-decoration: none; color: var(--dim); font-size: 15px; padding: 8px 12px; border-radius: 8px; transition: color .2s; }
   .top nav a:hover { color: var(--text); }
   .top nav a.gh { color: var(--text); border: 1px solid var(--line-2); margin-left: 8px; }
@@ -97,227 +93,280 @@
 
   /* ---------- buttons ---------- */
   .btn {
-    display: inline-flex; align-items: center; gap: 10px;
-    height: 48px; padding: 0 22px; border-radius: 999px;
+    display: inline-flex; align-items: center; gap: 10px; height: 50px; padding: 0 24px; border-radius: 999px;
     font: 600 16px/1 var(--sans); text-decoration: none; white-space: nowrap;
-    transition: transform .2s var(--ease), background .2s, border-color .2s, color .2s;
+    transition: background .2s, border-color .2s, color .2s, box-shadow .2s;
   }
   .btn svg { width: 16px; height: 16px; transition: transform .2s var(--ease); }
   .btn:hover svg { transform: translateX(3px); }
-  .btn-solid { background: var(--text); color: #000; }
-  .btn-solid:hover { background: #fff; }
+  .btn-py { background: var(--py); color: #000; }
+  .btn-py:hover { box-shadow: 0 0 0 6px var(--py-dim); }
   .btn-line { color: var(--text); border: 1px solid var(--line-2); }
   .btn-line:hover { border-color: var(--dim); }
 
   /* ---------- hero ---------- */
-  .hero {
-    position: relative; min-height: max(680px, 100svh);
-    display: flex; align-items: flex-end;
-    overflow: hidden; border-bottom: 1px solid var(--line);
-  }
-  #world { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: pan-y; }
-  #world.dragging { cursor: grabbing; }
-  .hero::after {
-    /* keeps the headline readable over the scene; never over the art's right side */
+  .hero { position: relative; padding: 128px 0 72px; overflow: hidden; }
+  .hero::before {
     content: ""; position: absolute; inset: 0; pointer-events: none;
-    background: linear-gradient(90deg, #000 0%, rgba(0,0,0,.82) 28%, rgba(0,0,0,0) 58%),
-                linear-gradient(0deg, #000 0%, rgba(0,0,0,0) 30%);
+    background:
+      radial-gradient(60% 50% at 12% 0%, rgba(212, 255, 58, .07), transparent 70%),
+      radial-gradient(50% 40% at 100% 100%, rgba(255, 106, 61, .06), transparent 70%);
   }
-  .hero .wrap { position: relative; z-index: 2; width: 100%; padding-bottom: clamp(48px, 9vh, 112px); pointer-events: none; }
-  .hero .wrap > * { pointer-events: auto; }
-  /* Michroma has one weight: contrast comes from color, not weight. */
+  .hero .wrap { position: relative; }
+  .eyebrow { font: 500 13px/1.4 var(--mono); color: var(--dim); letter-spacing: .02em; margin-bottom: 22px; }
+  .eyebrow .py { margin-right: .6em; }
   h1 {
-    font-family: var(--display); font-weight: 400;
-    font-size: clamp(34px, 5.6vw, 92px);
-    line-height: 1.04;
-    letter-spacing: -.03em;
-    max-width: 13ch;
-    margin-left: -.03em;
+    font-family: var(--display); font-size: clamp(34px, 6.4vw, 104px); line-height: 1.04; letter-spacing: -.02em;
+    margin-left: -.04em;
   }
-  h1 .heavy { display: block; color: var(--text); }
-  h1 .light { display: block; color: var(--faint); margin-top: .08em; }
-  .lede { max-width: 44ch; margin-top: clamp(26px, 4vh, 40px); font-size: clamp(17px, 1.35vw, 20px); line-height: 1.55; color: var(--body); }
+  h1 .l2 { color: var(--py); white-space: nowrap; }
+  .caret { display: inline-block; width: .09em; height: .82em; margin-left: .08em; vertical-align: -.04em; background: var(--py); animation: blink 1.1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .hero-row { display: grid; grid-template-columns: minmax(0, 1.25fr) auto; gap: 32px 56px; align-items: end; margin-top: 30px; }
+  .lede { font-size: clamp(17px, 1.45vw, 20px); line-height: 1.55; max-width: 44em; color: var(--body); }
   .lede strong { color: var(--text); font-weight: 600; }
-  .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 32px; }
-  .hint {
-    position: absolute; z-index: 2; right: var(--gutter); bottom: clamp(48px, 9vh, 112px);
-    display: flex; align-items: center; gap: 10px; color: var(--faint); font-size: 13px;
+  .actions { display: flex; flex-wrap: wrap; gap: 12px; }
+
+  /* ---------- the playground ---------- */
+  .ide {
+    margin-top: 56px; border: 1px solid var(--line-2); border-radius: 18px; background: var(--panel); overflow: hidden;
+    box-shadow: 0 40px 120px -40px rgba(212, 255, 58, .14), 0 0 0 1px rgba(0, 0, 0, .6);
   }
-  .hint svg { width: 18px; height: 18px; }
+  .bar { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 14px; border-bottom: 1px solid var(--line); font: 500 13px/1 var(--mono); color: var(--dim); }
+  .bar .tab { color: var(--text); padding: 7px 12px; border-radius: 8px; background: var(--raised); display: inline-flex; gap: 8px; align-items: center; }
+  .bar .tab::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--py); }
+  .bar .status { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; transition: color .2s; }
+  .bar .status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #78cc70; box-shadow: 0 0 10px #78cc70; }
+  .bar .status.flash { color: var(--py); }
+  .ide-body { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); }
+
+  .code {
+    font: 400 13.5px/1.72 var(--mono); color: #bdbab2; padding: 16px 0; counter-reset: ln;
+    border-right: 1px solid var(--line); overflow-x: auto; tab-size: 4;
+  }
+  .ln { white-space: pre; padding: 0 18px 0 0; min-height: 1.72em; position: relative; transition: background .25s; }
+  .ln::before {
+    counter-increment: ln; content: counter(ln); display: inline-block; width: 3.4em; padding-right: 1.3em; text-align: right;
+    color: #4a4945; user-select: none; transition: color .25s;
+  }
+  .ln.run { background: linear-gradient(90deg, var(--py-dim), rgba(212, 255, 58, .04) 70%, transparent); }
+  .ln.run::before { color: var(--py); }
+  .ln.hit { background: rgba(212, 255, 58, .26); transition: none; }
+  .ln.hit::before { color: var(--py); }
+  .k { color: #f3f1ea; font-weight: 600; }
+  .s { color: #9fe0b5; }
+  .n { color: #ffb38a; }
+  .f { color: #8fc8ff; }
+  .b { color: #c9a2ff; }
+  .c, .ln.off .tx, .ln.off .tx * { color: #6b6a65; font-weight: 400; }
+  .ghost { color: var(--py); opacity: .55; margin-left: 1.4em; font-style: italic; user-select: none; }
+  .ghost:empty { display: none; }
+  .num {
+    font: inherit; color: var(--py); background: var(--py-dim); border: 0; border-radius: 4px; padding: 0 .25em; margin: 0 -.25em;
+    cursor: ew-resize; touch-action: none; box-shadow: inset 0 -1px 0 rgba(212, 255, 58, .6); line-height: inherit; vertical-align: baseline;
+  }
+  .num:hover, .num.drag { background: rgba(212, 255, 58, .26); }
+  .hash {
+    font: inherit; color: var(--py); background: transparent; border: 1px dashed rgba(212, 255, 58, .45); border-radius: 4px;
+    padding: 0 .15em; margin: 0 .1em 0 -.25em; cursor: pointer; line-height: 1.25; vertical-align: baseline;
+  }
+  .hash:hover { background: var(--py-dim); }
+  .hash { white-space: pre; }
+  /* Switched on: the # leaves the line and becomes a bar in the gutter (click it to comment the line again). */
+  .hash[aria-pressed="true"] {
+    position: absolute; left: 0; top: 0; bottom: 0; width: 1.4em; margin: 0; padding: 0; border: 0; border-radius: 0;
+    color: transparent; overflow: hidden; box-shadow: inset 3px 0 0 var(--py);
+  }
+  .hash[aria-pressed="true"]:hover { background: var(--py-dim); }
+
+  .game { position: relative; min-height: 420px; background: #070707; }
+  #game { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: pointer; outline: none; }
+  #game:focus-visible { box-shadow: inset 0 0 0 2px var(--py); }
+  .hud { position: absolute; left: 14px; right: 14px; top: 12px; display: flex; gap: 8px; align-items: flex-start; pointer-events: none; font: 500 12px/1 var(--mono); }
+  .chip { display: inline-flex; gap: 8px; align-items: center; padding: 8px 10px; border-radius: 8px; background: rgba(10, 10, 9, .85); border: 1px solid var(--line-2); color: var(--dim); }
+  .chip b { color: var(--text); font-weight: 600; }
+  .chip[hidden] { display: none; }
+  .chip.drv { margin-left: auto; }
+  .chip.drv span.you { color: var(--py); }
+  .chip.warn { color: var(--rs); border-color: rgba(255, 106, 61, .45); }
+  .chip.slow { color: var(--py); border-color: rgba(212, 255, 58, .45); }
+  .gamehint { position: absolute; left: 14px; bottom: 12px; right: 14px; font: 400 12px/1.4 var(--mono); color: var(--faint); pointer-events: none; }
+  .waiting-veil { display: none; }
+  .ide.waiting .waiting-veil {
+    display: grid; place-items: center; position: absolute; inset: 0; background: rgba(5, 5, 5, .55);
+  }
+  .ide-foot { display: flex; flex-wrap: wrap; gap: 10px 26px; align-items: center; padding: 14px 18px; border-top: 1px solid var(--line); font-size: 14px; color: var(--dim); }
+  .ide-foot .tip { display: inline-flex; gap: 9px; align-items: center; }
+  .ide-foot .tip i { font: normal 500 12px/1 var(--mono); color: var(--py); border: 1px dashed rgba(212, 255, 58, .5); background: var(--py-dim); border-radius: 4px; padding: 3px 6px; }
+  .ide-foot button, .small-btn {
+    margin-left: auto; font: 500 13px/1 var(--mono); color: var(--dim); background: transparent; border: 1px solid var(--line-2);
+    border-radius: 8px; padding: 8px 12px; cursor: pointer;
+  }
+  .ide-foot button:hover, .small-btn:hover { color: var(--text); border-color: var(--dim); }
+  .after { margin-top: 18px; font-size: 15px; color: var(--dim); max-width: 60em; }
 
   /* ---------- sections ---------- */
-  section.block { padding: clamp(96px, 14vw, 180px) 0 0; }
-  .head { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); gap: 24px 64px; align-items: end; margin-bottom: clamp(40px, 6vw, 72px); }
-  h2 {
-    font-family: var(--display); font-weight: 400;
-    font-size: clamp(26px, 3.4vw, 50px);
-    line-height: 1.12; letter-spacing: -.025em;
-  }
-  h2 .light { color: var(--faint); }
-  .head p { max-width: 46ch; color: var(--dim); font-size: 18px; }
-  .head p strong { color: var(--text); font-weight: 600; }
+  .block { padding: clamp(80px, 11vw, 150px) 0; border-top: 1px solid var(--line); position: relative; }
+  .kicker { font: 500 13px/1 var(--mono); color: var(--dim); margin-bottom: 22px; display: flex; gap: 10px; align-items: center; }
+  .kicker::before { content: ""; width: 24px; height: 1px; background: currentColor; }
+  .kicker.py { color: var(--py); }
+  .kicker.rs { color: var(--rs); }
+  h2 { font-family: var(--display); font-size: clamp(28px, 3.5vw, 52px); line-height: 1.08; letter-spacing: -.015em; }
+  h2 .soft { color: #77756f; }
+  .head { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 24px 64px; align-items: end; margin-bottom: 56px; }
+  .head p { font-size: 18px; max-width: 34em; }
 
-  /* ---------- live script ---------- */
-  .live { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; background: var(--panel); }
-  .editor { border-right: 1px solid var(--line); min-width: 0; display: flex; flex-direction: column; }
-  .bar { display: flex; align-items: center; gap: 4px; height: 44px; padding: 0 10px 0 6px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--faint); }
-  .bar .tab { position: relative; height: 100%; display: flex; align-items: center; padding: 0 12px; color: var(--text); }
-  .bar .tab::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px; background: var(--text); border-radius: 2px; }
-  .bar .path { color: var(--faint); }
-  .bar button { margin-left: auto; font: 500 13px var(--sans); color: var(--dim); background: none; border: 1px solid var(--line-2); border-radius: 8px; height: 28px; padding: 0 12px; cursor: pointer; }
-  .bar button:hover { color: var(--text); border-color: var(--dim); }
-  pre.code {
-    margin: 0; padding: 18px 0 22px; overflow-x: auto; flex: 1;
-    font-size: 13.5px; line-height: 1.72; color: #c9c6bf;
-    counter-reset: ln; tab-size: 4;
+  /* ---------- the API index ---------- */
+  .calls-grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 40px; align-items: start; }
+  #calls { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+  #calls li { border-bottom: 1px solid var(--line); }
+  #calls button {
+    all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 2.4em minmax(0, 1fr); gap: 4px 0;
+    padding: 18px 12px 18px 0; cursor: pointer; transition: background .2s;
   }
-  pre.code .line { display: block; padding: 0 22px 0 0; }
-  pre.code .line::before {
-    counter-increment: ln; content: counter(ln);
-    display: inline-block; width: 4.2ch; margin-right: 2.2ch; text-align: right;
-    color: #4a4946; user-select: none;
-  }
-  pre.code .k { color: var(--text); font-weight: 600; }
-  pre.code .f { color: var(--text); }
-  pre.code .s { color: #a9c9a0; }
-  pre.code .n { color: #c9a98a; }
-  pre.code .b { color: #9fb6e0; }
-  .num {
-    font: inherit; color: var(--coin); background: rgba(242, 193, 78, .1);
-    border: 0; border-bottom: 1px dashed rgba(242, 193, 78, .6);
-    border-radius: 4px 4px 0 0; padding: 0 3px; margin: 0 -3px;
-    cursor: ew-resize; touch-action: none; user-select: none;
-    transition: background .15s;
-  }
-  .num:hover, .num.active { background: rgba(242, 193, 78, .2); }
-  .num:focus-visible { outline: 2px solid var(--coin); outline-offset: 2px; }
-  .stage { display: flex; flex-direction: column; min-width: 0; background: #000; }
-  .stage canvas { display: block; width: 100%; flex: 1; min-height: 340px; }
-  .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 14px 18px; border-top: 1px solid var(--line); font-size: 13px; color: var(--dim); }
-  .legend b { color: var(--coin); font-weight: 600; }
-  .console { border-top: 1px solid var(--line); background: var(--panel); }
-  .console .bar { height: 38px; padding-left: 0; }
-  .console .count { margin-left: auto; padding-right: 8px; color: var(--dim); }
-  .console ol { list-style: none; margin: 0; padding: 8px 0 12px; height: 118px; overflow: hidden; font: 12.5px/1.7 var(--mono); }
-  .console li { display: flex; gap: 14px; padding: 0 18px; color: var(--body); animation: logIn .35s var(--ease); }
-  .console li span { color: var(--faint); }
-  .console li .src { margin-left: auto; color: #5f5e5a; font-style: normal; }
-  .console .empty { color: var(--faint); font-family: var(--sans); }
-  @keyframes logIn { from { opacity: 0; transform: translateY(6px); } }
-  .note { margin-top: 18px; font-size: 14px; color: var(--faint); }
+  #calls button:focus-visible { outline: 2px solid var(--py); outline-offset: -2px; border-radius: 6px; }
+  #calls .i { font: 500 12px/2 var(--mono); color: var(--faint); }
+  #calls .call { font: 500 clamp(14px, 1.3vw, 17px)/1.6 var(--mono); color: var(--body); overflow-wrap: anywhere; transition: color .2s; }
+  #calls .call em { font-style: normal; color: var(--dim); }
+  #calls .call .m { color: var(--text); }
+  #calls .what { grid-column: 2; font-size: 15px; color: var(--dim); display: none; }
+  #calls button[aria-pressed="true"] { background: linear-gradient(90deg, var(--py-dim), transparent 80%); }
+  #calls button[aria-pressed="true"] .i { color: var(--py); }
+  #calls button[aria-pressed="true"] .call .m { color: var(--py); }
+  #calls button:hover .call { color: var(--text); }
+  .callshot { position: sticky; top: 96px; margin: 0; }
+  .callshot .frame { position: relative; aspect-ratio: 16 / 10; border-radius: 16px; overflow: hidden; border: 1px solid var(--line-2); background: var(--raised); }
+  .callshot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transform: scale(1.03); transition: opacity .45s var(--ease), transform .8s var(--ease); }
+  .callshot img.on { opacity: 1; transform: none; }
+  .callshot figcaption { margin-top: 18px; font-size: 16px; color: var(--body); min-height: 3.2em; }
+  .callshot figcaption a { color: var(--py); text-decoration: none; white-space: nowrap; }
+  .callshot figcaption a:hover { text-decoration: underline; }
+  html:not(.js) .callshot img:first-child { opacity: 1; }
 
-  /* ---------- Oberon tour ---------- */
-  .tour { display: grid; grid-template-columns: minmax(250px, .32fr) minmax(0, 1fr); gap: clamp(24px, 4vw, 56px); align-items: start; }
-  .stops { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
-  .stops li { border-bottom: 1px solid var(--line); }
-  .stops button {
-    all: unset; box-sizing: border-box; display: block; width: 100%; padding: 15px 4px; cursor: pointer;
-  }
-  .stops .name { display: flex; align-items: center; gap: 12px; font-size: 19px; font-weight: 600; color: var(--faint); transition: color .2s; }
-  .stops .name::before { content: ""; width: 7px; height: 7px; border-radius: 2px; background: var(--line-2); transition: background .2s, transform .3s var(--ease); }
-  .stops .desc { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .35s var(--ease); }
-  .stops .desc > span { overflow: hidden; color: var(--dim); font-size: 15px; line-height: 1.55; padding-left: 19px; }
-  .stops button:hover .name { color: var(--body); }
-  .stops button[aria-pressed="true"] .name { color: var(--text); }
-  .stops button[aria-pressed="true"] .name::before { background: var(--text); transform: rotate(45deg); }
-  .stops button[aria-pressed="true"] .desc { grid-template-rows: 1fr; }
-  .stops button[aria-pressed="true"] .desc > span { padding-top: 6px; }
-  .stops button:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; border-radius: 6px; }
-  .shot { position: relative; margin: 0; border: 1px solid var(--line-2); border-radius: 14px; overflow: hidden; aspect-ratio: 1600 / 950; background: #000; }
-  .shot img { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .45s var(--ease); }
-  .shot img.on { opacity: 1; }
-  .focus {
-    position: absolute; border-radius: 6px;
-    box-shadow: 0 0 0 1.5px var(--text), 0 0 0 200vmax rgba(0, 0, 0, .62);
-    transition: left .5s var(--ease), top .5s var(--ease), width .5s var(--ease), height .5s var(--ease);
-    pointer-events: none;
-  }
-  .focus span {
-    position: absolute; left: -1.5px; top: -30px; background: var(--text); color: #000;
-    font-size: 12px; font-weight: 600; padding: 4px 9px; border-radius: 6px 6px 6px 0; white-space: nowrap;
-  }
-  .focus.below span { top: auto; bottom: -30px; border-radius: 0 6px 6px 6px; }
+  /* ---------- the stack ---------- */
+  .stack { display: grid; gap: 0; border: 1px solid var(--line-2); border-radius: 18px; overflow: hidden; }
+  .stratum { display: grid; grid-template-columns: 220px minmax(0, 1fr); border-top: 1px solid var(--line-2); }
+  .stratum:first-child { border-top: 0; }
+  .stratum > .tag { padding: 26px 24px; font: 500 13px/1.5 var(--mono); border-right: 1px solid var(--line-2); display: flex; flex-direction: column; gap: 8px; }
+  .stratum > .tag b { font: 400 20px/1.2 var(--display); letter-spacing: -.01em; }
+  .stratum > .tag span { color: var(--dim); }
+  .stratum.you { background: linear-gradient(180deg, rgba(212, 255, 58, .06), transparent); }
+  .stratum.you .tag b { color: var(--py); }
+  .stratum.bridge .tag b { color: var(--text); }
+  .stratum.engine { background: linear-gradient(0deg, rgba(255, 106, 61, .06), transparent); }
+  .stratum.engine .tag b { color: var(--rs); }
+  .files { display: flex; flex-wrap: wrap; gap: 10px; padding: 26px 24px; align-items: center; }
+  .file { font: 500 14px/1 var(--mono); color: var(--text); border: 1px solid rgba(212, 255, 58, .35); background: var(--py-dim); padding: 10px 12px; border-radius: 8px; }
+  .files p { flex-basis: 100%; color: var(--dim); font-size: 15px; margin-top: 4px; }
+  .bridge-body { padding: 22px 24px; display: flex; flex-wrap: wrap; gap: 8px 28px; align-items: center; font-size: 15px; color: var(--dim); position: relative; }
+  .bridge-body code { color: var(--text); }
+  .pulse { position: relative; height: 2px; flex: 1 1 160px; min-width: 120px; background: linear-gradient(90deg, var(--py), var(--rs)); opacity: .5; border-radius: 2px; overflow: hidden; }
+  .pulse::after { content: ""; position: absolute; top: -2px; width: 40px; height: 6px; border-radius: 6px; background: #fff; filter: blur(2px); animation: pulse 2.4s var(--ease) infinite; }
+  @keyframes pulse { from { left: -40px; } to { left: 100%; } }
+  .crates { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .crate { padding: 22px 22px 24px; border-left: 1px solid var(--line); border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .crate:nth-child(-n+4) { border-top: 0; }
+  .crate:nth-child(4n+1) { border-left: 0; }
+  .crate .nm { font: 600 14px/1.3 var(--mono); color: var(--text); overflow-wrap: anywhere; }
+  .crate .on { font: 500 12px/1 var(--mono); color: var(--rs); letter-spacing: .04em; text-transform: uppercase; }
+  .crate p { font-size: 14.5px; color: var(--dim); line-height: 1.5; }
+  .crate .api { margin-top: auto; padding-top: 8px; font: 500 12.5px/1.4 var(--mono); color: var(--py); opacity: .85; }
+  .stack-note { display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: center; justify-content: space-between; margin-top: 26px; color: var(--dim); font-size: 15px; }
 
-  /* ---------- crates ---------- */
-  .inside { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: clamp(32px, 6vw, 96px); align-items: start; }
-  .inside .stick { position: sticky; top: 112px; }
-  .inside .stick p { margin-top: 22px; max-width: 40ch; color: var(--dim); font-size: 18px; }
-  .inside .stick .btn { margin-top: 30px; }
-  .ledger { margin: 0; border-top: 1px solid var(--line-2); }
-  .ledger > div {
-    display: grid; grid-template-columns: 11.5em minmax(0, 1fr) auto; gap: 8px 24px; align-items: baseline;
-    padding: 20px 0; border-bottom: 1px solid var(--line);
-  }
-  .ledger dt { font: 500 14.5px var(--mono); color: var(--text); }
-  .ledger dd { margin: 0; color: var(--body); }
-  .ledger dd.on { color: var(--faint); font-size: 14px; text-align: right; }
-  .ledger > div:hover dt { color: #fff; }
-  .ledger > div.ed { border-bottom-color: var(--line-2); }
-  .ledger > div.ed dt { color: var(--text); }
+  /* ---------- Oberon ---------- */
+  .oberon-shot { position: relative; border-radius: 18px; overflow: hidden; border: 1px solid var(--line-2); box-shadow: 0 60px 140px -60px rgba(255, 255, 255, .12); }
+  .oberon-shot img { width: 100%; }
+  .facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; margin-top: 28px; border-top: 1px solid var(--line); }
+  .fact { padding: 22px 22px 0 0; }
+  .fact + .fact { padding-left: 22px; border-left: 1px solid var(--line); }
+  .fact h3 { font: 600 17px/1.3 var(--sans); margin-bottom: 8px; }
+  .fact p { font-size: 15px; color: var(--dim); }
+  .keys { display: flex; flex-wrap: wrap; gap: 10px 22px; margin-top: 30px; font-size: 14px; color: var(--dim); }
+
+  /* ---------- test & ship ---------- */
+  .duo { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 28px; }
+  .card { border: 1px solid var(--line-2); border-radius: 18px; background: var(--panel); overflow: hidden; display: flex; flex-direction: column; }
+  .card .in-pad { padding: 28px 28px 0; }
+  .card h3 { font: 400 clamp(22px, 2.2vw, 30px)/1.15 var(--display); letter-spacing: -.01em; margin-bottom: 12px; }
+  .card p { font-size: 16px; color: var(--dim); max-width: 34em; }
+  .card pre { margin: 22px 0 0; padding: 20px 24px; font-size: 13.5px; line-height: 1.7; color: #bdbab2; overflow-x: auto; border-top: 1px solid var(--line); }
+  .card pre.out .p { color: var(--py); }
+  .card pre.out { flex: 1; background: #070707; color: var(--dim); padding-top: 14px; padding-bottom: 16px; }
+  .card pre.out .ok { color: #78cc70; }
+  .targets { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 28px; margin-top: 22px; }
+  .targets span { font: 500 13px/1 var(--mono); color: var(--text); border: 1px solid var(--line-2); border-radius: 999px; padding: 9px 13px; }
+  .phone { margin: 24px 28px 0; }
+  .phone .crop { aspect-ratio: 644 / 318; overflow: hidden; border-radius: 12px; border: 1px solid var(--line-2); }
+  .phone img { width: 201.3%; max-width: none; margin-left: -101.8%; margin-top: -4.6%; }
+  .phone figcaption { margin-top: 10px; font-size: 13.5px; color: var(--faint); }
+  .card .more { padding: 20px 28px 26px; margin-top: auto; }
+  .card .more a { color: var(--py); text-decoration: none; font-weight: 600; }
+  .card .more a:hover { text-decoration: underline; }
 
   /* ---------- start ---------- */
-  .start { margin-top: clamp(96px, 14vw, 180px); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--panel); }
-  .start .wrap { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: clamp(32px, 5vw, 80px); padding-top: clamp(64px, 9vw, 120px); padding-bottom: clamp(64px, 9vw, 120px); align-items: center; }
-  .start p { margin-top: 20px; max-width: 42ch; color: var(--dim); font-size: 18px; }
-  .start .links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 30px; }
-  .term { border: 1px solid var(--line-2); border-radius: 14px; background: #000; overflow: hidden; }
-  .term .bar { padding-left: 16px; }
-  .term .dots { display: flex; gap: 7px; }
-  .term .dots i { width: 9px; height: 9px; border-radius: 50%; background: var(--line-2); }
-  .term .bar span { margin-left: 8px; }
-  .term pre { margin: 0; padding: 22px 24px 26px; overflow-x: auto; font-size: 14px; line-height: 1.9; color: var(--text); }
-  .term pre .p { color: var(--faint); user-select: none; }
-  .term pre .c { color: var(--faint); }
+  .start { padding: clamp(90px, 12vw, 170px) 0; border-top: 1px solid var(--line); position: relative; overflow: hidden; }
+  .start::before { content: ""; position: absolute; inset: auto 0 -40% 0; height: 90%; background: radial-gradient(50% 60% at 50% 100%, rgba(212, 255, 58, .1), transparent 70%); pointer-events: none; }
+  .start .wrap { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 48px; align-items: center; }
+  .start h2 { font-size: clamp(30px, 4.8vw, 72px); }
+  .start p { margin-top: 22px; font-size: 18px; max-width: 30em; }
+  .start .links { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 32px; }
+  .term { border: 1px solid var(--line-2); border-radius: 16px; background: var(--panel); overflow: hidden; }
+  .term .bar span.t { color: var(--dim); }
+  .term .bar .small-btn { margin-left: auto; }
+  .term pre { margin: 0; padding: 22px 24px; font-size: 14.5px; line-height: 1.8; color: var(--text); overflow-x: auto; }
+  .term .p { color: var(--py); user-select: none; }
 
   /* ---------- footer ---------- */
-  footer { padding: 28px 0 0; overflow: hidden; }
-  footer .row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; font-size: 14px; color: var(--faint); }
-  footer nav { display: flex; gap: 22px; margin-left: auto; }
-  footer nav a { text-decoration: none; color: var(--dim); }
+  footer { border-top: 1px solid var(--line); padding: 34px 0 0; overflow: hidden; }
+  footer .row { display: flex; flex-wrap: wrap; gap: 16px 28px; align-items: center; justify-content: space-between; font-size: 14px; color: var(--dim); }
+  footer nav { display: flex; flex-wrap: wrap; gap: 6px 22px; }
+  footer nav a { text-decoration: none; }
   footer nav a:hover { color: var(--text); }
-  .giant {
-    display: inline-block; margin: clamp(28px, 4vw, 56px) 0 0; white-space: nowrap;
-    font-family: var(--display); font-weight: 400; letter-spacing: -.02em; line-height: .8;
-    color: var(--text); font-size: 20vw; user-select: none;
-    transform: translateY(.1em);
-  }
+  .giant { display: block; margin-top: 40px; font: 400 clamp(48px, 15.2vw, 236px)/.8 var(--display); letter-spacing: -.03em; color: var(--raised); white-space: nowrap; user-select: none; transform: translateY(14%); }
+  .giant .py { color: #1d2408; }
 
-  /* ---------- motion ---------- */
+  /* ---------- reveals ---------- */
   .js .rise { opacity: 0; transform: translateY(18px); transition: opacity .8s var(--ease), transform .8s var(--ease); }
   .js .rise.in { opacity: 1; transform: none; }
+
+  /* ---------- responsive ---------- */
+  @media (max-width: 1080px) {
+    .ide-body { grid-template-columns: minmax(0, 1fr); }
+    .code { border-right: 0; border-bottom: 1px solid var(--line); max-height: 520px; }
+    .game { min-height: 0; aspect-ratio: 5 / 4; max-height: 82svh; }
+    .hero-row, .head, .calls-grid, .duo, .start .wrap { grid-template-columns: minmax(0, 1fr); }
+    .callshot { position: static; order: -1; }
+    .calls-grid { gap: 28px; }
+    .crates { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .crate:nth-child(-n+4) { border-top: 1px solid var(--line); }
+    .crate:nth-child(-n+2) { border-top: 0; }
+    .crate:nth-child(4n+1) { border-left: 1px solid var(--line); }
+    .crate:nth-child(2n+1) { border-left: 0; }
+    .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .fact:nth-child(3) { padding-left: 0; border-left: 0; }
+  }
+  @media (max-width: 720px) {
+    body { font-size: 16px; }
+    .top nav a:not(.gh) { display: none; }
+    .hero { padding-top: 104px; }
+    h1 .l2 { white-space: normal; }
+    .code { font-size: 12px; max-height: 400px; }
+    .stratum { grid-template-columns: minmax(0, 1fr); }
+    .stratum > .tag { border-right: 0; border-bottom: 1px solid var(--line); padding-bottom: 18px; }
+    .crates { grid-template-columns: minmax(0, 1fr); }
+    .crate, .crate:nth-child(n) { border-left: 0; border-top: 1px solid var(--line); }
+    .crate:first-child { border-top: 0; }
+    .facts { grid-template-columns: minmax(0, 1fr); }
+    .fact, .fact + .fact { padding: 20px 0 0; border-left: 0; }
+    .ide-foot button { margin-left: 0; }
+    .gamehint { display: none; }
+  }
   @media (prefers-reduced-motion: reduce) {
     html { scroll-behavior: auto; }
+    .caret, .pulse::after { animation: none; }
     .js .rise { opacity: 1; transform: none; transition: none; }
-    .focus, .shot img, .stops .desc { transition: none; }
-    .console li { animation: none; }
+    .callshot img { transition: none; transform: none; }
   }
-
-  /* ---------- small screens ---------- */
-  @media (max-width: 1000px) {
-    .live, .tour, .inside, .start .wrap { grid-template-columns: minmax(0, 1fr); }
-    .editor { border-right: 0; border-bottom: 1px solid var(--line); }
-    .head { grid-template-columns: minmax(0, 1fr); }
-    .inside .stick { position: static; }
-    .stops { display: flex; flex-wrap: wrap; gap: 6px; border: 0; }
-    .stops li { border: 0; }
-    .stops button { padding: 8px 14px; border: 1px solid var(--line-2); border-radius: 999px; }
-    .stops .name { font-size: 15px; }
-    .stops .name::before { display: none; }
-    .stops .desc { display: none; }
-    .tour .caption { display: block; }
-  }
-  @media (max-width: 760px) {
-    .top nav a:not(.gh) { display: none; }
-    .hero { flex-direction: column; align-items: stretch; min-height: 0; }
-    #world { position: relative; height: 54svh; min-height: 360px; }
-    .hero::after { background: linear-gradient(0deg, #000 0%, rgba(0,0,0,0) 40%); height: 54svh; min-height: 360px; }
-    .hero .wrap { margin-top: -64px; }
-    .hint { display: none; }
-    pre.code { font-size: 12px; }
-    .ledger > div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
-    .ledger dd.on { text-align: left; }
-  }
-  .caption { display: none; margin-top: 16px; color: var(--dim); font-size: 15px; }
 </style>
 </head>
 <body>
@@ -334,7 +383,8 @@
       AUTOMATA
     </a>
     <nav aria-label="Main">
-      <a href="#script">Scripting</a>
+      <a href="#api">API</a>
+      <a href="#stack">Engine</a>
       <a href="#oberon">Oberon</a>
       <a href="docs/tutorials/index.html">Tutorials</a>
       <a href="docs/index.html">Docs</a>
@@ -344,158 +394,273 @@
 </header>
 
 <main id="main">
-  <div class="hero">
-    <canvas id="world" aria-hidden="true"></canvas>
+  <section class="hero" aria-labelledby="hero-h">
     <div class="wrap">
-      <h1><span class="heavy">Rust underneath.</span> <span class="light">Python on top.</span></h1>
-      <p class="lede">
-        AUTOMATA is a 2D and 3D game engine. A Rust core runs the physics and
-        the renderer, and your game is plain Python. <strong>Oberon</strong>, the
-        native editor, puts the scene, the scripts and Play in one window.
-      </p>
-      <div class="actions">
-        <a class="btn btn-solid" href="docs/tutorials/first-scene.html">
-          Make your first scene
-          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </a>
-        <a class="btn btn-line" href="#start">Run it locally</a>
+      <p class="eyebrow"><span class="py">#</span>AUTOMATA &middot; a 2D and 3D game engine &middot; MIT or Apache-2.0</p>
+      <h1 id="hero-h">Write your game<br><span class="l2">in Python.<span class="caret" aria-hidden="true"></span></span></h1>
+      <div class="hero-row">
+        <p class="lede">
+          Players, enemies, rules and menus are plain Python files. Underneath, a
+          <strong class="rs">Rust</strong> engine runs the physics, the renderer, the audio and the
+          networking, so your scripts stay short and the frame stays fast.
+        </p>
+        <div class="actions">
+          <a class="btn btn-py" href="docs/zero-to-hero.html">
+            Zero to hero
+            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </a>
+          <a class="btn btn-line" href="docs/api-reference.html">Python API</a>
+        </div>
       </div>
-    </div>
-    <p class="hint" id="hint">
-      <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M3 10a7 3.2 0 1 0 14 0" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M15 7.6l2 2.4-2.7 1.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      Live in your browser. Drag to orbit.
-    </p>
-  </div>
 
-  <section class="block" id="script" aria-labelledby="script-h">
+      <div class="ide" id="ide">
+        <div class="bar">
+          <span class="tab">player.py</span>
+          <span>scripts/</span>
+          <span class="status" id="status" aria-live="polite">Playing</span>
+        </div>
+        <div class="ide-body">
+<div class="code" id="code" role="group" aria-label="player.py, a behaviour script you can edit">
+<div class="ln"><span class="k">import</span> math, random</div>
+<div class="ln"></div>
+<div class="ln">SPEED = <button class="num" type="button" data-k="SPEED" data-min="2" data-max="14" data-step="0.5" data-dec="1" aria-label="SPEED, metres a second">6.0</button></div>
+<div class="ln">JUMP = <button class="num" type="button" data-k="JUMP" data-min="4" data-max="16" data-step="0.5" data-dec="1" aria-label="JUMP, take-off speed">9.5</button></div>
+<div class="ln">GRAVITY = <button class="num" type="button" data-k="GRAVITY" data-min="5" data-max="40" data-step="1" data-dec="1" aria-label="GRAVITY, metres a second squared">20.0</button></div>
+<div class="ln">SPOTS = [(<span class="n">-5.6</span>, <span class="n">1</span>), (<span class="n">-3.5</span>, <span class="n">2.9</span>), (<span class="n">0</span>, <span class="n">4.8</span>), (<span class="n">3.5</span>, <span class="n">2.9</span>),</div>
+<div class="ln">         (<span class="n">-4</span>, <span class="n">6.7</span>), (<span class="n">4</span>, <span class="n">6.7</span>), (<span class="n">0</span>, <span class="n">8.6</span>), (<span class="n">5.6</span>, <span class="n">1</span>)]</div>
+<div class="ln"></div>
+<div class="ln"></div>
+<div class="ln"><span class="k">def</span> <span class="f">update</span>(player, ctx):</div>
+<div class="ln">    move = ctx.input.axis(<span class="s">"a"</span>, <span class="s">"d"</span>)<span class="ghost" data-ghost="move" aria-hidden="true"></span></div>
+<div class="ln">    vy = player.state.get(<span class="s">"vy"</span>, <span class="n">0.0</span>)</div>
+<div class="ln"></div>
+<div class="ln">    <span class="k">if</span> ctx.physics.grounded(player):<span class="ghost" data-ghost="grounded" aria-hidden="true"></span></div>
+<div class="ln" data-l="jump">        vy = JUMP <span class="k">if</span> ctx.input.just_pressed(<span class="s">"space"</span>) <span class="k">else</span> <span class="n">-1.0</span></div>
+<div class="ln">    <span class="k">else</span>:</div>
+<div class="ln" data-l="fall">        vy -= GRAVITY * ctx.time.delta</div>
+<div class="ln"></div>
+<div class="ln">    player.state[<span class="s">"vy"</span>] = vy<span class="ghost" data-ghost="vy" aria-hidden="true"></span></div>
+<div class="ln">    player.character_velocity = (move * SPEED, vy, <span class="n">0.0</span>)</div>
+<div class="ln off" data-l="slow">    <button class="hash" type="button" data-t="slow" aria-pressed="false" aria-label="Uncomment: slow motion"># </button><span class="tx">ctx.time.scale = <span class="n">0.3</span></span></div>
+<div class="ln"></div>
+<div class="ln">    coin = ctx.scene[<span class="s">"Coin"</span>]</div>
+<div class="ln">    p, c = player.transform.position, coin.transform.position</div>
+<div class="ln">    <span class="k">if</span> math.dist(p, c) &lt; <span class="n">1.0</span>:</div>
+<div class="ln" data-l="pickup">        player.state[<span class="s">"coins"</span>] = player.state.get(<span class="s">"coins"</span>, <span class="n">0</span>) + <span class="n">1</span><span class="ghost" data-ghost="coins" aria-hidden="true"></span></div>
+<div class="ln off" data-l="sparks">        <button class="hash" type="button" data-t="sparks" aria-pressed="false" aria-label="Uncomment: a burst of sparks"># </button><span class="tx">ctx.scene.burst(<span class="s">"sparks"</span>, c)</span></div>
+<div class="ln off" data-l="sound">        <button class="hash" type="button" data-t="sound" aria-pressed="false" aria-label="Uncomment: play a sound"># </button><span class="tx">ctx.audio.play(<span class="s">"assets/coin.wav"</span>)</span></div>
+<div class="ln off" data-l="freeze">        <button class="hash" type="button" data-t="freeze" aria-pressed="false" aria-label="Uncomment: hit-stop"># </button><span class="tx">ctx.time.freeze(<span class="n">0.06</span>)</span></div>
+<div class="ln">        far = [s <span class="k">for</span> s <span class="k">in</span> SPOTS <span class="k">if</span> math.dist(s, c[:<span class="n">2</span>]) &gt; <span class="n">2</span>]</div>
+<div class="ln">        coin.transform.position = (*random.choice(far), <span class="n">0.0</span>)</div>
+</div>
+          <div class="game">
+            <canvas id="game" tabindex="0" aria-label="The game player.py runs: a player runs and jumps across three platforms to collect a coin. Focus it and use A and D to run and Space to jump."></canvas>
+            <div class="hud" aria-hidden="true">
+              <span class="chip">coins <b id="coins">0</b></span>
+              <span class="chip slow" id="scale" hidden>time.scale 0.3</span>
+              <span class="chip warn" id="reach" hidden>Coin out of reach: raise JUMP</span>
+              <span class="chip drv"><span id="driver">Autopilot</span></span>
+            </div>
+            <p class="gamehint">Click the game, then <b>A</b>&thinsp;/&thinsp;<b>D</b> to run and <b>Space</b> to jump.</p>
+            <div class="waiting-veil"><button class="btn btn-py" type="button" id="start-game">Play the preview</button></div>
+          </div>
+        </div>
+        <div class="ide-foot">
+          <span class="tip"><i>9.5</i> Drag a number</span>
+          <span class="tip"><i>#</i> Click to uncomment a line</span>
+          <span class="tip">Lines light up as they run</span>
+          <button type="button" id="reset">Reset</button>
+        </div>
+      </div>
+      <p class="after">
+        The preview runs the same logic in your browser. In Oberon you save the file
+        while the game plays and it reloads within half a second, keeping
+        <code>player.state</code>. <a href="docs/oberon/scripting.html" class="py">How scripts work</a>
+      </p>
+    </div>
+  </section>
+
+  <section class="block" id="api" aria-labelledby="api-h">
     <div class="wrap">
       <div class="head rise">
-        <h2 id="script-h">Change a number. <span class="light">The coins follow.</span></h2>
-        <p>
-          This is <code>coin.py</code> from the Coin Run tutorial, written against the
-          real script API. <strong>Drag a yellow number</strong> sideways, or focus it and
-          use the arrow keys.
-        </p>
-      </div>
-
-      <div class="live rise">
-        <div class="editor">
-          <div class="bar">
-            <span class="tab">coin.py</span>
-            <span class="path">scripts/</span>
-            <button type="button" id="reset">Reset values</button>
-          </div>
-<pre class="code" id="code"><span class="k">import</span> math
-
-PICKUP_RADIUS = <button class="num" type="button" data-k="radius" data-min="0.3" data-max="2.4" data-step="0.1" data-dec="1" aria-label="Pickup radius">1.1</button>
-
-
-<span class="k">def</span> <span class="f">start</span>(entity, ctx):
-    entity.state[<span class="s">"home"</span>] = entity.transform.position
-    entity.attributes[<span class="s">"collected"</span>] = <span class="k">False</span>
-
-
-<span class="k">def</span> <span class="f">update</span>(entity, ctx):
-    <span class="k">if</span> entity.attributes.get(<span class="s">"collected"</span>):
-        <span class="k">return</span>
-    hx, hy, hz = entity.state[<span class="s">"home"</span>]
-    t = ctx.time.elapsed
-    bob = <button class="num" type="button" data-k="amp" data-min="0" data-max="0.6" data-step="0.01" data-dec="2" aria-label="Bob height">0.15</button> * math.sin(t * <button class="num" type="button" data-k="freq" data-min="0" data-max="10" data-step="0.1" data-dec="1" aria-label="Bob speed">3.0</button> + hx)
-    entity.transform.position = (hx, hy + bob, hz)
-    entity.transform.rotation_euler = (<span class="n">0.0</span>, t * <button class="num" type="button" data-k="spin" data-min="-12" data-max="12" data-step="0.1" data-dec="1" aria-label="Spin speed">2.5</button>, <span class="n">0.0</span>)
-
-    px, py, pz = ctx.scene[<span class="s">"Player"</span>].transform.position
-    <span class="k">if</span> math.dist((px, py, pz), (hx, hy, hz)) &lt; PICKUP_RADIUS:
-        entity.attributes[<span class="s">"collected"</span>] = <span class="k">True</span>
-        entity.transform.position = (hx, <span class="n">-100.0</span>, hz)
-        <span class="b">print</span>(<span class="s">f"+{entity.attributes.get('value', 1)}"</span>)</pre>
+        <div>
+          <p class="kicker py">ctx</p>
+          <h2 id="api-h">One line each. <span class="soft">The engine does the rest.</span></h2>
         </div>
+        <p>Every system is a call on <code>ctx</code>, the object each script gets. Point at a
+          line to see it in a scene from the repository's examples.</p>
+      </div>
+      <div class="calls-grid">
+        <ul id="calls" class="rise">
+          <li><button type="button" aria-pressed="true" data-img="physics"><span class="i">01</span><span class="call"><em>ctx.</em><span class="m">physics</span>.grounded(player)</span><span class="what">Rapier physics in 2D and 3D: bodies, joints, raycasts and character controllers. <a href="docs/guides/physics.html">Physics guide</a></span></button></li>
+          <li><button type="button" aria-pressed="false" data-img="sparks"><span class="i">02</span><span class="call"><em>ctx.</em><span class="m">scene</span>.burst("sparks", hit.point)</span><span class="what">One-off particle effects from seven presets or your own <code>.particles</code> file, cleaned up when they finish. <a href="docs/api-reference.html">API reference</a></span></button></li>
+          <li><button type="button" aria-pressed="false" data-img="combat"><span class="i">03</span><span class="call"><em>ctx.</em><span class="m">projectiles</span>.fire(arrow, pos, direction=aim)</span><span class="what">Shots are swept every step, so they never pass through thin walls. Hit volumes cover swords and fists. <a href="docs/guides/physics.html">Projectiles</a></span></button></li>
+          <li><button type="button" aria-pressed="false" data-img="water"><span class="i">04</span><span class="call"><em>ctx.</em><span class="m">weather</span>.set("storm", fade=4.0)</span><span class="what">Sky, water, fog and weather belong to one Environment. Presets fade in: rain, storm, snow, sandstorm, fog and wind. <a href="docs/guides/rendering-and-lights.html">Rendering guide</a></span></button></li>
+          <li><button type="button" aria-pressed="false" data-img="fire"><span class="i">05</span><span class="call"><em>ctx.</em><span class="m">audio</span>.play("fire.ogg", loop_=True)</span><span class="what">Sounds and music through Kira, with fades, panning, playback rate and a low-pass filter. <a href="docs/oberon/audio.html">Audio</a></span></button></li>
+          <li><button type="button" aria-pressed="false" data-img="lamps"><span class="i">06</span><span class="call"><em>ctx.</em><span class="m">scene</span>.spawn(lamp, position=p)</span><span class="what">Prefabs spawn whole entities: meshes, lights, colliders and their scripts. <a href="docs/oberon/prefabs-and-attributes.html">Prefabs</a></span></button></li>
+          <li><button type="button" aria-pressed="false" data-img="terrain"><span class="i">07</span><span class="call"><em>ctx.</em><span class="m">world</span>.focus_on(player)</span><span class="what">Streamed worlds load cells around whatever you focus on, with far stand-ins baked ahead. <a href="docs/guides/world-streaming.html">World streaming</a></span></button></li>
+          <li><button type="button" aria-pressed="false" data-img="menu"><span class="i">08</span><span class="call"><em>ctx.</em><span class="m">settings</span>.rebind("jump", "k")</span><span class="what">Controls are actions that players can rebind, and the change is remembered. Menus and HUDs are UI documents. <a href="docs/guides/input.html">Input</a></span></button></li>
+        </ul>
+        <figure class="callshot rise" id="callshot">
+          <div class="frame">
+            <img class="on" data-name="physics" src="../assets/physics/joint_yard.jpg" width="1280" height="720" alt="The joint yard example: a rope bridge between two posts, a hinged door and a ball hanging from a gallows, all Rapier joints.">
+            <img data-name="sparks" src="../assets/rendering/particles_sparks.jpg" width="800" height="450" alt="A small robot struck by a burst of sparks." loading="lazy">
+            <img data-name="combat" src="../assets/old_road.png" width="960" height="540" alt="Combat on the old road in The Ruins example." loading="lazy">
+            <img data-name="water" src="../assets/rendering/water_beautiful.jpg" width="1280" height="720" alt="A small island with a jetty on open water under a blue sky." loading="lazy">
+            <img data-name="fire" src="../assets/rendering/particles_campfire.jpg" width="1280" height="720" alt="A campfire at night among trees, with smoke and embers rising." loading="lazy">
+            <img data-name="lamps" src="../assets/prefabs/lamplight_lane.jpg" width="1280" height="720" alt="A lane at night lit by a row of street lamps placed as prefabs." loading="lazy">
+            <img data-name="terrain" src="../assets/oberon/terrain.png" width="1577" height="760" alt="An island sculpted with Oberon's terrain tools, with the terrain inspector open." loading="lazy">
+            <img data-name="menu" src="../assets/ui/shape_signal_title.jpg" width="1280" height="720" alt="The title screen of the Shape Signal example with Play, volume, hints and language settings." loading="lazy">
+          </div>
+          <figcaption id="callcap" aria-live="polite">Rapier physics in 2D and 3D: bodies, joints, raycasts and character controllers. <a href="docs/guides/physics.html">Physics guide</a></figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
 
-        <div class="stage">
-          <canvas id="coins" role="img" aria-label="Three coins spinning and bobbing on a grid while a player walks past. Dashed rings show each coin's pickup radius; coins inside the player's path get collected."></canvas>
-          <div class="console">
-            <div class="bar"><span class="tab">Console</span><span class="count" id="count">0 collected</span></div>
-            <ol id="log" aria-hidden="true"><li class="empty">print() output from your scripts lands here.</li></ol>
+  <section class="block" id="stack" aria-labelledby="stack-h">
+    <div class="wrap">
+      <div class="head rise">
+        <div>
+          <p class="kicker rs">underneath</p>
+          <h2 id="stack-h">Python decides. <span class="rs">Rust does the work.</span></h2>
+        </div>
+        <p>A script runs once a frame and says what should happen. The engine does the
+          heavy part (contacts, shadows, skinning, mixing, packets) in Rust crates small
+          enough to read.</p>
+      </div>
+      <div class="stack rise">
+        <div class="stratum you">
+          <div class="tag"><b>Your game</b><span>Python</span></div>
+          <div class="files">
+            <span class="file">player.py</span><span class="file">enemy.py</span><span class="file">rules.py</span><span class="file">hud.py</span><span class="file">level.ron</span>
+            <p>Behaviour scripts with <code>start</code>, <code>update</code> and <code>on_hit</code>, or a whole game as one Python program with <code>import automata</code>.</p>
+          </div>
+        </div>
+        <div class="stratum bridge">
+          <div class="tag"><b>The bridge</b><span>PyO3</span></div>
+          <div class="bridge-body">
+            <span><code>automata-python</code>: one module, the same in Oberon's Play and in plain Python</span>
+            <span class="pulse" aria-hidden="true"></span>
+          </div>
+        </div>
+        <div class="stratum engine">
+          <div class="tag"><b>The engine</b><span>Rust</span></div>
+          <div class="crates">
+            <div class="crate"><span class="on">hecs</span><span class="nm">automata-scene</span><p>Entities, components, events and resources</p><span class="api">ctx.scene</span></div>
+            <div class="crate"><span class="on">Rapier</span><span class="nm">automata-physics</span><p>Bodies, joints, queries and characters, in 2D and 3D</p><span class="api">ctx.physics</span></div>
+            <div class="crate"><span class="on">wgpu</span><span class="nm">automata-renderer</span><p>Lights, shadows, water, terrain, grass and post effects</p><span class="api">at.Environment</span></div>
+            <div class="crate"><span class="on">Kira</span><span class="nm">automata-audio</span><p>Sounds and music, fades and filters</p><span class="api">ctx.audio</span></div>
+            <div class="crate"><span class="on">gilrs</span><span class="nm">automata-input</span><p>Keyboard, mouse, gamepads and touch, with actions</p><span class="api">ctx.input</span></div>
+            <div class="crate"><span class="on">renet</span><span class="nm">automata-net</span><p>Replication, prediction and join codes</p><span class="api">ctx.net</span></div>
+            <div class="crate"><span class="on">glam</span><span class="nm">automata-nav</span><p>Navigation meshes, paths and agents</p><span class="api">at.Navigation</span></div>
+            <div class="crate"><span class="on">winit</span><span class="nm">automata-core</span><p>The window, the frame loop and the fixed timestep</p><span class="api">at.Game</span></div>
           </div>
         </div>
       </div>
-      <p class="note">In Oberon you save the file and press Play. Here the preview runs the same logic as you drag, and the player starts a new lap at each end.</p>
+      <div class="stack-note rise">
+        <span>Every push runs rustfmt, Clippy with warnings as errors, and the Rust and Python test suites.</span>
+        <a class="btn btn-line" href="docs/engine/architecture.html">How it fits together</a>
+      </div>
     </div>
   </section>
 
   <section class="block" id="oberon" aria-labelledby="oberon-h">
     <div class="wrap">
       <div class="head rise">
-        <h2 id="oberon-h">Oberon. <span class="light">The whole loop in one window.</span></h2>
-        <p>A native editor written in Rust, rendering through the engine's own wgpu
-          renderer. Build the level, write the scripts, set the look, then press Play.</p>
-      </div>
-
-      <div class="tour rise">
-        <ul class="stops" id="stops">
-          <li><button type="button" aria-pressed="true" data-img="editor" data-rect="250 40 1010 696"><span class="name">Scene view</span><span class="desc"><span>The engine's renderer, live. Move, rotate and scale gizmos; drag to orbit, F to frame.</span></span></button></li>
-          <li><button type="button" aria-pressed="false" data-img="editor" data-rect="0 40 250 555"><span class="name">Hierarchy</span><span class="desc"><span>Every entity, with an icon for what it is. Right-click to rename, duplicate, save as a prefab or attach a script.</span></span></button></li>
-          <li><button type="button" aria-pressed="false" data-img="editor" data-rect="0 595 250 332"><span class="name">Files</span><span class="desc"><span>Your project folder as a tree. Double-click a script to edit it or a scene to open it.</span></span></button></li>
-          <li><button type="button" aria-pressed="false" data-img="editor" data-rect="1260 40 340 887"><span class="name">Inspector</span><span class="desc"><span>Components as plain fields. Drag a label to scrub a value; every edit is one undo step.</span></span></button></li>
-          <li><button type="button" aria-pressed="false" data-img="code" data-rect="250 40 1010 696"><span class="name">Code editor</span><span class="desc"><span>A native Python editor in a tab, with completion, find and replace, diagnostics and go to definition.</span></span></button></li>
-          <li><button type="button" aria-pressed="false" data-img="graphics" data-rect="1260 40 340 887"><span class="name">Graphics</span><span class="desc"><span>Sun, sky, tone mapping, fog and quality in one tab, plus one-click test scenes.</span></span></button></li>
-          <li><button type="button" aria-pressed="false" data-img="camera" data-rect="826 484 420 240"><span class="name">Cameras</span><span class="desc"><span>Scene cameras draw their frustum and show a live preview of exactly what they see.</span></span></button></li>
-          <li><button type="button" aria-pressed="false" data-img="editor" data-rect="250 736 1010 191"><span class="name">Console</span><span class="desc"><span>print() from your scripts and Python errors, with clickable file and line links.</span></span></button></li>
-        </ul>
         <div>
-          <figure class="shot" id="shot">
-            <img class="on" data-name="editor" src="../assets/oberon/editor.png" width="1600" height="950" alt="Oberon with the Coin Run level open: hierarchy and file tree on the left, a wireframe scene view in the middle, the inspector on the right and the console below.">
-            <img data-name="code" src="../assets/oberon/code.png" width="1600" height="950" alt="Oberon's code editor with a Python file open and find in progress." loading="lazy">
-            <img data-name="graphics" src="../assets/oberon/graphics.png" width="1600" height="950" alt="Oberon's Graphics tab with renderer quality, sun, environment and camera settings." loading="lazy">
-            <img data-name="camera" src="../assets/oberon/camera.png" width="1600" height="950" alt="A selected scene camera drawing its frustum, with a live preview inset in the corner." loading="lazy">
-            <div class="focus" id="focus" aria-hidden="true"><span>Scene view</span></div>
-          </figure>
-          <p class="caption" id="caption" aria-live="polite"></p>
+          <p class="kicker">oberon</p>
+          <h2 id="oberon-h">Rather click? <span class="soft">Open it in Oberon.</span></h2>
         </div>
+        <p>The native editor, written in Rust and drawn by the engine's own renderer. The
+          scene, the Inspector, a Python editor and Play share one window.</p>
+      </div>
+      <div class="oberon-shot rise">
+        <img src="../assets/oberon/editor.png" width="1600" height="950" alt="Oberon with the Coin Run level open: hierarchy and file tree on the left, the scene view in the middle, the Inspector on the right and the Console below." loading="lazy">
+      </div>
+      <div class="facts rise">
+        <div class="fact"><h3>Scene view</h3><p>The engine's renderer, live, with move, rotate and scale gizmos.</p></div>
+        <div class="fact"><h3>Code editor</h3><p>Python in a tab, with completion, diagnostics and go to definition.</p></div>
+        <div class="fact"><h3>Inspector</h3><p>Components as plain fields. Drag a label to scrub a value.</p></div>
+        <div class="fact"><h3>Console</h3><p><code>print()</code> and Python errors, with clickable file and line links.</p></div>
+      </div>
+      <div class="keys rise">
+        <span><kbd>Ctrl</kbd> <kbd>P</kbd> Play and Stop</span>
+        <span><kbd>Ctrl</kbd> <kbd>S</kbd> Save, and the script reloads</span>
+        <span><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>B</kbd> Build the game</span>
+        <a class="py" href="docs/oberon/index.html">Oberon manual</a>
       </div>
     </div>
   </section>
 
-  <section class="block" id="engine" aria-labelledby="engine-h">
-    <div class="wrap inside">
-      <div class="stick rise">
-        <h2 id="engine-h">Eight crates. <span class="light">No black boxes.</span></h2>
-        <p>Each crate does one job and stays small enough to read. Every push
-          runs formatting, Clippy with warnings as errors, and the Rust and Python test
-          suites.</p>
-        <a class="btn btn-line" href="docs/engine/architecture.html">How it fits together</a>
+  <section class="block" id="ship" aria-labelledby="ship-h">
+    <div class="wrap">
+      <div class="head rise">
+        <div>
+          <p class="kicker py">tests and builds</p>
+          <h2 id="ship-h">It's Python. <span class="soft">Test it, then ship it.</span></h2>
+        </div>
+        <p>A scene runs headless, so pytest can play your level in CI. When it passes, one
+          command builds it for every platform.</p>
       </div>
-      <dl class="ledger rise">
-        <div><dt>automata-core</dt><dd>Lifecycle, the fixed-timestep loop, the window runtime</dd><dd class="on">winit</dd></div>
-        <div><dt>automata-scene</dt><dd>Entity component system, events and resources</dd><dd class="on">hecs</dd></div>
-        <div><dt>automata-renderer</dt><dd>2D and 3D rendering, shadows, tone mapping and fog</dd><dd class="on">wgpu</dd></div>
-        <div><dt>automata-physics</dt><dd>Rigid bodies, raycasts and character controllers in 2D and 3D</dd><dd class="on">Rapier</dd></div>
-        <div><dt>automata-input</dt><dd>Keyboard, mouse and gamepad, with action maps</dd><dd class="on">gilrs</dd></div>
-        <div><dt>automata-audio</dt><dd>Sounds and music</dd><dd class="on">Kira</dd></div>
-        <div><dt>automata-python</dt><dd>The <code>automata</code> Python package your games import</dd><dd class="on">PyO3</dd></div>
-        <div class="ed"><dt>oberon</dt><dd>The editor: its own UI, code editor and Python bridge</dd><dd class="on">tiny-skia</dd></div>
-      </dl>
+      <div class="duo">
+        <div class="card rise">
+          <div class="in-pad">
+            <h3>Play the level in a test</h3>
+            <p><code>at.run_scene</code> runs a scene without a window and calls you back every frame.</p>
+          </div>
+<pre><span class="k">import</span> automata <span class="k">as</span> at
+
+
+<span class="k">def</span> <span class="f">test_player_stands_on_the_ground</span>():
+    heights = []
+
+    <span class="k">def</span> <span class="f">after</span>(ctx):
+        heights.append(ctx.scene[<span class="s">"Player"</span>].transform.position[<span class="n">1</span>])
+
+    at.run_scene(LEVEL, headless=<span class="k">True</span>, max_frames=<span class="n">120</span>, update=after)
+    <span class="k">assert</span> <span class="n">0.5</span> &lt; heights[<span class="n">-1</span>] &lt; <span class="n">1.5</span>, <span class="s">"the player fell through the floor"</span></pre>
+<pre class="out"><span class="p">$</span> pytest -q
+<span class="ok">.</span>
+<span class="ok">1 passed</span></pre>
+          <div class="more"><a href="docs/tutorials/oberon-to-python.html">From Oberon to Python &rarr;</a></div>
+        </div>
+        <div class="card rise">
+          <div class="in-pad">
+            <h3>Build for every screen</h3>
+            <p>Desktop, phones and the browser from one project, plus a headless dedicated server for multiplayer games.</p>
+          </div>
+<pre><span class="c"># or Ctrl+Shift+B in Oberon</span>
+automata-cli build my_game --target all
+automata-cli build my_game --target server
+automata-cli serve my_game   <span class="c"># play the web build</span></pre>
+          <div class="targets" aria-label="Targets"><span>Linux</span><span>Windows</span><span>macOS</span><span>Android</span><span>Web</span><span>Server</span></div>
+          <figure class="phone">
+            <div class="crop"><img src="../assets/ui/e1_touch_controls_android.jpg" width="1296" height="348" alt="Coin Run on Android with on-screen controls: a stick on the left and a lit Jump button on the right." loading="lazy"></div>
+            <figcaption>Coin Run on CI's Android emulator, with the on-screen stick and Jump button.</figcaption>
+          </figure>
+          <div class="more"><a href="docs/oberon/exporting.html">Exporting &rarr;</a></div>
+        </div>
+      </div>
     </div>
   </section>
 
   <section class="start" id="start" aria-labelledby="start-h">
     <div class="wrap">
       <div class="rise">
-        <h2 id="start-h">Open the tutorial level.</h2>
-        <p>You need a Rust toolchain and Python 3.10 or newer. Oberon opens Coin Run,
-          a small platformer with six coins, a follow camera and four scripts. Press
-          Ctrl+P to play it.</p>
+        <h2 id="start-h">Clone it. <span class="py">Press Ctrl+P.</span></h2>
+        <p>You need a Rust toolchain and Python 3.10 or newer. Oberon opens Coin Run, a
+          small platformer with six coins, a follow camera and four scripts.</p>
         <div class="links">
-          <a class="btn btn-solid" href="docs/tutorials/index.html">
+          <a class="btn btn-py" href="docs/tutorials/index.html">
             Tutorials
             <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </a>
-          <a class="btn btn-line" href="docs/oberon/index.html">Oberon manual</a>
-          <a class="btn btn-line" href="docs/api-reference.html">Python API</a>
+          <a class="btn btn-line" href="docs/index.html">All docs</a>
         </div>
       </div>
       <div class="term rise">
-        <div class="bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span>Terminal</span><button type="button" id="copy">Copy</button></div>
+        <div class="bar"><span class="t">Terminal</span><button type="button" class="small-btn" id="copy">Copy</button></div>
 <pre id="cmds"><span class="p">$ </span>git clone https://github.com/x017/automata
 <span class="p">$ </span>cd automata
 <span class="p">$ </span>cargo run -p oberon --release \
@@ -508,15 +673,16 @@ PICKUP_RADIUS = <button class="num" type="button" data-k="radius" data-min="0.3"
 <footer>
   <div class="wrap">
     <div class="row">
-      <span>AUTOMATA · MIT or Apache-2.0</span>
+      <span>AUTOMATA &middot; MIT or Apache-2.0</span>
       <nav aria-label="Footer">
         <a href="docs/index.html">Docs</a>
         <a href="docs/api-reference.html">API</a>
         <a href="docs/tutorials/index.html">Tutorials</a>
+        <a href="docs/oberon/index.html">Oberon</a>
         <a href="https://github.com/x017/automata">GitHub</a>
       </nav>
     </div>
-    <span class="giant" id="giant" aria-hidden="true">AUTOMATA</span>
+    <span class="giant" aria-hidden="true">AUTOMATA<span class="py">_</span></span>
   </div>
 </footer>
 
