@@ -810,14 +810,26 @@ impl PhysicsWorld2D {
                 .predicate(&skip),
         );
         let mut collisions = Vec::new();
-        let movement = controller.move_shape(
-            self.last_dt,
-            &query,
-            &*character_shape,
-            &character_pos,
-            Vector::new(desired.x, desired.y),
-            |collision| collisions.push(collision),
-        );
+        // Standing (grounded, not jumping), it steps up, walks level and
+        // comes back down onto the ground: see `press_onto_ground`.
+        let was_grounded = self.grounded.get(&entity).copied().unwrap_or(false);
+        let dt = self.last_dt;
+        let shape = &*character_shape;
+        let mut push = |collision| collisions.push(collision);
+        let desired = Vector::new(desired.x, desired.y);
+        let movement = if was_grounded && desired.y <= 0.0 {
+            move_standing(
+                &controller,
+                dt,
+                &query,
+                shape,
+                character_pos,
+                desired,
+                &mut push,
+            )
+        } else {
+            controller.move_shape(dt, &query, shape, &character_pos, desired, &mut push)
+        };
 
         let actual = Vec3::new(movement.translation.x, movement.translation.y, 0.0);
         // What it stands on now, to carry it if that moves.
@@ -1441,5 +1453,89 @@ fn controller_from_config(config: &CharacterController) -> KinematicCharacterCon
         min_slope_slide_angle: config.min_slope_slide_angle,
         snap_to_ground: config.snap_to_ground.map(CharacterLength::Absolute),
         normal_nudge_factor: 1.0e-4,
+    }
+}
+
+/// A standing character's move: up by its offset, a level walk, then down
+/// onto the ground (see [`crate::components::press_onto_ground`]).
+fn move_standing(
+    controller: &KinematicCharacterController,
+    dt: f32,
+    query: &r2::pipeline::QueryPipeline<'_>,
+    shape: &dyn r2::geometry::Shape,
+    character_pos: Pose,
+    desired: Vector,
+    push: &mut impl FnMut(r2::control::CharacterCollision),
+) -> r2::control::EffectiveCharacterMovement {
+    let offset = match controller.offset {
+        CharacterLength::Absolute(o) | CharacterLength::Relative(o) => o,
+    };
+    let snap = match controller.snap_to_ground {
+        Some(CharacterLength::Absolute(s) | CharacterLength::Relative(s)) => Some(s),
+        None => None,
+    };
+    let mut at = character_pos;
+    let mut moved = Vector::ZERO;
+    let mut sliding = false;
+    let walk = Vector::new(desired.x, 0.0);
+    if walk != Vector::ZERO {
+        let lift = controller.up * offset * crate::components::WALK_LIFT;
+        let up = controller.move_shape(dt, query, shape, &at, lift, &mut *push);
+        at.translation += up.translation;
+        moved += up.translation;
+        let walked = controller.move_shape(dt, query, shape, &at, walk, &mut *push);
+        at.translation += walked.translation;
+        moved += walked.translation;
+        sliding = walked.is_sliding_down_slope;
+    }
+    // Down by what it rose, plus the move's own drop.
+    let drop = desired.y - moved.y;
+    let reach = (-drop).max(snap.unwrap_or(0.0)) + offset + crate::components::GROUND_MARGIN;
+    let below = query.cast_shape(
+        &at,
+        -controller.up,
+        shape,
+        r2::parry::query::ShapeCastOptions {
+            target_distance: 0.0,
+            stop_at_penetration: true,
+            max_time_of_impact: reach,
+            compute_impact_geometry_on_penetration: true,
+        },
+    );
+    let ground = below.map(|(_, hit)| {
+        (
+            hit.time_of_impact,
+            controller.up.angle_to(hit.normal1).abs(),
+        )
+    });
+    if let Some((rise, grounded)) = crate::components::press_onto_ground(
+        ground,
+        drop,
+        offset,
+        snap,
+        controller.max_slope_climb_angle,
+    ) {
+        if let (true, Some((handle, hit))) = (grounded, below) {
+            push(r2::control::CharacterCollision {
+                handle,
+                character_pos: at,
+                translation_applied: moved,
+                translation_remaining: controller.up * drop,
+                hit,
+            });
+        }
+        moved += controller.up * rise;
+        r2::control::EffectiveCharacterMovement {
+            translation: moved,
+            grounded,
+            is_sliding_down_slope: sliding,
+        }
+    } else {
+        // Too steep to stand on: Rapier slides it down.
+        let mut down =
+            controller.move_shape(dt, query, shape, &at, controller.up * drop, &mut *push);
+        down.translation += moved;
+        down.is_sliding_down_slope |= sliding;
+        down
     }
 }

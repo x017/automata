@@ -323,6 +323,10 @@ steps 60 times a second, but scripts run every frame. On a faster screen,
 the frame after a jump can come before any step has moved the character,
 and without that rule its `if grounded: vy = -2` would cancel the jump.
 
+That `vy = -2` costs no speed: a grounded character walks level at the
+speed its script gives it, on one floor or tiles, and is put back on the
+ground after each move (since 0.1.1).
+
 All of these work in Oberon's Play as well as in `run_scene` and exported
 games (since 0.1.1). One difference to know: in Play a script's changes
 (a velocity set, an impulse, gravity) reach the physics at the start of

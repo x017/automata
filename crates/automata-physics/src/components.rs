@@ -969,9 +969,91 @@ pub fn standing(grounded: bool, velocity: Option<&CharacterVelocity>) -> bool {
     grounded && velocity.is_none_or(|v| v.velocity.y <= 0.0)
 }
 
+/// How far above the ground a standing character walks, as a share of its
+/// controller's offset (the gap it keeps from what it touches): see
+/// [`press_onto_ground`].
+pub(crate) const WALK_LIFT: f32 = 1.0;
+
+/// The extra distance below the offset at which a character still counts
+/// as standing (Rapier's own "ground prediction").
+pub(crate) const GROUND_MARGIN: f32 = 0.05;
+
+/// Where a standing character's press down ends: `(rise, grounded)`, or
+/// `None` to leave it to Rapier's controller (the ground below is too
+/// steep to stand on: it slides).
+///
+/// A standing character (grounded, not jumping) moves in three parts: up
+/// by its offset, a level walk, then down onto the ground, here. Scripts
+/// keep it down with a downward speed (`vy = -2`), and given that in one
+/// move, Rapier's controller lost speed three ways. On level ground it has
+/// no sideways direction to split the move along, so rounding decided
+/// whether the walk survived, and on many steps it was dropped. It counts
+/// anything within its offset as a hit, so where two floor pieces meet
+/// (tiles, blocks, modular kits) the next one's edge read as a wall. And
+/// walking up gentle slopes cost a third of the speed. The character crept
+/// along in fits: it felt like heavy friction. Pressing straight down had
+/// its own fault: a character a hair inside its offset was swept straight
+/// through the floor, a step at a time.
+///
+/// So the walk happens a little higher, out of reach of the floor and its
+/// seams, while walls and slopes still stop or lift it (the old "step up,
+/// move, step down"). And instead of sweeping down, the press measures how
+/// far the ground is below (`ground`: its distance and slope angle) and
+/// puts the character its `offset` above it, lifting it out if it had
+/// sunk in. It comes down by `drop` (negative) at most, or by `snap` when
+/// the controller snaps to the ground.
+#[must_use]
+pub(crate) fn press_onto_ground(
+    ground: Option<(f32, f32)>,
+    drop: f32,
+    offset: f32,
+    snap: Option<f32>,
+    max_climb: f32,
+) -> Option<(f32, bool)> {
+    match ground {
+        Some((_, angle)) if angle > max_climb => None,
+        Some((distance, _)) if distance - offset <= (-drop).max(snap.unwrap_or(0.0)) => {
+            Some((offset - distance, true))
+        }
+        Some((distance, _)) => Some((drop, distance + drop <= offset + GROUND_MARGIN)),
+        None => Some((drop, false)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_standing_character_is_put_its_offset_above_the_ground() {
+        let flat = 0.0;
+        let steep = 1.0;
+        // Ground 0.08 below, offset 0.05: down 0.03, standing.
+        let (rise, grounded) =
+            press_onto_ground(Some((0.08, flat)), -0.1, 0.05, None, 0.78).unwrap();
+        assert!((rise + 0.03).abs() < 1e-6 && grounded);
+        // Sunk into it: lifted out.
+        let (rise, grounded) =
+            press_onto_ground(Some((0.0, flat)), -0.1, 0.05, None, 0.78).unwrap();
+        assert!((rise - 0.05).abs() < 1e-6 && grounded);
+        // Further than its drop: it falls by the drop, unless it snaps.
+        let (rise, grounded) =
+            press_onto_ground(Some((0.25, flat)), -0.1, 0.05, None, 0.78).unwrap();
+        assert!((rise + 0.1).abs() < 1e-6 && !grounded);
+        let (rise, grounded) =
+            press_onto_ground(Some((0.25, flat)), -0.1, 0.05, Some(0.3), 0.78).unwrap();
+        assert!((rise + 0.2).abs() < 1e-6 && grounded);
+        // Nothing below: it falls.
+        assert_eq!(
+            press_onto_ground(None, -0.1, 0.05, Some(0.3), 0.78),
+            Some((-0.1, false))
+        );
+        // Too steep to stand on: left to Rapier.
+        assert_eq!(
+            press_onto_ground(Some((0.05, steep)), -0.1, 0.05, None, 0.78),
+            None
+        );
+    }
 
     #[test]
     fn rigid_body_builders() {

@@ -1190,3 +1190,154 @@ fn a_character_sent_upwards_is_not_standing() {
     assert!(!automata_physics::standing(grounded, Some(&jump)));
     assert!(!automata_physics::standing(false, Some(&down)));
 }
+
+/// A character walking at `velocity` (pressed down with `vy = -2`, as
+/// scripts keep a standing character down) for two seconds: how far it went
+/// per second, and its slowest step.
+fn walk_speed_3d(tiled: bool, box_shaped: bool, velocity: Vec3) -> (f32, f32) {
+    let mut scene = SceneWorld::new();
+    let slab = |x: f32, z: f32, w: f32| Transform {
+        position: Vec3::new(x, -0.1, z),
+        scale: Vec3::new(w, 0.2, w),
+        ..Default::default()
+    };
+    if tiled {
+        for i in -4..24 {
+            for k in -4..12 {
+                scene.spawn((
+                    slab(i as f32, k as f32, 1.0),
+                    RigidBody::fixed(),
+                    Collider3D::cuboid(1.0, 1.0, 1.0),
+                ));
+            }
+        }
+    } else {
+        scene.spawn((
+            slab(0.0, 0.0, 60.0),
+            RigidBody::fixed(),
+            Collider3D::cuboid(1.0, 1.0, 1.0),
+        ));
+    }
+    let (shape, scale, y) = if box_shaped {
+        (
+            Collider3D::cuboid(1.0, 1.0, 1.0),
+            Vec3::new(0.8, 1.6, 0.8),
+            0.9,
+        )
+    } else {
+        (Collider3D::capsule(0.5, 0.5), Vec3::ONE, 1.1)
+    };
+    let character = scene.spawn((
+        Transform {
+            position: Vec3::new(0.0, y, 0.2),
+            scale,
+            ..Default::default()
+        },
+        RigidBody::kinematic_position(),
+        shape,
+        CharacterController::new().snap_to_ground(0.3),
+        CharacterVelocity::new(Vec3::new(0.0, -2.0, 0.0)),
+    ));
+    let mut physics = PhysicsWorld3D::new();
+    step_n(&mut physics, &mut scene, 30);
+    scene
+        .get::<&mut CharacterVelocity>(character)
+        .unwrap()
+        .velocity = velocity;
+    let start = position(&scene, character);
+    let mut last = start;
+    let mut slowest = f32::MAX;
+    for _ in 0..120 {
+        step_n(&mut physics, &mut scene, 1);
+        let now = position(&scene, character);
+        slowest = slowest.min(Vec3::new(now.x - last.x, 0.0, now.z - last.z).length() / DT);
+        last = now;
+    }
+    assert!(physics.grounded(character), "it lost the ground");
+    let gone = Vec3::new(last.x - start.x, 0.0, last.z - start.z).length();
+    (gone / 2.0, slowest)
+}
+
+#[test]
+fn a_standing_character_walks_and_sprints_at_full_speed() {
+    // Pressed down with `vy = -2`, Rapier's controller lost most of the walk
+    // (a capsule on a tiled floor crept at 0.05 m/s of 5): it felt like
+    // heavy friction.
+    for tiled in [false, true] {
+        for box_shaped in [false, true] {
+            for velocity in [
+                Vec3::new(5.0, -2.0, 0.0),
+                Vec3::new(8.0, -2.0, 0.0),
+                Vec3::new(3.0, -2.0, 3.0),
+            ] {
+                let asked = Vec3::new(velocity.x, 0.0, velocity.z).length();
+                let (speed, slowest) = walk_speed_3d(tiled, box_shaped, velocity);
+                let what = format!("tiled {tiled}, box {box_shaped}, asked {asked}");
+                assert!((speed - asked).abs() < 0.05, "{what}: it went {speed} m/s");
+                assert!(
+                    slowest > asked * 0.95,
+                    "{what}: a step slowed to {slowest} m/s"
+                );
+            }
+        }
+    }
+}
+
+/// A capsule walking 5 m/s up (`dir` 1) or down (-1) a ramp of `degrees`
+/// for two seconds: (horizontal speed, height gained, steps in the air).
+fn ramp_walk(degrees: f32, dir: f32) -> (f32, f32, usize) {
+    let mut scene = SceneWorld::new();
+    let angle = degrees.to_radians();
+    scene.spawn((
+        Transform {
+            position: Vec3::ZERO,
+            rotation: glam::Quat::from_rotation_z(angle),
+            scale: Vec3::new(60.0, 0.2, 10.0),
+        },
+        RigidBody::fixed(),
+        Collider3D::cuboid(1.0, 1.0, 1.0),
+    ));
+    let x = -dir * 6.0;
+    let character = scene.spawn((
+        Transform::from_position(Vec3::new(x, x * angle.tan() + 0.1 / angle.cos() + 1.1, 0.0)),
+        RigidBody::kinematic_position(),
+        Collider3D::capsule(0.5, 0.5),
+        CharacterController::new().snap_to_ground(0.3),
+        CharacterVelocity::new(Vec3::new(0.0, -2.0, 0.0)),
+    ));
+    let mut physics = PhysicsWorld3D::new();
+    step_n(&mut physics, &mut scene, 30);
+    scene
+        .get::<&mut CharacterVelocity>(character)
+        .unwrap()
+        .velocity = Vec3::new(5.0 * dir, -2.0, 0.0);
+    let start = position(&scene, character);
+    let mut airborne = 0;
+    for _ in 0..120 {
+        step_n(&mut physics, &mut scene, 1);
+        airborne += usize::from(!physics.grounded(character));
+    }
+    let end = position(&scene, character);
+    ((end.x - start.x).abs() / 2.0, end.y - start.y, airborne)
+}
+
+#[test]
+fn a_character_walks_up_and_down_gentle_slopes_at_full_speed() {
+    for degrees in [10.0, 25.0] {
+        let (up, rose, air) = ramp_walk(degrees, 1.0);
+        assert!(up > 4.9, "{degrees}° up: {up} m/s");
+        assert!(
+            rose > 0.0 && air == 0,
+            "{degrees}° up: rose {rose}, {air} steps in the air"
+        );
+        let (down, fell, air) = ramp_walk(degrees, -1.0);
+        assert!(down > 4.9, "{degrees}° down: {down} m/s");
+        assert!(
+            fell < 0.0 && air == 0,
+            "{degrees}° down: fell {fell}, {air} steps in the air"
+        );
+    }
+    // Too steep to climb (the default limit is 45°): it gets nowhere.
+    let (_, rose, _) = ramp_walk(55.0, 1.0);
+    assert!(rose < 0.1, "it climbed a 55° slope by {rose}");
+}

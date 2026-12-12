@@ -1,4 +1,4 @@
 # The cross-platform physics fingerprint (H3a): automata.determinism_check()
 # after automata_physics::determinism::DEFAULT_STEPS steps. Every platform
 # CI runs on must print this. Change it only when physics changes on purpose.
-4b73b5059dd3182e
+59d6095b01ff2c84

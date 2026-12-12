@@ -87,6 +87,22 @@ crate and the Python wheel (`automata-engine`) take it from there.
   stays put, and a walking one stays within a few millimetres. This
   changes physics on purpose, so the cross-platform fingerprint in
   `tests/determinism/expected.txt` is new.
+- **Fixed: walking and sprinting dragged as if through heavy friction.**
+  Scripts keep a standing character down with a downward speed
+  (`vy = -2`), and Rapier's character controller, given the walk and that
+  press in one move, lost speed. On level ground it had no sideways
+  direction to split the move along, so on many steps the walk was dropped:
+  a capsule walking at 5 m/s made 1.4 m/s on one floor and 0.05 m/s on a
+  floor of tiles, where the next tile's edge read as a wall. A 2D box made
+  2.2 m/s on tiles. Walking up a 10° slope cost a tenth of the speed and a
+  25° slope a third. With snap to ground, a standing character also sank
+  slowly into the floor. Now a grounded character that isn't jumping walks
+  a little higher, out of reach of the floor and its seams (walls, slopes
+  and steps still stop or lift it), and is then put down its offset above
+  the ground. Characters move at the speed scripts give them, on one floor
+  or tiles, in 2D and 3D, up and down slopes up to 25° (40° at about four
+  fifths). Slopes too steep to climb still stop them. The fingerprint in
+  `tests/determinism/expected.txt` is new again.
 - **Oberon: find and edit the scripts behind what you select.** The
   Inspector's **Script** section now shows for every entity:
   - its own script with **Edit Script** and **Detach**, or a one-click

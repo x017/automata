@@ -303,3 +303,66 @@ fn colliders_2d_follow_their_entity_scale() {
     step_n(&mut physics, &mut scene, 1);
     assert!((down(&physics, 0.0).unwrap() - 1.0).abs() < 0.01);
 }
+
+#[test]
+fn a_standing_2d_character_walks_and_sprints_at_full_speed() {
+    // Pressed down with `vy = -2`, Rapier's controller lost the walk on many
+    // steps, worst where two floor tiles meet: it felt like heavy friction.
+    for tiled in [false, true] {
+        for capsule in [false, true] {
+            for asked in [5.0, 8.0] {
+                let mut scene = SceneWorld::new();
+                if tiled {
+                    for i in -4..24 {
+                        scene.spawn((
+                            Transform::from_position(Vec3::new(i as f32, -0.5, 0.0)),
+                            RigidBody::fixed(),
+                            Collider2D::cuboid(1.0, 1.0),
+                        ));
+                    }
+                } else {
+                    scene.spawn((
+                        Transform::from_position(Vec3::new(0.0, -0.5, 0.0)),
+                        RigidBody::fixed(),
+                        Collider2D::cuboid(60.0, 1.0),
+                    ));
+                }
+                let shape = if capsule {
+                    Collider2D::capsule(0.4, 0.4)
+                } else {
+                    Collider2D::cuboid(0.4, 0.8)
+                };
+                let character = scene.spawn((
+                    Transform::from_position(Vec3::new(0.2, 0.9, 0.0)),
+                    RigidBody::kinematic_position(),
+                    shape,
+                    CharacterController::new().snap_to_ground(0.3),
+                    CharacterVelocity::new(Vec3::new(0.0, -2.0, 0.0)),
+                ));
+                let mut physics = PhysicsWorld2D::new();
+                step_n(&mut physics, &mut scene, 30);
+                scene
+                    .get::<&mut CharacterVelocity>(character)
+                    .unwrap()
+                    .velocity = Vec3::new(asked, -2.0, 0.0);
+                let start = position(&scene, character);
+                let mut last = start;
+                let mut slowest = f32::MAX;
+                for _ in 0..120 {
+                    step_n(&mut physics, &mut scene, 1);
+                    let now = position(&scene, character);
+                    slowest = slowest.min((now.x - last.x) / DT);
+                    last = now;
+                }
+                let what = format!("tiled {tiled}, capsule {capsule}, asked {asked}");
+                let speed = (last.x - start.x) / 2.0;
+                assert!(physics.grounded(character), "{what}: it lost the ground");
+                assert!((speed - asked).abs() < 0.05, "{what}: it went {speed} m/s");
+                assert!(
+                    slowest > asked * 0.95,
+                    "{what}: a step slowed to {slowest} m/s"
+                );
+            }
+        }
+    }
+}
