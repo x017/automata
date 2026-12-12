@@ -2688,13 +2688,17 @@ pub(crate) mod tests {
         keys: impl Fn(u32) -> Vec<&'static str>,
     ) -> Option<Vec<Step>> {
         use crate::bridge::{BridgeMsg, ScriptBridge};
+        static RUNS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let python = crate::bridge::default_python();
         std::process::Command::new(python)
             .arg("--version")
             .output()
             .ok()?;
+        // A folder of its own: tests run at the same time, often on the
+        // same template.
+        let run = RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let root = std::env::temp_dir().join(format!(
-            "oberon_template_feel_{}_{}",
+            "oberon_template_feel_{}_{}_{run}",
             template.name(),
             std::process::id()
         ));
