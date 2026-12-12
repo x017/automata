@@ -69,6 +69,38 @@ pub struct TemplateInfo {
     /// The newest scene file version its engine reads
     /// ([`automata_core::scene_file::SCENE_FILE_VERSION`]).
     pub scene_format: u32,
+    /// When its engine's code was committed (Unix seconds; 0 unknown, as
+    /// in templates from before it was stamped). See [`template_behind`].
+    #[serde(default)]
+    pub built: u64,
+    /// A hash of the engine sources it was built from ("" unknown). Two
+    /// builds with the same hash make the same templates.
+    #[serde(default)]
+    pub source: String,
+}
+
+/// When this engine's code was committed (Unix seconds), 0 when unknown
+/// (built without git). Versions stay the same between releases while
+/// fixes land, so this is how an engine tells an older template.
+pub const ENGINE_BUILT: u64 = parse_u64(env!("AUTOMATA_BUILT"));
+
+/// A hash of the engine sources templates are built from ("" when unknown,
+/// built without git): see [`TemplateInfo::source`].
+pub const ENGINE_SOURCE: &str = env!("AUTOMATA_SOURCE");
+
+const fn parse_u64(text: &str) -> u64 {
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    let mut n: u64 = 0;
+    while i < bytes.len() {
+        let d = bytes[i];
+        if !d.is_ascii_digit() {
+            return 0;
+        }
+        n = n * 10 + (d - b'0') as u64;
+        i += 1;
+    }
+    n
 }
 
 impl TemplateInfo {
@@ -78,6 +110,8 @@ impl TemplateInfo {
         Self {
             version: VERSION.to_string(),
             scene_format: automata_core::scene_file::SCENE_FILE_VERSION,
+            built: ENGINE_BUILT,
+            source: ENGINE_SOURCE.to_string(),
         }
     }
 
@@ -85,8 +119,8 @@ impl TemplateInfo {
     #[must_use]
     pub fn to_ron(&self) -> String {
         format!(
-            "(version: {:?}, scene_format: {})\n",
-            self.version, self.scene_format
+            "(version: {:?}, scene_format: {}, built: {}, source: {:?})\n",
+            self.version, self.scene_format, self.built, self.source
         )
     }
 }
@@ -2491,7 +2525,7 @@ pub fn template_outdated(dir: &Path, target: Target) -> Option<String> {
 pub fn current_template(target: Target, progress: &mut dyn FnMut(Message)) -> Option<PathBuf> {
     let dir = find_template(target)?;
     let Some(why) = template_outdated(&dir, target) else {
-        return Some(dir);
+        return Some(refresh_behind_template(dir, target, progress));
     };
     progress(Message::warn(format!(
         "{why}: downloading the current one…"
@@ -2514,6 +2548,102 @@ pub fn current_template(target: Target, progress: &mut dyn FnMut(Message)) -> Op
         Err(e) => {
             progress(Message::error(e));
             Some(dir)
+        }
+    }
+}
+
+/// The file beside a template folder whose time says when this engine
+/// last looked for a newer one (see [`template_behind`]). Beside it, not
+/// in it: exports copy the folder.
+fn template_checked_file(dir: &Path) -> PathBuf {
+    let mut name = dir.file_name().unwrap_or_default().to_os_string();
+    name.push(".checked");
+    dir.with_file_name(name)
+}
+
+/// How long after looking for a newer template the next look waits: the
+/// published one can lag a new engine while its CI build runs, and each
+/// look downloads it.
+const TEMPLATE_RECHECK: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
+/// Whether the template in `dir` was built from older engine code than
+/// this engine (its games work, but miss the fixes since), and this engine
+/// hasn't looked for a newer one in the last hour. Older means committed
+/// earlier *and* from different engine sources: a commit that only
+/// touched the installer or CI makes a newer engine, not newer templates.
+/// Templates without the stamps count as older; an engine that doesn't
+/// know its own build (built without git) never asks.
+#[must_use]
+pub fn template_behind(dir: &Path) -> bool {
+    if !template_behind_ignoring_checks(dir) {
+        return false;
+    }
+    let checked = std::fs::metadata(template_checked_file(dir))
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok());
+    checked.is_none_or(|ago| ago >= TEMPLATE_RECHECK)
+}
+
+/// [`template_behind`], however recently this engine looked.
+fn template_behind_ignoring_checks(dir: &Path) -> bool {
+    if ENGINE_BUILT == 0 || ENGINE_SOURCE.is_empty() {
+        return false;
+    }
+    let info = template_info(dir);
+    let built = info.as_ref().map_or(0, |i| i.built);
+    let same_source = info.is_some_and(|i| i.source == ENGINE_SOURCE);
+    built < ENGINE_BUILT && !same_source
+}
+
+/// Notes that this engine just looked for a newer template than the one in
+/// `dir` (so [`template_behind`] waits an hour before looking again).
+fn mark_template_checked(dir: &Path) {
+    let _ = std::fs::write(template_checked_file(dir), b"");
+}
+
+/// The template to build with: `dir` (the installed one for `target`), or
+/// the published one, downloaded in its place, when `dir` is
+/// [behind](template_behind) this engine. Either way the look is noted, so
+/// a published template that hasn't caught up yet isn't downloaded again
+/// for an hour. A failed download keeps `dir`: an older template still
+/// builds working games.
+pub fn refresh_behind_template(
+    dir: PathBuf,
+    target: Target,
+    progress: &mut dyn FnMut(Message),
+) -> PathBuf {
+    if !template_behind(&dir) {
+        return dir;
+    }
+    progress(Message::info(format!(
+        "The {} template is from an older build of the engine: downloading the current one…",
+        target.label()
+    )));
+    match download_template(target) {
+        Ok(new) => {
+            mark_template_checked(&new);
+            if template_behind_ignoring_checks(&new) {
+                progress(Message::info(format!(
+                    "The published {} template hasn't caught up with this engine yet (its CI build may still be running); building with it.",
+                    target.label()
+                )));
+            } else {
+                progress(Message::info(format!(
+                    "Installed the current {} template: {}",
+                    target.label(),
+                    new.display()
+                )));
+            }
+            new
+        }
+        Err(e) => {
+            mark_template_checked(&dir);
+            progress(Message::warn(format!(
+                "Couldn't download the current {} template ({e}); building with the installed one.",
+                target.label()
+            )));
+            dir
         }
     }
 }
@@ -3882,6 +4012,8 @@ mod tests {
         let old = TemplateInfo {
             version: "0.1.0".into(),
             scene_format: 1,
+            built: 0,
+            source: String::new(),
         };
         std::fs::write(tpl.join(TEMPLATE_INFO), old.to_ron()).unwrap();
         assert!(template_outdated(&tpl, Target::Linux).is_some());
@@ -3889,10 +4021,62 @@ mod tests {
         let newer = TemplateInfo {
             version: "9.9.9".into(),
             scene_format: info.scene_format + 1,
+            built: 0,
+            source: String::new(),
         };
         std::fs::write(tpl.join(TEMPLATE_INFO), newer.to_ron()).unwrap();
         assert_eq!(template_outdated(&tpl, Target::Linux), None);
         let _ = std::fs::remove_dir_all(&tpl);
+    }
+
+    #[test]
+    fn templates_from_older_engine_builds_are_fetched_again_hourly() {
+        // Built from this checkout, so the engine knows when its code is from.
+        assert_ne!(ENGINE_BUILT, 0, "build.rs stamps AUTOMATA_BUILT from git");
+        assert_eq!(ENGINE_SOURCE.len(), 16, "and AUTOMATA_SOURCE");
+        let tpl = template("behind", Target::Linux, true);
+        // This engine's own: current.
+        assert!(!template_behind(&tpl));
+        // Same version and scene format, older code (the web template
+        // that still walked the old way): behind.
+        let older = TemplateInfo {
+            built: ENGINE_BUILT - 1,
+            source: "0123456789abcdef".into(),
+            ..TemplateInfo::current()
+        };
+        std::fs::write(tpl.join(TEMPLATE_INFO), older.to_ron()).unwrap();
+        assert_eq!(template_info(&tpl), Some(older.clone()));
+        assert_eq!(template_outdated(&tpl, Target::Linux), None);
+        assert!(template_behind(&tpl));
+        // But not when only the installer or CI changed since: same sources.
+        let same = TemplateInfo {
+            built: ENGINE_BUILT - 1,
+            ..TemplateInfo::current()
+        };
+        std::fs::write(tpl.join(TEMPLATE_INFO), same.to_ron()).unwrap();
+        assert!(!template_behind(&tpl));
+        // As is one from before the stamps.
+        std::fs::write(
+            tpl.join(TEMPLATE_INFO),
+            "(version: \"0.1.0\", scene_format: 2)\n",
+        )
+        .unwrap();
+        assert_eq!(template_info(&tpl).map(|i| i.built), Some(0));
+        assert!(template_behind(&tpl));
+        // Looked for a newer one just now: not again for an hour.
+        mark_template_checked(&tpl);
+        assert!(!template_behind(&tpl));
+        // A newer build's template is never behind.
+        std::fs::remove_file(template_checked_file(&tpl)).unwrap();
+        let newer = TemplateInfo {
+            built: ENGINE_BUILT + 1,
+            source: "fedcba9876543210".into(),
+            ..TemplateInfo::current()
+        };
+        std::fs::write(tpl.join(TEMPLATE_INFO), newer.to_ron()).unwrap();
+        assert!(!template_behind(&tpl));
+        let _ = std::fs::remove_dir_all(&tpl);
+        let _ = std::fs::remove_file(template_checked_file(&tpl));
     }
 
     #[test]

@@ -153,6 +153,20 @@ the engine version hasn't changed. Templates from before 0.1.1 don't have
 the file, and count as outdated. If you build with
 `automata-cli build --template DIR`, the same check applies.
 
+`template.ron` also says when the template's engine code was committed
+(`built`). Fixes land between versions, so a template can carry the
+same version and scene format as your engine and still miss them: a web
+build made with an older web template, for example, still walks the old
+way after the walking fixes. When the installed template is from an
+older build than your Oberon or `automata-cli`, Build downloads the
+published one first. "Older" means committed earlier and built from
+different engine sources (`source`, a hash of the engine crates), so a
+commit that only changed the installer doesn't count. It looks at most once an hour, because the
+published template can lag a new engine for a few minutes while CI
+builds it. If the download fails, Build warns you and uses the installed
+template, which still makes working games. Templates without `built`
+count as older.
+
 If a game you exported stops at once with "scene file version … is newer
 than supported version …", it was built from an outdated template. To fix
 it, download the templates again (**Build ▸ Download Export Templates**, or

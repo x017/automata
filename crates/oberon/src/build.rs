@@ -276,7 +276,16 @@ fn template_for(target: Target, log: &mut dyn FnMut(Level, String)) -> Option<Pa
         .as_deref()
         .map(|dir| automata_cli::template_outdated(dir, target))
     {
-        Some(None) => return installed,
+        // Current enough to build with, but maybe from an older build of
+        // the engine (missing its fixes): fetch the published one then.
+        Some(None) => {
+            let dir = installed.expect("Some(None) means a template");
+            return Some(automata_cli::refresh_behind_template(
+                dir,
+                target,
+                &mut |m| log(m.level, m.text),
+            ));
+        }
         Some(Some(why)) => log(
             Level::Warning,
             format!("{why}: downloading the current one…"),
