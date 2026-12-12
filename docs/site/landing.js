@@ -5,7 +5,7 @@
  *   lines light up as they run. The game logic below mirrors the script line
  *   for line (`step`), with a character controller standing in for Rapier.
  * - The install box: Linux and Windows tabs, picked from the platform.
- * - The hero: the dither shader from dither.js, with the sun on the pointer.
+ * - The hero: Conway's Game of Life as pixel art; the pointer draws cells.
  * - The API index: hovering or focusing a call shows it in a real scene,
  *   developing from a one-bit dither.
  * - Small things: reveals, copy buttons, the dithered footer wordmark.
@@ -217,19 +217,106 @@
   if (/mac/.test(platform) && !/iphone|ipad/.test(platform)) $("#install")?.classList.add("is-mac");
   copier($("#copy-install"), () => $('#install [role="tabpanel"]:not([hidden]) pre'));
 
-  // ---------- the hero: the dither shader, with the sun on the pointer ----------
+  // ---------- the hero: Conway's Game of Life, as pixel art ----------
+  // B3/S23 on a torus of 6 px cells. Newborn cells are rust, the living are
+  // ink, and the dead leave a Bayer-dithered trail that fades out. The
+  // pointer draws cells; a click drops a glider. A still soup when motion
+  // is reduced, and paused off screen.
   const art = $("#hero-art");
-  if (art) {
-    const ctl = D ? D.scene($("#scene"), { pixel: 2, time: 3, orbit: 0.15, sun: [0.1, 0.25] }) : { ok: false };
-    if (!ctl.ok) art.classList.add("still");
-    else {
-      art.addEventListener("pointermove", (e) => {
-        const r = art.getBoundingClientRect();
-        ctl.sun(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2);
-      });
-      art.addEventListener("pointerleave", () => ctl.sun(0.1, 0.25));
-      if (matchMedia("(hover: none)").matches) $("#art-hint").textContent = "drag to move the sun";
+  if (art) life(art, $("#life"));
+  function life(box, cv) {
+    const CELL = 6, RUST = "#d9622b", INKC = "#f2f0eb", TRAIL = "#5a5852", FADE = 10;
+    const c = cv.getContext("2d");
+    const bay = D ? D.bayer : (x, y) => ((x * 7 + y * 13) % 16) / 16;
+    const genEl = $("#gen");
+    let cols = 0, rows = 0, cur, next, born, dead, gen = 0, dpr = 1, timer = 0, visible = true, quiet = 0, lastPop = 0;
+    const at = (x, y) => ((y + rows) % rows) * cols + ((x + cols) % cols);
+    function size() {
+      const r = box.getBoundingClientRect();
+      dpr = Math.min(2, devicePixelRatio || 1);
+      cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
+      const nc = Math.max(8, Math.floor(r.width / CELL)), nr = Math.max(8, Math.floor(r.height / CELL));
+      if (nc === cols && nr === rows) { draw(); return; }
+      const old = cur, oc = cols, or = rows;
+      cols = nc; rows = nr;
+      cur = new Uint8Array(cols * rows); next = new Uint8Array(cols * rows);
+      born = new Uint8Array(cols * rows); dead = new Uint8Array(cols * rows).fill(255);
+      if (old) { for (let y = 0; y < Math.min(or, rows); y++) for (let x = 0; x < Math.min(oc, cols); x++) cur[y * cols + x] = old[y * oc + x]; }
+      else soup(0.2);
+      draw();
     }
+    function soup(p) {
+      for (let i = 0; i < cur.length; i++) if (Math.random() < p) { cur[i] = 1; born[i] = 1; }
+    }
+    const GLIDER = [[1, 0], [2, 1], [0, 2], [1, 2], [2, 2]];
+    function glider(cx, cy) {
+      const fx = Math.random() < 0.5 ? 1 : -1, fy = Math.random() < 0.5 ? 1 : -1;
+      for (const [x, y] of GLIDER) { const i = at(cx + (x - 1) * fx, cy + (y - 1) * fy); cur[i] = 1; born[i] = 1; dead[i] = 255; }
+    }
+    function step() {
+      let pop = 0;
+      for (let y = 0; y < rows; y++) {
+        const up = ((y + rows - 1) % rows) * cols, mid = y * cols, dn = ((y + 1) % rows) * cols;
+        for (let x = 0; x < cols; x++) {
+          const l = (x + cols - 1) % cols, r = (x + 1) % cols;
+          const n = cur[up + l] + cur[up + x] + cur[up + r] + cur[mid + l] + cur[mid + r] + cur[dn + l] + cur[dn + x] + cur[dn + r];
+          const i = mid + x, was = cur[i];
+          const live = n === 3 || (was && n === 2) ? 1 : 0;
+          next[i] = live;
+          born[i] = live && !was ? 1 : 0;
+          if (was && !live) dead[i] = 0; else if (!live && dead[i] < 255) dead[i]++;
+          pop += live;
+        }
+      }
+      [cur, next] = [next, cur];
+      gen++;
+      // Keep it alive: when the population settles, gliders fly in.
+      quiet = Math.abs(pop - lastPop) < cols * rows * 0.002 ? quiet + 1 : 0;
+      lastPop = pop;
+      if (quiet > 40 || pop < cols * rows * 0.03) { for (let k = 0; k < 4; k++) glider((Math.random() * cols) | 0, (Math.random() * rows) | 0); quiet = 0; }
+    }
+    function draw() {
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.fillStyle = "#000"; c.fillRect(0, 0, cv.width, cv.height);
+      const s = CELL * dpr, g = Math.max(1, Math.round(dpr)), q = Math.max(1, Math.round(2 * dpr));
+      c.fillStyle = TRAIL;
+      for (let i = 0; i < cur.length; i++) {
+        const a = dead[i];
+        if (cur[i] || a >= FADE) continue;
+        const x = i % cols, y = (i / cols) | 0;
+        if ((1 - a / FADE) * 0.85 > bay(x, y)) c.fillRect(Math.round(x * s + s / 2 - q / 2), Math.round(y * s + s / 2 - q / 2), q, q);
+      }
+      c.fillStyle = INKC;
+      for (let i = 0; i < cur.length; i++) if (cur[i] && !born[i]) c.fillRect(Math.round((i % cols) * s), Math.round(((i / cols) | 0) * s), Math.round(s) - g, Math.round(s) - g);
+      c.fillStyle = RUST;
+      for (let i = 0; i < cur.length; i++) if (cur[i] && born[i]) c.fillRect(Math.round((i % cols) * s), Math.round(((i / cols) | 0) * s), Math.round(s) - g, Math.round(s) - g);
+      if (genEl) genEl.textContent = "gen " + String(gen).padStart(4, "0");
+    }
+    function tick() {
+      timer = 0;
+      if (!visible || document.hidden || reduced) return;
+      step(); draw();
+      timer = setTimeout(() => requestAnimationFrame(tick), 1000 / 12);
+    }
+    const kick = () => { if (!timer && visible && !document.hidden && !reduced) timer = setTimeout(tick, 0); };
+    // Drawing.
+    const cellAt = (e) => { const r = box.getBoundingClientRect(); return [Math.floor((e.clientX - r.left) / CELL), Math.floor((e.clientY - r.top) / CELL)]; };
+    let lastPaint = null;
+    box.addEventListener("pointermove", (e) => {
+      const [x, y] = cellAt(e);
+      if (lastPaint && lastPaint[0] === x && lastPaint[1] === y) return;
+      lastPaint = [x, y];
+      for (let k = 0; k < 3; k++) { const i = at(x + ((Math.random() * 3) | 0) - 1, y + ((Math.random() * 3) | 0) - 1); cur[i] = 1; born[i] = 1; }
+      if (reduced) draw();
+    });
+    box.addEventListener("click", (e) => { const [x, y] = cellAt(e); glider(x, y); draw(); });
+    if ("ResizeObserver" in window) new ResizeObserver(size).observe(box); else addEventListener("resize", size);
+    if ("IntersectionObserver" in window) new IntersectionObserver(([e]) => { visible = e.isIntersecting; kick(); }).observe(box);
+    document.addEventListener("visibilitychange", kick);
+    size();
+    if (reduced) { for (let k = 0; k < 30; k++) step(); draw(); $("#art-hint").textContent = "click to drop a glider"; }
+    else if (matchMedia("(hover: none)").matches) $("#art-hint").textContent = "tap to drop a glider";
+    kick();
   }
 
   // ---------- the API index: each switch develops from a dither ----------
@@ -291,7 +378,7 @@
   const coinsEl = $("#coins");
   const scaleEl = $("#scale");
   const reachEl = $("#reach");
-  const INK = "#f2f0eb", DIM = "#94918a";
+  const INK = "#f2f0eb", RUST = "#d9622b";
   const bayer = D ? D.bayer : () => 0.5;
 
   // Status line: "Reloaded player.py", like Oberon's Console.
@@ -486,11 +573,11 @@
       });
       for (let x = cell(x0) * P; x < x1; x += P) c.fillRect(x, cell(y0) * P, P, P);
     }
-    // One sixteenth of ink, for time.scale.
+    // One sixteenth of rust, for time.scale.
     slowTile = document.createElement("canvas");
     slowTile.width = slowTile.height = Math.round(4 * P * dpr);
     const t = slowTile.getContext("2d");
-    t.fillStyle = "rgba(242,240,235,.35)";
+    t.fillStyle = "rgba(217,98,43,.45)";
     t.fillRect(0, 0, Math.round(P * dpr), Math.round(P * dpr));
     return off;
   }
@@ -515,25 +602,25 @@
     c.font = '11px "Departure Mono", monospace';
     c.textBaseline = "alphabetic";
 
-    // The coin: a disc that spins, half-toned so it reads apart from the player.
+    // The coin: a rust disc that spins, with a dithered core.
     const coin = game.coin;
     const bob = Math.sin(t * 3 + coin.x) * 0.12;
     const cx = X(coin.x), cy = Y(coin.y + bob);
     const r = s * 0.3, rx = Math.max(P * 0.75, r * Math.abs(Math.cos(t * 2.6)));
-    c.fillStyle = INK;
+    c.fillStyle = RUST;
     dither(c, cx - rx, cy - r, cx + rx + P, cy + r + P, (gx, gy) => {
       const u = (gx * P + P / 2 - cx) / rx, v = (gy * P + P / 2 - cy) / r;
       const d = u * u + v * v;
-      return d > 1 ? 0 : d > 0.55 ? 1.01 : 0.5 - (u + v) * 0.15;
+      return d > 1 ? 0 : 1.15 - d * 0.6 - (u + v) * 0.12;
     });
     // Its pickup radius, math.dist(p, c) < 1.0, as dotted pixels.
-    c.fillStyle = "rgba(242,240,235,.3)";
+    c.fillStyle = "rgba(217,98,43,.45)";
     const steps = Math.max(12, Math.round((Math.PI * 2 * s) / (P * 3)));
     for (let i = 0; i < steps; i += 1) {
       const a = (i / steps) * Math.PI * 2 + t * 0.4;
       dot(c, cx + Math.cos(a) * s, cy + Math.sin(a) * s);
     }
-    c.fillStyle = INK;
+    c.fillStyle = RUST;
     c.fillText("Coin", Math.round(cx + s * 0.5), Math.round(cy - s * 0.5));
 
     // The player: an ink capsule, shaded away from where it faces.
@@ -554,14 +641,14 @@
     c.fillStyle = "#000";
     dot(c, px + p.face * pw * 0.2, feet - ph * 0.72);
     if (p.grounded) {
-      c.fillStyle = INK;
+      c.fillStyle = RUST;
       for (let x = px - pw * 0.4; x <= px + pw * 0.4; x += P) dot(c, x, feet + P);
     }
     // character_velocity, drawn as a pixel arrow.
     const vx = p.vx * 0.09 * s, vy = -p.vy * 0.09 * s;
     const ax = px, ay = feet - ph / 2;
     if (Math.hypot(vx, vy) > 6) {
-      c.fillStyle = INK;
+      c.fillStyle = RUST;
       line(c, ax, ay, ax + vx, ay + vy);
       const a = Math.atan2(vy, vx), k = P * 2.4;
       line(c, ax + vx, ay + vy, ax + vx - Math.cos(a - 0.7) * k, ay + vy - Math.sin(a - 0.7) * k);
@@ -573,7 +660,7 @@
     // Sparks and landing puffs.
     for (const k of sparks) {
       const a = 1 - k.t / k.life;
-      c.fillStyle = a > 0.5 ? INK : DIM;
+      c.fillStyle = a > 0.5 ? INK : RUST;
       if (a > bayer(cell(X(k.x)), cell(Y(k.y))) * 0.8) dot(c, X(k.x), Y(k.y));
     }
     for (const d of landPuffs) {

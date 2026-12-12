@@ -30,17 +30,15 @@
   .caret { display: inline-block; width: .42em; height: .74em; margin-left: .08em; background: var(--acc); vertical-align: -.02em; animation: blink 1.1s steps(1) infinite; }
   @keyframes blink { 50% { opacity: 0; } }
   .lede { font-size: clamp(17px, 1.35vw, 19px); line-height: 1.6; color: var(--body); max-width: 44ch; margin: 0 0 36px; }
-  .lede strong { color: var(--ink); font-weight: 500; }
+  .lede strong { color: var(--acc); font-weight: 500; }
   .specs { margin: auto 0 0; display: grid; grid-template-columns: max-content 1fr; border-top: 1px solid var(--line); }
   .specs dt, .specs dd { margin: 0; padding: 11px 0; border-bottom: 1px solid var(--line); }
   .specs dt { font: 400 11px/1.9 var(--pixel); letter-spacing: .08em; text-transform: uppercase; color: var(--dim); padding-right: 32px; }
   .specs dd { font-size: 14.5px; color: var(--ink); }
   .specs dd span { color: var(--dim); }
 
-  .hero-art { margin: 0; position: relative; min-height: 480px; background: #000; border: 1px solid var(--line); overflow: hidden; cursor: crosshair; }
-  .hero-art canvas { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; opacity: 0; transition: opacity .8s var(--ease); }
-  .hero-art canvas.ready { opacity: 1; }
-  .hero-art.still { background: #000 url("img/banner-docs.png") center / cover no-repeat; image-rendering: pixelated; }
+  .hero-art { margin: 0; position: relative; min-height: 480px; background: #000; border: 1px solid var(--line); overflow: hidden; cursor: crosshair; touch-action: pan-y; }
+  .hero-art canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
   .hero-art .cap { position: absolute; z-index: 3; font: 400 10.5px/1 var(--pixel); letter-spacing: .08em; text-transform: uppercase; color: var(--dim); pointer-events: none; background: #000; padding: 5px 7px; }
   .hero-art .tl { top: 10px; left: 10px; color: var(--ink); }
   .hero-art .tr { top: 10px; right: 10px; display: flex; align-items: center; gap: 8px; }
@@ -93,20 +91,20 @@
     counter-increment: ln; content: counter(ln); display: inline-block; width: 3.6em; padding-right: 1.4em; text-align: right;
     font: 400 11px/1 var(--pixel); color: #46453f; user-select: none; transition: color .25s;
   }
-  .ln.run { background: linear-gradient(90deg, var(--acc-dim), rgba(242, 240, 235, .03) 70%, transparent); }
+  .ln.run { background: linear-gradient(90deg, var(--acc-dim), rgba(217, 98, 43, .03) 70%, transparent); }
   .ln.run::before { color: var(--acc); }
-  .ln.hit { background: rgba(242, 240, 235, .24); transition: none; }
+  .ln.hit { background: rgba(217, 98, 43, .28); transition: none; }
   .ln.hit::before { color: var(--acc); }
   .code .c, .ln.off .tx, .ln.off .tx * { color: #64625c; font-weight: 400; }
   .ghost { font: 400 11px/1 var(--pixel); color: var(--dim); margin-left: 2em; user-select: none; }
   .ghost:empty { display: none; }
   .num {
-    font: inherit; color: #000; background: var(--ink); border: 0; padding: 0 .3em; margin: 0 -.05em;
+    font: inherit; color: #000; background: var(--acc); border: 0; padding: 0 .3em; margin: 0 -.05em;
     cursor: ew-resize; touch-action: none; line-height: inherit; vertical-align: baseline;
   }
-  .num:hover, .num.drag { background: var(--dim); }
+  .num:hover, .num.drag { background: var(--ink); }
   .hash {
-    font: inherit; color: var(--acc); background: transparent; border: 1px dashed rgba(242, 240, 235, .5);
+    font: inherit; color: var(--acc); background: transparent; border: 1px dashed rgba(217, 98, 43, .6);
     padding: 0 .15em; margin: 0 .1em 0 -.25em; cursor: pointer; line-height: 1.25; vertical-align: baseline; white-space: pre;
   }
   .hash:hover { background: var(--acc-dim); }
@@ -127,14 +125,14 @@
   .chip.drv { margin-left: auto; }
   .chip.drv span.you { color: var(--acc); }
   .chip.warn { color: var(--ink); border-color: var(--ink); }
-  .chip.slow { color: var(--acc); border-color: rgba(242, 240, 235, .5); }
+  .chip.slow { color: var(--acc); border-color: rgba(217, 98, 43, .6); }
   .gamehint { position: absolute; left: 12px; bottom: 10px; right: 12px; margin: 0; font: 400 10.5px/1.5 var(--pixel); letter-spacing: .04em; color: var(--faint); pointer-events: none; }
   .gamehint b { color: var(--dim); font-weight: 400; }
   .waiting-veil { display: none; }
   .ide.waiting .waiting-veil { display: grid; place-items: center; position: absolute; inset: 0; background: rgba(0, 0, 0, .6); }
   .ide-foot { display: flex; flex-wrap: wrap; gap: 10px 26px; align-items: center; padding: 12px 16px; border-top: 1px solid var(--line); font: 400 10.5px/1 var(--pixel); letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
   .ide-foot .tip { display: inline-flex; gap: 9px; align-items: center; }
-  .ide-foot .tip i { font: normal 400 12px/1 var(--mono); color: var(--acc); border: 1px dashed rgba(242, 240, 235, .5); padding: 3px 6px; text-transform: none; }
+  .ide-foot .tip i { font: normal 400 12px/1 var(--mono); color: var(--acc); border: 1px dashed rgba(217, 98, 43, .6); padding: 3px 6px; text-transform: none; }
   .ide-foot #reset { margin-left: auto; }
   .after { margin: 18px 0 0; font-size: 15px; color: var(--dim); max-width: 80ch; }
   .after a { color: var(--ink); text-underline-offset: 3px; }
@@ -172,7 +170,7 @@
   .lt b { color: var(--ink); font-weight: 500; font-size: 17px; }
   .lt .label { color: var(--faint); }
   .lt .lang { font: 400 11px/1 var(--pixel); letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
-  .you .lang { color: var(--acc); }
+  .engine .lang { color: var(--acc); }
   .lb { padding: 22px 22px; }
   .files { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
   .file { font: 400 12.5px/1 var(--mono); color: var(--ink); border: 1px solid var(--line-2); padding: 7px 9px; }
@@ -189,7 +187,7 @@
   .crate .nm { font: 400 13px/1.3 var(--mono); color: var(--ink); }
   .crate .on { font: 400 10.5px/1 var(--pixel); letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
   .crate p { margin: 2px 0 8px; font-size: 14px; line-height: 1.5; color: var(--dim); }
-  .crate .api { margin-top: auto; font: 400 12px/1 var(--mono); color: var(--ink); }
+  .crate .api { margin-top: auto; font: 400 12px/1 var(--mono); color: var(--acc); }
   .stack-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 32px; margin-top: 22px; font-size: 15px; color: var(--dim); }
 
   /* --------------------------------------------------------------- oberon */
@@ -346,12 +344,12 @@
             <dt>Targets</dt><dd>Linux, Windows, macOS, Android, Web <span>&middot; and a server</span></dd>
           </dl>
         </div>
-        <figure class="hero-art ticks" id="hero-art" aria-label="A one-bit dithered 3D scene of blocks and spinning coins, rendered live in the browser.">
-          <canvas id="scene" aria-hidden="true"></canvas>
-          <span class="cap tl">fig.0 &nbsp;scene.frag</span>
-          <span class="cap tr"><i></i>live</span>
-          <span class="cap bl">ray-marched &middot; bayer 8&times;8 &middot; 1-bit</span>
-          <span class="cap br" id="art-hint">move the pointer to move the sun</span>
+        <figure class="hero-art ticks" id="hero-art" aria-label="Conway's Game of Life running as pixel art: cells are born in rust, live in ink, and leave a dithered trail when they die. Drawing with the pointer adds cells.">
+          <canvas id="life" aria-hidden="true"></canvas>
+          <span class="cap tl">fig.0 &nbsp;life &middot; b3/s23</span>
+          <span class="cap tr"><i></i><span id="gen">gen 0000</span></span>
+          <span class="cap bl">born rust &middot; live ink &middot; dead dither</span>
+          <span class="cap br" id="art-hint">draw with the pointer</span>
         </figure>
       </div>
 

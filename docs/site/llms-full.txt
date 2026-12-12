@@ -19485,17 +19485,19 @@ page styles and scripts live in `scripts/site/` and are copied into
 
 **One design system.** The landing page and the docs share
 `docs/site/site.css`: ink (`#f2f0eb`) on near-black, hairlines, square
-corners, corner ticks on framed boxes, and no colour at all: emphasis
-(`--acc`, for things that run or that you press) is full ink, and everything
-else steps down through greys. Type is Doto (a
+corners, corner ticks on framed boxes, and one colour, rust (`--acc`,
+`#d9622b`), for what runs, what is live and what you press; everything else
+is ink stepping down through greys. Type is Doto (a
 dot-matrix face) for headlines, Departure Mono (a pixel monospace) for
 labels and the interface, Geist for reading and Geist Mono for code. All are
 OFL and vendored in `docs/site/fonts/` with their licences. Doto draws stops
 as small crosses, so headline punctuation is set in Departure Mono
 (`<span class="pd">`; `build_site.py` does it for page titles).
 
-The art is one-bit, ordered (Bayer 8x8) dithering from `docs/site/dither.js`:
-the live ray-marched scene in the landing hero (the pointer moves the sun),
+The landing hero is Conway's Game of Life as pixel art (`life()` in
+`landing.js`): cells are born rust, live in ink and leave a dithered trail;
+the pointer draws cells and a click drops a glider. The rest of the art is
+one-bit, ordered (Bayer 8x8) dithering from `docs/site/dither.js`:
 screenshots that develop from a dither as they scroll in (`develop`) or swap
 in place (`reveal`), and the dithered footer wordmark. The docs section
 banners in `docs/site/img/` are stills of the same shader, exported with

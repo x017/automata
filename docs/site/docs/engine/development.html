@@ -102,16 +102,18 @@ page styles and scripts live in <code>scripts/site/</code> and are copied into
 <code>docs/site/docs/_static/</code>.</p>
 <p><strong>One design system.</strong> The landing page and the docs share
 <code>docs/site/site.css</code>: ink (<code>#f2f0eb</code>) on near-black, hairlines, square
-corners, corner ticks on framed boxes, and no colour at all: emphasis
-(<code>--acc</code>, for things that run or that you press) is full ink, and everything
-else steps down through greys. Type is Doto (a
+corners, corner ticks on framed boxes, and one colour, rust (<code>--acc</code>,
+<code>#d9622b</code>), for what runs, what is live and what you press; everything else
+is ink stepping down through greys. Type is Doto (a
 dot-matrix face) for headlines, Departure Mono (a pixel monospace) for
 labels and the interface, Geist for reading and Geist Mono for code. All are
 OFL and vendored in <code>docs/site/fonts/</code> with their licences. Doto draws stops
 as small crosses, so headline punctuation is set in Departure Mono
 (<code>&lt;span class=&quot;pd&quot;&gt;</code>; <code>build_site.py</code> does it for page titles).</p>
-<p>The art is one-bit, ordered (Bayer 8x8) dithering from <code>docs/site/dither.js</code>:
-the live ray-marched scene in the landing hero (the pointer moves the sun),
+<p>The landing hero is Conway's Game of Life as pixel art (<code>life()</code> in
+<code>landing.js</code>): cells are born rust, live in ink and leave a dithered trail;
+the pointer draws cells and a click drops a glider. The rest of the art is
+one-bit, ordered (Bayer 8x8) dithering from <code>docs/site/dither.js</code>:
 screenshots that develop from a dither as they scroll in (<code>develop</code>) or swap
 in place (<code>reveal</code>), and the dithered footer wordmark. The docs section
 banners in <code>docs/site/img/</code> are stills of the same shader, exported with
