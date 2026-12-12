@@ -7,7 +7,7 @@ build-backend = "maturin"
 name = "automata-engine"
 description = "AUTOMATA game engine — Python bindings"
 requires-python = ">=3.10"
-license = { text = "MIT OR Apache-2.0" }
+license = { text = "MIT" }
 # Version lives in Cargo.toml; maturin reads it from there.
 dynamic = ["version"]
 

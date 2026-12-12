@@ -8,7 +8,7 @@ description = "AUTOMATA on Android: the Python module with an SDL3 window driver
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.86"
-license = "MIT OR Apache-2.0"
+license = "MIT"
 publish = false
 
 [lib]

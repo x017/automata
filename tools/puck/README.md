@@ -152,4 +152,4 @@ Puck is a self-contained package. It lives in the engine's repository under
 
 ## License
 
-MIT or Apache-2.0, at your option.
+MIT. See [LICENSE](LICENSE).

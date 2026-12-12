@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Visual editor for the AUTOMATA game engine"
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT OR Apache-2.0" }
+license = { text = "MIT" }
 # NOTE: `automata-engine` is intentionally NOT a dependency here — it is a
 # locally built wheel (maturin), not on PyPI. Build and install it first:
 #   maturin build --release --manifest-path crates/automata-python/Cargo.toml

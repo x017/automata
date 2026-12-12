@@ -9,7 +9,7 @@ build-backend = "maturin"
 name = "automata-engine"
 description = "AUTOMATA game engine — Python bindings (web, Pyodide)"
 requires-python = ">=3.10"
-license = { text = "MIT OR Apache-2.0" }
+license = { text = "MIT" }
 dynamic = ["version"]
 
 [tool.maturin]
