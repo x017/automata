@@ -159,10 +159,19 @@ __all__ = [
 
 
 def _vec(v, n):
-    t = tuple(float(x) for x in v)
+    t = tuple(map(float, v))
     if len(t) != n:
         raise ValueError(f"expected {n} numbers, got {len(t)}")
     return t
+
+
+def _vec3_prefix(v):
+    """The first three numbers of ``v`` as floats (a ray's origin or
+    direction)."""
+    if type(v) is tuple and len(v) == 3:
+        x, y, z = v
+        return (float(x), float(y), float(z))
+    return _vec(tuple(v)[:3], 3)
 
 
 def _tuple(v):
@@ -1581,6 +1590,35 @@ class EntityJoint:
         return f"Joint({self._e.name!r}, {self.kind})"
 
 
+# What an entity's writes can be without touching any of its components
+# (every component request marks the entity with its own key).
+_PLAIN_DIRTY = frozenset(("p", "r", "s", "v", "cam", "hid", "sol", "ts", "attrs", "att"))
+
+# What `Entity._begin` resets every frame (besides its record, values
+# and dirty set).
+_FRAME_RESET = {
+    "_attrs": None,
+    "_audio": None,
+    "_anim": None,
+    "_anim_st": None,
+    "_joint_st": None,
+    "_joint_read": False,
+    "_joint_w": None,
+    "_zone_st": None,
+    "_zone_read": False,
+    "_zone_w": None,
+    "_hv_w": None,
+    "_veh_st": None,
+    "_veh_read": False,
+    "_veh_w": None,
+    "_nav_w": None,
+    "_rag_w": None,
+    "_spr_w": None,
+    "_video_w": None,
+    "_drop": None,
+}
+
+
 class Entity:
     """A scene entity as seen by a script.
 
@@ -1624,37 +1662,21 @@ class Entity:
 
     def _begin(self, record):
         """Starts a frame from a fresh record."""
-        self._record = record
-        self._vals = {}
-        self._attrs = None
-        self._dirty = set()
-        self._audio = None
-        self._anim = None
-        self._anim_st = None
-        self._joint_st = None
-        self._joint_read = False
-        self._joint_w = None
-        self._zone_st = None
-        self._zone_read = False
-        self._zone_w = None
-        self._hv_w = None
-        self._veh_st = None
-        self._veh_read = False
-        self._veh_w = None
-        self._nav_w = None
-        self._rag_w = None
-        self._spr_w = None
-        self._video_w = None
-        self._drop = None
-        self.name = record.get("name") or ""
-        self.script = record.get("script")
+        d = self.__dict__
+        d.update(_FRAME_RESET)
+        d["_record"] = record
+        d["_vals"] = {}
+        d["_dirty"] = set()
+        d["name"] = record.get("name") or ""
+        d["script"] = record.get("script")
 
     def _read(self, key, default=None):
-        v = self._vals.get(key, _MISSING)
+        vals = self._vals
+        v = vals.get(key, _MISSING)
         if v is _MISSING:
             v = self._record.get(key)
             v = default if v is None else _tuple(v)
-            self._vals[key] = v
+            vals[key] = v
         return v
 
     def _write(self, key, value):
@@ -1826,8 +1848,11 @@ class Entity:
     def attributes(self) -> Attributes:
         """Custom values from the Inspector; read and write like a dict."""
         if self._attrs is None:
-            raw = self._record.get("attrs") or {}
-            self._attrs = Attributes(self, {k: _tuple(v) for k, v in raw.items()})
+            raw = self._record.get("attrs")
+            attrs = self._attrs = Attributes(self, raw or {})
+            for k, v in attrs.items():
+                if type(v) is list:  # from a JSON record (Oberon)
+                    dict.__setitem__(attrs, k, tuple(v))
         return self._attrs
 
     @attributes.setter
@@ -2002,10 +2027,31 @@ class Entity:
         self._dirty.add("despawn")
 
     def _writes(self):
-        if not self._dirty:
+        d = self._dirty
+        if not d:
             return None
         w = {"id": self.id}
-        d = self._dirty
+        if not d <= _PLAIN_DIRTY:
+            self._feature_writes(w, d)
+        vals = self._vals
+        for key in ("p", "r", "s", "v", "cam"):
+            if key in d and vals.get(key) is not None:
+                w[key] = vals[key]
+        if "hid" in d:
+            w["hid"] = bool(vals.get("hid"))
+        if "sol" in d:
+            w["sol"] = bool(vals.get("sol"))
+        if "ts" in d:
+            w["ts"] = vals.get("ts")
+        if "attrs" in d and self._attrs is not None:
+            w["attrs"] = dict(self._attrs)
+        if "att" in d:
+            w["att"] = vals.get("att")
+        return w
+
+    def _feature_writes(self, w, d):
+        """Adds what was asked of its components (audio, animation, joint,
+        zone, ...) to ``w``."""
         if "despawn" in d:
             w["despawn"] = True
         if self._audio is not None:
@@ -2030,20 +2076,6 @@ class Entity:
             w["vid"] = [list(op) for op in self._video_w]
         if self._drop is not None:
             w["drop"] = self._drop
-        for key in ("p", "r", "s", "v", "cam"):
-            if key in d and self._vals.get(key) is not None:
-                w[key] = self._vals[key]
-        if "hid" in d:
-            w["hid"] = bool(self._vals.get("hid"))
-        if "sol" in d:
-            w["sol"] = bool(self._vals.get("sol"))
-        if "ts" in d:
-            w["ts"] = self._vals.get("ts")
-        if "attrs" in d and self._attrs is not None:
-            w["attrs"] = dict(self._attrs)
-        if "att" in d:
-            w["att"] = self._vals.get("att")
-        return w
 
     def __repr__(self):
         return f"Entity({self.name!r})"
@@ -3382,12 +3414,12 @@ class Physics:
         back. Pass the player (a ``NetPlayer``, their id, or an entity
         they own, such as the shooter); elsewhere it changes nothing.
         """
-        o = _vec(tuple(origin)[:3], 3)
-        d = _vec(tuple(direction)[:3], 3)
-        length = math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2])
+        o = _vec3_prefix(origin)
+        dx, dy, dz = _vec3_prefix(direction)
+        length = math.sqrt(dx * dx + dy * dy + dz * dz)
         if length < 1e-9:
             return None
-        d = (d[0] / length, d[1] / length, d[2] / length)
+        d = (dx / length, dy / length, dz / length)
         ignore_id = getattr(ignore, "id", ignore)
         if ignore_id is not None:
             ignore_id = self._host._driver_id(ignore_id)
@@ -12647,6 +12679,8 @@ class ScriptHost:
         self._deliver_shot_hits()
         if self._timers:
             self._tick_timers(t.delta)
+        started = self.started
+        world_delta = t._world_delta
         for e in list(self.entities.values()):
             if not e.script:
                 continue
@@ -12654,9 +12688,10 @@ class ScriptHost:
             if s is None:
                 continue
             # Its own seconds while its script runs (a time_scale).
-            t.delta = self._delta_for(e)
-            if e.id not in self.started:
-                self.started.add(e.id)
+            own = e._read("ts")
+            t.delta = world_delta if own is None else t.real_delta * float(own)
+            if e.id not in started:
+                started.add(e.id)
                 self.call(s, "start", e)
                 if s.broken:
                     continue
@@ -12775,17 +12810,20 @@ class ScriptHost:
         self.entities = {}
         self._by_name = {}
         counts = self._name_count = {}
+        entities, by_name, public_of = self.entities, self._by_name, self._public_of
         for record in records:
             eid = record.get("id")
-            eid = self._public_of.get(eid, eid)
+            if public_of:
+                eid = public_of.get(eid, eid)
             e = old.get(eid)
             if e is None:
                 e = Entity(self, eid)
             e._begin(record)
-            self.entities[eid] = e
-            counts[e.name] = counts.get(e.name, 0) + 1
-            if e.name and e.name not in self._by_name:
-                self._by_name[e.name] = e
+            entities[eid] = e
+            name = e.name
+            counts[name] = counts.get(name, 0) + 1
+            if name and name not in by_name:
+                by_name[name] = e
         if self._real_of:
             for sid in [sid for sid in self._real_of if sid not in self.entities]:
                 self._public_of.pop(self._real_of.pop(sid), None)

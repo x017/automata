@@ -959,7 +959,7 @@ fn mark_network_spawn(
 
 /// One entity's start-of-frame state, as seen by the update callback.
 #[derive(Debug, Clone)]
-struct EntitySnapshot {
+pub struct EntitySnapshot {
     id: EntityId,
     name: Option<String>,
     transform: Option<Transform>,
@@ -1019,7 +1019,7 @@ fn hit_volume_snapshot(
 #[pyclass(name = "SceneView", unsendable, module = "automata._core")]
 #[derive(Debug, Clone)]
 pub struct SceneView {
-    snapshot: Vec<EntitySnapshot>,
+    snapshot: Vec<Rc<EntitySnapshot>>,
     writes: WriteQueue,
     /// What the previous frame's spawns made (see [`FrameWrites::spawned`]).
     spawned: Vec<u64>,
@@ -1043,7 +1043,7 @@ impl SceneView {
             .iter()
             .map(
                 |(id, name, transform, velocity, camera, attributes, script, audio)| {
-                    EntitySnapshot {
+                    Rc::new(EntitySnapshot {
                         id,
                         name: name.map(|n| n.0.clone()),
                         transform: transform.copied(),
@@ -1105,7 +1105,7 @@ impl SceneView {
                             .get::<&automata_scene::TimeScale>(id)
                             .ok()
                             .map(|t| t.scale),
-                    }
+                    })
                 },
             )
             .collect();
@@ -1149,6 +1149,41 @@ impl SceneView {
             .collect();
         let list = pyo3::types::PyList::new(py, views)?;
         Ok(list.as_any().try_iter()?.unbind().into_any())
+    }
+
+    /// Every entity alive at the start of the frame with what the script
+    /// runner reads of each every frame, in one call: `(view, id, name,
+    /// script, time_scale, flags)`, where flags has bit 1 for an animation,
+    /// 2 for a joint and 4 for a hit volume. (Internal: what
+    /// `automata.scripting` uses instead of asking each view.)
+    #[allow(clippy::type_complexity)]
+    #[pyo3(name = "_rows")]
+    fn frame_rows(
+        &self,
+    ) -> Vec<(
+        EntityView,
+        u64,
+        Option<String>,
+        Option<String>,
+        Option<f32>,
+        u8,
+    )> {
+        self.snapshot
+            .iter()
+            .map(|e| {
+                let flags = u8::from(e.animation.is_some())
+                    | (u8::from(e.joint.is_some()) << 1)
+                    | (u8::from(e.hit_volume.is_some()) << 2);
+                (
+                    EntityView::from_snapshot(e, Rc::clone(&self.writes)),
+                    e.id.to_bits().get(),
+                    e.name.clone(),
+                    e.script.clone(),
+                    e.time_scale,
+                    flags,
+                )
+            })
+            .collect()
     }
 
     /// The names of all named entities at the start of the frame.
@@ -1293,57 +1328,30 @@ impl SceneView {
 #[derive(Debug, Clone)]
 pub struct EntityView {
     id: u64,
-    name: Option<String>,
-    transform: Option<Transform>,
-    character_velocity: Option<CharacterVelocity>,
-    camera_3d: Option<Camera3D>,
-    attributes: AttributeMap,
-    script: Option<String>,
-    audio_source: Option<automata_core::AudioSource>,
-    video_player: Option<automata_core::VideoPlayer>,
-    network_object: Option<automata_core::NetworkObject>,
-    net: Option<automata_core::NetIdentity>,
-    animation: Option<automata_scene::AnimationState>,
-    joint: Option<(automata_physics::Joint, automata_physics::JointState)>,
-    zone: Option<automata_physics::ForceZone>,
-    hit_volume: Option<HitVolumeSnapshot>,
-    vehicle: Option<(automata_physics::Vehicle, automata_physics::VehicleState)>,
-    attached: Option<(String, String)>,
-    nav_agent: Option<automata_nav::NavAgent>,
-    ragdoll: Option<automata_scene::RagdollStatus>,
-    sprite: Option<automata_scene::Sprite2D>,
-    hidden: bool,
-    solid: bool,
-    time_scale: Option<f32>,
+    /// The frame's snapshot of the entity, shared by every view of it
+    /// (copied only when a view edits it: see `DerefMut`).
+    snap: Rc<EntitySnapshot>,
     writes: WriteQueue,
 }
 
+impl std::ops::Deref for EntityView {
+    type Target = EntitySnapshot;
+    fn deref(&self) -> &EntitySnapshot {
+        &self.snap
+    }
+}
+
+impl std::ops::DerefMut for EntityView {
+    fn deref_mut(&mut self) -> &mut EntitySnapshot {
+        Rc::make_mut(&mut self.snap)
+    }
+}
+
 impl EntityView {
-    fn from_snapshot(snapshot: &EntitySnapshot, writes: WriteQueue) -> Self {
+    fn from_snapshot(snapshot: &Rc<EntitySnapshot>, writes: WriteQueue) -> Self {
         Self {
             id: snapshot.id.to_bits().get(),
-            name: snapshot.name.clone(),
-            transform: snapshot.transform,
-            character_velocity: snapshot.character_velocity,
-            camera_3d: snapshot.camera_3d,
-            attributes: snapshot.attributes.clone(),
-            script: snapshot.script.clone(),
-            audio_source: snapshot.audio_source.clone(),
-            video_player: snapshot.video_player.clone(),
-            network_object: snapshot.network_object.clone(),
-            net: snapshot.net.clone(),
-            animation: snapshot.animation.clone(),
-            joint: snapshot.joint.clone(),
-            zone: snapshot.zone.clone(),
-            hit_volume: snapshot.hit_volume.clone(),
-            vehicle: snapshot.vehicle.clone(),
-            attached: snapshot.attached.clone(),
-            nav_agent: snapshot.nav_agent.clone(),
-            ragdoll: snapshot.ragdoll.clone(),
-            sprite: snapshot.sprite.clone(),
-            hidden: snapshot.hidden,
-            solid: snapshot.solid,
-            time_scale: snapshot.time_scale,
+            snap: Rc::clone(snapshot),
             writes,
         }
     }
@@ -1514,6 +1522,45 @@ impl EntityView {
         let map = map_from_py(values)?;
         self.writes.borrow_mut().attributes.insert(self.id, map);
         Ok(())
+    }
+
+    /// The start-of-frame attributes as a new dict. (Internal: the script
+    /// runner's fast read, without the live `attributes` mapping.)
+    #[pyo3(name = "_attrs_dict")]
+    fn attrs_dict<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, pyo3::types::PyDict>> {
+        let dict = pyo3::types::PyDict::new(py);
+        for (key, value) in &self.attributes {
+            dict.set_item(key, crate::attributes::value_to_py(py, value)?)?;
+        }
+        Ok(dict)
+    }
+
+    /// `transform.position` without making a `TransformRef`, or `None`
+    /// without a transform. (Internal: the script runner's fast read.)
+    #[pyo3(name = "_position")]
+    fn fast_position(&self) -> Option<(f32, f32, f32)> {
+        let base = self.transform?;
+        let p = self
+            .writes
+            .borrow()
+            .transforms
+            .get(&self.id)
+            .map_or(base.position, |t| t.position);
+        Some((p.x, p.y, p.z))
+    }
+
+    /// Sets `transform.position` without making a `TransformRef`: false
+    /// (and nothing set) without a transform. (Internal: the script
+    /// runner's fast write.)
+    #[pyo3(name = "_set_position")]
+    fn set_fast_position(&self, position: (f32, f32, f32)) -> bool {
+        let Some(base) = self.transform else {
+            return false;
+        };
+        let mut writes = self.writes.borrow_mut();
+        let entry = writes.transforms.entry(self.id).or_insert(base);
+        entry.position = glam::Vec3::new(position.0, position.1, position.2);
+        true
     }
 
     /// Path of the behaviour script attached in Oberon, or `None`.

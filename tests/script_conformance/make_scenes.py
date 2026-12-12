@@ -33,6 +33,7 @@ def scenes():
 
     s = at.Scene()
     s.add(scripted("Mover", "mover.py"))
+    s.add(scripted("Slider", "slider.py"))
     yield "transform", s
 
     s = at.Scene()

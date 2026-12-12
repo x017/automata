@@ -110,25 +110,33 @@ def _qinv(q):
     return (-q[0], -q[1], -q[2], q[3])
 
 
+_AXES = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+_NEG_AXES = ((-1.0, 0.0, 0.0), (0.0, -1.0, 0.0), (0.0, 0.0, -1.0))
+_NO_TURN = (0.0, 0.0, 0.0, 1.0)
+
+
 def _ray_box(o, d, h):
     """Slab test in box space; returns (t, normal) or None."""
     tmin, tmax = -math.inf, math.inf
     n_enter = None
-    for i in range(3):
-        if abs(d[i]) < 1e-12:
-            if o[i] < -h[i] or o[i] > h[i]:
+    for i in (0, 1, 2):
+        di, oi, hi = d[i], o[i], h[i]
+        if -1e-12 < di < 1e-12:
+            if oi < -hi or oi > hi:
                 return None
             continue
-        t1 = (-h[i] - o[i]) / d[i]
-        t2 = (h[i] - o[i]) / d[i]
-        sign = -1.0
+        t1 = (-hi - oi) / di
+        t2 = (hi - oi) / di
         if t1 > t2:
             t1, t2 = t2, t1
-            sign = 1.0
-        if t1 > tmin:
+            if t1 > tmin:
+                tmin = t1
+                n_enter = _AXES[i]
+        elif t1 > tmin:
             tmin = t1
-            n_enter = tuple(sign if j == i else 0.0 for j in range(3))
-        tmax = min(tmax, t2)
+            n_enter = _NEG_AXES[i]
+        if t2 < tmax:
+            tmax = t2
         if tmin > tmax:
             return None
     if tmax < 0:
@@ -317,6 +325,13 @@ def _hit_shape(s, o, d, meshes):
     if kind == "ball":
         return _ray_sphere(o, d, c, s[5])
     q = (s[5], s[6], s[7], s[8])
+    if q == _NO_TURN:  # most colliders aren't turned: no rotating there and back
+        lo = (o[0] - c[0], o[1] - c[1], o[2] - c[2])
+        if kind == "box":
+            return _ray_box(lo, d, (s[9], s[10], s[11]))
+        if kind == "mesh":
+            return _ray_mesh(lo, d, (meshes or {}).get(s[9]))
+        return _ray_capsule(lo, d, s[9], s[10])
     qi = _qinv(q)
     lo = _qrot(qi, (o[0] - c[0], o[1] - c[1], o[2] - c[2]))
     ld = _qrot(qi, d)
@@ -496,8 +511,8 @@ def raycast_shapes(
     a :class:`Mesh` in ``meshes``. Pass a :class:`ShapeIndex` of the same
     shapes to reuse it across rays.
     """
-    o = tuple(float(v) for v in origin)[:3]
-    d = tuple(float(v) for v in direction)[:3]
+    o = tuple(map(float, origin))[:3]
+    d = tuple(map(float, direction))[:3]
     length = math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2])
     if length < 1e-9:
         return None

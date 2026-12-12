@@ -408,3 +408,52 @@ def test_load_scene_switches_levels_while_running():
     # Outside the loop, load_scene applies at once again.
     game2 = at.Game(headless=True)
     game2.load_scene(_level("solo", floor=False))
+
+
+def test_the_script_runners_fast_reads_match_the_views():
+    # `automata.scripting` reads every entity through `SceneView._rows` and
+    # the views' `_attrs_dict`, `_position` and `_set_position`: they must
+    # answer what the public views do.
+    game = make_game()
+    mover = at.Entity("mover").add(at.Transform(position=(1.0, 2.0, 3.0)))
+    mover.attributes["hp"] = 5
+    mover.attributes["aim"] = (0.0, 1.0, 0.0)
+    mover.script = "mover.py"
+    bare = at.Entity("bare")
+    game.load_scene(at.Scene().add(mover).add(bare))
+    frames = []
+
+    def update(ctx):
+        rows = ctx.scene._rows()
+        views = list(ctx.scene)
+        assert [r[1] for r in rows] == [v.id for v in views]
+        by_name = {r[2]: r for r in rows}
+        view, eid, name, script, time_scale, flags = by_name["mover"]
+        assert (eid, script, time_scale, flags) == (view.id, "mover.py", None, 0)
+        assert view._attrs_dict() == dict(view.attributes.items())
+        assert view._attrs_dict()["aim"] == (0.0, 1.0, 0.0)
+        assert view._position() == view.transform.position
+        assert view._set_position((4.0, 5.0, 6.0))
+        # Writes show in later reads that frame, through either door.
+        assert view._position() == view.transform.position == (4.0, 5.0, 6.0)
+        bare_view = by_name["bare"][0]
+        assert bare_view._position() is None and not bare_view._set_position((1.0, 1.0, 1.0))
+        frames.append(ctx.time.frame)
+
+    game.run(update, max_frames=2)
+    assert len(frames) == 2
+
+
+def test_a_view_edit_stays_with_that_view():
+    # Views share the frame's snapshot; one that edits it gets its own copy.
+    game = make_game()
+    e = at.Entity("slow").add(at.Transform())
+    game.load_scene(at.Scene().add(e))
+
+    def update(ctx):
+        first, second = ctx.scene["slow"], ctx.scene["slow"]
+        first.time_scale = 0.5
+        assert first.time_scale == 0.5
+        assert second.time_scale is None
+
+    game.run(update, max_frames=1)

@@ -198,15 +198,29 @@ class _EngineKeys:
                 list(raw.buttons_just_released))
 
 
+# Writes that only set these need none of `apply`'s component handling.
+_PLAIN_WRITES = frozenset(("id", "p", "r", "s", "v", "hid", "sol", "ts", "cam", "attrs"))
+
+
 class _ViewRecord:
-    """One entity's start-of-frame values, read lazily from its view."""
+    """One entity's start-of-frame values, read lazily from its view.
 
-    __slots__ = ("view", "_backend", "_t")
+    What the runner reads of every entity every frame (id, name, script,
+    time scale, and whether it has an animation, a joint or a hit volume)
+    comes in ``row``, fetched for the whole scene in one call
+    (``SceneView._rows``); the rest is asked of the view when a script
+    wants it.
+    """
 
-    def __init__(self, view: Any, backend: "_EngineBackend") -> None:
+    __slots__ = ("view", "_backend", "_t", "_id", "_name", "_script", "_ts", "_flags")
+
+    def __init__(self, view: Any, backend: "_EngineBackend", row: Any = None) -> None:
         self.view = view
         self._backend = backend
         self._t: Any = False
+        if row is None:
+            row = (view, int(view.id), view.name, view.script, view.time_scale, 7)
+        _, self._id, self._name, self._script, self._ts, self._flags = row
 
     def _transform(self) -> Any:
         if self._t is False:
@@ -214,16 +228,24 @@ class _ViewRecord:
         return self._t
 
     def get(self, key: str) -> Any:
-        v = self.view
+        # The keys asked of every entity every frame first.
         if key == "id":
-            return int(v.id)
+            return self._id
         if key == "name":
-            return v.name
+            return self._name
         if key == "script":
-            return self._backend.resolve(v.script)
+            return self._backend.resolve(self._script)
+        if key == "anim" and not self._flags & 1:
+            return None
+        if key == "joint" and not self._flags & 2:
+            return None
+        if key == "hv" and not self._flags & 4:
+            return None
+        if key == "ts":
+            return self._ts
+        v = self.view
         if key == "p":
-            t = self._transform()
-            return None if t is None else t.position
+            return v._position()
         if key == "r":
             t = self._transform()
             return None if t is None else t.rotation_euler
@@ -241,7 +263,7 @@ class _ViewRecord:
             c = v.camera_3d
             return None if c is None else (*c.position, *c.target, c.fov)
         if key == "attrs":
-            return dict(v.attributes.items())
+            return v._attrs_dict()
         if key == "snd":
             return v.audio_source
         if key == "anim":
@@ -304,8 +326,6 @@ class _ViewRecord:
             return not v.visible
         if key == "sol":
             return v.solid
-        if key == "ts":
-            return v.time_scale
         if key == "view":
             return v
         return None
@@ -332,7 +352,10 @@ class _EngineBackend(api.Backend):
     def begin(self, ctx: Any) -> List[_ViewRecord]:
         self.ctx = ctx
         self.keys.begin(ctx)
-        return [_ViewRecord(view, self) for view in ctx.scene]
+        rows = getattr(ctx.scene, "_rows", None)
+        if rows is None:
+            return [_ViewRecord(view, self) for view in ctx.scene]
+        return [_ViewRecord(row[0], self, row) for row in rows()]
 
     def prepare_spawn(self, prefab: Any) -> Any:
         if isinstance(prefab, (_core.Prefab, _core.Entity)):
@@ -383,12 +406,14 @@ class _EngineBackend(api.Backend):
                 owner=req.get("owner"),
             )
             self._tickets.append((req["id"], ticket))
-        views = {int(r.view.id): r.view for r in records}
+        views = {r._id: r.view for r in records}
         for w in out.writes:
             view = views.get(w["id"])
             if view is None:
                 continue
-            if "p" in w or "r" in w or "s" in w:
+            if "p" in w and "r" not in w and "s" not in w and view._set_position(w["p"]):
+                pass
+            elif "p" in w or "r" in w or "s" in w:
                 t = view.transform
                 if t is None:
                     view.transform = _core.Transform(
@@ -416,6 +441,8 @@ class _EngineBackend(api.Backend):
                 view.camera_3d = _core.Camera3D(position=c[0:3], target=c[3:6], fov=c[6])
             if "attrs" in w:
                 view.attributes = w["attrs"]
+            if w.keys() <= _PLAIN_WRITES:
+                continue
             audio = w.get("audio")
             if audio == "play":
                 ctx.audio.play_source(view)

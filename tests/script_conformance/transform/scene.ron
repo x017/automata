@@ -12,5 +12,16 @@
                 path: "mover.py",
             )),
         ),
+        (
+            name: Some("Slider"),
+            transform: Some((
+                position: (0.0, 0.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            script: Some((
+                path: "slider.py",
+            )),
+        ),
     ],
 )

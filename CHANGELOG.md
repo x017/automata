@@ -87,6 +87,23 @@ crate and the Python wheel (`automata-engine`) take it from there.
   stays put, and a walking one stays within a few millimetres. This
   changes physics on purpose, so the cross-platform fingerprint in
   `tests/determinism/expected.txt` is new.
+- **Faster scripts.** The work the script runner does around your code
+  every frame cost more than most scripts themselves: an `update` that did
+  nothing cost about 6.7 µs per entity. Each entity's view copied every
+  component for every frame (now one shared copy), the runner asked for
+  each value with a separate call (now one call per frame for the whole
+  scene), and attribute and position reads and writes went through extra
+  objects and checks (now direct, with a fast path for writes that only
+  move or change attributes). In Oberon's Play, ray casts against unturned
+  colliders skip the rotation maths. On the benchmark scenes, 1,000
+  scripted entities, measured on the same machine before and after:
+  - `run_scene` and exported games: 39 → 53 FPS (scripts scene) and
+    22 → 27 FPS (physics scene); an empty `update` costs about 3.9 µs.
+  - Oberon's Play: script time 22 → 15 ms a frame, 26 → 31 FPS on the
+    scripts scene. Play's remaining gap is the trip to the script process
+    and back.
+  Scripts don't change. The script conformance suite now also checks a
+  script that moves its entity by setting only `transform.position`.
 - **Fixed: walking and sprinting dragged as if through heavy friction.**
   Scripts keep a standing character down with a downward speed
   (`vy = -2`), and Rapier's character controller, given the walk and that
