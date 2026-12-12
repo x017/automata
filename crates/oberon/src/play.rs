@@ -2674,6 +2674,83 @@ pub(crate) mod tests {
         );
     }
 
+    /// A scripted character that turns to face where it walks, every
+    /// frame, walks at the speed it asks for in a 144 fps Play (smoothing
+    /// on, so frames fall between physics steps). Turning used to count as
+    /// a script moving it: the smoothed, part-way position went back to
+    /// physics each frame and it crawled at about half speed (skipped
+    /// without python3).
+    #[test]
+    fn a_character_turning_to_face_its_walk_keeps_full_speed_in_play() {
+        use crate::bridge::{BridgeMsg, ScriptBridge};
+        let python = crate::bridge::default_python();
+        if std::process::Command::new(python)
+            .arg("--version")
+            .output()
+            .is_err()
+        {
+            return;
+        }
+        let game = std::env::temp_dir().join(format!("oberon_turning_walk_{}", std::process::id()));
+        std::fs::create_dir_all(&game).unwrap();
+        std::fs::write(
+            game.join("walker.py"),
+            "def update(entity, ctx):\n\
+             \x20   entity.character_velocity = (7.0, -3.0, 0.0)\n\
+             \x20   # Face +x, wobbling a little the way a player's facing does.\n\
+             \x20   yaw = 1.5708 + 0.05 * ((ctx.time.frame % 7) - 3)\n\
+             \x20   entity.transform.rotation_euler = (0.0, yaw, 0.0)\n",
+        )
+        .unwrap();
+        let mut doc = Document::starter();
+        let idx = player_index(&doc);
+        doc.entities[idx].data.script = Some(automata_core::Script {
+            path: "walker.py".into(),
+        });
+        let mut play = PlaySession::start(&doc);
+        play.set_smoothing(true);
+        let runtime = game.join(".oberon");
+        let mut bridge = ScriptBridge::start(python, &runtime, &game).unwrap();
+        let dt = 1.0 / 144.0;
+        let x = |play: &PlaySession| play.doc.entities[idx].data.transform.unwrap().position[0];
+        let (mut start, mut errors) = (None, Vec::new());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while play.elapsed < 1.25 && std::time::Instant::now() < deadline {
+            for msg in bridge.poll() {
+                match msg {
+                    BridgeMsg::Frame(w) => play.apply_frame(&w),
+                    BridgeMsg::Error { msg, traceback, .. } => {
+                        errors.push(format!("{msg}\n{traceback}"));
+                    }
+                    _ => {}
+                }
+            }
+            if bridge.busy() {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+                continue;
+            }
+            if start.is_none() && play.elapsed >= 0.25 {
+                start = Some((play.elapsed, x(&play)));
+            }
+            let states = play.script_states(|rel| game.join(rel));
+            let input = play.frame_input();
+            if bridge.send_frame_with(dt, play.elapsed, &[], &states, &input) {
+                play.update(dt);
+            } else {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        }
+        drop(bridge.stop());
+        let _ = std::fs::remove_dir_all(&game);
+        assert!(errors.is_empty(), "{errors:?}");
+        let (t0, x0) = start.expect("Play got going");
+        let speed = (x(&play) - x0) / (play.elapsed - t0);
+        assert!(
+            (speed - 7.0).abs() < 0.2,
+            "asked for 7 m/s, walked at {speed:.2} m/s"
+        );
+    }
+
     /// The cube's drawn height each frame of a 144 fps Play.
     fn cube_heights(settings: Option<automata_physics::PhysicsSettings>) -> (f32, Vec<f32>) {
         let mut doc = Document::starter();

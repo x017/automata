@@ -436,8 +436,9 @@ mod tests {
             smooth.restore(&mut scene);
             step(&mut scene, &mut smooth, hero, 1.0); // one metre a step
             smooth.after_steps(&scene, true);
-            smooth.show(&mut scene, 0.5); // half way to the next step
-                                          // The script turns it to face where it's going.
+            // Show it half way to the next step, then the script turns it
+            // to face where it's going.
+            smooth.show(&mut scene, 0.5);
             turn += 0.3;
             scene.get::<&mut Transform>(hero).unwrap().rotation = Quat::from_rotation_y(turn);
             assert!(

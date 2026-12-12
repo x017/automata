@@ -32,11 +32,13 @@ crate and the Python wheel (`automata-engine`) take it from there.
   whole pose, so a script that set the rotation every frame (facing the way
   it runs, the usual thing to do) looked like a teleport: the smoothed,
   one-step-old position was handed back to physics each frame, which bled
-  off part of every step. A character asking for 7 m/s walked at about half
-  that in Oberon's Play, worst just after a change of direction, while
-  `run_scene` (a fixed timestep, nothing to interpolate) looked fine.
-  Position and rotation are now judged apart: turning an entity keeps its
-  smoothing, moving it is still a teleport.
+  off part of every step. A character asking for 7 m/s walked at half to a
+  quarter of that (1.75 m/s at 144 FPS) in Oberon's Play and in windowed
+  games, worst on fast screens, while headless `run_scene` with a fixed
+  timestep (smoothing off) looked fine. Position and rotation are now
+  judged apart: turning an entity keeps its smoothing, moving it is still
+  a teleport. A Play test walks a scripted, turning character at 144 FPS
+  and checks it keeps its 7 m/s.
 - **Colliders follow their entity's scale, like its mesh** (3D and 2D).
   Boxes, balls and capsules used to ignore `Transform.scale`, so a
   collider had to repeat the scale in metres, and a script or clip that
