@@ -203,6 +203,12 @@ impl MotionSmoothing {
     /// Puts the true poses back before physics runs. Entities whose
     /// transform a script changed since [`show`](Self::show) keep the
     /// script's pose and start again from it, unsmoothed.
+    ///
+    /// Position and rotation are judged apart: a script that only turns an
+    /// entity (facing where it walks, a very common thing to do) is not a
+    /// teleport of its position, which would otherwise hand the smoothed,
+    /// one-step-old position back to physics every frame and bleed off its
+    /// speed.
     pub fn restore(&mut self, scene: &mut SceneWorld) {
         self.tracks.retain(|&entity, track| {
             let Ok(mut t) = scene.get::<&mut Transform>(entity) else {
@@ -211,15 +217,20 @@ impl MotionSmoothing {
             let Some(shown) = track.shown.take() else {
                 return true;
             };
-            if Pose::of(&t) == shown {
+            let here = Pose::of(&t);
+            if here.position == shown.position {
                 t.position = track.cur.position;
-                t.rotation = track.cur.rotation;
             } else {
                 // Moved by a script: a teleport. Hold it there until the
                 // next step moves it from there.
-                let here = Pose::of(&t);
-                track.prev = here;
-                track.cur = here;
+                track.prev.position = here.position;
+                track.cur.position = here.position;
+            }
+            if here.rotation == shown.rotation {
+                t.rotation = track.cur.rotation;
+            } else {
+                track.prev.rotation = here.rotation;
+                track.cur.rotation = here.rotation;
             }
             true
         });
@@ -408,6 +419,34 @@ mod tests {
             (x(&scene, ball) - 10.0).abs() < 1e-6,
             "no sliding back towards the old pose"
         );
+    }
+
+    #[test]
+    fn turning_an_entity_every_frame_costs_it_no_speed() {
+        // A character script that faces where it walks writes the rotation
+        // every frame. That must not look like a teleport of its position:
+        // handing the smoothed (one step old) position back to physics each
+        // frame bled off the walk, so characters crawled in Oberon's Play
+        // while their scripts asked for full speed.
+        let mut scene = SceneWorld::new();
+        let hero = scene.spawn((at(0.0), CharacterController::default()));
+        let mut smooth = MotionSmoothing::new();
+        let mut turn = 0.0_f32;
+        for frame in 1..=10 {
+            smooth.restore(&mut scene);
+            step(&mut scene, &mut smooth, hero, 1.0); // one metre a step
+            smooth.after_steps(&scene, true);
+            smooth.show(&mut scene, 0.5); // half way to the next step
+                                          // The script turns it to face where it's going.
+            turn += 0.3;
+            scene.get::<&mut Transform>(hero).unwrap().rotation = Quat::from_rotation_y(turn);
+            assert!(
+                (x(&scene, hero) - (frame as f32 - 0.5)).abs() < 1e-5,
+                "frame {frame}: walked to {}, not {}",
+                x(&scene, hero),
+                frame as f32 - 0.5
+            );
+        }
     }
 
     #[test]

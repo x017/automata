@@ -27,6 +27,16 @@ crate and the Python wheel (`automata-engine`) take it from there.
   script through both and checks they give the same answers.
 - **Fixed:** `apply_force` pushed forever instead of for one physics step
   (3D and 2D).
+- **Fixed: a character that turns to face where it walks no longer loses
+  speed.** Motion smoothing decided "a script moved this" by comparing the
+  whole pose, so a script that set the rotation every frame (facing the way
+  it runs, the usual thing to do) looked like a teleport: the smoothed,
+  one-step-old position was handed back to physics each frame, which bled
+  off part of every step. A character asking for 7 m/s walked at about half
+  that in Oberon's Play, worst just after a change of direction, while
+  `run_scene` (a fixed timestep, nothing to interpolate) looked fine.
+  Position and rotation are now judged apart: turning an entity keeps its
+  smoothing, moving it is still a teleport.
 - **Colliders follow their entity's scale, like its mesh** (3D and 2D).
   Boxes, balls and capsules used to ignore `Transform.scale`, so a
   collider had to repeat the scale in metres, and a script or clip that
