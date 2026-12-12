@@ -152,4 +152,4 @@ Puck is a self-contained package. It lives in the engine's repository under
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/x017/automata/blob/main/tools/puck/LICENSE).
