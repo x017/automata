@@ -2640,9 +2640,14 @@ pub fn refresh_behind_template(
         Err(e) => {
             mark_template_checked(&dir);
             progress(Message::warn(format!(
-                "Couldn't download the current {} template ({e}); building with the installed one.",
+                "Couldn't download the current {} template ({e}); building with the installed one, which misses the engine's newest fixes.",
                 target.label()
             )));
+            if !template_has_runtime(&dir) {
+                progress(Message::warn(
+                    "It's a development template: the game runs on the Python on PATH, so that Python's automata package must be rebuilt from this engine too (pip install ./crates/automata-python), or the game keeps the old engine's behaviour.",
+                ));
+            }
             dir
         }
     }

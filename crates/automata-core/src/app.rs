@@ -1527,6 +1527,95 @@ mod tests {
         );
     }
 
+    /// How far a character walks in `seconds` of frames `deltas` long (a
+    /// repeating pattern) when its script, run after physics as in a
+    /// windowed game (`runtime.rs`, exports), sets a 5 m/s walk along +x
+    /// and turns it every frame, as the template players do.
+    fn walked(deltas: &[f32], seconds: f32, smooth: bool) -> f32 {
+        use automata_physics::{
+            CharacterController, CharacterVelocity, Collider3D, PhysicsSettings, RigidBody,
+        };
+        use automata_scene::Transform;
+        use glam::{Quat, Vec3};
+        let mut world = WorldState::default();
+        world.scene.spawn((PhysicsSettings {
+            smooth,
+            ..Default::default()
+        },));
+        world.scene.spawn((
+            Transform::from_position(Vec3::ZERO),
+            RigidBody::fixed(),
+            Collider3D::cuboid(200.0, 1.0, 200.0),
+        ));
+        let hero = world.scene.spawn((
+            Transform::from_position(Vec3::new(0.0, 1.5, 0.0)),
+            RigidBody::kinematic_position(),
+            Collider3D::capsule(0.5, 0.4),
+            CharacterController::new().snap_to_ground(0.5),
+            CharacterVelocity::default(),
+        ));
+        let clock = PhysicsClock::RealTime { smooth: true };
+        // Settle onto the floor first.
+        for _ in 0..30 {
+            world.step_physics(1.0 / 60.0, 1.0 / 60.0, clock);
+        }
+        let x = |world: &WorldState| {
+            world
+                .scene
+                .world()
+                .get::<&Transform>(hero)
+                .unwrap()
+                .position
+                .x
+        };
+        let start = x(&world);
+        let (mut time, mut frame) = (0.0_f32, 0_usize);
+        while time < seconds {
+            let dt = deltas[frame % deltas.len()];
+            world.step_physics(dt, 1.0 / 60.0, clock);
+            // The script: walk, and face a little differently each frame.
+            #[allow(clippy::cast_precision_loss)]
+            let yaw = -std::f32::consts::FRAC_PI_2 + 0.2 * (frame as f32 * 0.7).sin();
+            let scene = world.scene.world_mut();
+            scene.get::<&mut Transform>(hero).unwrap().rotation = Quat::from_rotation_y(yaw);
+            scene.get::<&mut CharacterVelocity>(hero).unwrap().velocity = Vec3::new(5.0, -2.0, 0.0);
+            time += dt;
+            frame += 1;
+        }
+        x(&world) - start
+    }
+
+    #[test]
+    fn exported_games_walk_at_full_speed_at_any_frame_rate() {
+        // An exported game (and the web player) steps physics, smooths what
+        // it draws, then runs the scripts. A character whose script turns
+        // it every frame once lost about half its walk there (the smoothed,
+        // older position went back to physics), and only on screens faster
+        // than physics. Walking must cover the same ground with smoothing
+        // as without, at every frame rate, steady or uneven.
+        let patterns: [(&str, &[f32]); 6] = [
+            ("30 fps", &[1.0 / 30.0]),
+            ("60 fps", &[1.0 / 60.0]),
+            ("75 fps", &[1.0 / 75.0]),
+            ("144 fps", &[1.0 / 144.0]),
+            ("165 fps", &[1.0 / 165.0]),
+            ("uneven 144 fps", &[0.004, 0.0099, 0.0061, 0.0078]),
+        ];
+        for (name, deltas) in patterns {
+            let plain = walked(deltas, 2.0, false);
+            let smooth = walked(deltas, 2.0, true);
+            // 5 m/s for 2 s, give or take a step (shown one step behind).
+            assert!(
+                (plain - 10.0).abs() < 0.2,
+                "{name}, unsmoothed: walked {plain} m, not 10"
+            );
+            assert!(
+                (smooth - plain).abs() < 0.1,
+                "{name}: walked {smooth} m smoothed, {plain} m unsmoothed"
+            );
+        }
+    }
+
     /// The heights a falling ball is drawn at, frame by frame, at 144 fps.
     fn falling_heights(settings: Option<automata_physics::PhysicsSettings>) -> Vec<f32> {
         use automata_physics::{Collider3D, RigidBody};

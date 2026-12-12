@@ -61,7 +61,9 @@ crate and the Python wheel (`automata-engine`) take it from there.
   download the published template when the installed one is from an
   older build, checking at most once an hour and falling back to the
   installed template if the download fails. This applies to every
-  target, not just web.
+  target, not just web. A new test walks a turning character the way exported games
+  step (physics, smoothing, then scripts) at 30 to 165 fps, steady and
+  uneven: smoothing must cost no distance (the old code covered half).
 - **Fixed: a character that turns to face where it walks no longer loses
   speed.** Motion smoothing decided "a script moved this" by comparing the
   whole pose, so a script that set the rotation every frame (facing the way
