@@ -31,7 +31,7 @@
 #results .r-title { color: var(--ink); font-weight: 500; font-size: 15px; }
 #results .r-meta { font: 400 10.5px/1 var(--pixel); letter-spacing: .08em; text-transform: uppercase; color: var(--faint); margin-left: 8px; }
 #results .r-snip { display: block; color: var(--dim); font-size: 13.5px; line-height: 1.5; margin-top: 3px; }
-#results mark { background: none; color: var(--acc); }
+#results mark { background: none; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 #results .empty { padding: 12px; color: var(--dim); font-size: 14px; }
 
 /* ----------------------------------------------------------------- layout */
@@ -111,12 +111,12 @@
 }
 .prose h2 .anchor { top: 30px; }
 .prose h2:hover .anchor, .prose h3:hover .anchor, .prose h4:hover .anchor, .prose .anchor:focus { opacity: 1; }
-.prose .anchor:hover { color: var(--acc); }
+.prose .anchor:hover { color: var(--ink); }
 .prose p { margin: 0 0 18px; text-wrap: pretty; }
 .prose strong { color: var(--ink); font-weight: 600; }
 .prose em { font-style: italic; }
 .prose a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; text-decoration-thickness: 1px; transition: text-decoration-color 120ms var(--ease); }
-.prose a:hover { text-decoration-color: var(--acc); }
+.prose a:hover { text-decoration-color: var(--ink); }
 .prose ul, .prose ol { margin: 0 0 18px; padding-left: 1.4em; }
 .prose li { margin: 5px 0; padding-left: 4px; }
 .prose li > ul, .prose li > ol { margin: 4px 0 6px; }
@@ -184,7 +184,7 @@
   transition: background-color 120ms var(--ease);
 }
 .pager a:hover { background: var(--bg-2); }
-.pager a:hover small { color: var(--acc); }
+.pager a:hover small { color: var(--ink); }
 .pager small { display: block; font: 400 10.5px/1 var(--pixel); letter-spacing: .08em; text-transform: uppercase; color: var(--faint); margin-bottom: 8px; }
 .pager .prev small::before { content: "\2190  "; }
 .pager .next small::after { content: "  \2192"; }

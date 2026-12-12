@@ -291,7 +291,7 @@
   const coinsEl = $("#coins");
   const scaleEl = $("#scale");
   const reachEl = $("#reach");
-  const INK = "#f2f0eb", ACC = "#d4ff3a";
+  const INK = "#f2f0eb", DIM = "#94918a";
   const bayer = D ? D.bayer : () => 0.5;
 
   // Status line: "Reloaded player.py", like Oberon's Console.
@@ -486,11 +486,11 @@
       });
       for (let x = cell(x0) * P; x < x1; x += P) c.fillRect(x, cell(y0) * P, P, P);
     }
-    // One sixteenth of lime, for time.scale.
+    // One sixteenth of ink, for time.scale.
     slowTile = document.createElement("canvas");
     slowTile.width = slowTile.height = Math.round(4 * P * dpr);
     const t = slowTile.getContext("2d");
-    t.fillStyle = "rgba(212,255,58,.55)";
+    t.fillStyle = "rgba(242,240,235,.35)";
     t.fillRect(0, 0, Math.round(P * dpr), Math.round(P * dpr));
     return off;
   }
@@ -515,25 +515,25 @@
     c.font = '11px "Departure Mono", monospace';
     c.textBaseline = "alphabetic";
 
-    // The coin: a lime disc that spins, with a dithered rim.
+    // The coin: a disc that spins, half-toned so it reads apart from the player.
     const coin = game.coin;
     const bob = Math.sin(t * 3 + coin.x) * 0.12;
     const cx = X(coin.x), cy = Y(coin.y + bob);
     const r = s * 0.3, rx = Math.max(P * 0.75, r * Math.abs(Math.cos(t * 2.6)));
-    c.fillStyle = ACC;
+    c.fillStyle = INK;
     dither(c, cx - rx, cy - r, cx + rx + P, cy + r + P, (gx, gy) => {
       const u = (gx * P + P / 2 - cx) / rx, v = (gy * P + P / 2 - cy) / r;
       const d = u * u + v * v;
-      return d > 1 ? 0 : 1.15 - d * 0.6 - (u + v) * 0.12;
+      return d > 1 ? 0 : d > 0.55 ? 1.01 : 0.5 - (u + v) * 0.15;
     });
     // Its pickup radius, math.dist(p, c) < 1.0, as dotted pixels.
-    c.fillStyle = "rgba(212,255,58,.4)";
+    c.fillStyle = "rgba(242,240,235,.3)";
     const steps = Math.max(12, Math.round((Math.PI * 2 * s) / (P * 3)));
     for (let i = 0; i < steps; i += 1) {
       const a = (i / steps) * Math.PI * 2 + t * 0.4;
       dot(c, cx + Math.cos(a) * s, cy + Math.sin(a) * s);
     }
-    c.fillStyle = ACC;
+    c.fillStyle = INK;
     c.fillText("Coin", Math.round(cx + s * 0.5), Math.round(cy - s * 0.5));
 
     // The player: an ink capsule, shaded away from where it faces.
@@ -554,14 +554,14 @@
     c.fillStyle = "#000";
     dot(c, px + p.face * pw * 0.2, feet - ph * 0.72);
     if (p.grounded) {
-      c.fillStyle = ACC;
+      c.fillStyle = INK;
       for (let x = px - pw * 0.4; x <= px + pw * 0.4; x += P) dot(c, x, feet + P);
     }
     // character_velocity, drawn as a pixel arrow.
     const vx = p.vx * 0.09 * s, vy = -p.vy * 0.09 * s;
     const ax = px, ay = feet - ph / 2;
     if (Math.hypot(vx, vy) > 6) {
-      c.fillStyle = ACC;
+      c.fillStyle = INK;
       line(c, ax, ay, ax + vx, ay + vy);
       const a = Math.atan2(vy, vx), k = P * 2.4;
       line(c, ax + vx, ay + vy, ax + vx - Math.cos(a - 0.7) * k, ay + vy - Math.sin(a - 0.7) * k);
@@ -573,7 +573,7 @@
     // Sparks and landing puffs.
     for (const k of sparks) {
       const a = 1 - k.t / k.life;
-      c.fillStyle = a > 0.5 ? INK : ACC;
+      c.fillStyle = a > 0.5 ? INK : DIM;
       if (a > bayer(cell(X(k.x)), cell(Y(k.y))) * 0.8) dot(c, X(k.x), Y(k.y));
     }
     for (const d of landPuffs) {

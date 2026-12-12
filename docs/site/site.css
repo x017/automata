@@ -2,8 +2,8 @@
  *
  * Ink on black, one-bit. Doto (a dot-matrix face) for display, Departure Mono
  * (a pixel monospace) for labels and the interface, Geist for reading and
- * Geist Mono for code. The one colour, phosphor lime, means "this runs" or
- * "this is yours to press". All fonts are OFL and live in docs/site/fonts/.
+ * Geist Mono for code. No colour: emphasis is full ink (--acc), everything
+ * else steps down through greys. All fonts are OFL and live in docs/site/fonts/.
  *
  * Paths here are relative to docs/site/, so this file must stay there.
  */
@@ -23,8 +23,8 @@
   --body: #c9c6be;     /* 11.6:1 on --bg */
   --dim: #94918a;      /* 6.3:1 */
   --faint: #6d6b65;    /* 3.6:1: decoration and large labels only */
-  --acc: #d4ff3a;      /* phosphor: runs, live, press */
-  --acc-dim: rgba(212, 255, 58, .12);
+  --acc: var(--ink);   /* emphasis: runs, live, press */
+  --acc-dim: rgba(242, 240, 235, .07);
 
   --display: "Doto", "Departure Mono", ui-monospace, monospace;
   --pixel: "Departure Mono", ui-monospace, monospace;
@@ -48,7 +48,7 @@ body {
   font: 400 16px/1.65 var(--sans);
   -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
 }
-::selection { background: var(--acc); color: #000; }
+::selection { background: var(--ink); color: #000; }
 :focus-visible { outline: 1px solid var(--acc); outline-offset: 3px; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track { background: transparent; }
@@ -57,7 +57,7 @@ a { color: inherit; }
 code, kbd, pre, samp { font-family: var(--mono); }
 img { max-width: 100%; }
 
-.skip { position: absolute; left: -999px; top: 8px; z-index: 100; background: var(--acc); color: #000; padding: 8px 14px; font: 12px var(--pixel); text-transform: uppercase; }
+.skip { position: absolute; left: -999px; top: 8px; z-index: 100; background: var(--ink); color: #000; padding: 8px 14px; font: 12px var(--pixel); text-transform: uppercase; }
 .skip:focus { left: 8px; }
 
 /* ---------------------------------------------------------------- labels */
@@ -83,7 +83,6 @@ img { max-width: 100%; }
 .brand .glider { width: 15px; height: 15px; display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); gap: 1px; flex: none; }
 .brand .glider i { background: var(--ink); }
 .brand .glider i:nth-child(1), .brand .glider i:nth-child(3), .brand .glider i:nth-child(4), .brand .glider i:nth-child(5) { background: transparent; }
-.brand .glider i:nth-child(9) { background: var(--acc); }
 .brand .crumb { color: var(--dim); padding-left: 12px; border-left: 1px solid var(--line-2); letter-spacing: .08em; }
 .brand:hover .crumb { color: var(--ink); }
 .topnav { display: flex; align-items: center; gap: 2px; margin-left: auto; }
@@ -104,14 +103,14 @@ img { max-width: 100%; }
 }
 .btn:hover { border-color: var(--ink); }
 .btn.solid { background: var(--ink); color: #000; border-color: var(--ink); }
-.btn.solid:hover { background: var(--acc); border-color: var(--acc); }
+.btn.solid:hover { background: var(--body); border-color: var(--body); }
 .btn .arr { width: 10px; height: 10px; flex: none; image-rendering: pixelated; }
 .btn-sm {
   font: 400 10.5px/1 var(--pixel); letter-spacing: .08em; text-transform: uppercase;
   color: var(--dim); background: var(--bg); border: 1px solid var(--line-2); padding: 6px 9px; cursor: pointer;
 }
 .btn-sm:hover { color: var(--ink); border-color: var(--ink); }
-.btn-sm.ok { color: var(--acc); border-color: var(--acc); }
+.btn-sm.ok { color: #000; background: var(--ink); border-color: var(--ink); }
 
 kbd {
   display: inline-block; min-width: 22px; padding: 3px 6px 2px; text-align: center;
@@ -165,15 +164,15 @@ kbd {
 .term .c { color: var(--faint); }
 
 /* -------------------------------------------------------------- code tokens */
-/* Monochrome with one signal: structure in ink weight, literals in lime. */
+/* Monochrome: structure in ink weight, literals and comments in greys. */
 .tok-k, .k { color: var(--ink); font-weight: 600; }
 .tok-f, .f { color: var(--ink); }
-.tok-s, .s { color: #d8d2bd; }
-.tok-n, .n { color: var(--acc); }
+.tok-s, .s { color: #b4b0a6; }
+.tok-n, .n { color: #e6e1d3; }
 .tok-c, .c { color: #7d7a73; font-style: normal; }
-.tok-b { color: #b9c7d6; }
-.tok-d { color: #e2cf9b; }
-.tok-t { color: #b9c7d6; }
+.tok-b { color: #c9c6be; }
+.tok-d { color: #d8d2bd; }
+.tok-t { color: #c9c6be; }
 .tok-p { color: var(--acc); user-select: none; }
 .tok-o { color: var(--dim); }
 

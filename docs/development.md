@@ -95,8 +95,9 @@ page styles and scripts live in `scripts/site/` and are copied into
 
 **One design system.** The landing page and the docs share
 `docs/site/site.css`: ink (`#f2f0eb`) on near-black, hairlines, square
-corners, corner ticks on framed boxes, and one colour, phosphor lime
-(`--acc`), for things that run or that you press. Type is Doto (a
+corners, corner ticks on framed boxes, and no colour at all: emphasis
+(`--acc`, for things that run or that you press) is full ink, and everything
+else steps down through greys. Type is Doto (a
 dot-matrix face) for headlines, Departure Mono (a pixel monospace) for
 labels and the interface, Geist for reading and Geist Mono for code. All are
 OFL and vendored in `docs/site/fonts/` with their licences. Doto draws stops
