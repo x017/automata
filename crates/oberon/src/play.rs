@@ -2674,6 +2674,209 @@ pub(crate) mod tests {
         );
     }
 
+    /// The Player after a frame: position, rotation (radians) and whether
+    /// it stands on something.
+    type Step = ([f32; 3], [f32; 3], bool);
+
+    /// The Player of a fresh `template` project after each frame of Play:
+    /// position, rotation (radians) and whether it stands on something.
+    /// `keys(frame)` (from 1) are the keys held that frame. `None` without
+    /// python3.
+    fn play_template(
+        template: crate::newproject::Template,
+        frames: u32,
+        keys: impl Fn(u32) -> Vec<&'static str>,
+    ) -> Option<Vec<Step>> {
+        use crate::bridge::{BridgeMsg, ScriptBridge};
+        let python = crate::bridge::default_python();
+        std::process::Command::new(python)
+            .arg("--version")
+            .output()
+            .ok()?;
+        let root = std::env::temp_dir().join(format!(
+            "oberon_template_feel_{}_{}",
+            template.name(),
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let game = root.join("game");
+        crate::newproject::create(&game, template).unwrap();
+        let doc = Document::load(&game.join("level.ron")).unwrap();
+        let mut play = PlaySession::start(&doc);
+        let mut bridge = ScriptBridge::start(python, &root.join("state"), &game).unwrap();
+        let player = |play: &PlaySession| {
+            let s = play
+                .script_states(|p| PathBuf::from(p))
+                .into_iter()
+                .find(|s| s.name == "Player")
+                .unwrap();
+            (s.position, s.rotation, s.grounded)
+        };
+        let (mut steps, mut errors, mut frame) = (Vec::new(), Vec::new(), 0);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while frame < frames && std::time::Instant::now() < deadline {
+            for msg in bridge.poll() {
+                match msg {
+                    BridgeMsg::Frame(w) => play.apply_frame(&w),
+                    BridgeMsg::Error { msg, traceback, .. } => {
+                        errors.push(format!("{msg}\n{traceback}"));
+                    }
+                    _ => {}
+                }
+            }
+            if bridge.busy() {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+                continue;
+            }
+            let held = keys(frame + 1);
+            let states = play.script_states(|rel| doc.resolve(rel));
+            if bridge.send_frame_with(TIMESTEP, play.elapsed, &held, &states, &play.frame_input()) {
+                play.update(TIMESTEP);
+                frame += 1;
+                steps.push(player(&play));
+            } else {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        }
+        drop(bridge.stop());
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(errors.is_empty(), "{template:?}: {errors:?}");
+        assert_eq!(steps.len(), frames as usize, "{template:?}: Play kept up");
+        Some(steps)
+    }
+
+    /// The new-project players ease into and out of a walk instead of
+    /// starting and stopping dead, and the 3D one turns to face where it
+    /// walks (skipped without python3).
+    #[test]
+    fn template_players_ease_in_and_out_of_a_walk() {
+        use crate::newproject::Template;
+        for (template, speed) in [(Template::ThreeD, 5.0_f32), (Template::TwoD, 6.0)] {
+            // Hold D (walk right) on frames 20 to 59, then let go.
+            let Some(steps) = play_template(template, 90, |f| {
+                if (20..60).contains(&f) {
+                    vec!["d"]
+                } else {
+                    vec![]
+                }
+            }) else {
+                return;
+            };
+            let dx: Vec<f32> = steps.windows(2).map(|w| w[1].0[0] - w[0].0[0]).collect();
+            let full = speed * TIMESTEP;
+            let first = dx.iter().position(|d| *d > 1e-4).expect("it walked");
+            assert!(
+                dx[first] < 0.5 * full,
+                "{template:?}: eases in, not full speed at once: {dx:?}"
+            );
+            assert!(
+                (dx[50] - full).abs() < 0.05 * full,
+                "{template:?}: reaches full speed: {dx:?}"
+            );
+            let stop = dx.iter().rposition(|d| *d > 1e-4).unwrap();
+            assert!(
+                (62..72).contains(&stop),
+                "{template:?}: slides a little after letting go, then stops: {dx:?}"
+            );
+            if template == Template::ThreeD {
+                // Forward is -z: facing +x is a quarter turn clockwise.
+                let yaw = steps[60].1[1];
+                assert!(
+                    (yaw + std::f32::consts::FRAC_PI_2).abs() < 0.05,
+                    "faces where it walked: {yaw}"
+                );
+            }
+        }
+    }
+
+    /// The new-project players jump when Space comes a moment after walking
+    /// off a ledge (coyote time) or a moment before landing (a jump
+    /// buffer), but not long after or long before (skipped without
+    /// python3).
+    #[test]
+    fn template_players_forgive_late_and_early_jumps() {
+        use crate::newproject::Template;
+        // The first frame from `from` on where the player rises.
+        let rises = |steps: &[Step], from: usize| {
+            (from.max(1)..steps.len()).find(|&i| steps[i].0[1] > steps[i - 1].0[1] + 1e-3)
+        };
+        for template in [Template::ThreeD, Template::TwoD] {
+            // Walk left (A) off the edge of the ground.
+            let walk = |f: u32| f >= 5;
+            let Some(steps) =
+                play_template(template, 160, |f| if walk(f) { vec!["a"] } else { vec![] })
+            else {
+                return;
+            };
+            // (By frame 30 it has settled onto the ground and is walking.)
+            let stand = steps[30].0[1];
+            let off = (30..steps.len())
+                .find(|&i| steps[i].0[1] < stand - 0.01)
+                .expect("walked off the edge") as u32;
+            for (late, jumps) in [(3, true), (15, false)] {
+                let press = off + late;
+                let steps = play_template(template, press + 30, |f| {
+                    let mut keys = if walk(f) { vec!["a"] } else { vec![] };
+                    if f == press {
+                        keys.push("space");
+                    }
+                    keys
+                })
+                .unwrap();
+                assert_eq!(
+                    rises(&steps, off as usize).is_some(),
+                    jumps,
+                    "{template:?}: Space {late} frames after walking off the edge"
+                );
+            }
+
+            // Jump in place, then press again just before landing.
+            let hop = 20;
+            let steps = play_template(
+                template,
+                120,
+                |f| {
+                    if f == hop {
+                        vec!["space"]
+                    } else {
+                        vec![]
+                    }
+                },
+            )
+            .unwrap();
+            let up = rises(&steps, hop as usize).expect("it jumped");
+            let falls = (up + 1..steps.len())
+                .find(|&i| steps[i].0[1] < steps[i - 1].0[1] - 1e-4)
+                .expect("it came down");
+            let land = (falls..steps.len())
+                .find(|&i| steps[i].0[1] >= steps[i - 1].0[1] - 1e-4)
+                .expect("it landed") as u32;
+            for (early, jumps) in [(4, true), (15, false)] {
+                let again = land - early;
+                let steps = play_template(template, land + 30, |f| {
+                    if f == hop || f == again {
+                        vec!["space"]
+                    } else {
+                        vec![]
+                    }
+                })
+                .unwrap();
+                let second = rises(&steps, land as usize);
+                assert_eq!(
+                    second.is_some(),
+                    jumps,
+                    "{template:?}: Space {early} frames before landing (lands at {land}): {second:?}"
+                );
+                if let Some(at) = second {
+                    assert!(
+                        at <= land as usize + 3,
+                        "{template:?}: the buffered jump goes on landing: {at} vs {land}"
+                    );
+                }
+            }
+        }
+    }
+
     /// A scripted character that turns to face where it walks, every
     /// frame, walks at the speed it asks for in a 144 fps Play (smoothing
     /// on, so frames fall between physics steps). Turning used to count as

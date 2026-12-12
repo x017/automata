@@ -37,6 +37,7 @@ pub mod bone_posing;
 pub mod brush;
 pub mod clip_files;
 mod code_view;
+pub mod console;
 pub mod dialogs;
 pub mod file_browser;
 pub mod graphics;
@@ -1387,6 +1388,8 @@ pub struct Ui {
     console_scroll: f32,
     /// Console levels hidden by the filter buttons.
     console_hidden: HashSet<LogLevel>,
+    /// The Console's selection, drag and focus.
+    console_state: console::ConsoleState,
     /// Files panel state.
     project: project_panel::ProjectState,
     collapsed: HashSet<&'static str>,
@@ -1533,6 +1536,7 @@ impl Ui {
             attr_scrub: None,
             console_scroll: 0.0,
             console_hidden: HashSet::new(),
+            console_state: console::ConsoleState::default(),
             project: project_panel::ProjectState::default(),
             collapsed: HashSet::new(),
             inspector_scroll: 0.0,
@@ -7409,10 +7413,18 @@ impl Ui {
                 layout::TITLEBAR_H - 8.0,
             );
             if self.button(canvas, clear, "Clear", ButtonStyle::Ghost) {
-                self.console.clear();
-                self.console_scroll = 0.0;
+                self.clear_console();
             }
-            let mut fx = clear.x - 6.0;
+            let copy = Rect::new(clear.x - 66.0, clear.y, 64.0, clear.h);
+            let label = self.console_copy_label();
+            if self.button(canvas, copy, label, ButtonStyle::Ghost) {
+                self.copy_console();
+            }
+            self.tip(
+                copy,
+                "Copy the selected lines (Ctrl+C), or every shown line when none are selected",
+            );
+            let mut fx = copy.x - 6.0;
             for (level, label) in [
                 (LogLevel::Error, "Errors"),
                 (LogLevel::Warn, "Warnings"),
@@ -7460,84 +7472,6 @@ impl Ui {
                     }
                 }
             }
-        }
-    }
-
-    fn console_body(&mut self, canvas: &mut Canvas, rect: Rect) {
-        let line_h = 17.0;
-        let lines: Vec<usize> = self
-            .console
-            .iter()
-            .enumerate()
-            .filter(|(_, l)| !self.console_hidden.contains(&l.level))
-            .map(|(i, _)| i)
-            .collect();
-        let visible = ((rect.h - 8.0) / line_h).floor().max(0.0) as usize;
-        let max_scroll = lines.len().saturating_sub(visible) as f32 * line_h;
-        if self.hot(rect) && self.p.scroll != 0.0 {
-            // Scrolling up moves into history; scroll = 0 follows the tail.
-            self.console_scroll =
-                (self.console_scroll + self.p.scroll * line_h * 3.0).clamp(0.0, max_scroll);
-        }
-        self.console_scroll = self.console_scroll.min(max_scroll);
-        let skip_from_end = (self.console_scroll / line_h).round() as usize;
-        let end = lines.len().saturating_sub(skip_from_end);
-        let start = end.saturating_sub(visible);
-        if lines.is_empty() {
-            let msg = if self.console.is_empty() {
-                "Messages from Oberon, print() in your scripts and Python errors appear here."
-            } else {
-                "All messages are hidden by the filters above."
-            };
-            canvas.text_clipped(
-                rect.x + layout::PAD,
-                rect.y + 12.0,
-                layout::FONT_SIZE,
-                msg,
-                color::text_faint(),
-                rect.w - 2.0 * layout::PAD,
-            );
-            return;
-        }
-        let prev = canvas.set_clip(Some((rect.x, rect.y, rect.w, rect.h)));
-        let mut y = rect.y + 4.0;
-        let mut open = None;
-        for &i in &lines[start..end] {
-            let line = &self.console[i];
-            let (c, tag) = match line.level {
-                LogLevel::Info => (color::text_dim(), "•"),
-                LogLevel::Warn => (color::warn(), "!"),
-                LogLevel::Error => (color::danger(), "×"),
-            };
-            let row = Rect::new(rect.x, y - 1.0, rect.w, line_h);
-            let link = console_location(&line.text);
-            if link.is_some() && self.hot(row) {
-                canvas.fill_rect(row.x, row.y, row.w, row.h, color::hover());
-                self.cursor = CursorHint::Pointer;
-                if self.p.pressed {
-                    open.clone_from(&link);
-                }
-            }
-            canvas.text(rect.x + layout::PAD, y, layout::SMALL_SIZE, tag, c);
-            let face = canvas.set_face(crate::canvas::Face::Mono);
-            canvas.text_clipped(
-                rect.x + layout::PAD + 14.0,
-                y,
-                layout::SMALL_SIZE,
-                &line.text,
-                if link.is_some() {
-                    color::accent_soft()
-                } else {
-                    c
-                },
-                rect.w - 2.0 * layout::PAD - 14.0,
-            );
-            canvas.set_face(face);
-            y += line_h;
-        }
-        canvas.restore_clip(prev);
-        if let Some((path, line)) = open {
-            self.out.push(Intent::OpenScriptAt { path, line });
         }
     }
 

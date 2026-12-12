@@ -252,6 +252,13 @@ The bottom dock collects `print()` output from your scripts, Oberon
 messages, and Python errors with clickable file and line links. The
 Info / Warnings / Errors chips filter the list.
 
+To copy from it, click a line, or drag over lines (or Shift+click) to
+select several, then press **Ctrl+C**, click **Copy**, or right-click for
+**Copy** and **Copy All**. **Copy** with nothing selected copies every
+shown line, and **Ctrl+A** selects them all. Lines the chips hide are
+left out. A drag that starts on a file and line link selects instead of
+opening the script, so you can copy a whole traceback.
+
 ## Assets
 
 The **Assets** tab, beside the Console (**Window → Assets**), shows every

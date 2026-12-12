@@ -4,6 +4,10 @@
 //!   Copying starts a small thread that owns the selection and answers
 //!   paste requests until another client takes it over.
 //! * Wayland-only sessions: `wl-copy` / `wl-paste` when installed.
+//! * macOS: `pbcopy` / `pbpaste`, which every Mac has.
+//! * Windows: copying goes through `clip.exe` (every Windows has it), fed
+//!   UTF-16 with a byte-order mark so any text survives. Pasting reads the
+//!   in-process copy.
 //! * Always: an in-process copy, so copy/paste inside Oberon works even
 //!   without a display (tests, CI) or tools.
 
@@ -28,8 +32,16 @@ impl Clipboard {
     /// Copies `text` to the system clipboard (and the in-process copy).
     pub fn set(&mut self, text: &str) {
         self.internal = text.to_string();
+        #[cfg(target_os = "macos")]
+        {
+            let _ = pipe_to("pbcopy", &[], text.as_bytes());
+        }
+        #[cfg(windows)]
+        {
+            let _ = pipe_to("clip", &[], &utf16_with_bom(text));
+        }
         if wayland_only() {
-            let _ = pipe_to("wl-copy", &[], text);
+            let _ = pipe_to("wl-copy", &[], text.as_bytes());
             return;
         }
         #[cfg(all(unix, not(target_os = "macos")))]
@@ -43,6 +55,10 @@ impl Clipboard {
     pub fn get(&mut self) -> String {
         if self.owned.load(Ordering::Relaxed) {
             return self.internal.clone();
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(text) = run_capture("pbpaste", &[]) {
+            return text;
         }
         if wayland_only() {
             if let Some(text) = run_capture("wl-paste", &["--no-newline"]) {
@@ -61,16 +77,36 @@ fn wayland_only() -> bool {
     std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_some()
 }
 
-fn pipe_to(cmd: &str, args: &[&str], text: &str) -> std::io::Result<()> {
+/// `text` as `clip.exe` takes Unicode: UTF-16 (little-endian) after a
+/// byte-order mark. Without the mark it reads the console's code page and
+/// mangles anything outside ASCII.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn utf16_with_bom(text: &str) -> Vec<u8> {
+    let mut bytes = vec![0xFF, 0xFE];
+    for unit in text.encode_utf16() {
+        bytes.extend_from_slice(&unit.to_le_bytes());
+    }
+    bytes
+}
+
+fn pipe_to(cmd: &str, args: &[&str], bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
-    let mut child = std::process::Command::new(cmd)
+    let mut command = std::process::Command::new(cmd);
+    command
         .args(args)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()?;
+        .stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        // No console window flashing up behind Oberon.
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let mut child = command.spawn()?;
     if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(text.as_bytes())?;
+        stdin.write_all(bytes)?;
     }
     // wl-copy forks to serve the selection; don't wait on it.
     std::thread::spawn(move || {
@@ -79,6 +115,7 @@ fn pipe_to(cmd: &str, args: &[&str], text: &str) -> std::io::Result<()> {
     Ok(())
 }
 
+#[cfg_attr(windows, allow(dead_code))]
 fn run_capture(cmd: &str, args: &[&str]) -> Option<String> {
     let out = std::process::Command::new(cmd)
         .args(args)
@@ -243,6 +280,16 @@ mod x11 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clip_exe_gets_utf16_after_a_byte_order_mark() {
+        // "é" is one UTF-16 unit, "🎮" two (a surrogate pair).
+        assert_eq!(
+            utf16_with_bom("aé🎮"),
+            [0xFF, 0xFE, b'a', 0, 0xE9, 0, 0x3C, 0xD8, 0xAE, 0xDF]
+        );
+        assert_eq!(utf16_with_bom(""), [0xFF, 0xFE]);
+    }
 
     #[test]
     fn falls_back_to_the_in_process_copy() {

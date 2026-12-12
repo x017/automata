@@ -27,6 +27,31 @@ crate and the Python wheel (`automata-engine`) take it from there.
   script through both and checks they give the same answers.
 - **Fixed:** `apply_force` pushed forever instead of for one physics step
   (3D and 2D).
+- **New-project players feel better.** The `3d` and `2d` templates'
+  `scripts/player.py` now speed up and slow down (`ACCELERATION`,
+  `DECELERATION`, with `AIR_CONTROL` for steering in the air) instead of
+  starting and stopping dead, still jump for `COYOTE_TIME` (0.1 s) after
+  running off a ledge, and remember a jump pressed up to `JUMP_BUFFER`
+  (0.12 s) before landing. The 3D player turns to face where it walks
+  (`TURN_SPEED`), its diagonals are no faster than straight lines, and its
+  camera trails it, turns smoothly and looks a little ahead
+  (`CAMERA_SMOOTH`, `CAMERA_AIM_SMOOTH`, `CAMERA_LOOK_AHEAD`). Every
+  setting is a named number at the top of the script with a comment. Play
+  tests walk and jump both templates with simulated keys.
+- **The Console can be copied from.** Click a line, drag over lines or
+  Shift+click to select, then Ctrl+C, the new **Copy** button or the
+  right-click menu (**Copy**, **Copy All**, **Select All**, **Clear
+  Console**). Copy with nothing selected copies every shown line; Ctrl+A
+  selects them all; lines hidden by the level filters stay out. A file
+  and line link still opens its script when clicked, but now on release,
+  so a drag across a traceback selects it.
+- **Fixed: copying in Oberon didn't reach other apps on Windows or
+  macOS.** The clipboard only spoke to X11 and Wayland, so Copy in the
+  script editor (and now the Console) stayed inside Oberon. Windows now
+  copies through `clip.exe` (as UTF-16, so any text survives, and without
+  a console window flashing up), macOS through `pbcopy` and `pbpaste`.
+  Pasting text copied in another app into Oberon on Windows still isn't
+  supported.
 - **Fixed: a character that turns to face where it walks no longer loses
   speed.** Motion smoothing decided "a script moved this" by comparing the
   whole pose, so a script that set the rotation every frame (facing the way

@@ -3647,6 +3647,13 @@ The bottom dock collects `print()` output from your scripts, Oberon
 messages, and Python errors with clickable file and line links. The
 Info / Warnings / Errors chips filter the list.
 
+To copy from it, click a line, or drag over lines (or Shift+click) to
+select several, then press **Ctrl+C**, click **Copy**, or right-click for
+**Copy** and **Copy All**. **Copy** with nothing selected copies every
+shown line, and **Ctrl+A** selects them all. Lines the chips hide are
+left out. A drag that starts on a file and line link selects instead of
+opening the script, so you can copy a whole traceback.
+
 ## Assets
 
 The **Assets** tab, beside the Console (**Window → Assets**), shows every
@@ -3989,7 +3996,12 @@ mygame/
 
 The templates are `3d` (the default), `2d` (a side-view platformer
 start: a painted tilemap, a sprite player and a 2D camera that follows it)
-and `empty` (only a sun, a sky and a camera). Use `--no-venv` to skip
+and `empty` (only a sun, a sky and a camera). The `3d` and `2d` players
+speed up and slow down instead of starting and stopping dead, still jump
+for a moment after running off a ledge (coyote time) and when Space comes
+just before landing (a jump buffer), and the 3D one turns to face where it
+walks, with a camera that trails it. The numbers for all of that sit at
+the top of `scripts/player.py`, each with a comment saying what it does. Use `--no-venv` to skip
 making `.venv`, then run `oberon setup` later. Use `--python PATH` to make
 `.venv` from a different interpreter.
 
@@ -13176,6 +13188,15 @@ means ⌘.
 | Ctrl+D | Duplicate |
 | Del | Move to Trash |
 | Ctrl+Shift+C | Copy path |
+
+## Console (click it first)
+
+| Keys | Action |
+|---|---|
+| Click / Shift+click / drag | Select a line / extend the selection / select a run of lines |
+| Ctrl+C | Copy the selected lines (every shown line when none are) |
+| Ctrl+A | Select every shown line |
+| Right-click | Copy, Copy All, Select All, Clear Console |
 
 ## Play mode (default player)
 

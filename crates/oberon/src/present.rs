@@ -3758,6 +3758,22 @@ impl EditorApp {
             }
         }
 
+        // The Console, after a click in it: Ctrl+C copies the selected
+        // lines (every shown one when none are), Ctrl+A selects them all.
+        if self.ui.console_focused() && ctrl && !shift && !alt {
+            match code {
+                KeyCode::KeyC => {
+                    self.ui.copy_console();
+                    return;
+                }
+                KeyCode::KeyA => {
+                    self.ui.select_all_console();
+                    return;
+                }
+                _ => {}
+            }
+        }
+
         // Tab navigation works from the Scene tab and unfocused editors too.
         if ctrl || alt || chord {
             if let Some(key) = editor_key {

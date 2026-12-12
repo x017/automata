@@ -78,7 +78,12 @@ mygame/
 
 The templates are `3d` (the default), `2d` (a side-view platformer
 start: a painted tilemap, a sprite player and a 2D camera that follows it)
-and `empty` (only a sun, a sky and a camera). Use `--no-venv` to skip
+and `empty` (only a sun, a sky and a camera). The `3d` and `2d` players
+speed up and slow down instead of starting and stopping dead, still jump
+for a moment after running off a ledge (coyote time) and when Space comes
+just before landing (a jump buffer), and the 3D one turns to face where it
+walks, with a camera that trails it. The numbers for all of that sit at
+the top of `scripts/player.py`, each with a comment saying what it does. Use `--no-venv` to skip
 making `.venv`, then run `oberon setup` later. Use `--python PATH` to make
 `.venv` from a different interpreter.
 

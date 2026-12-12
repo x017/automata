@@ -84,7 +84,12 @@ answer in JSON instead. See <a href="tools-and-json.html">Tools, JSON &amp; head
   .venv/                  the project&#x27;s Python (not committed)</code></pre></div>
 <p>The templates are <code>3d</code> (the default), <code>2d</code> (a side-view platformer
 start: a painted tilemap, a sprite player and a 2D camera that follows it)
-and <code>empty</code> (only a sun, a sky and a camera). Use <code>--no-venv</code> to skip
+and <code>empty</code> (only a sun, a sky and a camera). The <code>3d</code> and <code>2d</code> players
+speed up and slow down instead of starting and stopping dead, still jump
+for a moment after running off a ledge (coyote time) and when Space comes
+just before landing (a jump buffer), and the 3D one turns to face where it
+walks, with a camera that trails it. The numbers for all of that sit at
+the top of <code>scripts/player.py</code>, each with a comment saying what it does. Use <code>--no-venv</code> to skip
 making <code>.venv</code>, then run <code>oberon setup</code> later. Use <code>--python PATH</code> to make
 <code>.venv</code> from a different interpreter.</p>
 <h2 id="the-projects-python">The project's Python<a class="anchor" href="#the-projects-python" aria-label="Link to this section">#</a></h2>

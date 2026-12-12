@@ -183,6 +183,8 @@ pub enum UiAction {
     BuildSettings,
     /// A script tab's context menu command.
     Tab(TabCommand),
+    /// A Console right-click menu command.
+    Console(super::console::ConsoleCommand),
     /// Pick a model from the project: for a new entity (`None`) or to show
     /// on an entity.
     PickModel(Option<u64>),
@@ -1187,6 +1189,7 @@ impl Ui {
             UiAction::PickModel(target) => self.open_model_picker(target),
             UiAction::PickSound(target) => self.open_sound_picker(target),
             UiAction::Tab(cmd) => self.tab_command(cmd),
+            UiAction::Console(cmd) => self.console_command(cmd),
             UiAction::File(cmd) => self.file_command(cmd),
         }
     }

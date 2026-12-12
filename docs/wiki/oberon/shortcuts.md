@@ -76,6 +76,15 @@ means ⌘.
 | Del | Move to Trash |
 | Ctrl+Shift+C | Copy path |
 
+## Console (click it first)
+
+| Keys | Action |
+|---|---|
+| Click / Shift+click / drag | Select a line / extend the selection / select a run of lines |
+| Ctrl+C | Copy the selected lines (every shown line when none are) |
+| Ctrl+A | Select every shown line |
+| Right-click | Copy, Copy All, Select All, Clear Console |
+
 ## Play mode (default player)
 
 | Keys | Action |
