@@ -52,18 +52,19 @@ crate and the Python wheel (`automata-engine`) take it from there.
   a console window flashing up), macOS through `pbcopy` and `pbpaste`.
   Pasting text copied in another app into Oberon on Windows still isn't
   supported.
-- **Fixed: web builds walked the old way after the walking fixes.** Web
-  games are built from a downloaded web template, and an installed
-  template was only replaced when its engine read older scene files.
-  Fixes don't change the version or the scene format, so web builds kept
-  using the template from before the fixes. Templates now record when
-  their engine code was committed. Oberon and `automata-cli build`
-  download the published template when the installed one is from an
-  older build, checking at most once an hour and falling back to the
-  installed template if the download fails. This applies to every
-  target, not just web. A new test walks a turning character the way exported games
-  step (physics, smoothing, then scripts) at 30 to 165 fps, steady and
-  uneven: smoothing must cost no distance (the old code covered half).
+- **Fixed: web and exported builds (Linux, Windows, macOS) walked the old
+  way after the walking fixes.** Games are built from a downloaded
+  export template, and an installed template was only replaced when its
+  engine read older scene files. Fixes don't change the version or the
+  scene format, so builds kept using the template from before the fixes.
+  Templates now record when their engine code was committed and a hash of
+  its sources. Oberon and `automata-cli build` download the published
+  template when the installed one is from an older build, checking at
+  most once an hour and falling back to the installed template if the
+  download fails. A new test walks a turning character the way exported
+  games step (physics, smoothing, then scripts) at 30 to 165 fps, steady
+  and uneven: smoothing must cost no distance (the old code covered
+  half).
 - **Fixed: a character that turns to face where it walks no longer loses
   speed.** Motion smoothing decided "a script moved this" by comparing the
   whole pose, so a script that set the rotation every frame (facing the way
