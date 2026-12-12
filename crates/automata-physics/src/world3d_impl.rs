@@ -1480,7 +1480,7 @@ fn controller_from_config(config: &CharacterController) -> KinematicCharacterCon
         max_slope_climb_angle: config.max_slope_climb_angle,
         min_slope_slide_angle: config.min_slope_slide_angle,
         snap_to_ground: config.snap_to_ground.map(CharacterLength::Absolute),
-        normal_nudge_factor: 0.01,
+        normal_nudge_factor: 1.0e-4,
     }
 }
 

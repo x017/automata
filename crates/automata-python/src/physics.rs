@@ -352,7 +352,12 @@ impl PyPhysics {
             if v != Vec3::ZERO {
                 velocities.insert(entity.to_bits().get(), (v.x, v.y, v.z));
             }
-            if world.grounded(entity) {
+            // A character its script just sent upwards (a jump) has left
+            // the ground, even before the next physics step moves it.
+            let asked = scene
+                .get::<&automata_physics::CharacterVelocity>(entity)
+                .ok();
+            if automata_physics::standing(world.grounded(entity), asked.as_deref()) {
                 grounded.insert(entity.to_bits().get());
             }
         }
@@ -836,7 +841,12 @@ impl PyPhysics2D {
         for (entity, _) in
             &mut scene.query::<(automata_scene::Entity, &automata_physics::RigidBody)>()
         {
-            if world.grounded(entity) {
+            // A character its script just sent upwards (a jump) has left
+            // the ground, even before the next physics step moves it.
+            let asked = scene
+                .get::<&automata_physics::CharacterVelocity>(entity)
+                .ok();
+            if automata_physics::standing(world.grounded(entity), asked.as_deref()) {
                 grounded.insert(entity.to_bits().get());
             }
         }

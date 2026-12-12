@@ -1407,8 +1407,14 @@ impl PlaySession {
                         .transform
                         .map_or(t.scale, |d| same_scale(d.scale, t.scale)),
                     velocity,
+                    // A character its script just sent upwards (a jump)
+                    // has left the ground, even before the next physics
+                    // step moves it.
                     grounded: character
-                        && (self.physics.grounded(entity) || self.physics2d.grounded(entity)),
+                        && automata_physics::standing(
+                            self.physics.grounded(entity) || self.physics2d.grounded(entity),
+                            world.get::<&CharacterVelocity>(entity).ok().as_deref(),
+                        ),
                     attributes: entry.data.attributes.clone(),
                     camera: world.get::<&Camera3D>(entity).ok().map(|c| {
                         let (p, t) = (c.position, c.target);
@@ -5371,5 +5377,76 @@ pub(crate) mod tests {
             end[1] > 0.5 && end[1] < 1.5,
             "and kept it on the ground: {end:?}"
         );
+    }
+
+    /// A script's jump on a 144 Hz screen: frames come faster than physics
+    /// steps, and the frame after the jump used to read "grounded" again
+    /// (no step had moved the player yet) and cancel it.
+    #[test]
+    fn a_scripted_jump_works_on_a_fast_screen() {
+        use crate::bridge::{BridgeMsg, ScriptBridge};
+        let python = crate::bridge::default_python();
+        if std::process::Command::new(python)
+            .arg("--version")
+            .output()
+            .is_err()
+        {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("oberon_play_jump_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("player.py"),
+            "def update(entity, ctx):\n\
+             \x20   s = entity.state\n\
+             \x20   s['n'] = s.get('n', 0) + 1\n\
+             \x20   vy = s.get('vy', 0.0)\n\
+             \x20   if ctx.physics.grounded(entity):\n\
+             \x20       vy = 7.0 if s['n'] == 144 else -2.0\n\
+             \x20   else:\n\
+             \x20       vy -= 20.0 * ctx.time.delta\n\
+             \x20   s['vy'] = vy\n\
+             \x20   entity.character_velocity = (0.0, vy, 0.0)\n",
+        )
+        .unwrap();
+        let mut doc = Document::starter();
+        doc.path = Some(dir.join("level.ron"));
+        let idx = player_index(&doc);
+        doc.entities[idx].data.script = Some(automata_core::Script {
+            path: "player.py".into(),
+        });
+        let mut play = PlaySession::start(&doc);
+        let mut bridge = ScriptBridge::start(python, &dir.join(".oberon"), &dir).unwrap();
+        let dt = 1.0 / 144.0;
+        let (mut ground, mut top) = (f32::NAN, f32::MIN);
+        let mut errors = Vec::new();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        // In step, as the editor runs Play: send a frame, wait for the
+        // answer, step the simulation with it.
+        for frame in 1..=288 {
+            let states = play.script_states(|rel| doc.resolve(rel));
+            assert!(bridge.send_frame(dt, play.elapsed, &[], &states));
+            while bridge.busy() && std::time::Instant::now() < deadline {
+                for msg in bridge.wait(std::time::Duration::from_millis(50)) {
+                    match msg {
+                        BridgeMsg::Frame(w) => play.apply_frame(&w),
+                        BridgeMsg::Error { msg, .. } => errors.push(msg),
+                        _ => {}
+                    }
+                }
+            }
+            play.update(dt);
+            let y = play.doc.entities[idx].data.transform.unwrap().position[1];
+            if frame == 144 {
+                ground = y;
+            } else if frame > 144 {
+                top = top.max(y - ground);
+            }
+        }
+        drop(bridge.stop());
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(errors.is_empty(), "{errors:?}");
+        // v^2 / 2g = 49 / 40: about 1.2 m.
+        assert!((1.1..1.3).contains(&top), "it jumped {top} m");
     }
 }

@@ -71,8 +71,8 @@ pub mod world_state;
 pub mod zones;
 
 pub use components::{
-    set_solid, solid, BodyType, CharacterController, CharacterMode, CharacterVelocity, Collider,
-    Collider2D, Collider3D, Remote, RigidBody, Shape2D, Shape3D,
+    set_solid, solid, standing, BodyType, CharacterController, CharacterMode, CharacterVelocity,
+    Collider, Collider2D, Collider3D, Remote, RigidBody, Shape2D, Shape3D,
 };
 pub use debug::{record_debug_lines, DebugBody, DebugLine, DebugLines};
 pub use events::{ContactForce, PhysicsEvent};

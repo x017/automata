@@ -953,6 +953,22 @@ impl CharacterVelocity {
     }
 }
 
+/// Whether game code should see a character as standing, given whether
+/// the last physics step found it `grounded` and the velocity its script
+/// has asked for since.
+///
+/// Physics steps at a fixed rate, but scripts run every drawn frame, so on
+/// a screen faster than the physics rate (120, 144, 240 Hz) several frames
+/// can pass between two steps. A script that jumps (`vy = JUMP` while
+/// grounded) would read the old "grounded" again on the next frame, before
+/// any step has moved the character, and put it back on the ground
+/// (`vy = -2`): the jump was lost. A character asked to move up has left the
+/// ground, so it isn't standing, whatever the last step found.
+#[must_use]
+pub fn standing(grounded: bool, velocity: Option<&CharacterVelocity>) -> bool {
+    grounded && velocity.is_none_or(|v| v.velocity.y <= 0.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

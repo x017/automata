@@ -1141,3 +1141,52 @@ fn a_mirrored_or_flat_scale_still_builds_a_collider() {
     assert!((d - 9.0).abs() < 0.01, "mirrored box hit at {d}");
     assert!(ray_distance(&physics, Vec3::new(0.0, 10.0, -20.0), -Vec3::Y).is_some());
 }
+
+#[test]
+fn a_character_standing_still_stays_still() {
+    // Pressed into the floor every step (the usual `vy = -2` while
+    // grounded), it rests where the controller's offset leaves it. With a
+    // big normal nudge it used to bob 1 cm every few steps, which a camera
+    // following it showed as a shiver.
+    let mut scene = SceneWorld::new();
+    let _floor = scene.spawn((
+        Transform::from_position(Vec3::ZERO),
+        RigidBody::fixed(),
+        Collider3D::cuboid(40.0, 1.0, 40.0),
+    ));
+    let character = scene.spawn((
+        Transform::from_position(Vec3::new(0.0, 1.5, 0.0)),
+        RigidBody::kinematic_position(),
+        Collider3D::capsule(0.5, 0.4),
+        CharacterController::new().snap_to_ground(0.3),
+        CharacterVelocity::new(Vec3::new(0.0, -2.0, 0.0)),
+    ));
+    let mut physics = PhysicsWorld3D::new();
+    step_n(&mut physics, &mut scene, 30);
+    let mut low = f32::MAX;
+    let mut high = f32::MIN;
+    for _ in 0..120 {
+        step_n(&mut physics, &mut scene, 1);
+        let y = position(&scene, character).y;
+        low = low.min(y);
+        high = high.max(y);
+        assert!(physics.grounded(character), "grounded at y = {y}");
+    }
+    assert!(high - low < 1e-3, "it bobbed from {low} to {high}");
+}
+
+#[test]
+fn a_character_sent_upwards_is_not_standing() {
+    // Scripts run every drawn frame and physics at its own rate: between two
+    // steps, a jump (an upward velocity) must already read as off the
+    // ground, or the next frame's "grounded" undoes it.
+    let grounded = true;
+    assert!(automata_physics::standing(grounded, None));
+    let down = CharacterVelocity::new(Vec3::new(3.0, -2.0, 0.0));
+    assert!(automata_physics::standing(grounded, Some(&down)));
+    let level = CharacterVelocity::new(Vec3::new(3.0, 0.0, 0.0));
+    assert!(automata_physics::standing(grounded, Some(&level)));
+    let jump = CharacterVelocity::new(Vec3::new(3.0, 7.0, 0.0));
+    assert!(!automata_physics::standing(grounded, Some(&jump)));
+    assert!(!automata_physics::standing(false, Some(&down)));
+}

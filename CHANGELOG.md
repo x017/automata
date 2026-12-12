@@ -67,6 +67,26 @@ crate and the Python wheel (`automata-engine`) take it from there.
   smoke test's game has soft smoke now, so CI catches this.
 - **Fixed:** the `modular_keep` level and `game.zip` were still version 1,
   which failed CI and kept the web template from being republished.
+- **Fixed: jumps were lost on screens faster than 60 Hz.** Scripts run
+  every drawn frame, but physics steps 60 times a second, so on a 120, 144
+  or 240 Hz screen some frames have no step between them. A script that
+  jumped (`vy = JUMP` while grounded) read `grounded` again on the next
+  frame, before any step had moved the character, and put it back on the
+  ground. Depending on timing, the jump went nowhere or became a tiny hop.
+  This happened in Oberon's Play, `run_scene` and exported games alike.
+  Now a character whose `character_velocity` points up doesn't count as
+  grounded (`entity.grounded`, `ctx.physics.grounded`,
+  `ctx.physics2d.grounded`). A jump now reaches the same height at 60,
+  144 and 240 Hz.
+- **Fixed: characters shivered while standing and walking.** The character
+  controller pushed out of the ground by 1 cm whenever it touched it, 100
+  times Rapier's default. A character pressed into the floor (the usual
+  `vy = -2` while grounded) bobbed 1 cm every few steps, and sometimes
+  sank 4 cm and climbed back up. A camera following it showed the
+  shiver. It now uses Rapier's default (0.1 mm): a standing character
+  stays put, and a walking one stays within a few millimetres. This
+  changes physics on purpose, so the cross-platform fingerprint in
+  `tests/determinism/expected.txt` is new.
 - **Oberon: find and edit the scripts behind what you select.** The
   Inspector's **Script** section now shows for every entity:
   - its own script with **Edit Script** and **Detach**, or a one-click

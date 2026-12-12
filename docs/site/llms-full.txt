@@ -15534,6 +15534,12 @@ ctx.water.splash(entity, 2.0)       # rings and foam (scene scripts; see Water)
 `ctx.physics2d` mirrors the essentials for the 2D world (`apply_impulse`,
 `grounded`, `body_count`).
 
+`grounded` is what the last physics step found, except that a character
+whose `character_velocity` points up never counts as grounded. Physics
+steps 60 times a second, but scripts run every frame. On a faster screen,
+the frame after a jump can come before any step has moved the character,
+and without that rule its `if grounded: vy = -2` would cancel the jump.
+
 All of these work in Oberon's Play as well as in `run_scene` and exported
 games (since 0.1.1). One difference to know: in Play a script's changes
 (a velocity set, an impulse, gravity) reach the physics at the start of

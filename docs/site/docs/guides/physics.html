@@ -266,6 +266,11 @@ ctx.physics.water_height(x, z)      <span class="tok-c"># water surface height t
 ctx.water.splash(entity, <span class="tok-n">2.0</span>)       <span class="tok-c"># rings and foam (scene scripts; see Water)</span></code></pre></div>
 <p><code>ctx.physics2d</code> mirrors the essentials for the 2D world (<code>apply_impulse</code>,
 <code>grounded</code>, <code>body_count</code>).</p>
+<p><code>grounded</code> is what the last physics step found, except that a character
+whose <code>character_velocity</code> points up never counts as grounded. Physics
+steps 60 times a second, but scripts run every frame. On a faster screen,
+the frame after a jump can come before any step has moved the character,
+and without that rule its <code>if grounded: vy = -2</code> would cancel the jump.</p>
 <p>All of these work in Oberon's Play as well as in <code>run_scene</code> and exported
 games (since 0.1.1). One difference to know: in Play a script's changes
 (a velocity set, an impulse, gravity) reach the physics at the start of

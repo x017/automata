@@ -1579,6 +1579,35 @@ def test_oberon_scene_loads_and_its_player_walks(tmp_path):
     assert seen["grounded"]
 
 
+@pytest.mark.parametrize("hz", [60, 144, 240])
+def test_a_jump_works_at_any_frame_rate(tmp_path, hz):
+    # Scripts run every frame, physics 60 times a second. On a faster screen
+    # frames pass with no physics step between them, and the frame after a
+    # jump used to read "grounded" again and cancel it.
+    path = tmp_path / "scene.ron"
+    path.write_text(OBERON_SCENE)
+    game = at.Game(headless=True, fixed_delta=1 / hz)
+    game.load_scene(at.Scene.load(str(path)))
+    s = {"frame": 0, "vy": 0.0, "top": 0.0}
+
+    def jump(ctx):
+        player = ctx.scene["Player"]
+        s["frame"] += 1
+        if ctx.physics.grounded(player):
+            s["vy"] = 7.0 if s["frame"] == hz else -2.0  # jump after a second
+        else:
+            s["vy"] -= 20.0 * ctx.time.delta
+        player.character_velocity = (0.0, s["vy"], 0.0)
+        if s["frame"] == hz:
+            s["ground"] = player.transform.position[1]
+        if s["frame"] > hz:
+            s["top"] = max(s["top"], player.transform.position[1] - s["ground"])
+
+    game.run(jump, max_frames=2 * hz)
+    # v^2 / 2g = 49 / 40: about 1.2 m, whatever the frame rate.
+    assert s["top"] == pytest.approx(1.2, abs=0.1)
+
+
 def test_scene_from_ron_rejects_garbage_and_newer_versions():
     with pytest.raises(ValueError):
         at.Scene.from_ron("definitely not ron")
