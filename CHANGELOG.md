@@ -104,6 +104,11 @@ crate and the Python wheel (`automata-engine`) take it from there.
     and back.
   Scripts don't change. The script conformance suite now also checks a
   script that moves its entity by setting only `transform.position`.
+- **Fixed: `examples/bench/run.py` couldn't measure exports.** The
+  development template it makes had no `template.ron`, so the CLI took it
+  for a pre-0.1.1 template and refused to build. It now writes one. The
+  performance guide's table is re-measured with every runner on one
+  machine.
 - **Fixed: walking and sprinting dragged as if through heavy friction.**
   Scripts keep a standing character down with a downward speed
   (`vy = -2`), and Rapier's character controller, given the walk and that

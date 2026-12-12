@@ -31,6 +31,7 @@ import datetime
 import json
 import os
 import platform
+import re
 import shutil
 import statistics
 import subprocess
@@ -169,7 +170,30 @@ def export_template(work):
     folder = os.path.join(work, "template")
     os.makedirs(folder, exist_ok=True)
     shutil.copy2(binary("automata-player"), os.path.join(folder, "automata-player" + EXE))
+    # The stamp `automata-cli templates pack` writes: without it the CLI
+    # takes the template for a pre-0.1.1 one and refuses to build with it.
+    with open(os.path.join(folder, "template.ron"), "w", encoding="utf-8") as f:
+        f.write(f"(version: {json.dumps(engine_version())}, scene_format: {scene_format()})\n")
     return folder, "development template built from source (this Python)", False
+
+
+def _source_value(path, pattern):
+    """The first group of ``pattern`` in the repository file ``path``."""
+    with open(os.path.join(ROOT, path), encoding="utf-8") as f:
+        found = re.search(pattern, f.read(), re.MULTILINE)
+    if not found:
+        raise SystemExit(f"couldn't find {pattern!r} in {path}")
+    return found.group(1)
+
+
+def engine_version():
+    """The engine version the binaries were built from (workspace Cargo.toml)."""
+    return _source_value("Cargo.toml", r'^version = "([^"]+)"')
+
+
+def scene_format():
+    """The newest scene file version this engine reads."""
+    return int(_source_value("crates/automata-core/src/scene_file.rs", r"SCENE_FILE_VERSION: u32 = (\d+);"))
 
 
 def percentile(values, q):

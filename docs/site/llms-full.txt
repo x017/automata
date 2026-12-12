@@ -17370,12 +17370,13 @@ At 60 FPS a frame lasts 16.7 ms, and that time is shared by your
 scripts, physics and drawing. On the reference machine below:
 
 - **Plain scripted entities** cost about **15 µs each** per frame in a
-  game (`run_scene` or an exported build). About **1,000** fit in a 60 FPS
-  frame before anything is drawn. Keep to **around 700** to leave room for
-  rendering.
+  game (`run_scene` or an exported build), counting the engine's own work
+  for them. About **1,000** fit in a 60 FPS frame before anything is
+  drawn. Keep to **around 700** to leave room for rendering.
 - **Scripted physics characters** (a character controller each) cost
-  about **50 µs each**. Keep to **around 250**.
-- **Oberon Play** takes 1.5 to 2 times as long per frame as the game,
+  about **37 µs each**: about 16 µs of script and 21 µs of physics. Keep
+  to **around 300**.
+- **Oberon Play** takes 1.5 to 2.5 times as long per frame as the game,
   because every frame crosses to a separate Python process and back. A scene that runs at 30
   FPS in Play can run at 60 FPS once exported. Judge final performance
   with `run_scene` or an export, not in the editor.
@@ -17392,24 +17393,24 @@ Each frame advances exactly 1/60 s.
 
 | Scene | Entities | Runner | Avg frame | p95 frame | Script | Engine | FPS |
 |---|---:|---|---:|---:|---:|---:|---:|
-| scripts | 100 | Oberon Play | 3.16 ms | 4.25 ms | 1.66 ms | 1.50 ms | 316 |
-| scripts | 100 | `run_scene` | 1.55 ms | 2.26 ms | 1.40 ms | 0.16 ms | 644 |
-| scripts | 100 | export | 1.54 ms | 2.22 ms | 1.39 ms | 0.15 ms | 649 |
-| scripts | 1,000 | Oberon Play | 28.67 ms | 35.98 ms | 15.76 ms | 12.91 ms | 35 |
-| scripts | 1,000 | `run_scene` | 16.52 ms | 20.05 ms | 14.94 ms | 1.58 ms | 61 |
-| scripts | 1,000 | export | 15.77 ms | 18.22 ms | 14.32 ms | 1.45 ms | 63 |
-| scripts | 5,000 | Oberon Play | 164.65 ms | 193.53 ms | 86.59 ms | 78.05 ms | 6 |
-| scripts | 5,000 | `run_scene` | 112.07 ms | 132.22 ms | 100.96 ms | 11.11 ms | 9 |
-| scripts | 5,000 | export | 116.03 ms | 137.03 ms | 104.62 ms | 11.41 ms | 9 |
-| physics | 100 | Oberon Play | 7.06 ms | 9.27 ms | 2.58 ms | 4.48 ms | 142 |
-| physics | 100 | `run_scene` | 3.89 ms | 4.87 ms | 1.52 ms | 2.36 ms | 257 |
-| physics | 100 | export | 4.08 ms | 6.26 ms | 1.62 ms | 2.46 ms | 245 |
-| physics | 1,000 | Oberon Play | 78.28 ms | 91.65 ms | 26.79 ms | 51.49 ms | 13 |
-| physics | 1,000 | `run_scene` | 51.43 ms | 59.94 ms | 18.62 ms | 32.81 ms | 19 |
-| physics | 1,000 | export | 49.47 ms | 56.50 ms | 17.60 ms | 31.87 ms | 20 |
-| physics | 5,000 | Oberon Play | 406.34 ms | 443.43 ms | 142.08 ms | 264.26 ms | 2 |
-| physics | 5,000 | `run_scene` | 273.74 ms | 308.76 ms | 110.41 ms | 163.34 ms | 4 |
-| physics | 5,000 | export | 277.75 ms | 304.86 ms | 112.24 ms | 165.51 ms | 4 |
+| scripts | 100 | Oberon Play | 2.96 ms | 3.21 ms | 1.33 ms | 1.63 ms | 338 |
+| scripts | 100 | `run_scene` | 1.59 ms | 1.78 ms | 1.34 ms | 0.25 ms | 630 |
+| scripts | 100 | export | 1.65 ms | 2.02 ms | 1.39 ms | 0.26 ms | 607 |
+| scripts | 1,000 | Oberon Play | 29.05 ms | 33.22 ms | 14.03 ms | 15.02 ms | 34 |
+| scripts | 1,000 | `run_scene` | 19.15 ms | 27.07 ms | 16.57 ms | 2.58 ms | 52 |
+| scripts | 1,000 | export | 16.64 ms | 19.58 ms | 14.40 ms | 2.24 ms | 60 |
+| scripts | 5,000 | Oberon Play | 228.54 ms | 271.71 ms | 83.02 ms | 145.51 ms | 4 |
+| scripts | 5,000 | `run_scene` | 91.19 ms | 107.17 ms | 80.01 ms | 11.18 ms | 11 |
+| scripts | 5,000 | export | 110.13 ms | 140.99 ms | 97.61 ms | 12.52 ms | 9 |
+| physics | 100 | Oberon Play | 7.42 ms | 10.22 ms | 2.64 ms | 4.78 ms | 135 |
+| physics | 100 | `run_scene` | 3.79 ms | 4.86 ms | 1.56 ms | 2.23 ms | 264 |
+| physics | 100 | export | 3.76 ms | 4.37 ms | 1.55 ms | 2.21 ms | 266 |
+| physics | 1,000 | Oberon Play | 71.13 ms | 86.97 ms | 26.07 ms | 45.06 ms | 14 |
+| physics | 1,000 | `run_scene` | 37.36 ms | 45.83 ms | 16.33 ms | 21.03 ms | 27 |
+| physics | 1,000 | export | 37.59 ms | 45.96 ms | 16.66 ms | 20.93 ms | 27 |
+| physics | 5,000 | Oberon Play | 439.21 ms | 514.67 ms | 143.86 ms | 295.35 ms | 2 |
+| physics | 5,000 | `run_scene` | 197.67 ms | 240.66 ms | 91.85 ms | 105.82 ms | 5 |
+| physics | 5,000 | export | 193.28 ms | 232.36 ms | 88.44 ms | 104.84 ms | 5 |
 
 The **export** row used a development template, which runs the game with
 the installed Python rather than a bundled one. That is why it matches
