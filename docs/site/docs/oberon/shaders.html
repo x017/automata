@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Custom shaders · AUTOMATA docs</title>
+<meta name="description" content="Write your own WGSL to change how a surface looks (material shaders) or how the whole frame looks (post shaders). Both are plain .wgsl files in your project. Save one and the scene changes at…">
+<meta name="theme-color" content="#0a0a09">
+<link rel="preload" href="../../fonts/Doto-900.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../../fonts/DepartureMono-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../../site.css">
+<link rel="stylesheet" href="../_static/docs.css">
+<script>window.DOCS_ROOT = "../";</script>
+<script defer src="../_static/search-index.js"></script>
+<script defer src="../../dither.js"></script>
+<script defer src="../_static/docs.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar">
+  <button class="menu" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="sidebar">
+    <svg viewBox="0 0 7 7" shape-rendering="crispEdges" aria-hidden="true"><path d="M0 1h7v1H0zM0 3h7v1H0zM0 5h7v1H0z" fill="currentColor"/></svg>
+  </button>
+  <a class="brand" href="../../index.html" aria-label="AUTOMATA home">
+    <span class="glider" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>AUTOMATA
+  </a>
+  <a class="brand crumb-link" href="../index.html"><span class="crumb">Docs</span></a>
+  <div class="search" role="search">
+    <svg viewBox="0 0 7 7" shape-rendering="crispEdges" aria-hidden="true"><path d="M1 0h3v1H1zM0 1h1v3H0zM4 1h1v3H4zM1 4h3v1H1zM5 5h1v1H5zM6 6h1v1H6z" fill="currentColor"/></svg>
+    <input id="search" type="search" placeholder="Search docs" autocomplete="off" spellcheck="false" aria-label="Search docs" aria-controls="results" aria-autocomplete="list">
+    <kbd>/</kbd>
+    <ul id="results" role="listbox" hidden></ul>
+  </div>
+  <nav class="topnav" aria-label="Site">
+    <a href="../tutorials/index.html">Tutorials</a>
+    <a href="../api-reference.html">API</a>
+    <a href="../oberon/installing.html">Install</a>
+    <a class="gh" href="https://github.com/x017/automata" rel="noopener">GitHub</a>
+  </nav>
+</header>
+<div class="layout">
+  <nav class="sidebar" id="sidebar" aria-label="Documentation"><div class="nav-group"><h2><span class="n">01</span> Start</h2><ul><li><a href="../index.html">Overview</a></li><li><a href="../getting-started.html">Getting started</a></li><li><a href="../tutorials/index.html">All tutorials</a></li></ul></div><div class="nav-group"><h2><span class="n">02</span> Tutorials</h2><ul><li><a href="../tutorials/first-scene.html">Your first scene</a></li><li><a href="../tutorials/coin-collector.html">Coin collector</a></li><li><a href="../tutorials/third-person-camera.html">Third-person camera</a></li><li><a href="../tutorials/camera-rail.html">Camera rail &amp; intro shot</a></li><li><a href="../tutorials/lighting-and-mood.html">Lighting &amp; mood</a></li><li><a href="../tutorials/oberon-to-python.html">From Oberon to Python</a></li><li><a href="../tutorials/fps.html">A first-person shooter</a></li><li><a href="../tutorials/platformer.html">A 2D platformer</a></li><li><a href="../zero-to-hero.html">Zero to hero (Python)</a></li></ul></div><div class="nav-group"><h2><span class="n">03</span> Oberon</h2><ul><li><a href="index.html">Introduction</a></li><li><a href="interface.html">The interface</a></li><li><a href="installing.html">Installing Oberon</a></li><li><a href="command-line.html">The oberon command</a></li><li><a href="tools-and-json.html">Tools, JSON &amp; headless runs</a></li><li><a href="editor-link.html">The editor link</a></li><li><a href="puck.html">AI assistants (Puck)</a></li><li><a href="puck-setup.html">Setting up Puck</a></li><li><a href="scripting.html">Scripting</a></li><li><a href="cameras.html">Cameras</a></li><li><a href="graphics.html">Graphics</a></li><li><a href="code-editor.html">The code editor</a></li><li><a href="ui-editor.html">The UI editor</a></li><li><a href="materials.html">Materials</a></li><li><a href="shaders.html" aria-current="page">Custom shaders</a></li><li><a href="models.html">Models</a></li><li><a href="animation-graphs.html">Animation graphs</a></li><li><a href="keyframe-clips.html">Keyframe clips</a></li><li><a href="cutscenes.html">Cutscenes</a></li><li><a href="attachments-and-ik.html">Attachments &amp; IK</a></li><li><a href="ragdolls.html">Ragdolls</a></li><li><a href="navigation.html">Navigation</a></li><li><a href="ai.html">AI</a></li><li><a href="2d.html">2D games</a></li><li><a href="blockout.html">Blockout</a></li><li><a href="modular-snapping.html">Modular snapping</a></li><li><a href="terrain.html">Terrain</a></li><li><a href="foliage.html">Grass &amp; foliage</a></li><li><a href="prefab-brush.html">Prefab brush</a></li><li><a href="audio.html">Audio</a></li><li><a href="video.html">Video</a></li><li><a href="prefabs-and-attributes.html">Prefabs &amp; attributes</a></li><li><a href="multiplayer.html">Multiplayer</a></li><li><a href="editor-workflow.html">Editor workflow</a></li><li><a href="exporting.html">Exporting your game</a></li><li><a href="steam.html">Steam</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li></ul></div><div class="nav-group"><h2><span class="n">04</span> Python guides</h2><ul><li><a href="../guides/game-loop.html">The game loop</a></li><li><a href="../guides/scenes-and-entities.html">Scenes &amp; entities</a></li><li><a href="../guides/rendering-and-lights.html">Rendering &amp; lights</a></li><li><a href="../guides/grass-and-foliage.html">Grass &amp; foliage</a></li><li><a href="../guides/cameras.html">Cameras</a></li><li><a href="../guides/input.html">Input</a></li><li><a href="../guides/touch-controls.html">Touch controls</a></li><li><a href="../guides/physics.html">Physics</a></li><li><a href="../guides/events-and-resources.html">Events &amp; resources</a></li><li><a href="../guides/oop-style.html">OOP style</a></li><li><a href="../guides/scene-files.html">Scene files</a></li><li><a href="../guides/world-streaming.html">Big worlds</a></li><li><a href="../guides/bigger-games.html">Bigger games</a></li><li><a href="../guides/project-structure.html">Project structure</a></li><li><a href="../guides/testing.html">Testing</a></li><li><a href="../guides/performance.html">Performance</a></li></ul></div><div class="nav-group"><h2><span class="n">05</span> Reference</h2><ul><li><a href="../api-reference.html">API reference</a></li><li><a href="../cookbook.html">Cookbook</a></li></ul></div><div class="nav-group"><h2><span class="n">06</span> Engine</h2><ul><li><a href="../engine/architecture.html">Architecture</a></li><li><a href="../engine/development.html">Development</a></li><li><a href="../engine/api.html">API design</a></li><li><a href="../engine/oberon-design.html">Oberon design</a></li></ul></div></nav>
+  <main id="content" class="article">
+    <p class="label crumbs"><span class="n">03</span> Oberon</p>
+    <article class="prose">
+<h1>Custom shaders</h1>
+<p>Write your own <a href="https://www.w3.org/TR/WGSL/" rel="noopener">WGSL</a> to change how a surface
+looks (<strong>material shaders</strong>) or how the whole frame looks (<strong>post
+shaders</strong>). Both are plain <code>.wgsl</code> files in your project. Save one and the
+scene changes at once. If you'd rather not write code, wire nodes together
+in a <a href="#shader-graphs">shader graph</a> (<code>.shader.ron</code>) instead; it becomes the
+same kind of shader.</p>
+<p>You don't write a whole GPU shader. You write a single function that gets
+fixed inputs and returns a result, and the engine does everything around it:
+bindings, lighting, shadows, fog, the web build. The engine checks a shader
+each time it reads it. A broken shader never reaches the GPU. Instead the
+Console says what's wrong and on which line, and the scene keeps its
+standard look until you fix it.</p>
+<div class="table"><table><thead><tr><th>Kind</th><th>You write</th><th>Used by</th></tr></thead><tbody><tr><td>Material</td><td><code>fn material(in: MaterialInput) -&gt; MaterialOutput</code></td><td>a <a href="materials.html">material file</a>'s <strong>Shader</strong>: every object wearing that material</td></tr><tr><td>Post</td><td><code>fn post(in: PostInput) -&gt; vec3&lt;f32&gt;</code></td><td>a <strong>Post Shader</strong> component: the whole frame</td></tr></tbody></table></div>
+<h2 id="making-one">Making one<a class="anchor" href="#making-one" aria-label="Link to this section">#</a></h2>
+<ul><li><strong>File ▸ New Material Shader…</strong> or <strong>New Post Shader…</strong> (also under <strong>+</strong>
+in the Files panel). Either one starts a file from a template that
+already works, then opens it in the <a href="code-editor.html">code editor</a>.</li><li>In the material editor, <strong>Shader ▸ Choose…</strong> picks a <code>.wgsl</code>. If you type
+a name that doesn't exist yet, Oberon makes the file from the template.</li><li>Click the <strong>Shader</strong> row of a Post Shader component. It works the same
+way.</li></ul>
+<p>New shaders go in <code>shaders/</code> by default.</p>
+<p>While you type, the code editor runs the same checks the engine does. Errors
+are underlined, with the message on hover, before you even save. WGSL gets
+syntax highlighting.</p>
+<h2 id="material-shaders">Material shaders<a class="anchor" href="#material-shaders" aria-label="Link to this section">#</a></h2>
+<div class="codeblock" data-lang="wgsl"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>// Glows at the edges, like a soap bubble.
+fn material(in: MaterialInput) -&gt; MaterialOutput {
+    var out = material_defaults(in);           // the standard surface
+    let rim = pow(1.0 - abs(dot(in.normal, in.view)), 2.0);
+    out.emissive = out.emissive + in.p0.rgb * rim * in.p0.a;
+    return out;
+}</code></pre></div>
+<p>Your function runs for every pixel of every object wearing the material. It
+runs after the standard material has been read (colour, textures, tiling)
+and before lighting. So what you return is lit, shadowed and fogged like
+any other surface.</p>
+<p><strong><code>MaterialInput</code></strong></p>
+<div class="table"><table><thead><tr><th>Field</th><th>Type</th><th>What</th></tr></thead><tbody><tr><td><code>position</code></td><td><code>vec3&lt;f32&gt;</code></td><td>world position (metres)</td></tr><tr><td><code>normal</code></td><td><code>vec3&lt;f32&gt;</code></td><td>world normal, unit length, normal map applied</td></tr><tr><td><code>view</code></td><td><code>vec3&lt;f32&gt;</code></td><td>unit vector toward the camera</td></tr><tr><td><code>uv</code></td><td><code>vec2&lt;f32&gt;</code></td><td>texture coordinates, with the material's tiling and offset</td></tr><tr><td><code>pixel</code></td><td><code>vec2&lt;f32&gt;</code></td><td>window position in pixels (top-left origin)</td></tr><tr><td><code>color</code></td><td><code>vec4&lt;f32&gt;</code></td><td>base colour × base map (alpha in <code>a</code>)</td></tr><tr><td><code>roughness</code>, <code>metallic</code></td><td><code>f32</code></td><td>the material's (maps applied)</td></tr><tr><td><code>emissive</code></td><td><code>vec3&lt;f32&gt;</code></td><td>the material's glow</td></tr><tr><td><code>time</code></td><td><code>f32</code></td><td>seconds since the scene started</td></tr><tr><td><code>p0</code>, <code>p1</code></td><td><code>vec4&lt;f32&gt;</code></td><td>the material's <strong>shader numbers</strong> (below)</td></tr></tbody></table></div>
+<p><strong><code>MaterialOutput</code></strong> has <code>color</code> (<code>vec4</code>, where alpha below 1 is
+see-through), <code>normal</code>, <code>roughness</code>, <code>metallic</code> and <code>emissive</code>. Start from
+<code>material_defaults(in)</code> and change only what you need. <code>discard</code> cuts a
+pixel out (see the dissolve example below).</p>
+<p><code>base_map(uv)</code> reads the material's base colour texture anywhere, untinted.
+It also works inside branches and loops.</p>
+<h2 id="post-shaders">Post shaders<a class="anchor" href="#post-shaders" aria-label="Link to this section">#</a></h2>
+<div class="codeblock" data-lang="wgsl"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>// Black and white, with a little warmth left in.
+fn post(in: PostInput) -&gt; vec3&lt;f32&gt; {
+    let grey = vec3&lt;f32&gt;(dot(in.color, vec3&lt;f32&gt;(0.2126, 0.7152, 0.0722)));
+    return mix(grey, in.color, in.p0.x);
+}</code></pre></div>
+<p>Your function runs once per pixel of the finished frame. That is after tone
+mapping, <a href="graphics.html">grading</a> and anti-aliasing, and before game menus
+and the HUD (those stay crisp). Colours are linear RGB in 0..1, and the
+engine encodes them for the screen afterwards.</p>
+<p><strong><code>PostInput</code></strong></p>
+<div class="table"><table><thead><tr><th>Field</th><th>Type</th><th>What</th></tr></thead><tbody><tr><td><code>uv</code></td><td><code>vec2&lt;f32&gt;</code></td><td>where on the screen, 0..1 (top-left origin)</td></tr><tr><td><code>pixel</code></td><td><code>vec2&lt;f32&gt;</code></td><td>the same in pixels</td></tr><tr><td><code>color</code></td><td><code>vec3&lt;f32&gt;</code></td><td>the finished image here</td></tr><tr><td><code>resolution</code></td><td><code>vec2&lt;f32&gt;</code></td><td>the image size in pixels</td></tr><tr><td><code>time</code></td><td><code>f32</code></td><td>seconds since the scene started</td></tr><tr><td><code>p0</code>, <code>p1</code></td><td><code>vec4&lt;f32&gt;</code></td><td>the component's <strong>params</strong></td></tr></tbody></table></div>
+<p>Use <code>image(uv)</code> to read the image anywhere else (blur, warp, fringes) and
+<code>image_pixel(pixel)</code> to read it at an exact pixel (edge detection). Every
+pixel must get a colour, so <code>discard</code> isn't allowed here.</p>
+<p><strong>Using one:</strong> select any entity and use <strong>Add Component ▸ Post Shader</strong>,
+then pick the file. You can also drag a <code>.wgsl</code> from the Files panel onto
+an entity, or right-click the file and choose <strong>Use as <em>Entity</em>'s Post
+Effect</strong> (switching files keeps the numbers). The first entity with a Post Shader draws it. It sits on top of
+the <a href="graphics.html">Environment</a>'s own effects (bloom, vignette, outlines),
+which still apply.</p>
+<h2 id="numbers-p0-and-p1">Numbers: <code>p0</code> and <code>p1</code><a class="anchor" href="#numbers-p0-and-p1" aria-label="Link to this section">#</a></h2>
+<p>Each shader gets up to <strong>8 numbers</strong> you can tune without editing code:</p>
+<ul><li><code>p0</code> holds the first four (<code>p0.x</code>, <code>p0.y</code>, <code>p0.z</code>, <code>p0.w</code>, or <code>p0.rgb</code> /
+<code>p0.a</code> for a colour). <code>p1</code> holds the next four.</li><li>Missing numbers are 0.</li><li>Material numbers are set in the material editor's <strong>Shader</strong> section.</li><li>Post numbers are set in the component's <strong>p0</strong> and <strong>p1</strong> rows.</li><li>Both can be dragged live.</li></ul>
+<p>Put a comment at the top of the shader saying what each number does. The
+templates and examples all do.</p>
+<h2 id="helpers">Helpers<a class="anchor" href="#helpers" aria-label="Link to this section">#</a></h2>
+<p>Both kinds can call:</p>
+<div class="table"><table><thead><tr><th>Function</th><th>What</th></tr></thead><tbody><tr><td><code>noise3(p: vec3&lt;f32&gt;) -&gt; f32</code></td><td>smooth value noise in 0..1</td></tr><tr><td><code>hash1(n: f32) -&gt; f32</code></td><td>a pseudo-random number in 0..1 from any number</td></tr></tbody></table></div>
+<p>You can add your own functions, structs and constants freely, as long as
+the names don't clash with the engine's. The message says if one does.</p>
+<h2 id="the-rules">The rules<a class="anchor" href="#the-rules" aria-label="Link to this section">#</a></h2>
+<p>These are checked on every load:</p>
+<ul><li>Define the function, with exactly the signature above.</li><li>No <code>@group</code>/<code>@binding</code>, entry points (<code>@vertex</code>, <code>@fragment</code>,
+<code>@compute</code>), or other attributes. The engine owns those.</li><li>No global variables (<code>var&lt;private&gt;</code>, <code>var&lt;uniform&gt;</code>, …), only locals
+inside functions. No <code>override</code>, <code>enable</code>, <code>requires</code> or <code>diagnostic</code>.</li><li>It must also translate for WebGL2, so it runs in <a href="exporting.html">web
+exports</a>.</li><li>At most 64 KB.</li></ul>
+<p>An error looks like `shaders/glow.wgsl:12:9: no definition in scope for
+identifier: 'colr'`. It shows in the Console and in the log (and in the
+material editor, where the shader row turns red). When you save a fix, the
+Console says <code>shaders/glow.wgsl: shader reloaded</code>.</p>
+<h2 id="shader-graphs">Shader graphs<a class="anchor" href="#shader-graphs" aria-label="Link to this section">#</a></h2>
+<p>A shader graph is a <code>.shader.ron</code> file of <strong>nodes</strong> wired together. Each
+node does one thing (add, mix, noise, fresnel...), its inputs come from
+other nodes or are plain numbers, and the graph's <strong>outputs</strong> say what the
+surface (or frame) gets. The engine turns the graph into the same WGSL
+function you would write by hand, so everything on this page applies to it
+too: the checks, saving to see the change at once, the error messages, and
+web and Android exports. Use one anywhere a <code>.wgsl</code> goes: a material's
+<strong>Shader</strong>, or a Post Shader.</p>
+<div class="codeblock" data-lang="ron"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-c">// shaders/shield.shader.ron</span>
+(
+    kind: material,
+    nodes: [
+        (id: <span class="tok-s">&quot;tint&quot;</span>, op: <span class="tok-s">&quot;param&quot;</span>, name: <span class="tok-s">&quot;Colour&quot;</span>, value: [<span class="tok-n">0.3</span>, <span class="tok-n">0.8</span>, <span class="tok-n">1.0</span>]),
+        (id: <span class="tok-s">&quot;rim&quot;</span>, op: <span class="tok-s">&quot;fresnel&quot;</span>, inputs: {<span class="tok-s">&quot;power&quot;</span>: <span class="tok-n">2.5</span>}),
+        (id: <span class="tok-s">&quot;glow&quot;</span>, op: <span class="tok-s">&quot;multiply&quot;</span>, inputs: {<span class="tok-s">&quot;a&quot;</span>: <span class="tok-s">&quot;tint&quot;</span>, <span class="tok-s">&quot;b&quot;</span>: <span class="tok-s">&quot;rim&quot;</span>}),
+    ],
+    output: {<span class="tok-s">&quot;emissive&quot;</span>: <span class="tok-s">&quot;glow&quot;</span>},
+)</code></pre></div>
+<ul><li><code>kind</code> is <code>material</code> or <code>post</code>.</li><li>Each node has an <code>id</code> (letters, digits and <code>_</code>) and an <code>op</code>. <code>inputs</code>
+feeds its ports. Ports you leave out take their defaults: the <code>uv</code> port
+of <code>texture</code> reads the surface's own coordinates, <code>fresnel</code>'s <code>normal</code> is
+the surface's normal, and so on.</li><li>An input is another node's id (<code>&quot;rim&quot;</code>), or some of its parts (<code>&quot;tex.a&quot;</code>,
+<code>&quot;tint.rgb&quot;</code>, <code>&quot;flow.yx&quot;</code>; <code>xyzw</code> or <code>rgba</code>), or a number (<code>2.5</code>), or 1
+to 4 numbers (<code>[0.5, 0.5]</code>).</li><li>Values are 1 to 4 numbers wide. Maths works on the widest of its inputs,
+and narrower ones are widened to fit: a number spreads to every part, a
+colour gets alpha 1. A value that is too wide is cut short.</li><li>Nodes can be in any order. Links decide what runs first, and a loop is an
+error.</li><li><code>at</code> is where a node sits on the editor's canvas. The engine ignores it.</li></ul>
+<p><strong>Outputs.</strong> Material graphs: <code>color</code> (4 numbers), <code>alpha</code> (just the
+colour's alpha; below 1 is see-through), <code>normal</code>, <code>roughness</code>, <code>metallic</code>,
+<code>emissive</code>, and <code>cutout</code> (pixels where it's below 0.5 are cut out). Post
+graphs: <code>color</code>. Outputs you leave out stay as the standard surface (or the
+finished frame) has them.</p>
+<p><strong>Params.</strong> <code>param</code> nodes are the graph's tunable numbers. <code>name</code> is the
+label the material editor shows and <code>value</code> is the default (1 to 4
+numbers; 3 or 4 also show a colour swatch). Params take the shader's
+<a href="#numbers-p0-and-p1">numbers</a> in order: the first param holding 3 numbers
+is <code>p0.xyz</code>, then a single number is <code>p0.w</code>, and so on, up to eight numbers
+in all. Numbers the material (or Post Shader) leaves out take the params'
+defaults. When you pick a graph in the material editor, its numbers start
+at the defaults and show under the params' names. Hover a name to see which
+numbers it takes. Keyframe clips animate them like any shader number
+(<code>material.p0.w</code>).</p>
+<p><strong>Nodes</strong></p>
+<div class="table"><table><thead><tr><th>Op</th><th>Inputs (defaults)</th><th>Gives</th></tr></thead><tbody><tr><td><code>number</code></td><td><code>value</code>: 1 to 4 numbers</td><td>the constant</td></tr><tr><td><code>param</code></td><td><code>name</code>, <code>value</code> (the default)</td><td>the material's numbers (see above)</td></tr><tr><td><code>input</code></td><td><code>name</code>: <code>position</code>, <code>normal</code>, <code>view</code>, <code>uv</code>, <code>pixel</code>, <code>color</code>, <code>roughness</code>, <code>metallic</code>, <code>emissive</code>, <code>time</code> (post graphs: <code>uv</code>, <code>pixel</code>, <code>color</code>, <code>resolution</code>, <code>time</code>)</td><td>that scene input</td></tr><tr><td><code>time</code></td><td></td><td>seconds since the scene started</td></tr><tr><td><code>uv</code></td><td><code>scale</code> (1, 1), <code>offset</code> (0, 0)</td><td>texture coordinates (post graphs: the screen, 0..1) × scale + offset</td></tr><tr><td><code>combine</code></td><td><code>x</code>, <code>y</code>, <code>z</code> (0), <code>w</code> (1)</td><td>one 4-number vector</td></tr><tr><td><code>add</code>, <code>subtract</code>, <code>multiply</code>, <code>divide</code>, <code>power</code>, <code>min</code>, <code>max</code>, <code>modulo</code></td><td><code>a</code>, <code>b</code></td><td>a with b</td></tr><tr><td><code>abs</code>, <code>negate</code>, <code>one_minus</code>, <code>floor</code>, <code>ceil</code>, <code>fract</code>, <code>sqrt</code>, <code>sin</code>, <code>cos</code>, <code>saturate</code></td><td><code>a</code></td><td>the function of a (<code>one_minus</code>: 1 − a; <code>saturate</code>: kept within 0..1)</td></tr><tr><td><code>clamp</code></td><td><code>x</code>, <code>min</code> (0), <code>max</code> (1)</td><td>x kept within min..max</td></tr><tr><td><code>step</code></td><td><code>edge</code> (0.5), <code>x</code></td><td>0 below the edge, 1 above</td></tr><tr><td><code>smoothstep</code></td><td><code>from</code> (0), <code>to</code> (1), <code>x</code></td><td>0 at from, 1 at to, smooth in between</td></tr><tr><td><code>mix</code></td><td><code>a</code> (0), <code>b</code> (1), <code>t</code> (0.5)</td><td>a at t = 0, b at t = 1</td></tr><tr><td><code>remap</code></td><td><code>x</code>, <code>from_min</code> (0), <code>from_max</code> (1), <code>to_min</code> (0), <code>to_max</code> (1)</td><td>x moved from one range to the other</td></tr><tr><td><code>length</code>, <code>distance</code>, <code>dot</code>, <code>cross</code>, <code>normalize</code></td><td><code>a</code> (and <code>b</code>)</td><td>vector maths</td></tr><tr><td><code>luminance</code></td><td><code>color</code> (the surface's or frame's)</td><td>how bright it looks</td></tr><tr><td><code>texture</code></td><td><code>uv</code> (the surface's)</td><td>the material's base colour map there (post graphs: the finished frame)</td></tr><tr><td><code>noise</code></td><td><code>p</code> (world position; post graphs: the screen position), <code>scale</code> (1)</td><td>smooth noise in 0..1</td></tr><tr><td><code>fresnel</code></td><td><code>power</code> (5), <code>normal</code> (the surface's)</td><td>1 at the edges as seen from the camera, 0 face on (material graphs only)</td></tr><tr><td><code>panner</code></td><td><code>uv</code> (the surface's), <code>speed</code> (0.1, 0), <code>time</code> (the scene's)</td><td>coordinates sliding by speed per second</td></tr></tbody></table></div>
+<p><strong>Problems name the node.</strong> `shaders/shield.shader.ron:7: node "glow":
+input "b": links to "rimm", which isn't a node`. The line is where that
+node is in the file. The Console, the material editor, the code editor (as
+you type, on the node's line) and <code>automata check</code> all report it, and the
+surface keeps its standard look until you fix it.</p>
+<p><strong>The generated code</strong> starts with a comment listing which numbers each
+param takes. Oberon shows it with <strong>View Code</strong> (below); in Python, call
+<code>at.ShaderGraph.load(path).wgsl()</code>.</p>
+<p>To make a graph, choose a material's <strong>Shader ▸ Choose…</strong> (or <strong>File ▸ New
+Material Shader…</strong> / <strong>New Post Shader…</strong>) and type a name ending in
+<code>.shader.ron</code>. It starts from a working template.</p>
+<p><strong>Optional extras in the file</strong>, used only by the editor: <code>output_at</code> (where
+the Output box sits), <code>groups: [(&quot;Title&quot;, [&quot;node&quot;, &quot;node&quot;])]</code> and
+<code>comments: [(&quot;A note&quot;, (x, y))]</code>. The shader is the same with or without
+them, and they stay readable text.</p>
+<h3 id="the-shader-graph-editor">The Shader Graph editor<a class="anchor" href="#the-shader-graph-editor" aria-label="Link to this section">#</a></h3>
+<p>Double-click a <code>.shader.ron</code> in the Files panel and it opens in a tab with
+three parts: the node canvas, a big live preview, and a panel showing what
+you've selected.</p>
+<p><strong>The canvas.</strong> Each node is a box. Its inputs are on the left, its result
+is on the right, and a small picture shows what it makes on a sphere (for
+post graphs, on the screen). The <strong>Output</strong> box on the far right lists what
+the graph sets.</p>
+<ul><li><strong>Add a node:</strong> right-click (or double-click) empty canvas, or use the
+<strong>Add</strong> button. Nodes are sorted into groups such as Values, Arithmetic
+and Shaping.</li><li><strong>Connect:</strong> drag from a node's right edge onto another node's input, or
+onto a row of the Output. Drag a linked input away to unlink it.</li><li><strong>Move, select, pan:</strong> drag a node to move it, Shift-drag to select
+several with a box, and drag empty canvas to pan. The scroll wheel zooms.</li><li><strong>Change a node:</strong> click it and the right-hand panel shows its operation,
+its inputs (type numbers, or pick how many numbers a value holds) and,
+for a <code>param</code>, its name and default.</li><li><strong>Group and comment:</strong> select nodes and press Ctrl+G (or right-click ▸
+<strong>Group</strong>) to box them under a title. Dragging the title moves the whole
+group. Right-click ▸ <strong>Add Comment</strong> drops a note on the canvas.</li><li><strong>Tidy:</strong> the <strong>Tidy</strong> button (or right-click ▸ <strong>Tidy Up</strong>) lays every
+node out in columns, each to the left of what it feeds. <strong>Frame</strong> (or F)
+fits everything in view.</li><li>Ctrl+D copies the selection, Delete removes it, and right-click on a
+node ▸ <strong>Use as the Output's …</strong> feeds an output straight from it.</li></ul>
+<p><strong>The live preview</strong> shows the finished material on a <strong>Sphere</strong>, <strong>Cube</strong>,
+<strong>Plane</strong>, or the <strong>Selected</strong> object's own mesh, lit like the material
+editor's preview. A post graph shows as the look over a simple scene.
+Animated graphs (anything using <code>time</code>) keep moving. <strong>Pictures</strong> turns the
+small node pictures off if you'd rather have a cleaner canvas.</p>
+<p><strong>Changes show everywhere at once.</strong> Every edit updates every object
+wearing the graph straight away, even before you save. Ctrl+S saves, and
+closing the tab without saving puts things back.</p>
+<p><strong>View Code</strong> shows the WGSL the graph becomes, beside the canvas. Click a
+line to select the node that wrote it, and selecting a node highlights its
+lines. <strong>Convert to Code</strong> writes that code to a <code>.wgsl</code> file next to the
+graph, switches the materials using the graph over to it (keeping their
+numbers), and opens it, so you can carry on by hand.</p>
+<p><strong>Undo and text.</strong> Every edit is one step of Ctrl+Z / Ctrl+Y. <strong>Edit as
+Text</strong> shows the same file as text; edit it there and the canvas follows.
+A problem in the graph shows on its node in red (hover it for the
+message) and in the status bar under the canvas.</p>
+<h2 id="in-the-scene-file">In the scene file<a class="anchor" href="#in-the-scene-file" aria-label="Link to this section">#</a></h2>
+<div class="codeblock" data-lang="ron"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-c">// materials/glow.mat.ron (paths relative to the material file)</span>
+(
+    color: (<span class="tok-n">1.0</span>, <span class="tok-n">1.0</span>, <span class="tok-n">1.0</span>, <span class="tok-n">1.0</span>),
+    shader: <span class="tok-s">&quot;../shaders/glow.wgsl&quot;</span>,
+    shader_params: [<span class="tok-n">0.25</span>, <span class="tok-n">0.85</span>, <span class="tok-n">1.0</span>, <span class="tok-n">3.0</span>],
+)</code></pre></div>
+<div class="codeblock" data-lang="ron"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-c">// an entity in a scene (paths relative to the project)</span>
+post_shader: <span class="tok-k">Some</span>((shader: <span class="tok-s">&quot;shaders/crt.wgsl&quot;</span>, params: [<span class="tok-n">0.08</span>, <span class="tok-n">0.35</span>, <span class="tok-n">1.5</span>, <span class="tok-n">0.6</span>])),</code></pre></div>
+<h2 id="from-python">From Python<a class="anchor" href="#from-python" aria-label="Link to this section">#</a></h2>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">import</span> automata <span class="tok-k">as</span> at
+
+entity.add(at.PostShader(<span class="tok-s">&quot;shaders/crt.wgsl&quot;</span>, params=[<span class="tok-n">0.08</span>, <span class="tok-n">0.35</span>, <span class="tok-n">1.5</span>, <span class="tok-n">0.6</span>]))
+
+at.check_shader(<span class="tok-s">&quot;shaders/glow.wgsl&quot;</span>)  <span class="tok-c"># None, or &quot;file:line:col: message&quot;</span>
+
+shield = (at.ShaderGraph(<span class="tok-s">&quot;material&quot;</span>)
+    .param(<span class="tok-s">&quot;tint&quot;</span>, (<span class="tok-n">0.3</span>, <span class="tok-n">0.8</span>, <span class="tok-n">1.0</span>), name=<span class="tok-s">&quot;Colour&quot;</span>)
+    .node(<span class="tok-s">&quot;rim&quot;</span>, <span class="tok-s">&quot;fresnel&quot;</span>, power=<span class="tok-n">2.5</span>)
+    .node(<span class="tok-s">&quot;glow&quot;</span>, <span class="tok-s">&quot;multiply&quot;</span>, a=<span class="tok-s">&quot;tint&quot;</span>, b=<span class="tok-s">&quot;rim&quot;</span>)
+    .output(<span class="tok-s">&quot;emissive&quot;</span>, <span class="tok-s">&quot;glow&quot;</span>))
+shield.save(<span class="tok-s">&quot;shaders/shield.shader.ron&quot;</span>)
+<span class="tok-b">print</span>(shield.problems())  <span class="tok-c"># [] when it loads</span>
+<span class="tok-b">print</span>(shield.wgsl())      <span class="tok-c"># the code it becomes</span></code></pre></div>
+<p><code>check_shader</code> runs the engine's checks without a GPU, which is handy in
+tests. It takes graphs too. <code>at.ShaderGraph</code> builds, loads
+(<code>ShaderGraph.load</code>) and saves graphs. Node inputs are keyword arguments
+(a string links to a node, numbers are values). <code>.param</code>, <code>.number</code> and
+<code>.input</code> add those nodes, and <code>ShaderGraph.ops()</code> and
+<code>ShaderGraph.describe(&quot;mix&quot;)</code> list what's available. For the editor's
+canvas, <code>.tidy()</code> lays the nodes out, <code>.group(&quot;Title&quot;, [&quot;a&quot;, &quot;b&quot;])</code> boxes
+some under a title, and <code>.comment(&quot;A note&quot;, at=(x, y))</code> adds a note; read
+them back with <code>.groups</code> and <code>.comments</code>. Material shaders are named in the <code>.mat.ron</code> file, and
+<code>MeshRenderer(material=...)</code> picks those up.</p>
+<h2 id="exporting">Exporting<a class="anchor" href="#exporting" aria-label="Link to this section">#</a></h2>
+<p><code>automata check</code> and every export check the shaders the scene uses:</p>
+<ul><li><strong>A material's shader:</strong> if it breaks the rules, that's an error, since
+the objects wearing it would draw plain.</li><li><strong>A post shader:</strong> if it's missing, outside the project, or broken,
+that's also an error.</li></ul>
+<h2 id="the-shader-lab">The Shader Lab<a class="anchor" href="#the-shader-lab" aria-label="Link to this section">#</a></h2>
+<p><code>examples/oberon/shader_lab/</code> has four showpieces with material shaders and
+four post effects to switch between. All four materials are shader graphs,
+and the hologram, dissolve and lava looks are also there as the
+hand-written <code>.wgsl</code> they started as, to compare:</p>
+<div class="table"><table><thead><tr><th>Shader</th><th>Kind</th><th>Shows</th></tr></thead><tbody><tr><td><code>hologram.shader.ron</code></td><td>material graph</td><td>see-through, a bright rim, rolling scanlines, flicker (grouped and commented)</td></tr><tr><td><code>dissolve.shader.ron</code></td><td>material graph</td><td>burning away through noise with a glowing edge (<code>cutout</code>)</td></tr><tr><td><code>lava.shader.ron</code></td><td>material graph</td><td>drifting crust over glowing rock, from three layers of <code>noise</code></td></tr><tr><td><code>hologram</code>, <code>dissolve</code>, <code>lava</code></td><td>material</td><td>the same three, hand-written (<code>discard</code>, <code>noise3</code>)</td></tr><tr><td><code>force_field.shader.ron</code></td><td>material graph</td><td>a see-through shield: a <code>fresnel</code> rim and noise bands flowing up it</td></tr><tr><td><code>crt</code></td><td>post</td><td>a curved old monitor: scanlines, colour fringes, vignette</td></tr><tr><td><code>ink</code></td><td>post</td><td>comic outlines (edge detection with <code>image_pixel</code>) and flat colour bands</td></tr><tr><td><code>underwater</code></td><td>post</td><td>a wavering, blue-green view (<code>image</code> with offsets)</td></tr><tr><td><code>night_vision.shader.ron</code></td><td>post graph</td><td>green, grainy and scanlined, with dark edges</td></tr></tbody></table></div>
+<div class="codeblock" data-lang="console"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>cargo run -p oberon --release examples/oberon/shader_lab/level.ron</code></pre></div>
+<p>Open <code>shaders/lava.shader.ron</code> to see it in the Shader Graph editor: click
+the <code>rock</code> node and change its <code>b</code> colour, and the Lava Ball changes at
+once. Or open <code>shaders/lava.wgsl</code>, the same look written by hand. To switch the post effect, drag <code>shaders/ink.wgsl</code> onto the <strong>Look</strong>
+entity. Its numbers stay as they were, so set <strong>p0</strong> to <code>0.85, 0.12, 4, 0</code>
+(each shader's header says what its numbers do; <code>build_level.py</code> lists a
+good start for each in <code>POST_EFFECTS</code>).</p>
+    </article>
+    <footer class="pager"><a class="prev" href="materials.html"><small>Previous</small>Materials</a><a class="next" href="models.html"><small>Next</small>Models</a></footer>
+    <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/oberon/shaders.md" rel="noopener">Edit this page on GitHub</a></p>
+  </main>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#making-one">Making one</a></li><li class="l2"><a href="#material-shaders">Material shaders</a></li><li class="l2"><a href="#post-shaders">Post shaders</a></li><li class="l2"><a href="#numbers-p0-and-p1">Numbers: p0 and p1</a></li><li class="l2"><a href="#helpers">Helpers</a></li><li class="l2"><a href="#the-rules">The rules</a></li><li class="l2"><a href="#shader-graphs">Shader graphs</a></li><li class="l3"><a href="#the-shader-graph-editor">The Shader Graph editor</a></li><li class="l2"><a href="#in-the-scene-file">In the scene file</a></li><li class="l2"><a href="#from-python">From Python</a></li><li class="l2"><a href="#exporting">Exporting</a></li><li class="l2"><a href="#the-shader-lab">The Shader Lab</a></li></ul></nav></aside>
+</div>
+</body>
+</html>

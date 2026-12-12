@@ -1,0 +1,53 @@
+(
+    version: 2,
+    entities: [
+        (
+            name: Some("World"),
+            transform: Some((
+                position: (0.0, 0.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            script: Some((
+                path: "world.py",
+            )),
+        ),
+        (
+            name: Some("Lift"),
+            transform: Some((
+                position: (0.0, 0.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            animation: Some((
+                clip: "rise",
+                speed: 1.0,
+                looping: true,
+                play_on_start: true,
+                clip_files: [
+                    "anims/rise.clip.ron",
+                ],
+            )),
+        ),
+        (
+            name: Some("Hero"),
+            transform: Some((
+                position: (3.0, 0.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            animation: Some((
+                clip: "rise",
+                speed: 1.0,
+                looping: true,
+                play_on_start: true,
+                clip_files: [
+                    "anims/rise.clip.ron",
+                ],
+            )),
+            script: Some((
+                path: "hero.py",
+            )),
+        ),
+    ],
+)

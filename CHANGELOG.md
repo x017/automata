@@ -1,0 +1,231 @@
+# Changelog
+
+## How versions count
+
+Versions are `x.y.z`.
+
+- **Every huge feature adds one to `z`**: a new engine system the size of a
+  [roadmap](ROADMAP.md) track, such as multiplayer or world streaming.
+  Fixes and small additions don't get a version of their own. They come
+  out with the next one.
+- **Every 10 `z`s, `y` goes up by one and `z` starts again at 0**. So
+  0.1.9 is followed by 0.2.0, not 0.1.10.
+- `x` stays 0 until we decide otherwise.
+
+The version is set once, in `[workspace.package]` in `Cargo.toml`. Every
+crate and the Python wheel (`automata-engine`) take it from there.
+
+## 0.1.1 (in progress): physics you can trust
+
+- **Every physics call works in Oberon's Play.** `ctx.physics.velocity`,
+  `set_velocity`, `apply_impulse`, `apply_force`, `gravity()`,
+  `set_gravity`, `body_count()`, `zone_force`, `launch`, `ground`,
+  `cast_ray`/`ray_result`, `cast_shape`, `overlap` and `splash`, and
+  `ctx.physics2d`, used to work only under `run_scene` and stopped a
+  script in Play with an error. They now work in Play, `run_scene` and
+  exports alike. The script conformance scenario `physics_bodies` runs one
+  script through both and checks they give the same answers.
+- **Fixed:** `apply_force` pushed forever instead of for one physics step
+  (3D and 2D).
+- **Colliders follow their entity's scale, like its mesh** (3D and 2D).
+  Boxes, balls and capsules used to ignore `Transform.scale`, so a
+  collider had to repeat the scale in metres, and a script or clip that
+  grew an entity left its collider behind. Now sizes and offsets are in
+  the entity's own units: a unit cube scaled to 40 × 1 × 40 takes
+  `Collider3D.cuboid(1, 1, 1)`. A box stretches along each axis, a ball
+  takes the largest axis, and a capsule takes its length from Y and its
+  radius from X (and Z). Changing the scale at run time resizes the
+  collider. Oberon's **Fit** and **Add Collider** give sizes in the mesh's
+  units, and its 2D shape editor draws at the scale.
+- **Breaking, handled for saved scenes:** scene files are now version 2.
+  Version 1 scenes, prefabs and world cells are converted as they load
+  (sizes and offsets divided by the scale), so they collide as before.
+  Python code that builds scenes and writes the scale into the collider
+  (`scale=size` with `cuboid(*size)`) needs `cuboid(1, 1, 1)` instead.
+  The example games' builders and levels are updated.
+  The conformance scenario `scaled_colliders` checks a scaled floor and a
+  block grown by a script in Play and `run_scene`.
+- **Fixed: games exported after the scene format change wouldn't start.**
+  Templates are kept per engine version, and the version stayed 0.1.0, so
+  a template downloaded before the change was still used. Its engine
+  reads only version 1 scenes, so the game stopped at once with "scene
+  file version 2 is newer than supported version 1" on every platform.
+  Templates now carry a `template.ron` with their engine version and the
+  newest scene file version they read. Oberon's Build and
+  `automata-cli build`/`check` download a newer template when the
+  installed one is outdated (or don't build, saying why). The Build page
+  and `templates list` show **Outdated**. Templates without the file count
+  as outdated. **If you exported a game that won't start, download the
+  templates again and build again.**
+- **Fixed: web builds with soft particles stopped on the first frame**
+  with "wgpu error: Validation Error … Attempted to use Texture with
+  'depth' label … with conflicting usages" (rain in Machine Requiem, for
+  one). Soft particles read the scene's depth in the pass that has it
+  attached read-only. WebGL2 and GLES can't do that, and wgpu counts the
+  attachment as written there. On those, particles now draw hard instead
+  (`RenderContext::supports_read_only_depth`); desktop is unchanged. The web
+  smoke test's game has soft smoke now, so CI catches this.
+- **Fixed:** the `modular_keep` level and `game.zip` were still version 1,
+  which failed CI and kept the web template from being republished.
+- **Fixed: jumps were lost on screens faster than 60 Hz.** Scripts run
+  every drawn frame, but physics steps 60 times a second, so on a 120, 144
+  or 240 Hz screen some frames have no step between them. A script that
+  jumped (`vy = JUMP` while grounded) read `grounded` again on the next
+  frame, before any step had moved the character, and put it back on the
+  ground. Depending on timing, the jump went nowhere or became a tiny hop.
+  This happened in Oberon's Play, `run_scene` and exported games alike.
+  Now a character whose `character_velocity` points up doesn't count as
+  grounded (`entity.grounded`, `ctx.physics.grounded`,
+  `ctx.physics2d.grounded`). A jump now reaches the same height at 60,
+  144 and 240 Hz.
+- **Fixed: characters shivered while standing and walking.** The character
+  controller pushed out of the ground by 1 cm whenever it touched it, 100
+  times Rapier's default. A character pressed into the floor (the usual
+  `vy = -2` while grounded) bobbed 1 cm every few steps, and sometimes
+  sank 4 cm and climbed back up. A camera following it showed the
+  shiver. It now uses Rapier's default (0.1 mm): a standing character
+  stays put, and a walking one stays within a few millimetres. This
+  changes physics on purpose, so the cross-platform fingerprint in
+  `tests/determinism/expected.txt` is new.
+- **Faster scripts.** The work the script runner does around your code
+  every frame cost more than most scripts themselves: an `update` that did
+  nothing cost about 6.7 µs per entity. Each entity's view copied every
+  component for every frame (now one shared copy), the runner asked for
+  each value with a separate call (now one call per frame for the whole
+  scene), and attribute and position reads and writes went through extra
+  objects and checks (now direct, with a fast path for writes that only
+  move or change attributes). In Oberon's Play, ray casts against unturned
+  colliders skip the rotation maths. On the benchmark scenes, 1,000
+  scripted entities, measured on the same machine before and after:
+  - `run_scene` and exported games: 39 → 53 FPS (scripts scene) and
+    22 → 27 FPS (physics scene); an empty `update` costs about 3.9 µs.
+  - Oberon's Play: script time 22 → 15 ms a frame, 26 → 31 FPS on the
+    scripts scene. Play's remaining gap is the trip to the script process
+    and back.
+  Scripts don't change. The script conformance suite now also checks a
+  script that moves its entity by setting only `transform.position`.
+- **Fixed: `examples/bench/run.py` couldn't measure exports.** The
+  development template it makes had no `template.ron`, so the CLI took it
+  for a pre-0.1.1 template and refused to build. It now writes one. The
+  performance guide's table is re-measured with every runner on one
+  machine.
+- **Fixed: walking and sprinting dragged as if through heavy friction.**
+  Scripts keep a standing character down with a downward speed
+  (`vy = -2`), and Rapier's character controller, given the walk and that
+  press in one move, lost speed. On level ground it had no sideways
+  direction to split the move along, so on many steps the walk was dropped:
+  a capsule walking at 5 m/s made 1.4 m/s on one floor and 0.05 m/s on a
+  floor of tiles, where the next tile's edge read as a wall. A 2D box made
+  2.2 m/s on tiles. Walking up a 10° slope cost a tenth of the speed and a
+  25° slope a third. With snap to ground, a standing character also sank
+  slowly into the floor. Now a grounded character that isn't jumping walks
+  a little higher, out of reach of the floor and its seams (walls, slopes
+  and steps still stop or lift it), and is then put down its offset above
+  the ground. Characters move at the speed scripts give them, on one floor
+  or tiles, in 2D and 3D, up and down slopes up to 25° (40° at about four
+  fifths). Slopes too steep to climb still stop them. The fingerprint in
+  `tests/determinism/expected.txt` is new again.
+- **Oberon: find and edit the scripts behind what you select.** The
+  Inspector's **Script** section now shows for every entity:
+  - its own script with **Edit Script** and **Detach**, or a one-click
+    **Add Script** that makes `scripts/<name>.py` from the template, named
+    after the entity, and attaches it (**Choose…** picks another);
+  - **On its parents**: the scripts on what it's attached to, up the
+    **Attach To** chain;
+  - **Used by name**: lines of project scripts that look it up
+    (`ctx.scene["Crate"]`), each with **Edit**, which opens at the line.
+
+  **Settings → Script Editor → Open script on select** (Off, Tab, Switch)
+  opens that script when you click a model in the Scene view or Hierarchy.
+- **Oberon: a Python script finder.** **Ctrl+E** (**Find Script**) lists
+  the project's scripts by name or folder, with the entities each is on.
+  **Tab**, or **Ctrl+Shift+F** (**Search in Scripts**), searches inside
+  every script instead: a line per match, highlighted, opening at the line.
+  It's smart case, includes unsaved edits, and starts with the code
+  editor's selection.
+- **Oberon: interface scale shortcuts and presets.** **Window** has
+  Interface Bigger / Smaller / 100% (Ctrl+= / Ctrl+- / Ctrl+0), **Settings
+  → Appearance** has preset buttons (75% to 200%), and the command palette
+  has them too.
+- **Game UI scale.** `ctx.settings.ui_scale` now scales `ctx.hud` as
+  well as `ctx.ui`: positions, sizes and text grow together, and
+  `ctx.hud.size` is in HUD units, so corner layouts stay in their corners.
+  New: `ctx.hud.scale` (assign `1` for raw pixels), `ctx.hud.pixel_size`
+  and `ctx.hud.mouse_position`. Players change the scale with **Ctrl+= /
+  Ctrl+- / Ctrl+0** in any game, and a moment of "UI 120%" confirms it.
+  `ctx.ui.scale_keys = False` turns that off. In Oberon's Play,
+  **Ctrl+Alt+= / - / 0** (or Window and Settings → Appearance) previews
+  the game at another UI scale without changing the player's saved
+  setting. Nothing changes at the default scale of 1.
+
+- **Oberon installs with one line, and can update and remove itself.**
+  `curl -fsSL …/releases/download/oberon/install.sh | sh` (Linux) and
+  `irm …/install.ps1 | iex` (Windows) download the newest Oberon, check
+  its SHA-256 and install it for your user only. They put `oberon` on
+  `PATH` and add a menu entry (Start menu and **Settings > Apps** on
+  Windows). They also do `--version`, offline `--archive` and
+  `--uninstall [--purge]`. Versions sit side by side, and the two newest
+  are kept. **`oberon self update [--check] [--version V]`** and
+  **`oberon self uninstall`** rerun the installer with the choices it
+  recorded. The Export templates workflow tests both installers (Windows
+  PowerShell 5.1 and 7) and publishes the downloads to the `oberon` and
+  `oberon-v<version>` releases. See
+  [Installing Oberon](docs/wiki/oberon/installing.md).
+- **`oberon projects`** lists the projects you've made, set up or opened,
+  with their `.venv` state and engine version. It also has `open`,
+  `path`, `add`, `forget [--missing]`, and `upgrade [--all] [--dry-run]`,
+  which moves projects to this Oberon's engine (re-pinning
+  `pyproject.toml` and reinstalling).
+- **`oberon pythons`** lists the Python interpreters Oberon finds (its
+  own, `PATH`, the `py` launcher and uv). It reads the engine wheel's tags
+  to say which of them can run the engine. `oberon pythons install`
+  gets one with uv. **`oberon venv`** shows a project's `.venv`, and
+  `oberon venv rebuild --python 3.12` makes it again from another
+  interpreter and puts your packages back.
+
+## 0.1.0
+
+The first version: everything on the [roadmap](ROADMAP.md), 92 phases in
+twelve tracks.
+
+- **Engine core:** a Rust workspace with a fixed-timestep loop, a
+  windowed and a headless runtime, an ECS scene with events, and
+  [wgpu](https://wgpu.rs) rendering. There's Python scripting through PyO3
+  in three styles (decorators, plain functions and subclasses), and behaviour
+  scripts behave the same in Oberon's Play and in `run_scene`.
+- **Graphics (A):** a sky and sun, PBR materials, shadows, water, grass,
+  terrain, quality presets, post effects and custom WGSL shaders.
+- **Animation and characters (B):** skeletal animation, animation graphs,
+  attachments and IK, ragdolls and spring bones.
+- **Gameplay systems (C):** navigation meshes and agents, AI helpers
+  (state machines, behaviour trees, sight and hearing), and a 2D toolkit
+  (sprites, tilemaps, 2D cameras).
+- **UI and editor (D):** HUD text, a game UI system, localization with
+  right-to-left text, and Oberon, the editor: a scene view, Inspector,
+  code editor with LSP, and graph editors for animation and shaders.
+- **Platforms (E):** builds for Windows, Linux, macOS, Android and the
+  web, plus Steam.
+- **Multiplayer and video (F):** connections, replication, LAN and
+  dedicated servers, browser players, a join-code relay, competitive play
+  with prediction and lag compensation, and video playback.
+- **Cutscenes (G):** keyframe animation, cutscenes with subtitles, weather
+  and letterbox bars, and cutscenes inside cutscenes.
+- **Physics (H):** physics settings, body settings, one-way platforms,
+  force zones, vehicles and collision layers.
+- **Level editor (I):** blocks with subtraction, prefab brushes and snap
+  points.
+- **AI game-making (J):** Puck, an MCP server for making games with AI
+  assistants.
+- **Effects (K):** particles, weather, and shader graphs with an editor.
+- **Building blocks for bigger games (L):** hit volumes, time control and
+  input buffering, projectiles, camera targeting, world streaming with
+  Oberon's World view, and switching colliders from scripts
+  (`entity.solid`).
+- **Examples:** 35 Oberon examples (from Coin Run to The Old Road and
+  Machine Requiem) and Python examples, each with tests that run on CI.
+- **Fixed before release:** an entity attached to a bone of a *scaled*
+  character (and a hit volume riding it) sat where the bone would be at
+  scale 1, short of the hand the model draws; hits from a hit volume on an
+  entity spawned while the game runs came with `hit.other` None (and a
+  character standing on a spawned platform had no `entity.ground`); and
+  `hit.projectile` raised on a hit volume's hit instead of being None.

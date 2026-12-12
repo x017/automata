@@ -1,0 +1,54 @@
+(
+    version: 2,
+    entities: [
+        (
+            name: Some("Wall"),
+            transform: Some((
+                position: (0.0, 1.5, 30.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.7, 0.66, 0.6, 1.0),
+            )),
+            block: Some((
+                kind: Box,
+                size: (4.0, 3.0, 0.5),
+            )),
+        ),
+        (
+            name: Some("Wall End L"),
+            transform: Some((
+                position: (-2.0, -1.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Wall",
+            )),
+        ),
+        (
+            name: Some("Wall End R"),
+            transform: Some((
+                position: (2.0, -1.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Wall",
+            )),
+        ),
+    ],
+)

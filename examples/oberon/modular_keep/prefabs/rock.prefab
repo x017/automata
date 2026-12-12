@@ -1,0 +1,28 @@
+(
+    version: 2,
+    entities: [
+        (
+            name: Some("Rock"),
+            transform: Some((
+                position: (15.0, 0.35, 30.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.46, 0.44, 0.42, 1.0),
+            )),
+            block: Some((
+                kind: Cylinder(
+                    sides: 6,
+                ),
+                size: (1.2, 0.7, 1.0),
+            )),
+        ),
+    ],
+)

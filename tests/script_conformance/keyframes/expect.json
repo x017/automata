@@ -1,0 +1,16 @@
+{
+  "frames": 90,
+  "entities": {
+    "Lift": {
+      "attributes": {"clips": 2, "heard": "arrived;end;", "floor": 3.0},
+      "position": [0, -1, 0],
+      "rotation": [0, 1.5708, 0]
+    },
+    "Lamp": {
+      "scale": [2, 2, 2]
+    },
+    "Cam": {
+      "camera": [0, 2, 10, 0, 0, 0, 90]
+    }
+  }
+}

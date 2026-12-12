@@ -1,0 +1,15 @@
+{
+  "frames": 31,
+  "entities": {
+    "Gun": {
+      "attributes": {
+        "hits": 1, "name": "bolt", "other": "Wall", "owner": "Gun", "outcome": "parked",
+        "normal_x": -1.0, "speed_x": 120, "near_wall": true,
+        "max_out": 1, "out_at_end": 0
+      }
+    },
+    "Watcher": {
+      "attributes": {"heard": "Gun:hit:bolt;"}
+    }
+  }
+}

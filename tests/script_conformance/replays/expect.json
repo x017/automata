@@ -1,0 +1,11 @@
+{
+  "frames": 6,
+  "entities": {
+    "Recorder": {
+      "attributes": {
+        "idle": true, "missing": "FileNotFoundError", "broken": "ReplayError",
+        "random_ok": true, "still_idle": true, "frames_match": true, "frames": 6
+      }
+    }
+  }
+}

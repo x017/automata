@@ -1,0 +1,43 @@
+(
+    version: 2,
+    entities: [
+        (
+            name: Some("Bolt"),
+            transform: Some((
+                position: (0.0, 0.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (0.16, 0.16, 0.16),
+            )),
+            point_light: Some((
+                color: (1.0, 0.75, 0.45),
+                intensity: 3.0,
+                range: 6.0,
+            )),
+            mesh_visual: Some((
+                primitive: Sphere(
+                    size: 1.0,
+                ),
+                color: (1.0, 0.8, 0.5, 1.0),
+                surface: (
+                    emissive: (4.0, 2.6, 1.2),
+                    emissive_strength: 0.0,
+                ),
+            )),
+            projectile: Some((
+                name: "bolt",
+                radius: 0.1,
+                speed: 34.0,
+                gravity: 0.0,
+                drag: 0.0,
+                lifetime: 3.0,
+                range: 70.0,
+                homing: 240.0,
+                on_contact: Vanish,
+                bounces: 3,
+                restitution: 0.6,
+                align: true,
+                push: 0.0,
+            )),
+        ),
+    ],
+)

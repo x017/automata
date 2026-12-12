@@ -1,0 +1,8 @@
+TileRules(
+    name: "Water",
+    edges_join: true,
+    rules: [
+        TileRule(pattern: ["?.?", "?*?", "???"], tiles: [49, 50, 51, 52], fps: 6.0),
+        TileRule(pattern: ["???", "?*?", "???"], tiles: [53, 54], fps: 2.0),
+    ],
+)

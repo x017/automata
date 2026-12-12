@@ -1,0 +1,17 @@
+// A keyframe clip: tracks of keys by property path, played by an
+// Animation component that lists it in clip_files (as "sink").
+(
+    length: 1.0,
+    looping: true,
+    tracks: [
+        (
+            property: "transform.position",
+            keys: [
+                (
+                    time: 0.0,
+                    value: (0.0, -1.0, 0.0),
+                ),
+            ],
+        ),
+    ],
+)

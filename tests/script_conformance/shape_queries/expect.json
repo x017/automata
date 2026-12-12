@@ -1,0 +1,20 @@
+{
+  "frames": 3,
+  "entities": {
+    "Prober": {
+      "attributes": {
+        "sphere": "Wall", "sphere_dist": 4.25, "sphere_normal": [0, 0, 1],
+        "sphere_point": [0, 1, -4.5], "sphere_short": true, "sensor_skipped": true,
+        "box": "Coin", "box_dist": 2.25, "box_normal": [-1, 0, 0],
+        "box_layer": "none", "box_pickups": "Coin", "turned_dist": 2.65, "zero_dir": true,
+        "near_wall": "Wall", "big_box": "Wall,Coin", "big_box_pickups": "Coin",
+        "empty": "", "ignored": "",
+        "in_wall": "Wall", "in_air": "", "coin_on_layer": "Coin", "coin_off_layer": "",
+        "circle": "Block2D", "circle_dist": 3.0, "circle_normal": [-1, 0, 0],
+        "box2d_dist": 4.0, "box2d_turned": 3.5, "circle_overlap": "Ball2D",
+        "wide_2d": "Block2D,Ball2D", "in_block": "Block2D",
+        "debug": true
+      }
+    }
+  }
+}

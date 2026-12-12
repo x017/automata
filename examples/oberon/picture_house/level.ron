@@ -1,0 +1,207 @@
+(
+    version: 2,
+    entities: [
+        (
+            name: Some("Environment"),
+            environment: Some((
+                sky_color: (0.55, 0.45, 0.7),
+                ground_color: (0.35, 0.2, 0.15),
+                background: (0.32, 0.18, 0.2),
+                exposure: 1.3,
+                tonemapping: Agx,
+                fog: true,
+                fog_color: (0.32, 0.18, 0.2),
+                fog_density: 0.03,
+                fog_start: 4.0,
+                sky: true,
+                zenith_color: (0.1, 0.09, 0.24),
+                sun_size: 2.6,
+                sun_glow: 1.6,
+                clouds: 0.25,
+                lens_flare: 1.0,
+                ambient_occlusion: 1.0,
+                fog_height: 1.0,
+                fog_falloff: 0.3,
+                fog_sun: 1.5,
+                god_rays: 1.0,
+                depth_of_field: 0.0,
+                focus_distance: 0.0,
+                focus_range: 1.0,
+                toon_bands: 0,
+                toon_softness: 0.15,
+                shadow_tint: (1.0, 1.0, 1.0),
+                rim_light: 0.0,
+                painted_sky: false,
+                outline: 0.0,
+                outline_color: (0.05, 0.04, 0.06),
+                pixelate: 0.0,
+                palette: 0,
+                post: (
+                    bloom: 1.0,
+                    contrast: 1.0,
+                    saturation: 1.0,
+                    temperature: 0.0,
+                    tint: 0.0,
+                    lift: (0.0, 0.0, 0.0),
+                    gamma: (1.0, 1.0, 1.0),
+                    gain: (1.0, 1.0, 1.0),
+                    vignette: 0.0,
+                    grain: 0.0,
+                    chromatic_aberration: 0.0,
+                ),
+                wind: 0.0,
+                wind_direction: 0.0,
+            )),
+        ),
+        (
+            name: Some("Moonlight"),
+            directional_light: Some((
+                direction: (0.3, -1.0, -0.5),
+                color: (0.55, 0.6, 0.85),
+                ambient: 0.18,
+                shadows: true,
+            )),
+        ),
+        (
+            name: Some("Floor"),
+            transform: Some((
+                position: (0.0, -0.05, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (14.0, 0.1, 14.0),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.16, 0.12, 0.11, 1.0),
+                surface: (
+                    roughness: Some(0.9),
+                ),
+            )),
+        ),
+        (
+            name: Some("Back Wall"),
+            transform: Some((
+                position: (0.0, 2.5, -2.8),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (14.0, 5.0, 0.2),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.32, 0.22, 0.2, 1.0),
+                surface: (
+                    roughness: Some(0.95),
+                ),
+            )),
+        ),
+        (
+            name: Some("TV Cabinet"),
+            transform: Some((
+                position: (0.0, 1.7, -2.25),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (2.9, 2.3, 0.5),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.08, 0.07, 0.07, 1.0),
+                surface: (
+                    roughness: Some(0.5),
+                ),
+            )),
+        ),
+        (
+            name: Some("TV Stand"),
+            transform: Some((
+                position: (0.0, 0.3, -2.25),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.6, 0.6, 0.8),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.08, 0.07, 0.07, 1.0),
+                surface: (
+                    roughness: Some(0.6),
+                ),
+            )),
+        ),
+        (
+            name: Some("Screen"),
+            transform: Some((
+                position: (0.0, 1.7, -1.99),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (2.4, 1.8, 0.02),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+                surface: (
+                    roughness: Some(1.0),
+                ),
+            )),
+            video_player: Some((
+                clip: "videos/tv.webm",
+                target: Mesh,
+                play_on_start: true,
+                looping: true,
+                volume: 1.0,
+                skippable: true,
+                fit: Contain,
+            )),
+        ),
+        (
+            name: Some("TV Glow"),
+            transform: Some((
+                position: (0.0, 1.7, 0.2),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            point_light: Some((
+                color: (0.7, 0.95, 0.85),
+                intensity: 6.0,
+                range: 6.0,
+            )),
+        ),
+        (
+            name: Some("Intro"),
+            video_player: Some((
+                clip: "videos/intro.webm",
+                target: Screen,
+                play_on_start: true,
+                looping: false,
+                volume: 1.0,
+                skippable: true,
+                fit: Contain,
+            )),
+        ),
+        (
+            name: Some("Projectionist"),
+            script: Some((
+                path: "scripts/projectionist.py",
+            )),
+        ),
+        (
+            name: Some("Main Camera"),
+            transform: Some((
+                position: (0.0, 1.9, 4.2),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            camera_3d: Some((
+                position: (0.0, 1.9, 4.2),
+                target: (0.0, 1.6, -2.0),
+                up: (0.0, 1.0, 0.0),
+                fov_y_degrees: 60.0,
+                near: 0.1,
+                far: 1000.0,
+            )),
+        ),
+    ],
+)

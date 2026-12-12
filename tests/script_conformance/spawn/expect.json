@@ -1,0 +1,23 @@
+{
+  "frames": 4,
+  "entities": {
+    "Spawner": {
+      "attributes": {
+        "handle_name": true, "handle_pos": true, "handle_value": true, "found_now": true,
+        "missing_raises": true, "same_handle": true, "same_id": true, "prefab_attr": true,
+        "plain_name": "Coin", "pair_right": true
+      }
+    },
+    "Gold": {
+      "position": [1.0, 2.0, 5.0],
+      "rotation": [0.0, 1.5, 0.0],
+      "scale": [2.0, 2.0, 2.0],
+      "attributes": {"value": 5, "extra": 7, "kind": "coin", "started": true, "ticks": 3}
+    },
+    "Coin": {"position": [-2.0, 0.0, 0.0], "attributes": {"value": 1, "started": true}},
+    "Left": {"position": [10.0, 0.0, 0.0]},
+    "Right": {"position": [11.0, 0.0, 0.0]},
+    "Doomed": null,
+    "Temp": null
+  }
+}

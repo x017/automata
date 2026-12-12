@@ -1,0 +1,154 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "old_road/pack_assets.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "fire_pit",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "fire_pit",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "stone_fire_pit",
+   "pbrMetallicRoughness": {
+    "metallicFactor": 0,
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    }
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  },
+  {
+   "source": 1,
+   "sampler": 0
+  },
+  {
+   "source": 2,
+   "sampler": 0
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "images": [
+  {
+   "uri": "textures/stone_fire_pit_diff.jpg"
+  },
+  {
+   "uri": "textures/stone_fire_pit_arm.jpg"
+  },
+  {
+   "uri": "textures/stone_fire_pit_nor_gl.jpg"
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "fire_pit.bin",
+   "byteLength": 96218
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 27336,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 27336,
+   "byteLength": 27336,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 54672,
+   "byteLength": 18224,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 72896,
+   "byteLength": 23322,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 2278,
+   "type": "VEC3",
+   "min": [
+    -0.736316442489624,
+    -0.19342292845249176,
+    -0.7149089574813843
+   ],
+   "max": [
+    0.7121797800064087,
+    0.1949031502008438,
+    0.7183254957199097
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 2278,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 2278,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5123,
+   "count": 11661,
+   "type": "SCALAR"
+  }
+ ]
+}

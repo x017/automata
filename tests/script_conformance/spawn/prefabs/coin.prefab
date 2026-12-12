@@ -1,0 +1,20 @@
+(
+    version: 2,
+    entities: [
+        (
+            name: Some("Coin"),
+            transform: Some((
+                position: (0.0, 0.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            attributes: {
+                "kind": Text("coin"),
+                "value": Int(1),
+            },
+            script: Some((
+                path: "coin.py",
+            )),
+        ),
+    ],
+)

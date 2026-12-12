@@ -1,0 +1,154 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "old_road/pack_assets.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "statue",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "statue",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "gothic_statue",
+   "pbrMetallicRoughness": {
+    "metallicFactor": 0,
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    }
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  },
+  {
+   "source": 1,
+   "sampler": 0
+  },
+  {
+   "source": 2,
+   "sampler": 0
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "images": [
+  {
+   "uri": "textures/gothic_statue_diff.jpg"
+  },
+  {
+   "uri": "textures/gothic_statue_arm.jpg"
+  },
+  {
+   "uri": "textures/gothic_statue_nor_gl.jpg"
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "statue.bin",
+   "byteLength": 274036
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 89268,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 89268,
+   "byteLength": 89268,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 178536,
+   "byteLength": 59512,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 238048,
+   "byteLength": 35988,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 7439,
+   "type": "VEC3",
+   "min": [
+    -0.7805566787719727,
+    -0.01592000015079975,
+    -1.1843416690826416
+   ],
+   "max": [
+    0.6923514604568481,
+    1.72404146194458,
+    0.36313772201538086
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 7439,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 7439,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5123,
+   "count": 17994,
+   "type": "SCALAR"
+  }
+ ]
+}

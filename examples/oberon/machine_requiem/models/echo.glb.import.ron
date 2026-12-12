@@ -1,0 +1,13 @@
+// Import settings for echo.glb (Machine Requiem): the moments in Echo's
+// sword slash that the Blade's hit volume listens for. The cut sweeps
+// from her right shoulder to her left knee between these two times; the
+// wind-up before it and the follow-through after it hit nothing.
+(
+    scale: 1.0,
+    rotation: (0.0, 0.0, 0.0),
+    pivot: File,
+    events: [
+        (clip: "CharacterArmature|Sword_Slash", time: 0.16, name: "slash_on"),
+        (clip: "CharacterArmature|Sword_Slash", time: 0.34, name: "slash_off"),
+    ],
+)

@@ -1,0 +1,54 @@
+(
+    version: 1,
+    entities: [
+        (
+            name: Some("Gunner"),
+            transform: Some((
+                position: (0.0, 0.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.1, 1.1, 1.1),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/gunner.glb",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            animation: Some((
+                clip: "CharacterArmature|Idle",
+                speed: 1.0,
+                looping: true,
+                play_on_start: true,
+            )),
+            rigid_body: Some((
+                body_type: KinematicPosition,
+                gravity_scale: 0.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Ball(
+                    radius: 0.35,
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+                offset: (0.0, 0.45, 0.0),
+                layer: "Enemies",
+            )),
+            attributes: {
+                "damage": Int(5),
+                "health": Int(28),
+                "kind": Text("gunner"),
+                "max_health": Int(28),
+                "speed": Float(5.0),
+            },
+            script: Some((
+                path: "scripts/enemy.py",
+            )),
+        ),
+    ],
+)

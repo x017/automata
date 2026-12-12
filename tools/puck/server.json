@@ -1,0 +1,49 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.x017/puck",
+  "title": "Puck for AUTOMATA",
+  "description": "Make, play-test and export games with the AUTOMATA engine and drive its Oberon editor.",
+  "version": "0.1.0",
+  "repository": {
+    "url": "https://github.com/x017/automata",
+    "source": "github",
+    "id": "1463242467",
+    "subfolder": "tools/puck"
+  },
+  "websiteUrl": "https://github.com/x017/automata/tree/main/tools/puck",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "puck-mcp",
+      "version": "0.1.0",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "named",
+          "name": "--project",
+          "description": "The folder with your games (default: the folder the client starts Puck in)",
+          "format": "filepath",
+          "isRequired": false
+        }
+      ],
+      "environmentVariables": [
+        {
+          "name": "PUCK_OBERON",
+          "description": "The oberon program, when it isn't on the PATH",
+          "format": "filepath",
+          "isRequired": false
+        },
+        {
+          "name": "PUCK_LINK",
+          "description": "The running editor's link.json, when it isn't where Oberon writes it",
+          "format": "filepath",
+          "isRequired": false
+        }
+      ]
+    }
+  ]
+}
