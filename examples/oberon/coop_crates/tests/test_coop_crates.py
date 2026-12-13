@@ -211,6 +211,9 @@ def test_the_server_build_runs_until_sigterm_and_says_goodbye(tmp_path):
                               env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               text=True)
     try:
+        # The engine's build comes first (for bug reports), then the server.
+        build = server.stdout.readline()
+        assert build == f"AUTOMATA engine {at.build_label()}\n", build
         first = server.stdout.readline()
         assert f"Crates box: Co-op Crates 0.1.0, dedicated server on UDP port {port}" in first
         assert "up to 2 players" in first
