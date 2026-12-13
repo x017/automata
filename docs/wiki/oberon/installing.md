@@ -119,6 +119,27 @@ current version stays as it was.
 shows which projects are behind, and `oberon projects upgrade --all` moves
 them to the new engine.
 
+### Which build am I on?
+
+A version can be built more than once, so every part of the engine also
+says which build it is: when its code was committed and a hash of the
+engine sources, as `0.1.1 (built 2026-12-12 19:24 UTC, source ce47aabd)`.
+
+| Where | What it shows |
+|---|---|
+| `oberon self info`, **Help > About** | Oberon's build |
+| `oberon --version --json` | `built` and `source` (plain `--version` prints only the version) |
+| `oberon doctor`, `oberon venv`, `oberon projects` | whether a project's engine is an older build (`older-build`) |
+| Build page, `automata-cli templates list` | each export template's build; **Older build** when behind |
+| an exported game's `logs/last_run.log` | the first lines: `automata-player …` and `AUTOMATA engine …` |
+| a web build | `AUTOMATA engine …` in the browser console |
+| Python | `automata.build_label()`, `automata.__build__` |
+
+`oberon self update` installs a newer build of the same version too.
+`oberon setup` in a project replaces an older build of its engine, and the
+Build page downloads a newer template by itself. When a bug shows up in a
+build but not in Play, these are the first things to compare.
+
 Uninstalling removes the program, the command, the `PATH` entries and the
 menu entries. It never touches your projects. On Windows, Oberon can't
 delete itself while it runs, so the removal finishes a moment after the

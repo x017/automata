@@ -173,6 +173,7 @@ impl Ui {
                     title: "About Oberon",
                     lines: vec![
                         "Oberon — the AUTOMATA scene editor and IDE.".into(),
+                        format!("Engine {}", automata_cli::build_label()),
                         "Native Rust: winit + tiny-skia UI, wgpu viewport, rapier physics.".into(),
                         "Python gameplay scripts run in a bridged interpreter during Play.".into(),
                         String::new(),

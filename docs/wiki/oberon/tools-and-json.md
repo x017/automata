@@ -21,11 +21,15 @@ except `run` and `test`. Those need the project's Python.
 ## The protocol version
 
 Every JSON answer has a `"protocol"` number, and `--version --json` prints
-it with the tool's name and version:
+it with the tool's name, version and build (`built`: when its engine code
+was committed, in Unix seconds; `source`: a hash of the engine sources):
 
 ```json
-{"name": "oberon", "version": "0.1.0", "protocol": 1}
+{"name": "oberon", "version": "0.1.1", "protocol": 1, "built": 1797103495, "source": "ce47aabdb628ec92"}
 ```
+
+Plain `--version` prints only the name and version (`oberon 0.1.1`), for
+scripts that read it.
 
 The number changes only when a field is removed or changes its meaning. New
 fields can appear at any time, so ignore the ones you don't know.

@@ -100,6 +100,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     os.chdir(folder)
     if folder not in sys.path:
         sys.path.insert(0, folder)
+    # Which engine build the game runs on, first in logs/last_run.log (and
+    # the browser console): the version alone stays the same while fixes
+    # land, so this is what a bug report needs.
+    _say_engine_build()
     if _start_steam(manifest.get("steam"), folder) == "restarting":
         return 0
 
@@ -152,6 +156,15 @@ def main(argv: Optional[List[str]] = None) -> int:
     elif opts["headless"]:
         print(f"ran {frames} frames of {manifest['start_scene']}")
     return 0
+
+
+def _say_engine_build() -> None:
+    try:
+        from . import build_label
+
+        print(f"AUTOMATA engine {build_label()}", file=sys.stderr, flush=True)
+    except Exception:  # noqa: BLE001 - never stop a game over a log line
+        pass
 
 
 def _server_settings(manifest: Dict[str, Any], opts: Dict[str, Any]) -> Optional[Dict[str, Any]]:

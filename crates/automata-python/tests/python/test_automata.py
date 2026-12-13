@@ -18,6 +18,35 @@ def test_version_exposed():
     assert isinstance(at.__version__, str) and at.__version__
 
 
+def test_the_engine_says_which_build_it_is():
+    """Versions stay the same while fixes land: the build tells them apart."""
+    build = at.__build__
+    assert build["version"] == at.__version__
+    assert isinstance(build["built"], int) and isinstance(build["source"], str)
+    # Oberon reads this out of the extension's bytes without starting Python.
+    assert build["stamp"] == f"AUTOMATA_BUILD_STAMP:{build['built']}:{build['source']};"
+    label = at.build_label()
+    assert label.startswith(at.__version__)
+    if build["built"]:
+        assert " (built 20" in label and label.endswith(f"source {build['source'][:8]})")
+
+
+def test_build_labels_match_the_rust_ones(monkeypatch):
+    # automata_stamp::label's own examples.
+    monkeypatch.setattr(at, "__version__", "0.1.0")
+    monkeypatch.setattr(at, "__build__", {"built": 1797094351, "source": "d2861bdb5f27c7a7"})
+    assert at.build_label() == "0.1.0 (built 2026-12-12 16:52 UTC, source d2861bdb)"
+    monkeypatch.setattr(at, "__build__", {"built": 0, "source": ""})
+    assert at.build_label() == "0.1.0"
+
+
+def test_games_log_their_engine_build_first(tmp_path, capfd):
+    from automata import player
+
+    player._say_engine_build()
+    assert capfd.readouterr().err == f"AUTOMATA engine {at.build_label()}\n"
+
+
 def test_headless_run_counts_frames():
     game = make_game()
     calls = []

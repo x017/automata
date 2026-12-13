@@ -400,6 +400,7 @@ fn state_word(state: &VenvState) -> String {
     match state {
         VenvState::Ready => format!("{ENGINE_VERSION} (ready)"),
         VenvState::Outdated(v) => format!("{v} (this Oberon is {ENGINE_VERSION})"),
+        VenvState::Behind(v) => format!("{v} (an older build than this Oberon's)"),
         VenvState::NoEngine => "not installed".into(),
         VenvState::Missing => "no .venv".into(),
     }
@@ -678,6 +679,7 @@ pub fn venv_command(
                 VenvState::Outdated(_) => println!(
                     "\nupgrade the engine: `oberon setup --upgrade` (or `oberon projects upgrade`)"
                 ),
+                VenvState::Behind(_) => println!("\n{}", pyenv::behind_hint()),
                 VenvState::NoEngine => println!("\ninstall the engine: `oberon setup`"),
                 _ => {}
             }

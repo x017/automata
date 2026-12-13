@@ -2894,6 +2894,17 @@ impl EditorApp {
                         ),
                     );
                 }
+                // Play's scripts run on Oberon's own engine; `oberon run`,
+                // `oberon test` and the language server use the venv's.
+                crate::pyenv::VenvState::Behind(v) => self.ui.log(
+                    LogLevel::Warn,
+                    format!(
+                        "This project's engine is {v}, an older build than Oberon's ({}): \
+                         `oberon run`, `oberon test` and the editor's completions use it. {}",
+                        automata_cli::build_label(),
+                        crate::pyenv::behind_hint()
+                    ),
+                ),
                 crate::pyenv::VenvState::Ready => {}
             }
         }

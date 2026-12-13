@@ -98,6 +98,15 @@ current version stays as it was.</p>
 <code>.venv</code> has its own copy of the engine. After an update, <code>oberon projects</code>
 shows which projects are behind, and <code>oberon projects upgrade --all</code> moves
 them to the new engine.</p>
+<h3 id="which-build-am-i-on">Which build am I on?<a class="anchor" href="#which-build-am-i-on" aria-label="Link to this section">#</a></h3>
+<p>A version can be built more than once, so every part of the engine also
+says which build it is: when its code was committed and a hash of the
+engine sources, as <code>0.1.1 (built 2026-12-12 19:24 UTC, source ce47aabd)</code>.</p>
+<div class="table"><table><thead><tr><th>Where</th><th>What it shows</th></tr></thead><tbody><tr><td><code>oberon self info</code>, <strong>Help &gt; About</strong></td><td>Oberon's build</td></tr><tr><td><code>oberon --version --json</code></td><td><code>built</code> and <code>source</code> (plain <code>--version</code> prints only the version)</td></tr><tr><td><code>oberon doctor</code>, <code>oberon venv</code>, <code>oberon projects</code></td><td>whether a project's engine is an older build (<code>older-build</code>)</td></tr><tr><td>Build page, <code>automata-cli templates list</code></td><td>each export template's build; <strong>Older build</strong> when behind</td></tr><tr><td>an exported game's <code>logs/last_run.log</code></td><td>the first lines: <code>automata-player …</code> and <code>AUTOMATA engine …</code></td></tr><tr><td>a web build</td><td><code>AUTOMATA engine …</code> in the browser console</td></tr><tr><td>Python</td><td><code>automata.build_label()</code>, <code>automata.__build__</code></td></tr></tbody></table></div>
+<p><code>oberon self update</code> installs a newer build of the same version too.
+<code>oberon setup</code> in a project replaces an older build of its engine, and the
+Build page downloads a newer template by itself. When a bug shows up in a
+build but not in Play, these are the first things to compare.</p>
 <p>Uninstalling removes the program, the command, the <code>PATH</code> entries and the
 menu entries. It never touches your projects. On Windows, Oberon can't
 delete itself while it runs, so the removal finishes a moment after the
@@ -145,7 +154,7 @@ machine, or when the Python it was made from has gone.</p>
     <footer class="pager"><a class="prev" href="interface.html"><small>Previous</small>The interface</a><a class="next" href="command-line.html"><small>Next</small>The oberon command</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/oberon/installing.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#what-the-installers-do">What the installers do</a></li><li class="l3"><a href="#options">Options</a></li><li class="l3"><a href="#offline">Offline</a></li><li class="l2"><a href="#updating-and-removing-oberon-self">Updating and removing: oberon self</a></li><li class="l2"><a href="#your-projects-oberon-projects">Your projects: oberon projects</a></li><li class="l2"><a href="#pythons-oberon-pythons-and-oberon-venv">Pythons: oberon pythons and oberon venv</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#what-the-installers-do">What the installers do</a></li><li class="l3"><a href="#options">Options</a></li><li class="l3"><a href="#offline">Offline</a></li><li class="l2"><a href="#updating-and-removing-oberon-self">Updating and removing: oberon self</a></li><li class="l3"><a href="#which-build-am-i-on">Which build am I on?</a></li><li class="l2"><a href="#your-projects-oberon-projects">Your projects: oberon projects</a></li><li class="l2"><a href="#pythons-oberon-pythons-and-oberon-venv">Pythons: oberon pythons and oberon venv</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

@@ -162,6 +162,7 @@ from ._core import (
     ShaderGraph,
     PhysicsSettings,
     __version__,
+    __build__,
     asset_root,
     check_shader,
     check_video,
@@ -402,6 +403,8 @@ __all__ = [
     "ShaderGraph",
     "PhysicsSettings",
     "__version__",
+    "__build__",
+    "build_label",
     "asset_root",
     "check_shader",
     "determinism_check",
@@ -609,6 +612,23 @@ from . import steam as _steam  # noqa: E402
 
 # Behaviour scripts (Oberon's Inspector → Script) in the real runtime.
 from .scripting import ScriptContext, ScriptEntity, run_scene  # noqa: E402
+
+def build_label() -> str:
+    """Which build of the engine this is, for logs and bug reports:
+    ``"0.1.0 (built 2026-12-12 19:24 UTC, source d2861bdb)"``. The version
+    alone stays the same between releases while fixes land."""
+    import datetime
+
+    built = int(__build__.get("built") or 0)
+    source = str(__build__.get("source") or "")
+    parts = []
+    if built:
+        when = datetime.datetime.fromtimestamp(built, datetime.timezone.utc)
+        parts.append("built " + when.strftime("%Y-%m-%d %H:%M UTC"))
+    if source:
+        parts.append("source " + source[:8])
+    return __version__ + (f" ({', '.join(parts)})" if parts else "")
+
 
 # Replays (ctx.replay): what's refused, a build's fingerprint, a file's summary.
 from .script_api import ReplayError, build_hash, replay_info  # noqa: E402

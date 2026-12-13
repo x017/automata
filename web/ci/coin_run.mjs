@@ -139,6 +139,9 @@ if (check("starts", first.line, first.line ?? `no start line; phase ${s?.phase},
   check("unpacks game.zip", s.timings?.unpacked !== undefined, `unpacked at ${s.timings?.unpacked} ms, title "${await page.title()}"`);
   check("titled with the game's name", (await page.title()) === "Coin Run", `title "${await page.title()}"`);
   check("keyboard controls on a computer", /WASD/.test(first.line) && !s.touchScreen, first.line);
+  // Which build the page runs, for bug reports: stamped, as CI builds from git.
+  const build = lines.slice(first.from).find((l) => /AUTOMATA engine /.test(l));
+  check("says which engine build it is", build && /AUTOMATA engine \d+\.\d+\.\d+ \(built \d{4}-\d\d-\d\d \d\d:\d\d UTC, source [0-9a-f]{8}\)/.test(build), build ?? "no AUTOMATA engine line in the console");
   check("storage mounted", s.storage?.mounted, JSON.stringify(s.storage));
   await page.waitForTimeout(1500);
   await page.screenshot({ path: path.join(out, "1-start.png") });

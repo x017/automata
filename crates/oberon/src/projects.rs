@@ -223,6 +223,7 @@ impl Info {
         match self.venv {
             VenvState::Ready => "ready",
             VenvState::Outdated(_) => "outdated",
+            VenvState::Behind(_) => "older-build",
             VenvState::Missing => "no-venv",
             VenvState::NoEngine => "no-engine",
         }
@@ -233,7 +234,7 @@ impl Info {
     pub fn engine(&self) -> Option<String> {
         match &self.venv {
             VenvState::Ready => Some(ENGINE_VERSION.to_string()),
-            VenvState::Outdated(v) => Some(v.clone()),
+            VenvState::Outdated(v) | VenvState::Behind(v) => Some(v.clone()),
             _ => None,
         }
     }

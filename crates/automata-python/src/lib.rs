@@ -73,6 +73,17 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     init_module(m)
 }
 
+/// The build stamp as one searchable string in the extension's bytes:
+/// `AUTOMATA_BUILD_STAMP:<built>:<source>;` (see automata-stamp). Oberon
+/// reads it from a project's installed engine to tell an older build.
+pub const BUILD_STAMP: &str = concat!(
+    "AUTOMATA_BUILD_STAMP:",
+    env!("AUTOMATA_BUILT"),
+    ":",
+    env!("AUTOMATA_SOURCE"),
+    ";"
+);
+
 /// Fills the `automata._core` module with the engine's classes and
 /// functions. The desktop extension's entry point calls it; so does the
 /// Android build's (`android/engine`), after installing SDL's window
@@ -84,6 +95,16 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
 #[allow(clippy::too_many_lines)] // one line per class and function
 pub fn init_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
+    // Which build of the engine this is (see automata-stamp): Oberon and
+    // the export tools compare it with their own.
+    let build = pyo3::types::PyDict::new(m.py());
+    build.set_item("version", env!("CARGO_PKG_VERSION"))?;
+    build.set_item("built", env!("AUTOMATA_BUILT").parse::<u64>().unwrap_or(0))?;
+    build.set_item("source", env!("AUTOMATA_SOURCE"))?;
+    // In use, so the linker keeps it: Oberon finds it in the installed
+    // extension's bytes without starting Python.
+    build.set_item("stamp", BUILD_STAMP)?;
+    m.add("__build__", build)?;
 
     m.add("Error", m.py().get_type::<error::AutomataError>())?;
 

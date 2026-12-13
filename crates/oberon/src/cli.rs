@@ -653,6 +653,8 @@ pub fn main(args: &[String]) -> ExitCode {
             }
         },
         Command::Version { json: false } => {
+            // Just the version: the installers and bundle_oberon.py read it.
+            // The build is in --json, `oberon self info` and `oberon doctor`.
             println!("oberon {ENGINE_VERSION}");
             Ok(ExitCode::SUCCESS)
         }
@@ -886,6 +888,11 @@ fn setup(
         VenvState::Outdated(v) => println!(
             "note: .venv has automata-engine {v}; this Oberon is {ENGINE_VERSION} (`oberon setup --upgrade`)"
         ),
+        VenvState::Behind(v) => println!(
+            "note: .venv has automata-engine {v}, an older build than this Oberon's ({}).\n  {}",
+            automata_cli::build_label(),
+            pyenv::behind_hint()
+        ),
         VenvState::NoEngine | VenvState::Missing => {
             return Err("the venv was made but has no automata-engine".into());
         }
@@ -938,9 +945,11 @@ sys.exit(0 if report["ok"] else 1)
 /// `oberon --version --json`.
 fn version_json() -> String {
     format!(
-        "{{\"name\": \"oberon\", \"version\": {}, \"protocol\": {}}}",
+        "{{\"name\": \"oberon\", \"version\": {}, \"protocol\": {}, \"built\": {}, \"source\": {}}}",
         automata_cli::json_string(ENGINE_VERSION),
-        automata_cli::TOOL_PROTOCOL
+        automata_cli::TOOL_PROTOCOL,
+        automata_cli::ENGINE_BUILT,
+        automata_cli::json_string(automata_cli::ENGINE_SOURCE)
     )
 }
 
@@ -1253,7 +1262,8 @@ fn doctor(project_dir: Option<&Path>) -> ExitCode {
         report(mark, what, detail);
     };
     println!(
-        "oberon {ENGINE_VERSION} ({} {})",
+        "oberon {} ({} {})",
+        automata_cli::build_label(),
         std::env::consts::OS,
         std::env::consts::ARCH
     );
@@ -1326,6 +1336,15 @@ fn doctor(project_dir: Option<&Path>) -> ExitCode {
             ".venv",
             &format!(
                 "automata-engine {v}, Oberon is {ENGINE_VERSION}: run `oberon setup --upgrade`"
+            ),
+        ),
+        VenvState::Behind(v) => check(
+            Mark::Warn,
+            ".venv",
+            &format!(
+                "automata-engine {v}, an older build than Oberon's ({}): {}",
+                automata_cli::build_label(),
+                pyenv::behind_hint()
             ),
         ),
         VenvState::NoEngine => check(

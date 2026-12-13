@@ -1015,7 +1015,11 @@ impl Ui {
             "Export templates",
             color::text(),
         );
-        let dir = crate::build::templates_dir_label();
+        let dir = format!(
+            "{}  ·  this engine: {}",
+            crate::build::templates_dir_label(),
+            automata_cli::build_label()
+        );
         canvas.text_clipped(
             body.x,
             *y + 18.0,
@@ -1043,6 +1047,12 @@ impl Ui {
                     "Older than this engine: its games can't load the scenes this engine saves. Download it again (Build does this too).",
                     color::warn(),
                     "Download",
+                ),
+                TemplateState::Behind => (
+                    "Older build",
+                    "From an older build of the engine than this Oberon: its games work but miss the newest fixes. Building downloads the current one.",
+                    color::warn(),
+                    "Update",
                 ),
                 TemplateState::Development => (
                     "Development",
@@ -1075,7 +1085,13 @@ impl Ui {
                 color::text_dim(),
                 cell - 90.0 - button_w - 8.0,
             );
-            self.tip(Rect::new(x, ty - 4.0, cell - button_w - 8.0, 24.0), tip);
+            // Which build an installed template is, for comparing with
+            // this engine's (above).
+            let tip = match automata_cli::find_template(t) {
+                Some(dir) => format!("{tip} Engine {}.", automata_cli::template_build_label(&dir)),
+                None => tip.to_string(),
+            };
+            self.tip(Rect::new(x, ty - 4.0, cell - button_w - 8.0, 24.0), &tip);
             let style = if idle {
                 ButtonStyle::Normal
             } else {

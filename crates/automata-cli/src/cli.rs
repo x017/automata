@@ -335,11 +335,15 @@ fn world(args: &Args) -> Result<(), String> {
 fn version(json: bool) {
     if json {
         println!(
-            "{{\"name\": \"automata-cli\", \"version\": {}, \"protocol\": {}}}",
+            "{{\"name\": \"automata-cli\", \"version\": {}, \"protocol\": {}, \"built\": {}, \"source\": {}}}",
             crate::json_string(crate::VERSION),
-            crate::TOOL_PROTOCOL
+            crate::TOOL_PROTOCOL,
+            crate::ENGINE_BUILT,
+            crate::json_string(crate::ENGINE_SOURCE)
         );
     } else {
+        // Just the version (scripts read it); the build is in --json and
+        // `templates list`.
         println!("automata-cli {}", crate::VERSION);
     }
 }
@@ -586,7 +590,11 @@ fn templates(args: &Args, program: &str) -> Result<(), String> {
     match sub {
         "path" => println!("{}", crate::templates_dir().display()),
         "list" => {
-            println!("templates in {}", crate::templates_dir().display());
+            println!(
+                "templates in {} (this engine: {})",
+                crate::templates_dir().display(),
+                crate::build_label()
+            );
             for t in Target::ALL {
                 match crate::find_template(t) {
                     Some(dir) if crate::template_outdated(&dir, t).is_some() => println!(
@@ -594,13 +602,25 @@ fn templates(args: &Args, program: &str) -> Result<(), String> {
                         t.name(),
                         t.name()
                     ),
-                    Some(dir) if crate::template_has_runtime(&dir) => {
-                        println!("  {:<8} installed", t.name());
+                    Some(dir) => {
+                        let kind = if crate::template_has_runtime(&dir) {
+                            "installed"
+                        } else {
+                            "installed (development: uses the Python on PATH)"
+                        };
+                        println!(
+                            "  {:<8} {kind}, engine {}",
+                            t.name(),
+                            crate::template_build_label(&dir)
+                        );
+                        if crate::template_behind_ignoring_checks(&dir) {
+                            println!(
+                                "           from an older engine build than this one ({}): the next build downloads the current one, or run {program} templates download --target {}",
+                                crate::build_label(),
+                                t.name()
+                            );
+                        }
                     }
-                    Some(_) => println!(
-                        "  {:<8} installed (development: uses the Python on PATH)",
-                        t.name()
-                    ),
                     None => println!("  {:<8} missing", t.name()),
                 }
             }

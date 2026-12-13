@@ -154,5 +154,13 @@ fn a_failing_game_passes_its_exit_code_on() {
     let log = std::fs::read_to_string(dir.join("logs").join("last_run.log")).unwrap();
     assert!(log.contains("Traceback"), "{log}");
     assert!(log.contains("exited with code 4"), "{log}");
+    // Which build made the player comes first, for bug reports.
+    assert!(
+        log.starts_with(&format!(
+            "automata-player {} (built ",
+            env!("CARGO_PKG_VERSION")
+        )),
+        "{log}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }

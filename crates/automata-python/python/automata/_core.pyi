@@ -9,6 +9,11 @@ AttributeValue = Union[
 ]
 
 __version__: str
+__build__: dict[str, Any]
+"""Which build of the engine this is: ``version``, ``built`` (when its code
+was committed, Unix seconds; 0 unknown) and ``source`` (a hash of the
+engine sources; "" unknown). Versions stay the same between releases while
+fixes land; ``built`` and ``source`` tell builds apart."""
 
 Vec3 = tuple[float, float, float]
 Vec2 = tuple[float, float]

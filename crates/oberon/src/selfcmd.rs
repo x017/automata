@@ -239,6 +239,33 @@ pub fn latest_version(base: &str) -> Result<String, String> {
     }
 }
 
+/// When the newest release's code was committed (the `BUILD` file of the
+/// channel release, Unix seconds), if it says. Fixes land under the same
+/// version, so this is how a newer build of it is told apart; releases
+/// from before the file don't say.
+#[must_use]
+pub fn latest_build(base: &str) -> Option<u64> {
+    let file = std::env::temp_dir().join(format!("oberon-build-{}", std::process::id()));
+    let url = format!("{base}/{CHANNEL_TAG}/BUILD");
+    let ok = fetch(&url, &file);
+    let text = std::fs::read_to_string(&file).unwrap_or_default();
+    let _ = std::fs::remove_file(&file);
+    ok.then(|| text.trim().parse().ok()).flatten()
+}
+
+/// Whether the release `latest` (built `latest_built`, when known) is
+/// newer than this Oberon (`version`, built `built`): a higher version, or
+/// the same version built later. A build that doesn't know when it was
+/// built (0) only updates to higher versions.
+#[must_use]
+pub fn is_newer(latest: &str, latest_built: Option<u64>, version: &str, built: u64) -> bool {
+    match version_key(latest).cmp(&version_key(version)) {
+        std::cmp::Ordering::Greater => true,
+        std::cmp::Ordering::Less => false,
+        std::cmp::Ordering::Equal => built > 0 && latest_built.is_some_and(|b| b > built),
+    }
+}
+
 /// A copy of the installer script in a temporary folder, so it survives the
 /// install folder changing under it: the one in `current/`, else the
 /// release's.
@@ -341,6 +368,11 @@ pub fn command(args: &[String]) -> Result<(), String> {
                 let doc = Json::obj([
                     ("protocol", Json::Int(1)),
                     ("version", Json::str(ENGINE_VERSION)),
+                    (
+                        "built",
+                        Json::Int(i64::try_from(automata_cli::ENGINE_BUILT).unwrap_or(0)),
+                    ),
+                    ("source", Json::str(automata_cli::ENGINE_SOURCE)),
                     ("exe", Json::str(exe.display().to_string())),
                     (
                         "install",
@@ -351,6 +383,7 @@ pub fn command(args: &[String]) -> Result<(), String> {
                 return Ok(());
             }
             println!("oberon {ENGINE_VERSION}");
+            println!("build:     {}", automata_cli::build_label());
             println!("program:   {}", exe.display());
             match &receipt {
                 Some(r) => {
@@ -372,21 +405,38 @@ pub fn command(args: &[String]) -> Result<(), String> {
             let base = receipt.base_url();
             if version.is_none() || check {
                 let latest = latest_version(&base);
+                let latest_built = latest.as_ref().ok().and_then(|_| latest_build(&base));
+                let built = automata_cli::ENGINE_BUILT;
+                let newer = |v: &str| is_newer(v, latest_built, ENGINE_VERSION, built);
+                // "0.1.0 (built …)" when only the build differs.
+                let name = |v: &str, b: Option<u64>| {
+                    if version_key(v) == version_key(ENGINE_VERSION) {
+                        automata_cli::build_label_of(v, b.unwrap_or(0), "")
+                    } else {
+                        v.to_string()
+                    }
+                };
+                let this = automata_cli::build_label_of(ENGINE_VERSION, built, "");
                 if check {
                     let latest = latest?;
-                    if version_key(&latest) > version_key(ENGINE_VERSION) {
-                        println!("Oberon {latest} is out (this is {ENGINE_VERSION}): `oberon self update`");
+                    if newer(&latest) {
+                        println!(
+                            "Oberon {} is out (this is {this}): `oberon self update`",
+                            name(&latest, latest_built)
+                        );
                     } else {
-                        println!("Oberon {ENGINE_VERSION} is the newest");
+                        println!("Oberon {this} is the newest");
                     }
                     return Ok(());
                 }
                 match latest {
-                    Ok(latest) if !force && version_key(&latest) <= version_key(ENGINE_VERSION) => {
-                        println!("Oberon {ENGINE_VERSION} is the newest (--force reinstalls it)");
+                    Ok(latest) if !force && !newer(&latest) => {
+                        println!("Oberon {this} is the newest (--force reinstalls it)");
                         return Ok(());
                     }
-                    Ok(latest) => println!("updating Oberon {ENGINE_VERSION} → {latest}"),
+                    Ok(latest) => {
+                        println!("updating Oberon {this} → {}", name(&latest, latest_built));
+                    }
                     // Let the installer try: it knows the download too.
                     Err(e) => println!("{e}; trying the newest release anyway"),
                 }
@@ -531,6 +581,20 @@ mod tests {
             std::fs::canonicalize(&r.root).unwrap(),
             std::fs::canonicalize(&root).unwrap()
         );
+    }
+
+    #[test]
+    fn a_newer_build_of_the_same_version_is_an_update() {
+        // Higher versions always are; lower never.
+        assert!(is_newer("0.1.1", None, "0.1.0", 100));
+        assert!(!is_newer("0.0.9", Some(500), "0.1.0", 100));
+        // The same version: only when it was built later.
+        assert!(is_newer("0.1.0", Some(200), "0.1.0", 100));
+        assert!(!is_newer("0.1.0", Some(100), "0.1.0", 100));
+        assert!(!is_newer("0.1.0", Some(50), "0.1.0", 100));
+        // Releases from before BUILD, and builds that don't know theirs.
+        assert!(!is_newer("0.1.0", None, "0.1.0", 100));
+        assert!(!is_newer("0.1.0", Some(200), "0.1.0", 0));
     }
 
     #[test]

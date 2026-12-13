@@ -419,6 +419,10 @@ pub enum TemplateState {
     /// Installed, but older than this engine: its games can't load the
     /// scenes this engine saves. Building downloads it again.
     Outdated,
+    /// Installed and current enough to build with, but from an older build
+    /// of the engine than this Oberon: its games miss the newest fixes.
+    /// Building downloads the current one.
+    Behind,
     /// A development template: builds use the Python on `PATH`.
     Development,
     /// Not installed.
@@ -432,6 +436,7 @@ pub fn template_state(target: Target) -> TemplateState {
         Some(dir) if automata_cli::template_outdated(&dir, target).is_some() => {
             TemplateState::Outdated
         }
+        Some(dir) if automata_cli::template_behind_ignoring_checks(&dir) => TemplateState::Behind,
         Some(dir) if automata_cli::template_has_runtime(&dir) => TemplateState::Ready,
         Some(_) => TemplateState::Development,
         None => TemplateState::Missing,

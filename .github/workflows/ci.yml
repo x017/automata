@@ -185,6 +185,15 @@ jobs:
         if: failure()
         run: python3 .github/scripts/annotate_log.py python_tests
 
+      # "Works in Play, broken in the build": the new-project players walk
+      # the same in Oberon's Play and under run_scene (what exported games
+      # run) at 60 and 144 fps. Needs this job's engine, so it can't skip.
+      - name: Template players walk alike on every runner (60 and 144 fps)
+        env:
+          OBERON_TEST_PYTHON: python
+          OBERON_TEST_NEEDS_ENGINE: "1"
+        run: cargo test -p oberon --no-default-features --lib walk_alike_on_every_runner -- --nocapture
+
       # The same fingerprint on every platform: export.yml, web.yml and
       # android.yml run this check with their own builds.
       - name: Physics determinism (Linux x86_64)

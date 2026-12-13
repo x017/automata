@@ -242,6 +242,8 @@ param(
     New-Item -ItemType Directory -Path $work -Force | Out-Null
     try {
         $wanted = $Version
+        # The folder in versions\ (the version, or beside a running one).
+        $folder = ''
         $zip = ''
         if ($Archive) {
             if (-not (Test-Path -LiteralPath $Archive -PathType Leaf)) { Fail "no such archive: $Archive" }
@@ -311,15 +313,22 @@ param(
                 if (-not $found) { Fail "the oberon.exe in $zip doesn't run here (try: & '$exe' --version)" }
                 if ($wanted -and $wanted -ne $found) { Fail "asked for $wanted but the archive has Oberon $found" }
                 $wanted = $found
-                $dest = Join-Path $versionsDir $wanted
+                $folder = $wanted
+                $dest = Join-Path $versionsDir $folder
                 if (Test-Path -LiteralPath $dest) {
                     $old = "$dest.old-" + [Guid]::NewGuid().ToString('N').Substring(0, 8)
                     try {
                         Rename-Item -LiteralPath $dest -NewName (Split-Path $old -Leaf)
+                        Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue
                     } catch {
-                        Fail "Oberon $wanted is in use; close it and run this again"
+                        # A newer build of the same version while that one
+                        # runs (`oberon self update` runs this from it), and
+                        # Windows won't move a running program's folder: put
+                        # this one beside it. The next update tidies up.
+                        $folder = "$wanted-" + [Guid]::NewGuid().ToString('N').Substring(0, 8)
+                        $dest = Join-Path $versionsDir $folder
+                        Say "Oberon $wanted is running; installing this build beside it as versions\$folder"
                     }
-                    Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue
                 }
                 # The same volume, so this is a rename.
                 Move-Item -LiteralPath $src -Destination $dest
@@ -328,7 +337,8 @@ param(
             }
         }
         if (-not $wanted) { Fail 'no version to install' }
-        $dest = Join-Path $versionsDir $wanted
+        if (-not $folder) { $folder = $wanted }
+        $dest = Join-Path $versionsDir $folder
         if (-not (Test-Path -LiteralPath (Join-Path $dest 'oberon.exe'))) { Fail "$dest has no oberon.exe" }
 
         # Point `current` at it (a junction: no administrator rights needed).
@@ -405,6 +415,11 @@ param(
         $all = @(Get-ChildItem -LiteralPath $versionsDir -Directory -Force)
         foreach ($leftover in ($all | Where-Object { $_.Name -like '*.old-*' -or $_.Name -like '.incoming-*' })) {
             Remove-Item -LiteralPath $leftover.FullName -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        # Builds put beside a running one (`0.1.0-1a2b3c4d`): only the one
+        # in use now stays.
+        foreach ($beside in ($all | Where-Object { $_.Name -match '^\d+(\.\d+){1,3}-[0-9a-f]{8}$' -and $_.Name -ne $folder })) {
+            Remove-Item -LiteralPath $beside.FullName -Recurse -Force -ErrorAction SilentlyContinue
         }
         $versions = @($all | Where-Object { $_.Name -match '^\d+(\.\d+){1,3}$' } | Sort-Object { [version]$_.Name } -Descending)
         foreach ($v in $versions) {

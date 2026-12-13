@@ -278,6 +278,15 @@ fn tee(mut from: impl Read, mut log: Option<&mut std::fs::File>) {
     }
 }
 
+/// This launcher's build, as people read it.
+fn build_label() -> String {
+    automata_stamp::label(
+        env!("CARGO_PKG_VERSION"),
+        env!("AUTOMATA_BUILT").parse().unwrap_or(0),
+        env!("AUTOMATA_SOURCE"),
+    )
+}
+
 /// Runs the game; returns the process exit code.
 fn launch(layout: &Layout) -> u8 {
     let game = layout.root.join("game");
@@ -285,6 +294,12 @@ fn launch(layout: &Layout) -> u8 {
         let _ = std::fs::create_dir_all(dir);
     }
     let mut log = std::fs::File::create(&layout.log).ok();
+    // Which build made this game's player, first in the log (the engine
+    // says its own next): what a bug report needs, as versions stay the
+    // same while fixes land.
+    if let Some(f) = &mut log {
+        let _ = writeln!(f, "automata-player {}", build_label());
+    }
     let mut note = |line: &str| {
         eprintln!("{line}");
         if let Some(f) = &mut log {

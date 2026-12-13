@@ -11,11 +11,52 @@ Versions are `x.y.z`.
 - **Every 10 `z`s, `y` goes up by one and `z` starts again at 0**. So
   0.1.9 is followed by 0.2.0, not 0.1.10.
 - `x` stays 0 until we decide otherwise.
+- **Fixes come out as releases too, from 0.1.1 on.** A batch of fixes
+  adds one to `z`, so one version doesn't stand for many different builds
+  (0.1.0 did, and that hid stale templates and engines).
+
+Every part of the engine also says exactly which build it is, as
+`0.1.1 (built 2026-12-12 19:24 UTC, source ce47aabd)`: when its code was
+committed and a hash of the engine sources. See "Every part says which
+build it is" under 0.1.1.
 
 The version is set once, in `[workspace.package]` in `Cargo.toml`. Every
 crate and the Python wheel (`automata-engine`) take it from there.
 
-## 0.1.1 (in progress): physics you can trust
+## 0.1.1: physics you can trust
+
+- **Every part says which build it is.** Fixes used to land under the
+  same version, so "works in Play, broken in the build" came down to a
+  stale template, engine or Oberon that looked current. Now:
+  - an exported game's `logs/last_run.log` starts with the player's build
+    (`automata-player 0.1.1 (built …, source …)`), then the engine's
+    (`AUTOMATA engine …`); web builds print the engine's in the browser
+    console. Python has `automata.__build__` and `automata.build_label()`.
+  - Oberon's **About** box and Build settings show the engine build, and
+    the Build page marks a template from an older build **Older build**,
+    with **Update**.
+  - a project whose `.venv` has an older build of the same engine version
+    gets a warning in the Console and in `oberon doctor`, `oberon venv`
+    and `oberon projects` (`older-build`). `oberon setup` reinstalls it
+    from Oberon's wheel; Oberon reads the build from the installed engine
+    without starting Python.
+  - `oberon self update` and `self check` see a newer build of the same
+    version (the release now carries a `BUILD` file); `oberon self info`,
+    `--version --json`, `oberon doctor` and `automata-cli templates list`
+    show builds. Plain `--version` still prints only the version, as the
+    installers read it.
+  - **Windows:** installing while Oberon is running no longer fails. The
+    new build goes in beside the running one (`versions\0.1.1-1a2b3c4d`)
+    and `current` points at it; older side-by-side builds are removed on
+    the next install.
+  - **Tested on every runner.** A new test walks the `3d` and `2d`
+    new-project players with the same keys in Oberon's Play and under
+    `run_scene` (what exported games run) at 60 and 144 fps; they must
+    cover what their `SPEED` says and stop within 10 cm of each other
+    (they agree to 5 mm). CI runs it with the engine installed, so it
+    can't skip. The browser test checks the console names a stamped
+    engine build, and the exported launcher's test checks the log's first
+    line.
 
 - **Every physics call works in Oberon's Play.** `ctx.physics.velocity`,
   `set_velocity`, `apply_impulse`, `apply_force`, `gravity()`,

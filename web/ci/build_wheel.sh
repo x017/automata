@@ -56,5 +56,7 @@ rsync -a --exclude target --exclude vendor --exclude .cargo --exclude web/dist \
   --exclude .git "$repo/" "$stage/"
 cp "$repo/web/pyproject.toml" "$stage/pyproject.toml"
 mkdir -p "$out"
-(cd "$stage" && pyodide build --outdir "$out")
+# The copy has no .git: the engine's build stamp (automata.__build__) is
+# read from the checkout instead.
+(cd "$stage" && AUTOMATA_STAMP_REPO="$repo" pyodide build --outdir "$out")
 ls -l "$out"

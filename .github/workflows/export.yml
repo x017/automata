@@ -447,6 +447,22 @@ jobs:
           # PowerShell 7, the way `irm … | iex` with options runs it; replaces the install.
           Run { & ([scriptblock]::Create((Get-Content -Raw scripts/install.ps1))) -Archive $zip -Dir $root -NoDoctor -Quiet }
           $ob = Join-Path $root 'current\oberon.exe'
+          # A newer build of the same version while this one runs (what
+          # `oberon self update` does): Windows won't move the running
+          # program's folder, so it goes beside it, and the next install
+          # tidies up. An open handle stands in for the running program.
+          $running = "$((Get-Item (Join-Path $root 'current')).Target)"
+          $ver = Split-Path $running -Leaf
+          $held = [IO.File]::Open((Join-Path $running 'oberon.exe'), 'Open', 'Read', 'Read')
+          try {
+            Run { & ([scriptblock]::Create((Get-Content -Raw scripts/install.ps1))) -Archive $zip -Dir $root -NoDoctor -Quiet }
+            if ($LASTEXITCODE -ne 0) { throw "install.ps1 over a running Oberon failed: $LASTEXITCODE" }
+            $target = Split-Path "$((Get-Item (Join-Path $root 'current')).Target)" -Leaf
+            if ($target -notmatch ('^' + [regex]::Escape($ver) + '-[0-9a-f]{8}$')) { throw "current points at $target, not a build beside the running $ver" }
+          } finally { $held.Close() }
+          Run { & ([scriptblock]::Create((Get-Content -Raw scripts/install.ps1))) -Archive $zip -Dir $root -NoDoctor -Quiet }
+          $left = @(Get-ChildItem (Join-Path $root 'versions') -Directory | Where-Object { $_.Name -match '-[0-9a-f]{8}$' })
+          if ($left.Count -ne 0) { throw "builds beside left behind: $($left.Name -join ', ')" }
           if (-not (Test-Path (Join-Path $root 'install.json'))) { throw 'no install.json' }
           if (-not ((Get-Item (Join-Path $root 'current')).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'current is not a junction' }
           $userPath = (Get-ItemProperty HKCU:\Environment).Path
@@ -505,6 +521,10 @@ jobs:
           test -n "$version"
           cp scripts/install.sh scripts/install.ps1 dist/
           echo "$version" > dist/VERSION
+          # When this build's code was committed: `oberon self update` tells
+          # a newer build of the same version by it (fixes keep the version).
+          git log -1 --format=%ct > dist/BUILD
+          grep -qx '[0-9]\+' dist/BUILD
           (cd dist && sha256sum oberon-linux-x86_64.tar.gz oberon-windows-x86_64.zip install.sh install.ps1 > SHA256SUMS)
           ls -la dist && cat dist/SHA256SUMS
           notes="Oberon $version, the AUTOMATA editor and command line.
@@ -522,7 +542,7 @@ jobs:
               gh release create "$tag" --title "$title" --notes "$notes" --prerelease
             fi
             gh release upload "$tag" dist/oberon-linux-x86_64.tar.gz dist/oberon-windows-x86_64.zip \
-              dist/install.sh dist/install.ps1 dist/SHA256SUMS dist/VERSION --clobber
+              dist/install.sh dist/install.ps1 dist/SHA256SUMS dist/VERSION dist/BUILD --clobber
           done
 
   publish:

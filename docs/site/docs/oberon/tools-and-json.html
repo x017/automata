@@ -59,8 +59,11 @@ switches (<code>check</code>, <code>build</code>), so a machine without Oberon c
 except <code>run</code> and <code>test</code>. Those need the project's Python.</p>
 <h2 id="the-protocol-version">The protocol version<a class="anchor" href="#the-protocol-version" aria-label="Link to this section">#</a></h2>
 <p>Every JSON answer has a <code>&quot;protocol&quot;</code> number, and <code>--version --json</code> prints
-it with the tool's name and version:</p>
-<div class="codeblock" data-lang="json"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>{&quot;name&quot;: &quot;oberon&quot;, &quot;version&quot;: &quot;0.1.0&quot;, &quot;protocol&quot;: 1}</code></pre></div>
+it with the tool's name, version and build (<code>built</code>: when its engine code
+was committed, in Unix seconds; <code>source</code>: a hash of the engine sources):</p>
+<div class="codeblock" data-lang="json"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>{&quot;name&quot;: &quot;oberon&quot;, &quot;version&quot;: &quot;0.1.1&quot;, &quot;protocol&quot;: 1, &quot;built&quot;: 1797103495, &quot;source&quot;: &quot;ce47aabdb628ec92&quot;}</code></pre></div>
+<p>Plain <code>--version</code> prints only the name and version (<code>oberon 0.1.1</code>), for
+scripts that read it.</p>
 <p>The number changes only when a field is removed or changes its meaning. New
 fields can appear at any time, so ignore the ones you don't know.</p>
 <h2 id="exit-codes-and-streams">Exit codes and streams<a class="anchor" href="#exit-codes-and-streams" aria-label="Link to this section">#</a></h2>

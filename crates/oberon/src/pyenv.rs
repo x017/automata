@@ -192,7 +192,18 @@ fn wheels_in(dir: &Path) -> Vec<PathBuf> {
 /// `.dist-info` folder (no interpreter started).
 #[must_use]
 pub fn installed_engine_version(venv: &Path) -> Option<String> {
-    let lib = if cfg!(windows) {
+    site_packages(venv).iter().find_map(|site| {
+        std::fs::read_dir(site).ok()?.flatten().find_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let rest = name.strip_prefix("automata_engine-")?;
+            rest.strip_suffix(".dist-info").map(str::to_string)
+        })
+    })
+}
+
+/// The venv's `site-packages` folders (one, usually).
+fn site_packages(venv: &Path) -> Vec<PathBuf> {
+    if cfg!(windows) {
         vec![venv.join("Lib").join("site-packages")]
     } else {
         std::fs::read_dir(venv.join("lib"))
@@ -201,14 +212,7 @@ pub fn installed_engine_version(venv: &Path) -> Option<String> {
             .flatten()
             .map(|e| e.path().join("site-packages"))
             .collect()
-    };
-    lib.iter().find_map(|site| {
-        std::fs::read_dir(site).ok()?.flatten().find_map(|e| {
-            let name = e.file_name().to_string_lossy().into_owned();
-            let rest = name.strip_prefix("automata_engine-")?;
-            rest.strip_suffix(".dist-info").map(str::to_string)
-        })
-    })
+    }
 }
 
 /// How a project's venv compares with this Oberon.
@@ -220,6 +224,10 @@ pub enum VenvState {
     NoEngine,
     /// The engine at another version than this Oberon's.
     Outdated(String),
+    /// The engine at this Oberon's version, but an older build of it (its
+    /// [label](automata_cli::build_label_of)): fixes land under the same
+    /// version. `oberon setup --upgrade` reinstalls it.
+    Behind(String),
     /// Ready.
     Ready,
 }
@@ -233,9 +241,84 @@ pub fn venv_state(root: &Path) -> VenvState {
     }
     match installed_engine_version(&venv) {
         None => VenvState::NoEngine,
-        Some(v) if v == ENGINE_VERSION => VenvState::Ready,
+        Some(v) if v == ENGINE_VERSION => {
+            // No extension where it's looked for (an editable install from
+            // a checkout): its build is unknown, so nothing to say.
+            match installed_engine_build(&venv) {
+                Some((built, source)) if automata_cli::older_build(built, &source) => {
+                    VenvState::Behind(automata_cli::build_label_of(&v, built, &source))
+                }
+                _ => VenvState::Ready,
+            }
+        }
         Some(v) => VenvState::Outdated(v),
     }
+}
+
+/// What to do about a [`VenvState::Behind`] venv: reinstall from this
+/// Oberon's wheel, or, without one (a source checkout), build a wheel from
+/// this engine first.
+#[must_use]
+pub fn behind_hint() -> String {
+    if Bundle::find().engine_wheel().is_some() {
+        "Run `oberon setup --upgrade` in the project (or `oberon projects upgrade`) to reinstall it."
+            .into()
+    } else {
+        "This Oberon has no engine wheel to reinstall from: build one from this checkout \
+         (`maturin build -m crates/automata-python/Cargo.toml`), point OBERON_WHEELS at its \
+         folder, then run `oberon setup --upgrade`."
+            .into()
+    }
+}
+
+/// The engine extension (`automata/_core….so`, `.pyd` on Windows) in
+/// `venv`, if installed.
+fn engine_extension(venv: &Path) -> Option<PathBuf> {
+    site_packages(venv).into_iter().find_map(|site| {
+        std::fs::read_dir(site.join("automata"))
+            .ok()?
+            .flatten()
+            .map(|e| e.path())
+            .find(|p| {
+                file_name(p).starts_with("_core.")
+                    && p.extension().is_some_and(|e| e == "so" || e == "pyd")
+            })
+    })
+}
+
+/// The file in a venv remembering the build of its engine, so it isn't
+/// read out of the extension again until that changes.
+const ENGINE_BUILD_CACHE: &str = ".automata-engine-build";
+
+/// The build stamp (`built`, `source`) of the engine installed in `venv`,
+/// read from its extension ([`automata_cli::engine_build_in`]) without
+/// starting Python, and remembered beside it until the extension changes.
+/// `(0, "")` for an engine from before the stamp; `None` without one.
+#[must_use]
+pub fn installed_engine_build(venv: &Path) -> Option<(u64, String)> {
+    let ext = engine_extension(venv)?;
+    let meta = std::fs::metadata(&ext).ok()?;
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos());
+    let key = format!("{} {} {mtime}", file_name(&ext), meta.len());
+    let cache = venv.join(ENGINE_BUILD_CACHE);
+    let cached = std::fs::read_to_string(&cache).ok().and_then(|text| {
+        let mut lines = text.lines();
+        if lines.next()? != key {
+            return None;
+        }
+        let (built, source) = lines.next()?.split_once(' ')?;
+        Some((built.parse().ok()?, source.to_string()))
+    });
+    if cached.is_some() {
+        return cached;
+    }
+    let found = automata_cli::engine_build_in(&ext).unwrap_or_default();
+    let _ = std::fs::write(&cache, format!("{key}\n{} {}\n", found.0, found.1));
+    Some(found)
 }
 
 /// Options for [`setup_venv`].
@@ -312,7 +395,10 @@ pub fn setup_venv(
         Some(wheel) => wheel.to_string_lossy().into_owned(),
         None => format!("{ENGINE_PACKAGE}=={ENGINE_VERSION}"),
     };
-    let reinstall = options.upgrade && state == VenvState::Ready;
+    // pip leaves an installed version alone unless forced: an upgrade of a
+    // ready venv, or an older build of the same version.
+    let reinstall =
+        (options.upgrade && state == VenvState::Ready) || matches!(state, VenvState::Behind(_));
     let mut packages: Vec<String> = Vec::new();
     if options.upgrade || state != VenvState::Ready {
         packages.push(engine.clone());
@@ -476,6 +562,40 @@ mod tests {
         std::fs::remove_dir_all(site.join("automata_engine-0.0.1.dist-info")).unwrap();
         std::fs::create_dir_all(site.join(format!("automata_engine-{ENGINE_VERSION}.dist-info")))
             .unwrap();
+        assert_eq!(venv_state(&root), VenvState::Ready);
+
+        // The same version, but the extension says it's an older build (or
+        // says nothing: from before the stamp).
+        std::fs::create_dir_all(site.join("automata")).unwrap();
+        let ext = site.join("automata").join(if cfg!(windows) {
+            "_core.cp312-win_amd64.pyd"
+        } else {
+            "_core.cpython-312-x86_64-linux-gnu.so"
+        });
+        std::fs::write(&ext, b"\x7fELF no stamp").unwrap();
+        assert!(matches!(venv_state(&root), VenvState::Behind(_)));
+        assert_eq!(installed_engine_build(&venv), Some((0, String::new())));
+        let older = format!(
+            "\x7fELF..AUTOMATA_BUILD_STAMP:{}:0123456789abcdef;..",
+            automata_cli::ENGINE_BUILT - 1
+        );
+        std::fs::write(&ext, &older).unwrap();
+        // Bigger, so the remembered build no longer matches the file.
+        assert_eq!(
+            installed_engine_build(&venv),
+            Some((automata_cli::ENGINE_BUILT - 1, "0123456789abcdef".into()))
+        );
+        match venv_state(&root) {
+            VenvState::Behind(label) => assert!(label.starts_with(ENGINE_VERSION), "{label}"),
+            other => panic!("{other:?}"),
+        }
+        // This Oberon's own build: ready.
+        let same = format!(
+            "\x7fELF..AUTOMATA_BUILD_STAMP:{}:{};....",
+            automata_cli::ENGINE_BUILT,
+            automata_cli::ENGINE_SOURCE
+        );
+        std::fs::write(&ext, &same).unwrap();
         assert_eq!(venv_state(&root), VenvState::Ready);
     }
 

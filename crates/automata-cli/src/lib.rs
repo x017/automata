@@ -88,6 +88,52 @@ pub const ENGINE_BUILT: u64 = parse_u64(env!("AUTOMATA_BUILT"));
 /// built without git): see [`TemplateInfo::source`].
 pub const ENGINE_SOURCE: &str = env!("AUTOMATA_SOURCE");
 
+/// Whether a build stamped `built` and `source` is older than this engine:
+/// committed earlier *and* from different engine sources (a commit that
+/// only touched the installer or CI makes a newer engine, not a different
+/// one). Unstamped builds (`built` 0) count as older; an engine that
+/// doesn't know its own build (built without git) calls nothing older.
+#[must_use]
+pub fn older_build(built: u64, source: &str) -> bool {
+    if ENGINE_BUILT == 0 || ENGINE_SOURCE.is_empty() {
+        return false;
+    }
+    built < ENGINE_BUILT && source != ENGINE_SOURCE
+}
+
+/// The build stamp (`built`, `source`) inside an engine extension file
+/// (`automata/_core….so`/`.pyd`), from the `AUTOMATA_BUILD_STAMP:` string
+/// automata-python carries. `None` for an extension from before the stamp,
+/// or a file that can't be read.
+#[must_use]
+pub fn engine_build_in(file: &Path) -> Option<(u64, String)> {
+    let bytes = std::fs::read(file).ok()?;
+    engine_build_in_bytes(&bytes)
+}
+
+fn engine_build_in_bytes(bytes: &[u8]) -> Option<(u64, String)> {
+    const MARK: &[u8] = b"AUTOMATA_BUILD_STAMP:";
+    let at = bytes.windows(MARK.len()).position(|w| w == MARK)? + MARK.len();
+    let rest = &bytes[at..bytes.len().min(at + 64)];
+    let end = rest.iter().position(|&b| b == b';')?;
+    let text = std::str::from_utf8(&rest[..end]).ok()?;
+    let (built, source) = text.split_once(':')?;
+    Some((built.parse().ok()?, source.to_string()))
+}
+
+/// This engine's build for people: `"0.1.0 (built 2026-12-12 19:24 UTC,
+/// source d2861bdb)"`, as `automata.build_label()` says it.
+#[must_use]
+pub fn build_label() -> String {
+    build_label_of(VERSION, ENGINE_BUILT, ENGINE_SOURCE)
+}
+
+/// [`build_label`] for any build: a template's, or a project's engine.
+#[must_use]
+pub fn build_label_of(version: &str, built: u64, source: &str) -> String {
+    automata_stamp::label(version, built, source)
+}
+
 const fn parse_u64(text: &str) -> u64 {
     let bytes = text.as_bytes();
     let mut i = 0;
@@ -2585,15 +2631,25 @@ pub fn template_behind(dir: &Path) -> bool {
     checked.is_none_or(|ago| ago >= TEMPLATE_RECHECK)
 }
 
-/// [`template_behind`], however recently this engine looked.
-fn template_behind_ignoring_checks(dir: &Path) -> bool {
-    if ENGINE_BUILT == 0 || ENGINE_SOURCE.is_empty() {
-        return false;
-    }
+/// [`template_behind`], however recently this engine looked: whether the
+/// template in `dir` is an [older build](older_build) than this engine.
+#[must_use]
+pub fn template_behind_ignoring_checks(dir: &Path) -> bool {
     let info = template_info(dir);
-    let built = info.as_ref().map_or(0, |i| i.built);
-    let same_source = info.is_some_and(|i| i.source == ENGINE_SOURCE);
-    built < ENGINE_BUILT && !same_source
+    older_build(
+        info.as_ref().map_or(0, |i| i.built),
+        info.as_ref().map_or("", |i| i.source.as_str()),
+    )
+}
+
+/// Which engine build the template in `dir` holds, for people (see
+/// [`build_label_of`]); "unknown" for one without a [`TEMPLATE_INFO`].
+#[must_use]
+pub fn template_build_label(dir: &Path) -> String {
+    template_info(dir).map_or_else(
+        || "unknown build".to_string(),
+        |i| build_label_of(&i.version, i.built, &i.source),
+    )
 }
 
 /// Notes that this engine just looked for a newer template than the one in
@@ -4032,6 +4088,31 @@ mod tests {
         std::fs::write(tpl.join(TEMPLATE_INFO), newer.to_ron()).unwrap();
         assert_eq!(template_outdated(&tpl, Target::Linux), None);
         let _ = std::fs::remove_dir_all(&tpl);
+    }
+
+    #[test]
+    fn builds_are_labelled_for_people() {
+        assert_eq!(
+            build_label_of("0.1.0", 60, ""),
+            "0.1.0 (built 1970-01-01 00:01 UTC)"
+        );
+        assert_eq!(
+            build_label_of("0.1.0", 1_797_094_351, "d2861bdb5f27c7a7"),
+            "0.1.0 (built 2026-12-12 16:52 UTC, source d2861bdb)"
+        );
+        assert_eq!(build_label_of("0.1.0", 0, ""), "0.1.0");
+        assert!(build_label().starts_with(VERSION));
+        // The engine's own build isn't older than itself; unstamped ones are.
+        assert!(!older_build(ENGINE_BUILT, ENGINE_SOURCE));
+        assert!(older_build(0, ""));
+        // Stamps are found in an extension's bytes.
+        let so = b"\x7fELF..junk..AUTOMATA_BUILD_STAMP:1797103495:47899f6c76038d30;..more";
+        assert_eq!(
+            engine_build_in_bytes(so),
+            Some((1_797_103_495, "47899f6c76038d30".to_string()))
+        );
+        assert_eq!(engine_build_in_bytes(b"no stamp here"), None);
+        assert!(!older_build(ENGINE_BUILT - 1, ENGINE_SOURCE));
     }
 
     #[test]

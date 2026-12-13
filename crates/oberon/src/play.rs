@@ -2687,6 +2687,17 @@ pub(crate) mod tests {
         frames: u32,
         keys: impl Fn(u32) -> Vec<&'static str>,
     ) -> Option<Vec<Step>> {
+        play_template_at(template, frames, TIMESTEP, keys)
+    }
+
+    /// [`play_template`] with frames `dt` seconds apart (a 144 Hz screen:
+    /// `1.0 / 144.0`).
+    fn play_template_at(
+        template: crate::newproject::Template,
+        frames: u32,
+        dt: f32,
+        keys: impl Fn(u32) -> Vec<&'static str>,
+    ) -> Option<Vec<Step>> {
         use crate::bridge::{BridgeMsg, ScriptBridge};
         static RUNS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let python = crate::bridge::default_python();
@@ -2734,8 +2745,8 @@ pub(crate) mod tests {
             }
             let held = keys(frame + 1);
             let states = play.script_states(|rel| doc.resolve(rel));
-            if bridge.send_frame_with(TIMESTEP, play.elapsed, &held, &states, &play.frame_input()) {
-                play.update(TIMESTEP);
+            if bridge.send_frame_with(dt, play.elapsed, &held, &states, &play.frame_input()) {
+                play.update(dt);
                 frame += 1;
                 steps.push(player(&play));
             } else {
@@ -2747,6 +2758,127 @@ pub(crate) mod tests {
         assert!(errors.is_empty(), "{template:?}: {errors:?}");
         assert_eq!(steps.len(), frames as usize, "{template:?}: Play kept up");
         Some(steps)
+    }
+
+    /// Where the Player of a fresh `template` project ends up under
+    /// `run_scene`, the runner exported games use (`automata.player` calls
+    /// it), after `frames` frames `1/fps` s apart with D held from frame
+    /// `from` for `hold` frames. `None` when the Python the tests use
+    /// (`OBERON_TEST_PYTHON`, else python3) has no engine, unless
+    /// `OBERON_TEST_NEEDS_ENGINE` is set (CI's engine job): then it fails.
+    fn run_scene_template(
+        template: crate::newproject::Template,
+        fps: u32,
+        frames: u32,
+        from: u32,
+        hold: u32,
+    ) -> Option<[f32; 3]> {
+        static RUNS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let python = std::env::var("OBERON_TEST_PYTHON")
+            .ok()
+            .filter(|p| !p.is_empty())
+            .unwrap_or_else(|| crate::bridge::default_python().to_string());
+        let has_engine = std::process::Command::new(&python)
+            .args(["-c", "import automata"])
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if !has_engine {
+            assert!(
+                std::env::var_os("OBERON_TEST_NEEDS_ENGINE").is_none(),
+                "{python} can't import automata"
+            );
+            eprintln!("skipped run_scene: {python} has no engine (set OBERON_TEST_PYTHON)");
+            return None;
+        }
+        let run = RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let game = std::env::temp_dir().join(format!(
+            "oberon_runner_{}_{fps}_{}_{run}",
+            template.name(),
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&game);
+        crate::newproject::create(&game, template).unwrap();
+        let code = format!(
+            "import json\n\
+             from automata.headless import run_report\n\
+             r = run_report('level.ron', frames={frames}, fixed_delta=1 / {fps}, echo=None,\n\
+             \x20              input=[{{'frame': {from}, 'hold': 'd', 'frames': {hold}}}])\n\
+             assert r['ok'], r['error']\n\
+             print(json.dumps(r['entities']['Player']['position']))\n"
+        );
+        let out = std::process::Command::new(&python)
+            .args(["-c", &code])
+            .current_dir(&game)
+            .output()
+            .unwrap();
+        let _ = std::fs::remove_dir_all(&game);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success(),
+            "{template:?} at {fps} fps: {}\n{stdout}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let line = stdout.lines().last().unwrap_or_default();
+        let p: Vec<f32> = line
+            .trim_matches(['[', ']'])
+            .split(',')
+            .map(|v| v.trim().parse().unwrap())
+            .collect();
+        Some([p[0], p[1], p[2]])
+    }
+
+    /// "Works in Play, broken in the build": the new-project players must
+    /// walk the same in Play and under `run_scene` (what exported games
+    /// run), at 60 and 144 fps. Each holds D for half a second and must
+    /// cover what its SPEED says, give or take its easing in and out, and
+    /// stop at the same place on every runner and frame rate (skipped
+    /// without python3; `run_scene` skipped without the engine).
+    #[test]
+    fn template_players_walk_alike_on_every_runner_and_frame_rate() {
+        use crate::newproject::Template;
+        for (template, speed) in [(Template::ThreeD, 5.0_f32), (Template::TwoD, 6.0)] {
+            let mut walked = Vec::new();
+            for fps in [60_u32, 144] {
+                // Settle for a quarter second, hold D for half a second,
+                // then let it stop.
+                let (from, hold, frames) = (fps / 4, fps / 2, fps * 3 / 2);
+                let Some(steps) = play_template_at(template, frames, 1.0 / fps as f32, |f| {
+                    if (from..from + hold).contains(&f) {
+                        vec!["d"]
+                    } else {
+                        vec![]
+                    }
+                }) else {
+                    return;
+                };
+                let start = steps[from as usize - 2].0[0];
+                walked.push((
+                    format!("Play {fps} fps"),
+                    steps.last().unwrap().0[0] - start,
+                ));
+                if let Some(end) = run_scene_template(template, fps, frames, from, hold) {
+                    walked.push((format!("run_scene {fps} fps"), end[0] - start));
+                }
+            }
+            for (runner, d) in &walked {
+                assert!(
+                    (d - speed * 0.5).abs() < 0.12 * speed * 0.5,
+                    "{template:?} walks about {} m in half a second at {speed} m/s, \
+                     but {runner} walked {d} m: {walked:?}",
+                    speed * 0.5
+                );
+            }
+            let (low, high) = walked
+                .iter()
+                .fold((f32::MAX, f32::MIN), |(lo, hi), (_, d)| {
+                    (lo.min(*d), hi.max(*d))
+                });
+            assert!(
+                high - low < 0.1,
+                "{template:?} walks alike everywhere: {walked:?}"
+            );
+            eprintln!("{template:?}: {walked:?}");
+        }
     }
 
     /// The new-project players ease into and out of a walk instead of

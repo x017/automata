@@ -29,7 +29,13 @@ num-traits = "0.2.19"
 getrandom = "0.4.3"
 # Release keys: PEM files.
 base64 = "0.21.7"
+# How builds are labelled (`build_label_of`).
+automata-stamp = { path = "../automata-stamp" }
 
 [[bin]]
 name = "automata-cli"
 path = "src/main.rs"
+
+[build-dependencies]
+# Which build of the engine this is (AUTOMATA_BUILT, AUTOMATA_SOURCE).
+automata-stamp = { path = "../automata-stamp" }
