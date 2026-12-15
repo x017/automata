@@ -260,7 +260,7 @@ def table(rows):
 def main():
     parser = argparse.ArgumentParser(description="AUTOMATA performance baseline")
     parser.add_argument("--sizes", default="100,1000,5000")
-    parser.add_argument("--kinds", default="scripts,physics")
+    parser.add_argument("--kinds", default="scripts,physics,level")
     parser.add_argument("--runners", default=",".join(RUNNERS))
     parser.add_argument("--frames", type=int, default=300, help="frames to measure")
     parser.add_argument("--warmup", type=int, default=30, help="frames to skip first")

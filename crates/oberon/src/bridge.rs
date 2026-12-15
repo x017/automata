@@ -1448,6 +1448,11 @@ pub struct ScriptBridge {
     sent_meshes: HashSet<u64>,
     /// The navigation mesh last sent (by address; 0 for none).
     sent_nav: usize,
+    /// What the runner holds of each entity (its last record's fields)
+    /// and their order: frames send only what changed ([`EntityDeltas`]).
+    sent_ents: EntityDeltas,
+    /// The collider rows the runner holds: frames send only the changed.
+    sent_cols: Vec<Json>,
     /// Frames answered (for the status readout).
     pub answered: u64,
 }
@@ -1553,6 +1558,8 @@ impl ScriptBridge {
             exited: false,
             sent_meshes: HashSet::new(),
             sent_nav: 0,
+            sent_ents: EntityDeltas::default(),
+            sent_cols: Vec::new(),
             answered: 0,
         })
     }
@@ -1640,12 +1647,10 @@ impl ScriptBridge {
                 "keys",
                 Json::Arr(keys.iter().map(|k| Json::from(*k)).collect()),
             ),
-            (
-                "entities",
-                Json::Arr(entities.iter().map(state_json).collect()),
-            ),
+            ("ents", self.sent_ents.frame(entities)),
         ]);
         frame_input_json(&mut msg, input);
+        cols_delta(&mut msg, &mut self.sent_cols);
         if let Some(clock) = input.clock {
             // Before the frame's tick: `[scale, frozen_for]`.
             msg.set("clock", Json::floats(&[clock.scale(), clock.frozen_for()]));
@@ -2077,6 +2082,225 @@ fn frame_input_json(msg: &mut Json, input: &FrameInput) {
     }
 }
 
+/// What the runner holds of every entity, so each frame sends only the
+/// fields that changed: `"ents": {"ch": [{"id", changed fields...,
+/// "-": [dropped keys]}], "ids": [the order, when it changed]}`. The
+/// runner keeps the records and merges these in (`Runner._entities`), so
+/// it sees exactly what [`state_json`] would have sent.
+#[derive(Default)]
+struct EntityDeltas {
+    sent: HashMap<i64, EntityState>,
+    ids: Vec<i64>,
+}
+
+impl EntityDeltas {
+    fn frame(&mut self, entities: &[EntityState]) -> Json {
+        let mut changed = Vec::new();
+        let mut order_changed = entities.len() != self.ids.len();
+        for (i, e) in entities.iter().enumerate() {
+            #[allow(clippy::cast_possible_wrap)]
+            let id = e.id as i64;
+            order_changed |= self.ids.get(i) != Some(&id);
+            match self.sent.get_mut(&id) {
+                Some(old) if old == e => {}
+                Some(old) => {
+                    changed.push(
+                        moved_delta(old, e)
+                            .unwrap_or_else(|| json_delta(&state_json(old), state_json(e))),
+                    );
+                    old.clone_from(e);
+                }
+                None => {
+                    changed.push(state_json(e));
+                    self.sent.insert(id, e.clone());
+                }
+            }
+        }
+        let mut out = Json::obj([("ch", Json::Arr(changed))]);
+        if order_changed {
+            #[allow(clippy::cast_possible_wrap)]
+            let ids: Vec<i64> = entities.iter().map(|e| e.id as i64).collect();
+            let alive: HashSet<i64> = ids.iter().copied().collect();
+            self.sent.retain(|id, _| alive.contains(id));
+            out.set(
+                "ids",
+                Json::Arr(ids.iter().map(|&id| Json::Int(id)).collect()),
+            );
+            self.ids = ids;
+        }
+        out
+    }
+}
+
+/// The record fields of `new` that differ from `old`'s (both
+/// [`state_json`] objects), with `"-"` listing the keys it dropped.
+fn json_delta(old: &Json, new: Json) -> Json {
+    let (Json::Obj(old), Json::Obj(new)) = (old, new) else {
+        return Json::Null;
+    };
+    let dropped: Vec<Json> = old
+        .iter()
+        .filter(|(k, _)| !new.iter().any(|(key, _)| key == k))
+        .map(|(k, _)| Json::from(k.as_str()))
+        .collect();
+    let mut delta: Vec<(String, Json)> = new
+        .into_iter()
+        .filter(|(key, value)| {
+            key == "id" || old.iter().find(|(k, _)| k == key).map(|(_, v)| v) != Some(value)
+        })
+        .collect();
+    if !dropped.is_empty() {
+        delta.push(("-".to_string(), Json::Arr(dropped)));
+    }
+    Json::Obj(delta)
+}
+
+/// The quick delta for an entity that only moved: when nothing but the
+/// fields that change from frame to frame (place, velocities, grounding,
+/// attributes, what it stands on) differs, those fields alone, written as
+/// [`state_json`] writes them; `None` when anything else changed. Lists
+/// every field, so a new one can't be missed.
+#[allow(clippy::float_cmp)] // exactly: any change at all must reach the runner
+fn moved_delta(old: &EntityState, new: &EntityState) -> Option<Json> {
+    let EntityState {
+        id,
+        name,
+        script,
+        position,
+        rotation,
+        scale,
+        velocity,
+        body_velocity,
+        grounded,
+        attributes,
+        camera,
+        has_audio,
+        anim,
+        joint,
+        zone,
+        motor,
+        hit_volume,
+        vehicle,
+        push,
+        launch,
+        ground,
+        attached,
+        nav,
+        rag,
+        spr,
+        vid,
+        net,
+        hidden,
+        unsolid,
+        time_scale,
+    } = new;
+    let same = *id == old.id
+        && *name == old.name
+        && *script == old.script
+        && *camera == old.camera
+        && *has_audio == old.has_audio
+        && *anim == old.anim
+        && *joint == old.joint
+        && *zone == old.zone
+        && *motor == old.motor
+        && *hit_volume == old.hit_volume
+        && *vehicle == old.vehicle
+        && *push == old.push
+        && *launch == old.launch
+        && *attached == old.attached
+        && *nav == old.nav
+        && *rag == old.rag
+        && *spr == old.spr
+        && *vid == old.vid
+        && *net == old.net
+        && *hidden == old.hidden
+        && *unsolid == old.unsolid
+        && *time_scale == old.time_scale;
+    if !same {
+        return None;
+    }
+    #[allow(clippy::cast_possible_wrap)]
+    let mut delta = vec![("id".to_string(), Json::Int(*id as i64))];
+    let mut dropped = Vec::new();
+    let mut field = |key: &str, value: Option<Json>| match value {
+        Some(v) => delta.push((key.to_string(), v)),
+        None => dropped.push(Json::from(key)),
+    };
+    if *position != old.position {
+        field("p", Some(Json::floats(position)));
+    }
+    if *rotation != old.rotation {
+        field("r", Some(Json::floats(rotation)));
+    }
+    if *scale != old.scale {
+        field("s", Some(Json::floats(scale)));
+    }
+    if *grounded != old.grounded {
+        field("g", Some(Json::Bool(*grounded)));
+    }
+    if *attributes != old.attributes {
+        field("attrs", Some(attrs_json(attributes)));
+    }
+    if *velocity != old.velocity {
+        field("v", velocity.as_ref().map(|v| Json::floats(v)));
+    }
+    if *body_velocity != old.body_velocity {
+        field("bv", body_velocity.as_ref().map(|v| Json::floats(v)));
+    }
+    if *ground != old.ground {
+        #[allow(clippy::cast_possible_wrap)] // entity ids are small
+        field("gnd", ground.map(|g| Json::Int(g as i64)));
+    }
+    if !dropped.is_empty() {
+        delta.push(("-".to_string(), Json::Arr(dropped)));
+    }
+    Some(Json::Obj(delta))
+}
+
+fn attrs_json(attributes: &BTreeMap<String, AttributeValue>) -> Json {
+    Json::Obj(
+        attributes
+            .iter()
+            .map(|(k, v)| (k.clone(), attr_json(v)))
+            .collect(),
+    )
+}
+
+/// Swaps the message's full `"cols"` for the rows that changed since the
+/// last frame, `"colsd": [count, [[index, row], ...]]`, when most didn't
+/// (a scene's level stands still; its characters move). `sent` is what the
+/// runner holds.
+fn cols_delta(msg: &mut Json, sent: &mut Vec<Json>) {
+    let Json::Obj(pairs) = msg else {
+        return;
+    };
+    let cols = match pairs.iter().position(|(k, _)| k == "cols") {
+        Some(at) => match pairs.remove(at).1 {
+            Json::Arr(rows) => rows,
+            _ => Vec::new(),
+        },
+        None => Vec::new(),
+    };
+    let changed: Vec<usize> = (0..cols.len())
+        .filter(|&i| sent.get(i) != Some(&cols[i]))
+        .collect();
+    if cols.is_empty() || sent.is_empty() || changed.len() * 2 > cols.len() {
+        if !cols.is_empty() {
+            pairs.push(("cols".to_string(), Json::Arr(cols.clone())));
+        }
+    } else {
+        #[allow(clippy::cast_possible_wrap)]
+        let rows = changed
+            .iter()
+            .map(|&i| Json::Arr(vec![Json::Int(i as i64), cols[i].clone()]))
+            .collect();
+        #[allow(clippy::cast_possible_wrap)]
+        let count = Json::Int(cols.len() as i64);
+        pairs.push(("colsd".to_string(), Json::Arr(vec![count, Json::Arr(rows)])));
+    }
+    *sent = cols;
+}
+
 fn state_json(e: &EntityState) -> Json {
     #[allow(clippy::cast_possible_wrap)]
     let mut obj = Json::obj([
@@ -2086,15 +2310,7 @@ fn state_json(e: &EntityState) -> Json {
         ("r", Json::floats(&e.rotation)),
         ("s", Json::floats(&e.scale)),
         ("g", Json::Bool(e.grounded)),
-        (
-            "attrs",
-            Json::Obj(
-                e.attributes
-                    .iter()
-                    .map(|(k, v)| (k.clone(), attr_json(v)))
-                    .collect(),
-            ),
-        ),
+        ("attrs", attrs_json(&e.attributes)),
     ]);
     if let Some(v) = e.velocity {
         obj.set("v", Json::floats(&v));
@@ -3136,6 +3352,145 @@ pub fn key_name(code: winit::keyboard::KeyCode) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What the runner does with `"ents"` (`Runner._entities`): keeps the
+    /// records, merges each delta in, drops keys under `"-"`.
+    fn merge_ents(
+        records: &mut HashMap<i64, Json>,
+        order: &mut Vec<i64>,
+        ents: &Json,
+    ) -> Vec<Json> {
+        for d in ents.get("ch").and_then(Json::as_arr).unwrap_or_default() {
+            let id = d.get("id").and_then(Json::as_i64).unwrap();
+            let rec = records.entry(id).or_insert_with(|| Json::Obj(Vec::new()));
+            for (k, v) in d.as_obj().unwrap() {
+                if k == "-" {
+                    for gone in v.as_arr().unwrap() {
+                        if let Json::Obj(pairs) = rec {
+                            pairs.retain(|(key, _)| Some(key.as_str()) != gone.as_str());
+                        }
+                    }
+                } else {
+                    rec.set(k, v.clone());
+                }
+            }
+        }
+        if let Some(ids) = ents.get("ids").and_then(Json::as_arr) {
+            *order = ids.iter().filter_map(Json::as_i64).collect();
+            records.retain(|id, _| order.contains(id));
+        }
+        order.iter().map(|id| records[id].clone()).collect()
+    }
+
+    fn sorted(record: &Json) -> Vec<(String, Json)> {
+        let mut pairs = record.as_obj().unwrap().to_vec();
+        pairs.sort_by(|a, b| a.0.cmp(&b.0));
+        pairs
+    }
+
+    #[test]
+    fn entity_deltas_rebuild_exactly_what_full_records_say() {
+        let a = EntityState {
+            id: 1,
+            name: "A".into(),
+            position: [1.0, 2.0, 3.0],
+            ..EntityState::default()
+        };
+        let b = EntityState {
+            id: 2,
+            name: "B".into(),
+            velocity: Some([0.0; 3]),
+            script: Some("/game/walk.py".into()),
+            ..EntityState::default()
+        };
+        let mut frames = vec![vec![a.clone(), b.clone()]];
+        let mut f = frames[0].clone();
+        f[0].position[0] = 5.0; // moved
+        f[1].velocity = Some([1.0, 0.0, 0.0]);
+        f[1].ground = Some(1);
+        frames.push(f.clone());
+        frames.push(f.clone()); // nothing changed
+        f[1].velocity = None; // a field dropped
+        f[1].ground = None;
+        f[0].attributes.insert("hp".into(), AttributeValue::Int(3));
+        frames.push(f.clone());
+        f[0].name = "Renamed".into(); // something besides moving
+        f[0].hidden = true;
+        f[0].body_velocity = Some([0.0, -1.0, 0.0]);
+        frames.push(f.clone());
+        f.push(EntityState {
+            id: 7,
+            name: "New".into(),
+            ..EntityState::default()
+        });
+        frames.push(f.clone());
+        f.swap(0, 2); // reordered
+        frames.push(f.clone());
+        f.remove(1); // one gone
+        f[0].scale = [2.0; 3];
+        frames.push(f.clone());
+        f[0].hidden = false;
+        frames.push(f.clone());
+
+        let mut deltas = EntityDeltas::default();
+        let (mut records, mut order) = (HashMap::new(), Vec::new());
+        let mut sizes = Vec::new();
+        for states in &frames {
+            let ents = deltas.frame(states);
+            sizes.push(
+                ents.get("ch")
+                    .and_then(Json::as_arr)
+                    .map_or(0, <[Json]>::len),
+            );
+            let got = merge_ents(&mut records, &mut order, &ents);
+            let want: Vec<Json> = states.iter().map(state_json).collect();
+            assert_eq!(got.len(), want.len());
+            for (g, w) in got.iter().zip(&want) {
+                assert_eq!(sorted(g), sorted(w));
+            }
+        }
+        assert_eq!(sizes[2], 0, "an unchanged frame sends no entities");
+    }
+
+    #[test]
+    fn collider_rows_go_as_changes_when_most_stand_still() {
+        let row =
+            |id: i64, x: f64| Json::Arr(vec![Json::Int(id), Json::from("ball"), Json::Float(x)]);
+        let mut sent = Vec::new();
+        let mut held: Vec<Json> = Vec::new();
+        let frames: Vec<Vec<Json>> = vec![
+            (0..10).map(|i| row(i, 0.0)).collect(),
+            (0..10)
+                .map(|i| row(i, if i == 3 { 1.0 } else { 0.0 }))
+                .collect(),
+            (0..10).map(|i| row(i, 2.0)).collect(), // most moved: all of them
+            (0..12).map(|i| row(i, 2.0)).collect(), // two more
+            (0..4).map(|i| row(i, 2.0)).collect(),  // fewer
+            Vec::new(),
+        ];
+        for cols in frames {
+            let mut msg = Json::obj([("op", Json::from("frame"))]);
+            if !cols.is_empty() {
+                msg.set("cols", Json::Arr(cols.clone()));
+            }
+            cols_delta(&mut msg, &mut sent);
+            // As BridgeBackend.set_shapes reads it.
+            if let Some(full) = msg.get("cols") {
+                held = full.as_arr().unwrap().to_vec();
+            } else if let Some(d) = msg.get("colsd") {
+                let d = d.as_arr().unwrap();
+                let count = usize::try_from(d[0].as_i64().unwrap()).unwrap();
+                held.resize(count, Json::Null);
+                for change in d[1].as_arr().unwrap() {
+                    let change = change.as_arr().unwrap();
+                    held[usize::try_from(change[0].as_i64().unwrap()).unwrap()] = change[1].clone();
+                }
+            } else {
+                held.clear();
+            }
+            assert_eq!(held, cols);
+        }
+    }
 
     #[test]
     fn spawns_parse_and_their_answers_go_back() {

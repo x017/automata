@@ -18,6 +18,7 @@ It is pure standard-library Python on purpose: the editor works with any
 `python3`, whether or not the `automata` package is installed.
 """
 
+import bisect
 import json
 import math
 import os
@@ -417,24 +418,76 @@ class ShapeIndex:
         self.bounds = [_bound(s, meshes) for s in shapes]
         self.cells = None
         self.big = []
+        self.spans = []  # per shape: its cells' corners, or None (big)
         if len(shapes) < self.GRID_FROM:
             return
         radii = sorted(self.bounds)
         self.cell = max(0.5, 2.0 * radii[len(radii) // 2])
-        inv = 1.0 / self.cell
-        cells = {}
-        for i, s in enumerate(shapes):
-            r = self.bounds[i]
-            if r > 4.0 * self.cell:
+        self.cells = {}
+        for i in range(len(shapes)):
+            span = self._span(i)
+            self.spans.append(span)
+            if span is None:
                 self.big.append(i)
-                continue
-            lo = [math.floor((s[2 + k] - r) * inv) for k in range(3)]
-            hi = [math.floor((s[2 + k] + r) * inv) for k in range(3)]
-            for x in range(lo[0], hi[0] + 1):
-                for y in range(lo[1], hi[1] + 1):
-                    for z in range(lo[2], hi[2] + 1):
+            else:
+                self._file(i, span)
+
+    def _span(self, i):
+        """The corner cells of shape ``i``'s bounds, or None when it's big
+        (tested by every ray rather than filed in thousands of cells)."""
+        r = self.bounds[i]
+        if r > 4.0 * self.cell:
+            return None
+        s = self.shapes[i]
+        inv = 1.0 / self.cell
+        x, y, z = s[2], s[3], s[4]
+        f = math.floor
+        return (f((x - r) * inv), f((y - r) * inv), f((z - r) * inv),
+                f((x + r) * inv), f((y + r) * inv), f((z + r) * inv))
+
+    def _file(self, i, span, remove=False, insert=False):
+        """Files shape ``i`` in (or ``remove``s it from) the cells of
+        ``span``. Each cell's list stays in index order (``insert`` keeps
+        it so for refiled shapes), so rays meet shapes in the order a
+        fresh index has them and ties land the same."""
+        cells = self.cells
+        for x in range(span[0], span[3] + 1):
+            for y in range(span[1], span[4] + 1):
+                for z in range(span[2], span[5] + 1):
+                    if remove:
+                        here = cells[(x, y, z)]
+                        here.remove(i)
+                        if not here:
+                            del cells[(x, y, z)]
+                    elif insert:
+                        bisect.insort(cells.setdefault((x, y, z), []), i)
+                    else:
                         cells.setdefault((x, y, z), []).append(i)
-        self.cells = cells
+
+    def update(self, shapes, changed):
+        """Takes ``shapes`` (the same count) where those at the ``changed``
+        indices moved or changed: each is refiled when it crossed into
+        other cells. False when the index must be built afresh instead."""
+        if len(shapes) != len(self.shapes):
+            return False
+        self.shapes = shapes
+        bounds = self.bounds
+        for i in changed:
+            bounds[i] = _bound(shapes[i], self.meshes)
+        if self.cells is None:
+            return len(shapes) < self.GRID_FROM
+        spans = self.spans
+        for i in changed:
+            span = self._span(i)
+            old = spans[i]
+            if span == old:
+                continue
+            if span is None or old is None:
+                return False  # grew big or stopped being big: start over
+            self._file(i, old, remove=True)
+            self._file(i, span, insert=True)
+            spans[i] = span
+        return True
 
     def _test(self, i, o, d, max_distance, ignore_id, best, skip=None):
         s = self.shapes[i]
@@ -614,10 +667,33 @@ class BridgeBackend(api.Backend):
         done, self.spawned = self.spawned, []
         return [(r[0], r[1], r[2] if len(r) > 2 else None) for r in done]
 
-    def set_shapes(self, shapes, rewinds=None):
+    def set_shapes(self, shapes, rewinds=None, delta=None):
+        """The frame's collider rows: all of them (``shapes``), or the
+        changed ones, ``delta`` = ``[count, [[index, row], ...]]``; neither
+        means none. The ray index moves just the shapes that changed."""
+        old = self.shapes
+        if delta is not None:
+            count, rows = delta
+            shapes = old[:count]
+            shapes.extend([None] * (count - len(shapes)))
+            for i, row in rows:
+                shapes[i] = row
+            changed = [i for i, _ in rows]
+        else:
+            shapes = shapes or []
+            if len(shapes) == len(old):
+                changed = [i for i in range(len(shapes)) if shapes[i] != old[i]]
+            else:
+                changed = None
         self.shapes = shapes
-        self.index = None  # rebuilt by the frame's first ray cast
-        self.skips = {}
+        if changed is None or len(shapes) != len(old):
+            self.index = None  # rebuilt by the frame's first ray cast
+            self.skips = {}
+        elif changed:
+            if self.index is not None and not self.index.update(shapes, changed):
+                self.index = None
+            if any(shapes[i][0] != old[i][0] for i in changed):
+                self.skips = {}
         # Per player: {id: (translation, rotation)} back to what they saw.
         self.rewinds = {
             int(player): {int(r[0]): (r[1:4], r[4:8]) for r in rows}
@@ -626,9 +702,12 @@ class BridgeBackend(api.Backend):
         self.rewound = {}
 
     def set_layers(self, names, col_layers):
-        self.layer_names = list(names or [])
-        self.layer_of = {i: bit for i, bit in col_layers or []}
-        self.skips = {}
+        names = list(names or [])
+        layer_of = {i: bit for i, bit in col_layers or []}
+        if names != self.layer_names or layer_of != self.layer_of:
+            self.layer_names = names
+            self.layer_of = layer_of
+            self.skips = {}
 
     def _layer_skip(self, layers):
         """The shape ids a ray limited to ``layers`` (names) passes."""
@@ -725,10 +804,9 @@ class BridgeBackend(api.Backend):
             )
         if self.index is None:
             self.index = ShapeIndex(self.shapes, self.meshes)
-        return raycast_shapes(
-            self.shapes, origin, direction, max_distance, ignore_id, self.meshes, self.index,
-            skip,
-        )
+        # ctx.physics.raycast hands over float tuples and a unit direction:
+        # straight to the index (most scripts cast a ray every frame).
+        return self.index.raycast(origin, direction, max_distance, ignore_id, skip)
 
     def cutscene_state(self):
         return self.cutscene
@@ -823,6 +901,8 @@ class Runner:
     def __init__(self):
         self.backend = BridgeBackend()
         self.keys = api.KeySource()
+        self._records = {}  # entity id -> its record, kept across frames
+        self._order = []
         # This file lives in the project's .oberon/: saves go next to it,
         # in .oberon/save, where run_scene keeps them too.
         self.save_dir = os.environ.get("AUTOMATA_SAVE_DIR") or os.path.join(
@@ -933,7 +1013,57 @@ class Runner:
     def entities(self):
         return self.host.entities
 
+    def _entities(self, msg):
+        """The frame's entity records. Oberon sends each entity's changed
+        fields only (``"ents"``: ``{"ch": [{"id", fields..., "-": [dropped
+        keys]}], "ids": [the order, when it changed]}``) and this keeps the
+        records; a full ``"entities"`` list replaces them. Records are
+        never edited in place: a changed one is a new dict."""
+        full = msg.get("entities")
+        ents = msg.get("ents")
+        if full is not None or ents is None:
+            full = full or []
+            self._records = {r.get("id"): r for r in full}
+            self._order = [r.get("id") for r in full]
+            return full
+        records = self._records
+        for d in ents.get("ch", ()):
+            eid = d["id"]
+            old = records.get(eid)
+            if old is not None:
+                rec = old.copy()
+                rec.update(d)
+            else:
+                rec = d
+            gone = rec.pop("-", None)
+            if gone:
+                for key in gone:
+                    rec.pop(key, None)
+            records[eid] = rec
+        ids = ents.get("ids")
+        if ids is not None:
+            self._order = ids
+            keep = set(ids)
+            for eid in [eid for eid in records if eid not in keep]:
+                del records[eid]
+        return [records[eid] for eid in self._order]
+
     def frame(self, msg):
+        # First: what arrives once or as changes (entities, colliders,
+        # meshes, the navigation mesh) must be taken in even when this
+        # frame is dropped (a replay starting over), or later frames'
+        # changes wouldn't apply to what Oberon thinks this side holds.
+        records = self._entities(msg)
+        # Mesh geometry arrives once per session, keyed for "mesh" shapes.
+        for key, verts, indices, *grid in msg.get("meshes", []):
+            self.backend.meshes[key] = Mesh(verts, indices, grid[0] if grid else None)
+            self.backend.index = None
+        self.backend.set_shapes(msg.get("cols"), msg.get("rewind"), msg.get("colsd"))
+        self.backend.set_layers(msg.get("layers", []), msg.get("col_layers", []))
+        # The navigation mesh arrives when it changes (null: none).
+        if "navmesh" in msg:
+            nav = msg["navmesh"]
+            self.backend.nav_graph = None if nav is None else api.NavGraph(nav)
         cmd = msg.get("replay")
         if cmd:
             self._replay_command(cmd)
@@ -949,15 +1079,6 @@ class Runner:
             mouse.get("pos"),
             msg.get("pads", []),
         )
-        # Mesh geometry arrives once per session, keyed for "mesh" shapes.
-        for key, verts, indices, *grid in msg.get("meshes", []):
-            self.backend.meshes[key] = Mesh(verts, indices, grid[0] if grid else None)
-        self.backend.set_shapes(msg.get("cols", []), msg.get("rewind"))
-        self.backend.set_layers(msg.get("layers", []), msg.get("col_layers", []))
-        # The navigation mesh arrives when it changes (null: none).
-        if "navmesh" in msg:
-            nav = msg["navmesh"]
-            self.backend.nav_graph = None if nav is None else api.NavGraph(nav)
         self.backend.playing = set(msg.get("playing", []))
         # What became of the last reply's spawns: [stand-in id, id or null, error].
         self.backend.spawned = msg.get("spawned", [])
@@ -1006,7 +1127,7 @@ class Runner:
             game = c.tick(min(float(delta), 0.25))
             self.backend.clock = (c.scale, c.freeze, game)
         out = self.host.frame(
-            msg.get("entities", []),
+            records,
             delta=delta,
             elapsed=msg.get("time", 0.0),
             frame=msg.get("frame", 0),

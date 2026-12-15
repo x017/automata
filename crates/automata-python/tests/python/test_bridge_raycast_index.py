@@ -161,3 +161,62 @@ def test_rays_limited_to_layers_skip_the_other_layers():
                     assert got[0] == want[0] and abs(got[1] - want[1]) < 1e-6, (layers, got, want)
         # No layers given: everything is hit, as before.
         assert backend.raycast((0, 20, 0), (0, -1, 0), 80.0, None) is not None
+
+
+def test_moved_shapes_are_refiled_and_hit_as_a_fresh_grid_would():
+    """Oberon sends only the collider rows that changed (``"colsd"``); the
+    grid refiles those rather than starting over, and must answer exactly
+    as a grid built from scratch, ties included."""
+    bridge = load_bridge()
+    rng = random.Random(11)
+    shapes = random_scene(rng, 300)
+    backend = bridge.BridgeBackend()
+    backend.set_shapes(shapes)
+    for frame in range(40):
+        moved = [list(s) for s in shapes]
+        for s in moved[1:]:
+            if rng.random() < 0.3:
+                s[2] += rng.uniform(-2.0, 2.0)
+                s[4] += rng.uniform(-2.0, 2.0)
+        if frame % 2:
+            rows = [[i, s] for i, s in enumerate(moved) if s != shapes[i]]
+            backend.set_shapes(None, None, [len(moved), rows])
+        else:
+            backend.set_shapes(moved)  # the full list: it finds what changed
+        shapes = moved
+        assert backend.shapes == shapes
+        if backend.index is None:
+            backend.index = bridge.ShapeIndex(backend.shapes)
+        fresh = bridge.ShapeIndex(shapes)
+        for _ in range(100):
+            o = (rng.uniform(-35, 35), rng.uniform(-1, 8), rng.uniform(-35, 35))
+            d = [rng.uniform(-1, 1) for _ in range(3)]
+            got = bridge.raycast_shapes(None, o, d, 60.0, None, index=backend.index)
+            want = bridge.raycast_shapes(None, o, d, 60.0, None, index=fresh)
+            assert got == want
+    # Fewer rows than before: the grid starts over.
+    backend.set_shapes(None, None, [10, []])
+    assert backend.shapes == shapes[:10] and backend.index is None
+
+
+def test_entity_records_merge_from_their_changes():
+    """Oberon sends each entity's changed fields (``"ents"``); the runner
+    keeps the records, and a full ``"entities"`` list still works."""
+    bridge = load_bridge()
+    runner = bridge.Runner.__new__(bridge.Runner)
+    runner._records, runner._order = {}, []
+    first = {"ents": {"ch": [{"id": 1, "name": "A", "p": [0, 0, 0], "v": [1, 0, 0]},
+                             {"id": 2, "name": "B", "p": [5, 0, 0]}], "ids": [1, 2]}}
+    a, b = runner._entities(first)
+    assert (a["name"], b["name"]) == ("A", "B")
+    # A moves and loses its velocity; B is as it was.
+    a2, b2 = runner._entities({"ents": {"ch": [{"id": 1, "p": [1, 0, 0], "-": ["v"]}]}})
+    assert a2 == {"id": 1, "name": "A", "p": [1, 0, 0]} and b2 is b
+    assert a["p"] == [0, 0, 0], "last frame's record is left as it was"
+    # A new one in front, B gone.
+    c, a3 = runner._entities({"ents": {"ch": [{"id": 3, "name": "C"}], "ids": [3, 1]}})
+    assert (c["name"], a3["name"]) == ("C", "A") and set(runner._records) == {1, 3}
+    # The old way: the whole list.
+    (d,) = runner._entities({"entities": [{"id": 9, "name": "D"}]})
+    assert d["name"] == "D" and runner._order == [9]
+    assert runner._entities({}) == []

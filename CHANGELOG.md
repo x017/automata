@@ -23,6 +23,41 @@ build it is" under 0.1.1.
 The version is set once, in `[workspace.package]` in `Cargo.toml`. Every
 crate and the Python wheel (`automata-engine`) take it from there.
 
+## 0.1.3: faster Play, and a speed check in CI
+
+- **Oberon's Play sends scripts only what changed.** Play runs scripts in
+  a separate Python process and used to send it every entity and every
+  collider each frame, whole. Now each frame carries only the fields that
+  changed (an entity that only moved sends its place), entities that
+  stood still send nothing, and only the colliders that moved go across.
+  The script side keeps the rest and finds the nearby colliders for ray
+  casts by moving just the ones that moved. On the bench machine, at 1,000
+  entities, a mostly still level (nine in ten crates, one in ten walking
+  characters) runs at **13.3 ms a frame instead of 22.4** (1.47 times
+  `run_scene` instead of 2.73), 1,000 moving cubes at 27.2 instead of
+  29.9 ms, and 1,000 walking characters at 60.4 instead of 63.8 ms. See
+  [Performance](docs/wiki/guides/performance.md).
+- **Attributes set to the value they already had aren't written back**
+  (`entity.attributes["height"] = h` every frame, mostly unchanged), in
+  Play, `run_scene`, exported games and web builds alike. A different
+  type still counts as a change: `1` isn't `1.0` or `True`.
+- **A speed check runs in CI** (`scripts/check_speed.py`): the bench
+  scenes at 100 and 1,000 entities under `run_scene` and Play. It fails
+  when a frame goes over a generous budget, when Play takes more than 2.5
+  times as long as `run_scene` on the same scene, or when 1,000 entities
+  cost more than 15 times what 100 do (something growing with the square
+  of the count). A failed check is measured again before it counts, and
+  the table goes to the job summary.
+- **A new bench scene, `level`**: nine in ten entities are crates that
+  stand still, one in ten is a scripted walker. It's closer to most games
+  than `scripts` and `physics`, where everything moves every frame.
+  `examples/bench/run.py` runs it by default.
+- Play resolves each script's path once per frame rather than once per
+  entity.
+- Fixed: a frame Play's script side drops (a replay starting over) still
+  takes in the meshes and the navigation mesh it carries, which are sent
+  only once.
+
 ## 0.1.2: the Character Motor
 
 - **New: the Character Motor**, a built-in component that walks and jumps

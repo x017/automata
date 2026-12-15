@@ -1376,6 +1376,17 @@ impl PlaySession {
     #[must_use]
     pub fn script_states(&self, resolve: impl Fn(&str) -> PathBuf) -> Vec<EntityState> {
         let world = self.scene.world();
+        // Most entities share a few scripts: each path is resolved once.
+        let paths = std::cell::RefCell::new(HashMap::<String, PathBuf>::new());
+        let resolve = |rel: &str| -> PathBuf {
+            let mut paths = paths.borrow_mut();
+            if let Some(path) = paths.get(rel) {
+                return path.clone();
+            }
+            let path = resolve(rel);
+            paths.insert(rel.to_string(), path.clone());
+            path
+        };
         self.map
             .iter()
             .filter_map(|&(i, entity)| {
@@ -1396,7 +1407,7 @@ impl PlaySession {
                     id: entry.id,
                     name: entry.name().to_string(),
                     body_velocity,
-                    script: entry.data.script.as_ref().map(|s| resolve(&s.path)),
+                    script: entry.data.script.as_ref().map(|s| resolve(s.path.as_str())),
                     position: t.position,
                     rotation: t.rotation_euler,
                     // The display document keeps the authored (or

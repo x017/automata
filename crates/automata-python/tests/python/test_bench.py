@@ -31,8 +31,8 @@ def test_the_bench_scenes_run_and_record_frame_stats(tmp_path, monkeypatch):
         import build_scenes
     finally:
         sys.path.remove(BENCH)
-    written = build_scenes.write(str(tmp_path), kinds=("scripts", "physics"), sizes=(20,))
-    assert [(k, n) for k, n, _ in written] == [("scripts", 20), ("physics", 20)]
+    written = build_scenes.write(str(tmp_path), kinds=("scripts", "physics", "level"), sizes=(20,))
+    assert [(k, n) for k, n, _ in written] == [("scripts", 20), ("physics", 20), ("level", 20)]
     for kind, _, folder in written:
         stats = tmp_path / f"{kind}.json"
         monkeypatch.setenv("AUTOMATA_FRAME_STATS", str(stats))

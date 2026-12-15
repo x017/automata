@@ -3,14 +3,17 @@
 
     python examples/bench/build_scenes.py [--sizes 100,1000,5000] [--out DIR]
 
-Two kinds of scene, each at every size:
+Three kinds of scene, each at every size:
 
 * ``scripts-N``: N scripted cubes that move by writing their transform.
 * ``physics-N``: N scripted character controllers (capsules) that walk on
   the ground, so the physics step and the scripts both scale with N.
+* ``level-N``: what most games look like: N entities, nine in ten of them
+  crates that stand still (a collider, no script) and one in ten a
+  scripted walker among them.
 
-Every entity runs ``bench.py`` and casts a ray at a ground collider each
-frame. Each project folder holds the scene (``bench.ron``), the script and
+Every scripted entity runs ``bench.py`` and casts a ray at a ground
+collider each frame. Each project folder holds the scene (``bench.ron``), the script and
 a ``build.ron``, so it opens in Oberon, runs with ``automata.run_scene`` and
 exports with ``automata-cli build``. ``run.py`` calls this first.
 """
@@ -24,7 +27,7 @@ import automata as at
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SIZES = (100, 1000, 5000)
-KINDS = ("scripts", "physics")
+KINDS = ("scripts", "physics", "level")
 SPACING = 2.0
 
 BUILD_RON = """// Export settings for the benchmark scene (examples/bench/run.py).
@@ -43,7 +46,7 @@ BuildConfig(
 
 
 def build(kind, count):
-    """The scene for ``kind`` ("scripts" or "physics") with ``count`` entities."""
+    """The scene for ``kind`` ("scripts", "physics" or "level") with ``count`` entities."""
     scene = at.Scene()
     side = math.ceil(math.sqrt(count))
     extent = side * SPACING
@@ -69,7 +72,15 @@ def build(kind, count):
         x = (col - side / 2) * SPACING
         z = (row - side / 2) * SPACING
         entity = at.Entity(f"Unit {i}")
-        if kind == "physics":
+        if kind == "level" and i % 10:
+            # A crate: it stands still and runs nothing.
+            entity = at.Entity(f"Crate {i}")
+            entity.add(at.Transform(position=(x, 0.4, z)))
+            entity.add(at.MeshRenderer.cube(0.8, (0.6, 0.45, 0.3, 1.0)))
+            entity.add(at.Collider3D.cuboid(0.8, 0.8, 0.8))
+            scene.add(entity)
+            continue
+        if kind in ("physics", "level"):
             entity.add(at.Transform(position=(x, 0.6, z)))
             entity.add(at.MeshRenderer.cube(0.6, (0.35, 0.75, 1.0, 1.0)))
             entity.add(at.RigidBody.kinematic_position())

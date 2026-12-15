@@ -17484,17 +17484,21 @@ measure on your own machine.
 At 60 FPS a frame lasts 16.7 ms, and that time is shared by your
 scripts, physics and drawing. On the reference machine below:
 
-- **Plain scripted entities** cost about **15 µs each** per frame in a
-  game (`run_scene` or an exported build), counting the engine's own work
-  for them. About **1,000** fit in a 60 FPS frame before anything is
+- **Plain scripted entities** cost about **15 to 18 µs each** per frame
+  in a game (`run_scene` or an exported build), counting the engine's own
+  work for them. About **1,000** fit in a 60 FPS frame before anything is
   drawn. Keep to **around 700** to leave room for rendering.
 - **Scripted physics characters** (a character controller each) cost
-  about **37 µs each**: about 16 µs of script and 21 µs of physics. Keep
+  about **40 µs each**: about 19 µs of script and 21 µs of physics. Keep
   to **around 300**.
-- **Oberon Play** takes 1.5 to 2.5 times as long per frame as the game,
-  because every frame crosses to a separate Python process and back. A scene that runs at 30
-  FPS in Play can run at 60 FPS once exported. Judge final performance
-  with `run_scene` or an export, not in the editor.
+- **Oberon Play** takes about 1.5 times as long per frame as the game
+  (up to about twice with thousands of moving entities), because every
+  frame crosses to a separate Python process and back. Play sends that process only what changed, so entities that stand
+  still (walls, crates, props) cost it almost nothing: a mostly still
+  level is closest to the game, and a scene where everything moves every
+  frame is furthest. A scene that runs at 30 FPS in Play can run at 60 FPS
+  once exported. Judge final performance with `run_scene` or an export,
+  not in the editor.
 
 Script time grows in proportion to the number of scripted entities, so you
 can scale these figures to your own scene. A faster CPU than the reference
@@ -17502,32 +17506,44 @@ machine (a small cloud VM) will fit more.
 
 ## The numbers
 
-Measured November 2026 on an Intel Xeon @ 2.60 GHz (2 threads, Linux 6.1),
-with Python 3.11. Each run is headless, 300 frames after 30 warm-up frames.
-Each frame advances exactly 1/60 s.
+Measured for 0.1.3 on an Intel Xeon @ 2.60 GHz (2 threads, Linux 6.1),
+with Python 3.11. Each run is headless, 300 frames after 30 warm-up frames
+(a run stops measuring after 30 seconds, so the slowest 5,000-entity
+rows have fewer frames). Each frame advances
+exactly 1/60 s. Runs on a small shared machine vary by about 10% from day
+to day, so compare rows from the same run.
 
 | Scene | Entities | Runner | Avg frame | p95 frame | Script | Engine | FPS |
 |---|---:|---|---:|---:|---:|---:|---:|
-| scripts | 100 | Oberon Play | 2.96 ms | 3.21 ms | 1.33 ms | 1.63 ms | 338 |
-| scripts | 100 | `run_scene` | 1.59 ms | 1.78 ms | 1.34 ms | 0.25 ms | 630 |
-| scripts | 100 | export | 1.65 ms | 2.02 ms | 1.39 ms | 0.26 ms | 607 |
-| scripts | 1,000 | Oberon Play | 29.05 ms | 33.22 ms | 14.03 ms | 15.02 ms | 34 |
-| scripts | 1,000 | `run_scene` | 19.15 ms | 27.07 ms | 16.57 ms | 2.58 ms | 52 |
-| scripts | 1,000 | export | 16.64 ms | 19.58 ms | 14.40 ms | 2.24 ms | 60 |
-| scripts | 5,000 | Oberon Play | 228.54 ms | 271.71 ms | 83.02 ms | 145.51 ms | 4 |
-| scripts | 5,000 | `run_scene` | 91.19 ms | 107.17 ms | 80.01 ms | 11.18 ms | 11 |
-| scripts | 5,000 | export | 110.13 ms | 140.99 ms | 97.61 ms | 12.52 ms | 9 |
-| physics | 100 | Oberon Play | 7.42 ms | 10.22 ms | 2.64 ms | 4.78 ms | 135 |
-| physics | 100 | `run_scene` | 3.79 ms | 4.86 ms | 1.56 ms | 2.23 ms | 264 |
-| physics | 100 | export | 3.76 ms | 4.37 ms | 1.55 ms | 2.21 ms | 266 |
-| physics | 1,000 | Oberon Play | 71.13 ms | 86.97 ms | 26.07 ms | 45.06 ms | 14 |
-| physics | 1,000 | `run_scene` | 37.36 ms | 45.83 ms | 16.33 ms | 21.03 ms | 27 |
-| physics | 1,000 | export | 37.59 ms | 45.96 ms | 16.66 ms | 20.93 ms | 27 |
-| physics | 5,000 | Oberon Play | 439.21 ms | 514.67 ms | 143.86 ms | 295.35 ms | 2 |
-| physics | 5,000 | `run_scene` | 197.67 ms | 240.66 ms | 91.85 ms | 105.82 ms | 5 |
-| physics | 5,000 | export | 193.28 ms | 232.36 ms | 88.44 ms | 104.84 ms | 5 |
+| scripts | 100 | Oberon Play | 2.55 ms | 3.06 ms | 1.38 ms | 1.17 ms | 392 |
+| scripts | 100 | `run_scene` | 1.82 ms | 2.66 ms | 1.55 ms | 0.28 ms | 549 |
+| scripts | 100 | export | 1.68 ms | 2.27 ms | 1.43 ms | 0.25 ms | 594 |
+| scripts | 1,000 | Oberon Play | 26.35 ms | 38.13 ms | 14.03 ms | 12.32 ms | 38 |
+| scripts | 1,000 | `run_scene` | 17.61 ms | 21.42 ms | 15.48 ms | 2.13 ms | 57 |
+| scripts | 1,000 | export | 17.74 ms | 22.03 ms | 15.58 ms | 2.15 ms | 56 |
+| scripts | 5,000 | Oberon Play | 208.50 ms | 245.40 ms | 78.99 ms | 129.51 ms | 5 |
+| scripts | 5,000 | `run_scene` | 104.03 ms | 122.02 ms | 93.05 ms | 10.98 ms | 10 |
+| scripts | 5,000 | export | 106.68 ms | 130.41 ms | 95.16 ms | 11.52 ms | 9 |
+| physics | 100 | Oberon Play | 7.45 ms | 12.00 ms | 2.21 ms | 5.25 ms | 134 |
+| physics | 100 | `run_scene` | 4.04 ms | 5.71 ms | 1.73 ms | 2.30 ms | 248 |
+| physics | 100 | export | 3.89 ms | 5.08 ms | 1.65 ms | 2.24 ms | 257 |
+| physics | 1,000 | Oberon Play | 70.27 ms | 90.49 ms | 22.74 ms | 47.54 ms | 14 |
+| physics | 1,000 | `run_scene` | 41.02 ms | 51.77 ms | 19.33 ms | 21.69 ms | 24 |
+| physics | 1,000 | export | 43.48 ms | 54.67 ms | 20.90 ms | 22.58 ms | 23 |
+| physics | 5,000 | Oberon Play | 498.02 ms | 588.65 ms | 153.60 ms | 344.42 ms | 2 |
+| physics | 5,000 | `run_scene` | 223.40 ms | 269.92 ms | 108.06 ms | 115.34 ms | 4 |
+| physics | 5,000 | export | 201.56 ms | 224.03 ms | 97.12 ms | 104.44 ms | 5 |
+| level | 100 | Oberon Play | 1.50 ms | 1.70 ms | 0.42 ms | 1.07 ms | 668 |
+| level | 100 | `run_scene` | 0.97 ms | 1.08 ms | 0.53 ms | 0.44 ms | 1032 |
+| level | 100 | export | 1.06 ms | 1.46 ms | 0.59 ms | 0.48 ms | 941 |
+| level | 1,000 | Oberon Play | 13.94 ms | 18.92 ms | 3.83 ms | 10.11 ms | 72 |
+| level | 1,000 | `run_scene` | 9.44 ms | 12.40 ms | 5.18 ms | 4.26 ms | 106 |
+| level | 1,000 | export | 9.28 ms | 11.93 ms | 5.06 ms | 4.22 ms | 108 |
+| level | 5,000 | Oberon Play | 83.67 ms | 103.93 ms | 23.60 ms | 60.08 ms | 12 |
+| level | 5,000 | `run_scene` | 51.87 ms | 63.65 ms | 30.00 ms | 21.87 ms | 19 |
+| level | 5,000 | export | 53.73 ms | 66.74 ms | 31.51 ms | 22.21 ms | 19 |
 
-The **export** row used a development template, which runs the game with
+The **export** rows used a development template, which runs the game with
 the installed Python rather than a bundled one. That is why it matches
 `run_scene` so closely.
 
@@ -17542,6 +17558,13 @@ ground, which is what most gameplay scripts do.
 - **physics** scenes: capsules with a character controller, moved through
   `entity.character_velocity`, so physics work grows with the entity count
   too.
+- **level** scenes: what most games look like. Nine in ten entities are
+  crates that stand still (a collider, no script); one in ten is a
+  scripted walker like those in the physics scenes. The entity count is
+  all of them, so `level` 1,000 has 100 scripted walkers.
+
+In the first two everything moves every frame, which is the worst case
+for Play: the most it has to send to the script process.
 
 The columns:
 
@@ -17592,6 +17615,32 @@ The runners can also be used on their own:
   and the run writes every frame's time and script time when it ends.
   `AUTOMATA_FRAME_STATS_WARMUP` sets the frames to skip (default 30).
   An exported game takes `--headless --frames N --fixed-delta 0.0166667`.
+
+## The speed check in CI
+
+Every CI run also runs `scripts/check_speed.py`. It plays the three
+scenes at 100 and 1,000 entities under `run_scene` and Oberon Play, and
+fails on any of these:
+
+- a median frame at 1,000 entities over its budget, which is about three
+  times what the reference machine takes;
+- Play taking more than **2.5 times** as long as `run_scene` on the same
+  scene. Both run on the same machine, so this holds on fast and slow
+  runners alike, and it is what catches the trip to the script process
+  getting slower;
+- 1,000 entities costing more than **15 times** what 100 do. Linear
+  would be 10 times, and fixed costs make it less. Anything that grows
+  with the square of the entity count fails this.
+
+A failed check is measured once more before it counts, because CI
+machines have busy neighbours. The table goes to the job's summary page.
+Run it yourself with `python scripts/check_speed.py` (add
+`--oberon target/release/oberon` for Play).
+
+Play's script process is sent each entity's changed fields only, and only
+the colliders that moved. `level` 1,000 shows the difference in the
+speed check's median frames: 22.4 ms in Play before (2.73 times
+`run_scene`), 13.3 ms after (1.47 times). The 0.1.3 notes in the changelog have the rest.
 
 ## Streaming a big world
 

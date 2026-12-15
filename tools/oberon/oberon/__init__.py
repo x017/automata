@@ -13,4 +13,4 @@ The package is split so the logic is testable headless (no window):
 - :mod:`oberon.app` — the nexa-ui application (needs a display/GPU).
 """
 
-__version__ = "0.1.2"
+__version__ = "0.1.3"

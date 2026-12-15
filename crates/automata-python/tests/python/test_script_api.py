@@ -52,6 +52,33 @@ def test_writes_are_shared_and_returned(tmp_path):
     assert out.writes == [{"id": 1, "attrs": {"hp": 7}}]
 
 
+def test_attributes_set_to_what_they_were_write_nothing(tmp_path):
+    script = tmp_path / "keep.py"
+    write(script, "def update(entity, ctx):\n"
+                  "    a = entity.attributes\n"
+                  "    a['hp'] = a['hp']\n"
+                  "    a['tint'] = (1.0, 0.0, 0.0)\n"
+                  "    a['n'] = ctx.time.frame and 2\n")
+    host = api.ScriptHost(Backend())
+    rec = {"id": 1, "name": "P", "script": str(script),
+           "attrs": {"hp": 10, "tint": [1.0, 0.0, 0.0], "n": 0}}
+    # Frame 0 sets n to 0, as it was: nothing goes back.
+    assert host.frame([rec], frame=0).writes == []
+    # Frame 1 sets n to 2: the attributes go back, all of them.
+    assert host.frame([rec], frame=1).writes == [
+        {"id": 1, "attrs": {"hp": 10, "tint": (1.0, 0.0, 0.0), "n": 2}}]
+    # The same number as another type is a change (1 isn't 1.0 or True).
+    for old in (2.0, True):
+        rec = dict(rec, attrs={"hp": 10, "tint": [1.0, 0.0, 0.0], "n": old})
+        assert host.frame([rec], frame=1).writes[0]["attrs"]["n"] == 2
+    # So is a removed attribute.
+    drop = tmp_path / "drop.py"
+    write(drop, "def update(entity, ctx):\n    del entity.attributes['hp']\n")
+    host = api.ScriptHost(Backend())
+    rec = {"id": 1, "name": "P", "script": str(drop), "attrs": {"hp": 10}}
+    assert host.frame([rec], frame=2).writes == [{"id": 1, "attrs": {}}]
+
+
 def test_errors_report_once_without_runner_frames(tmp_path):
     script = tmp_path / "bad.py"
     write(script, "def update(entity, ctx):\n    1 / 0\n")

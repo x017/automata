@@ -220,6 +220,24 @@ def keys_for(key):
 
 
 _MISSING = object()
+_ATTRS_ONLY = frozenset(("attrs",))
+
+
+def _same_attrs(attrs, raw):
+    """Whether ``attrs`` (an entity's, as scripts left them) still hold
+    exactly the frame's ``raw`` record values, types and all (``1`` isn't
+    ``1.0``): most scripts set an attribute every frame, mostly to what it
+    was, and those needn't go back."""
+    raw = raw or {}
+    if len(attrs) != len(raw):
+        return False
+    for key, value in attrs.items():
+        old = raw.get(key, _MISSING)
+        if type(old) is list:
+            old = tuple(old)
+        if type(old) is not type(value) or old != value:
+            return False
+    return True
 _UNREAD = object()  # a per-frame value not read yet
 
 
@@ -2197,7 +2215,10 @@ class Entity:
         if "ts" in d:
             w["ts"] = vals.get("ts")
         if "attrs" in d and self._attrs is not None:
-            w["attrs"] = dict(self._attrs)
+            if not _same_attrs(self._attrs, self._record.get("attrs")):
+                w["attrs"] = dict(self._attrs)
+            elif len(w) == 1 and d == _ATTRS_ONLY:
+                return None  # set to what they were: nothing to write
         if "att" in d:
             w["att"] = vals.get("att")
         return w

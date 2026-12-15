@@ -236,6 +236,15 @@ jobs:
           ./target/release/automata-cli build "$RUNNER_TEMP/fps" --target linux
           AUTOMATA_PYTHON="$(command -v python)" "$RUNNER_TEMP/fps/build/linux/Blaster Arena/Blaster Arena" --headless --frames 120
 
+      # Speed: the bench scenes at 100 and 1,000 entities under run_scene
+      # and Oberon's Play, with generous limits (scripts/check_speed.py): a
+      # real slowdown fails, a busy runner doesn't. The table goes to the
+      # job summary.
+      - name: Speed check (run_scene and Play)
+        run: |
+          cargo build --release -p oberon --no-default-features
+          python scripts/check_speed.py --oberon target/release/oberon
+
   # Puck, the MCP server (tools/puck): a self-contained package, driven by a
   # real MCP client against the real engine (oberon + the automata wheel).
   puck:
