@@ -23,6 +23,35 @@ build it is" under 0.1.1.
 The version is set once, in `[workspace.package]` in `Cargo.toml`. Every
 crate and the Python wheel (`automata-engine`) take it from there.
 
+## 0.1.2: the Character Motor
+
+- **New: the Character Motor**, a built-in component that walks and jumps
+  a character. It eases up to speed and back down, steers less in the
+  air, turns to face where it walks, forgives late and early jumps
+  (coyote time and a jump buffer), falls under its own gravity, and rides
+  Force Zones and jump pads. It runs in the engine every physics step, so
+  a character moves the same in Oberon's Play, `run_scene`, exported
+  games and web builds, at any frame rate. Scripts only say where to go:
+  `entity.motor.move(x, z)` and `entity.motor.jump()`, with
+  `entity.motor.grounded`, `velocity` and every setting readable (and the
+  settings settable) as the game runs. Add it in Oberon's Inspector (Add
+  Component → Character Motor, a row per setting) or from Python
+  (`CharacterMotor(speed=6)`, `CharacterMotor.platformer()`); it's saved
+  with the scene (`character_motor`). Setting `character_velocity` by hand
+  still works for characters without one. See "The character motor" in
+  the physics guide.
+- **The `3d` and `2d` templates use it.** Their `scripts/player.py`
+  shrinks to reading the keys (the 3D one also moves the camera); the feel
+  numbers moved from the script to the Player's Character Motor in the
+  Inspector, with the same values. The walk test now finds Play and
+  `run_scene` agree exactly at 60 and 144 fps (they were within 5 mm).
+- **Fixed:** a jump pad's launch could be missed by a character moved in
+  the same physics step it entered the pad.
+- A new script conformance scenario, `character_motor`, holds what scripts
+  see of a motor to the same answers in Play and `run_scene`.
+- `automata check` warns about a Character Motor without a Character
+  Controller.
+
 ## 0.1.1: physics you can trust
 
 - **Every part says which build it is.** Fixes used to land under the

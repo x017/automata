@@ -100,6 +100,22 @@ def scenes():
     yield "vehicles", s
 
     s = at.Scene()
+    s.add(plain("Ground", (0.0, -0.5, 0.0)).add(at.Collider3D.cuboid(40.0, 1.0, 10.0)))
+    s.add(scripted("Walker", "walker.py", (0.0, 1.0, 0.0))
+          .add(at.RigidBody.kinematic_position())
+          .add(at.Collider3D.capsule(0.4, 0.3))
+          .add(at.CharacterController(snap_to_ground=0.2))
+          .add(at.CharacterMotor()))
+    s.add(plain("Floor", (0.0, 19.5, 0.0)).add(at.Collider2D.cuboid(40.0, 1.0)))
+    s.add(scripted("Runner", "runner.py", (0.0, 21.0, 0.0))
+          .add(at.RigidBody.kinematic_position())
+          .add(at.Collider2D.capsule(0.4, 0.3))
+          .add(at.CharacterController(snap_to_ground=0.2))
+          .add(at.CharacterMotor.platformer()))
+    s.add(scripted("Watcher", "watcher.py", (0.0, 5.0, 5.0)))
+    yield "character_motor", s
+
+    s = at.Scene()
     s.add(plain("Dummy").add(at.Collider3D.cuboid(0.1, 2.0, 2.0)))
     s.add(scripted("Fist", "fist.py", (-5.0, 0.0, 0.0))
           .add(at.HitVolume.sphere(0.1, name="jab")))

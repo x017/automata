@@ -32,6 +32,7 @@ mod hit_volumes;
 mod joints;
 mod key_clip;
 mod keys;
+mod motor;
 mod nav;
 mod net;
 mod particles;
@@ -152,6 +153,7 @@ pub fn init_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<physics_components::PyCharacterVelocity>()?;
     m.add_class::<joints::PyJoint>()?;
     m.add_class::<zones::PyForceZone>()?;
+    m.add_class::<motor::PyCharacterMotor>()?;
     m.add_class::<hit_volumes::PyHitVolume>()?;
     m.add_class::<projectiles::PyProjectile>()?;
     m.add_class::<projectiles::PyProjectileHit>()?;

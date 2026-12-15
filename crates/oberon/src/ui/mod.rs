@@ -3774,6 +3774,16 @@ impl Ui {
             }
         }
 
+        if d.character_motor.is_some() {
+            let kind = ComponentKind::Motor;
+            let (ny, open) = self.section(canvas, x, y, w, kind.label(), id, Some(kind), false);
+            y = ny;
+            if open {
+                y = self.motor_rows(canvas, x, y, w, e);
+                y += 6.0;
+            }
+        }
+
         if d.force_zone.is_some() {
             let kind = ComponentKind::ForceZone;
             let (ny, open) = self.section(canvas, x, y, w, kind.label(), id, Some(kind), false);
@@ -4494,6 +4504,30 @@ impl Ui {
             canvas.text(x, y, layout::SMALL_SIZE, hint, color::text_dim());
         }
         y + 16.0
+    }
+
+    /// The Character Motor's rows: each setting (no turning side-on), and
+    /// what a script says to it.
+    fn motor_rows(
+        &mut self,
+        canvas: &mut Canvas,
+        x: f32,
+        mut y: f32,
+        w: f32,
+        e: &EntityEntry,
+    ) -> f32 {
+        use crate::fields_motor::{self, MotorField};
+        let flat = crate::doc::is_2d(&e.data);
+        for f in MotorField::all().filter(|f| !flat || f.in_2d()) {
+            y = self.float_row(canvas, x, y, w, e, f.label(), Field::Motor(f));
+        }
+        if let Some(hint) = fields_motor::hint(&e.data) {
+            if self.row_visible(Rect::new(x, y, w, 16.0)) {
+                canvas.text(x, y, layout::SMALL_SIZE, hint, color::text_dim());
+            }
+            y += 16.0;
+        }
+        y
     }
 
     /// The Force Zone's rows: its kind, which way and how hard (no

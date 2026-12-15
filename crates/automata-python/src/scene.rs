@@ -260,6 +260,10 @@ impl PyEntity {
                     StagedComponent::ForceZone(v) => {
                         Py::new(py, crate::zones::PyForceZone::from_inner(v.clone()))?.into_any()
                     }
+                    StagedComponent::CharacterMotor(v) => {
+                        Py::new(py, crate::motor::PyCharacterMotor::from_inner(v.clone()))?
+                            .into_any()
+                    }
                     StagedComponent::HitVolume(v) => {
                         Py::new(py, crate::hit_volumes::PyHitVolume::from_inner(v.clone()))?
                             .into_any()
@@ -595,6 +599,9 @@ fn spawn_staged(scene: &mut Scene, staged: &StagedEntity) -> EntityId {
             StagedComponent::ForceZone(c) => {
                 let _ = scene.world_mut().insert_one(id, c.clone());
             }
+            StagedComponent::CharacterMotor(c) => {
+                let _ = scene.world_mut().insert_one(id, c.clone());
+            }
             StagedComponent::HitVolume(c) => {
                 let _ = scene.world_mut().insert_one(id, c.clone());
             }
@@ -707,6 +714,9 @@ pub struct FrameWrites {
     pub joints: Vec<(u64, automata_physics::JointEdit)>,
     /// Changes to entities' Force Zones, in call order.
     pub zones: Vec<(u64, automata_physics::ZoneEdit)>,
+    /// Requests to entities' Character Motors (walk, jump, retune), in
+    /// call order.
+    pub motors: Vec<(u64, automata_physics::MotorEdit)>,
     /// Hit volumes switched on, off or restarted, in call order.
     pub hit_volumes: Vec<(u64, automata_physics::HitVolumeEdit)>,
     /// Vehicle inputs set by scripts, in call order.
@@ -833,6 +843,16 @@ pub fn apply_writes(scene: &mut Scene, writes: &WriteQueue) {
                 .get::<&mut automata_physics::ForceZone>(entity)
             {
                 edit.apply(&mut zone);
+            }
+        }
+    }
+    for (bits, edit) in drained.motors {
+        if let Some(entity) = EntityId::from_bits(bits) {
+            if let Ok(mut motor) = scene
+                .world_mut()
+                .get::<&mut automata_physics::CharacterMotor>(entity)
+            {
+                edit.apply(&mut motor);
             }
         }
     }
@@ -974,6 +994,7 @@ pub struct EntitySnapshot {
     animation: Option<automata_scene::AnimationState>,
     joint: Option<(automata_physics::Joint, automata_physics::JointState)>,
     zone: Option<automata_physics::ForceZone>,
+    motor: Option<automata_physics::CharacterMotor>,
     hit_volume: Option<HitVolumeSnapshot>,
     vehicle: Option<(automata_physics::Vehicle, automata_physics::VehicleState)>,
     attached: Option<(String, String)>,
@@ -1076,6 +1097,10 @@ impl SceneView {
                             .get::<&automata_physics::ForceZone>(id)
                             .ok()
                             .map(|z| (*z).clone()),
+                        motor: world
+                            .get::<&automata_physics::CharacterMotor>(id)
+                            .ok()
+                            .map(|m| (*m).clone()),
                         hit_volume: hit_volume_snapshot(world, id),
                         vehicle: world.get::<&automata_physics::Vehicle>(id).ok().map(|v| {
                             let state = world
@@ -1765,6 +1790,34 @@ impl EntityView {
             edit.apply(zone);
         }
         self.writes.borrow_mut().zones.push((self.id, edit));
+        Ok(())
+    }
+
+    /// The entity's Character Motor as `{"g" grounded, "v" velocity, "w"
+    /// where it's asked to walk, and each setting by name}`, or `None`
+    /// without one. Behaviour scripts read it through `entity.motor`.
+    #[getter]
+    fn motor_state<'py>(
+        &self,
+        py: Python<'py>,
+    ) -> PyResult<Option<Bound<'py, pyo3::types::PyDict>>> {
+        self.motor
+            .as_ref()
+            .map(|m| crate::motor::motor_dict(py, m))
+            .transpose()
+    }
+
+    /// Asks the Character Motor (applied after the callback returns):
+    /// `move` (x, z) walks, `jump=True` jumps, `velocity` (3 numbers) sets
+    /// how it moves, and any setting by name (`speed=8.0`) retunes it.
+    /// Behaviour scripts use `entity.motor.move(x, z)` and the like.
+    #[pyo3(signature = (**changes))]
+    fn motor_edit(&mut self, changes: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<()> {
+        let edit = crate::motor::motor_edit(changes)?;
+        if let Some(motor) = &mut self.motor {
+            edit.apply(motor);
+        }
+        self.writes.borrow_mut().motors.push((self.id, edit));
         Ok(())
     }
 

@@ -1062,7 +1062,8 @@ fn check_entity(
     check_physics_parts(file, entity, out);
 }
 
-/// Checks an entity's joint, Force Zone, Hit Volume and Vehicle.
+/// Checks an entity's joint, Force Zone, Character Motor, Hit Volume and
+/// Vehicle.
 fn check_physics_parts(
     file: &automata_core::scene_file::SceneFile,
     entity: &automata_core::scene_file::EntityData,
@@ -1073,6 +1074,12 @@ fn check_physics_parts(
     }
     if entity.force_zone.is_some() {
         check_zone(entity, out);
+    }
+    if entity.character_motor.is_some() && entity.character_controller.is_none() {
+        let who = entity.name.as_deref().unwrap_or("an entity");
+        out.push(Message::warn(format!(
+            "{who}: its Character Motor needs a Character Controller on the same entity to move it"
+        )));
     }
     if let Some(volume) = &entity.hit_volume {
         check_hit_volume(file, entity, volume, out);

@@ -108,6 +108,9 @@ pub struct EntityState {
     pub joint: Option<(automata_physics::Joint, automata_physics::JointState)>,
     /// The entity's Force Zone, if it has one.
     pub zone: Option<automata_physics::ForceZone>,
+    /// The entity's Character Motor (settings and how it's moving), if it
+    /// has one.
+    pub motor: Option<automata_physics::CharacterMotor>,
     /// The entity's hit volume and its latest hits, if it has one.
     pub hit_volume: Option<HitVolumeView>,
     /// The entity's vehicle (settings and inputs) and what it did in the
@@ -1308,6 +1311,9 @@ pub struct EntityWrite {
     pub joint: Option<automata_physics::JointEdit>,
     /// Changes to the entity's Force Zone.
     pub zone: Option<automata_physics::ZoneEdit>,
+    /// Requests to the entity's Character Motor (`entity.motor.move`,
+    /// `jump()`, settings).
+    pub motor: Option<automata_physics::MotorEdit>,
     /// Switching the entity's hit volume (`entity.hit_volume.active`,
     /// `restart()`).
     pub hit_volume: Option<automata_physics::HitVolumeEdit>,
@@ -2129,6 +2135,9 @@ fn state_json(e: &EntityState) -> Json {
             ]),
         );
     }
+    if let Some(m) = &e.motor {
+        obj.set("mot", motor_json(m));
+    }
     if let Some(hv) = &e.hit_volume {
         obj.set("hv", hit_volume_json(hv));
     }
@@ -2563,6 +2572,47 @@ fn parse_hit_volume(v: &Json) -> Option<automata_physics::HitVolumeEdit> {
     (edit != automata_physics::HitVolumeEdit::default()).then_some(edit)
 }
 
+/// `{"g" grounded, "v" velocity, "w" [x, z] asked, and each setting by
+/// name}`: a Character Motor as scripts read it (`entity.motor`).
+fn motor_json(m: &automata_physics::CharacterMotor) -> Json {
+    let (x, z) = m.wish();
+    let mut out = Json::obj([
+        ("g", Json::Bool(m.grounded())),
+        ("v", Json::floats(&m.velocity().to_array())),
+        ("w", Json::floats(&[x, z])),
+    ]);
+    for name in automata_physics::CharacterMotor::SETTINGS {
+        out.set(
+            name,
+            Json::Float(f64::from(m.setting(name).unwrap_or_default())),
+        );
+    }
+    out
+}
+
+/// One `entity.motor` write: `"mv"` [x, z], `"j"` true, `"vel"` 3 numbers,
+/// `"set"` {setting: number}.
+fn parse_motor(v: &Json) -> Option<automata_physics::MotorEdit> {
+    v.as_obj()?;
+    let settings = v
+        .get("set")
+        .and_then(Json::as_obj)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|(k, x)| Some((k.clone(), num(x).filter(|n| n.is_finite())?)))
+        .collect();
+    let edit = automata_physics::MotorEdit {
+        wish: v.get("mv").and_then(Json::as_floats::<2>),
+        jump: matches!(v.get("j"), Some(Json::Bool(true))),
+        velocity: v
+            .get("vel")
+            .and_then(Json::as_floats::<3>)
+            .map(glam::Vec3::from_array),
+        settings,
+    };
+    (!edit.is_empty()).then_some(edit)
+}
+
 /// One `entity.zone` write: only the keys a script set (`"on"`, `"str"`,
 /// `"dir"`: 3 numbers).
 fn parse_zone(v: &Json) -> Option<automata_physics::ZoneEdit> {
@@ -2776,6 +2826,7 @@ fn parse_write(w: &Json) -> Option<EntityWrite> {
             .collect(),
         joint: w.get("joint").and_then(parse_joint),
         zone: w.get("zone").and_then(parse_zone),
+        motor: w.get("mot").and_then(parse_motor),
         hit_volume: w.get("hv").and_then(parse_hit_volume),
         vehicle: w.get("veh").and_then(parse_vehicle),
         attach: w.get("att").and_then(parse_attach),

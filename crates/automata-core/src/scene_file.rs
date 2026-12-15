@@ -164,6 +164,10 @@ pub struct EntityData {
     /// well, a jump pad).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub force_zone: Option<automata_physics::ForceZone>,
+    /// Walks and jumps this entity's character as its scripts ask
+    /// (`entity.motor.move(x, z)`, `entity.motor.jump()`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub character_motor: Option<automata_physics::CharacterMotor>,
     /// A shape that reports what it touches while it's active (a fist
     /// mid-punch, a kick, a stomp, a hazard switched on).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -576,6 +580,9 @@ fn capture_entity(world: &SceneWorld, entity: Entity) -> Option<EntityData> {
     data.force_zone = eref
         .get::<&automata_physics::ForceZone>()
         .map(|z| (*z).clone());
+    data.character_motor = eref
+        .get::<&automata_physics::CharacterMotor>()
+        .map(|m| m.settings());
     data.hit_volume = eref
         .get::<&automata_physics::HitVolume>()
         .map(|v| (*v).clone());
@@ -868,6 +875,9 @@ fn insert_gameplay(world: &mut SceneWorld, entity: Entity, data: &EntityData) {
     }
     if let Some(zone) = &data.force_zone {
         let _ = world.insert_one(entity, zone.clone());
+    }
+    if let Some(motor) = &data.character_motor {
+        let _ = world.insert_one(entity, motor.clone());
     }
     if let Some(volume) = &data.hit_volume {
         let _ = world.insert_one(entity, volume.clone());
@@ -1553,6 +1563,30 @@ mod tests {
         .unwrap();
         let well = short.entities[0].force_zone.clone().unwrap();
         assert!(well.enabled && well.strength < 0.0 && well.falloff == Falloff::None);
+    }
+
+    #[test]
+    fn character_motors_round_trip_without_their_state() {
+        use automata_physics::CharacterMotor;
+        let mut world = SceneWorld::new();
+        let mut motor = CharacterMotor::platformer();
+        motor.move_towards(1.0, 0.0); // what it's doing isn't saved
+        world.spawn((Name::new("Hero"), motor));
+        let file = SceneFile::from_world(&world);
+        let text = file.to_ron().unwrap();
+        assert!(text.contains("character_motor") && text.contains("jump_speed"));
+        assert!(!text.contains("state") && !text.contains("wish"), "{text}");
+        let back = SceneFile::from_ron(&text).unwrap();
+        assert_eq!(back, file);
+        let mut loaded = SceneWorld::new();
+        back.apply_to_world(&mut loaded);
+        let got = loaded.query::<&CharacterMotor>().iter().next().cloned();
+        assert_eq!(got, Some(CharacterMotor::platformer()));
+        let short =
+            SceneFile::from_ron("(version: 1, entities: [(character_motor: Some((speed: 9.0)))])")
+                .unwrap();
+        let fast = short.entities[0].character_motor.clone().unwrap();
+        assert!((fast.speed - 9.0).abs() < 1e-6 && (fast.jump_speed - 7.0).abs() < 1e-6);
     }
 
     #[test]

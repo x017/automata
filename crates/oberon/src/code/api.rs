@@ -52,6 +52,8 @@ pub enum Ty {
     Projectiles,
     /// `ctx.world`.
     World,
+    /// `entity.motor`: a Character Motor.
+    Motor,
 }
 
 /// What a string argument names.
@@ -980,6 +982,12 @@ const ENTITY: &[Member] = &[
         None,
     ),
     prop(
+        "motor",
+        "Motor | None",
+        "This entity's Character Motor: move(x, z), jump(), stop(); grounded, velocity; speed, jump_speed ... (settable).",
+        Some(Ty::Motor),
+    ),
+    prop(
         "zone",
         "ForceZone | None",
         "This entity's Force Zone: enabled, strength, direction (settable); kind, falloff.",
@@ -1014,6 +1022,85 @@ const ENTITY: &[Member] = &[
         "Entity | None",
         "What the character stands on (a lift, a conveyor ...), or None in the air.",
         Some(Ty::Entity),
+    ),
+];
+
+const MOTOR: &[Member] = &[
+    meth(
+        "move",
+        "(x, z=0.0) -> None",
+        "Walk along x (+X) and z (+Z; forward is -Z), each -1..1, until asked otherwise. Side-on: x only.",
+        None,
+    ),
+    meth(
+        "jump",
+        "() -> None",
+        "Jump now when standing (or just off a ledge), else on landing within jump_buffer seconds.",
+        None,
+    ),
+    meth(
+        "stop",
+        "() -> None",
+        "Stop walking (it slows as its deceleration says).",
+        None,
+    ),
+    prop(
+        "grounded",
+        "bool",
+        "Whether it stood on something at its last physics step.",
+        None,
+    ),
+    prop(
+        "velocity",
+        "(x, y, z)",
+        "Its velocity (m/s); set it for a knockback, dash or launch.",
+        None,
+    ),
+    prop(
+        "moving",
+        "(x, z)",
+        "Where it's asked to walk.",
+        None,
+    ),
+    prop("speed", "float", "Top walking speed (m/s).", None),
+    prop(
+        "acceleration",
+        "float",
+        "How quickly it gets up to speed (m/s²).",
+        None,
+    ),
+    prop(
+        "deceleration",
+        "float",
+        "How quickly it stops when no longer asked to walk (m/s²).",
+        None,
+    ),
+    prop(
+        "air_control",
+        "float",
+        "How much steering it keeps in the air (0..1).",
+        None,
+    ),
+    prop(
+        "turn_speed",
+        "float",
+        "How quickly it turns to face where it walks (0: never; 3D only).",
+        None,
+    ),
+    prop("jump_speed", "float", "Take-off speed of a jump (m/s).", None),
+    prop("gravity", "float", "How quickly it falls (m/s²).", None),
+    prop("max_fall_speed", "float", "The fastest it falls (m/s).", None),
+    prop(
+        "coyote_time",
+        "float",
+        "Seconds after walking off a ledge it can still jump.",
+        None,
+    ),
+    prop(
+        "jump_buffer",
+        "float",
+        "Seconds a jump asked for just before landing still counts.",
+        None,
     ),
 ];
 
@@ -1276,6 +1363,7 @@ impl Ty {
             Self::Steam => STEAM,
             Self::Projectiles => PROJECTILES,
             Self::World => WORLD,
+            Self::Motor => MOTOR,
         }
     }
 
@@ -1302,6 +1390,7 @@ impl Ty {
             Self::Steam => "Steam",
             Self::Projectiles => "Projectiles",
             Self::World => "World",
+            Self::Motor => "Motor",
         }
     }
 
@@ -1328,6 +1417,7 @@ impl Ty {
             Self::Steam => "Steam achievements, stats and overlay (offline-safe).",
             Self::Projectiles => "Bullets, arrows and thrown things the engine simulates.",
             Self::World => "A big world streamed in cells around the camera.",
+            Self::Motor => "Walks and jumps a character: say where to go, the engine moves it.",
         }
     }
 
@@ -1742,6 +1832,7 @@ mod tests {
             ("ctx.input.", "mouse_over_ui"),
             ("entity.", "joint"),
             ("entity.", "zone_force"),
+            ("entity.motor.", "jump"),
             ("entity.", "vehicle"),
             ("ctx.steam.", "unlock"),
             ("ctx.steam.", "open_overlay"),

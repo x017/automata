@@ -298,6 +298,8 @@ class _ViewRecord:
             }
         if key == "zone":
             return v.zone_state
+        if key == "mot":
+            return v.motor_state
         if key == "hv":
             return v.hit_volume_state
         if key == "veh":
@@ -484,6 +486,16 @@ class _EngineBackend(api.Backend):
                     active=bool(hv["on"]) if "on" in hv else None,
                     restart=bool(hv.get("rs")),
                 )
+            mot = w.get("mot")
+            if mot:
+                changes = dict(mot.get("set") or {})
+                if "mv" in mot:
+                    changes["move"] = tuple(mot["mv"])
+                if "vel" in mot:
+                    changes["velocity"] = tuple(mot["vel"])
+                if mot.get("j"):
+                    changes["jump"] = True
+                view.motor_edit(**changes)
             zone = w.get("zone")
             if zone:
                 changes = {}

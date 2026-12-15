@@ -1285,6 +1285,117 @@ class ShotHit(VolumeHit):
                 f"{self.outcome})")
 
 
+def _finite(value: Any, what: str) -> float:
+    v = float(value)
+    if v != v or v in (float("inf"), float("-inf")):
+        raise ValueError(f"{what} must be a number")
+    return v
+
+
+def _motor_setting(name: str, doc: str) -> property:
+    """A Character Motor setting as a read-write property."""
+
+    def get(self) -> float:
+        return float(self._st().get(name, 0.0))
+
+    def put(self, value: float) -> None:
+        v = max(0.0, _finite(value, name))
+        if name == "air_control":
+            v = min(v, 1.0)
+        self._e._motor_setting(name, v)
+
+    return property(get, put, doc=doc)
+
+
+class EntityMotor:
+    """An entity's Character Motor as a script sees it (``entity.motor``).
+
+    Say where to go; the engine does the rest, every physics step (easing
+    up to speed and back down, steering less in the air, turning to face
+    the way it walks, coyote time, a jump buffer, gravity)::
+
+        x = ctx.input.axis("a", "d")
+        z = ctx.input.axis("w", "s")
+        entity.motor.move(x, z)          # stays as set until changed
+        if ctx.input.pressed("space"):
+            entity.motor.jump()          # now, or on landing
+        if entity.motor.grounded: ...
+
+    Settings can be retuned as it runs (``entity.motor.speed = 9`` to
+    sprint). ``entity.motor.velocity = (0, 12, 0)`` launches it: it goes
+    on from there.
+    """
+
+    __slots__ = ("_e",)
+
+    def __init__(self, entity):
+        self._e = entity
+
+    def _st(self):
+        return self._e._motor_state() or {}
+
+    def move(self, x: float, z: float = 0.0) -> None:
+        """Walk along ``x`` (+X) and ``z`` (+Z; forward is -Z), each -1..1,
+        until asked otherwise (``move(0, 0)`` stops). Longer than 1 is
+        shortened to 1. A side-on (2D) character uses ``x`` only."""
+        self._e._motor_set("mv", [_finite(x, "x"), _finite(z, "z")])
+
+    def stop(self) -> None:
+        """Stop walking (it slows down as its deceleration says)."""
+        self.move(0.0, 0.0)
+
+    def jump(self) -> None:
+        """Jump: at once when it stands (or just walked off a ledge), else
+        as soon as it lands within ``jump_buffer`` seconds."""
+        self._e._motor_set("j", True)
+
+    @property
+    def moving(self) -> tuple[float, float]:
+        """Where it's asked to walk: ``(x, z)``."""
+        w = self._st().get("w") or (0.0, 0.0)
+        return (float(w[0]), float(w[1]))
+
+    @property
+    def grounded(self) -> bool:
+        """Whether it stood on something (and wasn't going up) at its last
+        physics step."""
+        return bool(self._st().get("g", False))
+
+    @property
+    def velocity(self) -> Vec3:
+        """Its velocity at its last physics step (m/s). Set it for a
+        knockback, a dash or a launch; it eases back to walking."""
+        v = self._st().get("v") or (0.0, 0.0, 0.0)
+        return (float(v[0]), float(v[1]), float(v[2]))
+
+    @velocity.setter
+    def velocity(self, value: Iterable[float]) -> None:
+        v = [_finite(x, "velocity") for x in _vec(value, 3)]
+        self._e._motor_set("vel", v)
+
+    speed = _motor_setting("speed", "Top walking speed (m/s).")
+    acceleration = _motor_setting("acceleration", "How quickly it gets up to speed (m/s²).")
+    deceleration = _motor_setting(
+        "deceleration", "How quickly it stops when no longer asked to walk (m/s²)."
+    )
+    air_control = _motor_setting("air_control", "How much steering it keeps in the air (0..1).")
+    turn_speed = _motor_setting(
+        "turn_speed", "How quickly it turns to face where it walks (0: never; 3D only)."
+    )
+    jump_speed = _motor_setting("jump_speed", "Take-off speed of a jump (m/s upwards).")
+    gravity = _motor_setting("gravity", "How quickly it falls (m/s²).")
+    max_fall_speed = _motor_setting("max_fall_speed", "The fastest it falls (m/s).")
+    coyote_time = _motor_setting(
+        "coyote_time", "Seconds after walking off a ledge it can still jump."
+    )
+    jump_buffer = _motor_setting(
+        "jump_buffer", "Seconds a jump asked for just before landing still counts."
+    )
+
+    def __repr__(self):
+        return f"Motor({self._e.name!r}, speed={self.speed:g})"
+
+
 class EntityHitVolume:
     """An entity's hit volume as a script sees it (``entity.hit_volume``).
 
@@ -1607,6 +1718,9 @@ _FRAME_RESET = {
     "_zone_st": None,
     "_zone_read": False,
     "_zone_w": None,
+    "_mot_st": None,
+    "_mot_read": False,
+    "_mot_w": None,
     "_hv_w": None,
     "_veh_st": None,
     "_veh_read": False,
@@ -1651,6 +1765,9 @@ class Entity:
         self._zone_st: dict[str, Any] | None = None
         self._zone_read = False
         self._zone_w: dict[str, Any] | None = None
+        self._mot_st: dict[str, Any] | None = None
+        self._mot_read = False
+        self._mot_w: dict[str, Any] | None = None
         self._veh_st: dict[str, Any] | None = None
         self._veh_read = False
         self._veh_w: dict[str, Any] | None = None
@@ -1802,6 +1919,42 @@ class Entity:
             self._zone_w = {}
         self._zone_w[key] = value
         self._dirty.add("zone")
+
+    @property
+    def motor(self) -> EntityMotor | None:
+        """The entity's Character Motor (``move(x, z)``, ``jump()``,
+        ``grounded``, ``velocity``, its settings), or None without one."""
+        return EntityMotor(self) if self._motor_state() is not None else None
+
+    def _motor_state(self) -> dict[str, Any] | None:
+        """This frame's Character Motor (a dict our own writes update), or
+        None."""
+        if not self._mot_read:
+            self._mot_read = True
+            rec = self._record.get("mot")
+            self._mot_st = None if rec is None else dict(rec)
+        return self._mot_st
+
+    def _motor_w(self) -> dict[str, Any]:
+        if self._motor_state() is None:
+            raise AttributeError(f"{self.name!r} has no CharacterMotor")
+        if self._mot_w is None:
+            self._mot_w = {}
+        self._dirty.add("mot")
+        return self._mot_w
+
+    def _motor_set(self, key, value):
+        w = self._motor_w()
+        w[key] = value
+        st = self._mot_st
+        if key == "mv":
+            st["w"] = list(value)
+        elif key == "vel":
+            st["v"] = list(value)
+
+    def _motor_setting(self, name, value):
+        self._motor_w().setdefault("set", {})[name] = value
+        self._mot_st[name] = value
 
     @property
     def hit_volume(self) -> EntityHitVolume | None:
@@ -2062,6 +2215,11 @@ class Entity:
             w["joint"] = dict(self._joint_w)
         if self._zone_w:
             w["zone"] = dict(self._zone_w)
+        if self._mot_w:
+            mot = dict(self._mot_w)
+            if "set" in mot:
+                mot["set"] = dict(mot["set"])
+            w["mot"] = mot
         if self._hv_w:
             w["hv"] = dict(self._hv_w)
         if self._veh_w:
@@ -7537,6 +7695,15 @@ _HIT_VOLUME_FIELDS = {
     "active": (lambda h: h.active, lambda h, v: _set_attr(h, "active", v)),
     "activations": (lambda h: h.activations, None),
 }
+_MOTOR_FIELDS = {
+    name: (lambda m, n=name: getattr(m, n), lambda m, v, n=name: _set_attr(m, n, v))
+    for name in (
+        "speed", "acceleration", "deceleration", "air_control", "turn_speed",
+        "jump_speed", "gravity", "max_fall_speed", "coyote_time", "jump_buffer",
+    )
+}
+_MOTOR_FIELDS["grounded"] = (lambda m: m.grounded, None)
+_MOTOR_FIELDS["velocity"] = (lambda m: m.velocity, lambda m, v: _set_attr(m, "velocity", v))
 _VEHICLE_FIELDS = {
     "throttle": (lambda v: v.throttle, lambda v, x: _set_attr(v, "throttle", x)),
     "steer": (lambda v: v.steer, lambda v, x: _set_attr(v, "steer", x)),
@@ -7552,6 +7719,7 @@ COMPONENTS = {
     "transform": (lambda e: e.transform, "no Transform", _TRANSFORM_FIELDS),
     "joint": (lambda e: e.joint, "no Joint", _JOINT_FIELDS),
     "zone": (lambda e: e.zone, "no ForceZone", _ZONE_FIELDS),
+    "motor": (lambda e: e.motor, "no CharacterMotor", _MOTOR_FIELDS),
     "hit_volume": (lambda e: e.hit_volume, "no HitVolume", _HIT_VOLUME_FIELDS),
     "vehicle": (lambda e: e.vehicle, "no Vehicle", _VEHICLE_FIELDS),
     "attr": (lambda e: e.attributes, "no attributes", None),  # fields: its attributes

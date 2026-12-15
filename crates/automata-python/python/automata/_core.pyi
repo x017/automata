@@ -1389,6 +1389,11 @@ class EntityView:
     def zone_edit(self, **changes: Any) -> None:
         """Change the Force Zone: ``on``, ``strength``, ``direction``."""
     @property
+    def motor_state(self) -> Optional[dict[str, Any]]:
+        """The Character Motor as ``{"g", "v", "w", <settings>}``, or None."""
+    def motor_edit(self, **changes: Any) -> None:
+        """Ask the Character Motor: ``move``, ``jump``, ``velocity``, settings."""
+    @property
     def hit_volume_state(self) -> Optional[dict[str, Any]]:
         """The hit volume as ``{"name", "shape", "on", "n", "own", "hits"}``,
         or None."""
@@ -3098,6 +3103,52 @@ class JointMotor:
     def damping(self) -> float: ...
     @property
     def max_force(self) -> float: ...
+
+class CharacterMotor:
+    """Walks and jumps the character on the same entity (it needs a
+    ``CharacterController``) as a player character moves, every physics
+    step. Scripts say ``entity.motor.move(x, z)`` and ``entity.motor.jump()``.
+
+    ``CharacterMotor()`` has the ``3d`` template's feel and
+    ``CharacterMotor.platformer()`` the ``2d`` one's; any setting can be
+    given by name (``CharacterMotor(speed=8.0)``)."""
+
+    def __init__(
+        self,
+        *,
+        speed: float = 5.0,
+        acceleration: float = 40.0,
+        deceleration: float = 60.0,
+        air_control: float = 0.4,
+        turn_speed: float = 14.0,
+        jump_speed: float = 7.0,
+        gravity: float = 20.0,
+        max_fall_speed: float = 50.0,
+        coyote_time: float = 0.1,
+        jump_buffer: float = 0.12,
+    ) -> None: ...
+    @classmethod
+    def platformer(cls, **settings: float) -> CharacterMotor: ...
+    @property
+    def speed(self) -> float: ...
+    @property
+    def acceleration(self) -> float: ...
+    @property
+    def deceleration(self) -> float: ...
+    @property
+    def air_control(self) -> float: ...
+    @property
+    def turn_speed(self) -> float: ...
+    @property
+    def jump_speed(self) -> float: ...
+    @property
+    def gravity(self) -> float: ...
+    @property
+    def max_fall_speed(self) -> float: ...
+    @property
+    def coyote_time(self) -> float: ...
+    @property
+    def jump_buffer(self) -> float: ...
 
 class ForceZone:
     """Pushes what's inside the sensor collider on the same entity.

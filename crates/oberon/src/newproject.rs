@@ -145,9 +145,11 @@ pub fn scene(template: Template) -> Document {
                 .iter()
                 .position(|e| e.data.name.as_deref() == Some("Player"))
             {
-                doc.entities[i].data.script = Some(Script {
+                let data = &mut doc.entities[i].data;
+                data.script = Some(Script {
                     path: "scripts/player.py".into(),
                 });
+                data.character_motor = Some(automata_physics::CharacterMotor::default());
             }
             add_camera(&mut doc, [-3.0, 4.0, 10.0], [-3.0, 1.0, 2.0]);
             doc.selected = None;
@@ -184,6 +186,7 @@ pub fn scene(template: Template) -> Document {
                 data.script = Some(Script {
                     path: "scripts/player.py".into(),
                 });
+                data.character_motor = Some(automata_physics::CharacterMotor::platformer());
             }
             let camera = doc.create(CreateKind::Camera2D);
             if let Some(idx) = doc.index_of(camera) {
@@ -383,7 +386,10 @@ Oberon calls `start` once and `update` every frame for each entity this
 script is attached to; `oberon run` and exported games do the same. Type
 `ctx.` or `entity.` for everything you can use, with docs.
 
-The numbers below set how it feels. Try changing them.
+The player's Character Motor does the walking and jumping: select the
+Player and its settings are in the Inspector (speed, acceleration, air
+control, turn speed, jump speed, gravity, coyote time, jump buffer). Try
+changing them. This script only says where to go, and moves the camera.
 """
 
 from __future__ import annotations
@@ -394,20 +400,6 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:  # types for your editor; nothing is imported when it runs
     from automata.script_api import Camera, Context, Entity
 
-# Walking
-SPEED = 5.0  # top speed (metres a second)
-ACCELERATION = 40.0  # how quickly it gets up to speed; higher is snappier
-DECELERATION = 60.0  # how quickly it stops when you let go
-AIR_CONTROL = 0.4  # how much of that steering it keeps in the air (0 to 1)
-TURN_SPEED = 14.0  # how quickly it turns to face where it walks (0: never)
-
-# Jumping
-JUMP = 7.0  # take-off speed
-GRAVITY = 20.0
-COYOTE_TIME = 0.1  # seconds after walking off a ledge it can still jump
-JUMP_BUFFER = 0.12  # seconds a jump pressed just before landing still counts
-
-# Camera
 CAMERA_OFFSET = (0.0, 3.0, 8.0)  # where it sits, from the player
 CAMERA_SMOOTH = 6.0  # how quickly it catches up (0: stuck to the player)
 CAMERA_AIM_SMOOTH = 10.0  # how quickly it turns to look (0: always on it)
@@ -415,73 +407,31 @@ CAMERA_LOOK_AHEAD = 0.25  # seconds of walking it looks ahead of the player
 
 
 def start(entity: Entity, ctx: Context) -> None:
-    s = entity.state
-    s["vx"] = s["vy"] = s["vz"] = 0.0
-    s["air_time"] = 0.0  # seconds since it last stood on something
-    s["jump_wait"] = 99.0  # seconds since Space was pressed
-    s["yaw"] = entity.transform.rotation_euler[1]  # the way it faces
-    s["camera_placed"] = False
+    entity.state["camera_placed"] = False
     print(f"{entity.name} ready")
 
 
 def update(entity: Entity, ctx: Context) -> None:
     keys = ctx.input
-    dt = ctx.time.delta
-    s = entity.state
     x = keys.axis("a", "d") + keys.axis("arrow_left", "arrow_right")
     z = keys.axis("w", "s") + keys.axis("arrow_up", "arrow_down")
-    length = math.hypot(x, z)
-    if length > 1.0:  # diagonals aren't faster
-        x, z = x / length, z / length
-
-    # Walk: ease the velocity towards where the keys point.
-    on_ground = entity.grounded and s["vy"] <= 0.0
-    steer = 1.0 if on_ground else AIR_CONTROL
-    rate = ACCELERATION if length > 0.0 else DECELERATION
-    s["vx"], s["vz"] = approach(s["vx"], s["vz"], x * SPEED, z * SPEED, rate * steer * dt)
-
-    # Jump: a press counts for a moment before landing (the buffer) and
-    # just after leaving a ledge (coyote time).
-    s["air_time"] = 0.0 if on_ground else s["air_time"] + dt
-    s["jump_wait"] = 0.0 if keys.just_pressed("space") else s["jump_wait"] + dt
-    if on_ground:
-        s["vy"] = -2.0  # pressed onto the ground, so it follows slopes down
-    else:
-        s["vy"] -= GRAVITY * dt
-    if s["jump_wait"] <= JUMP_BUFFER and s["air_time"] <= COYOTE_TIME:
-        s["vy"] = JUMP
-        s["jump_wait"] = s["air_time"] = 99.0  # one jump per press
-
-    entity.character_velocity = (s["vx"], s["vy"], s["vz"])
-
-    # Turn to face where the keys point (forward is -z).
-    if TURN_SPEED > 0.0 and length > 0.0:
-        goal = math.atan2(-x, -z)
-        turn = (goal - s["yaw"] + math.pi) % math.tau - math.pi  # the short way
-        s["yaw"] += turn * min(1.0, TURN_SPEED * dt)
-        entity.transform.rotation_euler = (0.0, s["yaw"], 0.0)
+    entity.motor.move(x, z)  # forward is -z
+    if keys.just_pressed("space"):
+        entity.motor.jump()
 
     camera = ctx.camera
     if camera is not None:
-        follow(camera, entity, s, dt)
+        follow(camera, entity, ctx.time.delta)
 
 
-def approach(vx: float, vz: float, tx: float, tz: float, step: float) -> tuple[float, float]:
-    """(vx, vz) moved towards (tx, tz) by at most `step`."""
-    dx, dz = tx - vx, tz - vz
-    gap = math.hypot(dx, dz)
-    if gap <= step:
-        return tx, tz
-    return vx + dx / gap * step, vz + dz / gap * step
-
-
-def follow(camera: Camera, entity: Entity, s: dict, dt: float) -> None:
+def follow(camera: Camera, entity: Entity, dt: float) -> None:
     """Trails the player and looks a little ahead of where it walks."""
     p = entity.transform.position
+    v = entity.motor.velocity
     goal = (p[0] + CAMERA_OFFSET[0], p[1] + CAMERA_OFFSET[1], p[2] + CAMERA_OFFSET[2])
-    look = (p[0] + s["vx"] * CAMERA_LOOK_AHEAD, p[1] + 0.6, p[2] + s["vz"] * CAMERA_LOOK_AHEAD)
-    if not s["camera_placed"]:  # the first frame starts in place
-        s["camera_placed"] = True
+    look = (p[0] + v[0] * CAMERA_LOOK_AHEAD, p[1] + 0.6, p[2] + v[2] * CAMERA_LOOK_AHEAD)
+    if not entity.state["camera_placed"]:  # the first frame starts in place
+        entity.state["camera_placed"] = True
         camera.position = goal
         camera.look_at(look)
         return
@@ -498,7 +448,9 @@ Oberon calls `start` once and `update` every frame for each entity this
 script is attached to; `oberon run` and exported games do the same. Type
 `ctx.` or `entity.` for everything you can use, with docs.
 
-The numbers below set how it feels. Try changing them.
+The player's Character Motor does the running and jumping: select the
+Player and its settings are in the Inspector (speed, acceleration, air
+control, jump speed, gravity, coyote time, jump buffer). Try changing them.
 
 The Camera follows the entity called "Player" by itself: its Follow Camera
 2D component's Smoothing (how far behind it trails, in seconds) and Dead
@@ -514,53 +466,13 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:  # types for your editor; nothing is imported when it runs
     from automata.script_api import Context, Entity
 
-# Running
-SPEED = 6.0  # top speed (cells a second)
-ACCELERATION = 60.0  # how quickly it gets up to speed; higher is snappier
-DECELERATION = 80.0  # how quickly it stops when you let go
-AIR_CONTROL = 0.6  # how much of that steering it keeps in the air (0 to 1)
-
-# Jumping
-JUMP = 11.0  # take-off speed
-GRAVITY = 28.0
-COYOTE_TIME = 0.1  # seconds after running off a ledge it can still jump
-JUMP_BUFFER = 0.12  # seconds a jump pressed just before landing still counts
-
-
-def start(entity: Entity, ctx: Context) -> None:
-    s = entity.state
-    s["vx"] = s["vy"] = 0.0
-    s["air_time"] = 0.0  # seconds since it last stood on something
-    s["jump_wait"] = 99.0  # seconds since Space was pressed
-
 
 def update(entity: Entity, ctx: Context) -> None:
     keys = ctx.input
-    dt = ctx.time.delta
-    s = entity.state
     x = keys.axis("a", "d") + keys.axis("arrow_left", "arrow_right")
-    x = max(-1.0, min(1.0, x))
-
-    # Run: ease the velocity towards where the keys point.
-    on_ground = entity.grounded and s["vy"] <= 0.0
-    steer = 1.0 if on_ground else AIR_CONTROL
-    rate = (ACCELERATION if x != 0.0 else DECELERATION) * steer * dt
-    goal = x * SPEED
-    s["vx"] = min(s["vx"] + rate, goal) if s["vx"] < goal else max(s["vx"] - rate, goal)
-
-    # Jump: a press counts for a moment before landing (the buffer) and
-    # just after leaving a ledge (coyote time).
-    s["air_time"] = 0.0 if on_ground else s["air_time"] + dt
-    s["jump_wait"] = 0.0 if keys.just_pressed("space") else s["jump_wait"] + dt
-    if on_ground:
-        s["vy"] = -2.0  # pressed onto the ground, so it follows slopes down
-    else:
-        s["vy"] -= GRAVITY * dt
-    if s["jump_wait"] <= JUMP_BUFFER and s["air_time"] <= COYOTE_TIME:
-        s["vy"] = JUMP
-        s["jump_wait"] = s["air_time"] = 99.0  # one jump per press
-
-    entity.character_velocity = (s["vx"], s["vy"], 0.0)
+    entity.motor.move(x)
+    if keys.just_pressed("space"):
+        entity.motor.jump()
 
     # Face the way it runs.
     sprite = entity.sprite

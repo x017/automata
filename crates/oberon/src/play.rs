@@ -1433,6 +1433,10 @@ impl PlaySession {
                         .get::<&automata_physics::ForceZone>(entity)
                         .ok()
                         .map(|z| (*z).clone()),
+                    motor: world
+                        .get::<&automata_physics::CharacterMotor>(entity)
+                        .ok()
+                        .map(|m| (*m).clone()),
                     hit_volume: self.hit_volume_view(entity),
                     vehicle: world
                         .get::<&automata_physics::Vehicle>(entity)
@@ -1634,6 +1638,11 @@ impl PlaySession {
                     .and_then(|slot| slot.data.force_zone.as_mut())
                 {
                     edit.apply(z);
+                }
+            }
+            if let Some(edit) = &w.motor {
+                if let Ok(mut motor) = world.get::<&mut automata_physics::CharacterMotor>(entity) {
+                    edit.apply(&mut motor);
                 }
             }
             if let Some(edit) = &w.hit_volume {
@@ -2086,6 +2095,12 @@ impl PlaySession {
             }
             if world.get::<&automata_physics::Remote>(c.entity).is_ok() {
                 continue; // another machine moves it
+            }
+            if world
+                .get::<&automata_physics::CharacterMotor>(c.entity)
+                .is_ok()
+            {
+                continue; // its Character Motor sets the velocity
             }
             let (grounded, push, launch) = if c.two_d {
                 let p = &self.physics2d;

@@ -423,6 +423,9 @@ pub enum ComponentKind {
     Collider,
     /// Character controller (player movement in Play mode).
     Character,
+    /// Walks and jumps the character as its script asks
+    /// (`entity.motor.move(x, z)`, `entity.motor.jump()`).
+    Motor,
     /// Holds the entity's body to another entity's (or to the world).
     Joint,
     /// Pushes what's inside the entity's sensor collider: wind, currents,
@@ -472,7 +475,7 @@ pub enum ComponentKind {
 
 impl ComponentKind {
     /// Every addable component, in menu order.
-    pub const ALL: [Self; 39] = [
+    pub const ALL: [Self; 40] = [
         Self::Mesh,
         Self::Block,
         Self::Animation,
@@ -492,6 +495,7 @@ impl ComponentKind {
         Self::RigidBody,
         Self::Collider,
         Self::Character,
+        Self::Motor,
         Self::Joint,
         Self::ForceZone,
         Self::HitVolume,
@@ -537,6 +541,7 @@ impl ComponentKind {
             Self::RigidBody => "Rigidbody",
             Self::Collider => "Collider",
             Self::Character => "Character Controller",
+            Self::Motor => "Character Motor",
             Self::Joint => "Joint",
             Self::ForceZone => "Force Zone",
             Self::HitVolume => "Hit Volume",
@@ -582,6 +587,7 @@ impl ComponentKind {
             Self::RigidBody => data.rigid_body.is_some(),
             Self::Collider => data.collider_3d.is_some(),
             Self::Character => data.character_controller.is_some(),
+            Self::Motor => data.character_motor.is_some(),
             Self::Joint => data.joint.is_some(),
             Self::ForceZone => data.force_zone.is_some(),
             Self::HitVolume => data.hit_volume.is_some(),
@@ -709,6 +715,18 @@ impl ComponentKind {
                 });
                 data.character_velocity
                     .get_or_insert_with(automata_physics::CharacterVelocity::default);
+            }
+            Self::Motor => {
+                // A motor drives a character: side-on ones get the
+                // platformer feel.
+                Self::Character.add_to(data);
+                if data.character_motor.is_none() {
+                    data.character_motor = Some(if is_2d(data) {
+                        automata_physics::CharacterMotor::platformer()
+                    } else {
+                        automata_physics::CharacterMotor::default()
+                    });
+                }
             }
             Self::Joint => {
                 // A joint holds a body: give it a dynamic one and a collider.
@@ -868,6 +886,7 @@ impl ComponentKind {
                     .clone_from(&src.character_controller);
                 dst.character_velocity = src.character_velocity;
             }
+            Self::Motor => dst.character_motor.clone_from(&src.character_motor),
             Self::Joint => dst.joint.clone_from(&src.joint),
             Self::ForceZone => dst.force_zone.clone_from(&src.force_zone),
             Self::HitVolume => dst.hit_volume.clone_from(&src.hit_volume),
@@ -915,7 +934,9 @@ impl ComponentKind {
             Self::Character => {
                 data.character_controller = None;
                 data.character_velocity = None;
+                data.character_motor = None;
             }
+            Self::Motor => data.character_motor = None,
             Self::Joint => data.joint = None,
             Self::ForceZone => data.force_zone = None,
             Self::HitVolume => data.hit_volume = None,

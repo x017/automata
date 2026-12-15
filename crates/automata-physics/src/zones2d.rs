@@ -40,6 +40,10 @@ pub(super) struct ZoneState {
     forces: Map<Entity, Vec3>,
     /// Characters launched by an impulse zone this frame.
     launches: Map<Entity, Vec3>,
+    /// Launches no Character Motor has taken yet: kept across frames, as
+    /// motors run at the next step (scripts read `launches` the same
+    /// frame).
+    motor_launches: Map<Entity, Vec3>,
     /// What each character stood on after its last move, and its up.
     standing: Map<Entity, (ColliderHandle, Vec2)>,
 }
@@ -57,6 +61,7 @@ impl ZoneState {
     pub(super) fn forget(&mut self, entity: Entity) {
         self.forces.swap_remove(&entity);
         self.launches.swap_remove(&entity);
+        self.motor_launches.swap_remove(&entity);
         self.standing.swap_remove(&entity);
         self.zones.retain(|z| z.entity != entity);
         self.inside.retain(|(z, _)| *z != entity);
@@ -124,6 +129,12 @@ impl PhysicsWorld2D {
     #[must_use]
     pub fn launch(&self, entity: Entity) -> Option<Vec3> {
         self.zones.launches.get(&entity).copied()
+    }
+
+    /// The launches since Character Motors last took them (each taken
+    /// once).
+    pub(crate) fn take_motor_launches(&mut self) -> Map<Entity, Vec3> {
+        std::mem::take(&mut self.zones.motor_launches)
     }
 
     /// What the character `entity` is standing on, if anything (`None`
@@ -205,6 +216,12 @@ impl PhysicsWorld2D {
                 *self.zones.forces.entry(entity).or_insert(Vec3::ZERO) += accel;
                 if launch != Vec3::ZERO {
                     let had = self.zones.launches.entry(entity).or_insert(Vec3::ZERO);
+                    *had = launched(*had, launch);
+                    let had = self
+                        .zones
+                        .motor_launches
+                        .entry(entity)
+                        .or_insert(Vec3::ZERO);
                     *had = launched(*had, launch);
                 }
                 continue;

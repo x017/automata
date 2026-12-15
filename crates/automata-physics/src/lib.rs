@@ -15,7 +15,8 @@
 //!   forces as [`ContactForce`].
 //! - Queries ([`PhysicsWorld3D::cast_ray`], [`PhysicsWorld3D::cast_shape`])
 //!   and character controllers ([`CharacterController`] +
-//!   [`CharacterVelocity`]) work in both dimensions.
+//!   [`CharacterVelocity`]) work in both dimensions, and a
+//!   [`CharacterMotor`] walks and jumps a character as a player moves.
 //!
 //! The world itself is engine-side: game scripts never see Rapier types.
 //!
@@ -57,6 +58,7 @@ pub mod hit_volume_draw;
 pub mod joint;
 pub mod layers;
 pub mod model_shape;
+pub mod motor;
 pub mod one_way;
 pub mod particles;
 pub mod projectile;
@@ -86,6 +88,7 @@ pub use hit_volume_draw::{
 pub use joint::{Joint, JointEdit, JointKind, JointMotor, JointState};
 pub use layers::{CollisionLayers, DEFAULT_LAYER, MAX_LAYERS};
 pub use model_shape::{auto_model_shape, box_fill, collider_problem};
+pub use motor::{CharacterMotor, MotorContact, MotorEdit};
 pub use one_way::DropThrough;
 pub use particles::simulate_particles;
 pub use projectile::{
@@ -115,6 +118,7 @@ pub mod prelude {
     pub use crate::events::{ContactForce, PhysicsEvent};
     pub use crate::joint::{Joint, JointEdit, JointKind, JointMotor, JointState};
     pub use crate::layers::CollisionLayers;
+    pub use crate::motor::CharacterMotor;
     pub use crate::smoothing::{MotionSmoothing, PhysicsSettings};
     pub use crate::vehicle::{Vehicle, VehicleState, Wheel};
     pub use crate::world::{

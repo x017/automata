@@ -18,7 +18,7 @@ Everything still to build, phased and in order, is in
 
 ## Status
 
-**Version 0.1.1** ✅: every phase on the [roadmap](ROADMAP.md) is done
+**Version 0.1.2** ✅: every phase on the [roadmap](ROADMAP.md) is done
 (92 phases in twelve tracks, from graphics and animation to multiplayer,
 cutscenes, effects and streamed worlds). See [`CHANGELOG.md`](CHANGELOG.md)
 for what's in it and for how version numbers count.
@@ -99,7 +99,7 @@ wheel repair.
 
 ```console
 $ cargo run -p automata-core            # opens a 1280x720 window (Esc quits)
-INFO automata_core: automata initialized title="AUTOMATA" version="0.1.1"
+INFO automata_core: automata initialized title="AUTOMATA" version="0.1.2"
 INFO automata_core::app: entering main loop mode=Windowed(...)
 INFO automata_renderer: GPU adapter selected ...
 INFO automata_renderer: surface configured ...

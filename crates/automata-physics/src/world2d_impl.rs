@@ -738,6 +738,25 @@ impl PhysicsWorld2D {
                 .or_insert_with(|| controller_from_config(&config));
         }
 
+        // Character Motors decide the velocity of the characters that have
+        // one, from what their scripts asked.
+        let launches = self.take_motor_launches();
+        crate::motor::drive_motors(
+            scene,
+            dt,
+            |e| {
+                self.controllers.contains_key(&e)
+                    && self.entity_bodies.contains_key(&e)
+                    && !self.remote.contains(&e)
+            },
+            |e| crate::motor::MotorContact {
+                grounded: self.grounded.get(&e).copied().unwrap_or(false),
+                push: self.zone_force(e),
+                launch: launches.get(&e).copied(),
+                two_d: true,
+            },
+        );
+
         let mut moves = Vec::new();
         for (entity, velocity) in &mut scene.query::<(hecs::Entity, &CharacterVelocity)>() {
             if self.controllers.contains_key(&entity) && !self.remote.contains(&entity) {

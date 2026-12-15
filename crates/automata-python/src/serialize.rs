@@ -44,6 +44,7 @@ pub fn staged_to_entity_data(entity: &StagedEntity) -> EntityData {
             StagedComponent::Terrain(t) => data.terrain = Some(t.clone()),
             StagedComponent::Joint(j) => data.joint = Some(j.clone()),
             StagedComponent::ForceZone(z) => data.force_zone = Some(z.clone()),
+            StagedComponent::CharacterMotor(m) => data.character_motor = Some(m.settings()),
             StagedComponent::HitVolume(v) => data.hit_volume = Some(v.clone()),
             StagedComponent::Projectile(p) => data.projectile = Some(p.clone()),
             StagedComponent::FogVolume(f) => data.fog_volume = Some(*f),
@@ -75,6 +76,7 @@ pub fn staged_to_entity_data(entity: &StagedEntity) -> EntityData {
 }
 
 /// Converts one scene-file record back into a staged entity.
+#[allow(clippy::too_many_lines)] // one line per component type
 pub fn entity_data_to_staged(data: &EntityData) -> StagedEntity {
     let mut components = Vec::new();
     if let Some(t) = &data.transform {
@@ -108,6 +110,11 @@ pub fn entity_data_to_staged(data: &EntityData) -> StagedEntity {
     components.extend(data.terrain.clone().map(StagedComponent::Terrain));
     components.extend(data.joint.clone().map(StagedComponent::Joint));
     components.extend(data.force_zone.clone().map(StagedComponent::ForceZone));
+    components.extend(
+        data.character_motor
+            .clone()
+            .map(StagedComponent::CharacterMotor),
+    );
     components.extend(data.hit_volume.clone().map(StagedComponent::HitVolume));
     components.extend(data.projectile.clone().map(StagedComponent::Projectile));
     components.extend(data.fog_volume.map(StagedComponent::FogVolume));

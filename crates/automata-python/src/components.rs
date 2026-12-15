@@ -2391,6 +2391,8 @@ pub enum StagedComponent {
     Joint(automata_physics::Joint),
     /// Pushes what's inside the entity's sensor collider.
     ForceZone(automata_physics::ForceZone),
+    /// Walks and jumps the entity's character as its scripts ask.
+    CharacterMotor(automata_physics::CharacterMotor),
     /// Reports what it touches while it's active.
     HitVolume(automata_physics::HitVolume),
     /// How shots fired from its prefab fly.
@@ -2511,6 +2513,9 @@ pub fn extract_component(obj: &Bound<'_, PyAny>) -> PyResult<StagedComponent> {
     if let Ok(z) = obj.cast::<crate::zones::PyForceZone>() {
         return Ok(StagedComponent::ForceZone(z.get().inner()));
     }
+    if let Ok(m) = obj.cast::<crate::motor::PyCharacterMotor>() {
+        return Ok(StagedComponent::CharacterMotor(m.get().inner()));
+    }
     if let Ok(v) = obj.cast::<crate::hit_volumes::PyHitVolume>() {
         return Ok(StagedComponent::HitVolume(v.get().inner()));
     }
@@ -2568,7 +2573,7 @@ pub fn extract_component(obj: &Bound<'_, PyAny>) -> PyResult<StagedComponent> {
     let typename = obj.get_type().name()?.to_string();
     Err(PyTypeError::new_err(format!(
         "unsupported component type {typename}; expected Transform, Camera3D, Camera2D, \
-         RigidBody, Collider3D, Collider2D, CharacterController, CharacterVelocity, \
+         RigidBody, Collider3D, Collider2D, CharacterController, CharacterVelocity, CharacterMotor, \
          MeshRenderer, DirectionalLight, PointLight, SpotLight, Environment, PostShader, Water, \
          AudioSource, VideoPlayer, CutscenePlayer, Hidden, NetworkObject, ParticleEmitter, Animation, Grass, Scatter, Terrain, Joint, ForceZone, HitVolume, Projectile, FogVolume, Vehicle, \
          Attach, NavAgent, Navigation, NavLink, Ragdoll, Sprite, Tilemap, CameraFollow2D, Layers2D, Block, PrefabBrush, SnapPoint, or WorldStreamer"

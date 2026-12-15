@@ -371,6 +371,8 @@ pub enum Field {
     TwoD(crate::fields2d::Field2D),
     /// A Force Zone's number, or a collider's Surface Speed.
     Zone(crate::fields_zone::ZoneField),
+    /// A Character Motor's setting.
+    Motor(crate::fields_motor::MotorField),
     /// A Hit Volume's size or offset.
     Hit(crate::fields_hit::HitField),
     /// A Projectile's number.
@@ -927,6 +929,7 @@ pub fn get(data: &EntityData, field: Field) -> Option<f32> {
         F::Nav(_) | F::NavBake(_) => return nav_get(data, field),
         F::TwoD(f) => return crate::fields2d::get(data, f),
         F::Zone(f) => return crate::fields_zone::get(data, f),
+        F::Motor(f) => return crate::fields_motor::get(data, f),
         F::Hit(f) => return crate::fields_hit::get(data, f),
         F::Projectile(f) => return crate::fields_projectile::get(data, f),
         F::Vehicle(f) => return crate::fields_vehicle::get(data, f),
@@ -1097,6 +1100,7 @@ pub fn range(field: Field) -> (f32, f32) {
     match field {
         F::TwoD(f) => crate::fields2d::range(f),
         F::Zone(f) => crate::fields_zone::range(f),
+        F::Motor(f) => crate::fields_motor::range(f),
         F::Hit(f) => crate::fields_hit::range(f),
         F::Projectile(f) => crate::fields_projectile::range(f),
         F::Vehicle(f) => crate::fields_vehicle::range(f),
@@ -1264,6 +1268,7 @@ pub fn scrub_step(field: Field) -> f32 {
     match field {
         F::TwoD(f) => crate::fields2d::scrub_step(f),
         F::Zone(f) => crate::fields_zone::scrub_step(f),
+        F::Motor(f) => crate::fields_motor::scrub_step(f),
         F::Hit(f) => crate::fields_hit::scrub_step(f),
         F::Projectile(f) => crate::fields_projectile::scrub_step(f),
         F::Vehicle(f) => crate::fields_vehicle::scrub_step(f),
@@ -1819,6 +1824,7 @@ pub fn set(data: &mut EntityData, field: Field, value: f32) -> bool {
         F::Nav(_) | F::NavBake(_) => return nav_set(data, field, v),
         F::TwoD(f) => return crate::fields2d::set(data, f, v),
         F::Zone(f) => return crate::fields_zone::set(data, f, v),
+        F::Motor(f) => return crate::fields_motor::set(data, f, v),
         F::Hit(f) => return crate::fields_hit::set(data, f, v),
         F::Projectile(f) => return crate::fields_projectile::set(data, f, v),
         F::Vehicle(f) => return crate::fields_vehicle::set(data, f, v),

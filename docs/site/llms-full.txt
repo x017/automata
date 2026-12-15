@@ -5199,6 +5199,7 @@ for `entity` and `ctx`.
 | `entity.joint` | The entity's Joint while it runs, or `None`: `.angle`, `.value`, `.force`, `.attached`, `.broken`; set `.motor_target`, `.motor_speed`, `.limits`, `.enabled`, `.connected`. `on_joint_broken(entity, ctx)` runs when it snaps ([Physics → Joints](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/physics.md#joints)) |
 | `entity.hit_volume` | The entity's Hit Volume, or `None`: set `.active`, call `.restart()`; read `.name`, `.shape`, `.activations`, `.hits`. What it touches comes to `on_hit(entity, ctx, hit)` on its script and on the script of what it's attached to ([Physics → Hit volumes](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/physics.md#hit-volumes)) |
 | `entity.zone` | The entity's Force Zone, or `None`: `.kind`, `.falloff`; set `.enabled`, `.strength`, `.direction` ([Physics → Force Zones](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/physics.md#moving-platforms-conveyors-and-force-zones)) |
+| `entity.motor` | The entity's Character Motor, or `None`: `.move(x, z)`, `.jump()`, `.stop()`; read `.grounded`, `.moving`; read or set `.velocity` and its settings (`.speed`, `.jump_speed`, `.gravity` …) ([Physics → The character motor](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/physics.md#the-character-motor)) |
 | `entity.vehicle` | The entity's Vehicle, or `None`: set `.throttle`, `.steer`, `.brake` (or `.drive(t, s, b)`), read `.speed`, `.grounded`, `.steering`, `.wheels`. Setting an input turns its default controls off ([Physics → Vehicles](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/physics.md#vehicles)) |
 | `entity.zone_force`, `entity.launched`, `entity.ground` | What a character feels: the zones' push (m/s²), a jump pad's take-off velocity this frame (or `None`), and what it stands on (or `None`) |
 | `entity.visible` | Whether it's drawn and seen by raycasts; assign `False` to hide it and what's attached under it (its colliders still block). Cutscenes show and hide entities too ([Cutscenes](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/cutscenes.md#hidden-entities)) |
@@ -15924,7 +15925,8 @@ def update(entity, ctx):
 ```
 
 The engine's own controls in Oberon's Play (characters without a script)
-do this for you: wind drifts the hero, pads throw it.
+do this for you: wind drifts the hero, pads throw it. So does a
+[Character Motor](#the-character-motor).
 
 ### Force Zones in scripts
 
@@ -16460,6 +16462,59 @@ def on_update(self, ctx):
 `CharacterController` options (keyword-only): `snap_to_ground`,
 `autostep`, `max_slope_climb_angle`, `min_slope_slide_angle`,
 `offset`, `slide`, and `mode="normal"` (or `"autostep"`-friendly setups).
+
+## The character motor
+
+Most games want the same walk: ease up to speed and back down, steer less
+in the air, turn to face where it walks, forgive a jump pressed a moment
+late (coyote time) or early (a jump buffer), fall under gravity. A
+**Character Motor** does all of that in the engine, every physics step,
+so a character moves the same in Oberon's Play, `run_scene`, exported
+games and web builds, at any frame rate. Its script only says where to go:
+
+```python
+hero = (
+    at.Entity("Hero")
+    .add(at.Transform(position=(0, 1, 0)))
+    .add(at.RigidBody.kinematic_position())
+    .add(at.Collider3D.capsule(0.4, 0.3))
+    .add(at.CharacterController(snap_to_ground=0.2))
+    .add(at.CharacterMotor(speed=6.0))   # or CharacterMotor.platformer() side-on
+)
+```
+
+```python
+def update(entity, ctx):
+    keys = ctx.input
+    entity.motor.move(keys.axis("a", "d"), keys.axis("w", "s"))  # forward is -z
+    if keys.just_pressed("space"):
+        entity.motor.jump()
+```
+
+- `move(x, z)` walks along +X and +Z (each -1 to 1; longer is shortened
+  to 1, so diagonals aren't faster) until asked otherwise; `stop()` is
+  `move(0, 0)`. A side-on (2D) character uses `x` only: `move(x)`.
+- `jump()` jumps at once when it stands (or walked off a ledge less than
+  `coyote_time` ago), else as soon as it lands within `jump_buffer`.
+- `grounded`, `velocity` and `moving` tell how it's going. Setting
+  `velocity` is a knockback, a dash or a launch: it eases back to walking.
+- Its settings can change as it runs (`entity.motor.speed = 9` to
+  sprint): `speed`, `acceleration`, `deceleration`, `air_control` (0 to
+  1), `turn_speed` (0: never turns; 3D only), `jump_speed`, `gravity`,
+  `max_fall_speed`, `coyote_time`, `jump_buffer`.
+- Force Zones push it and jump pads throw it by themselves.
+
+`CharacterMotor()` has the `3d` new-project template's feel and
+`CharacterMotor.platformer()` the `2d` one's (quicker, higher jumps, harder
+falls, no turning). The motor sets the character's velocity every step, so
+it replaces writing `character_velocity` by hand; without a motor that
+still works as before. The key store reaches its settings too:
+`ctx.get("Hero:motor:speed")`.
+
+In Oberon, **Add Component → Character Motor** adds it (and a Character
+Controller, a body and a collider when they're missing); a 2D entity gets
+the platformer feel. Its section has a row per setting. `automata check`
+warns about a motor without a Character Controller.
 
 ## Common pitfalls
 

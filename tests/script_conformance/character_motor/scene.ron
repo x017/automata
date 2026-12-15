@@ -1,0 +1,152 @@
+(
+    version: 2,
+    entities: [
+        (
+            name: Some("Ground"),
+            transform: Some((
+                position: (0.0, -0.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (40.0, 1.0, 10.0),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Walker"),
+            transform: Some((
+                position: (0.0, 1.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            rigid_body: Some((
+                body_type: KinematicPosition,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Capsule(
+                    half_height: 0.4,
+                    radius: 0.3,
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+            character_controller: Some((
+                mode: Normal,
+                max_slope_climb_angle: 0.7853982,
+                min_slope_slide_angle: 0.5235988,
+                autostep_height: None,
+                snap_to_ground: Some(0.2),
+                offset: 0.05,
+                slide: true,
+            )),
+            character_motor: Some((
+                speed: 5.0,
+                acceleration: 40.0,
+                deceleration: 60.0,
+                air_control: 0.4,
+                turn_speed: 14.0,
+                jump_speed: 7.0,
+                gravity: 20.0,
+                max_fall_speed: 50.0,
+                coyote_time: 0.1,
+                jump_buffer: 0.12,
+            )),
+            script: Some((
+                path: "walker.py",
+            )),
+        ),
+        (
+            name: Some("Floor"),
+            transform: Some((
+                position: (0.0, 19.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            collider_2d: Some((
+                shape: Cuboid(
+                    extents: (40.0, 1.0),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Runner"),
+            transform: Some((
+                position: (0.0, 21.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            rigid_body: Some((
+                body_type: KinematicPosition,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_2d: Some((
+                shape: Capsule(
+                    half_height: 0.4,
+                    radius: 0.3,
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+            character_controller: Some((
+                mode: Normal,
+                max_slope_climb_angle: 0.7853982,
+                min_slope_slide_angle: 0.5235988,
+                autostep_height: None,
+                snap_to_ground: Some(0.2),
+                offset: 0.05,
+                slide: true,
+            )),
+            character_motor: Some((
+                speed: 6.0,
+                acceleration: 60.0,
+                deceleration: 80.0,
+                air_control: 0.6,
+                turn_speed: 0.0,
+                jump_speed: 11.0,
+                gravity: 28.0,
+                max_fall_speed: 50.0,
+                coyote_time: 0.1,
+                jump_buffer: 0.12,
+            )),
+            script: Some((
+                path: "runner.py",
+            )),
+        ),
+        (
+            name: Some("Watcher"),
+            transform: Some((
+                position: (0.0, 5.0, 5.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            script: Some((
+                path: "watcher.py",
+            )),
+        ),
+    ],
+)

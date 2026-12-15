@@ -493,7 +493,8 @@ being shoved:</p>
         ...                                <span class="tok-c"># what it stands on</span>
     entity.character_velocity = (s[<span class="tok-s">&quot;vx&quot;</span>], s[<span class="tok-s">&quot;vy&quot;</span>], <span class="tok-n">0</span>)</code></pre></div>
 <p>The engine's own controls in Oberon's Play (characters without a script)
-do this for you: wind drifts the hero, pads throw it.</p>
+do this for you: wind drifts the hero, pads throw it. So does a
+<a href="#the-character-motor">Character Motor</a>.</p>
 <h3 id="force-zones-in-scripts">Force Zones in scripts<a class="anchor" href="#force-zones-in-scripts" aria-label="Link to this section">#</a></h3>
 <p><code>entity.zone</code> is a zone's settings while the game runs: <code>kind</code>, <code>falloff</code>,
 and settable <code>enabled</code>, <code>strength</code> and <code>direction</code>. Switch a fan off with
@@ -871,6 +872,44 @@ slopes:</p>
 <p><code>CharacterController</code> options (keyword-only): <code>snap_to_ground</code>,
 <code>autostep</code>, <code>max_slope_climb_angle</code>, <code>min_slope_slide_angle</code>,
 <code>offset</code>, <code>slide</code>, and <code>mode=&quot;normal&quot;</code> (or <code>&quot;autostep&quot;</code>-friendly setups).</p>
+<h2 id="the-character-motor">The character motor<a class="anchor" href="#the-character-motor" aria-label="Link to this section">#</a></h2>
+<p>Most games want the same walk: ease up to speed and back down, steer less
+in the air, turn to face where it walks, forgive a jump pressed a moment
+late (coyote time) or early (a jump buffer), fall under gravity. A
+<strong>Character Motor</strong> does all of that in the engine, every physics step,
+so a character moves the same in Oberon's Play, <code>run_scene</code>, exported
+games and web builds, at any frame rate. Its script only says where to go:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>hero = (
+    at.Entity(<span class="tok-s">&quot;Hero&quot;</span>)
+    .add(at.Transform(position=(<span class="tok-n">0</span>, <span class="tok-n">1</span>, <span class="tok-n">0</span>)))
+    .add(at.RigidBody.kinematic_position())
+    .add(at.Collider3D.capsule(<span class="tok-n">0.4</span>, <span class="tok-n">0.3</span>))
+    .add(at.CharacterController(snap_to_ground=<span class="tok-n">0.2</span>))
+    .add(at.CharacterMotor(speed=<span class="tok-n">6.0</span>))   <span class="tok-c"># or CharacterMotor.platformer() side-on</span>
+)</code></pre></div>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">def</span> <span class="tok-f">update</span>(entity, ctx):
+    keys = ctx.input
+    entity.motor.move(keys.axis(<span class="tok-s">&quot;a&quot;</span>, <span class="tok-s">&quot;d&quot;</span>), keys.axis(<span class="tok-s">&quot;w&quot;</span>, <span class="tok-s">&quot;s&quot;</span>))  <span class="tok-c"># forward is -z</span>
+    <span class="tok-k">if</span> keys.just_pressed(<span class="tok-s">&quot;space&quot;</span>):
+        entity.motor.jump()</code></pre></div>
+<ul><li><code>move(x, z)</code> walks along +X and +Z (each -1 to 1; longer is shortened
+to 1, so diagonals aren't faster) until asked otherwise; <code>stop()</code> is
+<code>move(0, 0)</code>. A side-on (2D) character uses <code>x</code> only: <code>move(x)</code>.</li><li><code>jump()</code> jumps at once when it stands (or walked off a ledge less than
+<code>coyote_time</code> ago), else as soon as it lands within <code>jump_buffer</code>.</li><li><code>grounded</code>, <code>velocity</code> and <code>moving</code> tell how it's going. Setting
+<code>velocity</code> is a knockback, a dash or a launch: it eases back to walking.</li><li>Its settings can change as it runs (<code>entity.motor.speed = 9</code> to
+sprint): <code>speed</code>, <code>acceleration</code>, <code>deceleration</code>, <code>air_control</code> (0 to
+1), <code>turn_speed</code> (0: never turns; 3D only), <code>jump_speed</code>, <code>gravity</code>,
+<code>max_fall_speed</code>, <code>coyote_time</code>, <code>jump_buffer</code>.</li><li>Force Zones push it and jump pads throw it by themselves.</li></ul>
+<p><code>CharacterMotor()</code> has the <code>3d</code> new-project template's feel and
+<code>CharacterMotor.platformer()</code> the <code>2d</code> one's (quicker, higher jumps, harder
+falls, no turning). The motor sets the character's velocity every step, so
+it replaces writing <code>character_velocity</code> by hand; without a motor that
+still works as before. The key store reaches its settings too:
+<code>ctx.get(&quot;Hero:motor:speed&quot;)</code>.</p>
+<p>In Oberon, <strong>Add Component → Character Motor</strong> adds it (and a Character
+Controller, a body and a collider when they're missing); a 2D entity gets
+the platformer feel. Its section has a row per setting. <code>automata check</code>
+warns about a motor without a Character Controller.</p>
 <h2 id="common-pitfalls">Common pitfalls<a class="anchor" href="#common-pitfalls" aria-label="Link to this section">#</a></h2>
 <ul><li><strong>Bodies stutter on a fast screen:</strong> check the scene's Physics Settings
 haven't turned Smooth Motion off.</li><li><strong>Something passes through what it should hit:</strong> check the two layers
@@ -901,7 +940,7 @@ try <code>friction(0.2)</code> on the wall or clamp velocity yourself.</li></ul>
     <footer class="pager"><a class="prev" href="touch-controls.html"><small>Previous</small>Touch controls</a><a class="next" href="events-and-resources.html"><small>Next</small>Events &amp; resources</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/guides/physics.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#bodies">Bodies</a></li><li class="l3"><a href="#body-settings">Body settings</a></li><li class="l2"><a href="#colliders">Colliders</a></li><li class="l3"><a href="#colliders-from-models">Colliders from models</a></li><li class="l2"><a href="#physics-rate-and-smooth-motion">Physics rate and smooth motion</a></li><li class="l2"><a href="#collision-layers">Collision layers</a></li><li class="l2"><a href="#one-way-platforms">One-way platforms</a></li><li class="l2"><a href="#2d-shapes">2D shapes</a></li><li class="l2"><a href="#the-per-frame-toolbox">The per-frame toolbox</a></li><li class="l2"><a href="#asking-about-shapes">Asking about shapes</a></li><li class="l2"><a href="#show-colliders">Show Colliders</a></li><li class="l2"><a href="#water">Water</a></li><li class="l3"><a href="#ripples-and-wakes">Ripples and wakes</a></li><li class="l3"><a href="#splashes-and-spray">Splashes and spray</a></li><li class="l2"><a href="#joints">Joints</a></li><li class="l3"><a href="#joints-in-scripts">Joints in scripts</a></li><li class="l3"><a href="#joints-in-oberon">Joints in Oberon</a></li><li class="l2"><a href="#moving-platforms-conveyors-and-force-zones">Moving platforms, conveyors and Force Zones</a></li><li class="l3"><a href="#force-zones-in-scripts">Force Zones in scripts</a></li><li class="l3"><a href="#force-zones-in-oberon">Force Zones in Oberon</a></li><li class="l2"><a href="#hit-volumes">Hit volumes</a></li><li class="l3"><a href="#hit-volumes-in-scripts">Hit volumes in scripts</a></li><li class="l3"><a href="#hit-volumes-in-oberon">Hit volumes in Oberon</a></li><li class="l2"><a href="#projectiles">Projectiles</a></li><li class="l3"><a href="#projectiles-in-scripts">Projectiles in scripts</a></li><li class="l3"><a href="#projectiles-in-oberon">Projectiles in Oberon</a></li><li class="l2"><a href="#vehicles">Vehicles</a></li><li class="l3"><a href="#vehicles-in-scripts">Vehicles in scripts</a></li><li class="l3"><a href="#vehicles-in-oberon">Vehicles in Oberon</a></li><li class="l2"><a href="#deterministic-physics-and-snapshots">Deterministic physics and snapshots</a></li><li class="l2"><a href="#replays">Replays</a></li><li class="l2"><a href="#the-character-controller">The character controller</a></li><li class="l2"><a href="#common-pitfalls">Common pitfalls</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#bodies">Bodies</a></li><li class="l3"><a href="#body-settings">Body settings</a></li><li class="l2"><a href="#colliders">Colliders</a></li><li class="l3"><a href="#colliders-from-models">Colliders from models</a></li><li class="l2"><a href="#physics-rate-and-smooth-motion">Physics rate and smooth motion</a></li><li class="l2"><a href="#collision-layers">Collision layers</a></li><li class="l2"><a href="#one-way-platforms">One-way platforms</a></li><li class="l2"><a href="#2d-shapes">2D shapes</a></li><li class="l2"><a href="#the-per-frame-toolbox">The per-frame toolbox</a></li><li class="l2"><a href="#asking-about-shapes">Asking about shapes</a></li><li class="l2"><a href="#show-colliders">Show Colliders</a></li><li class="l2"><a href="#water">Water</a></li><li class="l3"><a href="#ripples-and-wakes">Ripples and wakes</a></li><li class="l3"><a href="#splashes-and-spray">Splashes and spray</a></li><li class="l2"><a href="#joints">Joints</a></li><li class="l3"><a href="#joints-in-scripts">Joints in scripts</a></li><li class="l3"><a href="#joints-in-oberon">Joints in Oberon</a></li><li class="l2"><a href="#moving-platforms-conveyors-and-force-zones">Moving platforms, conveyors and Force Zones</a></li><li class="l3"><a href="#force-zones-in-scripts">Force Zones in scripts</a></li><li class="l3"><a href="#force-zones-in-oberon">Force Zones in Oberon</a></li><li class="l2"><a href="#hit-volumes">Hit volumes</a></li><li class="l3"><a href="#hit-volumes-in-scripts">Hit volumes in scripts</a></li><li class="l3"><a href="#hit-volumes-in-oberon">Hit volumes in Oberon</a></li><li class="l2"><a href="#projectiles">Projectiles</a></li><li class="l3"><a href="#projectiles-in-scripts">Projectiles in scripts</a></li><li class="l3"><a href="#projectiles-in-oberon">Projectiles in Oberon</a></li><li class="l2"><a href="#vehicles">Vehicles</a></li><li class="l3"><a href="#vehicles-in-scripts">Vehicles in scripts</a></li><li class="l3"><a href="#vehicles-in-oberon">Vehicles in Oberon</a></li><li class="l2"><a href="#deterministic-physics-and-snapshots">Deterministic physics and snapshots</a></li><li class="l2"><a href="#replays">Replays</a></li><li class="l2"><a href="#the-character-controller">The character controller</a></li><li class="l2"><a href="#the-character-motor">The character motor</a></li><li class="l2"><a href="#common-pitfalls">Common pitfalls</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
 </div>
 </body>
 </html>
