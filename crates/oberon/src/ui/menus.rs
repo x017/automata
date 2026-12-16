@@ -63,7 +63,7 @@ pub enum DialogKind {
     OpenScript,
     /// Create a new Python script file.
     NewScript,
-    /// Create a new UI document (`ui/<name>.ui.ron`).
+    /// Create a new UI document (`ui/<name>.ui.ron` or `.ui.json`).
     NewUiScreen,
     /// Create a new material file (`materials/<name>.mat.ron`).
     NewMaterial,

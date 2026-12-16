@@ -1,4 +1,4 @@
-//! The UI editor: a `ui/<name>.ui.ron` document opens as a canvas showing
+//! The UI editor: a `ui/<name>.ui.ron` (or `.ui.json`) document opens as a canvas showing
 //! the screen the way the game draws it, its widget tree, and the selected
 //! widget's properties, instead of as text.
 //!

@@ -585,7 +585,7 @@ const UI_SCREEN: &[Member] = &[
     with_arg(meth(
         "set",
         "(widget, value) -> None",
-        "Sets a widget of its ui/<name>.ui.ron by name: a label's text, a progress bar's or slider's value, a toggle's state.",
+        "Sets a widget of its ui/<name>.ui.ron (or .ui.json) by name: a label's text, a progress bar's or slider's value, a toggle's state.",
         None,
     ), ArgKind::Widget),
     with_arg(meth(
@@ -669,7 +669,7 @@ const SCREENS: &[Member] = &[
     with_arg(meth(
         "show",
         "(name, *, modal=None, pause=None, escape=None) -> None",
-        "Shows a screen on top (its show animation plays). Modal screens take the UI's input; Escape closes them. Options left out come from its ui/<name>.ui.ron, else modal, not paused, closed by Escape.",
+        "Shows a screen on top (its show animation plays). Modal screens take the UI's input; Escape closes them. Options left out come from its ui/<name>.ui.ron (or .ui.json), else modal, not paused, closed by Escape.",
         None,
     ), ArgKind::Screen),
     with_arg(meth("hide", "(name) -> None", "Hides a screen (after its hide animation).", None), ArgKind::Screen),
@@ -801,7 +801,7 @@ const UI: &[Member] = &[
     with_arg(meth(
         "screen",
         "(name) -> UiScreen",
-        "A screen: truthy while it's shown (widgets drawn after it belong to it); set() / clicked() reach its ui/<name>.ui.ron widgets by name.",
+        "A screen: truthy while it's shown (widgets drawn after it belong to it); set() / clicked() reach its ui/<name>.ui.ron (or .ui.json) widgets by name.",
         Some(Ty::UiScreen),
     ), ArgKind::Screen),
     meth(
