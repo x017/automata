@@ -23,6 +23,61 @@ build it is" under 0.1.1.
 The version is set once, in `[workspace.package]` in `Cargo.toml`. Every
 crate and the Python wheel (`automata-engine`) take it from there.
 
+## 0.1.4: a first game in 30 minutes, three small games, clearer errors
+
+- **[Your first game in 30 minutes](docs/wiki/tutorials/first-game.md).**
+  A new tutorial goes from `oberon new` to *Gem Dash*: collect five gems
+  before the clock runs out. Along the way it covers a prefab and
+  spawning, attributes, a HUD, starting over, reading an error on
+  purpose, a test, and an export. It is linked from the README, the wiki
+  home, the Oberon manual, Installing, and the tutorials index (as "Start
+  here").
+- **CI follows the tutorial the way a reader would.** The new
+  `scripts/check_tutorial.py` reads `<!-- check: … -->` comments in the
+  page. It runs `oberon new`, writes and edits the files exactly as the
+  page shows them, plays the game headless and in Play (`oberon bench`),
+  checks that the deliberate mistake prints the error the page shows,
+  runs `oberon test`, and compares the finished project with
+  [`examples/oberon/gem_dash`](examples/oberon/gem_dash). If the page or
+  the engine drifts, the "First-game tutorial, step by step" CI step
+  fails.
+- **Three small example games, each with a README and tests:**
+  - [`gem_dash`](examples/oberon/gem_dash): the tutorial's game.
+  - [`dodge_ball`](examples/oberon/dodge_ball): dodge or jump the balls
+    rolling across an arena as they come faster. It adds lives,
+    randomness, messages between scripts (`ctx.publish`), and a saved
+    best time.
+  - [`brick_break`](examples/oberon/brick_break): the classic, in 2D,
+    built on the 2D template. It adds a paddle, a bouncing ball, levels,
+    and a grid of spawned bricks.
+- **Clearer script errors** in `oberon run`, `oberon test`, `run_scene`,
+  Oberon's Play Console, and exported games:
+  - The report names the hook and the entity (`error in update(Player):`)
+    and shows only your own files, with paths from the project, not the
+    engine's frames.
+  - It ends with a `hint:` for the usual first mistakes:
+    - a misspelt name (`did you mean 'transform'?`, also for entity
+      names, keys, and attributes);
+    - `entity.position` (it's on the transform);
+    - changing a tuple in place;
+    - adding tuples;
+    - a missing `import math`;
+    - a `state` value read before it's set;
+    - `ctx` used outside a hook;
+    - a hook with the wrong arguments;
+    - a value that's None (with the usual reasons, such as a spawned
+      entity having no components until its first frame);
+    - a package that isn't installed.
+  - The engine no longer logs the same error again as an `ERROR` line.
+  - New warnings:
+    - a misspelt hook (`def udpate`), when the script loads;
+    - setting something entities don't have (`entity.positon = …`),
+      once.
+  - Setting an attribute to a value it can't hold (a pair of numbers, a
+    dict) now fails on the line that sets it and says what attributes
+    can hold. It used to fail later, inside the engine.
+  - See [Errors](docs/wiki/oberon/scripting.md#errors).
+
 ## 0.1.3: faster Play, and a speed check in CI
 
 - **Oberon's Play sends scripts only what changed.** Play runs scripts in

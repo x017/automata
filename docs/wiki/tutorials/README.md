@@ -4,6 +4,22 @@ These are hands-on walkthroughs, and each one ends with something that
 runs. Do them in order the first time; later tutorials assume the earlier
 ones.
 
+## Start here
+
+| Tutorial | You'll learn | Time |
+|---|---|---|
+| [Your first game in 30 minutes](first-game.md) | `oberon new`, scripts, prefabs and spawning, attributes, a HUD, reading an error, tests, export | 30 min |
+
+It ends with *Gem Dash*, in
+[`examples/oberon/gem_dash/`](../../../examples/oberon/gem_dash). CI
+follows the page step by step from `oberon new`, the way a reader would
+(`scripts/check_tutorial.py`). Two more small games are there to read and
+change next, each with tests:
+[`dodge_ball`](../../../examples/oberon/dodge_ball) (a 3D arena: lives,
+randomness, messages, a saved best time) and
+[`brick_break`](../../../examples/oberon/brick_break) (2D: a paddle, a
+bouncing ball, levels).
+
 ## Oberon track
 
 You build in the editor and write small Python behaviour scripts.

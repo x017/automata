@@ -1,0 +1,36 @@
+// Export settings for automata-cli and Oberon (Build → Build Settings).
+BuildConfig(
+    name: "Dodge Ball",
+    version: "0.1.0",
+    start_scene: Some("level.ron"),
+    main_script: None,
+    resolution: (1280, 720),
+    targets: [
+        Linux,
+        Windows,
+    ],
+    output: "build",
+    archive: true,
+    exclude: [
+        "tests/",
+    ],
+    touch_controls: None,
+    android: AndroidConfig(
+        package: "",
+        version_code: 1,
+    ),
+    macos: MacOsConfig(
+        bundle_id: "",
+        icon: "",
+    ),
+    steam: SteamConfig(
+        app_id: 0,
+        sdk: "",
+        restart: false,
+    ),
+    server: ServerConfig(
+        port: 7777,
+        max_players: 8,
+        name: "",
+    ),
+)

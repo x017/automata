@@ -28,7 +28,8 @@ interpreter needs only the standard library.
 To start a project from the command line, run `oberon new mygame`. That
 gives you a level, a typed starter script, tests, and a `.venv` with the
 engine and a language server. [The `oberon` command](command-line.md) covers
-this and `oberon run`, `test`, `export` and `doctor`.
+this and `oberon run`, `test`, `export` and `doctor`. New to it all?
+[Your first game in 30 minutes](../tutorials/first-game.md) starts there.
 
 ## The manual
 

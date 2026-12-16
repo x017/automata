@@ -914,7 +914,15 @@ if frames:
 if headless:
     options["headless"] = True
     options["fixed_delta"] = 1 / 60
-ran = automata.run_scene(scene, **options)
+try:
+    ran = automata.run_scene(scene, **options)
+except Exception as e:
+    # A script's error: its own lines, the error and a hint, not the
+    # engine's frames (older engines have no script_error).
+    text = getattr(automata.scripting, "script_error", lambda e: None)(e)
+    if text is None:
+        raise
+    sys.exit(text)
 if headless:
     print(f"ran {ran} frames")
 "#;

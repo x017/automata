@@ -18,7 +18,7 @@ Everything still to build, phased and in order, is in
 
 ## Status
 
-**Version 0.1.3** ✅: every phase on the [roadmap](ROADMAP.md) is done
+**Version 0.1.4** ✅: every phase on the [roadmap](ROADMAP.md) is done
 (92 phases in twelve tracks, from graphics and animation to multiplayer,
 cutscenes, effects and streamed worlds). See [`CHANGELOG.md`](CHANGELOG.md)
 for what's in it and for how version numbers count.
@@ -50,7 +50,9 @@ curl -fsSL https://github.com/x017/automata/releases/download/oberon/install.sh 
 irm https://github.com/x017/automata/releases/download/oberon/install.ps1 | iex
 ```
 
-Then run `oberon new mygame`. Run `oberon self update` to update, and
+Then run `oberon new mygame`, or follow
+[Your first game in 30 minutes](docs/wiki/tutorials/first-game.md) from
+there to a small finished game. Run `oberon self update` to update, and
 `oberon projects` and `oberon pythons` to manage your projects and their
 Python ([Installing Oberon](docs/wiki/oberon/installing.md)). From source:
 
@@ -99,7 +101,7 @@ wheel repair.
 
 ```console
 $ cargo run -p automata-core            # opens a 1280x720 window (Esc quits)
-INFO automata_core: automata initialized title="AUTOMATA" version="0.1.3"
+INFO automata_core: automata initialized title="AUTOMATA" version="0.1.4"
 INFO automata_core::app: entering main loop mode=Windowed(...)
 INFO automata_renderer: GPU adapter selected ...
 INFO automata_renderer: surface configured ...

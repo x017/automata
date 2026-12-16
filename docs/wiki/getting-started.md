@@ -3,6 +3,11 @@
 This page takes you from a fresh checkout to a window on screen, and ends
 with the two problems everyone hits once.
 
+> **Making a game, not building the engine?** Install Oberon with one line
+> ([Installing Oberon](oberon/installing.md)) and follow
+> [Your first game in 30 minutes](tutorials/first-game.md). This page is
+> for working from a checkout of the repository.
+
 ## Requirements
 
 | Requirement | Why |

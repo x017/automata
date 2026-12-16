@@ -26,6 +26,9 @@ cd mygame
 oberon open
 ```
 
+[Your first game in 30 minutes](../tutorials/first-game.md) carries on from
+here.
+
 macOS has no download yet. [Build it from source](../../../README.md#building).
 
 ## What the installers do

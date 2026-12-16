@@ -43,9 +43,10 @@ Hello().run()
 
 ## Where to go
 
-**New here?** Follow the [tutorials](tutorials/README.md). The Oberon track
-takes you from an empty scene to a tested, shippable game in about two
-hours.
+**New here?** Start with [Your first game in 30 minutes](tutorials/first-game.md):
+from `oberon new` to a small finished game, with tests and a build. Then
+follow the [tutorials](tutorials/README.md). The Oberon track takes you
+from an empty scene to a tested, shippable game in about two hours.
 
 ### Oberon (the editor)
 

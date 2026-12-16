@@ -73,8 +73,10 @@ import importlib.util
 import hashlib
 import json
 import math
+import numbers
 import os
 import random
+import re
 import sys
 import time
 import traceback
@@ -608,6 +610,26 @@ class Camera:
         return f"Camera(position={self.position}, target={self.target}, fov={self.fov})"
 
 
+def _attribute_value(key, value):
+    """``value`` as an attribute holds it, or a ``TypeError`` that says what
+    attributes can hold, raised here (on the script's line) rather than
+    when the engine applies the frame."""
+    if isinstance(value, (bool, int, float, str)):
+        return value
+    v = _tuple(value)
+    if (isinstance(v, tuple) and len(v) in (3, 4)
+            and all(isinstance(n, numbers.Real) for n in v)):
+        return v
+    if isinstance(v, tuple) and all(isinstance(n, numbers.Real) for n in v):
+        what = (f"{len(v)} numbers; vectors are 3 numbers (x, y, z) and colours 4 "
+                f"(r, g, b, a), so add a 0.0 or use one attribute per number")
+    else:
+        what = (f"a {type(value).__name__}; keep values like that in entity.state, "
+                f"which takes anything")
+    raise TypeError(f"attribute {key!r} can't hold {value!r}: attributes hold a bool, int, "
+                    f"float, str, or 3 or 4 numbers, and this is {what}")
+
+
 class Attributes(dict):
     """`entity.attributes`: a dict whose edits are written back."""
 
@@ -618,8 +640,15 @@ class Attributes(dict):
     def _touch(self):
         self._e._dirty.add("attrs")
 
+    def __missing__(self, key):
+        # The closest name it does have rides along for explain()'s hint.
+        error = KeyError(key)
+        if isinstance(key, str):
+            error.near = _near(key, [k for k in self if isinstance(k, str)])
+        raise error
+
     def __setitem__(self, key, value):
-        super().__setitem__(key, _tuple(value))
+        super().__setitem__(key, _attribute_value(key, value))
         self._touch()
 
     def __delitem__(self, key):
@@ -627,7 +656,8 @@ class Attributes(dict):
         self._touch()
 
     def update(self, *args, **kwargs):
-        super().update(*args, **kwargs)
+        for key, value in dict(*args, **kwargs).items():
+            super().__setitem__(key, _attribute_value(key, value))
         self._touch()
 
     def pop(self, *args):
@@ -1758,6 +1788,13 @@ class Entity:
     between frames, and every script sees the same handle (and its writes).
     """
 
+    def __setattr__(self, name, value):
+        # entity.positon = ... would otherwise just make a new Python
+        # attribute that nothing reads: say so, once per line.
+        if name[0] != "_" and name not in _ENTITY_FIELDS and name not in self.__dict__:
+            _unknown_entity_attribute(self, name)
+        object.__setattr__(self, name, value)
+
     def __init__(self, host, entity_id):
         self._host = host
         self.id = entity_id
@@ -2762,6 +2799,11 @@ class TouchControls:
 
 #: How long a press stays in the input buffer at most (real seconds).
 _BUFFER_KEEP = 5.0
+
+
+#: What scripts may set on an entity handle (the rest warn).
+_ENTITY_FIELDS = frozenset(
+    [n for n in dir(Entity) if not n.startswith("_")] + ["id", "name", "script", "state"])
 
 
 class Input:
@@ -7511,7 +7553,7 @@ class SceneView:
     def __getitem__(self, name):
         e = self.find(name)
         if e is None:
-            raise KeyError(f"no entity named {name!r}")
+            raise KeyError(f"no entity named {name!r}{_entity_suggestion(name, self._host._by_name)}")
         return e
 
     def __iter__(self):
@@ -7656,6 +7698,45 @@ class Subscription:
 
 def _wild(text):
     return any(c in text for c in "*?[")
+
+
+def _entity_suggestion(name, names):
+    """``; did you mean 'Player'?`` for a scene lookup that found nothing."""
+    if not isinstance(name, str):
+        return ""
+    starting = sorted(n for n in names if n.startswith(name))
+    if starting:
+        shown = ", ".join(repr(n) for n in starting[:3]) + (", ..." if len(starting) > 3 else "")
+        return (f"; there are {shown}: get them all with "
+                f"[e for e in ctx.scene if e.name.startswith({name!r})]")
+    return _did_you_mean(name, names)
+
+
+_ENTITY_WARNED: set = set()
+
+
+def _unknown_entity_attribute(entity, name):
+    """Warns that a script set ``entity.<name>``, which isn't an entity's."""
+    frame = sys._getframe(2)
+    key = (frame.f_code.co_filename, frame.f_lineno, name)
+    if key in _ENTITY_WARNED:
+        return
+    _ENTITY_WARNED.add(key)
+    if name in ("position", "rotation", "rotation_euler", "scale"):
+        tip = f"use entity.transform.{name}"
+    else:
+        near = difflib.get_close_matches(name, sorted(_ENTITY_FIELDS), n=1, cutoff=0.7)
+        tip = (f"did you mean entity.{near[0]}?" if near else
+               f"keep your own values in entity.state[{name!r}] (this script's) or "
+               f"entity.attributes[{name!r}] (every script's, shown in the Inspector)")
+    message = (f"{os.path.basename(frame.f_code.co_filename)}:{frame.f_lineno}: entities have "
+               f"no {name!r}, so setting entity.{name} changes nothing in the game; {tip}")
+    host = entity.__dict__.get("_host")
+    backend = getattr(host, "backend", None)
+    if backend is not None:
+        backend.log("warn", message)
+    else:
+        print(message, file=sys.stderr)
 
 
 def _did_you_mean(word, options):
@@ -12692,9 +12773,206 @@ class Backend:
     def extra(self, owner, name):
         """Engine-only members (``ctx.events``, ``ctx.physics.apply_impulse``…)."""
         where = "ctx" if owner == "ctx" else f"ctx.{owner}"
+        near = _near(name, _public(_EXTRA_OWNERS.get(owner, object)))
+        if near is not None:
+            raise AttributeError(f"{where} has no {name!r}; did you mean {near!r}?")
         raise AttributeError(
             f"{where}.{name} isn't available here (engine extras need run_scene)"
         )
+
+
+# --- clearer script errors ---------------------------------------------------
+
+#: The functions a behaviour script can have, with the arguments each gets.
+HOOKS = {
+    "start": "entity, ctx",
+    "update": "entity, ctx",
+    "stop": "entity, ctx",
+    "on_hit": "entity, ctx, hit",
+    "on_animation_event": "entity, ctx, name",
+    "on_joint_broken": "entity, ctx",
+}
+
+_TUPLE_HINT = ("positions, rotations and other vectors are tuples of numbers, which "
+               "can't be changed in place: read them as x, y, z = "
+               "entity.transform.position and set a whole new one, as in "
+               "entity.transform.position = (x + 1.0, y, z)")
+_TUPLE_MATHS_HINT = ("vectors are plain tuples, so + joins them and * repeats them: "
+                     "do the maths one number at a time, as in "
+                     "(a[0] + b[0], a[1] + b[1], a[2] + b[2])")
+_NONE_HINT = ("the value before the dot is None. ctx.scene.find(name) is None when no "
+              "entity has that name, ctx.camera when the scene has no camera, an entity "
+              "just spawned has no components until its first frame, and a function "
+              "gives None when it has no return")
+_STORES = {
+    "state": ("entity.state", "this script's own values"),
+    "attributes": ("entity.attributes", "values every script (and the Inspector) can see"),
+    "save": ("ctx.save", "what's kept between runs"),
+}
+_STDLIB_IMPORTS = ("math", "random", "time", "json", "os", "sys", "itertools", "functools",
+                   "collections", "dataclasses", "enum", "statistics", "colorsys")
+_NO_ATTRIBUTE = re.compile(r"^'(\w+)' object has no attribute '(\w+)'")
+_HOOK_CALL = re.compile(r"^(\w+)\(\) (?:takes|missing)")
+
+
+def _api_type(name):
+    """This module's public class called ``name`` (``"Transform"``), if any."""
+    found = globals().get(name)
+    return found if isinstance(found, type) and not name.startswith("_") else None
+
+
+def _public(obj):
+    return [n for n in dir(obj) if not n.startswith("_")]
+
+
+def _near(word, options):
+    near = difflib.get_close_matches(word, sorted(set(options)), n=1, cutoff=0.6)
+    return near[0] if near else None
+
+
+def misspelled_hooks(module) -> list[tuple[str, str]]:
+    """``(name, hook)`` for each function in ``module`` that looks like a
+    misspelt hook (``udpate``, ``Start``), which nothing would call."""
+    found = []
+    defined = vars(module)
+    for name, value in defined.items():
+        if (name in HOOKS or name.startswith("_") or not isinstance(value, types.FunctionType)
+                or value.__module__ != module.__name__):
+            continue
+        low = name.lower()
+        if low in HOOKS:
+            hook = low
+        else:
+            hook = next((h for h in difflib.get_close_matches(low, HOOKS, n=1, cutoff=0.8)
+                         if abs(len(h) - len(low)) <= 1 and h not in low), None)
+        if hook is not None and hook not in defined:
+            found.append((name, hook))
+    return found
+
+
+def explain(exc: BaseException, line: str | None = None,
+            names: Iterable[str] = ()) -> str | None:
+    """A plain-words hint for a script error, or None when there's nothing
+    to add. ``line`` is the source line that failed and ``names`` the
+    names it could see (for a ``NameError``)."""
+    line = line or ""
+    text = str(exc.args[0]) if exc.args else ""
+    if isinstance(exc, ModuleNotFoundError):
+        name = (exc.name or "").split(".")[0]
+        if name:
+            return (f"{name} isn't installed in this project's Python: "
+                    f"run `oberon pip install {name}` (pip names can differ from import names)")
+        return None
+    if isinstance(exc, NameError):
+        name = getattr(exc, "name", None)
+        if not name:
+            m = re.match(r"name '(\w+)' is not defined", text)
+            name = m.group(1) if m else None
+        if name is None:
+            return None
+        if name in ("entity", "ctx"):
+            return (f"{name} only exists inside the functions Oberon calls, such as "
+                    f"update(entity, ctx): pass it on to your own functions as an argument")
+        if name in _STDLIB_IMPORTS:
+            return f"add `import {name}` at the top of the file"
+        near = _near(name, list(names) + dir(__builtins__ if isinstance(__builtins__, dict)
+                                              else vars(__builtins__)))
+        return f"did you mean {near!r}?" if near else None
+    if isinstance(exc, AttributeError):
+        name, obj = getattr(exc, "name", None), getattr(exc, "obj", None)
+        m = _NO_ATTRIBUTE.match(text)
+        if m and name is None:  # setting an attribute: no name or obj in 3.11
+            name, obj = m.group(2), _api_type(m.group(1))
+        if m and m.group(1) == "NoneType":
+            return _NONE_HINT
+        if m and m.group(1) == "tuple" and name in ("x", "y", "z", "w"):
+            return _TUPLE_HINT
+        if name is None or obj is None:
+            return None
+        if isinstance(obj, Entity) or obj is Entity:
+            if name in ("position", "rotation", "rotation_euler", "scale"):
+                return f"it's on the transform: entity.transform.{name}"
+            if name == "velocity":
+                return ("a walking character's is entity.motor.velocity; a physics "
+                        "body's is entity.rigidbody.velocity")
+            near = _near(name, _public(obj))
+            if near is None:
+                near = _near(name, ("position", "rotation", "rotation_euler", "scale"))
+                if near is not None:
+                    return f"did you mean entity.transform.{near}?"
+        near = _near(name, _public(obj))
+        return f"did you mean {near!r}?" if near else None
+    if isinstance(exc, TypeError):
+        if "'tuple' object does not support item assignment" in text:
+            return _TUPLE_HINT
+        if "'NoneType' object is not subscriptable" in text:
+            return _NONE_HINT
+        if "multiply sequence by non-int" in text or "concatenate tuple" in text or (
+                "operand type" in text and "'tuple'" in text):
+            return _TUPLE_MATHS_HINT
+        m = _HOOK_CALL.match(text)
+        if m and m.group(1) in HOOKS:
+            hook = m.group(1)
+            return f"Oberon calls {hook}({HOOKS[hook]}), so write def {hook}({HOOKS[hook]}):"
+        return None
+    if isinstance(exc, KeyError):
+        m = re.match(r'unknown key "([^"]+)"', text)
+        if m:
+            near = _near(m.group(1), (*KEY_NAMES, *KEY_ALIASES, *MOUSE_BINDINGS))
+            if near:
+                return f"did you mean {near!r}?"
+            return "key names are lower case: \"a\", \"space\", \"arrow_left\", \"shift_left\""
+        for store, (where, what) in _STORES.items():
+            if f".{store}[" in line:
+                key = repr(exc.args[0]) if exc.args else "..."
+                near = getattr(exc, "near", None)
+                if near is not None:
+                    return (f"did you mean {near!r}? ({where} has no {key}; "
+                            f"read a value that may be missing with {where}.get({key}, default))")
+                setter = "start()" if store != "save" else "the code that saves it"
+                return (f"{where} has no {key} yet ({what}): set it first, in {setter}, "
+                        f"or read it with {where}.get({key}, default)")
+        return None
+    if isinstance(exc, ValueError):
+        m = re.match(r"expected (\d+) numbers, got (\d+)", text)
+        if m:
+            want, got = int(m.group(1)), int(m.group(2))
+            if got == 2 * want and "+" in line:
+                return _TUPLE_MATHS_HINT
+            example = {2: "(x, y)", 3: "(x, y, z)", 4: "(r, g, b, a)"}.get(want)
+            return f"give it exactly {want} numbers" + (f", as in {example}" if example else "")
+        return None
+    if isinstance(exc, TabError):
+        return "indent with spaces only (4 per level); this line mixes tabs and spaces"
+    return None
+
+
+def _error_text(exc: BaseException) -> str:
+    """``Type: message``, without the quotes ``KeyError`` puts around a sentence."""
+    if (isinstance(exc, KeyError) and len(exc.args) == 1 and isinstance(exc.args[0], str)
+            and " " in exc.args[0]):
+        return f"{type(exc).__name__}: {exc.args[0]}"
+    return "".join(traceback.format_exception_only(type(exc), exc)).rstrip()
+
+
+#: The installed engine package's folder (frames there are the runner's),
+#: or None when this file runs on its own (Oberon's copy).
+_PACKAGE = (os.path.dirname(os.path.abspath(__file__)) + os.sep
+            if os.path.basename(os.path.dirname(os.path.abspath(__file__))) == "automata"
+            else None)
+
+
+def _relative(path: str, roots: Iterable[str]) -> str:
+    """``path`` from the first of ``roots`` it's inside, else as it is."""
+    for root in roots:
+        rel = os.path.relpath(os.path.abspath(path), root)
+        if not rel.startswith(".."):
+            return rel
+    return path
+
+
+#: The script classes whose missing members go to ``backend.extra``.
+_EXTRA_OWNERS = {"ctx": Context, "scene": SceneView}
 
 
 class Script:
@@ -12919,7 +13197,7 @@ class ScriptHost:
             request["name"] = name
         if owner is not None:
             request["owner"] = int(owner)
-        attrs = {str(k): _tuple(v) for k, v in dict(attributes or {}).items()}
+        attrs = {str(k): _attribute_value(k, v) for k, v in dict(attributes or {}).items()}
         if attrs:
             request["attrs"] = dict(attrs)
         record["attrs"] = attrs
@@ -13552,6 +13830,8 @@ class ScriptHost:
                 s.broken = True
                 s.mtime = _mtime(path)
                 self._failed(exc, path, "import")
+            else:
+                self._check_hooks(s)
         if s.broken or s.module is None:
             return None
         return s
@@ -13566,6 +13846,7 @@ class ScriptHost:
                     if self.replays is not None:
                         self.replays.reloaded = True
                     self.backend.log("info", f"Reloaded {os.path.basename(s.path)}")
+                    self._check_hooks(s)
                     reloaded = getattr(self.backend, "reloaded", None)
                     if reloaded is not None:
                         reloaded(s.path)
@@ -13573,6 +13854,15 @@ class ScriptHost:
                     s.broken = True
                     s.mtime = m
                     self._failed(exc, s.path, "reload")
+
+    def _check_hooks(self, script):
+        """Warns about functions that look like misspelt hooks: nothing
+        would call them, and nothing else would say so."""
+        for name, hook in misspelled_hooks(script.module):
+            self.backend.log(
+                "warn",
+                f"{os.path.basename(script.path)}: {name}() looks like a misspelling of "
+                f"{hook}(), so nothing calls it. Oberon calls {hook}({HOOKS[hook]}).")
 
     def call(self, script, fn_name, entity, *args):
         fn = getattr(script.module, fn_name, None)
@@ -13590,13 +13880,33 @@ class ScriptHost:
             self._running = outer
 
     def _failed(self, exc, path, during):
-        if self.on_error == "raise" or isinstance(exc, (KeyboardInterrupt, SystemExit)):
+        if isinstance(exc, (KeyboardInterrupt, SystemExit)):
             raise exc
-        self.backend.error(self.describe(exc, path, during))
+        info = self.describe(exc, path, during)
+        if self.on_error == "raise":
+            # run_scene: the error goes on up, with what `oberon run` and
+            # run_report show (script_error) and the hint in its notes.
+            try:
+                exc.automata_error = info  # type: ignore[attr-defined]
+            except AttributeError:
+                pass
+            if info.get("hint") and hasattr(exc, "add_note"):
+                exc.add_note(f"hint: {info['hint']}")
+            raise exc
+        self.backend.error(info)
+
+    def _internal(self, filename):
+        """A frame of the runner's, not the script's: this module, the
+        engine's package, Python's import machinery."""
+        if filename.startswith("<frozen "):
+            return True
+        path = os.path.abspath(filename)
+        return path in self.internal or (_PACKAGE is not None and path.startswith(_PACKAGE))
 
     def describe(self, exc, path, during):
-        """A script error as ``{msg, file, line, traceback}``, with the
-        runner's own frames left out of the traceback."""
+        """A script error as ``{msg, file, line, traceback, hint}``, with the
+        runner's own frames left out of the traceback, paths relative to
+        the project and, when there's one, a hint in plain words."""
         tb = traceback.extract_tb(exc.__traceback__)
         line = None
         for frame in tb:
@@ -13604,13 +13914,37 @@ class ScriptHost:
                 line = frame.lineno
         if isinstance(exc, SyntaxError) and exc.lineno:
             line = exc.lineno
-        user = [f for f in tb if os.path.abspath(f.filename) not in self.internal]
+        folder = os.path.dirname(os.path.abspath(path))
+        # Paths from the project, else from where it runs, else the script's folder.
+        roots = (project_root(folder), os.path.abspath(os.getcwd()), folder)
+        user = [f for f in tb if not self._internal(f.filename)]
+        for f in user:
+            f.filename = _relative(f.filename, roots)
+        names = ()
+        t = exc.__traceback__
+        while t is not None:  # the failing user frame's names, for NameError
+            if not self._internal(t.tb_frame.f_code.co_filename):
+                names = (*t.tb_frame.f_globals, *t.tb_frame.f_locals)
+            t = t.tb_next
+        try:
+            hint = explain(exc, user[-1].line if user else None, names)
+        except Exception:  # noqa: BLE001 - a hint must never hide the error
+            hint = None
         text = "Traceback (most recent call last):\n" if user else ""
         text += "".join(traceback.format_list(user))
-        text += "".join(traceback.format_exception_only(type(exc), exc))
+        if isinstance(exc, SyntaxError) and exc.filename:
+            exc.filename = _relative(exc.filename, roots)
+        text += _error_text(exc)
+        if hint and hint in text:  # the message says it already
+            hint = None
+        if hint:
+            text += f"\nhint: {hint}"
+        message = _error_text(exc).splitlines()[-1]
         return {
-            "msg": f"{os.path.basename(path)}: {type(exc).__name__}: {exc} (in {during})",
+            "msg": f"{os.path.basename(path)}: {message} (in {during})",
             "file": path,
             "line": line or 0,
             "traceback": text.rstrip(),
+            "hint": hint,
+            "during": during,
         }

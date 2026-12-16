@@ -46,6 +46,7 @@ NAV: list[tuple[str, list[tuple[str, str]]]] = [
     ("Start", [
         ("wiki/README.md", "Overview"),
         ("wiki/getting-started.md", "Getting started"),
+        ("wiki/tutorials/first-game.md", "Your first game in 30 minutes"),
         ("wiki/tutorials/README.md", "All tutorials"),
     ]),
     ("Tutorials", [
@@ -341,9 +342,15 @@ HEADING = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
 RULE = re.compile(r"^ {0,3}([-*_])(\s*\1){2,}\s*$")
 
 
+#: A line that's only an HTML comment: not shown (tutorial pages keep the
+#: steps scripts/check_tutorial.py follows in them).
+COMMENT = re.compile(r"^\s*<!--.*-->\s*$")
+
+
 def starts_block(line: str) -> bool:
     return bool(
-        HEADING.match(line)
+        COMMENT.match(line)
+        or HEADING.match(line)
         or FENCE.match(line)
         or RULE.match(line)
         or line.lstrip().startswith(">")
@@ -362,7 +369,7 @@ def blocks(lines: list[str], ctx: Context, tight: bool = False) -> str:
     n = len(lines)
     while i < n:
         line = lines[i]
-        if not line.strip():
+        if not line.strip() or COMMENT.match(line):
             i += 1
             continue
 

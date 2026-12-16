@@ -205,6 +205,11 @@ jobs:
           set -o pipefail
           {
             pytest examples/oberon/coin_run/tests examples/oberon/fps/tests examples/oberon/lagoon/tests examples/oberon/night_lights/tests examples/oberon/campfire/tests examples/oberon/waterfall_shrine/tests examples/oberon/robot_plaza/tests examples/oberon/ponytail_park/tests examples/oberon/joint_yard/tests examples/oberon/pause_menu/tests examples/oberon/shape_signal/tests examples/oberon/workshop/tests examples/oberon/shader_lab/tests examples/oberon/picture_house/tests examples/oberon/lamplight_lane/tests examples/oberon/platformer/tests examples/oberon/crate_drop/tests examples/oberon/sorting_yard/tests examples/oberon/kart_track/tests examples/oberon/cloud_tower/tests examples/oberon/pebble_hills/tests examples/oberon/net_lobby/tests examples/oberon/net_courtyard/tests examples/oberon/coop_crates/tests examples/oberon/net_arena/tests examples/oberon/modular_keep/tests examples/oberon/key_yard/tests examples/oberon/pose_studio/tests examples/oberon/curtain_call/tests examples/oberon/lantern_gate/tests examples/oberon/storm_island/tests examples/oberon/old_road/tests examples/oberon/machine_requiem/tests examples/python/zero_to_hero examples/python/tests
+            # The small games keep the file names `oberon new` gives
+            # (tests/test_level.py), so each runs on its own.
+            for game in gem_dash dodge_ball brick_break; do
+              (cd examples/oberon/$game && pytest tests)
+            done
             python examples/oberon/coin_run/main.py --headless
             python examples/oberon/fps/main.py --headless
             python examples/oberon/lagoon/main.py --headless
@@ -244,6 +249,13 @@ jobs:
         run: |
           cargo build --release -p oberon --no-default-features
           python scripts/check_speed.py --oberon target/release/oberon
+
+      # "Your first game in 30 minutes", followed the way a reader would:
+      # every step of the page from `oberon new` on, run with this build
+      # (scripts/check_tutorial.py). The finished game must match
+      # examples/oberon/gem_dash.
+      - name: First-game tutorial, step by step
+        run: python scripts/check_tutorial.py --oberon target/release/oberon
 
   # Puck, the MCP server (tools/puck): a self-contained package, driven by a
   # real MCP client against the real engine (oberon + the automata wheel).

@@ -151,6 +151,15 @@ def main(argv: Optional[List[str]] = None) -> int:
             raise
         print("server stopped", flush=True)
         return 0
+    except Exception as exc:
+        # A script's error: its own lines and a hint, not the engine's.
+        from .scripting import script_error
+
+        text = script_error(exc)
+        if text is None:
+            raise
+        print(text, file=sys.stderr, flush=True)
+        return 1
     if server is not None:
         print(f"server stopped after {frames} frames", flush=True)
     elif opts["headless"]:

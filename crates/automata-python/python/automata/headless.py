@@ -37,8 +37,9 @@ The report (``PROTOCOL`` 1) is a JSON object::
 
 ``ended`` is ``"frames"`` (ran them all), ``"quit"`` (the game quit first)
 or ``"error"`` (a script raised: ``error`` has its ``type``, ``message``,
-the ``file`` and ``line`` in the project, the ``frame`` and the
-``traceback``). Pictures need a GPU; without one each screenshot has
+the ``file`` and ``line`` in the project, the ``frame``, the
+``traceback`` and a ``hint`` in plain words, or null). Pictures need a
+GPU; without one each screenshot has
 ``"ok": false`` and an ``error`` saying so, and the run still counts.
 Entities are as of ``entities_frame``: the last frame, or the last good
 frame before an error.
@@ -172,6 +173,8 @@ def _error_info(exc: BaseException, base: str, frame: int) -> dict[str, Any]:
         if path.startswith(base + os.sep) and not path.startswith(package):
             file, line = os.path.relpath(path, base), entry.lineno
             break
+    script = getattr(exc, "automata_error", None)
+    script = script if isinstance(script, dict) else {}
     return {
         "type": type(exc).__name__,
         "message": str(exc),
@@ -179,6 +182,7 @@ def _error_info(exc: BaseException, base: str, frame: int) -> dict[str, Any]:
         "line": line,
         "frame": frame,
         "traceback": "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)),
+        "hint": script.get("hint"),
     }
 
 
@@ -359,6 +363,8 @@ def summary(report: dict[str, Any]) -> str:
     if err:
         where = f" ({err['file']}:{err['line']})" if err.get("file") else ""
         lines.append(f"  error on frame {err['frame']}: {err['type']}: {err['message']}{where}")
+        if err.get("hint"):
+            lines.append(f"  hint: {err['hint']}")
     for s in report["screenshots"]:
         lines.append(f"  screenshot {s['path']}" + ("" if s["ok"] else f": {s['error']}"))
     lines.append(f"  {len(report['entities'])} entities as of frame {report['entities_frame']}")

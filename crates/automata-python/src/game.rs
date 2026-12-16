@@ -664,7 +664,9 @@ fn run_python_frame(
         // Ctrl+C (or a dedicated server's SIGTERM) is how a run is stopped,
         // not an error; the caller still sees it.
         if !err.is_instance_of::<pyo3::exceptions::PyKeyboardInterrupt>(update.py()) {
-            tracing::error!(error = %err, "python update callback raised");
+            // Debug only: the caller gets the error and reports it (run_scene
+            // shows the script's lines and a hint), so this would say it twice.
+            tracing::debug!(error = %err, "python update callback raised");
         }
         *update_error = Some(err);
     }

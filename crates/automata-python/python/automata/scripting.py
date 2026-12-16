@@ -38,6 +38,7 @@ __all__ = [
     "SceneScripts",
     "load_script",
     "run_scene",
+    "script_error",
 ]
 
 #: The script-facing classes, under their historical names.
@@ -869,11 +870,20 @@ class _EngineBackend(api.Backend):
         ctx = self.ctx
         if ctx is None:
             return super().extra(owner, name)
-        if owner == "ctx":
-            if name == "raw":
-                return ctx
-            return _unwrapping(getattr(ctx, name))
-        return _unwrapping(getattr(getattr(ctx, owner), name))
+        raw = ctx if owner == "ctx" else getattr(ctx, owner)
+        if owner == "ctx" and name == "raw":
+            return ctx
+        try:
+            value = getattr(raw, name)
+        except AttributeError:
+            # Say it in script terms (`ctx`, not the engine's FrameContext),
+            # with the nearest name scripts can use.
+            where = "ctx" if owner == "ctx" else f"ctx.{owner}"
+            own = api._public(api._EXTRA_OWNERS.get(owner, object))
+            near = api._near(name, own + api._public(raw))
+            tip = f"; did you mean {near!r}?" if near else ""
+            raise AttributeError(f"{where} has no {name!r}{tip}") from None
+        return _unwrapping(value)
 
 
 def _runner_name() -> str:
@@ -1045,6 +1055,34 @@ class _FrameStats:
                 {"runner": "run_scene", "frame_ms": self.frame_ms, "script_ms": self.script_ms},
                 f,
             )
+
+
+def script_error(exc: BaseException) -> Optional[str]:
+    """What to show people for an error a behaviour script raised under
+    `run_scene`: where (the script's own lines only, paths from the
+    project), the error, and a hint when there's one. None when `exc`
+    didn't come from a script. `oberon run` prints this instead of the
+    whole traceback::
+
+        try:
+            at.run_scene("level.ron")
+        except Exception as exc:
+            text = script_error(exc)
+            if text is None:
+                raise
+            sys.exit(text)
+    """
+    info = getattr(exc, "automata_error", None)
+    if not isinstance(info, dict):
+        return None
+    during = info.get("during") or ""
+    if during == "import":
+        head = f"error loading {os.path.basename(info['file'])}:"
+    elif during == "reload":
+        head = f"error reloading {os.path.basename(info['file'])}:"
+    else:
+        head = f"error in {during}:"
+    return f"{head}\n{info['traceback']}"
 
 
 def run_scene(

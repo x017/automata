@@ -36,6 +36,7 @@ The full text of every page below is in [llms-full.txt](llms-full.txt).
 
 - [AUTOMATA Wiki](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/README.md): Welcome to the AUTOMATA documentation wiki — the complete guide to making 2D and 3D games with a Rust engine core and Python gameplay code.
 - [Getting Started](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/getting-started.md): This page takes you from a fresh checkout to a window on screen, and ends with the two problems everyone hits once.
+- [Tutorial: Your first game in 30 minutes](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/tutorials/first-game.md): Goal: a small finished game called Gem Dash. You walk around a yard and collect five gems before 30 seconds run out, and press R to play again. You'll start from an empty project and end with…
 - [Tutorials](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/tutorials/README.md): These are hands-on walkthroughs, and each one ends with something that runs. Do them in order the first time; later tutorials assume the earlier ones.
 
 ## Tutorials

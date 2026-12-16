@@ -1181,6 +1181,35 @@ of the scene keeps running. Fix the file and save, and the script resumes.
 
 A syntax error found when the script loads works the same way.
 
+The same report appears in the terminal for `oberon run --headless` and
+`oberon test`. It names the hook and the entity, shows only your own
+files (not the engine's), and often ends with a `hint:`:
+
+```text
+error in update(Player):
+Traceback (most recent call last):
+  File "scripts/player.py", line 2, in update
+    entity.transfrom.position = (0, 1, 0)
+AttributeError: 'Entity' object has no attribute 'transfrom'
+hint: did you mean 'transform'?
+```
+
+The common mistakes it catches:
+
+| You wrote | What you're told |
+|---|---|
+| `ctx.scene["Playr"]` | `no entity named 'Playr'; did you mean 'Player'?` (or, for `"Crate"` when there are `Crate 1` to `3`, how to get them all) |
+| `entity.position` | the position is on the transform: `entity.transform.position` |
+| `entity.transform.position.x += 1` | vectors are tuples: read `x, y, z = …` and set a whole new one |
+| `entity.sprite.color` on an entity with no sprite | it has no `sprite` component; add one in the Inspector. An entity you only just spawned gets its components on its next frame, so pass values with `attributes=` and set them in its `start` |
+| `entity.attributes["speed"] = (1, 2)` or a dict | attributes hold a bool, a number, a string, or 3 or 4 numbers; use `entity.state` for anything else |
+| `entity.attributes["spede"]` when the entity has `speed` | did you mean `'speed'`? |
+| `entity.positon = (1, 2, 3)` | a warning, once: entities have no `positon` (setting it would otherwise do nothing) |
+| `def udpate(entity, ctx):` | a warning when the script loads: nothing calls `udpate`; Oberon calls `update(entity, ctx)` |
+| `def update(entity):` | the hook is called as `update(entity, ctx)` |
+| `entity.state["score"] += 1` before setting it | set it first, in `start`, or read it with `entity.state.get("score", 0)` |
+| `ctx` used in your own function | `ctx` only exists in the hooks Oberon calls; pass it on as an argument |
+
 ## Testing scripts headless
 
 `run_scene(..., headless=True)` runs frames as fast as it can, so

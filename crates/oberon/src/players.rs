@@ -176,7 +176,13 @@ pub struct GuestLaunch {
 /// The Python a guest window runs: `run_scene` on the copy, scripts from
 /// the scene's folder.
 const GUEST_CODE: &str = "import json, sys, automata\n\
-automata.run_scene(sys.argv[1], base_dir=sys.argv[2], **json.loads(sys.argv[3]))\n";
+try:\n\
+    automata.run_scene(sys.argv[1], base_dir=sys.argv[2], **json.loads(sys.argv[3]))\n\
+except Exception as e:\n\
+    text = getattr(automata.scripting, 'script_error', lambda e: None)(e)\n\
+    if text is None:\n\
+        raise\n\
+    sys.exit(text)\n";
 
 impl GuestLaunch {
     /// The command for player `n` joining on `port`.
