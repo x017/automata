@@ -819,6 +819,7 @@ pub fn overlay_items(world: &SceneWorld, size: (u32, u32)) -> Vec<crate::screen:
                 center: (w / 2.0, y),
                 size: (w, bar),
                 color: [0.0, 0.0, 0.0, 1.0],
+                fx: crate::screen::ItemFx::default(),
             });
         }
     }
@@ -827,6 +828,7 @@ pub fn overlay_items(world: &SceneWorld, size: (u32, u32)) -> Vec<crate::screen:
             center: (w / 2.0, h / 2.0),
             size: (w, h),
             color,
+            fx: crate::screen::ItemFx::default(),
         });
     }
     if let Some(text) = overlay.subtitle {
@@ -845,6 +847,7 @@ pub fn overlay_items(world: &SceneWorld, size: (u32, u32)) -> Vec<crate::screen:
             },
             font: None,
             fallback: None,
+            fx: crate::screen::ItemFx::default(),
         });
     }
     items

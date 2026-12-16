@@ -64,6 +64,12 @@ enum ArgKind {
     Attribute,
     /// A string-table key (`ctx.tr("menu.play")`).
     StringKey,
+    /// A UI document's name (`ctx.ui.screen("hud")`).
+    Screen,
+    /// A widget of the screen's UI document (`screen.set("score", …)`).
+    Widget,
+    /// An animation of the screen's UI document (`screen.play("intro")`).
+    Animation,
 }
 
 /// One member of an API type.
@@ -484,8 +490,50 @@ const HUD: &[Member] = &[
     ),
     meth(
         "image",
-        "(path, x, y, size=None, color=(1, 1, 1, 1), rotation=0) -> None",
-        "An image this frame, centred on (x, y).",
+        "(path, x, y, size=None, color=(1, 1, 1, 1), rotation=0, *, region=None, fit=\"stretch\", slice=None) -> None",
+        "An image this frame, centred on (x, y). region: (x, y, w, h) of the file (a sheet's cell); fit: stretch, contain, cover, slice or tile; slice: a nine-slice border in the file's pixels.",
+        None,
+    ),
+    meth(
+        "line",
+        "(x1, y1, x2, y2, color=(1, 1, 1, 1), width=2) -> None",
+        "A straight line this frame.",
+        None,
+    ),
+    meth(
+        "polyline",
+        "(points, color=(1, 1, 1, 1), width=2, closed=False) -> None",
+        "Lines through [(x, y), ...] with joined corners.",
+        None,
+    ),
+    meth(
+        "circle",
+        "(x, y, radius, color=(1, 1, 1, 1), width=None) -> None",
+        "A filled circle centred on (x, y), or its ring width thick.",
+        None,
+    ),
+    meth(
+        "arc",
+        "(x, y, radius, start, end, color=(1, 1, 1, 1), width=None) -> None",
+        "Part of a circle: degrees clockwise from the top. Filled: a pie slice; with width: a band (gauges, cooldowns).",
+        None,
+    ),
+    meth(
+        "polygon",
+        "(points, color=(1, 1, 1, 1)) -> None",
+        "A filled shape through [(x, y), ...] (any shape that doesn't cross itself).",
+        None,
+    ),
+    meth(
+        "rounded_rect",
+        "(x, y, width, height, radius, color=(1, 1, 1, 1), border=None) -> None",
+        "A rectangle with round corners, centred on (x, y): filled, or its edge border thick.",
+        None,
+    ),
+    meth(
+        "clip",
+        "(x, y, width, height) -> context manager",
+        "with ctx.hud.clip(...): only what's drawn inside the box (top-left x, y) shows.",
         None,
     ),
     prop("size", "tuple[int, int]", "The game view's size in pixels.", None),
@@ -534,42 +582,73 @@ const UI_THEME: &[Member] = &[
 ];
 
 const UI_SCREEN: &[Member] = &[
-    meth(
+    with_arg(meth(
         "set",
         "(widget, value) -> None",
         "Sets a widget of its ui/<name>.ui.ron by name: a label's text, a progress bar's or slider's value, a toggle's state.",
         None,
-    ),
-    meth(
+    ), ArgKind::Widget),
+    with_arg(meth(
         "get",
         "(widget) -> Any",
         "A widget's value now: what set() gave it or what the player chose.",
         None,
-    ),
-    meth(
+    ), ArgKind::Widget),
+    with_arg(meth(
         "clicked",
         "(widget) -> bool",
         "The button was clicked (or the toggle / slider used) the last time the document was drawn.",
         None,
-    ),
-    meth(
+    ), ArgKind::Widget),
+    with_arg(meth(
         "changed",
         "(widget) -> bool",
         "The player changed this slider or toggle the last time the document was drawn.",
         None,
-    ),
-    meth(
+    ), ArgKind::Widget),
+    with_arg(meth(
         "set_visible",
         "(widget, visible=True) -> None",
         "Shows or hides a widget, or a whole column, row or stack.",
         None,
-    ),
-    meth(
+    ), ArgKind::Widget),
+    with_arg(meth(
         "set_enabled",
         "(widget, enabled=True) -> None",
         "Enables or disables (dims) a widget.",
         None,
-    ),
+    ), ArgKind::Widget),
+    with_arg(meth(
+        "on_draw",
+        "(widget, fn) -> None",
+        "Draws a Custom widget: fn(canvas) is called each frame it shows (canvas.rect / circle / arc / image / text, canvas.value). Works as a decorator; None stops it.",
+        None,
+    ), ArgKind::Widget),
+    with_arg(meth(
+        "animate",
+        "(widget, property, to, duration=0.3, ease=\"out_cubic\", *, delay=0, start=None) -> None",
+        "Tweens one property of a widget (x, y, scale, rotation, opacity, value, color) from where it is to `to`.",
+        None,
+    ), ArgKind::Widget),
+    with_arg(meth(
+        "play",
+        "(animation, speed=1.0) -> None",
+        "Plays one of the document's animations (made in the UI editor) from the start.",
+        None,
+    ), ArgKind::Animation),
+    with_arg(meth(
+        "stop",
+        "(animation=None) -> None",
+        "Stops an animation (None: every one), putting what it moved back.",
+        None,
+    ), ArgKind::Animation),
+    with_arg(meth(
+        "playing",
+        "(animation=None) -> bool",
+        "Whether that animation (None: any) is still moving.",
+        None,
+    ), ArgKind::Animation),
+    prop("animations", "list[str]", "The names of the document's animations.", None),
     prop("widgets", "list[str]", "The names of the document's widgets.", None),
     prop(
         "visible",
@@ -587,19 +666,19 @@ const UI_SCREEN: &[Member] = &[
 ];
 
 const SCREENS: &[Member] = &[
-    meth(
+    with_arg(meth(
         "show",
         "(name, *, modal=None, pause=None, escape=None) -> None",
-        "Shows a screen on top. Modal screens take the UI's input; Escape closes them. Options left out come from its ui/<name>.ui.ron, else modal, not paused, closed by Escape.",
+        "Shows a screen on top (its show animation plays). Modal screens take the UI's input; Escape closes them. Options left out come from its ui/<name>.ui.ron, else modal, not paused, closed by Escape.",
         None,
-    ),
-    meth("hide", "(name) -> None", "Hides a screen.", None),
-    meth(
+    ), ArgKind::Screen),
+    with_arg(meth("hide", "(name) -> None", "Hides a screen (after its hide animation).", None), ArgKind::Screen),
+    with_arg(meth(
         "toggle",
         "(name, **options) -> bool",
         "Hides the screen if shown, else shows it. Returns whether it's shown.",
         None,
-    ),
+    ), ArgKind::Screen),
     meth(
         "back",
         "() -> str | None",
@@ -673,8 +752,14 @@ const UI: &[Member] = &[
     ),
     meth(
         "image",
-        "(path, x=None, y=None, width=64, height=64, color=(1, 1, 1, 1)) -> None",
-        "An image stretched over the box.",
+        "(path, x=None, y=None, width=64, height=64, color=(1, 1, 1, 1), *, fit=\"stretch\", region=None, slice=None) -> None",
+        "An image over the box: fit stretch, contain, cover, slice (with slice=border) or tile; region picks a sheet's cell.",
+        None,
+    ),
+    meth(
+        "canvas",
+        "(width=100, height=100, x=None, y=None, *, id=None, enabled=True, clip=True) -> UiCanvas",
+        "A widget you draw yourself: rect, circle, arc, line, polygon, image and text from its top-left; .clicked / .hovered like a button.",
         None,
     ),
     prop(
@@ -713,12 +798,12 @@ const UI: &[Member] = &[
         "Top-left of a box at an anchor: top_left, top, top_right, left, center, right, bottom_left, bottom, bottom_right.",
         None,
     ),
-    meth(
+    with_arg(meth(
         "screen",
         "(name) -> UiScreen",
         "A screen: truthy while it's shown (widgets drawn after it belong to it); set() / clicked() reach its ui/<name>.ui.ron widgets by name.",
         Some(Ty::UiScreen),
-    ),
+    ), ArgKind::Screen),
     meth(
         "space",
         "(width=None, height=None) -> None",
@@ -1453,6 +1538,51 @@ pub struct SceneNames {
     pub attributes: Vec<String>,
     /// String-table keys (`lang/*.csv`) and their first language's text.
     pub strings: Vec<(String, String)>,
+    /// The project's UI documents (`ui/*.ui.ron`).
+    pub screens: Vec<ScreenNames>,
+}
+
+/// One UI document's names, for `screen("…")`, `set("…")` and
+/// `play("…")`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ScreenNames {
+    /// What scripts call it (`menus/pause` for `ui/menus/pause.ui.ron`).
+    pub name: String,
+    /// Its named widgets and their kinds.
+    pub widgets: Vec<(String, String)>,
+    /// Its animations.
+    pub animations: Vec<String>,
+}
+
+/// The screen a call's receiver is (`ctx.ui.screen("hud")`, or a name
+/// given one a few lines up: `hud = ctx.ui.screen("hud")`).
+fn screen_of(buf: &Buffer, line: usize, receiver: &str) -> Option<String> {
+    fn quoted_after_screen(text: &str) -> Option<String> {
+        let at = text.rfind("screen(")? + "screen(".len();
+        let rest = text[at..].trim_start();
+        let q = rest.chars().next().filter(|c| *c == '"' || *c == '\'')?;
+        let body = &rest[1..];
+        Some(body[..body.find(q)?].to_string())
+    }
+    if let Some(name) = quoted_after_screen(receiver) {
+        return Some(name);
+    }
+    let ident = receiver.trim();
+    if ident.is_empty() || !ident.chars().all(|c| c.is_alphanumeric() || c == '_') {
+        return None;
+    }
+    for l in (0..=line).rev().take(200) {
+        let text = buf.line(l);
+        let t = text.trim_start();
+        if let Some(rest) = t.strip_prefix(ident) {
+            if let Some(rhs) = rest.trim_start().strip_prefix('=') {
+                if !rhs.starts_with('=') {
+                    return quoted_after_screen(rhs);
+                }
+            }
+        }
+    }
+    None
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1500,6 +1630,37 @@ pub fn complete(buf: &Buffer, pos: Pos, names: &SceneNames) -> Option<Vec<Comple
                 super::CompletionKind::Property,
             ),
             ArgKind::StringKey => (names.strings.clone(), super::CompletionKind::Text),
+            ArgKind::Screen => (
+                names
+                    .screens
+                    .iter()
+                    .map(|s| (s.name.clone(), "UI document".to_string()))
+                    .collect(),
+                super::CompletionKind::Text,
+            ),
+            ArgKind::Widget | ArgKind::Animation => {
+                let receiver = call_receiver(head).unwrap_or_default();
+                let which = screen_of(buf, pos.line, &receiver);
+                let mut list = Vec::new();
+                for s in &names.screens {
+                    if which.as_ref().is_some_and(|w| *w != s.name) {
+                        continue;
+                    }
+                    let tag = |what: &str| {
+                        if which.is_some() {
+                            what.to_string()
+                        } else {
+                            format!("{what} · {}", s.name)
+                        }
+                    };
+                    if kind == ArgKind::Widget {
+                        list.extend(s.widgets.iter().map(|(n, k)| (n.clone(), tag(k))));
+                    } else {
+                        list.extend(s.animations.iter().map(|a| (a.clone(), tag("animation"))));
+                    }
+                }
+                (list, super::CompletionKind::Property)
+            }
         };
         return Some(
             list.into_iter()
@@ -1612,6 +1773,44 @@ fn string_arg_kind(buf: &Buffer, line: usize, head: &str) -> Option<ArgKind> {
     let Seg::Attr(name) = last else { return None };
     let ty = resolve(buf, line, recv, 0)?;
     ty.members().iter().find(|m| m.name == name)?.arg
+}
+
+/// What a call is made on: `ctx.ui.screen("hud")` for
+/// `ctx.ui.screen("hud").set(` (the text up to the unmatched opener,
+/// without its last `.member`).
+fn call_receiver(head: &str) -> Option<String> {
+    let bytes = head.as_bytes();
+    let mut depth = 0i32;
+    let mut at = None;
+    for i in (0..bytes.len()).rev() {
+        match bytes[i] {
+            b')' | b']' => depth += 1,
+            b'(' | b'[' if depth > 0 => depth -= 1,
+            b'(' | b'[' => {
+                at = Some(i);
+                break;
+            }
+            _ => {}
+        }
+    }
+    let callee = head[..at?].trim_end();
+    let dot = callee.rfind('.')?;
+    // The receiver starts after whatever came before the expression.
+    let recv = &callee[..dot];
+    let start = recv
+        .char_indices()
+        .rev()
+        .scan(0i32, |depth, (i, c)| {
+            match c {
+                ')' | ']' => *depth += 1,
+                '(' | '[' => *depth -= 1,
+                _ => {}
+            }
+            Some((i, c, *depth))
+        })
+        .find(|&(_, c, d)| d < 0 || (d == 0 && (c.is_whitespace() || c == '=' || c == ',')))
+        .map_or(0, |(i, c, _)| i + c.len_utf8());
+    Some(recv[start..].to_string())
 }
 
 /// Parses the dotted expression at the end of `text` (identifiers, `.attr`,
@@ -1862,6 +2061,7 @@ mod tests {
             entities: vec!["Player".into(), "Crate 1".into()],
             attributes: vec!["health".into()],
             strings: vec![("menu.play".into(), "Play".into())],
+            screens: Vec::new(),
         };
         let (b, p) = at(SCRIPT, 7, "; ctx.input.pressed(\"sp");
         assert!(labels(&complete(&b, p, &names).unwrap()).contains(&"space"));
@@ -1908,6 +2108,82 @@ mod tests {
         let items = complete(&b, Pos::new(3, 29), &names).unwrap();
         let got = labels(&items);
         assert!(got.contains(&"clicked"), "{got:?}");
+    }
+
+    #[test]
+    fn ui_documents_complete_screens_widgets_and_animations() {
+        let names = SceneNames {
+            screens: vec![
+                ScreenNames {
+                    name: "hud".into(),
+                    widgets: vec![
+                        ("score".into(), "label".into()),
+                        ("dial".into(), "custom".into()),
+                    ],
+                    animations: vec!["intro".into()],
+                },
+                ScreenNames {
+                    name: "menu".into(),
+                    widgets: vec![("play".into(), "button".into())],
+                    animations: vec!["fade".into()],
+                },
+            ],
+            ..SceneNames::default()
+        };
+        let src = "def update(entity, ctx):\n    hud = ctx.ui.screen(\"hud\")\n    x\n";
+        let with = |line: &str| {
+            let text = src.replace("    x\n", &format!("    {line}\n"));
+            let b = Buffer::from_text(&text);
+            let p = Pos::new(2, 4 + line.chars().count());
+            complete(&b, p, &names).map(|items| {
+                items
+                    .into_iter()
+                    .map(|i| (i.label, i.detail))
+                    .collect::<Vec<_>>()
+            })
+        };
+        let labels = |line: &str| -> Vec<String> {
+            with(line)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|(l, _)| l)
+                .collect()
+        };
+        assert_eq!(labels("ctx.ui.screen(\""), ["hud", "menu"]);
+        assert_eq!(labels("ctx.ui.screens.show('"), ["hud", "menu"]);
+        // The screen comes from the call…
+        assert_eq!(labels("ctx.ui.screen(\"menu\").clicked(\""), ["play"]);
+        // …or from a name given it above.
+        assert_eq!(labels("hud.set(\""), ["score", "dial"]);
+        assert_eq!(with("hud.set(\"").unwrap()[0].1, "label");
+        assert_eq!(labels("hud.on_draw(\""), ["score", "dial"]);
+        assert_eq!(labels("hud.play(\""), ["intro"]);
+        assert_eq!(labels("if ctx.ui.screen('menu').playing(\""), ["fade"]);
+        // Unknown screens: everything, saying where it's from.
+        let all = with("ctx.ui.screen(name).set(\"").unwrap();
+        assert!(
+            all.iter().any(|(l, d)| l == "play" && d == "button · menu"),
+            "{all:?}"
+        );
+        // New HUD and canvas members.
+        let b = Buffer::from_text("def update(entity, ctx):\n    ctx.hud.\n    ctx.ui.\n");
+        let hud = complete(&b, Pos::new(1, 12), &names).unwrap();
+        for m in ["circle", "arc", "polygon", "rounded_rect", "clip", "line"] {
+            assert!(hud.iter().any(|i| i.label == m), "{m}");
+        }
+        let ui = complete(&b, Pos::new(2, 11), &names).unwrap();
+        assert!(ui.iter().any(|i| i.label == "canvas"));
+    }
+
+    #[test]
+    fn call_receivers_are_the_expression_before_the_method() {
+        assert_eq!(
+            call_receiver("ctx.ui.screen(\"hud\").set(").as_deref(),
+            Some("ctx.ui.screen(\"hud\")")
+        );
+        assert_eq!(call_receiver("x = hud.set(").as_deref(), Some("hud"));
+        assert_eq!(call_receiver("print(a.b.get(").as_deref(), Some("a.b"));
+        assert_eq!(call_receiver("foo(").as_deref(), None);
     }
 
     #[test]

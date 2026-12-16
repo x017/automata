@@ -4100,6 +4100,14 @@ impl SpriteBatch {
     fn write(&mut self, queue: &wgpu::Queue, sprites: &[&Sprite], flip: usize) {
         let mut vertices = Vec::with_capacity(sprites.len() * 4);
         for (i, sprite) in sprites.iter().enumerate() {
+            if let Some(corners) = sprite.corners {
+                vertices.extend(corners.iter().map(|c| SpriteVertex {
+                    position: [c[0], c[1]],
+                    uv: [c[2], c[3]],
+                    color: sprite.color,
+                }));
+                continue;
+            }
             vertices.extend_from_slice(&pipeline::expand_sprite(
                 sprite.position,
                 sprite.size,

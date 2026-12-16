@@ -5,6 +5,7 @@ Driven the way Oberon's bridge drives scripts: a KeySource fed keys,
 buttons and a cursor each frame, on an 800x600 screen.
 """
 
+import math
 import os
 import time
 
@@ -370,3 +371,274 @@ def test_documents_lay_out_where_oberons_editor_shows_them(tmp_path, screen):
     assert sorted(got) == sorted(want)
     for name, numbers in want.items():
         assert got[name] == pytest.approx(numbers, abs=0.011), name
+
+
+# -- animation, custom widgets and images ------------------------------------------
+
+ANIMATED = """(
+    design_size: (800.0, 600.0),
+    hud: true,
+    show_animation: "intro",
+    nodes: [
+        (kind: Label, name: "title", text: "TITLE", x: 100.0, y: 100.0, size: Some(20.0)),
+        (kind: Progress, name: "bar", x: 100.0, y: 200.0, width: Some(200.0), max: 100.0,
+         value: 50.0),
+        (kind: Custom, name: "dial", x: 400.0, y: 300.0, width: Some(80.0), height: Some(80.0),
+         value: 0.25),
+        (kind: Image, name: "frame", text: "frame.png", x: 0.0, y: 0.0, width: Some(120.0),
+         height: Some(40.0), fit: "slice", slice: 6.0, region: Some((0.0, 0.0, 24.0, 24.0))),
+    ],
+    animations: [
+        (
+            name: "intro",
+            tracks: [
+                (target: "title", property: "y", keys: [
+                    (time: 0.0, value: -60.0, ease: "out_cubic"),
+                    (time: 0.5, value: 0.0),
+                ]),
+                (target: "title", property: "opacity", keys: [
+                    (time: 0.0, value: 0.0),
+                    (time: 0.5, value: 1.0),
+                ]),
+            ],
+        ),
+        (
+            name: "spin",
+            looping: true,
+            length: 1.0,
+            tracks: [
+                (target: "frame", property: "rotation", keys: [
+                    (time: 0.0, value: 0.0),
+                    (time: 1.0, value: 360.0),
+                ]),
+            ],
+        ),
+        (
+            name: "tint",
+            tracks: [
+                (target: "bar", property: "color", keys: [
+                    (time: 0.0, value: (1.0, 0.0, 0.0, 1.0), ease: "step"),
+                ]),
+            ],
+        ),
+    ],
+)
+"""
+
+
+def test_document_animations_parse_and_sample_like_oberon():
+    doc_anim = api._ui_anim({"name": "a", "tracks": [{"target": "w", "property": "x", "keys": [
+        {"time": 1.0, "value": 10.0, "ease": "smooth"},
+        {"time": 0.0, "value": 0.0, "ease": "in_quad"},
+        {"time": 2.0, "value": 0.0},
+    ]}]}, "t.ui.ron")
+    (track,) = doc_anim["tracks"]
+    assert track["times"] == [0.0, 1.0, 2.0] and doc_anim["duration"] == 2.0
+    sample = lambda t: api._sample_keys(track["keys"], track["times"], t)  # noqa: E731
+    assert sample(-1) == 0.0 and sample(0.5) == pytest.approx(2.5)  # in_quad: 10 * 0.25
+    assert sample(1.0) == 10.0 and sample(5) == 0.0
+    # Smooth through a peak is flat there and never overshoots.
+    assert 0 < sample(1.5) < 10
+    with pytest.raises(api.RonError, match="can't animate 'size'"):
+        api._ui_anim({"name": "b", "tracks": [{"property": "size", "keys": []}]}, "t.ui.ron")
+    with pytest.raises(api.RonError, match="no ease 'out_wobble'"):
+        api._ui_anim({"name": "b", "tracks": [{"property": "x", "keys": [
+            {"time": 0, "value": 1, "ease": "out_wobble"}]}]}, "t.ui.ron")
+
+
+def test_the_show_animation_plays_when_a_document_appears(tmp_path):
+    rig = Rig(tmp_path, "def update(entity, ctx):\n    pass\n", [("hud", ANIMATED)])
+    rig.step()
+    first = rig.text("TITLE")
+    # Starts 60 units up and see-through.
+    assert first["y"] == pytest.approx(100 + 10 - 60)
+    assert first["c"][3] == 0
+    for _ in range(40):
+        rig.step()
+    title = rig.text("TITLE")
+    assert title["y"] == pytest.approx(110) and title["c"][3] == pytest.approx(1.0)
+    assert not rig.ui.screen("hud").playing("intro")
+
+
+def test_scripts_play_stop_and_tween_widgets(tmp_path):
+    rig = Rig(tmp_path, """
+def update(entity, ctx):
+    hud = ctx.ui.screen("hud")
+    f = ctx.time.frame
+    if f == 1:
+        entity.state["names"] = hud.animations
+        hud.stop()
+        hud.play("spin")
+        hud.animate("bar", "value", 100, 0.5, ease="linear")
+        hud.animate("title", "x", 50, 0.0)
+    if f == 20:
+        hud.stop("spin")
+        hud.play("tint")
+    entity.state["spinning"] = hud.playing("spin")
+""", [("hud", ANIMATED), ])
+    rig.step()
+    assert rig.state["names"] == ["intro", "spin", "tint"]
+    for _ in range(14):
+        rig.step()
+    # The dial turns about its middle; the bar fills; the title moved over.
+    turns = [i["turn"] for i in rig.out.hud if "turn" in i]
+    assert turns and turns[0][0] == pytest.approx(math.radians(360 * 14 / 60), abs=0.01)
+    assert turns[0][1:] == pytest.approx([60, 20])  # the image's middle
+    assert rig.text("TITLE")["x"] == pytest.approx(150)
+    assert rig.state["spinning"]
+    for _ in range(20):
+        rig.step()
+    assert not rig.state["spinning"]
+    assert not any("turn" in i for i in rig.out.hud)
+    bar_fill = [i for i in rig.out.hud if i["k"] == "rect" and i["c"][:3] == pytest.approx(
+        list(api._linear((1.0, 0.0, 0.0, 1.0))[:3]))]
+    assert bar_fill and bar_fill[0]["w"] == pytest.approx(200 - 2, abs=2)
+
+
+def test_animating_needs_real_names_and_properties(tmp_path):
+    rig = Rig(tmp_path, """
+def update(entity, ctx):
+    hud = ctx.ui.screen("hud")
+    for call in (lambda: hud.play("outro"), lambda: hud.animate("bar", "width", 1),
+                 lambda: hud.animate("nope", "x", 1), lambda: hud.animate("bar", "x", 1, ease="zig")):
+        try:
+            call()
+        except (KeyError, ValueError) as exc:
+            entity.state.setdefault("errors", []).append(str(exc))
+""", [("hud", ANIMATED)])
+    rig.step()
+    errors = rig.state["errors"]
+    assert "no animation 'outro'" in errors[0] and "intro, spin, tint" in errors[0]
+    assert "can't animate 'width'" in errors[1]
+    assert "no widget named 'nope'" in errors[2]
+    assert "no ease 'zig'" in errors[3]
+
+
+def test_custom_widgets_draw_with_the_script_and_click(tmp_path):
+    rig = Rig(tmp_path, """
+def gauge(c):
+    c.arc(c.width / 2, c.height / 2, 30, 0, 360 * c.value, (1, 0, 0, 1), width=6)
+    c.text(f"{c.value:.2f}", c.width / 2, c.height / 2, align="center")
+    c.rect(-50, 0, 10, 10, (0, 1, 0, 1))  # sticks out: clipped to the widget
+
+def start(entity, ctx):
+    ctx.ui.screen("hud").on_draw("dial", gauge)
+
+def update(entity, ctx):
+    hud = ctx.ui.screen("hud")
+    if ctx.time.frame == 3:
+        hud.set("dial", 0.5)
+    if hud.clicked("dial"):
+        entity.state["clicked"] = True
+""", [("hud", ANIMATED)])
+    rig.step()
+    assert "0.25" in rig.texts()
+    arc = next(i for i in rig.out.hud if i["k"] == "quads")
+    assert arc["x"] == pytest.approx(440) and arc["y"] == pytest.approx(340)
+    assert arc["clip"] == pytest.approx([400, 300, 80, 80])
+    rig.step()
+    rig.step()
+    assert "0.50" in rig.texts()
+    rig.click((440, 340))
+    rig.step()
+    assert rig.state["clicked"]
+
+
+def test_a_broken_draw_function_is_reported_with_the_script(tmp_path):
+    rig = Rig(tmp_path, """
+def gauge(c):
+    c.circle(0, 0, "big")
+
+def start(entity, ctx):
+    ctx.ui.screen("hud").on_draw("dial", gauge)
+
+def update(entity, ctx):
+    pass
+""", [("hud", ANIMATED)])
+    # run_scene's way: the script's error goes on up, saying where.
+    with pytest.raises(ValueError, match="'big'") as caught:
+        rig.step()
+    assert caught.value.automata_error["file"].endswith("game.py")
+    with pytest.raises(TypeError, match="on_draw is for Custom widgets"):
+        rig.ui.screen("hud").on_draw("bar", print)
+
+
+def test_document_images_carry_their_fit(tmp_path):
+    rig = Rig(tmp_path, "def update(entity, ctx):\n    pass\n", [("hud", ANIMATED)])
+    rig.step()
+    (img,) = [i for i in rig.out.hud if i["k"] == "img"]
+    assert img["fit"] == "slice" and img["slice"] == [6, 6, 6, 6]
+    assert img["region"] == [0, 0, 24, 24]
+    assert (img["w"], img["h"]) == (120, 40)
+
+
+MENU_FADE = MENU.replace("pause: true,", """pause: true,
+    show_animation: "in",
+    hide_animation: "out",
+    animations: [
+        (name: "in", tracks: [(property: "opacity", keys: [(time: 0.0, value: 0.0), (time: 0.2, value: 1.0)])]),
+        (name: "out", tracks: [(property: "opacity", keys: [(time: 0.0, value: 1.0), (time: 0.2, value: 0.0)])]),
+    ],""")
+
+
+def test_screens_fade_in_and_out_and_take_no_clicks_on_the_way_out(tmp_path):
+    rig = Rig(tmp_path, """
+def update(entity, ctx):
+    f = ctx.time.frame
+    if f == 1:
+        ctx.ui.screens.show("menu")
+    if f == 30:
+        ctx.ui.screens.hide("menu")
+    if ctx.ui.screen("menu").clicked("play"):
+        entity.state["played"] = True
+""", [("menu", MENU_FADE)])
+    rig.step()
+    rig.step()
+    assert rig.text("Play")["c"][3] < 0.3  # a whole-screen track: target ""
+    for _ in range(28):
+        rig.step()
+    assert rig.text("Play")["c"][3] == pytest.approx(1.0)
+    # Hidden: still drawn while it fades, and clicking it does nothing.
+    rig.step()
+    play = rig.at("Play")
+    rig.click(play)
+    assert "Play" in rig.texts()
+    assert not rig.state.get("played")
+    for _ in range(15):
+        rig.step()
+    assert "Play" not in rig.texts()
+
+
+def test_canvas_widgets_in_layouts(tmp_path):
+    rig = Rig(tmp_path, """
+def update(entity, ctx):
+    with ctx.ui.column(10, 10, 200):
+        ctx.ui.label("Stats")
+        c = ctx.ui.canvas(height=50)
+        c.polyline([(0, 50), (100, 0), (200, 25)], (0, 1, 0, 1))
+        entity.state["size"] = c.size
+        entity.state["hovered"] = c.hovered
+""")
+    rig.step((100, 60))
+    assert rig.state["size"] == (200, 50)
+    assert rig.state["hovered"]
+    line = next(i for i in rig.out.hud if i["k"] == "quads")
+    assert line["clip"][2:] == pytest.approx([200, 50])
+
+
+def test_oberons_animation_lists_match_the_script_api():
+    """The UI editor offers what scripts accept: the same eases and
+    properties (crates/oberon/src/uidoc.rs)."""
+    import re
+
+    path = os.path.join(FIXTURES, "..", "..", "src", "uidoc.rs")
+    with open(path, encoding="utf-8") as f:
+        source = f.read()
+
+    def rust_list(name):
+        body = re.search(rf"pub const {name}: \[&str; \d+\] = \[(.*?)\];", source, re.S)
+        assert body, name
+        return re.findall(r'"([a-z_]+)"', body.group(1))
+    assert set(rust_list("ANIM_EASES")) == set(api.EASINGS) | {"step", "smooth"}
+    assert rust_list("ANIM_PROPERTIES") == list(api.UI_ANIM_PROPERTIES)
+    assert "Custom" in source and "custom" in api.UI_NODE_KINDS

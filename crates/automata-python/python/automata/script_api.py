@@ -65,6 +65,7 @@ after the playhead passes them, just before ``update`` runs,
 
 from __future__ import annotations
 
+import bisect
 import csv
 import difflib
 import fnmatch
@@ -5496,6 +5497,15 @@ class Hud:
         self._settings = None
         self._input = None
         self._scale = None
+        #: Where drawing shows now, in pixels (x, y, w, h), or None: see
+        #: :meth:`clip`.
+        self._clip = None
+
+    def _add(self, item):
+        """Records an item, clipped to the current :meth:`clip`."""
+        if self._clip is not None:
+            item["clip"] = list(self._clip)
+        self._items.append(item)
 
     @property
     def scale(self) -> float:
@@ -5561,26 +5571,60 @@ class Hud:
         size: float | tuple[float, float] | None = None,
         color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0),
         rotation: float = 0.0,
+        *,
+        region: tuple[float, float, float, float] | None = None,
+        fit: str = "stretch",
+        slice: float | tuple[float, float, float, float] | None = None,
     ) -> None:
         """Draws an image file centred at ``(x, y)`` this frame. ``size``
         is ``(width, height)`` (None: the image's own size, in pixels at
-        scale 1)."""
+        scale 1). ``rotation`` is in radians.
+
+        ``region`` draws part of the file: ``(x, y, width, height)`` in its
+        pixels from its top-left corner (one frame of a sprite sheet, one
+        icon of an atlas). ``fit`` says how it fills ``size``:
+
+        - ``"stretch"``: to the box (the default);
+        - ``"contain"``: as big as fits, keeping its shape;
+        - ``"cover"``: filling the box, keeping its shape (cutting the edges);
+        - ``"slice"``: nine-slice. The corners keep their size, the edges
+          and middle stretch: give ``slice``, the border in the image's
+          pixels (one number, or left, top, right, bottom). A frame for a
+          panel or button of any size;
+        - ``"tile"``: repeated at its own size.
+        """
         s = self.scale
         if size is not None:
             size = (float(size[0]) * s, float(size[1]) * s)
-        self._image(path, float(x) * s, float(y) * s, size, color, rotation, s)
+        self._image(path, float(x) * s, float(y) * s, size, color, rotation, s, region, fit,
+                    slice)
 
     def _image(self, path, x, y, size=None, color=(1.0, 1.0, 1.0, 1.0), rotation=0.0,
-               own_scale=1.0):
+               own_scale=1.0, region=None, fit="stretch", slice=None):
         """``image`` in screen pixels (``own_scale`` sizes an image drawn at
-        its own size)."""
+        its own size, and nine-slice borders and tiles)."""
         item = {"k": "img", "path": str(path), "x": float(x), "y": float(y),
                 "c": list(_vec(color, 4)), "rot": float(rotation)}
         if size is not None:
             item["w"], item["h"] = float(size[0]), float(size[1])
         elif own_scale != 1.0:
             item["s"] = float(own_scale)
-        self._items.append(item)
+        fit = _image_fit(fit)
+        if fit != "stretch":
+            item["fit"] = fit
+            if own_scale != 1.0:
+                item["px"] = float(own_scale)
+        if region is not None:
+            item["region"] = [float(v) for v in _vec(region, 4)]
+            if item["region"][2] <= 0 or item["region"][3] <= 0:
+                raise ValueError(f"region is (x, y, width, height) with a size, not {region!r}")
+        if slice is not None:
+            item["slice"] = _slice_borders(slice)
+            if fit == "stretch":
+                item["fit"] = "slice"
+                if own_scale != 1.0:
+                    item["px"] = float(own_scale)
+        self._add(item)
 
     def rect(
         self,
@@ -5596,8 +5640,8 @@ class Hud:
 
     def _rect(self, x, y, width, height, color=(1.0, 1.0, 1.0, 1.0)):
         """``rect`` in screen pixels."""
-        self._items.append({"k": "rect", "x": float(x), "y": float(y), "w": float(width),
-                            "h": float(height), "c": list(_vec(color, 4))})
+        self._add({"k": "rect", "x": float(x), "y": float(y), "w": float(width),
+                   "h": float(height), "c": list(_vec(color, 4))})
 
     def text(
         self,
@@ -5656,7 +5700,340 @@ class Hud:
                 value = default
             if value is not None and value is not False:
                 item[key] = list(_vec(value, 4))
-        self._items.append(item)
+        self._add(item)
+
+    # -- shapes (HUD units in; tessellated into quads in pixels) --
+
+    def _quads(self, x, y, points, color):
+        """Solid quads in screen pixels: ``points`` relative to ``(x, y)``,
+        eight numbers a quad."""
+        if points:
+            self._add({"k": "quads", "x": float(x), "y": float(y), "q": points,
+                       "c": list(_vec(color, 4))})
+
+    def line(self, x1: float, y1: float, x2: float, y2: float,
+             color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0),
+             width: float = 2.0) -> None:
+        """Draws a straight line from ``(x1, y1)`` to ``(x2, y2)``, ``width``
+        thick, this frame."""
+        self.polyline(((x1, y1), (x2, y2)), color, width)
+
+    def polyline(self, points, color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0),
+                 width: float = 2.0, closed: bool = False) -> None:
+        """Draws lines through ``points`` (``[(x, y), ...]``), ``width``
+        thick; ``closed`` joins the last back to the first. A graph, a path,
+        an outline."""
+        s = self.scale
+        pts = _points(points, s)
+        ox, oy = pts[0] if pts else (0.0, 0.0)
+        self._quads(ox, oy, _q_polyline(pts, _positive(width, "width") * s, closed, ox, oy),
+                    color)
+
+    def circle(self, x: float, y: float, radius: float,
+               color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0),
+               width: float | None = None) -> None:
+        """Draws a filled circle centred at ``(x, y)`` this frame, or a ring
+        ``width`` thick."""
+        self.arc(x, y, radius, 0.0, 360.0, color, width)
+
+    def arc(self, x: float, y: float, radius: float, start: float, end: float,
+            color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0),
+            width: float | None = None) -> None:
+        """Draws part of a circle centred at ``(x, y)``: from angle ``start``
+        to ``end`` in degrees, clockwise from the top like a clock's hand
+        (``arc(x, y, 40, 0, 90)`` is the quarter from 12 to 3 o'clock).
+        Filled, it's a pie slice; with ``width``, a curved band that thick:
+        a cooldown dial, a gauge, a loading ring."""
+        s = self.scale
+        r = _positive(radius, "radius", zero=True) * s
+        w = None if width is None else _positive(width, "width") * s
+        self._quads(float(x) * s, float(y) * s,
+                    _q_arc(r, float(start), float(end), w), color)
+
+    def polygon(self, points, color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0)
+                ) -> None:
+        """Draws a filled polygon through ``points`` (``[(x, y), ...]``, in
+        order around it; it may be concave, but not cross itself)."""
+        s = self.scale
+        pts = _points(points, s)
+        if len(pts) < 3:
+            return
+        ox, oy = pts[0]
+        self._quads(ox, oy, _q_polygon([(px - ox, py - oy) for px, py in pts]), color)
+
+    def rounded_rect(self, x: float, y: float, width: float, height: float, radius: float,
+                     color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0),
+                     border: float | None = None) -> None:
+        """Draws a rectangle with rounded corners centred at ``(x, y)``, like
+        :meth:`rect`: filled, or just its edge ``border`` thick."""
+        s = self.scale
+        w, h = float(width) * s, float(height) * s
+        if w <= 0 or h <= 0:
+            return
+        b = None if border is None else _positive(border, "border") * s
+        self._quads(float(x) * s, float(y) * s,
+                    _q_rounded(w, h, _positive(radius, "radius", zero=True) * s, b), color)
+
+    def clip(self, x: float, y: float, width: float, height: float) -> "_HudClip":
+        """Only what's drawn inside the rectangle (``x, y`` its top-left
+        corner) shows, while the ``with`` lasts; the rest is cut away::
+
+            with ctx.hud.clip(20, 20, 200, 100):
+                ctx.hud.text(long_text, 20 + scroll, 70)
+
+        Clips inside clips show only where both do."""
+        s = self.scale
+        return _HudClip(self, (float(x) * s, float(y) * s, max(float(width), 0.0) * s,
+                               max(float(height), 0.0) * s))
+
+
+def _shift_items(items, dx, dy):
+    """Moves HUD items (pixels), with their clips and turning points."""
+    for item in items:
+        item["x"] += dx
+        item["y"] += dy
+        clip = item.get("clip")
+        if clip is not None:
+            item["clip"] = [clip[0] + dx, clip[1] + dy, clip[2], clip[3]]
+        turn = item.get("turn")
+        if turn is not None:
+            item["turn"] = [turn[0], turn[1] + dx, turn[2] + dy]
+
+
+class _HudClip:
+    """What :meth:`Hud.clip` returns: use it with ``with``."""
+
+    __slots__ = ("_hud", "_rect", "_before")
+
+    def __init__(self, hud, rect):
+        self._hud = hud
+        self._rect = rect
+        self._before = None
+
+    def __enter__(self):
+        hud = self._hud
+        self._before = hud._clip
+        hud._clip = _clip_meet(hud._clip, self._rect)
+        return self
+
+    def __exit__(self, *exc):
+        self._hud._clip = self._before
+        return False
+
+
+def _clip_meet(a, b):
+    """Where two clip rectangles (x, y, w, h) overlap (None: no clip)."""
+    if a is None:
+        return tuple(b)
+    if b is None:
+        return tuple(a)
+    x0, y0 = max(a[0], b[0]), max(a[1], b[1])
+    x1, y1 = min(a[0] + a[2], b[0] + b[2]), min(a[1] + a[3], b[1] + b[3])
+    return (x0, y0, max(x1 - x0, 0.0), max(y1 - y0, 0.0))
+
+
+#: How a HUD or UI image fills its box (see :meth:`Hud.image`).
+IMAGE_FITS = ("stretch", "contain", "cover", "slice", "tile")
+
+
+def _image_fit(fit):
+    name = str(fit or "stretch").strip().lower().replace("-", "_").replace(" ", "_")
+    name = {"fill": "stretch", "fit": "contain", "nine_slice": "slice", "9_slice": "slice",
+            "repeat": "tile"}.get(name, name)
+    if name not in IMAGE_FITS:
+        raise ValueError(f"fit must be one of {', '.join(IMAGE_FITS)}, not {fit!r}"
+                         f"{_did_you_mean(name, IMAGE_FITS)}")
+    return name
+
+
+def _slice_borders(slice):
+    """``slice=``: one border for every side, or (left, top, right, bottom)."""
+    if isinstance(slice, (int, float)):
+        b = float(slice)
+        out = [b, b, b, b]
+    else:
+        out = [float(v) for v in _vec(slice, 4)]
+    if not all(math.isfinite(v) and v >= 0 for v in out):
+        raise ValueError(f"slice borders are numbers of pixels, 0 or more, not {slice!r}")
+    return out
+
+
+def _positive(v, what, zero=False):
+    v = float(v)
+    if not math.isfinite(v) or v < 0 or (v == 0 and not zero):
+        raise ValueError(f"{what} must be a positive number, not {v!r}")
+    return v
+
+
+def _points(points, s):
+    """``[(x, y), ...]`` in HUD units, in pixels."""
+    try:
+        out = [(float(p[0]) * s, float(p[1]) * s) for p in points]
+    except (TypeError, IndexError, ValueError):
+        raise TypeError(f"points are [(x, y), ...], not {points!r}") from None
+    if not all(math.isfinite(a) and math.isfinite(b) for a, b in out):
+        raise ValueError("points must be finite numbers")
+    return out
+
+
+def _segments(radius, span):
+    """How many straight pieces draw an arc ``span`` radians round at
+    ``radius`` pixels smoothly (more for bigger circles; at least 32 for a
+    whole one)."""
+    n = max(abs(span) / (math.pi / 16), abs(span) * math.sqrt(max(radius, 1.0)))
+    return max(3, min(256, int(math.ceil(n))))
+
+
+def _on_circle(r, a):
+    """The point ``r`` from the centre at ``a`` radians clockwise from the
+    top (y down)."""
+    return (r * math.sin(a), -r * math.cos(a))
+
+
+def _q_fan(cx, cy, ring):
+    """A convex outline filled from ``(cx, cy)``: quads of two slices."""
+    out = []
+    n = len(ring)
+    i = 0
+    while i + 1 < n:
+        a, b = ring[i], ring[i + 1]
+        c = ring[i + 2] if i + 2 < n else b
+        out += (cx, cy, a[0], a[1], b[0], b[1], c[0], c[1])
+        i += 2
+    return out
+
+
+def _q_band(outer, inner):
+    """The band between two outlines with as many points: a quad a step."""
+    out = []
+    for i in range(len(outer) - 1):
+        o0, o1, i1, i0 = outer[i], outer[i + 1], inner[i + 1], inner[i]
+        out += (o0[0], o0[1], o1[0], o1[1], i1[0], i1[1], i0[0], i0[1])
+    return out
+
+
+def _q_arc(r, start, end, width):
+    """A pie slice (``width`` None) or band from ``start`` to ``end``
+    degrees, about the origin."""
+    if r <= 0 or start == end:
+        return []
+    span = math.radians(max(-360.0, min(360.0, end - start)))
+    a0 = math.radians(start)
+    n = _segments(r, span)
+    outer = [_on_circle(r, a0 + span * i / n) for i in range(n + 1)]
+    if width is None or width >= r:
+        return _q_fan(0.0, 0.0, outer)
+    ri = r - width
+    inner = [_on_circle(ri, a0 + span * i / n) for i in range(n + 1)]
+    return _q_band(outer, inner)
+
+
+def _q_polyline(pts, width, closed, ox, oy):
+    """Lines ``width`` thick through ``pts`` (pixels), relative to
+    ``(ox, oy)``: a quad a segment, and round-ish joins where they meet."""
+    if len(pts) < 2:
+        return []
+    pts = [(x - ox, y - oy) for x, y in pts]
+    if closed and pts[0] != pts[-1]:
+        pts.append(pts[0])
+    half = width / 2.0
+    out = []
+    for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
+        dx, dy = x2 - x1, y2 - y1
+        length = math.hypot(dx, dy)
+        if length < 1e-9:
+            continue
+        nx, ny = -dy / length * half, dx / length * half
+        out += (x1 + nx, y1 + ny, x2 + nx, y2 + ny, x2 - nx, y2 - ny, x1 - nx, y1 - ny)
+    if width > 2.5:
+        joins = pts[1:-1] if not closed else pts[:-1]
+        for jx, jy in joins:
+            ring = [(jx + a, jy + b) for a, b in
+                    (_on_circle(half, 2 * math.pi * i / 8) for i in range(9))]
+            out += _q_fan(jx, jy, ring)
+    return out
+
+
+def _q_polygon(pts):
+    """A simple polygon (convex or not) as triangles, by ear clipping; a
+    convex one as a fan of quads."""
+    pts = [p for i, p in enumerate(pts) if p != pts[i - 1]]
+    n = len(pts)
+    if n < 3:
+        return []
+    area = sum(pts[i][0] * pts[(i + 1) % n][1] - pts[(i + 1) % n][0] * pts[i][1]
+               for i in range(n))
+    if abs(area) < 1e-12:
+        return []
+    sign = 1.0 if area > 0 else -1.0
+
+    def cross(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    if all(cross(pts[i - 1], pts[i], pts[(i + 1) % n]) * sign >= 0 for i in range(n)):
+        return _q_fan(pts[0][0], pts[0][1], pts[1:])
+    out = []
+    idx = list(range(n))
+    guard = 0
+    while len(idx) > 3 and guard < n * n:
+        guard += 1
+        m = len(idx)
+        for k in range(m):
+            a, b, c = pts[idx[k - 1]], pts[idx[k]], pts[idx[(k + 1) % m]]
+            if cross(a, b, c) * sign <= 0:
+                continue  # a reflex corner
+            if any(_in_triangle(pts[j], a, b, c, sign) for j in idx
+                   if j not in (idx[k - 1], idx[k], idx[(k + 1) % m])):
+                continue
+            out += (a[0], a[1], b[0], b[1], c[0], c[1], c[0], c[1])
+            del idx[k]
+            break
+        else:
+            break  # it crosses itself: draw what was found
+    if len(idx) == 3:
+        a, b, c = (pts[j] for j in idx)
+        out += (a[0], a[1], b[0], b[1], c[0], c[1], c[0], c[1])
+    return out
+
+
+def _in_triangle(p, a, b, c, sign):
+    def cross(o, u, v):
+        return (u[0] - o[0]) * (v[1] - o[1]) - (u[1] - o[1]) * (v[0] - o[0])
+    return (cross(a, b, p) * sign >= 0 and cross(b, c, p) * sign >= 0
+            and cross(c, a, p) * sign >= 0)
+
+
+def _rounded_outline(w, h, r, k=None):
+    """A rounded box's outline about its centre, clockwise from the top
+    left corner's left end: ``k`` steps a corner (by default, enough for
+    its radius)."""
+    r = max(0.0, min(r, w / 2.0, h / 2.0))
+    if k is None:
+        k = _corner_steps(r)
+    hw, hh = w / 2.0, h / 2.0
+    out = []
+    # (corner centre, start angle clockwise from the top)
+    for cx, cy, a0 in ((-hw + r, -hh + r, 270.0), (hw - r, -hh + r, 0.0),
+                       (hw - r, hh - r, 90.0), (-hw + r, hh - r, 180.0)):
+        for i in range(k + 1):
+            px, py = _on_circle(r, math.radians(a0 + 90.0 * i / k))
+            out.append((cx + px, cy + py))
+    return out
+
+
+def _corner_steps(r):
+    return max(2, min(24, int(math.ceil(math.sqrt(max(r, 0.0)) * 2.0))))
+
+
+def _q_rounded(w, h, r, border):
+    """A rounded box ``w`` × ``h`` about the origin: filled, or its edge
+    ``border`` thick."""
+    k = _corner_steps(max(0.0, min(r, w / 2.0, h / 2.0)))
+    outer = _rounded_outline(w, h, r, k)
+    if border is None or border * 2 >= min(w, h):
+        return _q_fan(0.0, 0.0, outer + outer[:1])
+    inner = _rounded_outline(w - 2 * border, h - 2 * border, max(r - border, 0.0), k)
+    return _q_band(outer + outer[:1], inner + inner[:1])
 
 
 Color = tuple[float, float, float, float]
@@ -5949,6 +6326,8 @@ class UiScreen:
         elif kind in ("column", "row", "stack", "space"):
             raise TypeError(f"{widget!r} is a {kind}, which has no value; use "
                             "set_visible() to show or hide it")
+        elif kind == "custom":
+            pass  # anything: its on_draw function reads it as canvas.value
         else:
             value = str(value)
         doc.values[widget] = value
@@ -6010,6 +6389,126 @@ class UiScreen:
                 self._ui.screens.show(self._name)
             else:
                 self._ui.screens.hide(self._name)
+
+    # -- animation --
+
+    @property
+    def animations(self) -> list[str]:
+        """The names of the document's animations (made in the UI editor's
+        Animation bar)."""
+        return sorted(self._doc().animations)
+
+    def play(self, animation: str, speed: float = 1.0) -> None:
+        """Plays one of the document's animations from the start
+        (``speed=-1`` plays it backwards from the end). It moves the
+        widgets it has tracks for; when it ends it holds its last frame
+        (a looping one goes round until :meth:`stop`). Several can play at
+        once; the last one played wins where they move the same thing::
+
+            ctx.ui.screen("hud").play("coin_pop")
+        """
+        self._doc().play(animation, speed)
+
+    def stop(self, animation: str | None = None) -> None:
+        """Stops an animation (None: every animation and tween), putting
+        what it moved back as it was."""
+        doc = self._doc()
+        if animation is None:
+            doc.playing_now.clear()
+            doc.tweens.clear()
+            return
+        doc.animation(animation)
+        doc.playing_now.pop(animation, None)
+
+    def playing(self, animation: str | None = None) -> bool:
+        """Whether that animation is still running (None: any animation
+        or tween)."""
+        doc = self._doc()
+        if animation is not None:
+            doc.animation(animation)
+        return doc.is_playing(animation)
+
+    def animate(self, widget: str, property: str, to: Any, duration: float = 0.3,
+                ease: str | Callable[[float], float] = "out_cubic", *, delay: float = 0.0,
+                start: Any = None) -> None:
+        """Moves one property of a widget to ``to`` over ``duration``
+        seconds, then keeps it there::
+
+            hud = ctx.ui.screen("hud")
+            hud.animate("health", "value", player.health, 0.4)   # the bar slides
+            hud.animate("title", "y", 0, 0.6, ease="out_back", start=-80)
+            hud.animate("panel", "opacity", 0, 0.25)
+
+        ``property`` is one of :data:`UI_ANIM_PROPERTIES`: ``"x"`` and
+        ``"y"`` move it (UI units from where the layout puts it),
+        ``"scale"`` grows it about its centre, ``"rotation"`` turns it
+        (degrees, clockwise), ``"opacity"`` fades it, and ``"value"`` /
+        ``"color"`` change its value or colour. ``ease`` is a curve name
+        (see :data:`EASINGS`) or a function. It starts from where the
+        property is now (or ``start``), after ``delay`` seconds; a new
+        tween of the same property replaces the old one. UI animations run
+        in real time, so they move while the game is paused.
+        """
+        doc = self._doc()
+        if widget != "":
+            doc.node(widget)
+        prop = str(property)
+        if prop not in UI_ANIM_PROPERTIES:
+            raise ValueError(f"can't animate {prop!r}: try one of "
+                             f"{', '.join(UI_ANIM_PROPERTIES)}"
+                             f"{_did_you_mean(prop, UI_ANIM_PROPERTIES)}")
+        if callable(ease):
+            fn = ease
+        else:
+            fn = EASINGS.get(_ease_name(str(ease)))
+            if fn is None:
+                raise ValueError(f"there's no ease {ease!r}"
+                                 f"{_did_you_mean(_ease_name(str(ease)), list(EASINGS))}")
+        to = _ui_anim_value(to, prop, f"animate({widget!r}, {prop!r})")
+        if start is not None:
+            start = _ui_anim_value(start, prop, f"animate({widget!r}, {prop!r})")
+        duration = float(duration)
+        if not (duration >= 0 and math.isfinite(duration)):
+            raise ValueError(f"duration must be 0 or more seconds, not {duration!r}")
+        if start is None:
+            # From where it shows now (an animation, or the last tween).
+            start = doc.props.get(widget, {}).get(prop)
+        doc.tweens[(widget, prop)] = {"from": start, "to": to, "duration": duration,
+                                      "ease": fn, "delay": max(0.0, float(delay)), "t": 0.0,
+                                      "done": False, "fresh": True}
+
+    def on_draw(self, widget: str, fn: Any = ...):
+        """Draws a Custom widget of the document yourself: ``fn(canvas)``
+        runs each frame it's shown, with a :class:`UiCanvas` the widget's
+        size to draw on (its ``value`` is what :meth:`set` gave it)::
+
+            def gauge(c):
+                c.arc(c.width / 2, c.height / 2, 40, -120, 120, (0.2, 0.2, 0.2, 1), width=8)
+                c.arc(c.width / 2, c.height / 2, 40, -120, -120 + 240 * c.value,
+                      c.color, width=8)
+
+            ctx.ui.screen("hud").on_draw("speed", gauge)
+
+        Works as a decorator too (``@screen.on_draw("speed")``). Give None
+        to stop drawing it.
+        """
+        doc = self._doc()
+        node = doc.node(widget)
+        if node["kind"] != "custom":
+            raise TypeError(f"{widget!r} is a {node['kind']}; on_draw is for Custom widgets "
+                            "(add one in the UI editor: + Add > Custom)")
+        if fn is ...:
+            def register(f):
+                doc.drawers[widget] = f
+                return f
+            return register
+        if fn is None:
+            doc.drawers.pop(widget, None)
+            return None
+        if not callable(fn):
+            raise TypeError(f"on_draw takes a function of the canvas, not {fn!r}")
+        doc.drawers[widget] = fn
+        return fn
 
 
 class RonError(ValueError):
@@ -6268,7 +6767,7 @@ class _Ron:
 
 #: Node kinds a UI document holds, and the ones that hold other nodes.
 UI_NODE_KINDS = ("column", "row", "stack", "label", "button", "toggle", "slider", "progress",
-                 "image", "space")
+                 "image", "space", "custom")
 _UI_LAYOUTS = ("column", "row", "stack")
 #: What a node is when its file leaves a field out (Oberon writes only
 #: what differs).
@@ -6276,7 +6775,8 @@ _UI_NODE_DEFAULTS: dict[str, Any] = {
     "name": "", "text": "", "anchor": "", "x": 0.0, "y": 0.0, "width": None, "height": None,
     "gap": 10.0, "padding": 0.0, "columns": 0, "panel": False, "title": "", "size": None,
     "color": None, "align": "left", "font": "", "value": 0.0, "min": 0.0, "max": 1.0,
-    "step": 0.0, "enabled": True, "visible": True, "children": (),
+    "step": 0.0, "enabled": True, "visible": True, "children": (), "fit": "", "region": None,
+    "slice": 0.0,
 }
 _UI_THEME_FIELDS = ("text", "text_dim", "panel", "button", "hover", "press", "accent",
                     "on_accent", "track", "border", "focus", "text_size", "font")
@@ -6308,6 +6808,129 @@ def _ui_format(text, value, top):
             .replace("{percent}", str(round(k * 100))))
 
 
+#: What a UI animation track can move, and its value at rest: an offset
+#: (``x``, ``y``, UI units), ``scale`` (about the widget's centre),
+#: ``rotation`` (degrees, clockwise), ``opacity``, and the widget's own
+#: ``value`` and ``color`` (rest: what the document or a script gave it).
+UI_ANIM_PROPERTIES = ("x", "y", "scale", "rotation", "opacity", "value", "color")
+_UI_ANIM_REST = {"x": 0.0, "y": 0.0, "scale": 1.0, "rotation": 0.0, "opacity": 1.0}
+
+
+def _ui_ease(name, where):
+    """A key's ease: ``("step"|"linear"|"smooth", None)`` or
+    ``("tween", fn)``."""
+    n = _ease_name(str(name or "linear"))
+    if n in ("step", "constant"):
+        return ("step", None)
+    if n in ("linear", "smooth", "auto"):
+        return ("smooth" if n != "linear" else "linear", None)
+    fn = EASINGS.get(n)
+    if fn is None:
+        raise RonError(f"{where}: there's no ease {name!r} (step, linear, smooth, or a "
+                       f"curve like out_cubic){_did_you_mean(n, list(EASINGS))}")
+    return ("tween", fn)
+
+
+def _ui_anim_value(v, prop, where):
+    if isinstance(v, bool):
+        return float(v)
+    if isinstance(v, (int, float)):
+        if prop == "color":
+            raise RonError(f"{where}: a color key is (r, g, b, a), not {v!r}")
+        return float(v)
+    if isinstance(v, (list, tuple)) and prop == "color" and len(v) in (3, 4):
+        c = [float(x) for x in v]
+        return tuple(c + [1.0] * (4 - len(c)))
+    raise RonError(f"{where}: {prop} keys are numbers{' or colours' if prop == 'color' else ''}, "
+                   f"not {v!r}")
+
+
+def _ui_anim(raw, where):
+    """One animation of a UI document, ready to sample."""
+    if not isinstance(raw, dict):
+        raise RonError(f"{where}: an animation is (name: ..., tracks: [...]), not {raw!r}")
+    name = str(raw.get("name") or "")
+    if not name:
+        raise RonError(f"{where}: an animation needs a name")
+    here = f"{where} > animation {name!r}"
+    tracks = []
+    for t in raw.get("tracks") or ():
+        if not isinstance(t, dict):
+            raise RonError(f"{here}: a track is (target: ..., property: ..., keys: [...])")
+        prop = str(t.get("property") or "")
+        if prop not in UI_ANIM_PROPERTIES:
+            raise RonError(f"{here}: can't animate {prop!r} (it can move "
+                           f"{', '.join(UI_ANIM_PROPERTIES)}){_did_you_mean(prop, UI_ANIM_PROPERTIES)}")
+        keys = []
+        for k in t.get("keys") or ():
+            if not isinstance(k, dict) or "time" not in k or "value" not in k:
+                raise RonError(f"{here}: a key is (time: ..., value: ...)")
+            keys.append((float(k["time"]), _ui_anim_value(k["value"], prop, here),
+                         _ui_ease(k.get("ease"), here)))
+        keys.sort(key=lambda k: k[0])
+        if keys:
+            tracks.append({"target": str(t.get("target") or ""), "property": prop,
+                           "keys": keys, "times": [k[0] for k in keys]})
+    length = float(raw.get("length") or 0.0)
+    ends = [tr["times"][-1] for tr in tracks]
+    return {"name": name, "looping": bool(raw.get("looping", False)), "tracks": tracks,
+            "duration": length if length > 0 else max(ends, default=0.0)}
+
+
+def _lerp_value(a, b, w):
+    if isinstance(a, tuple):
+        return tuple(x + (y - x) * w for x, y in zip(a, b))
+    return a + (b - a) * w
+
+
+def _key_tangent(keys, k):
+    """Key ``k``'s slope for smooth keys: Catmull-Rom, flat at the ends and
+    at peaks (as Oberon's keyframe clips)."""
+    if k == 0 or k + 1 >= len(keys):
+        return None
+    before, here, after = keys[k - 1][1], keys[k][1], keys[k + 1][1]
+    span = keys[k + 1][0] - keys[k - 1][0]
+
+    def one(b, h, a):
+        if (h - b) * (a - h) <= 0 or span <= 1e-9:
+            return 0.0
+        return (a - b) / span
+    if isinstance(here, tuple):
+        return tuple(one(b, h, a) for b, h, a in zip(before, here, after))
+    return one(before, here, after)
+
+
+def _sample_keys(keys, times, t):
+    """A track's value at ``t`` seconds (``Track::sample`` in Oberon)."""
+    first, last = keys[0], keys[-1]
+    if len(keys) == 1 or t <= first[0]:
+        return first[1]
+    if t >= last[0]:
+        return last[1]
+    k = bisect.bisect_right(times, t) - 1
+    a, b = keys[k], keys[k + 1]
+    span = b[0] - a[0]
+    f = (t - a[0]) / span if span > 1e-9 else 1.0
+    mode, fn = a[2]
+    if mode == "step":
+        return a[1]
+    if mode == "smooth":
+        m0, m1 = _key_tangent(keys, k), _key_tangent(keys, k + 1)
+        f2, f3 = f * f, f * f * f
+        h00, h10 = 2 * f3 - 3 * f2 + 1, f3 - 2 * f2 + f
+        h01, h11 = -2 * f3 + 3 * f2, f3 - f2
+
+        def one(p0, p1, t0, t1):
+            return h00 * p0 + h10 * span * (t0 or 0.0) + h01 * p1 + h11 * span * (t1 or 0.0)
+        if isinstance(a[1], tuple):
+            z = (0.0,) * len(a[1])
+            return tuple(one(p0, p1, t0, t1) for p0, p1, t0, t1 in
+                         zip(a[1], b[1], m0 or z, m1 or z))
+        return one(a[1], b[1], m0, m1)
+    w = fn(f) if mode == "tween" else f
+    return _lerp_value(a[1], b[1], w)
+
+
 class UiDocument:
     """A UI screen made in Oberon's UI editor: ``ui/<name>.ui.ron``.
 
@@ -6336,6 +6959,20 @@ class UiDocument:
         self.changed = set()
         #: A HUD document's own switch (``ctx.ui.screen("hud").visible``).
         self.visible = True
+        #: Its animations by name, and those played when it shows / hides.
+        self.animations = {}
+        self.show_animation = ""
+        self.hide_animation = ""
+        #: Animations playing (or holding their last frame): name ->
+        #: [seconds in, speed, finished, fresh].
+        self.playing_now = {}
+        #: Tweens on widgets: (widget, property) -> state.
+        self.tweens = {}
+        #: Animated properties this frame: widget name ("" = the whole
+        #: screen) -> {property: value}.
+        self.props = {}
+        #: Custom widgets' drawing functions, by name.
+        self.drawers = {}
         self.load()
 
     def load(self):
@@ -6345,7 +6982,12 @@ class UiDocument:
                 raw = _ron_parse(f.read(), os.path.basename(self.path))
             if not isinstance(raw, dict):
                 raise RonError(f"{os.path.basename(self.path)}: expected a (...) document")
-            nodes = [_ui_node(n, os.path.basename(self.path)) for n in raw.get("nodes") or ()]
+            where = os.path.basename(self.path)
+            nodes = [_ui_node(n, where) for n in raw.get("nodes") or ()]
+            anims = {}
+            for a in raw.get("animations") or ():
+                anim = _ui_anim(a, where)
+                anims[anim["name"]] = anim
         except (OSError, RonError, TypeError, ValueError) as exc:
             if str(exc) != self.error:
                 self._log("error", f"UI document {self.path}: {exc}")
@@ -6361,6 +7003,11 @@ class UiDocument:
         self.design_size = (float(size[0]), float(size[1]))
         theme = raw.get("theme") or {}
         self.theme = {k: v for k, v in theme.items() if k in _UI_THEME_FIELDS and v is not None}
+        self.animations = anims
+        self.show_animation = str(raw.get("show_animation") or "")
+        self.hide_animation = str(raw.get("hide_animation") or "")
+        for gone in [n for n in self.playing_now if n not in anims]:
+            del self.playing_now[gone]
         self.by_name = {}
         stack = list(nodes)
         while stack:
@@ -6392,9 +7039,88 @@ class UiDocument:
         kind = node["kind"]
         if kind == "toggle":
             return bool(node["value"])
-        if kind in ("slider", "progress"):
+        if kind in ("slider", "progress", "custom"):
             return float(node["value"])
         return node["text"]
+
+    # -- animation --
+
+    def animation(self, name):
+        anim = self.animations.get(name)
+        if anim is None:
+            names = sorted(self.animations)
+            known = f" (it has {', '.join(names)})" if names else " (it has none yet)"
+            raise KeyError(f"ui/{self.name}.ui.ron has no animation {name!r}"
+                           f"{_did_you_mean(name, names)}{known}")
+        return anim
+
+    def play(self, name, speed=1.0):
+        anim = self.animation(name)
+        speed = float(speed)
+        start = anim["duration"] if speed < 0 else 0.0
+        self.playing_now.pop(name, None)  # played again: on top of the others
+        # [seconds in, speed, finished, fresh: shows its first frame first]
+        self.playing_now[name] = [start, speed, False, True]
+
+    def is_playing(self, name=None):
+        if name is not None:
+            st = self.playing_now.get(name)
+            return st is not None and not st[2]
+        return (any(not st[2] for st in self.playing_now.values())
+                or any(not tw["done"] for tw in self.tweens.values()))
+
+    def rest_value(self, widget, prop):
+        """A property's value with nothing animating it."""
+        if prop in _UI_ANIM_REST:
+            return _UI_ANIM_REST[prop]
+        node = self.by_name.get(widget)
+        if prop == "color":
+            c = node["color"] if node is not None else None
+            return tuple(float(v) for v in c) if c else (1.0, 1.0, 1.0, 1.0)
+        if node is None:
+            return 0.0
+        try:
+            return float(self.value(node))
+        except (TypeError, ValueError):
+            return 0.0
+
+    def advance(self, dt):
+        """Moves animations and tweens on ``dt`` real seconds and works out
+        this frame's animated properties."""
+        props = {}
+        for name, st in list(self.playing_now.items()):
+            anim = self.animations.get(name)
+            if anim is None:
+                del self.playing_now[name]
+                continue
+            dur = anim["duration"]
+            if st[3]:
+                st[3] = False
+            elif not st[2]:
+                st[0] += dt * st[1]
+                if anim["looping"] and dur > 0:
+                    st[0] %= dur
+                elif st[0] >= dur or st[0] <= 0.0 and st[1] < 0:
+                    st[0] = max(0.0, min(st[0], dur))
+                    st[2] = True  # holds its last frame
+            for tr in anim["tracks"]:
+                props.setdefault(tr["target"], {})[tr["property"]] = _sample_keys(
+                    tr["keys"], tr["times"], st[0])
+        for (widget, prop), tw in self.tweens.items():
+            if tw.pop("fresh", False):
+                pass  # its first frame shows where it starts
+            else:
+                tw["t"] += dt
+            run = tw["t"] - tw["delay"]
+            if run < 0 and tw["from"] is None:
+                continue
+            here = props.setdefault(widget, {})
+            if tw["from"] is None:
+                tw["from"] = here.get(prop, self.rest_value(widget, prop))
+            f = 1.0 if tw["duration"] <= 0 else max(0.0, min(1.0, run / tw["duration"]))
+            tw["done"] = f >= 1.0
+            here[prop] = _lerp_value(tw["from"], tw["to"], tw["ease"](f))
+        self.props = props
 
     def __repr__(self):
         return f"UiDocument({self.name!r}, hud={self.hud})"
@@ -6555,6 +7281,10 @@ class Ui:
         self._docs_scanned = False
         self._docs_checked = 0.0
         self._screen_ctx = None  # (owner id, screen name) widgets belong to
+        self._frozen = False  # drawing a screen on its way out: no clicks
+        self._leaving = {}  # documents playing their hide animation, by name
+        self._docs_shown = set()  # documents drawn last frame, by name
+        self._now = 0.0  # real seconds the UI has run (UiCanvas.time)
         self._layered = []  # (item, layer) for HUD items drawn in screens
         # Focus: keys and gamepads.
         self._focus = None
@@ -6592,6 +7322,9 @@ class Ui:
                 self._captured.discard(b)
         self._layouts = []
         self._screen_ctx = None
+        ctx = self._host.ctx
+        if ctx is not None:
+            self._now += max(0.0, float(ctx.time.real_delta))
         self._keys(src)
 
     def _keys(self, src):
@@ -6868,20 +7601,47 @@ class Ui:
         docs = [d for d in self._documents.values() if d is not None]
         if not docs:
             return
+        ctx = self._host.ctx
+        dt = max(0.0, float(ctx.time.real_delta)) if ctx is not None else 0.0
         for doc in docs:
             doc.clicked = set()
             doc.changed = set()
         shown = self.screens.names
+        hud = [d for d in docs if d.hud and d.visible and d.name not in shown]
+        screens = [self._documents[n] for n in shown if self._documents.get(n) is not None]
+        now = {d.name for d in hud} | {d.name for d in screens}
+        # Show and hide animations.
+        for doc in hud + screens:
+            if doc.name not in self._docs_shown:
+                self._leaving.pop(doc.name, None)
+                if doc.hide_animation:
+                    doc.playing_now.pop(doc.hide_animation, None)
+                if doc.show_animation in doc.animations:
+                    doc.play(doc.show_animation)
+        for name in self._docs_shown - now:
+            doc = self._documents.get(name)
+            if doc is not None and doc.hide_animation in doc.animations:
+                doc.play(doc.hide_animation)
+                self._leaving[name] = doc
+        self._docs_shown = now
+        leaving = [d for n, d in self._leaving.items() if n not in now]
+        for doc in docs:
+            doc.advance(dt)
         before = self._screen_ctx
         try:
-            for doc in docs:
-                if doc.hud and doc.visible and doc.name not in shown:
-                    self._draw_document(doc, None)
-            for name in shown:
-                doc = self._documents.get(name)
-                if doc is not None:
-                    self._draw_document(doc, name)
+            for doc in hud:
+                self._draw_document(doc, None)
+            for doc in screens:
+                self._draw_document(doc, doc.name)
+            # On their way out: drawn on top, taking no clicks.
+            self._frozen = True
+            for doc in leaving:
+                self._draw_document(doc, None)
+                if not doc.is_playing(doc.hide_animation):
+                    del self._leaving[doc.name]
+                    doc.playing_now.clear()
         finally:
+            self._frozen = False
             self._screen_ctx = before
 
     def _draw_document(self, doc, screen):
@@ -6896,10 +7656,16 @@ class Ui:
                 if isinstance(value, list):
                     value = tuple(value)
                 setattr(self.theme, key, value if value != "" else None)
+            marks = self._marks()
             for i, node in enumerate(doc.nodes):
                 self._draw_node(doc, node, (i,), True)
+            whole = doc.props.get("")
+            if whole:
+                self._animate_items(marks, whole)
             doc.draw_error = None
         except (TypeError, ValueError, KeyError) as exc:
+            if getattr(exc, "automata_error", None) is not None:
+                raise  # a script's (an on_draw function), already reported
             if str(exc) != getattr(doc, "draw_error", None):
                 self._log("error", f"UI document {doc.path}: {exc}")
             doc.draw_error = str(exc)
@@ -6909,12 +7675,73 @@ class Ui:
             self.design_size = design
             self._layouts = layouts
 
+    def _marks(self):
+        """Where this frame's HUD items, hit boxes and focus stops are up to."""
+        return (len(self._hud._items), len(self._rects), len(self._focusables))
+
     def _draw_node(self, doc, node, path, top):
+        props = doc.props.get(node["name"]) if node["name"] else None
+        if not props:
+            self._draw_node_now(doc, node, path, top, None)
+            return
+        marks = self._marks()
+        self._draw_node_now(doc, node, path, top, props)
+        self._animate_items(marks, props)
+
+    def _animate_items(self, marks, props):
+        """Moves, grows, turns and fades what was drawn since ``marks``."""
+        n0, r0, f0 = marks
+        items = self._hud._items[n0:]
+        if not items:
+            return
+        s = self.scale
+        dx, dy = float(props.get("x", 0.0)) * s, float(props.get("y", 0.0)) * s
+        k = float(props.get("scale", 1.0))
+        turn = math.radians(float(props.get("rotation", 0.0)))
+        fade = float(props.get("opacity", 1.0))
+        pivot = _items_middle(items) if (k != 1.0 or turn) else (0.0, 0.0)
+        rects, focus = self._rects, self._focusables
+
+        def box(r):
+            px, py = pivot
+            return (px + (r[0] - px) * k + dx, py + (r[1] - py) * k + dy, r[2] * k, r[3] * k)
+        if k != 1.0:
+            k = max(k, 0.0)
+            for item in items:
+                _scale_item(item, pivot, k)
+        if dx or dy:
+            _shift_items(items, dx, dy)
+        if k != 1.0 or dx or dy:
+            for i in range(r0, len(rects)):
+                rects[i] = box(rects[i])
+            for i in range(f0, len(focus)):
+                focus[i] = (focus[i][0], box(focus[i][1]))
+        if turn:
+            centre = (pivot[0] + dx, pivot[1] + dy)
+            for item in items:
+                _turn_item(item, turn, centre)
+        if fade != 1.0:
+            fade = max(0.0, min(1.0, fade))
+            for item in items:
+                for key in ("c", "shadow", "outline"):
+                    c = item.get(key)
+                    if c is not None:
+                        item[key] = [c[0], c[1], c[2], c[3] * fade]
+            if fade <= 0.01:
+                # Gone: nothing of it takes clicks.
+                del rects[r0:]
+                del focus[f0:]
+
+    def _draw_node_now(self, doc, node, path, top, props):
         name = node["name"]
         key = name or path
         hidden = doc.hidden.get(name) if name in doc.hidden else not node["visible"]
         if hidden:
             return
+        if props and ("color" in props or "value" in props):
+            node = dict(node)
+            if "color" in props:
+                node["color"] = list(props["color"])
         kind = node["kind"]
         wid = (doc.name, key)
         w, h = node["width"], node["height"]
@@ -6950,6 +7777,8 @@ class Ui:
                 x += bw / 2 if a in ("center", "centre") else bw if a == "right" else 0.0
         enabled = bool(node["enabled"]) and not doc.disabled.get(name, False)
         value = doc.values[key] if key in doc.values else doc.value(node)
+        if props and "value" in props:
+            value = props["value"]
         if kind in ("label", "button"):
             value = self._doc_text(str(value))
         if kind == "label":
@@ -6981,13 +7810,34 @@ class Ui:
                           text=text)
         elif kind == "image":
             if value:
+                slice_ = float(node["slice"] or 0.0)
                 self.image(str(value), x, y, w, h,
-                           color=tuple(node["color"]) if node["color"] else (1.0, 1.0, 1.0, 1.0))
+                           color=tuple(node["color"]) if node["color"] else (1.0, 1.0, 1.0, 1.0),
+                           fit=node["fit"] or ("slice" if slice_ > 0 else "stretch"),
+                           region=node["region"] or None, slice=slice_ or None)
             elif self._layouts:
                 self.space(w if w is not None else 64.0, h if h is not None else 64.0)
         elif kind == "space":
             if self._layouts:
                 self.space(w, h)
+        elif kind == "custom":
+            c = self.canvas(w, h, x, y, id=wid, enabled=enabled)
+            c.value = value
+            c.label = self._doc_text(node["text"])
+            c.name = name
+            if node["color"]:
+                c.color = tuple(node["color"])
+            if c.clicked and name:
+                doc.clicked.add(name)
+            fn = doc.drawers.get(name) if name else None
+            if fn is not None:
+                try:
+                    fn(c)
+                except Exception as exc:  # the script's: report it, stop calling it
+                    doc.drawers.pop(name, None)
+                    code = getattr(fn, "__code__", None)
+                    path_ = code.co_filename if code is not None else doc.path
+                    self._host._failed(exc, path_, f"on_draw({name!r}) of ui/{doc.name}")
 
     def _node_box(self, doc, node):
         """The size of a widget placed on its own (anchored or at x, y)."""
@@ -7001,7 +7851,7 @@ class Ui:
             box = size * 1.2
             return box + size * 0.5 + _text_ems(self._doc_text(node["text"])) * size, box
         dw, dh = {"button": (160.0, 44.0), "slider": (200.0, 24.0), "progress": (200.0, 18.0),
-                  "image": (64.0, 64.0)}.get(kind, (0.0, 0.0))
+                  "image": (64.0, 64.0), "custom": (100.0, 100.0)}.get(kind, (0.0, 0.0))
         return (float(dw if w is None else w), float(dh if h is None else h))
 
     def _doc_text(self, text):
@@ -7136,9 +7986,7 @@ class Ui:
             if dx or dy:
                 # The guess (last frame's size) was off: move what was drawn.
                 s = self.scale
-                for item in self._hud._items[lay.items0:]:
-                    item["x"] += dx * s
-                    item["y"] += dy * s
+                _shift_items(self._hud._items[lay.items0:], dx * s, dy * s)
                 rects = self._rects
                 for i in range(lay.rects0, len(rects)):
                     rx, ry, rw, rh = rects[i]
@@ -7180,6 +8028,8 @@ class Ui:
     def _press(self, wid, rect, enabled, focusable=True):
         """Hover / press tracking for one widget (``rect`` in UI units):
         (hovered, held, clicked, focused)."""
+        if self._frozen:
+            return False, False, False, False
         s = self.scale
         rect = (rect[0] * s, rect[1] * s, rect[2] * s, rect[3] * s)
         self._rects.append(rect)
@@ -7477,15 +8327,306 @@ class Ui:
         width: float | None = None,
         height: float | None = None,
         color: Color = (1.0, 1.0, 1.0, 1.0),
+        *,
+        fit: str = "stretch",
+        region: tuple[float, float, float, float] | None = None,
+        slice: float | tuple[float, float, float, float] | None = None,
     ) -> None:
-        """An image (project-relative path) stretched over the rectangle
-        (64 × 64 unless told otherwise, or as wide as its layout). Images
+        """An image (project-relative path) over the rectangle (64 × 64
+        unless told otherwise, or as wide as its layout), tinted by
+        ``color``. ``fit``, ``region`` and ``slice`` are as for
+        :meth:`Hud.image`: ``fit="contain"`` keeps its shape,
+        ``fit="slice", slice=12`` makes a frame of any size from a small
+        image, ``region=(0, 0, 32, 32)`` draws one icon of a sheet. Images
         don't take clicks; put a :meth:`button` behind one for that."""
         x, y, w, h = self._place("image", x, y, width, height, 64.0, 64.0)
         s = self.scale
         n = len(self._hud._items)
-        self._hud._image(path, (x + w / 2) * s, (y + h / 2) * s, (w * s, h * s), _linear(color))
+        self._hud._image(path, (x + w / 2) * s, (y + h / 2) * s, (w * s, h * s), _linear(color),
+                         0.0, s, region, fit, slice)
         self._tag(n)
+
+    def canvas(self, width: float | None = None, height: float | None = None,
+               x: float | None = None, y: float | None = None, *, id: Any = None,
+               enabled: bool = True, clip: bool = True) -> UiCanvas:
+        """Room for a widget you draw yourself, placed like any other
+        (at ``x, y``, or by the layout it's in; 100 × 100 unless told
+        otherwise). Draw on the :class:`UiCanvas` it returns, in UI units
+        from its top-left corner; it also says if it's hovered, held or
+        clicked::
+
+            c = ctx.ui.canvas(120, 120)
+            c.circle(60, 60, 50, (0.1, 0.1, 0.1, 0.8))
+            c.arc(60, 60, 50, 0, 360 * cooldown, (1, 0.8, 0.2, 1), width=8)
+            if c.clicked:
+                use_ability()
+
+        What's drawn outside it is cut away (``clip=False`` lets it show).
+        """
+        x, y, w, h = self._place("canvas", x, y, width, height, 100.0, 100.0)
+        wid = self._id("canvas", None, id)
+        hot, held, clicked, _ = self._press(wid, (x, y, w, h), enabled, focusable=False)
+        s = self.scale
+        return UiCanvas(self, x, y, w, h, hot, held, clicked,
+                        (x * s, y * s, w * s, h * s) if clip else None)
+
+
+class UiCanvas:
+    """A widget you draw yourself: what :meth:`Ui.canvas` returns, and what
+    a UI document's Custom widget hands its :meth:`UiScreen.on_draw`
+    function.
+
+    Coordinates are UI units from its top-left corner (``width`` and
+    ``height`` are its size); colours are like the other widgets'
+    (sRGB, 0 to 1). ``color`` is the widget's colour (the theme's accent
+    unless the document sets one), the default for shapes.
+    """
+
+    def __init__(self, ui, x, y, w, h, hovered=False, pressed=False, clicked=False, clip=None):
+        self._ui = ui
+        self.x, self.y = float(x), float(y)
+        #: Its size in UI units.
+        self.width, self.height = float(w), float(h)
+        #: The cursor is over it / the mouse is held on it / it was clicked.
+        self.hovered, self.pressed, self.clicked = hovered, pressed, clicked
+        #: A Custom widget's value (what ``screen.set`` gave it), its text
+        #: (``label``) and name; None / "" for :meth:`Ui.canvas`.
+        self.value: Any = None
+        self.label = ""
+        self.name = ""
+        self.color: Color = tuple(ui.theme.accent)
+        #: Real seconds the UI has run: for things that move by themselves.
+        self.time = ui._now
+        self._clip = clip
+
+    def __repr__(self):
+        return f"UiCanvas({self.width:g} × {self.height:g})"
+
+    @property
+    def size(self) -> tuple[float, float]:
+        return (self.width, self.height)
+
+    @property
+    def center(self) -> tuple[float, float]:
+        return (self.width / 2.0, self.height / 2.0)
+
+    @property
+    def mouse(self) -> tuple[float, float] | None:
+        """The cursor in the canvas's units (from its top-left), or None."""
+        pos = self._ui._pos
+        if pos is None:
+            return None
+        s = self._ui.scale
+        return (pos[0] / s - self.x, pos[1] / s - self.y)
+
+    def _draw(self, fn):
+        ui = self._ui
+        hud = ui._hud
+        n = len(hud._items)
+        before = hud._clip
+        if self._clip is not None:
+            hud._clip = _clip_meet(before, self._clip)
+        try:
+            fn(ui.scale, (self.x + 0.0) * ui.scale, (self.y + 0.0) * ui.scale)
+        finally:
+            hud._clip = before
+        ui._tag(n)
+
+    def _colour(self, color):
+        return _linear(self.color if color is None else color)
+
+    def rect(self, x: float, y: float, width: float, height: float, color: Color | None = None,
+             radius: float = 0.0, border: float | None = None) -> None:
+        """A rectangle with its top-left corner at ``(x, y)``: filled, or
+        its edge ``border`` thick; ``radius`` rounds its corners."""
+        def go(s, ox, oy):
+            w, h = float(width) * s, float(height) * s
+            if w <= 0 or h <= 0:
+                return
+            cx, cy = ox + (float(x) + float(width) / 2) * s, oy + (float(y) + float(height) / 2) * s
+            b = None if border is None else _positive(border, "border") * s
+            r = _positive(radius, "radius", zero=True) * s
+            if r <= 0 and b is None:
+                self._ui._hud._rect(cx, cy, w, h, self._colour(color))
+            else:
+                self._ui._hud._quads(cx, cy, _q_rounded(w, h, r, b), self._colour(color))
+        self._draw(go)
+
+    def line(self, x1: float, y1: float, x2: float, y2: float, color: Color | None = None,
+             width: float = 2.0) -> None:
+        """A straight line ``width`` thick."""
+        self.polyline(((x1, y1), (x2, y2)), color, width)
+
+    def polyline(self, points, color: Color | None = None, width: float = 2.0,
+                 closed: bool = False) -> None:
+        """Lines through ``points`` (``[(x, y), ...]``); ``closed`` joins the
+        ends. A graph, a path, an outline."""
+        def go(s, ox, oy):
+            pts = [(ox + px, oy + py) for px, py in _points(points, s)]
+            if len(pts) < 2:
+                return
+            q = _q_polyline(pts, _positive(width, "width") * s, closed, pts[0][0], pts[0][1])
+            self._ui._hud._quads(pts[0][0], pts[0][1], q, self._colour(color))
+        self._draw(go)
+
+    def circle(self, x: float, y: float, radius: float, color: Color | None = None,
+               width: float | None = None) -> None:
+        """A filled circle centred at ``(x, y)``, or a ring ``width`` thick."""
+        self.arc(x, y, radius, 0.0, 360.0, color, width)
+
+    def arc(self, x: float, y: float, radius: float, start: float, end: float,
+            color: Color | None = None, width: float | None = None) -> None:
+        """Part of a circle from ``start`` to ``end`` degrees, clockwise
+        from the top: a pie slice, or a band ``width`` thick (see
+        :meth:`Hud.arc`)."""
+        def go(s, ox, oy):
+            r = _positive(radius, "radius", zero=True) * s
+            w = None if width is None else _positive(width, "width") * s
+            self._ui._hud._quads(ox + float(x) * s, oy + float(y) * s,
+                                 _q_arc(r, float(start), float(end), w), self._colour(color))
+        self._draw(go)
+
+    def polygon(self, points, color: Color | None = None) -> None:
+        """A filled polygon through ``points`` (may be concave, but not
+        cross itself)."""
+        def go(s, ox, oy):
+            pts = [(ox + px, oy + py) for px, py in _points(points, s)]
+            if len(pts) < 3:
+                return
+            bx, by = pts[0]
+            self._ui._hud._quads(bx, by, _q_polygon([(px - bx, py - by) for px, py in pts]),
+                                 self._colour(color))
+        self._draw(go)
+
+    def image(self, path: str, x: float = 0.0, y: float = 0.0, width: float | None = None,
+              height: float | None = None, color: Color = (1.0, 1.0, 1.0, 1.0), *,
+              fit: str = "stretch", region: tuple[float, float, float, float] | None = None,
+              slice: float | tuple[float, float, float, float] | None = None,
+              rotation: float = 0.0) -> None:
+        """An image with its top-left corner at ``(x, y)``, ``width`` ×
+        ``height`` (None: the rest of the canvas). ``fit``, ``region`` and
+        ``slice`` as for :meth:`Hud.image`; ``rotation`` in degrees,
+        clockwise, about its centre."""
+        def go(s, ox, oy):
+            w = self.width - float(x) if width is None else float(width)
+            h = self.height - float(y) if height is None else float(height)
+            if w <= 0 or h <= 0:
+                return
+            self._ui._hud._image(path, ox + (float(x) + w / 2) * s, oy + (float(y) + h / 2) * s,
+                                 (w * s, h * s), _linear(color), math.radians(float(rotation)),
+                                 s, region, fit, slice)
+        self._draw(go)
+
+    def text(self, text: Any, x: float, y: float, size: float | None = None,
+             color: Color | None = None, align: str = "left", font: str | None = None) -> None:
+        """Text with ``align`` saying where ``x`` is on it (``"left"``,
+        ``"center"``, ``"right"``), centred on ``y``; ``size`` the theme's
+        unless given, ``color`` the theme's text colour unless given."""
+        ui = self._ui
+
+        def go(s, ox, oy):
+            ui._hud._text(str(text), ox + float(x) * s, oy + float(y) * s,
+                          ui._size(size) * s, _linear(ui.theme.text if color is None else color),
+                          align, None, None, font if font is not None else ui.theme.font)
+        self._draw(go)
+
+    def clip(self, x: float, y: float, width: float, height: float) -> "_CanvasClip":
+        """Only what's drawn inside this part of the canvas shows, while the
+        ``with`` lasts."""
+        s = self._ui.scale
+        rect = ((self.x + float(x)) * s, (self.y + float(y)) * s, max(float(width), 0.0) * s,
+                max(float(height), 0.0) * s)
+        return _CanvasClip(self, rect)
+
+
+class _CanvasClip:
+    __slots__ = ("_canvas", "_rect", "_before")
+
+    def __init__(self, canvas, rect):
+        self._canvas, self._rect, self._before = canvas, rect, None
+
+    def __enter__(self):
+        self._before = self._canvas._clip
+        self._canvas._clip = _clip_meet(self._before, self._rect)
+        return self._canvas
+
+    def __exit__(self, *exc):
+        self._canvas._clip = self._before
+        return False
+
+
+def _items_middle(items):
+    """The middle of what HUD items cover (pixels), roughly for text."""
+    x0 = y0 = math.inf
+    x1 = y1 = -math.inf
+
+    def take(ax, ay, bx, by):
+        nonlocal x0, y0, x1, y1
+        x0, y0, x1, y1 = min(x0, ax), min(y0, ay), max(x1, bx), max(y1, by)
+    for it in items:
+        x, y, k = it["x"], it["y"], it["k"]
+        if k in ("rect", "img") and "w" in it:
+            take(x - it["w"] / 2, y - it["h"] / 2, x + it["w"] / 2, y + it["h"] / 2)
+        elif k == "quads" and it["q"]:
+            q = it["q"]
+            take(x + min(q[0::2]), y + min(q[1::2]), x + max(q[0::2]), y + max(q[1::2]))
+        elif k == "text":
+            lines = it["text"].split("\n")
+            size = it["size"]
+            w = max(_text_ems(line) for line in lines) * size
+            a = it.get("align", "left")
+            left = x - w / 2 if a == "center" else x - w if a == "right" else x
+            take(left, y - size * len(lines) / 2, left + w, y + size * len(lines) / 2)
+        else:
+            take(x, y, x, y)
+    if x0 > x1:
+        return (0.0, 0.0)
+    return ((x0 + x1) / 2, (y0 + y1) / 2)
+
+
+def _scale_item(item, pivot, k):
+    """Grows a HUD item ``k`` times about ``pivot`` (pixels)."""
+    px, py = pivot
+    item["x"] = px + (item["x"] - px) * k
+    item["y"] = py + (item["y"] - py) * k
+    kind = item["k"]
+    if kind == "rect":
+        item["w"] *= k
+        item["h"] *= k
+    elif kind == "img":
+        if "w" in item:
+            item["w"] *= k
+            item["h"] *= k
+        else:
+            item["s"] = item.get("s", 1.0) * k
+        if "fit" in item:
+            item["px"] = item.get("px", 1.0) * k
+    elif kind == "text":
+        item["size"] = max(item["size"] * k, 1e-3)
+    elif kind == "quads":
+        item["q"] = [v * k for v in item["q"]]
+    clip = item.get("clip")
+    if clip is not None:
+        item["clip"] = [px + (clip[0] - px) * k, py + (clip[1] - py) * k, clip[2] * k,
+                        clip[3] * k]
+    turn = item.get("turn")
+    if turn is not None:
+        item["turn"] = [turn[0], px + (turn[1] - px) * k, py + (turn[2] - py) * k]
+
+
+def _turn_item(item, angle, centre):
+    """Turns a HUD item ``angle`` radians (clockwise) about ``centre``; one
+    already turned keeps its turn on top."""
+    turn = item.get("turn")
+    if turn is None:
+        item["turn"] = [angle, centre[0], centre[1]]
+        return
+    a, tx, ty = turn
+    sin, cos = math.sin(angle), math.cos(angle)
+    ddx, ddy = tx - centre[0], ty - centre[1]
+    nx, ny = centre[0] + ddx * cos - ddy * sin, centre[1] + ddx * sin + ddy * cos
+    _shift_items((item,), nx - tx, ny - ty)
+    item["turn"] = [a + angle, nx, ny]
 
 
 class _LayoutScope:
@@ -13787,6 +14928,7 @@ class ScriptHost:
                           spawns, self.ctx.net._take_ops())
         self.ctx.audio._queue = []
         self.ctx.hud._items = []
+        self.ctx.hud._clip = None
         self.ctx.input._lock_request = None
         self.ctx.ui._end()
         return out

@@ -23,6 +23,69 @@ build it is" under 0.1.1.
 The version is set once, in `[workspace.package]` in `Cargo.toml`. Every
 crate and the Python wheel (`automata-engine`) take it from there.
 
+## 0.1.5: the full UI editor, with images, custom widgets and animations
+
+- **Images in UIs.** An Image widget picks its picture from the project's
+  `.png` and `.jpg` files and shows it on the editor's canvas, where 0.1.4
+  drew a placeholder. **Fit** is `stretch`, `contain`, `cover`, `slice`
+  or `tile`:
+  - `slice` is a nine-slice: the corners keep their size and the edges
+    stretch, so one small frame image makes panels of any size.
+  - **Region** takes one cell of a sprite sheet, and **Tint** colours the
+    image.
+
+  The same options work in scripts:
+  `ctx.hud.image(path, x, y, size, fit="slice", slice=8, region=…)`,
+  `ctx.ui.image(…)` and `UiCanvas.image(…)`.
+- **Drawing your own widgets.**
+  - `ctx.hud` can now draw `line`, `polyline`, `circle` and `arc` (filled,
+    or as a ring or band), plus `polygon` and `rounded_rect`, and
+    `with ctx.hud.clip(…)` cuts drawing to a box.
+  - `ctx.ui.canvas(w, h)` is a widget that a script draws on in its own
+    units. It's placed by layouts like any other, clips what's drawn to
+    its box, and has `hovered` and `clicked`.
+  - UI documents have an eleventh widget kind, **Custom**. It's a box in
+    the layout that the script draws with
+    `ctx.ui.screen("hud").on_draw("radar", fn)`.
+
+  Everything draws the same in Play, `run_scene` and exports. All shapes
+  are quads on the renderer's white texture, so they batch with sprites.
+- **UI animations.** Documents hold named animations. Each has tracks of
+  keys for `x`, `y`, `scale`, `rotation`, `opacity`, `value` or `color`,
+  and each key has one of 33 eases (the easings.net set).
+  - In the editor, the new **Animation** section makes and edits them.
+    Pick a property and an ease, set the playhead on the timeline, and
+    type a value. **▶ Play** and **Preview** show the animation on the
+    canvas.
+  - **On show** and **On hide** play an animation whenever the screen
+    opens or closes.
+  - Scripts call `screen.play("intro")`, `stop` and `playing`, or tween
+    one property with `screen.animate("health", "value", 0.4)`.
+  - UI animations run in real time, so pause menus still move while the
+    game is paused.
+- **Editing.** On the canvas:
+  - square handles resize the selected widget;
+  - dragging a widget inside a column or row moves it to another place
+    there, with a line showing where it lands.
+
+  The script editor completes the project's document names in
+  `ctx.ui.screen("…")`, `screens.show("…")` and `hide("…")`. It completes
+  a document's widget names in `set("…")`, `get`, `clicked`, `changed`,
+  `set_visible`, `set_enabled`, `on_draw` and `animate`, and its animation
+  names in `play("…")`, `stop` and `playing`. The document comes from the
+  call itself or from a name assigned above (`hud = ctx.ui.screen("hud")`).
+  The completion tables also gained the new `ctx.hud` and `ctx.ui.canvas`
+  members and `image`'s new keywords.
+- **New example: [Control Room](examples/oberon/control_room).** Its
+  scanner panel is a nine-sliced frame image behind a Custom radar widget
+  drawn by the script. The panel slides in with an authored `intro`
+  animation, contacts flash a looping `pulse`, and a charge dial is drawn
+  on `ctx.hud` with arcs. CI plays it headless.
+- **Docs:** [The UI editor](docs/wiki/oberon/ui-editor.md) has new
+  Images, Custom widgets and Animations sections. Scripting has a new
+  section, "Drawing your own widgets", and the `ctx.hud` and `UiScreen`
+  tables are complete.
+
 ## 0.1.4: a first game in 30 minutes, three small games, clearer errors
 
 - **[Your first game in 30 minutes](docs/wiki/tutorials/first-game.md).**

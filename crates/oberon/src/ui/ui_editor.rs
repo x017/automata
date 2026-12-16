@@ -18,6 +18,8 @@ use crate::code::{Key, Mods};
 use crate::theme::{color, layout};
 use crate::uidoc::{self, NodeKind, ThemeColors, UiDoc, UiNode, THEME_SLOTS};
 
+mod anim;
+
 /// Screen sizes the canvas can preview.
 pub const PREVIEWS: [(f32, f32, &str); 4] = [
     (1280.0, 720.0, "1280 × 720"),
@@ -53,12 +55,51 @@ pub struct UiEditor {
     pub language: Option<String>,
     drag: Option<NodeDrag>,
     clipboard: Option<UiNode>,
+    /// Pictures for Image widgets.
+    images: super::ui_images::UiImages,
+    /// What the image picker listed last (project-relative).
+    image_choices: Vec<String>,
+    /// The Animation section's state.
+    pub anim: AnimEdit,
     tree_scroll: f32,
     props_scroll: f32,
 }
 
-/// Dragging a top-level node on the canvas: it moves by its margin and is
-/// written once, on release.
+/// The Animation section: which animation is shown, the playhead, and
+/// what new keys get.
+#[derive(Debug, Default)]
+pub struct AnimEdit {
+    /// The animation shown (index into `UiDoc::animations`).
+    pub shown: usize,
+    /// The playhead, seconds.
+    pub time: f32,
+    /// Playing: when it started and from where.
+    pub playing: Option<(std::time::Instant, f32)>,
+    /// The canvas shows the animation at the playhead.
+    pub preview: bool,
+    /// New keys' property (`ANIM_PROPERTIES` index).
+    pub property: usize,
+    /// New keys' ease (`ANIM_EASES` index).
+    pub ease: usize,
+}
+
+/// What a canvas drag does.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum DragMode {
+    /// A top-level node moves by its margin.
+    Move,
+    /// A node inside a layout changes places with its siblings.
+    Reorder,
+    /// A handle of the selected node sets its width (`right`) and / or
+    /// height (`bottom`); `from` is its size when the drag began.
+    Resize {
+        right: bool,
+        bottom: bool,
+        from: (f32, f32),
+    },
+}
+
+/// Dragging a node on the canvas: written once, on release.
 #[derive(Debug, Clone)]
 struct NodeDrag {
     path: Vec<usize>,
@@ -69,9 +110,88 @@ struct NodeDrag {
     /// How the margin moves the node: +1, -1 or 0 per axis (by anchor).
     sign: (f32, f32),
     moved: bool,
+    mode: DragMode,
+}
+
+/// How far (canvas pixels) from a resize handle still grabs it.
+const HANDLE: f32 = 5.0;
+
+/// The resize handles of a node's box on the canvas: right edge, bottom
+/// edge and the corner, as `(right, bottom, x, y)`.
+fn resize_handles(r: Rect) -> [(bool, bool, f32, f32); 3] {
+    [
+        (true, false, r.x + r.w, r.y + r.h / 2.0),
+        (false, true, r.x + r.w / 2.0, r.y + r.h),
+        (true, true, r.x + r.w, r.y + r.h),
+    ]
+}
+
+/// Whether a widget of `kind` takes a width and height from the file
+/// (labels and toggles size themselves to their text).
+fn resizable(kind: NodeKind) -> bool {
+    !matches!(kind, NodeKind::Label | NodeKind::Toggle)
+}
+
+/// Where the node at `path` lands if dropped at `at` (UI units) among its
+/// siblings: the index it gets in its parent once taken out, and the line
+/// (`x, y, w, h`, UI units) that shows the spot. `None`: it has no
+/// siblings on screen to move past.
+fn reorder_target(
+    placed: &[uidoc::Placed],
+    path: &[usize],
+    parent: NodeKind,
+    at: (f32, f32),
+) -> Option<(usize, [f32; 4])> {
+    let (&me, up) = path.split_last()?;
+    let across = parent == NodeKind::Row;
+    let mut siblings: Vec<&uidoc::Placed> = placed
+        .iter()
+        .filter(|p| p.path.len() == path.len() && p.path[..up.len()] == *up && p.path != path)
+        .collect();
+    siblings.sort_by_key(|p| p.path[up.len()]);
+    let last = *siblings.last()?;
+    let mid = |p: &uidoc::Placed| {
+        if across {
+            p.rect[0] + p.rect[2] / 2.0
+        } else {
+            p.rect[1] + p.rect[3] / 2.0
+        }
+    };
+    let pos = if across { at.0 } else { at.1 };
+    let (index, line) = match siblings.iter().find(|p| mid(p) > pos) {
+        Some(before) => {
+            let [x, y, w, h] = before.rect;
+            let line = if across {
+                [x - 2.0, y, 2.0, h]
+            } else {
+                [x, y - 2.0, w, 2.0]
+            };
+            (before.path[up.len()], line)
+        }
+        None => {
+            let [x, y, w, h] = last.rect;
+            let line = if across {
+                [x + w, y, 2.0, h]
+            } else {
+                [x, y + h, w, 2.0]
+            };
+            (last.path[up.len()] + 1, line)
+        }
+    };
+    Some((if index > me { index - 1 } else { index }, line))
 }
 
 impl NodeDrag {
+    /// The size a resize drag gives, in UI units (at least 1).
+    fn size(&self, p: (f32, f32)) -> (f32, f32) {
+        let DragMode::Resize { from, .. } = self.mode else {
+            return (0.0, 0.0);
+        };
+        let dx = ((p.0 - self.start.0) / self.k).round();
+        let dy = ((p.1 - self.start.1) / self.k).round();
+        ((from.0 + dx).max(1.0), (from.1 + dy).max(1.0))
+    }
+
     fn margin(&self, p: (f32, f32)) -> (f32, f32) {
         let dx = ((p.0 - self.start.0) / self.k).round();
         let dy = ((p.1 - self.start.1) / self.k).round();
@@ -129,6 +249,18 @@ pub enum UiProp {
     ThemeFont,
     /// A theme colour ([`THEME_SLOTS`] index).
     Theme(usize),
+    /// An image's part of the file: `x, y, w, h` (empty: all of it).
+    Region,
+    /// An image's nine-slice border (0: none).
+    Slice,
+    /// The selected animation's name.
+    AnimName,
+    /// The selected animation's length (empty: to its last key).
+    AnimLength,
+    /// The animation playhead (seconds).
+    AnimTime,
+    /// A key's value at the playhead for the chosen property.
+    KeyValue,
 }
 
 /// A UI editor command (from its menus and toolbar).
@@ -145,6 +277,27 @@ pub enum UiDocAction {
     Preview(usize),
     /// Show string-table keys as written (0) or in language `i - 1`.
     Language(usize),
+    /// Set the selected image's fit (`ImageFit::NAMES[i - 1]`; 0: auto).
+    Fit(usize),
+    /// Set the selected image's file to the `i`th picture listed.
+    PickImage(usize),
+    /// Animation commands (the Animation section).
+    Anim(UiAnimAction),
+}
+
+/// What the Animation section's buttons and menus do.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum UiAnimAction {
+    /// Show animation `i`.
+    Select(usize),
+    /// Add an animation and show it.
+    New,
+    /// Delete the shown animation.
+    Delete,
+    /// The property new keys go on (`ANIM_PROPERTIES[i]`).
+    Property(usize),
+    /// The ease new keys get, and the key at the playhead (`ANIM_EASES[i]`).
+    Ease(usize),
 }
 
 /// One row of the widget tree.
@@ -246,6 +399,42 @@ fn rename_clashes(doc: &UiDoc, node: &mut UiNode) {
     walk(node, &mut used);
 }
 
+/// A widget and theme drawn see-through (an animation's opacity).
+fn faded(node: &UiNode, theme: &ThemeColors, a: f32) -> (UiNode, ThemeColors) {
+    let fade = |c: [f32; 4]| [c[0], c[1], c[2], c[3] * a];
+    let mut n = node.clone();
+    let rest = if n.kind == NodeKind::Image {
+        [1.0; 4]
+    } else {
+        theme.text
+    };
+    n.color = Some(fade(n.color.unwrap_or(rest)));
+    if n.kind == NodeKind::Progress && node.color.is_none() {
+        n.color = Some(fade(theme.accent));
+    }
+    let t = ThemeColors {
+        text: fade(theme.text),
+        text_dim: fade(theme.text_dim),
+        panel: fade(theme.panel),
+        button: fade(theme.button),
+        hover: fade(theme.hover),
+        press: fade(theme.press),
+        accent: fade(theme.accent),
+        on_accent: fade(theme.on_accent),
+        track: fade(theme.track),
+        border: fade(theme.border),
+        focus: fade(theme.focus),
+        text_size: theme.text_size,
+    };
+    (n, t)
+}
+
+/// Where Image widgets' files are and the pictures read from them.
+struct Pictures<'a> {
+    root: &'a std::path::Path,
+    cache: &'a mut super::ui_images::UiImages,
+}
+
 /// Draws one laid-out node the way the script API does.
 #[allow(clippy::too_many_lines)]
 fn draw_node(
@@ -255,6 +444,7 @@ fn draw_node(
     theme: &ThemeColors,
     origin: (f32, f32),
     k: f32,
+    pictures: &mut Pictures<'_>,
 ) {
     let [x, y, w, h] = p.rect;
     let (x, y, w, h) = (origin.0 + x * k, origin.1 + y * k, w * k, h * k);
@@ -414,22 +604,74 @@ fn draw_node(
             }
         }
         NodeKind::Image => {
-            let c = rgba([theme.border[0], theme.border[1], theme.border[2], 0.9]);
-            canvas.fill_rect(x, y, w, h, rgba([0.0, 0.0, 0.0, 0.25]));
-            canvas.stroke_rect(x, y, w, h, c, 1.0);
-            canvas.line(x, y, x + w, y + h, c, 1.0);
-            canvas.line(x + w, y, x, y + h, c, 1.0);
-            if !node.text.is_empty() {
-                let name = node.text.rsplit(['/', '\\']).next().unwrap_or(&node.text);
-                canvas.text_clipped(
-                    x + 4.0,
-                    y + 4.0,
-                    layout::SMALL_SIZE,
-                    name,
-                    rgba(theme.text),
-                    w - 8.0,
-                );
+            let shown = !node.text.is_empty()
+                && pictures
+                    .cache
+                    .draw(
+                        canvas,
+                        &pictures.root.join(&node.text),
+                        (x, y, w, h),
+                        k,
+                        (&node.fit, node.region, node.slice),
+                        node.color.unwrap_or([1.0; 4]),
+                    )
+                    .is_ok();
+            if !shown {
+                let c = rgba([theme.border[0], theme.border[1], theme.border[2], 0.9]);
+                canvas.fill_rect(x, y, w, h, rgba([0.0, 0.0, 0.0, 0.25]));
+                canvas.stroke_rect(x, y, w, h, c, 1.0);
+                canvas.line(x, y, x + w, y + h, c, 1.0);
+                canvas.line(x + w, y, x, y + h, c, 1.0);
+                if !node.text.is_empty() {
+                    let name = node.text.rsplit(['/', '\\']).next().unwrap_or(&node.text);
+                    canvas.text_clipped(
+                        x + 4.0,
+                        y + 4.0,
+                        layout::SMALL_SIZE,
+                        &format!("{name} (not found)"),
+                        color::warn(),
+                        w - 8.0,
+                    );
+                }
             }
+        }
+        NodeKind::Custom => {
+            // The game draws it (on_draw); show its box and who draws it.
+            let c = rgba(node.color.unwrap_or(theme.accent));
+            canvas.fill_rect(x, y, w, h, rgba([0.0, 0.0, 0.0, 0.2]));
+            let dash: f32 = 6.0;
+            let mut t = 0.0;
+            while t < w {
+                let len = dash.min(w - t);
+                canvas.fill_rect(x + t, y, len, 1.0, c);
+                canvas.fill_rect(x + t, y + h - 1.0, len, 1.0, c);
+                t += dash * 2.0;
+            }
+            let mut t = 0.0;
+            while t < h {
+                let len = dash.min(h - t);
+                canvas.fill_rect(x, y + t, 1.0, len, c);
+                canvas.fill_rect(x + w - 1.0, y + t, 1.0, len, c);
+                t += dash * 2.0;
+            }
+            let r = (w.min(h) * 0.22).clamp(4.0, 28.0);
+            let (cx, cy) = (x + w / 2.0, y + h / 2.0 - layout::SMALL_SIZE * 0.6);
+            canvas.stroke_circle(cx, cy, r, c, 1.5);
+            canvas.line(cx, cy, cx + r * 0.7, cy - r * 0.7, c, 1.5);
+            let label = if node.name.is_empty() {
+                "Custom (name it to draw)".to_string()
+            } else {
+                format!("on_draw(\"{}\")", node.name)
+            };
+            let tw = canvas.measure_text(layout::SMALL_SIZE, &label).min(w - 8.0);
+            canvas.text_clipped(
+                cx - tw / 2.0,
+                cy + r + 4.0,
+                layout::SMALL_SIZE,
+                &label,
+                rgba(theme.text_dim),
+                w - 8.0,
+            );
         }
         NodeKind::Space => {}
     }
@@ -564,6 +806,21 @@ impl Ui {
                 });
             }
             UiDocAction::Preview(i) => self.uied.preview = i.min(PREVIEWS.len() - 1),
+            UiDocAction::Fit(i) => {
+                let fit = i
+                    .checked_sub(1)
+                    .and_then(|i| automata_renderer::ImageFit::NAMES.get(i))
+                    .copied()
+                    .unwrap_or("")
+                    .to_string();
+                self.edit_selected(|n| n.fit = fit);
+            }
+            UiDocAction::PickImage(i) => {
+                if let Some(path) = self.uied.image_choices.get(i).cloned() {
+                    self.edit_selected(|n| n.text = path);
+                }
+            }
+            UiDocAction::Anim(a) => self.ui_anim_action(a),
             UiDocAction::Language(i) => {
                 self.uied.language = Some(
                     i.checked_sub(1)
@@ -772,9 +1029,44 @@ impl Ui {
         let raw = text.to_string();
         let trimmed = text.trim().to_string();
         let number = super::eval_number(&trimmed);
+        if matches!(
+            prop,
+            UiProp::AnimName | UiProp::AnimLength | UiProp::AnimTime | UiProp::KeyValue
+        ) {
+            self.commit_ui_anim_prop(prop, &trimmed);
+            return;
+        }
+        let region = if prop == UiProp::Region && !trimmed.is_empty() {
+            let parts: Vec<Option<f32>> = trimmed
+                .split([',', ' '])
+                .filter(|p| !p.is_empty())
+                .map(super::eval_number)
+                .collect();
+            match parts.as_slice() {
+                [Some(a), Some(b), Some(c), Some(d)] if *c > 0.0 && *d > 0.0 => {
+                    Some([*a, *b, *c, *d])
+                }
+                _ => {
+                    self.log(
+                        LogLevel::Warn,
+                        format!(
+                            "\u{201c}{trimmed}\u{201d} isn't a region: x, y, width, height in the picture's pixels"
+                        ),
+                    );
+                    return;
+                }
+            }
+        } else {
+            None
+        };
         let wants_number = !matches!(
             prop,
-            UiProp::Name | UiProp::Text | UiProp::Title | UiProp::Font | UiProp::ThemeFont
+            UiProp::Name
+                | UiProp::Text
+                | UiProp::Title
+                | UiProp::Font
+                | UiProp::ThemeFont
+                | UiProp::Region
         ) && !matches!(prop, UiProp::Color | UiProp::Theme(_));
         let optional = matches!(
             prop,
@@ -839,11 +1131,17 @@ impl Ui {
                 UiProp::Min => n.min = v,
                 UiProp::Max => n.max = v,
                 UiProp::Step => n.step = v.max(0.0),
+                UiProp::Region => n.region = region,
+                UiProp::Slice => n.slice = v.max(0.0),
                 UiProp::DesignW
                 | UiProp::DesignH
                 | UiProp::TextSize
                 | UiProp::ThemeFont
-                | UiProp::Theme(_) => {}
+                | UiProp::Theme(_)
+                | UiProp::AnimName
+                | UiProp::AnimLength
+                | UiProp::AnimTime
+                | UiProp::KeyValue => {}
             }
         });
     }
@@ -1071,9 +1369,23 @@ impl Ui {
         if let Some(d) = &self.uied.drag {
             if d.moved {
                 let (mx, my) = d.margin((self.p.x, self.p.y));
+                let (sw, sh) = d.size((self.p.x, self.p.y));
                 if let Some(n) = view.node_mut(&d.path) {
-                    n.x = mx;
-                    n.y = my;
+                    match d.mode {
+                        DragMode::Move => {
+                            n.x = mx;
+                            n.y = my;
+                        }
+                        DragMode::Resize { right, bottom, .. } => {
+                            if right {
+                                n.width = Some(sw);
+                            }
+                            if bottom {
+                                n.height = Some(sh);
+                            }
+                        }
+                        DragMode::Reorder => {}
+                    }
                 }
             }
         }
@@ -1081,7 +1393,12 @@ impl Ui {
             uidoc::translate(&mut view, &self.strings.table, &lang);
         }
         uidoc::for_display(&mut view);
-        let placed = uidoc::layout(&view, &frame);
+        let moves = self.anim_preview(&mut view);
+        let mut placed = uidoc::layout(&view, &frame);
+        let alpha = moves.map_or_else(Default::default, |fx| {
+            let middle = (frame.size.0 / 2.0, frame.size.1 / 2.0);
+            anim::place_fx(&mut placed, &view, &fx, middle)
+        });
         let theme = view.theme.resolve();
 
         // The game's backdrop: a dim gradient so panels read as overlays.
@@ -1100,9 +1417,36 @@ impl Ui {
             Color::from_rgba8(36, 40, 44, 255),
         );
         let prev = canvas.set_clip(Some((screen.x, screen.y, screen.w, screen.h)));
+        let mut pictures = Pictures {
+            root: &self.project_root,
+            cache: &mut self.uied.images,
+        };
         for p in &placed {
             if let Some(node) = view.node(&p.path) {
-                draw_node(canvas, p, node, &theme, (screen.x, screen.y), k);
+                match alpha.get(&p.path).copied() {
+                    Some(a) if a <= 0.004 => {}
+                    Some(a) => {
+                        let (faded, theme) = faded(node, &theme, a);
+                        draw_node(
+                            canvas,
+                            p,
+                            &faded,
+                            &theme,
+                            (screen.x, screen.y),
+                            k,
+                            &mut pictures,
+                        );
+                    }
+                    None => draw_node(
+                        canvas,
+                        p,
+                        node,
+                        &theme,
+                        (screen.x, screen.y),
+                        k,
+                        &mut pictures,
+                    ),
+                }
             }
         }
         let rect_of = |p: &uidoc::Placed| {
@@ -1128,6 +1472,7 @@ impl Ui {
                 canvas.stroke_rect(r.x, r.y, r.w, r.h, color::accent_soft(), 1.0);
             }
         }
+        let mut grab = None;
         if let Some(sel) = &self.uied.selected {
             if let Some(p) = placed.iter().find(|p| &p.path == sel) {
                 let r = rect_of(p);
@@ -1139,7 +1484,39 @@ impl Ui {
                     color::accent(),
                     2.0,
                 );
+                if resizable(p.kind) && r.w > 0.0 && r.h > 0.0 {
+                    for (right, bottom, hx, hy) in resize_handles(r) {
+                        let near =
+                            (self.p.x - hx).abs() <= HANDLE && (self.p.y - hy).abs() <= HANDLE;
+                        canvas.fill_rect(hx - 3.5, hy - 3.5, 7.0, 7.0, color::accent());
+                        canvas.fill_rect(hx - 2.0, hy - 2.0, 4.0, 4.0, color::surface());
+                        if near && inside {
+                            grab = Some((right, bottom, (p.rect[2], p.rect[3])));
+                            self.cursor = CursorHint::Move;
+                        }
+                    }
+                }
             }
+        }
+        // Where a dragged widget would land among its siblings.
+        let to_ui = |x: f32, y: f32| ((x - screen.x) / k, (y - screen.y) / k);
+        let drop = self
+            .uied
+            .drag
+            .as_ref()
+            .filter(|d| d.moved && d.mode == DragMode::Reorder)
+            .and_then(|d| {
+                let parent = view.node(&d.path[..d.path.len() - 1])?.kind;
+                reorder_target(&placed, &d.path, parent, to_ui(self.p.x, self.p.y))
+            });
+        if let Some((_, [lx, ly, lw, lh])) = drop {
+            canvas.fill_rect(
+                screen.x + lx * k,
+                screen.y + ly * k,
+                (lw * k).max(2.0),
+                (lh * k).max(2.0),
+                color::accent(),
+            );
         }
         canvas.restore_clip(prev);
         canvas.stroke_rect(
@@ -1153,19 +1530,40 @@ impl Ui {
 
         // Mouse.
         if self.p.pressed && self.hot(area) && self.menu.is_none() {
-            let target = hit.map(|h| h.path.clone());
-            self.uied.selected.clone_from(&target);
-            self.uied.drag = target.filter(|p| p.len() == 1).and_then(|path| {
-                let n = doc.node(&path)?;
-                Some(NodeDrag {
-                    sign: margin_signs(&n.anchor),
-                    from: (n.x, n.y),
+            if let (Some((right, bottom, from)), Some(path)) = (grab, self.uied.selected.clone()) {
+                self.uied.drag = Some(NodeDrag {
+                    sign: (1.0, 1.0),
+                    from: (0.0, 0.0),
                     path,
                     start: (self.p.x, self.p.y),
                     k,
                     moved: false,
-                })
-            });
+                    mode: DragMode::Resize {
+                        right,
+                        bottom,
+                        from,
+                    },
+                });
+            } else {
+                let target = hit.map(|h| h.path.clone());
+                self.uied.selected.clone_from(&target);
+                self.uied.drag = target.and_then(|path| {
+                    let n = doc.node(&path)?;
+                    Some(NodeDrag {
+                        sign: margin_signs(&n.anchor),
+                        from: (n.x, n.y),
+                        mode: if path.len() == 1 {
+                            DragMode::Move
+                        } else {
+                            DragMode::Reorder
+                        },
+                        path,
+                        start: (self.p.x, self.p.y),
+                        k,
+                        moved: false,
+                    })
+                });
+            }
         }
         let pointer = (self.p.x, self.p.y);
         if let Some(d) = self.uied.drag.as_mut() {
@@ -1179,13 +1577,35 @@ impl Ui {
         if !self.p.down {
             if let Some(d) = self.uied.drag.take() {
                 if d.moved {
-                    let (mx, my) = d.margin(pointer);
-                    self.edit_ui_doc(|doc, _| {
-                        if let Some(n) = doc.node_mut(&d.path) {
-                            n.x = mx;
-                            n.y = my;
+                    match d.mode {
+                        DragMode::Move => {
+                            let (mx, my) = d.margin(pointer);
+                            self.edit_ui_doc(|doc, _| {
+                                if let Some(n) = doc.node_mut(&d.path) {
+                                    n.x = mx;
+                                    n.y = my;
+                                }
+                            });
                         }
-                    });
+                        DragMode::Resize { right, bottom, .. } => {
+                            let (sw, sh) = d.size(pointer);
+                            self.edit_ui_doc(|doc, _| {
+                                if let Some(n) = doc.node_mut(&d.path) {
+                                    if right {
+                                        n.width = Some(sw);
+                                    }
+                                    if bottom {
+                                        n.height = Some(sh);
+                                    }
+                                }
+                            });
+                        }
+                        DragMode::Reorder => {
+                            if let Some((index, _)) = drop {
+                                self.reorder_ui_node(&d.path, index);
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1422,6 +1842,9 @@ impl Ui {
                         hint,
                     );
                 }
+                if n.kind == NodeKind::Image {
+                    y = self.image_props(canvas, x, y, w, &n);
+                }
                 if depth == 1 {
                     y = self.section_head(canvas, x, y, "Place");
                     let anchor = if n.anchor.is_empty() {
@@ -1584,6 +2007,37 @@ impl Ui {
                         );
                     }
                 }
+                if n.kind == NodeKind::Custom {
+                    y = self.section_head(canvas, x, y, "Drawn by the game");
+                    y = self.prop_field(canvas, x, y, w, "Value", UiProp::Value, &num(n.value), "");
+                    y = self.prop_colour(
+                        canvas,
+                        x,
+                        y,
+                        w,
+                        "Colour",
+                        UiProp::Color,
+                        n.color,
+                        n.color.unwrap_or(doc.theme.resolve().accent),
+                        "accent",
+                    );
+                    for line in [
+                        "A script draws it each frame:",
+                        "screen.on_draw(name, fn) gets a canvas",
+                        "(rect, circle, arc, line, image, text).",
+                    ] {
+                        canvas.text_clipped(
+                            x,
+                            y + 2.0,
+                            layout::SMALL_SIZE,
+                            line,
+                            color::text_faint(),
+                            w,
+                        );
+                        y += 16.0;
+                    }
+                    y += 4.0;
+                }
                 if matches!(
                     n.kind,
                     NodeKind::Toggle | NodeKind::Slider | NodeKind::Progress
@@ -1641,7 +2095,7 @@ impl Ui {
                 }
                 if matches!(
                     n.kind,
-                    NodeKind::Button | NodeKind::Toggle | NodeKind::Slider
+                    NodeKind::Button | NodeKind::Toggle | NodeKind::Slider | NodeKind::Custom
                 ) {
                     let (ny, clicked) = self.prop_check(canvas, x, y, w, "Enabled", n.enabled);
                     y = ny;
@@ -1663,6 +2117,7 @@ impl Ui {
                             format!(".set_visible(\"{}\", False)", n.name)
                         }
                         NodeKind::Label => format!(".set(\"{}\", \"…\")", n.name),
+                        NodeKind::Custom => format!(".on_draw(\"{}\", draw)", n.name),
                     };
                     canvas.text_clipped(
                         x,
@@ -1676,10 +2131,150 @@ impl Ui {
                 }
             }
         }
+        y = self.anim_section(canvas, x, y + 6.0, w, doc);
         let used = y - top + 20.0;
         self.uied.props_scroll = self.uied.props_scroll.min((used - r.h).max(0.0));
         self.clip = clip;
         canvas.restore_clip(prev);
+    }
+
+    /// Moves the node at `path` to `index` among its siblings (counted
+    /// with it taken out) and keeps it selected.
+    fn reorder_ui_node(&mut self, path: &[usize], index: usize) {
+        let Some((&me, up)) = path.split_last() else {
+            return;
+        };
+        if index == me {
+            return;
+        }
+        let up = up.to_vec();
+        self.edit_ui_doc(|doc, sel| {
+            let Some(parent) = doc.node_mut(&up) else {
+                return;
+            };
+            if me >= parent.children.len() {
+                return;
+            }
+            let node = parent.children.remove(me);
+            let at = index.min(parent.children.len());
+            parent.children.insert(at, node);
+            let mut moved = up.clone();
+            moved.push(at);
+            *sel = Some(moved);
+        });
+    }
+
+    /// An Image widget's picture settings: a picker for the file, how it
+    /// fits, the part of the file and a nine-slice border.
+    fn image_props(&mut self, canvas: &mut Canvas, x: f32, y: f32, w: f32, n: &UiNode) -> f32 {
+        let mut y = y;
+        let (ny, clicked) = self.prop_menu(canvas, x, y, w, "", "Pick a picture…");
+        if clicked {
+            self.uied.image_choices = super::sprite2d::project_images(&self.project_root);
+            let items: Vec<MenuItem> = if self.uied.image_choices.is_empty() {
+                vec![MenuItem::ui(
+                    "No .png or .jpg in the project",
+                    "",
+                    UiAction::UiDoc(UiDocAction::PickImage(usize::MAX)),
+                    false,
+                )]
+            } else {
+                self.uied
+                    .image_choices
+                    .iter()
+                    .enumerate()
+                    .map(|(i, p)| {
+                        MenuItem::ui(p, "", UiAction::UiDoc(UiDocAction::PickImage(i)), true)
+                    })
+                    .collect()
+            };
+            self.open_menu(x + LABEL_W, ny, items);
+        }
+        y = ny;
+        if !n.text.is_empty() {
+            let info = match self.uied.images.picture(&self.project_root.join(&n.text)) {
+                Ok(p) => format!("{} × {} px", p.width, p.height),
+                Err(e) => format!("Can't show it: {e}"),
+            };
+            canvas.text_clipped(
+                x + LABEL_W,
+                y,
+                layout::SMALL_SIZE,
+                &info,
+                color::text_faint(),
+                w - LABEL_W,
+            );
+            y += 18.0;
+        }
+        y = self.section_head(canvas, x, y, "Picture");
+        let fit = if n.fit.is_empty() {
+            if n.slice > 0.0 {
+                "auto (slice)"
+            } else {
+                "auto (stretch)"
+            }
+        } else {
+            n.fit.as_str()
+        };
+        let (ny, clicked) = self.prop_menu(canvas, x, y, w, "Fit", fit);
+        if clicked {
+            let mut items = vec![MenuItem::ui(
+                "auto",
+                "",
+                UiAction::UiDoc(UiDocAction::Fit(0)),
+                true,
+            )];
+            let hints = [
+                "fill the box",
+                "keep its shape, fit inside",
+                "keep its shape, fill and crop",
+                "corners keep their size",
+                "repeat",
+            ];
+            items.extend(
+                automata_renderer::ImageFit::NAMES
+                    .iter()
+                    .zip(hints)
+                    .enumerate()
+                    .map(|(i, (f, h))| {
+                        MenuItem::ui(*f, h, UiAction::UiDoc(UiDocAction::Fit(i + 1)), true)
+                    }),
+            );
+            self.open_menu(x + LABEL_W, ny, items);
+        }
+        y = ny;
+        let region = n.region.map(|r| r.map(num).join(", ")).unwrap_or_default();
+        y = self.prop_field(
+            canvas,
+            x,
+            y,
+            w,
+            "Region",
+            UiProp::Region,
+            &region,
+            "whole picture",
+        );
+        y = self.prop_field(
+            canvas,
+            x,
+            y,
+            w,
+            "Slice",
+            UiProp::Slice,
+            &num(n.slice),
+            "0: none",
+        );
+        self.prop_colour(
+            canvas,
+            x,
+            y,
+            w,
+            "Tint",
+            UiProp::Color,
+            n.color,
+            n.color.unwrap_or([1.0; 4]),
+            "none",
+        )
     }
 
     fn edit_selected(&mut self, f: impl FnOnce(&mut UiNode)) {
@@ -2133,6 +2728,10 @@ fn draw_kind_glyph(canvas: &mut Canvas, kind: Option<NodeKind>, cx: f32, cy: f32
             canvas.line(cx - 5.0, cy - 4.0, cx + 5.0, cy - 4.0, c, 1.0);
             canvas.line(cx - 5.0, cy + 4.0, cx + 5.0, cy + 4.0, c, 1.0);
         }
+        Some(NodeKind::Custom) => {
+            canvas.stroke_circle(cx, cy, 5.5, c, 1.0);
+            canvas.line(cx, cy, cx + 3.5, cy - 3.5, a, 1.5);
+        }
     }
 }
 
@@ -2374,6 +2973,279 @@ mod tests {
             },
         );
         assert!((ui.ui_editor_doc().unwrap().nodes[0].x - 124.0).abs() < 1.01);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Where the canvas draws the design screen: its corner and scale.
+    fn screen_of(ui: &Ui) -> (f32, f32, f32) {
+        let v = ui.layout(1600.0, 950.0).viewport;
+        let body = Rect::new(v.x, v.y + TOOLBAR_H, v.w, v.h - TOOLBAR_H - STATUS_H);
+        let (tw, pw) = if body.w < 980.0 {
+            (170.0, 250.0)
+        } else {
+            (210.0, 280.0)
+        };
+        let area = Rect::new(body.x + tw, body.y, body.w - tw - pw, body.h);
+        let fit = ((area.w - 40.0) / 1280.0).min((area.h - 56.0) / 720.0);
+        let sx = (area.x + (area.w - 1280.0 * fit) / 2.0).round();
+        let sy = (area.y + 28.0 + (area.h - 28.0 - 720.0 * fit) / 2.0).round();
+        (sx, sy, fit)
+    }
+
+    fn drag(ui: &mut Ui, canvas: &mut Canvas, from: (f32, f32), to: (f32, f32)) {
+        let down = |x, y, pressed| Pointer {
+            x,
+            y,
+            down: true,
+            pressed,
+            ..Pointer::default()
+        };
+        frame(ui, canvas, down(from.0, from.1, true));
+        let mid = (f32::midpoint(from.0, to.0), f32::midpoint(from.1, to.1));
+        frame(ui, canvas, down(mid.0, mid.1, false));
+        frame(ui, canvas, down(to.0, to.1, false));
+        frame(
+            ui,
+            canvas,
+            Pointer {
+                x: to.0,
+                y: to.1,
+                ..Pointer::default()
+            },
+        );
+    }
+
+    #[test]
+    fn handles_resize_and_nested_widgets_reorder() {
+        let (mut ui, dir, _) = open_hud("resize");
+        let mut canvas = Canvas::new(1600, 950);
+        frame(&mut ui, &mut canvas, Pointer::default());
+        let (sx, sy, fit) = screen_of(&ui);
+        let doc = ui.ui_editor_doc().unwrap().clone();
+        let placed = uidoc::layout(&doc, &uidoc::Frame::new(&doc, (1280.0, 720.0)));
+        let bar = placed.iter().find(|p| p.path == vec![0, 1]).unwrap().rect;
+
+        // The health bar's bottom handle: 30 units taller.
+        ui.uied.selected = Some(vec![0, 1]);
+        frame(&mut ui, &mut canvas, Pointer::default());
+        let hx = sx + (bar[0] + bar[2] / 2.0) * fit;
+        let hy = sy + (bar[1] + bar[3]) * fit;
+        drag(&mut ui, &mut canvas, (hx, hy), (hx, hy + 30.0 * fit));
+        let n = ui.ui_editor_doc().unwrap().node(&[0, 1]).unwrap().clone();
+        assert!(
+            (n.height.unwrap() - (bar[3] + 30.0)).abs() < 1.01,
+            "{:?}",
+            n.height
+        );
+        assert!(n.width.is_none(), "the bottom handle leaves the width");
+        assert_eq!(ui.uied.selected, Some(vec![0, 1]));
+
+        // Drag the score label below the bar: they change places.
+        let doc = ui.ui_editor_doc().unwrap().clone();
+        let placed = uidoc::layout(&doc, &uidoc::Frame::new(&doc, (1280.0, 720.0)));
+        let score = placed.iter().find(|p| p.path == vec![0, 0]).unwrap().rect;
+        let bar = placed.iter().find(|p| p.path == vec![0, 1]).unwrap().rect;
+        ui.uied.selected = None;
+        let from = (
+            sx + (score[0] + 4.0) * fit,
+            sy + (score[1] + score[3] / 2.0) * fit,
+        );
+        let to = (from.0, sy + (bar[1] + bar[3] + 6.0) * fit);
+        drag(&mut ui, &mut canvas, from, to);
+        let doc = ui.ui_editor_doc().unwrap();
+        assert_eq!(doc.nodes[0].children[0].name, "health");
+        assert_eq!(doc.nodes[0].children[1].name, "score");
+        assert_eq!(ui.uied.selected, Some(vec![0, 1]), "it stays selected");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn completions_read_the_projects_ui_documents() {
+        let (_, dir, path) = open_hud("names");
+        let mut doc = UiDoc::load(&path).unwrap();
+        doc.animations.push(uidoc::UiAnimation {
+            name: "intro".into(),
+            looping: false,
+            length: 0.0,
+            tracks: Vec::new(),
+        });
+        doc.save(&path).unwrap();
+        std::fs::create_dir_all(dir.join("ui/menus")).unwrap();
+        UiDoc::template_menu()
+            .save(&dir.join("ui/menus/pause.ui.ron"))
+            .unwrap();
+        std::fs::write(dir.join("ui/broken.ui.ron"), "(nodes: [(kind: Nope)])").unwrap();
+        let names = super::super::read_screen_names(&dir);
+        let got: Vec<&str> = names.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(got, ["hud", "menus/pause"], "broken files are left out");
+        assert_eq!(
+            names[0].widgets,
+            [
+                ("score".to_string(), "label".to_string()),
+                ("health".into(), "progress".into())
+            ]
+        );
+        assert_eq!(names[0].animations, ["intro"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reorder_targets_follow_the_layout_axis() {
+        let doc = UiDoc::parse(
+            "(nodes: [(kind: Row, children: [(kind: Button), (kind: Button), (kind: Button)])])",
+        )
+        .unwrap();
+        let placed = uidoc::layout(&doc, &uidoc::Frame::new(&doc, (1280.0, 720.0)));
+        let r = |i: usize| placed.iter().find(|p| p.path == vec![0, i]).unwrap().rect;
+        // The first button dropped past the last one's middle: last.
+        let far = (r(2)[0] + r(2)[2] - 1.0, r(2)[1]);
+        assert_eq!(
+            reorder_target(&placed, &[0, 0], NodeKind::Row, far)
+                .unwrap()
+                .0,
+            2
+        );
+        // Between the second and third: the middle.
+        let mid = (r(1)[0] + r(1)[2] * 0.75, r(1)[1]);
+        assert_eq!(
+            reorder_target(&placed, &[0, 0], NodeKind::Row, mid)
+                .unwrap()
+                .0,
+            1
+        );
+        // The last one dropped at the start: first.
+        assert_eq!(
+            reorder_target(&placed, &[0, 2], NodeKind::Row, (-5.0, 0.0))
+                .unwrap()
+                .0,
+            0
+        );
+        assert!(reorder_target(&placed[..2], &[0, 0], NodeKind::Row, far).is_none());
+    }
+
+    #[test]
+    fn image_widgets_pick_files_and_fit() {
+        let (mut ui, dir, _) = open_hud("image");
+        ui.project_root.clone_from(&dir);
+        std::fs::create_dir_all(dir.join("art")).unwrap();
+        image::RgbaImage::from_pixel(16, 8, image::Rgba([200, 30, 30, 255]))
+            .save(dir.join("art/frame.png"))
+            .unwrap();
+        let mut canvas = Canvas::new(1600, 950);
+        frame(&mut ui, &mut canvas, Pointer::default());
+        ui.uied.selected = Some(vec![0, 1]);
+        ui.ui_doc_action(UiDocAction::Add(NodeKind::Image));
+        let path = ui.uied.selected.clone().unwrap();
+        ui.uied.image_choices = super::super::sprite2d::project_images(&dir);
+        assert_eq!(ui.uied.image_choices, ["art/frame.png"]);
+        ui.ui_doc_action(UiDocAction::PickImage(0));
+        ui.ui_doc_action(UiDocAction::Fit(2));
+        ui.commit_ui_prop(UiProp::Region, "0, 0, 8, 8");
+        ui.commit_ui_prop(UiProp::Slice, "3");
+        ui.commit_ui_prop(UiProp::Region, "8, 8");
+        let n = ui.ui_editor_doc().unwrap().node(&path).unwrap().clone();
+        assert_eq!(n.text, "art/frame.png");
+        assert_eq!(n.fit, "contain");
+        assert_eq!(
+            n.region,
+            Some([0.0, 0.0, 8.0, 8.0]),
+            "a bad region changes nothing"
+        );
+        assert!((n.slice - 3.0).abs() < 1e-6);
+        ui.commit_ui_prop(UiProp::Region, "");
+        ui.ui_doc_action(UiDocAction::Fit(0));
+        let n = ui.ui_editor_doc().unwrap().node(&path).unwrap().clone();
+        assert_eq!((n.region, n.fit.as_str()), (None, ""));
+        // The canvas draws the picture (and the props read its size).
+        frame(&mut ui, &mut canvas, Pointer::default());
+        let pic = ui.uied.images.picture(&dir.join("art/frame.png")).unwrap();
+        assert_eq!((pic.width, pic.height), (16, 8));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn animations_are_made_by_typing_keys() {
+        let (mut ui, dir, _) = open_hud("anim");
+        let mut canvas = Canvas::new(1600, 950);
+        frame(&mut ui, &mut canvas, Pointer::default());
+        let prop = |p: &str| uidoc::ANIM_PROPERTIES.iter().position(|x| *x == p).unwrap();
+        let ease = |e: &str| uidoc::ANIM_EASES.iter().position(|x| *x == e).unwrap();
+
+        // An unnamed widget can't be animated.
+        ui.uied.selected = Some(vec![0]);
+        ui.commit_ui_prop(UiProp::KeyValue, "5");
+        assert_eq!(ui.ui_editor_doc().unwrap().animations, vec![]);
+
+        // The score slides in: a key at 0 makes the first animation.
+        ui.uied.selected = Some(vec![0, 0]);
+        ui.ui_anim_action(UiAnimAction::Property(prop("y")));
+        ui.ui_anim_action(UiAnimAction::Ease(ease("out_cubic")));
+        ui.commit_ui_prop(UiProp::KeyValue, "-40");
+        ui.commit_ui_prop(UiProp::AnimTime, "0.5");
+        ui.ui_anim_action(UiAnimAction::Ease(ease("linear")));
+        ui.commit_ui_prop(UiProp::KeyValue, "0");
+        ui.commit_ui_prop(UiProp::AnimTime, "0");
+        ui.ui_anim_action(UiAnimAction::Ease(ease("in_back")));
+        let doc = ui.ui_editor_doc().unwrap().clone();
+        let anim = &doc.animations[0];
+        assert_eq!(anim.name, "intro");
+        assert_eq!(anim.tracks.len(), 1);
+        let keys = &anim.tracks[0].keys;
+        assert_eq!(
+            (
+                anim.tracks[0].target.as_str(),
+                anim.tracks[0].property.as_str()
+            ),
+            ("score", "y")
+        );
+        assert_eq!(keys.len(), 2);
+        assert_eq!(
+            keys[0].ease, "in_back",
+            "the ease menu changes the key at the playhead"
+        );
+        assert_eq!(keys[1].ease, "", "linear stays out of the file");
+        assert_eq!(keys[1].value, uidoc::AnimValue::Number(0.0));
+
+        // Colours as hex; the whole screen when nothing is selected.
+        ui.ui_anim_action(UiAnimAction::Property(prop("color")));
+        ui.commit_ui_prop(UiProp::KeyValue, "#ff0000");
+        ui.commit_ui_prop(UiProp::KeyValue, "red-ish");
+        ui.uied.selected = None;
+        ui.ui_anim_action(UiAnimAction::Property(prop("opacity")));
+        ui.commit_ui_prop(UiProp::KeyValue, "0");
+        let doc = ui.ui_editor_doc().unwrap().clone();
+        let tracks = &doc.animations[0].tracks;
+        assert!(
+            matches!(tracks[1].keys[0].value, uidoc::AnimValue::Color(c) if c[0] > 0.99 && c[1] < 0.01)
+        );
+        assert_eq!(tracks[2].target, "");
+
+        // Name, length, show / hide, a second animation and deleting.
+        ui.edit_ui_doc(|d, _| d.show_animation = "intro".into());
+        ui.commit_ui_prop(UiProp::AnimName, "enter");
+        ui.commit_ui_prop(UiProp::AnimLength, "2");
+        let doc = ui.ui_editor_doc().unwrap().clone();
+        assert_eq!(doc.show_animation, "enter", "renaming follows");
+        assert!((doc.animations[0].duration() - 2.0).abs() < 1e-6);
+        ui.ui_anim_action(UiAnimAction::New);
+        assert_eq!(ui.uied.anim.shown, 1);
+        ui.commit_ui_prop(UiProp::AnimName, "enter");
+        assert_eq!(
+            ui.ui_editor_doc().unwrap().animations[1].name,
+            "anim2",
+            "names stay unique"
+        );
+        ui.ui_anim_action(UiAnimAction::Delete);
+        assert_eq!(ui.ui_editor_doc().unwrap().animations.len(), 1);
+
+        // Playing previews it on the canvas, and the file reads back.
+        ui.uied.anim.playing = Some((std::time::Instant::now(), 0.3));
+        ui.uied.anim.preview = true;
+        frame(&mut ui, &mut canvas, Pointer::default());
+        assert!(ui.uied.anim.time >= 0.3);
+        let text = ui.code.tabs[ui.code.active.unwrap()].buf.text();
+        let back = UiDoc::parse(&text).unwrap();
+        assert_eq!(&back, ui.ui_editor_doc().unwrap());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -3,8 +3,11 @@
 Game menus and HUDs can be laid out in Oberon instead of in code. Each
 screen is a **UI document**, a `ui/<name>.ui.ron` file in the project. You
 compose it on a canvas from columns, rows, buttons, labels, toggles,
-sliders, progress bars and images, and give it a theme. Scripts don't draw
-it. They fill it in and react to it by the names you gave its widgets:
+sliders, progress bars and images, and give it a theme. You can also add
+[custom widgets](#custom-widgets) that your script draws, and
+[animations](#animations) that slide, fade, scale and recolour any of them.
+Scripts don't draw the document. They fill it in and react to it by the
+names you gave its widgets:
 
 ```python
 def update(entity, ctx):
@@ -44,7 +47,7 @@ open as tabs next to your scripts, in the editor instead of as text.
 |---|---|
 | **Toolbar** | **+ Add** a widget, **Duplicate**, **Delete**, move **Up** / **Down** among its siblings, the **Preview** screen size, the **Text** language (when the project has string tables), and **Edit as Text** |
 | **Widgets** (left) | The tree: **Screen** (the document itself), then every node. Click one to select it. Hidden ones are dimmed |
-| **Canvas** (middle) | The screen as the game draws it, on the preview size: themes, anchors and scaling included. Click a widget to select it. Drag a top-level one to move it |
+| **Canvas** (middle) | The screen as the game draws it, on the preview size: themes, anchors, images and scaling included. Click a widget to select it. Drag a top-level one to move it. Drag one inside a column or row to change its place there; a line shows where it will land. Drag the square **handles** on a selected widget's corners to resize it (labels and toggles size themselves, so they have none) |
 | **Properties** (right) | The selected node's properties, or the screen's and its theme's when **Screen** is selected. Click a field, type, and press Enter (or click away). Under them is the line a script uses to reach the widget, like `ctx.ui.screen("title").clicked("play")` |
 | **Status line** | The screen's name, how many nodes and names it has, unsaved changes, and names used twice |
 
@@ -102,8 +105,9 @@ valid document, the editor says why, with a **Fix it as Text** button.
 | **Toggle** | A check box with text | On or off (`get` reads it) |
 | **Slider** | **Min**, **Max**, **Step** | Its value (`get` reads it) |
 | **Progress** | A bar filled to value / max. Its **Text** can use `{value}`, `{max}` and `{percent}` | Its value |
-| **Image** | An image file, stretched over its box | Its file |
+| **Image** | An image file. **Fit**, **Region**, **Slice** and **Tint**: see [Images](#images) | Its file |
 | **Space** | Room between widgets | |
+| **Custom** | A box your script draws: see [Custom widgets](#custom-widgets) | Its `value` (anything) |
 
 Every node has a **Name** (what scripts use), **Width** and **Height**
 (empty means automatic, the same as leaving them out of a `ctx.ui` call),
@@ -115,6 +119,99 @@ it. With no anchor, **X** and **Y** are the top-left corner. Nodes inside a
 layout go where the layout puts them. Columns and rows have a **Gap**
 between children and **Padding** inside their edge. With **Panel** on they
 draw a panel behind themselves, with an optional **Title**.
+
+## Images
+
+Select an Image widget and click **Picture** to pick from the project's
+`.png` and `.jpg` files. The canvas shows the picture itself, fitted the way
+the game will fit it. Its other properties:
+
+| Property | What it does |
+|---|---|
+| **Fit** | `stretch` (the default) fills the box. `contain` fits inside it, keeping the picture's shape. `cover` fills it, keeping the shape, and cuts what sticks out. `slice` is a nine-slice: the corners keep their size and the edges stretch, so one small frame makes panels and buttons of any size. `tile` repeats the picture at its own size |
+| **Slice** | The nine-slice border, in the picture's pixels (`8` keeps 8 px at each corner). Setting it alone also means `slice` |
+| **Region** | Only part of the file: `x, y, w, h` in its pixels, like one cell of a sprite sheet. Empty: all of it |
+| **Tint** | A colour that multiplies the picture's (`#ffffff`, the default, leaves it alone). Animate it with a `color` track |
+
+With no **Width** and **Height** an image is its own size: 1 pixel of the
+picture is 1 UI unit. Scripts change the file with `set(name, "ui/other.png")`.
+
+## Custom widgets
+
+A **Custom** widget is a box in the layout that your script draws on each
+frame: a radar, a minimap, a gauge, a graph. Give it a **Name** and a size.
+The canvas shows its outline and the call a script makes, and then:
+
+```python
+def draw_gauge(c):                      # c: a UiCanvas the widget's size
+    x, y = c.center
+    c.arc(x, y, 40, -120, 120, (0.2, 0.2, 0.2, 1), width=8)
+    c.arc(x, y, 40, -120, -120 + 240 * c.value, c.color, width=8)
+    c.text(f"{c.value:.0%}", x, y - 9, align="center")
+
+def start(entity, ctx):
+    ctx.ui.screen("hud").on_draw("speed", draw_gauge)
+
+def update(entity, ctx):
+    ctx.ui.screen("hud").set("speed", entity.attributes["speed"] / 20)
+```
+
+The canvas draws from the widget's top-left, in UI units: `rect`,
+`rounded_rect`, `circle`, `arc`, `line`, `polyline`, `polygon`, `image` and
+`text`. What's drawn outside the box is cut off. `c.value` is what `set`
+gave it, `c.color` its **Colour** (the theme's accent by default), and
+`c.hovered` / `c.clicked` work like a button's. It moves, scales and fades
+with the document's animations like any widget. See
+[`ctx.ui.canvas`](scripting.md#drawing-your-own-widgets) for the full list.
+
+## Animations
+
+The **Animation** section, under the selected widget's properties, makes
+named animations of the document. Each moves widgets with **tracks**, one
+property of one widget over time, and each track has **keys**: at this time
+the property is this value, easing on to the next key.
+
+| Property | Means |
+|---|---|
+| `x`, `y` | Units right and down from where the layout puts it |
+| `scale` | Its size, about its middle (`1` is normal) |
+| `rotation` | Degrees, clockwise. The canvas doesn't turn widgets, the game does |
+| `opacity` | `0` (gone, and it takes no clicks) to `1` |
+| `value` | A progress bar's, slider's or Custom widget's value |
+| `color` | Its colour (`#rrggbb`), or an image's tint |
+
+To make one:
+
+1. Click **+ New animation**. It's called `anim` (then `anim2`…); type a
+   better **Name**, since scripts play it by name.
+2. Select a widget in the tree, or **Screen** to animate the whole screen.
+   Animated widgets need a name.
+3. Pick a **Property** and an **Ease** (`linear`, or `in_`, `out_` and
+   `in_out_` versions of `quad`, `cubic`, `quart`, `quint`, `sine`, `expo`,
+   `circ`, `back`, `elastic` and `bounce`: the
+   [easings.net](https://easings.net) curves).
+4. Set the playhead by clicking the timeline bar or typing a time, then
+   type the value in the **At …s** field. That adds a key, or changes the
+   one at that time. Each key is listed under **Keys** with a ✕ to delete it.
+5. **▶ Play** previews it on the canvas, and so does dragging the playhead
+   with **Preview** on.
+
+**Loops** makes it start over when it ends. **Length** is how long one
+play takes; empty means until the last key. **On show** plays it whenever
+`ctx.ui.screens.show` shows the screen; **On hide** plays it before
+`screens.hide` takes the screen away. Every change is an undo step, and
+renaming or deleting an animation updates On show and On hide.
+
+Scripts play them by name, in real time, so they still move while the game
+is paused:
+
+```python
+hud = ctx.ui.screen("hud")
+hud.play("coin_pop")                     # from the start
+if not hud.playing("intro"): ...
+hud.stop("pulse")                        # puts what it moved back
+hud.animate("health", "value", 0.4)      # a one-off tween, no keys needed
+```
 
 ## Screens, HUDs and themes
 
@@ -128,6 +225,7 @@ Select **Screen** in the tree for the document's own settings:
 | **Escape** | As a screen, Escape (or a gamepad's B) closes it |
 | **Design W / H** | The size it's laid out for |
 | **Theme** | Text size, font, and the eleven [theme colours](scripting.md#game-ui). Empty means the default; type `#rrggbb` (or `#rrggbbaa`) to change one |
+| **Animation** | The screen's animations; with **Screen** selected, keys move the whole screen (a menu that slides in, say) |
 
 `ctx.ui.screens.show(name)` uses the document's Modal, Pause and Escape
 unless the call passes its own. Each document draws with its own theme and
@@ -159,18 +257,42 @@ files stay short and diff well:
             children: [
                 (kind: Label, name: "score", text: "SCORE 0", size: Some(22.0)),
                 (kind: Progress, name: "lives", text: "{value} / {max} lives", value: 3.0, max: 3.0),
+                (kind: Image, name: "frame", text: "ui/panel.png", width: Some(200.0), height: Some(60.0), slice: 8.0),
+                (kind: Custom, name: "radar", width: Some(200.0), height: Some(200.0)),
             ],
         ),
     ],
+    animations: [
+        (
+            name: "intro",
+            tracks: [
+                (target: "score", property: "x", keys: [
+                    (time: 0.0, value: -300.0, ease: "out_back"),
+                    (time: 0.6, value: 0.0),
+                ]),
+            ],
+        ),
+    ],
+    show_animation: "intro",
 )
 ```
+
+A key's `ease` is how it moves on to the next key; linear ones aren't
+written. A `color` key's value is `(r, g, b, a)`, and a track with
+`target: ""` moves the whole screen.
 
 The game reads the files directly and checks them for changes every half
 second, so saving in Oberon updates a game in Play straight away. A
 document with a mistake (`kind: Buton`) is reported once in the Console,
 with a suggestion, and the other documents keep drawing.
 
-## Example
+## Examples
+
+`examples/oberon/control_room` shows images, custom widgets and
+animations. Its scanner panel is a nine-sliced frame image behind a Custom
+`radar` widget that the script draws. The panel slides in with the
+document's `intro` animation, and a looping `pulse` flashes an alert when
+contacts appear.
 
 `examples/oberon/shape_signal` is a small game made this way. One of three
 shapes lifts, and you pick it with the HUD's buttons (or 1, 2, 3) before it

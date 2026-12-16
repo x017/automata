@@ -73,6 +73,7 @@ pub mod tile_tools;
 pub mod timeline;
 mod timeline_sheet;
 pub mod ui_editor;
+pub mod ui_images;
 mod vehicle;
 mod world;
 
@@ -1430,6 +1431,9 @@ pub struct Ui {
     code_requests: Vec<crate::code::CodeEvent>,
     /// The UI editor (for `.ui.ron` tabs).
     uied: ui_editor::UiEditor,
+    /// The project's UI documents' names for completions, and when they
+    /// were last read.
+    screen_names: Option<(Instant, Vec<crate::code::api::ScreenNames>)>,
     mated: material_editor::MaterialEditor,
     parted: particle_editor::ParticleEditor,
     /// The animation graph editor (for `.anim.ron` tabs).
@@ -1559,6 +1563,7 @@ impl Ui {
             code: crate::code::CodeEditor::new(),
             code_requests: Vec::new(),
             uied: ui_editor::UiEditor::default(),
+            screen_names: None,
             mated: material_editor::MaterialEditor::default(),
             parted: particle_editor::ParticleEditor::default(),
             animed: anim_editor::AnimEditor::default(),
@@ -2080,6 +2085,7 @@ impl Ui {
         if self.code.active.is_some() {
             self.code.scene_names = scene_names(doc);
             self.code.scene_names.strings = self.string_keys();
+            self.code.scene_names.screens = self.screen_names();
         }
         self.profiler.since("UI: string tables, completions", t);
         self.update_scrub();
@@ -8291,6 +8297,70 @@ impl Ui {
                 )
             })
             .collect()
+    }
+}
+
+/// Every `ui/**/*.ui.ron` under `root` that parses: its screen name,
+/// named widgets and animations.
+pub(crate) fn read_screen_names(root: &std::path::Path) -> Vec<crate::code::api::ScreenNames> {
+    fn walk(dir: &std::path::Path, depth: usize, out: &mut Vec<std::path::PathBuf>) {
+        let Ok(read) = std::fs::read_dir(dir) else {
+            return;
+        };
+        let mut entries: Vec<_> = read.flatten().map(|e| e.path()).collect();
+        entries.sort();
+        for path in entries {
+            if out.len() >= 200 {
+                return;
+            }
+            if path.is_dir() {
+                if depth < 4 {
+                    walk(&path, depth + 1, out);
+                }
+            } else if crate::uidoc::is_ui_doc_path(&path) {
+                out.push(path);
+            }
+        }
+    }
+    let mut files = Vec::new();
+    walk(&root.join("ui"), 0, &mut files);
+    files
+        .iter()
+        .filter_map(|path| {
+            fn named(nodes: &[crate::uidoc::UiNode], out: &mut Vec<(String, String)>) {
+                for n in nodes {
+                    if !n.name.is_empty() && !out.iter().any(|(m, _)| *m == n.name) {
+                        out.push((n.name.clone(), n.kind.label().to_ascii_lowercase()));
+                    }
+                    named(&n.children, out);
+                }
+            }
+            let doc = crate::uidoc::UiDoc::load(path).ok()?;
+            let mut widgets = Vec::new();
+            named(&doc.nodes, &mut widgets);
+            Some(crate::code::api::ScreenNames {
+                name: crate::uidoc::screen_name(path),
+                widgets,
+                animations: doc.animations.iter().map(|a| a.name.clone()).collect(),
+            })
+        })
+        .collect()
+}
+
+impl Ui {
+    /// The project's UI documents' names (read again each second).
+    fn screen_names(&mut self) -> Vec<crate::code::api::ScreenNames> {
+        let stale = self
+            .screen_names
+            .as_ref()
+            .is_none_or(|(at, _)| at.elapsed() > std::time::Duration::from_secs(1));
+        if stale {
+            self.screen_names = Some((Instant::now(), read_screen_names(&self.project_root)));
+        }
+        self.screen_names
+            .as_ref()
+            .map(|(_, n)| n.clone())
+            .unwrap_or_default()
     }
 }
 

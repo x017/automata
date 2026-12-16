@@ -144,6 +144,13 @@ impl Canvas {
         prev
     }
 
+    /// The clip in physical pixels (`x0, y0, x1, y1`), if any: blits
+    /// ([`Canvas::blit_rgba`]) don't apply it, so their callers do.
+    #[must_use]
+    pub fn clip_px(&self) -> Option<[i32; 4]> {
+        self.clip
+    }
+
     /// Restores a clip returned by [`Canvas::set_clip`].
     pub fn restore_clip(&mut self, clip: Option<[i32; 4]>) {
         self.clip = clip;

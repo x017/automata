@@ -2739,6 +2739,11 @@ class Screen:
         color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0),
         rotation: float = 0.0,
         scale: float = 1.0,
+        region: Optional[tuple[float, float, float, float]] = None,
+        fit: Optional[str] = None,
+        slice: Optional[tuple[float, float, float, float]] = None,
+        clip: Optional[tuple[float, float, float, float]] = None,
+        turn: Optional[tuple[float, float, float]] = None,
     ) -> None: ...
     def rect(
         self,
@@ -2747,6 +2752,17 @@ class Screen:
         width: float,
         height: float,
         color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0),
+        clip: Optional[tuple[float, float, float, float]] = None,
+        turn: Optional[tuple[float, float, float]] = None,
+    ) -> None: ...
+    def quads(
+        self,
+        x: float,
+        y: float,
+        points: list[float],
+        color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0),
+        clip: Optional[tuple[float, float, float, float]] = None,
+        turn: Optional[tuple[float, float, float]] = None,
     ) -> None: ...
     def text(
         self,
@@ -2760,6 +2776,8 @@ class Screen:
         outline: Optional[tuple[float, float, float, float]] = None,
         font: Optional[str] = None,
         fallback: Optional[str] = None,
+        clip: Optional[tuple[float, float, float, float]] = None,
+        turn: Optional[tuple[float, float, float]] = None,
     ) -> None: ...
     def measure_text(
         self, text: str, size: float = 24.0, font: Optional[str] = None

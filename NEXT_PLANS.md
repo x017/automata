@@ -275,7 +275,7 @@ implemented `entity` / `ctx` separately. They also **behaved differently**:
 - Entities spawned at runtime with a script now run it under `run_scene`
   too (handles are keyed by id, not name).
 
-## 3. Game UI system 🟢 decided (phase 1 ✅ done)
+## 3. Game UI system ✅ done
 
 **Decision: a full game-UI system**: text, widgets, custom fonts, layout and
 focus, and a UI editor in Oberon. It's large, so it ships in phases; the
@@ -353,8 +353,25 @@ engine (wgpu sprites).
    - Scripts bind with `ctx.ui.screen(name).set / get / clicked /
      changed`, in Play, `run_scene` and exports.
    - `examples/oberon/shape_signal` is the demo.
-   - Not yet: widget-name completions inside `set("…")`, image previews
-     on the canvas (it draws placeholders), and resizing by dragging.
+   - The leftovers came in 0.1.5: completions of document, widget and
+     animation names inside `screen("…")`, `set("…")` and `play("…")`;
+     real images on the canvas; and resizing and reordering by dragging.
+6. **Images, custom widgets and animations** (0.1.5, after the plan was
+   done; asked for as "a full UI editor").
+
+   ✅ **Done.**
+   - Images: an Image widget's **Fit** (stretch, contain, cover, nine-slice,
+     tile), **Region** and **Tint**, previewed in the editor. The same
+     options work in `ctx.hud.image`, `ctx.ui.image` and `UiCanvas.image`.
+   - Drawing: `ctx.hud` gained lines, polylines, circles, arcs, polygons,
+     rounded rectangles and clipping. `ctx.ui.canvas` is a widget you draw
+     yourself, and a document's **Custom** widget is drawn by
+     `screen.on_draw`.
+   - Animations: named animations in documents, with tracks of keys and
+     33 eases, authored in the editor's Animation section with a canvas
+     preview. Show and hide animations play by themselves. Scripts call
+     `play` / `stop` / `playing`, or tween with `animate`.
+   - `examples/oberon/control_room` is the demo.
 
 ### Design notes and open questions
 
@@ -523,7 +540,7 @@ tracking or failures).
 
 ---
 
-## 7. Web export 🟢 decided (phases 1–5 done)
+## 7. Web export ✅ done (micropip and WebGPU still open)
 
 ROADMAP E3. Games run in the browser with the same Python scripts as on
 desktop and Android.
@@ -624,7 +641,7 @@ top, for itch.io. `automata-cli serve` plays a build locally; Oberon has
 
 ---
 
-## 8. Multiplayer 🟢 decided
+## 8. Multiplayer ✅ done
 
 ROADMAP F1. Two to a handful of players in one game, over the internet or a
 LAN, with the same scripts and scenes as single player. Planned in its own
@@ -787,7 +804,7 @@ are independent of each other, and F1i needs only F1a–F1d.
 
 ---
 
-## 9. Keyframe animation and cutscenes 🟡 proposed
+## 9. Keyframe animation and cutscenes ✅ done (multiplayer time sync still open)
 
 ROADMAP G1 and G2. Asked for after F1a: Oberon can play and blend clips
 (the B4 graph editor is its Animator) but can't **make** an animation, and
@@ -860,7 +877,7 @@ queued after F1 in ROADMAP's run order and can move up at any time.
 - ~~Letterbox bars as a track kind, or left to the Fade and Subtitles
   tracks.~~ A track of their own (left to me after K2b): ROADMAP G2c.
 
-## 10. Physics improvements 🟢 decided
+## 10. Physics improvements ✅ done
 
 ROADMAP H1–H3. Asked for before release ("can we improve the physics
 library"), with the widest scope offered: fixes and game feel, more things
@@ -936,7 +953,7 @@ Run before everything else left on the roadmap.
   bikes. H2b ships wheeled vehicles with any number of wheels; tanks
   and bikes wait for a game that needs them.
 
-## 11. Level editor 🟢 decided
+## 11. Level editor ✅ done
 
 ROADMAP I1–I2. Asked for before release, both the 2D and the 3D sets,
 after physics.

@@ -205,12 +205,20 @@ for `entity` and `ctx`.
 | `ctx.particles.burst("sparks", position, direction=None, count=None, **fields)` | A one-off particle effect at a point or an entity that cleans up after itself: a preset (`"fire"`, `"smoke"`, `"sparks"`, `"dust"`, `"splash"`, `"magic"`, `"spell"` and more) or a `.particles` effect file from the scene's folder (`"effects/flare.particles"`), with any field changed (`color=(0.3, 1, 0.4, 1)`). `direction` aims it, for example along a hit's `normal`. `count` is how many particles. See [Particles](../guides/rendering-and-lights.md#particles) |
 | `ctx.particles.emit(entity, count)` | Extra particles from the entity's own Particle Emitter |
 | `ctx.audio.play("sounds/hit.ogg", volume=1, pitch=1, position=None)` | Play a sound once. With a `position` (a point or an entity) it fades with distance |
-| `ctx.hud.image("sprites/crosshair.png", x, y, size=None, color=(1,1,1,1))` | Draw an image this frame, centred on `(x, y)` in HUD units (pixels at UI scale 1). `"builtin:circle"` and `"builtin:ring"` are a white disc and ring to tint with `color` |
+| `ctx.hud.image("sprites/crosshair.png", x, y, size=None, color=(1,1,1,1), rotation=0, *, region=None, fit="stretch", slice=None)` | Draw an image this frame, centred on `(x, y)` in HUD units (pixels at UI scale 1). `region=(x, y, w, h)` takes part of the file, like a sprite sheet's cell. With a `size`, `fit` is `"stretch"`, `"contain"`, `"cover"`, `"slice"` (a nine-slice: `slice=8` keeps 8 px corners, or `(left, top, right, bottom)`) or `"tile"`. `rotation` is in radians. `"builtin:circle"` and `"builtin:ring"` are a white disc and ring to tint with `color` |
 | `ctx.hud.rect(x, y, width, height, color)` | Draw a filled rectangle this frame, centred on `(x, y)` |
+| `ctx.hud.rounded_rect(x, y, width, height, radius, color=(1,1,1,1), border=None)` | A rectangle with round corners, centred on `(x, y)`: filled, or only its edge `border` thick |
+| `ctx.hud.circle(x, y, radius, color=(1,1,1,1), width=None)`, `ctx.hud.arc(x, y, radius, start, end, color=(1,1,1,1), width=None)` | A disc, or a ring `width` thick. An arc goes from `start` to `end` degrees, clockwise from the top: a pie slice, or with `width` a band (cooldowns, gauges) |
+| `ctx.hud.line(x1, y1, x2, y2, color=(1,1,1,1), width=2)`, `ctx.hud.polyline(points, color, width=2, closed=False)`, `ctx.hud.polygon(points, color)` | Lines, joined lines through `[(x, y), ...]`, and a filled shape through them that doesn't cross itself |
+| `with ctx.hud.clip(x, y, width, height):` | Only what's drawn inside the box (top-left `x, y`) shows, for scrolling lists and bars that fill |
 | `ctx.hud.text("100%", x, y, size=24, color=(1,1,1,1), align="left", shadow=None, outline=None, font=None)` | Draw text this frame, in the built-in font or a [font file](#fonts) (see below) |
 | `ctx.hud.size`, `ctx.hud.center` | The game view's size in HUD units, and its centre |
 | `ctx.hud.scale` | Screen pixels per HUD unit: the player's `ctx.settings.ui_scale` (see [scaling](#scaling-to-any-screen)). Assign a number to fix it (`1` draws in raw pixels), or `None` to follow the setting again |
 | `ctx.hud.pixel_size`, `ctx.hud.mouse_position` | The game view in pixels whatever the scale, and the cursor in HUD units (or `None`) |
+
+`ctx.hud` colours go to the renderer as they are, in its linear colour
+space. `ctx.ui` and UI documents take colours as a paint program shows
+them (sRGB). The same numbers look darker on `ctx.ui` than on `ctx.hud`.
 | `ctx.ui.button("Play", x, y)` and friends | Buttons, labels, toggles, sliders, progress bars, panels and images ([Game UI](#game-ui)) |
 | `ctx.scene["Name"]` | Another entity by name (raises `KeyError` if missing) |
 | `ctx.scene.find("Name")` | The same, but returns `None` if missing |
@@ -356,7 +364,8 @@ def update(entity, ctx):
 | `ui.progress(value, x, y, width=200, height=18, *, max=1, color=None, text=None)` | A bar filled to `value / max`. `text` is drawn on it, and `True` shows the percentage |
 | `ui.label(text, x, y, size=None, color=None, align="left", shadow=None, font=None)` | Text with its top at `y`. `align` says where `x` is, like `ctx.hud.text`. `font` defaults to `ui.theme.font` |
 | `ui.panel(x, y, width, height, *, color=None, title=None)` | A background box. Clicks on it belong to the UI too |
-| `ui.image(path, x, y, width, height, color=(1,1,1,1))` | An image stretched over the box |
+| `ui.image(path, x, y, width, height, color=(1,1,1,1), *, fit="stretch", region=None, slice=None)` | An image over the box: `fit`, `region` and `slice` as for [`ctx.hud.image`](#ctx) |
+| `ui.canvas(width=100, height=100, x, y, *, id=None, enabled=True, clip=True)` | A widget you draw yourself: see [below](#drawing-your-own-widgets) |
 | `ui.mouse_over` | The same as `ctx.input.mouse_over_ui` |
 | `ui.theme` | Colours, the default text size and font (below) |
 
@@ -393,6 +402,40 @@ ctx.ui.theme.text_size = 24
 ctx.ui.theme.font = "fonts/Pixel.ttf"            # None: the built-in font
 ctx.ui.theme.focus = (1.0, 0.78, 0.3, 1.0)     # the keyboard focus ring
 ```
+
+### Drawing your own widgets
+
+`ui.canvas` makes room for a widget the built-in ones don't cover, like a
+gauge, a minimap or a graph. It's placed like any widget, by `x, y` or by
+its layout. Then draw on what it returns, in UI units from its top-left
+corner:
+
+```python
+c = ctx.ui.canvas(120, 120)
+x, y = c.center
+c.circle(x, y, 54, (0.1, 0.1, 0.12, 0.85))
+c.arc(x, y, 46, 0, 360 * cooldown, c.color, width=10)   # fills clockwise
+c.text("Q", x, y - 12, size=24, align="center")
+if c.clicked and cooldown >= 1:
+    cast_spell()
+```
+
+| `UiCanvas` | |
+|---|---|
+| `rect(x, y, w, h, color=None)`, `rounded_rect(x, y, w, h, radius, color=None, border=None)` | Boxes by their top-left corner |
+| `circle(x, y, r, color=None, width=None)`, `arc(x, y, r, start, end, color=None, width=None)` | By their centre; degrees clockwise from the top |
+| `line(x1, y1, x2, y2, color=None, width=2)`, `polyline(points, ...)`, `polygon(points, color=None)` | Lines and shapes through `[(x, y), ...]` |
+| `image(path, x=0, y=0, width=None, height=None, color=(1,1,1,1), *, fit, region, slice, rotation=0)` | An image by its top-left corner (its own size unless given) |
+| `text(text, x, y, size=None, color=None, align="left", font=None)` | Text with its top at `y` |
+| `with c.clip(x, y, w, h):` | Cut what's drawn to a smaller box |
+| `width`, `height`, `size`, `center`, `mouse` | Its size, its middle, and the cursor in its units (or `None`) |
+| `hovered`, `pressed`, `clicked` | Like a button: clicks on it belong to the UI |
+| `color`, `value`, `time` | The theme's accent (or a document widget's colour), a document widget's value, and seconds the UI has run |
+
+Colours are sRGB like the other widgets', and `None` means `c.color`.
+What's drawn outside the canvas is cut off, unless you pass `clip=False`.
+In a [UI document](#ui-documents), a **Custom** widget is drawn the same
+way, by `screen.on_draw(name, fn)`.
 
 ### Layouts
 
@@ -570,8 +613,11 @@ def update(entity, ctx):
 | `clicked(widget)` | The button was clicked (or the toggle or slider used) the last time the document drew |
 | `changed(widget)` | The player changed the slider or toggle the last time it drew |
 | `set_visible(widget, visible=True)`, `set_enabled(widget, enabled=True)` | Show or hide a widget (a column, row or stack hides its children too), and enable or dim one |
+| `on_draw(widget, fn)` | Draws a Custom widget: `fn(canvas)` runs each frame it shows, with a [`UiCanvas`](#drawing-your-own-widgets) its size whose `value` is what `set` gave it. Works as a decorator (`@screen.on_draw("radar")`); `None` stops it |
+| `play(animation, speed=1.0)`, `stop(animation=None)`, `playing(animation=None)` | Play one of the document's [animations](ui-editor.md#animations) from the start (`speed=-1` plays it backwards), stop it (or all of them) and put back what it moved, and ask whether it's running |
+| `animate(widget, property, to, duration=0.3, ease="out_cubic", *, delay=0, start=None)` | Tween one property of a widget from where it is: `x`, `y`, `scale`, `rotation` (degrees), `opacity`, `value` or `color`. `widget=""` moves the whole screen |
 | `visible` | Whether the screen shows; set a HUD document's to `False` to hide it |
-| `widgets`, `document`, `name` | Its widget names, its `UiDocument`, and its name |
+| `widgets`, `animations`, `document`, `name` | Its widget and animation names, its `UiDocument`, and its name |
 
 - **Names are checked.** A widget name that isn't in the document raises
   `KeyError` with the closest match (`ui/hud.ui.ron has no widget named
@@ -587,13 +633,22 @@ def update(entity, ctx):
 - **Hot reload:** saving a document in Oberon redraws it in the running
   game within half a second. A broken document is reported once in the
   Console, and the others keep drawing.
+- **Animations run in real time**, so menus still slide in while the
+  game is paused. `screens.show` plays the document's show animation and
+  `screens.hide` waits for its hide animation. `get` returns a widget's
+  own value, not where an animation has it now.
+- **Completions:** in Oberon's code editor, `screen("` offers the
+  project's documents, and `set("`, `clicked("`, `on_draw("` and
+  `play("` offer that document's widgets and animations.
 - **Mixing:** `ui.screen(name)` is still truthy while the screen is shown,
   so a script can draw extra widgets onto a document's screen with
   `if ui.screen("pause"): ...`.
 
 `examples/oberon/shape_signal` is a game whose title screen, HUD and
 results screen are all documents. Its script only calls `set`, `clicked`
-and `changed`.
+and `changed`. `examples/oberon/control_room` adds a nine-sliced frame
+image, a Custom radar drawn with `on_draw`, and authored and scripted
+animations.
 
 ## Keys
 

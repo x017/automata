@@ -564,23 +564,36 @@ class _EngineBackend(api.Backend):
             ctx.audio.play_at(path, volume, pitch, tuple(pos) if pos is not None else None)
         for item in out.hud:
             color = tuple(item["c"])
-            if item["k"] == "img":
+            kind = item["k"]
+            # Every kind can be clipped and turned.
+            extra = {}
+            if "clip" in item:
+                extra["clip"] = item["clip"]
+            if "turn" in item:
+                extra["turn"] = item["turn"]
+            if kind == "img":
                 size = (item["w"], item["h"]) if "w" in item else None
-                if "s" in item:  # the HUD scale, for an image at its own size
-                    ctx.screen.image(item["path"], item["x"], item["y"], size, color, item["rot"],
-                                     scale=item["s"])
-                else:
-                    ctx.screen.image(item["path"], item["x"], item["y"], size, color,
-                                     item["rot"])
-            elif item["k"] == "text":
+                for key in ("region", "fit", "slice"):
+                    if key in item:
+                        extra[key] = item[key]
+                # The HUD scale: an image at its own size, and nine-slice
+                # borders and tiles.
+                scale = item.get("px", item.get("s"))
+                if scale is not None:
+                    extra["scale"] = scale
+                ctx.screen.image(item["path"], item["x"], item["y"], size, color, item["rot"],
+                                 **extra)
+            elif kind == "text":
                 shadow, outline = item.get("shadow"), item.get("outline")
                 ctx.screen.text(
                     item["text"], item["x"], item["y"], item["size"], color, item["align"],
                     tuple(shadow) if shadow else None, tuple(outline) if outline else None,
-                    item.get("font"), item.get("fallback"),
+                    item.get("font"), item.get("fallback"), **extra,
                 )
+            elif kind == "quads":
+                ctx.screen.quads(item["x"], item["y"], item["q"], color, **extra)
             else:
-                ctx.screen.rect(item["x"], item["y"], item["w"], item["h"], color)
+                ctx.screen.rect(item["x"], item["y"], item["w"], item["h"], color, **extra)
         if out.lock is not None:
             ctx.screen.lock_cursor(out.lock)
         if out.settings:

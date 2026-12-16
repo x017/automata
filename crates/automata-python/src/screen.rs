@@ -1,6 +1,6 @@
 //! `ctx.screen`: the window's size, a simple HUD layer, and cursor lock.
 //!
-//! HUD calls (`image`, `rect`, `text`) are recorded during the update callback and
+//! HUD calls (`image`, `rect`, `quads`, `text`) are recorded during the update callback and
 //! drawn on top of the 3D scene that frame, in screen pixels with the
 //! origin at the top-left (`+y` down). Shapes are positioned by their
 //! centre. Draw them every frame you want them visible, like any immediate
@@ -12,11 +12,34 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use automata_renderer::{
-    Faces, FontId, Renderer, Sprite, TextAlign, TextAtlas, TextStyle, Texture,
+    shapes, Faces, FontId, ImageFit, ImageStyle, Renderer, Sprite, TextAlign, TextAtlas, TextStyle,
+    Texture,
 };
 use glam::Vec2;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+
+/// What any HUD item can also have: a turn about a pivot and a clip.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct ItemFx {
+    /// Only what's inside this rectangle shows: `x, y, w, h` in pixels.
+    pub clip: Option<[f32; 4]>,
+    /// Turned by `[radians, pivot x, pivot y]` (clockwise on the screen).
+    pub turn: Option<[f32; 3]>,
+}
+
+impl ItemFx {
+    /// Turns then clips an item's sprites.
+    pub fn apply(&self, mut sprites: Vec<Sprite>) -> Vec<Sprite> {
+        if let Some([angle, px, py]) = self.turn {
+            shapes::turn_sprites(&mut sprites, angle, Vec2::new(px, py));
+        }
+        match self.clip {
+            Some(clip) => shapes::clip_sprites(sprites, clip),
+            None => sprites,
+        }
+    }
+}
 
 /// One recorded HUD shape.
 #[derive(Debug, Clone)]
@@ -35,6 +58,10 @@ pub enum HudItem {
         color: [f32; 4],
         /// Counter-clockwise rotation in radians.
         rotation: f32,
+        /// How it's cut and fitted (its `pixel` is `scale`).
+        style: ImageStyle,
+        /// Clip and turn.
+        fx: ItemFx,
     },
     /// A solid rectangle, centred at `center`.
     Rect {
@@ -44,6 +71,20 @@ pub enum HudItem {
         size: (f32, f32),
         /// Fill colour.
         color: [f32; 4],
+        /// Clip and turn.
+        fx: ItemFx,
+    },
+    /// Solid quads (lines, circles, polygons…): eight numbers a quad,
+    /// relative to `origin`.
+    Quads {
+        /// Where the points are measured from, in pixels.
+        origin: (f32, f32),
+        /// Four corners' `x, y` a quad.
+        points: Vec<f32>,
+        /// Fill colour.
+        color: [f32; 4],
+        /// Clip and turn.
+        fx: ItemFx,
     },
     /// A string, anchored at `anchor` (see
     /// [`automata_renderer::text::layout`]).
@@ -60,7 +101,39 @@ pub enum HudItem {
         /// A font for characters `font` lacks, tried before the built-in
         /// one (the language's font).
         fallback: Option<PathBuf>,
+        /// Clip and turn.
+        fx: ItemFx,
     },
+}
+
+impl HudItem {
+    /// The item's clip and turn.
+    #[must_use]
+    pub fn fx(&self) -> ItemFx {
+        match self {
+            Self::Image { fx, .. }
+            | Self::Rect { fx, .. }
+            | Self::Quads { fx, .. }
+            | Self::Text { fx, .. } => *fx,
+        }
+    }
+}
+
+/// A `clip=` or `turn=` argument checked: finite numbers.
+fn finite<const N: usize>(v: Option<[f32; N]>, what: &str) -> PyResult<Option<[f32; N]>> {
+    match v {
+        Some(a) if !a.iter().all(|x| x.is_finite()) => Err(PyValueError::new_err(format!(
+            "{what} must be finite numbers"
+        ))),
+        _ => Ok(v),
+    }
+}
+
+fn item_fx(clip: Option<[f32; 4]>, turn: Option<[f32; 3]>) -> PyResult<ItemFx> {
+    Ok(ItemFx {
+        clip: finite(clip, "clip")?,
+        turn: finite(turn, "turn")?,
+    })
 }
 
 /// What the screen view records during a frame.
@@ -193,8 +266,14 @@ impl PyScreen {
 
     /// Draws an image file centred at `(x, y)` this frame. `size` defaults
     /// to the image's own, times `scale`; relative paths resolve against
-    /// the scene folder.
-    #[pyo3(signature = (path, x, y, size=None, color=(1.0, 1.0, 1.0, 1.0), rotation=0.0, scale=1.0))]
+    /// the scene folder. `region` is the part of the file to draw
+    /// (`x, y, w, h` in its pixels); `fit` how it fills `size`
+    /// (`"stretch"`, `"contain"`, `"cover"`, `"slice"` or `"tile"`);
+    /// `slice` the nine-slice borders (left, top, right, bottom, in the
+    /// image's pixels, drawn `scale` times as big). `clip` (`x, y, w, h`)
+    /// hides what's outside it; `turn` (`radians, pivot x, pivot y`) turns
+    /// it about a point.
+    #[pyo3(signature = (path, x, y, size=None, color=(1.0, 1.0, 1.0, 1.0), rotation=0.0, scale=1.0, region=None, fit=None, slice=None, clip=None, turn=None))]
     #[allow(clippy::too_many_arguments)]
     fn image(
         &self,
@@ -205,24 +284,51 @@ impl PyScreen {
         color: (f32, f32, f32, f32),
         rotation: f32,
         scale: f32,
-    ) {
+        region: Option<[f32; 4]>,
+        fit: Option<&str>,
+        slice: Option<[f32; 4]>,
+        clip: Option<[f32; 4]>,
+        turn: Option<[f32; 3]>,
+    ) -> PyResult<()> {
+        let fit = match fit {
+            None => ImageFit::Stretch,
+            Some(name) => ImageFit::parse(name).ok_or_else(|| {
+                PyValueError::new_err(format!(
+                    "fit must be one of {}, not {name:?}",
+                    ImageFit::NAMES.join(", ")
+                ))
+            })?,
+        };
+        let scale = if scale.is_finite() && scale > 0.0 {
+            scale
+        } else {
+            1.0
+        };
+        let style = ImageStyle {
+            fit,
+            region: finite(region, "region")?,
+            slice: finite(slice, "slice")?.unwrap_or([0.0; 4]),
+            pixel: scale,
+        };
+        let fx = item_fx(clip, turn)?;
         let path = self.resolve(path);
         self.queue.borrow_mut().items.push(HudItem::Image {
             path,
             center: (x, y),
             size,
-            scale: if scale.is_finite() && scale > 0.0 {
-                scale
-            } else {
-                1.0
-            },
+            scale,
             color: color4(color),
             rotation,
+            style,
+            fx,
         });
+        Ok(())
     }
 
-    /// Draws a solid rectangle centred at `(x, y)` this frame.
-    #[pyo3(signature = (x, y, width, height, color=(1.0, 1.0, 1.0, 1.0)))]
+    /// Draws a solid rectangle centred at `(x, y)` this frame (`clip` and
+    /// `turn` as for `image`).
+    #[pyo3(signature = (x, y, width, height, color=(1.0, 1.0, 1.0, 1.0), clip=None, turn=None))]
+    #[allow(clippy::too_many_arguments)]
     fn rect(
         &self,
         x: f32,
@@ -230,14 +336,50 @@ impl PyScreen {
         width: f32,
         height: f32,
         color: (f32, f32, f32, f32),
+        clip: Option<[f32; 4]>,
+        turn: Option<[f32; 3]>,
     ) -> PyResult<()> {
         if !(width.is_finite() && height.is_finite()) {
             return Err(PyValueError::new_err("rect size must be finite"));
         }
+        let fx = item_fx(clip, turn)?;
         self.queue.borrow_mut().items.push(HudItem::Rect {
             center: (x, y),
             size: (width.max(0.0), height.max(0.0)),
             color: color4(color),
+            fx,
+        });
+        Ok(())
+    }
+
+    /// Draws solid quads this frame: `points` holds eight numbers a quad
+    /// (its four corners' `x, y` in order; a triangle repeats its last
+    /// corner), measured from `(x, y)`. `ctx.hud.line`, `circle`, `arc`,
+    /// `polygon` and `rounded_rect` come here (`clip` and `turn` as for
+    /// `image`).
+    #[pyo3(signature = (x, y, points, color=(1.0, 1.0, 1.0, 1.0), clip=None, turn=None))]
+    #[allow(clippy::too_many_arguments)]
+    fn quads(
+        &self,
+        x: f32,
+        y: f32,
+        points: Vec<f32>,
+        color: (f32, f32, f32, f32),
+        clip: Option<[f32; 4]>,
+        turn: Option<[f32; 3]>,
+    ) -> PyResult<()> {
+        if points.len() % 8 != 0 {
+            return Err(PyValueError::new_err(format!(
+                "quads takes eight numbers a quad, not {}",
+                points.len()
+            )));
+        }
+        let fx = item_fx(clip, turn)?;
+        self.queue.borrow_mut().items.push(HudItem::Quads {
+            origin: (x, y),
+            points,
+            color: color4(color),
+            fx,
         });
         Ok(())
     }
@@ -250,8 +392,8 @@ impl PyScreen {
     /// scene folder (`None`: the built-in font); characters it lacks are
     /// drawn with `fallback` (another font file, such as the language's)
     /// and then the built-in font. A file that won't load is logged once
-    /// and drawn with the built-in font.
-    #[pyo3(signature = (text, x, y, size=24.0, color=(1.0, 1.0, 1.0, 1.0), align="left", shadow=None, outline=None, font=None, fallback=None))]
+    /// and drawn with the built-in font. `clip` and `turn` as for `image`.
+    #[pyo3(signature = (text, x, y, size=24.0, color=(1.0, 1.0, 1.0, 1.0), align="left", shadow=None, outline=None, font=None, fallback=None, clip=None, turn=None))]
     #[allow(clippy::too_many_arguments)]
     fn text(
         &self,
@@ -265,7 +407,10 @@ impl PyScreen {
         outline: Option<(f32, f32, f32, f32)>,
         font: Option<&str>,
         fallback: Option<&str>,
+        clip: Option<[f32; 4]>,
+        turn: Option<[f32; 3]>,
     ) -> PyResult<()> {
+        let fx = item_fx(clip, turn)?;
         let align = TextAlign::parse(align).ok_or_else(|| {
             PyValueError::new_err(format!(
                 "align must be \"left\", \"center\" or \"right\", not {align:?}"
@@ -290,6 +435,7 @@ impl PyScreen {
             },
             font,
             fallback,
+            fx,
         });
         Ok(())
     }
@@ -406,6 +552,7 @@ impl HudTextures {
                     text,
                     anchor,
                     style,
+                    fx,
                     ..
                 } => {
                     let faces = fonts.next().unwrap_or_default();
@@ -415,18 +562,23 @@ impl HudTextures {
                             fallback: faces.fallback,
                             ..*style
                         };
-                        out.extend(atlas.sprites(text, anchor.0, anchor.1, &style));
+                        let glyphs = atlas.sprites(text, anchor.0, anchor.1, &style);
+                        out.extend(fx.apply(glyphs));
                     }
                 }
-                other => out.extend(self.shape_sprite(renderer, other)),
+                other => {
+                    let sprites = self.shape_sprites(renderer, other);
+                    out.extend(other.fx().apply(sprites));
+                }
             }
         }
         out
     }
 
-    /// The sprite for an image or rectangle.
-    fn shape_sprite(&mut self, renderer: &Renderer, item: &HudItem) -> Option<Sprite> {
-        Some(item).and_then(|item| match item {
+    /// The sprites for an image, rectangle or quads (before their clip
+    /// and turn).
+    fn shape_sprites(&mut self, renderer: &Renderer, item: &HudItem) -> Vec<Sprite> {
+        match item {
             HudItem::Image {
                 path,
                 center,
@@ -434,31 +586,54 @@ impl HudTextures {
                 scale,
                 color,
                 rotation,
+                style,
+                ..
             } => {
-                let texture = self.get(renderer, path)?;
-                let mut sprite = Sprite::new(texture)
-                    .position(Vec2::new(center.0, center.1))
-                    .color(*color)
-                    .rotation(*rotation);
-                if let Some((w, h)) = size {
-                    sprite = sprite.size(Vec2::new(*w, *h));
-                } else {
-                    // Its own size, times the HUD's scale (1 = as is).
-                    sprite.size *= *scale;
+                let Some(texture) = self.get(renderer, path) else {
+                    return Vec::new();
+                };
+                let size = size.map_or_else(
+                    || {
+                        // Its own size (or its region's), times the HUD's
+                        // scale (1 = as is).
+                        let (w, h) = texture.size();
+                        #[allow(clippy::cast_precision_loss)]
+                        let own = style.region.map_or((w as f32, h as f32), |r| (r[2], r[3]));
+                        Vec2::new(own.0, own.1) * *scale
+                    },
+                    |(w, h)| Vec2::new(w, h),
+                );
+                let center = Vec2::new(center.0, center.1);
+                if style.is_plain() {
+                    return vec![Sprite::new(texture)
+                        .position(center)
+                        .size(size)
+                        .color(*color)
+                        .rotation(*rotation)];
                 }
-                Some(sprite)
+                shapes::image_sprites(&texture, center, size, *rotation, *color, style)
             }
             HudItem::Rect {
                 center,
                 size,
                 color,
-            } => Some(
-                Sprite::new(renderer.white_texture())
-                    .position(Vec2::new(center.0, center.1))
-                    .size(Vec2::new(size.0, size.1))
-                    .color(*color),
+                ..
+            } => vec![Sprite::new(renderer.white_texture())
+                .position(Vec2::new(center.0, center.1))
+                .size(Vec2::new(size.0, size.1))
+                .color(*color)],
+            HudItem::Quads {
+                origin,
+                points,
+                color,
+                ..
+            } => shapes::quad_sprites(
+                &renderer.white_texture(),
+                Vec2::new(origin.0, origin.1),
+                points,
+                *color,
             ),
-            HudItem::Text { .. } => None,
-        })
+            HudItem::Text { .. } => Vec::new(),
+        }
     }
 }

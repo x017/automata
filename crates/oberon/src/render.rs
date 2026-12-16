@@ -309,6 +309,17 @@ fn fitted_mesh(
 }
 
 /// A path a script gave (`"sprites/x.png"`), relative to the scene folder.
+/// A HUD item's sprites turned and clipped as it asks.
+fn hud_fx(item: &HudItem, mut sprites: Vec<Sprite>) -> Vec<Sprite> {
+    if let Some([angle, px, py]) = item.turn {
+        automata_renderer::shapes::turn_sprites(&mut sprites, angle, Vec2::new(px, py));
+    }
+    match item.clip {
+        Some(clip) => automata_renderer::shapes::clip_sprites(sprites, clip),
+        None => sprites,
+    }
+}
+
 fn scene_path(root: &Path, rel: &str) -> PathBuf {
     if Path::new(rel).is_absolute() {
         PathBuf::from(rel)
@@ -664,21 +675,32 @@ impl ViewportRenderer {
                         font: faces.font,
                         fallback: faces.fallback,
                     };
-                    out.extend(atlas.sprites(text, item.x, item.y, &style));
+                    let glyphs = atlas.sprites(text, item.x, item.y, &style);
+                    out.extend(hud_fx(item, glyphs));
                 }
             } else {
-                out.extend(self.hud_shape(renderer, root, item));
+                let sprites = self.hud_shape(renderer, root, item);
+                out.extend(hud_fx(item, sprites));
             }
         }
         out
     }
 
-    /// The sprite for a HUD image or rectangle.
-    fn hud_shape(&mut self, renderer: &Renderer, root: &Path, item: &HudItem) -> Option<Sprite> {
-        Some(item).and_then(|item| {
+    /// The sprites for a HUD image, rectangle or quads (before its turn
+    /// and clip).
+    fn hud_shape(&mut self, renderer: &Renderer, root: &Path, item: &HudItem) -> Vec<Sprite> {
+        if let HudKind::Quads(points) = &item.kind {
+            return automata_renderer::shapes::quad_sprites(
+                &renderer.white_texture(),
+                Vec2::new(item.x, item.y),
+                points,
+                item.color,
+            );
+        }
+        let one: Option<Sprite> = Some(item).and_then(|item| {
             let texture = match &item.kind {
                 HudKind::Rect => renderer.white_texture(),
-                HudKind::Text { .. } => return None,
+                HudKind::Text { .. } | HudKind::Quads(_) => return None,
                 HudKind::Image(rel) if rel.starts_with(automata_renderer::BUILTIN_IMAGE_PREFIX) => {
                     renderer.builtin_image(rel)?
                 }
@@ -693,18 +715,36 @@ impl ViewportRenderer {
                         .clone()?
                 }
             };
+            let is_image = matches!(item.kind, HudKind::Image(_));
             let mut sprite = Sprite::new(texture)
                 .position(Vec2::new(item.x, item.y))
                 .color(item.color)
                 .rotation(item.rotation);
             if let Some([w, h]) = item.size {
                 sprite = sprite.size(Vec2::new(w, h));
+            } else if let Some(r) = item.style.region.filter(|_| is_image) {
+                // Its region's own size, times the HUD's scale.
+                sprite.size = Vec2::new(r[2], r[3]) * item.own_scale;
             } else {
                 // Its own size, times the HUD's scale (1 = as is).
                 sprite.size *= item.own_scale;
             }
             Some(sprite)
-        })
+        });
+        let Some(sprite) = one else {
+            return Vec::new();
+        };
+        if matches!(item.kind, HudKind::Image(_)) && !item.style.is_plain() {
+            return automata_renderer::shapes::image_sprites(
+                &sprite.texture,
+                sprite.position,
+                sprite.size,
+                sprite.rotation,
+                sprite.color,
+                &item.style,
+            );
+        }
+        vec![sprite]
     }
 
     /// Forgets loaded HUD images and fonts (a file changed, or Play

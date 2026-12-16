@@ -32,6 +32,7 @@ mod quality;
 mod renderer;
 mod shader;
 mod shadow;
+pub mod shapes;
 mod ssao;
 mod style;
 pub mod text;
@@ -70,6 +71,7 @@ pub use shader::{
     check_shader, CheckedShader, Shader, ShaderError, ShaderKind, MATERIAL_TEMPLATE,
     MAX_SHADER_SOURCE, POST_TEMPLATE, SHADER_PARAMS,
 };
+pub use shapes::{image_pieces, ImageFit, ImagePiece, ImageStyle};
 pub use text::{Faces, FontId, TextAlign, TextAtlas, TextStyle};
 pub use texture::Texture;
 pub use water::{RippleMap, Water, WaterSurface, RIPPLE_FIELD_SIZE};

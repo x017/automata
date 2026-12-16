@@ -36,11 +36,14 @@ pub enum NodeKind {
     Image,
     /// Empty room in a layout.
     Space,
+    /// A widget the game draws itself: `screen.on_draw(name, fn)` gets a
+    /// canvas to draw on, and it clicks like a button.
+    Custom,
 }
 
 impl NodeKind {
     /// Every kind, in the editor's Add order.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Column,
         Self::Row,
         Self::Stack,
@@ -51,6 +54,7 @@ impl NodeKind {
         Self::Progress,
         Self::Image,
         Self::Space,
+        Self::Custom,
     ];
 
     /// The kind's display name.
@@ -67,6 +71,7 @@ impl NodeKind {
             Self::Progress => "Progress",
             Self::Image => "Image",
             Self::Space => "Space",
+            Self::Custom => "Custom",
         }
     }
 
@@ -200,6 +205,19 @@ pub struct UiNode {
     /// Off: not drawn (scripts can show it with `set_visible`).
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub visible: bool,
+    /// Images: how the picture fills the box (`"stretch"`, `"contain"`,
+    /// `"cover"`, `"slice"`, `"tile"`); empty: stretch, or slice when
+    /// [`Self::slice`] is set.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub fit: String,
+    /// Images: the part of the file to show, `(x, y, width, height)` in
+    /// its pixels (a sprite sheet's cell); `None`: all of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<[f32; 4]>,
+    /// Images: a nine-slice border in the file's pixels; the corners keep
+    /// their size and the edges stretch (0: none).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub slice: f32,
     /// Layouts: what's inside.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<UiNode>,
@@ -239,6 +257,9 @@ impl UiNode {
             step: 0.0,
             enabled: true,
             visible: true,
+            fit: String::new(),
+            region: None,
+            slice: 0.0,
             children: Vec::new(),
         }
     }
@@ -265,6 +286,10 @@ impl UiNode {
             NodeKind::Slider => n.value = 0.5,
             NodeKind::Progress => n.value = 0.6,
             NodeKind::Space => n.height = Some(20.0),
+            NodeKind::Custom => {
+                n.width = Some(100.0);
+                n.height = Some(100.0);
+            }
         }
         n
     }
@@ -461,6 +486,255 @@ impl UiThemeOverrides {
     }
 }
 
+/// What a UI animation track can move: an offset (`x`, `y`, UI units),
+/// `scale` (about the widget's middle), `rotation` (degrees, clockwise),
+/// `opacity`, and the widget's own `value` and `color`.
+pub const ANIM_PROPERTIES: [&str; 7] = ["x", "y", "scale", "rotation", "opacity", "value", "color"];
+
+/// The eases a key can have: the script API's `EASINGS` (the Penner set),
+/// plus `step` (jumps at the next key) and `smooth` (eases through keys).
+pub const ANIM_EASES: [&str; 33] = [
+    "linear",
+    "step",
+    "smooth",
+    "in_sine",
+    "out_sine",
+    "in_out_sine",
+    "in_quad",
+    "out_quad",
+    "in_out_quad",
+    "in_cubic",
+    "out_cubic",
+    "in_out_cubic",
+    "in_quart",
+    "out_quart",
+    "in_out_quart",
+    "in_quint",
+    "out_quint",
+    "in_out_quint",
+    "in_expo",
+    "out_expo",
+    "in_out_expo",
+    "in_circ",
+    "out_circ",
+    "in_out_circ",
+    "in_back",
+    "out_back",
+    "in_out_back",
+    "in_elastic",
+    "out_elastic",
+    "in_out_elastic",
+    "in_bounce",
+    "out_bounce",
+    "in_out_bounce",
+];
+
+/// A key's value: a number, or a colour `(r, g, b, a)` for `color` tracks.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum AnimValue {
+    /// Offsets, scale, degrees, opacity, a widget's value.
+    Number(f32),
+    /// A `color` track's colour.
+    Color([f32; 4]),
+}
+
+impl AnimValue {
+    /// The number (a colour's alpha for colours).
+    #[must_use]
+    pub fn number(&self) -> f32 {
+        match self {
+            Self::Number(v) => *v,
+            Self::Color(c) => c[3],
+        }
+    }
+}
+
+fn is_linear(v: &String) -> bool {
+    v.is_empty() || v == "linear"
+}
+
+/// One key of a track: at `time` seconds the property is `value`; `ease`
+/// is how it moves on to the next key.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UiKey {
+    /// Seconds from the animation's start.
+    pub time: f32,
+    /// The value there.
+    pub value: AnimValue,
+    /// How it moves on to the next key ([`ANIM_EASES`]); empty: linear.
+    #[serde(default, skip_serializing_if = "is_linear")]
+    pub ease: String,
+}
+
+/// One property of one widget, over time.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UiTrack {
+    /// The widget's name; empty: the whole screen.
+    #[serde(default)]
+    pub target: String,
+    /// What moves ([`ANIM_PROPERTIES`]).
+    pub property: String,
+    /// Its keys, by time.
+    #[serde(default)]
+    pub keys: Vec<UiKey>,
+}
+
+/// A named animation of the document's widgets: scripts play it with
+/// `ctx.ui.screen(name).play("intro")`, and [`UiDoc::show_animation`] /
+/// [`UiDoc::hide_animation`] play by themselves.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UiAnimation {
+    /// What scripts call it.
+    pub name: String,
+    /// Starts over when it ends.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub looping: bool,
+    /// Seconds; 0: until the last key.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub length: f32,
+    /// What it moves.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tracks: Vec<UiTrack>,
+}
+
+impl UiAnimation {
+    /// How long one play takes.
+    #[must_use]
+    pub fn duration(&self) -> f32 {
+        if self.length > 0.0 {
+            return self.length;
+        }
+        self.tracks
+            .iter()
+            .filter_map(|t| t.keys.iter().map(|k| k.time).reduce(f32::max))
+            .fold(0.0, f32::max)
+    }
+
+    /// Track `track`'s value at `t` seconds as a number (a colour's
+    /// alpha): the editor's preview.
+    #[must_use]
+    pub fn sample(&self, track: usize, t: f32) -> Option<f32> {
+        self.sample_value(track, t).map(|v| v.number())
+    }
+
+    /// Track `track`'s value at `t` seconds (the script API's
+    /// `_sample_keys`, with `smooth` as smoothstep between keys: the
+    /// editor's preview).
+    #[must_use]
+    pub fn sample_value(&self, track: usize, t: f32) -> Option<AnimValue> {
+        let keys = &self.tracks.get(track)?.keys;
+        let mut sorted: Vec<&UiKey> = keys.iter().collect();
+        sorted.sort_by(|a, b| a.time.total_cmp(&b.time));
+        let first = sorted.first()?;
+        let last = sorted.last()?;
+        if sorted.len() == 1 || t <= first.time {
+            return Some(first.value.clone());
+        }
+        if t >= last.time {
+            return Some(last.value.clone());
+        }
+        let k = sorted.iter().rposition(|key| key.time <= t)?;
+        let (a, b) = (sorted[k], sorted[k + 1]);
+        let span = b.time - a.time;
+        let f = if span > 1e-9 {
+            (t - a.time) / span
+        } else {
+            1.0
+        };
+        let w = match a.ease.as_str() {
+            "step" | "constant" => 0.0,
+            "smooth" | "auto" => f * f * (3.0 - 2.0 * f),
+            _ => ease(&a.ease, f),
+        };
+        Some(match (&a.value, &b.value) {
+            (AnimValue::Color(x), AnimValue::Color(y)) => {
+                AnimValue::Color(std::array::from_fn(|i| x[i] + (y[i] - x[i]) * w))
+            }
+            (x, y) => AnimValue::Number(x.number() + (y.number() - x.number()) * w),
+        })
+    }
+
+    /// The track moving `property` of `target`, if there is one.
+    #[must_use]
+    pub fn track(&self, target: &str, property: &str) -> Option<usize> {
+        self.tracks
+            .iter()
+            .position(|t| t.target == target && t.property == property)
+    }
+}
+
+/// An ease curve by name at `f` (0 to 1), as the script API's `EASINGS`;
+/// unknown names are linear.
+#[must_use]
+pub fn ease(name: &str, f: f32) -> f32 {
+    let (dir, family) = if let Some(rest) = name.strip_prefix("in_out_") {
+        (2, rest)
+    } else if let Some(rest) = name.strip_prefix("in_") {
+        (0, rest)
+    } else if let Some(rest) = name.strip_prefix("out_") {
+        (1, rest)
+    } else {
+        return f;
+    };
+    let ease_in = |t: f32| ease_in(family, t);
+    match dir {
+        0 => ease_in(f),
+        1 => 1.0 - ease_in(1.0 - f),
+        _ if f < 0.5 => ease_in(2.0 * f) / 2.0,
+        _ => 1.0 - ease_in(2.0 - 2.0 * f) / 2.0,
+    }
+}
+
+/// The `in_` half of an ease family; the others mirror it.
+fn ease_in(family: &str, t: f32) -> f32 {
+    use std::f32::consts::PI;
+    match family {
+        "sine" => 1.0 - (t * PI / 2.0).cos(),
+        "quad" => t.powi(2),
+        "cubic" => t.powi(3),
+        "quart" => t.powi(4),
+        "quint" => t.powi(5),
+        "expo" => {
+            if t <= 0.0 {
+                0.0
+            } else {
+                2f32.powf(10.0 * t - 10.0)
+            }
+        }
+        "circ" => 1.0 - (1.0 - t * t).max(0.0).sqrt(),
+        "back" => {
+            let c = 1.70158_f32;
+            (c + 1.0) * t * t * t - c * t * t
+        }
+        "elastic" => {
+            if t <= 0.0 || t >= 1.0 {
+                t
+            } else {
+                -(2f32.powf(10.0 * t - 10.0)) * ((t * 10.0 - 10.75) * (2.0 * PI / 3.0)).sin()
+            }
+        }
+        "bounce" => 1.0 - bounce_out(1.0 - t),
+        _ => t,
+    }
+}
+
+fn bounce_out(t: f32) -> f32 {
+    let (n, d) = (7.5625_f32, 2.75_f32);
+    if t < 1.0 / d {
+        n * t * t
+    } else if t < 2.0 / d {
+        let t = t - 1.5 / d;
+        n * t * t + 0.75
+    } else if t < 2.5 / d {
+        let t = t - 2.25 / d;
+        n * t * t + 0.9375
+    } else {
+        let t = t - 2.625 / d;
+        n * t * t + 0.984_375
+    }
+}
+
 /// A UI document: one screen (or HUD) and its widgets.
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -482,6 +756,16 @@ pub struct UiDoc {
     pub theme: UiThemeOverrides,
     /// The top-level nodes, drawn in order.
     pub nodes: Vec<UiNode>,
+    /// Animations scripts (and the two below) can play.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub animations: Vec<UiAnimation>,
+    /// Plays each time the screen shows (empty: none).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub show_animation: String,
+    /// Plays as the screen hides; it stays up, taking no clicks, until
+    /// the animation ends (empty: none).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub hide_animation: String,
 }
 
 fn is_default_theme(t: &UiThemeOverrides) -> bool {
@@ -498,6 +782,9 @@ impl Default for UiDoc {
             escape: true,
             theme: UiThemeOverrides::default(),
             nodes: Vec::new(),
+            animations: Vec::new(),
+            show_animation: String::new(),
+            hide_animation: String::new(),
         }
     }
 }
@@ -624,6 +911,27 @@ impl UiDoc {
             return Some((&mut self.nodes, last));
         }
         Some((&mut self.node_mut(parent)?.children, last))
+    }
+
+    /// The path of the first widget called `name` (`None`: none, or an
+    /// empty name).
+    #[must_use]
+    pub fn find(&self, name: &str) -> Option<Vec<usize>> {
+        fn walk(nodes: &[UiNode], name: &str, path: &mut Vec<usize>) -> bool {
+            for (i, n) in nodes.iter().enumerate() {
+                path.push(i);
+                if n.name == name || walk(&n.children, name, path) {
+                    return true;
+                }
+                path.pop();
+            }
+            false
+        }
+        if name.is_empty() {
+            return None;
+        }
+        let mut path = Vec::new();
+        walk(&self.nodes, name, &mut path).then_some(path)
     }
 
     /// Every widget name and how often it's used (scripts need them unique).
@@ -955,6 +1263,7 @@ fn wants(node: &UiNode, text_size: f32) -> (Option<f32>, Option<f32>, f32, f32) 
         NodeKind::Slider => (node.width, node.height, 200.0, 24.0),
         NodeKind::Progress => (node.width, node.height, 200.0, 18.0),
         NodeKind::Image => (node.width, node.height, 64.0, 64.0),
+        NodeKind::Custom => (node.width, node.height, 100.0, 100.0),
         NodeKind::Space | NodeKind::Column | NodeKind::Row | NodeKind::Stack => {
             (node.width, node.height, 0.0, 0.0)
         }
@@ -1248,7 +1557,9 @@ mod tests {
                     continue;
                 }
                 let nums: Vec<f32> = match p.kind {
-                    NodeKind::Button | NodeKind::Slider => p.rect.iter().map(|v| v * s).collect(),
+                    NodeKind::Button | NodeKind::Slider | NodeKind::Custom => {
+                        p.rect.iter().map(|v| v * s).collect()
+                    }
                     NodeKind::Toggle => {
                         let [x, y, rw, _] = p.rect;
                         vec![x * s, y * s, rw * s, p.text_size * 1.2 * s]
@@ -1291,9 +1602,117 @@ mod tests {
     }
 
     #[test]
+    fn animations_custom_widgets_and_image_fields_round_trip() {
+        let text = r#"(
+            show_animation: "intro",
+            hide_animation: "outro",
+            nodes: [
+                (kind: Custom, name: "dial", width: Some(80.0), height: Some(80.0), value: 0.25),
+                (kind: Image, text: "frame.png", fit: "slice", slice: 6.0,
+                 region: Some((0.0, 0.0, 24.0, 24.0))),
+            ],
+            animations: [
+                (name: "intro", tracks: [
+                    (target: "dial", property: "y", keys: [
+                        (time: 0.0, value: -60.0, ease: "out_cubic"),
+                        (time: 0.5, value: 0.0),
+                    ]),
+                    (target: "dial", property: "color", keys: [
+                        (time: 0.0, value: (1.0, 0.0, 0.0, 1.0), ease: "step"),
+                    ]),
+                ]),
+                (name: "outro", looping: true, length: 2.0, tracks: [
+                    (property: "opacity", keys: [(time: 0.0, value: 1.0), (time: 0.4, value: 0.0)]),
+                ]),
+            ],
+        )"#;
+        let doc = UiDoc::parse(text).unwrap();
+        assert_eq!(doc.nodes[0].kind, NodeKind::Custom);
+        assert_eq!(doc.nodes[1].region, Some([0.0, 0.0, 24.0, 24.0]));
+        assert_eq!(doc.nodes[1].fit, "slice");
+        let intro = &doc.animations[0];
+        assert_eq!(
+            intro.tracks[1].keys[0].value,
+            AnimValue::Color([1.0, 0.0, 0.0, 1.0])
+        );
+        assert!((intro.duration() - 0.5).abs() < 1e-6);
+        assert!(
+            (doc.animations[1].duration() - 2.0).abs() < 1e-6,
+            "length wins"
+        );
+        assert_eq!(doc.animations[1].tracks[0].target, "", "the whole screen");
+        // out_cubic halfway: 1 - 0.5^3 of the way.
+        let half = intro.sample(0, 0.25).unwrap();
+        assert!((half - (-60.0 + 60.0 * 0.875)).abs() < 1e-4, "{half}");
+        assert_eq!(intro.sample(0, -1.0), Some(-60.0));
+        assert_eq!(intro.sample(0, 9.0), Some(0.0));
+        // Written back the same, linear eases and defaults left out.
+        let out = doc.to_ron("hud");
+        assert!(!out.contains("\"linear\""), "{out}");
+        assert!(!out.contains("looping: false"), "{out}");
+        assert_eq!(UiDoc::parse(&out).unwrap(), doc);
+        // Custom widgets lay out at 100 × 100 when nothing says otherwise.
+        let free = UiDoc::parse("(nodes: [(kind: Custom, x: 5.0, y: 6.0)])").unwrap();
+        let placed = layout(&free, &Frame::new(&free, (1280.0, 720.0)));
+        assert_eq!(placed[0].rect, [5.0, 6.0, 100.0, 100.0]);
+    }
+
+    #[test]
+    fn eases_mirror_and_end_where_they_should() {
+        for name in ANIM_EASES {
+            if matches!(name, "step" | "smooth") {
+                continue;
+            }
+            assert!(ease(name, 0.0).abs() < 1e-4, "{name} at 0");
+            assert!((ease(name, 1.0) - 1.0).abs() < 1e-4, "{name} at 1");
+        }
+        assert!((ease("in_quad", 0.5) - 0.25).abs() < 1e-6);
+        assert!((ease("out_quad", 0.5) - 0.75).abs() < 1e-6);
+        assert!((ease("in_out_cubic", 0.25) - 0.0625).abs() < 1e-6);
+        assert!(ease("out_back", 0.6) > 1.0, "back overshoots");
+        assert!((ease("nope", 0.3) - 0.3).abs() < 1e-6);
+    }
+
+    #[test]
     fn progress_text_fills_in_numbers() {
         assert_eq!(progress_text("{value} / {max}", 80.0, 100.0), "80 / 100");
         assert_eq!(progress_text("{percent}%", 0.333, 1.0), "33%");
         assert_eq!(progress_text("HP {value}", 2.5, 10.0), "HP 2.5");
+    }
+
+    #[test]
+    fn the_examples_documents_load_and_round_trip() {
+        let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/oberon");
+        let mut seen = 0;
+        for game in std::fs::read_dir(&examples).unwrap().flatten() {
+            let Ok(files) = std::fs::read_dir(game.path().join("ui")) else {
+                continue;
+            };
+            for file in files.flatten() {
+                let path = file.path();
+                if !is_ui_doc_path(&path) {
+                    continue;
+                }
+                let doc = UiDoc::load(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+                let again = UiDoc::parse(&doc.to_ron("x")).unwrap();
+                assert_eq!(again, doc, "{}", path.display());
+                seen += 1;
+            }
+        }
+        assert!(seen >= 4, "found {seen}");
+        let room = UiDoc::load(&examples.join("control_room/ui/hud.ui.ron")).unwrap();
+        let frame = &room.nodes[0].children[0];
+        assert_eq!(
+            (frame.kind, frame.fit.as_str(), frame.slice),
+            (NodeKind::Image, "slice", 8.0)
+        );
+        assert_eq!(room.nodes[0].children[1].children[1].kind, NodeKind::Custom);
+        let pulse = room.animations.iter().find(|a| a.name == "pulse").unwrap();
+        assert!(pulse.looping);
+        assert_eq!(room.show_animation, "intro");
+        assert!(room.animations.iter().all(|a| a
+            .tracks
+            .iter()
+            .all(|t| t.target.is_empty() || room.find(&t.target).is_some())));
     }
 }

@@ -39,6 +39,7 @@
                 (kind: Column, padding: 6.0, gap: 4.0, panel: true, children: [
                     (kind: Label, name: "nested", text: "Nested\nlines", size: Some(14.0)),
                     (kind: Button, name: "deep", text: "Deep", width: Some(100.0)),
+                    (kind: Custom, name: "dial", height: Some(36.0)),
                 ]),
             ],
         ),
@@ -50,6 +51,7 @@
         (kind: Row, anchor: "bottom_left", x: 16.0, y: 16.0, gap: 4.0, children: [
             (kind: Slider, name: "row_slider", width: Some(150.0)),
             (kind: Button, name: "row_button", text: "OK", width: Some(70.0)),
+            (kind: Custom, name: "row_canvas"),
         ]),
         (kind: Label, name: "hidden", text: "Hidden", visible: false),
     ],

@@ -991,6 +991,9 @@ pub enum HudKind {
     Image(String),
     /// A filled rectangle.
     Rect,
+    /// Solid quads: eight numbers a quad (four corners' `x, y`),
+    /// relative to the item's `x`, `y` (lines, circles, polygons…).
+    Quads(Vec<f32>),
     /// A string, anchored at the item's `x`, `y`.
     Text {
         /// The string (`\n` starts a new line).
@@ -1031,6 +1034,12 @@ pub struct HudItem {
     pub color: [f32; 4],
     /// Rotation in radians.
     pub rotation: f32,
+    /// An image's region, fit and nine-slice.
+    pub style: automata_renderer::ImageStyle,
+    /// Only what's inside this rectangle shows (`x, y, w, h`, pixels).
+    pub clip: Option<[f32; 4]>,
+    /// Turned by `[radians, pivot x, pivot y]` (clockwise).
+    pub turn: Option<[f32; 3]>,
 }
 
 /// The runner's reply to one frame.
@@ -3177,6 +3186,14 @@ fn parse_hud(v: &Json) -> Option<HudItem> {
     let kind = match v.get("k")?.as_str()? {
         "img" => HudKind::Image(v.get("path")?.as_str()?.to_string()),
         "rect" => HudKind::Rect,
+        "quads" => HudKind::Quads(
+            v.get("q")?
+                .as_arr()?
+                .iter()
+                .map(num)
+                .collect::<Option<Vec<f32>>>()
+                .filter(|q| q.len() % 8 == 0)?,
+        ),
         "text" => HudKind::Text {
             text: v.get("text")?.as_str()?.to_string(),
             size: field("size").unwrap_or(24.0),
@@ -3203,6 +3220,24 @@ fn parse_hud(v: &Json) -> Option<HudItem> {
             .and_then(Json::as_floats::<4>)
             .unwrap_or([1.0; 4]),
         rotation: field("rot").unwrap_or(0.0),
+        style: automata_renderer::ImageStyle {
+            fit: v
+                .get("fit")
+                .and_then(Json::as_str)
+                .and_then(automata_renderer::ImageFit::parse)
+                .unwrap_or_default(),
+            region: v.get("region").and_then(Json::as_floats::<4>),
+            slice: v
+                .get("slice")
+                .and_then(Json::as_floats::<4>)
+                .unwrap_or([0.0; 4]),
+            pixel: field("px")
+                .or_else(|| field("s"))
+                .filter(|s| *s > 0.0)
+                .unwrap_or(1.0),
+        },
+        clip: v.get("clip").and_then(Json::as_floats::<4>),
+        turn: v.get("turn").and_then(Json::as_floats::<3>),
     })
 }
 
@@ -3620,6 +3655,42 @@ mod tests {
         assert_eq!((own.size, own.own_scale), (None, 2.0));
         let sized = Json::parse(r#"{"k":"img","path":"a.png","x":1,"y":2,"w":4,"h":4}"#).unwrap();
         assert_eq!(parse_hud(&sized).unwrap().own_scale, 1.0);
+    }
+
+    #[test]
+    fn hud_shapes_clips_turns_and_fitted_images_cross_the_bridge() {
+        let quads = Json::parse(
+            r#"{"k":"quads","x":10,"y":20,"q":[0,0,4,0,4,4,0,4],"c":[1,0,0,1],"clip":[0,0,50,60],"turn":[0.5,12,22]}"#,
+        )
+        .unwrap();
+        let q = parse_hud(&quads).unwrap();
+        assert_eq!(
+            q.kind,
+            HudKind::Quads(vec![0.0, 0.0, 4.0, 0.0, 4.0, 4.0, 0.0, 4.0])
+        );
+        assert_eq!((q.x, q.y, q.color), (10.0, 20.0, [1.0, 0.0, 0.0, 1.0]));
+        assert_eq!(q.clip, Some([0.0, 0.0, 50.0, 60.0]));
+        assert_eq!(q.turn, Some([0.5, 12.0, 22.0]));
+        // A quad list that isn't whole quads is dropped, not half drawn.
+        let bad = Json::parse(r#"{"k":"quads","x":0,"y":0,"q":[0,0,4,0,4]}"#).unwrap();
+        assert!(parse_hud(&bad).is_none());
+
+        let img = Json::parse(
+            r#"{"k":"img","path":"ui/frame.png","x":60,"y":20,"w":120,"h":40,"fit":"slice","region":[0,0,24,24],"slice":[6,6,6,6],"px":2}"#,
+        )
+        .unwrap();
+        let i = parse_hud(&img).unwrap();
+        assert_eq!(i.kind, HudKind::Image("ui/frame.png".into()));
+        assert_eq!(i.style.fit, automata_renderer::ImageFit::Slice);
+        assert_eq!(i.style.region, Some([0.0, 0.0, 24.0, 24.0]));
+        assert_eq!(i.style.slice, [6.0; 4]);
+        assert!((i.style.pixel - 2.0).abs() < 1e-6);
+        assert!(i.clip.is_none() && i.turn.is_none());
+        // Plain images stay plain (one sprite).
+        let plain = Json::parse(r#"{"k":"img","path":"a.png","x":1,"y":2}"#).unwrap();
+        assert!(parse_hud(&plain).unwrap().style.is_plain());
+        let text = Json::parse(r#"{"k":"text","text":"Hi","x":1,"y":2,"clip":[0,0,5,5]}"#).unwrap();
+        assert_eq!(parse_hud(&text).unwrap().clip, Some([0.0, 0.0, 5.0, 5.0]));
     }
 
     #[test]

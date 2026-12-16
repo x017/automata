@@ -458,6 +458,13 @@ pub struct Sprite {
     /// Texture coordinate window `(u0, v0, u1, v1)` — sub-rectangles select
     /// frames from a sprite sheet.
     pub uv: [f32; 4],
+    /// Explicit corners `[x, y, u, v]`, in drawing order (top-left,
+    /// top-right, bottom-right, bottom-left for a rectangle). When set,
+    /// they replace `position`, `size`, `rotation` and `uv`, so a sprite
+    /// can be any quad, or a triangle (its last two corners the same):
+    /// how the HUD draws lines, circles, polygons and clipped images
+    /// (see [`crate::shapes`]).
+    pub corners: Option<[[f32; 4]; 4]>,
 }
 
 impl Sprite {
@@ -473,6 +480,7 @@ impl Sprite {
             rotation: 0.0,
             color: [1.0, 1.0, 1.0, 1.0],
             uv: [0.0, 0.0, 1.0, 1.0],
+            corners: None,
         }
     }
 

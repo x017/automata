@@ -971,6 +971,25 @@ Done:
 - **Demo:** `examples/oberon/shape_signal` is a game whose title, HUD and
   results screens are all documents. Its script only binds by name.
 
+Added in 0.1.5 (images, custom widgets and animations):
+- **Images:** Fit (stretch, contain, cover, nine-slice, tile), Region and
+  Tint on Image widgets, drawn for real on the canvas, with a picture
+  picker. `ctx.hud.image`, `ctx.ui.image` and `UiCanvas.image` take the
+  same options.
+- **Drawing:** `ctx.hud` lines, polylines, circles, arcs, polygons,
+  rounded rectangles and `clip`. `ctx.ui.canvas` returns a `UiCanvas` you
+  draw on. A document's eleventh kind, **Custom**, is drawn by
+  `screen.on_draw(name, fn)`.
+- **Animations:** documents hold named animations: tracks of keys for
+  x, y, scale, rotation, opacity, value and colour, with 33 eases. The
+  editor's Animation section authors them, with a timeline, typed keys and
+  a canvas preview. Show and hide animations play by themselves, and
+  scripts call `play`, `stop`, `playing` and `animate`.
+- **Editing:** resize handles, drag-to-reorder inside layouts, and
+  completions of document, widget and animation names in `screen("…")`,
+  `set("…")`, `play("…")` and the rest.
+- **Demo:** `examples/oberon/control_room`.
+
 ### D5. Material assets and editor ✅ M
 `.mat.ron` material files shared across entities, with texture slots for
 primitives too; an Oberon material editor with a live preview; drag a
