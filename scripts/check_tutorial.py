@@ -217,7 +217,9 @@ class Reader:
 
 def find_oberon(given: str | None) -> str:
     if given:
-        return given
+        # The steps run inside the new project, so a relative path is
+        # taken from here, not from there.
+        return str(Path(given).resolve()) if os.sep in given else given
     built = ROOT / "target" / "release" / "oberon"
     if built.is_file():
         return str(built)
