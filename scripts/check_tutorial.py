@@ -252,8 +252,13 @@ def main() -> int:
                 print(f"  line {line:>4}  {' '.join(words)[:40]:<40}  {said} "
                       f"({time.monotonic() - started:.1f} s)")
             print(f"  ok: {len(steps)} steps")
-        except Failed as e:
+        except (Failed, OSError, subprocess.SubprocessError) as e:
             print(f"FAILED: {e}", file=sys.stderr)
+            if os.environ.get("GITHUB_ACTIONS"):
+                # An annotation, so the reason shows on the run's page.
+                text = str(e)[-3000:].replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+                print(f"::error file={page.relative_to(ROOT)},title=Tutorial check::{text}",
+                      flush=True)
             failed = True
         finally:
             if args.keep is None:
