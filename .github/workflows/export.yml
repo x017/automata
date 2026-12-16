@@ -533,7 +533,20 @@ jobs:
           Windows: irm https://github.com/$GH_REPO/releases/download/oberon/install.ps1 | iex
 
           Then: oberon new mygame. Update with oberon self update."
-          for tag in oberon "oberon-v$version"; do
+          # A failed upload used to leave the "oberon" release half updated
+          # (install.ps1 then found no Windows zip). Each upload is retried,
+          # and the versioned release goes first, so "oberon", which the
+          # installers read, only changes once the build is safely
+          # published.
+          upload() {
+            for try in 1 2 3; do
+              gh release upload "$@" --clobber && return 0
+              echo "::warning::upload to $1 failed (try $try of 3)"
+              sleep 20
+            done
+            return 1
+          }
+          for tag in "oberon-v$version" oberon; do
             title="Oberon $version"
             [ "$tag" = oberon ] && title="Oberon (newest: $version)"
             if gh release view "$tag" >/dev/null 2>&1; then
@@ -541,8 +554,8 @@ jobs:
             else
               gh release create "$tag" --title "$title" --notes "$notes" --prerelease
             fi
-            gh release upload "$tag" dist/oberon-linux-x86_64.tar.gz dist/oberon-windows-x86_64.zip \
-              dist/install.sh dist/install.ps1 dist/SHA256SUMS dist/VERSION dist/BUILD --clobber
+            upload "$tag" dist/oberon-linux-x86_64.tar.gz dist/oberon-windows-x86_64.zip \
+              dist/install.sh dist/install.ps1 dist/SHA256SUMS dist/VERSION dist/BUILD
           done
 
   publish:
