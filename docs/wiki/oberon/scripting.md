@@ -589,7 +589,8 @@ folder.
 ### UI documents
 
 Screens and HUDs can also be made in Oberon's [UI editor](ui-editor.md)
-instead of in code. Each is a `ui/<name>.ui.ron` document in the project.
+instead of in code. Each is a `ui/<name>.ui.ron` (or [`.ui.json`](ui-format.md))
+document in the project.
 The game draws it, with its own theme and design size: a HUD document from
 the start, under every screen, and any other document while its screen is
 shown. Scripts reach its widgets by the names given in the editor:

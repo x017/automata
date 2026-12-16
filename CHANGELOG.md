@@ -23,6 +23,62 @@ build it is" under 0.1.1.
 The version is set once, in `[workspace.package]` in `Cargo.toml`. Every
 crate and the Python wheel (`automata-engine`) take it from there.
 
+## 0.1.6: the universal UI format
+
+UI documents are now an open format, so you can build your own UI editors,
+converters and generators, and the game draws what they write. The spec is
+[The UI format](docs/wiki/oberon/ui-format.md).
+
+- **One model, two spellings.** A screen can be `ui/<name>.ui.json` as
+  well as `ui/<name>.ui.ron`. Both hold exactly the same fields, and they
+  convert into each other without loss. A test converts every document in
+  the repository RON → JSON → RON and checks that nothing changed, text
+  included.
+- **Versioned.** Documents now say `format: "automata-ui"` and
+  `version: 1`; Oberon adds both the next time it saves. Files without
+  them still load as version 1. Oberon and the engine refuse a newer
+  version, or another format, with a message saying to update, instead of
+  drawing it wrong.
+- **Extensions.** `extensions` on the document and on every node hold
+  other tools' data, keyed `x-yourtool`. The game ignores them, and Oberon
+  keeps them through every edit, save and conversion.
+- **JSON Schema.**
+  [`docs/ui-format/automata-ui-1.schema.json`](docs/ui-format/automata-ui-1.schema.json)
+  describes every field with its type, default and meaning. `.ui.json`
+  files link to it with `$schema`, so VS Code and other editors complete
+  and check them. A Rust test keeps the schema's field lists and kinds
+  equal to the engine's types.
+- **`oberon ui`:**
+  - `oberon ui check [PATH…] [--json]` loads documents the way the game
+    does and points at problems by path (`nodes[1].children[0].anchor`).
+    Errors are files that don't load. Warnings cover what the game ignores
+    or draws oddly: unknown fields, names used twice, tracks with no
+    widget, unknown eases, colours out of range, missing images and fonts,
+    and a `.ui.json` hidden by a `.ui.ron`.
+  - `oberon ui convert FILE… [--to json|ron] [--out PATH|-] [--replace]`
+    changes a document's spelling.
+  - `oberon ui schema` prints the JSON Schema.
+- **Oberon:**
+  - `.ui.json` documents open in the UI editor, show in the Files panel,
+    and complete screen and widget names in scripts.
+  - Each file keeps its own spelling when saved. **New UI Screen…** makes
+    JSON when the name ends in `.ui.json`.
+- **The game:**
+  - The script API loads `.ui.json` too, and draws it exactly like the same
+    document in RON (tested).
+  - If a screen has both files, the `.ui.ron` wins, with a warning.
+    Replacing one file with the other while the game runs carries on from
+    the new file.
+- **Examples:** Shape Signal's results screen is now
+  `ui/results.ui.json`, and `docs/ui-format/example.ui.json` shows a
+  theme, an animation and extensions.
+- **CI:** `scripts/check_ui_format.py` checks that the schema is valid and
+  rejects bad documents. Every `.ui.json`, and every `.ui.ron` written as
+  JSON, must pass it. Round trips through the `oberon` binary must lose
+  nothing, and `oberon ui check` must be clean on the examples.
+- **Under the hood:** `automata_assets::json::Json` can be serialized and
+  deserialized with serde, inside any format, and has `Json::pretty()`.
+
 ## 0.1.5: the full UI editor, with images, custom widgets and animations
 
 - **Images in UIs.** An Image widget picks its picture from the project's

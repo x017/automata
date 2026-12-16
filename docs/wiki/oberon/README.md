@@ -44,6 +44,7 @@ this and `oberon run`, `test`, `export` and `doctor`. New to it all?
 | [Graphics](graphics.md) | The Graphics panel: quality, sun, environment, fog, test scenes |
 | [The code editor](code-editor.md) | Writing scripts inside Oberon: completion, language servers, find/replace |
 | [The UI editor](ui-editor.md) | Game menus and HUDs as `ui/*.ui.ron` documents: canvas, widget tree, themes |
+| [The UI format](ui-format.md) | The spec of `.ui.json` / `.ui.ron` documents for your own UI tools: fields, JSON Schema, extensions, `oberon ui check` and `convert` |
 | [Materials](materials.md) | Shared `.mat.ron` looks with textures: the material editor, its live preview, dragging materials onto objects |
 | [Custom shaders](shaders.md) | Your own WGSL: material shaders (`fn material`) and post effects (`fn post`), hot reload, the rules and errors, the Shader Lab |
 | [Models](models.md) | Importing glTF and OBJ models, the Assets tab, import settings (scale, rotation, pivot), fitted colliders |

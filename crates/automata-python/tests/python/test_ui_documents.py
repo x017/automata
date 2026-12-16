@@ -1,4 +1,5 @@
-"""UI documents from Oberon's UI editor (``ui/<name>.ui.ron``), bound to
+"""UI documents from Oberon's UI editor (``ui/<name>.ui.ron`` or
+``ui/<name>.ui.json``), bound to
 scripts by name through ``ctx.ui.screen(name)``.
 
 Driven the way Oberon's bridge drives scripts: a KeySource fed keys,
@@ -79,9 +80,9 @@ MENU = """(
 class Rig:
     def __init__(self, tmp_path, source, docs=(), screen=(800, 600)):
         ui = tmp_path / "ui"
-        ui.mkdir(exist_ok=True)
+        ui.mkdir(parents=True, exist_ok=True)
         for name, text in docs:
-            path = ui / f"{name}.ui.ron"
+            path = ui / (name if name.endswith((".ui.ron", ".ui.json")) else f"{name}.ui.ron")
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8")
         self.path = tmp_path / "game.py"
@@ -336,15 +337,17 @@ def test_space_needs_a_layout(tmp_path):
 FIXTURES = os.path.join(os.path.dirname(__file__), "..", "..", "..", "oberon", "tests", "fixtures")
 
 
+@pytest.mark.parametrize("spelling", [".ui.ron", ".ui.json"])
 @pytest.mark.parametrize("screen", [(800, 600), (1920, 1080), (720, 1280)])
-def test_documents_lay_out_where_oberons_editor_shows_them(tmp_path, screen):
+def test_documents_lay_out_where_oberons_editor_shows_them(tmp_path, screen, spelling):
     import json
 
-    with open(os.path.join(FIXTURES, "ui_layout.ui.ron"), encoding="utf-8") as f:
+    with open(os.path.join(FIXTURES, "ui_layout" + spelling), encoding="utf-8") as f:
         source = f.read()
     with open(os.path.join(FIXTURES, "ui_layout.json"), encoding="utf-8") as f:
         want = json.load(f)[f"{screen[0]}x{screen[1]}"]
-    rig = Rig(tmp_path, "def update(entity, ctx):\n    pass\n", [("check", source)], screen)
+    rig = Rig(tmp_path, "def update(entity, ctx):\n    pass\n", [("check" + spelling, source)],
+              screen)
     pressed = {}
     real = api.Ui._press
 
@@ -642,3 +645,86 @@ def test_oberons_animation_lists_match_the_script_api():
     assert set(rust_list("ANIM_EASES")) == set(api.EASINGS) | {"step", "smooth"}
     assert rust_list("ANIM_PROPERTIES") == list(api.UI_ANIM_PROPERTIES)
     assert "Custom" in source and "custom" in api.UI_NODE_KINDS
+
+
+# -- the universal format: .ui.json, versions, extensions ---------------------------
+
+HUD_JSON = """{
+  "$schema": "https://raw.githubusercontent.com/x017/automata/main/docs/ui-format/automata-ui-1.schema.json",
+  "format": "automata-ui",
+  "version": 1,
+  "design_size": [1280.0, 720.0],
+  "hud": true,
+  "nodes": [
+    {"kind": "Column", "name": "stats", "anchor": "top_left", "x": 20.0, "y": 20.0,
+     "width": 300.0, "gap": 8.0,
+     "extensions": {"x-studio": {"locked": true}},
+     "children": [
+       {"kind": "Label", "name": "score", "text": "Score 0", "size": 24.0},
+       {"kind": "Progress", "name": "health", "value": 80.0, "max": 100.0, "text": "{value}/{max}"}
+     ]},
+    {"kind": "button", "name": "pause", "text": "Pause", "anchor": "top_right", "x": 20.0,
+     "y": 20.0, "width": 120.0, "height": null}
+  ],
+  "extensions": {"x-studio": {"guides": [640, 360]}}
+}
+"""
+
+
+def test_json_documents_draw_like_ron_ones(tmp_path):
+    source = """
+def update(entity, ctx):
+    hud = ctx.ui.screen("hud")
+    hud.set("score", f"Score {ctx.time.frame}")
+    entity.state["clicked"] = entity.state.get("clicked") or hud.clicked("pause")
+"""
+    ron = Rig(tmp_path / "ron", source, [("hud", HUD)])
+    json_rig = Rig(tmp_path / "json", source, [("hud.ui.json", HUD_JSON)])
+    for rig in (ron, json_rig):
+        rig.step()
+        rig.step()
+    assert json_rig.out.hud == ron.out.hud
+    assert json_rig.ui._document("hud").file == "ui/hud.ui.json"
+    json_rig.press("Pause")
+    json_rig.step()
+    assert json_rig.state["clicked"]
+    assert not [m for level, m in json_rig.backend.logs if level in ("warn", "error")]
+
+
+def test_newer_or_foreign_documents_are_refused(tmp_path):
+    newer = HUD_JSON.replace('"version": 1', '"version": 2')
+    rig = Rig(tmp_path, "def update(entity, ctx):\n    pass\n",
+              [("hud.ui.json", newer), ("other", '(format: "figma", hud: true, nodes: [])')])
+    rig.step()
+    errors = sorted(m for level, m in rig.backend.logs if level == "error")
+    assert len(errors) == 2, errors
+    assert "version 2" in errors[0] and "update it" in errors[0]
+    assert "'figma'" in errors[1] and "automata-ui" in errors[1]
+    rig = Rig(tmp_path / "bad", "def update(entity, ctx):\n    pass\n",
+              [("hud.ui.json", "[1, 2]"), ("menu.ui.json", "{nope")])
+    rig.step()
+    errors = sorted(m for level, m in rig.backend.logs if level == "error")
+    assert "JSON object" in errors[0] and "not JSON" in errors[1], errors
+
+
+def test_extensions_are_not_widgets(tmp_path):
+    rig = Rig(tmp_path, "def update(entity, ctx):\n    pass\n", [("hud.ui.json", HUD_JSON)])
+    rig.step()
+    stats = rig.ui._document("hud").by_name["stats"]
+    assert "extensions" not in stats
+
+
+def test_ron_wins_when_a_screen_has_both_and_conversion_hot_swaps(tmp_path):
+    rig = Rig(tmp_path, "def update(entity, ctx):\n    pass\n",
+              [("hud", HUD), ("hud.ui.json", HUD_JSON.replace("Score 0", "From JSON"))])
+    rig.step()
+    assert "Score 0" in rig.texts() and "From JSON" not in rig.texts()
+    warns = [m for level, m in rig.backend.logs if level == "warn"]
+    assert len(warns) == 1 and "hud.ui.ron and hud.ui.json" in warns[0], warns
+    # Converted for good: the .ui.ron goes, and the game carries on from
+    # the .ui.json.
+    (tmp_path / "ui" / "hud.ui.ron").unlink()
+    rig.ui._check_documents()
+    rig.step()
+    assert "From JSON" in rig.texts()
+    assert rig.ui._document("hud").file == "ui/hud.ui.json"

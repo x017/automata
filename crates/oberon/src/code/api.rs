@@ -659,7 +659,7 @@ const UI_SCREEN: &[Member] = &[
     prop(
         "document",
         "UiDocument | None",
-        "Its ui/<name>.ui.ron from Oberon's UI editor, if there is one.",
+        "Its ui/<name>.ui.ron (or .ui.json) from Oberon's UI editor, if there is one.",
         None,
     ),
     prop("name", "str", "The screen's name.", None),

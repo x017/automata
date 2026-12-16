@@ -6297,13 +6297,14 @@ class UiScreen:
 
     @property
     def document(self) -> UiDocument | None:
-        """Its ``ui/<name>.ui.ron`` from Oberon's UI editor, if there is one."""
+        """Its ``ui/<name>.ui.ron`` (or ``.ui.json``) from Oberon's UI editor,
+        if there is one."""
         return None if self._name is None else self._ui._document(self._name)
 
     def _doc(self):
         doc = self.document
         if doc is None:
-            raise LookupError(f"there's no UI document ui/{self._name}.ui.ron to bind to "
+            raise LookupError(f"there's no UI document ui/{self._name}.ui.ron (or .ui.json) to bind to "
                               f"(make one in Oberon: File ▸ New UI Screen…)")
         return doc
 
@@ -6782,11 +6783,47 @@ _UI_THEME_FIELDS = ("text", "text_dim", "panel", "button", "hover", "press", "ac
                     "on_accent", "track", "border", "focus", "text_size", "font")
 
 
+#: What a UI document's ``format`` says, and the newest version this reads
+#: (Oberon's ``uidoc::FORMAT`` / ``FORMAT_VERSION``).
+UI_FORMAT = "automata-ui"
+UI_FORMAT_VERSION = 1
+#: The two spellings of a UI document; when a screen has both, the first
+#: wins.
+UI_DOC_EXTENSIONS = (".ui.ron", ".ui.json")
+
+
+def _ui_doc_parse(text, path):
+    """A UI document's text as plain values, from either spelling. Checks
+    its ``format`` and ``version``."""
+    where = os.path.basename(path)
+    if path.lower().endswith(".ui.json"):
+        try:
+            raw = json.loads(text)
+        except ValueError as exc:
+            raise RonError(f"{where}: not JSON: {exc}") from None
+        if not isinstance(raw, dict):
+            raise RonError(f"{where}: a UI document is a JSON object ({{ ... }})")
+    else:
+        raw = _ron_parse(text, where)
+        if not isinstance(raw, dict):
+            raise RonError(f"{where}: expected a (...) document")
+    fmt = raw.get("format")
+    if fmt not in (None, UI_FORMAT):
+        raise RonError(f"{where}: format is {fmt!r}: the engine reads {UI_FORMAT!r} documents")
+    version = raw.get("version", 1)
+    if not isinstance(version, (int, float)) or version > UI_FORMAT_VERSION:
+        raise RonError(f"{where}: written in version {version} of the UI format; this engine "
+                       f"reads up to version {UI_FORMAT_VERSION} (update it to load this)")
+    return raw
+
+
 def _ui_node(raw, where):
     if not isinstance(raw, dict):
         raise RonError(f"{where}: a node is a (kind: ..., ...) struct, not {raw!r}")
     node: dict[str, Any] = dict(_UI_NODE_DEFAULTS)
     node.update(raw)
+    # Other tools' data: kept in the file, never drawn.
+    node.pop("extensions", None)
     kind = str(node.get("kind", "")).lower()
     if kind not in UI_NODE_KINDS:
         raise RonError(f"{where}: there's no node kind {raw.get('kind')!r}"
@@ -6932,7 +6969,8 @@ def _sample_keys(keys, times, t):
 
 
 class UiDocument:
-    """A UI screen made in Oberon's UI editor: ``ui/<name>.ui.ron``.
+    """A UI screen made in Oberon's UI editor (or any tool that writes the
+    format): ``ui/<name>.ui.ron`` or ``ui/<name>.ui.json``.
 
     Scripts don't make these; :meth:`Ui.screen` finds them by name and
     draws them. A HUD document (``hud: true``) shows from the start, under
@@ -6979,9 +7017,7 @@ class UiDocument:
         try:
             self.mtime = os.path.getmtime(self.path)
             with open(self.path, encoding="utf-8") as f:
-                raw = _ron_parse(f.read(), os.path.basename(self.path))
-            if not isinstance(raw, dict):
-                raise RonError(f"{os.path.basename(self.path)}: expected a (...) document")
+                raw = _ui_doc_parse(f.read(), self.path)
             where = os.path.basename(self.path)
             nodes = [_ui_node(n, where) for n in raw.get("nodes") or ()]
             anims = {}
@@ -7017,6 +7053,12 @@ class UiDocument:
             stack.extend(node["children"])
         return True
 
+    @property
+    def file(self):
+        """Its path from the project, for messages: ``ui/hud.ui.json``."""
+        ext = ".ui.json" if self.path.lower().endswith(".ui.json") else ".ui.ron"
+        return f"ui/{self.name}{ext}"
+
     def stale(self):
         try:
             return os.path.getmtime(self.path) != self.mtime
@@ -7028,7 +7070,7 @@ class UiDocument:
         if node is None:
             names = sorted(self.by_name)
             known = f" (it has {', '.join(names)})" if names else " (none of its widgets has a name)"
-            raise KeyError(f"ui/{self.name}.ui.ron has no widget named {name!r}"
+            raise KeyError(f"{self.file} has no widget named {name!r}"
                            f"{_did_you_mean(name, names)}{known}")
         return node
 
@@ -7050,7 +7092,7 @@ class UiDocument:
         if anim is None:
             names = sorted(self.animations)
             known = f" (it has {', '.join(names)})" if names else " (it has none yet)"
-            raise KeyError(f"ui/{self.name}.ui.ron has no animation {name!r}"
+            raise KeyError(f"{self.file} has no animation {name!r}"
                            f"{_did_you_mean(name, names)}{known}")
         return anim
 
@@ -7544,22 +7586,33 @@ class Ui:
     # -- UI documents (Oberon's UI editor) --
 
     def _document(self, name):
-        """The ``ui/<name>.ui.ron`` document, loaded once (None: there's
-        none)."""
+        """The ``ui/<name>.ui.ron`` (or ``.ui.json``) document, loaded
+        once (None: there's none)."""
         if name in self._documents:
             return self._documents[name]
         doc = None
-        path = self._document_path(name)
-        if path is not None and os.path.isfile(path):
+        path = self._document_file(name)
+        if path is not None:
             doc = UiDocument(name, path, self._log)
         self._documents[name] = doc
         return doc
+
+    def _document_file(self, name):
+        """The file of screen ``name``: ``ui/<name>.ui.ron``, else
+        ``ui/<name>.ui.json`` (None: neither)."""
+        base = self._document_path(name)
+        found = [] if base is None else [base + ext for ext in UI_DOC_EXTENSIONS
+                                         if os.path.isfile(base + ext)]
+        if len(found) > 1:
+            self._log("warn", f"UI screen {name!r} has both {os.path.basename(found[0])} and "
+                              f"{os.path.basename(found[1])}: using the first; delete one")
+        return found[0] if found else None
 
     def _document_path(self, name):
         rel = str(name).replace("\\", "/").strip("/")
         if not rel or ".." in rel.split("/"):
             return None
-        return os.path.join(self._host.backend.base_dir(), "ui", *rel.split("/")) + ".ui.ron"
+        return os.path.join(self._host.backend.base_dir(), "ui", *rel.split("/"))
 
     def _log(self, level, message):
         self._host.backend.log(level, message)
@@ -7572,10 +7625,11 @@ class Ui:
         for folder, dirs, files in os.walk(root):
             dirs.sort()
             for file in sorted(files):
-                if not file.lower().endswith(".ui.ron"):
+                ext = next((e for e in UI_DOC_EXTENSIONS if file.lower().endswith(e)), None)
+                if ext is None:
                     continue
                 rel = os.path.relpath(os.path.join(folder, file), root)
-                name = rel[: -len(".ui.ron")].replace(os.sep, "/")
+                name = rel[: -len(ext)].replace(os.sep, "/")
                 if self._documents.get(name) is None:
                     self._documents.pop(name, None)
                     self._document(name)
@@ -7588,6 +7642,13 @@ class Ui:
                 del self._documents[name]
             elif doc.stale():
                 doc.load()
+            elif not os.path.isfile(doc.path):
+                # Converted to the other spelling (hud.ui.ron -> hud.ui.json):
+                # carry on from the new file, keeping what scripts set.
+                path = self._document_file(name)
+                if path is not None:
+                    doc.path = path
+                    doc.load()
         self._scan_documents()
 
     def _draw_documents(self):

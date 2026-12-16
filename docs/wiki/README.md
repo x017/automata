@@ -63,6 +63,7 @@ from an empty scene to a tested, shippable game in about two hours.
 | Paint grass, flowers and rocks onto the ground | [Grass & foliage](oberon/foliage.md) |
 | Use the built-in code editor and language servers | [The code editor](oberon/code-editor.md) |
 | Lay out game menus and HUDs in Oberon | [The UI editor](oberon/ui-editor.md) |
+| Make your own UI editor or generator, or write screens as JSON | [The UI format](oberon/ui-format.md) |
 | Share textured looks between objects | [Materials](oberon/materials.md) |
 | Write your own WGSL for surfaces and whole-screen effects | [Custom shaders](oberon/shaders.md) |
 | Let a graph pick a character's clips (blend spaces, transitions, layers) | [Animation graphs](oberon/animation-graphs.md) |

@@ -32,6 +32,7 @@ lists them all.
 | `oberon doctor` | Checks the GPU, the bundled Python, the project's `.venv` and the language server, and says how to fix what's missing. |
 | `oberon schema [COMPONENT] [--list]` | Prints the JSON Schema of scene files: every component and field with its type, default, range and description. |
 | `oberon scene [FILE] [--calls JSON] [--new empty\|starter] [--dry-run]` | Reads or changes a scene file with the [editor link](editor-link.md#without-the-editor-oberon-scene)'s calls, without opening the editor. It always answers in JSON. |
+| `oberon ui [check\|convert\|schema]` | Checks UI documents the way the game loads them, converts `.ui.ron` to `.ui.json` and back without loss, or prints the JSON Schema (see [The UI format](ui-format.md#checking-and-converting-oberon-ui)). |
 | `oberon serve [SCENE\|FOLDER] [--port N] [--link-file PATH] [--until-stdin-closes]` | Runs the editor without a window, with its [editor link](editor-link.md#without-a-window-oberon-serve) on, for tools and AI assistants on machines with no display. |
 | `oberon projects [list\|open\|path\|add\|forget\|upgrade]` | The projects you've made or opened, their `.venv` and engine; `upgrade --all` moves them to this Oberon's engine (see [Installing Oberon](installing.md#your-projects-oberon-projects)). |
 | `oberon pythons [list\|install VERSION]` | The Python interpreters Oberon finds and which of them can run the engine (see [Pythons](installing.md#pythons-oberon-pythons-and-oberon-venv)). |

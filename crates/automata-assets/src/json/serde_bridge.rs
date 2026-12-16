@@ -675,6 +675,95 @@ impl<'de> de::VariantAccess<'de> for De<'_> {
     }
 }
 
+/// A [`Json`] value inside any serde format, so a type can carry data it
+/// doesn't understand and write it back unchanged: a UI document's
+/// `extensions` hold other tools' fields this way, in `.ui.json` and
+/// `.ui.ron` alike. `null` is written as the format's "none".
+impl Serialize for Json {
+    fn serialize<S: ser::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use ser::{SerializeMap, SerializeSeq};
+        match self {
+            Self::Null => s.serialize_none(),
+            Self::Bool(b) => s.serialize_bool(*b),
+            Self::Int(i) => s.serialize_i64(*i),
+            Self::Float(f) => s.serialize_f64(*f),
+            Self::Str(v) => s.serialize_str(v),
+            Self::Arr(items) => {
+                let mut seq = s.serialize_seq(Some(items.len()))?;
+                for item in items {
+                    seq.serialize_element(item)?;
+                }
+                seq.end()
+            }
+            Self::Obj(pairs) => {
+                let mut map = s.serialize_map(Some(pairs.len()))?;
+                for (k, v) in pairs {
+                    map.serialize_entry(k, v)?;
+                }
+                map.end()
+            }
+        }
+    }
+}
+
+impl<'de> de::Deserialize<'de> for Json {
+    fn deserialize<D: de::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> de::Visitor<'de> for V {
+            type Value = Json;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("any value")
+            }
+            fn visit_bool<E>(self, v: bool) -> Result<Json, E> {
+                Ok(Json::Bool(v))
+            }
+            fn visit_i64<E>(self, v: i64) -> Result<Json, E> {
+                Ok(Json::Int(v))
+            }
+            fn visit_u64<E>(self, v: u64) -> Result<Json, E> {
+                #[allow(clippy::cast_precision_loss)]
+                Ok(i64::try_from(v).map_or(Json::Float(v as f64), Json::Int))
+            }
+            fn visit_f64<E>(self, v: f64) -> Result<Json, E> {
+                Ok(Json::Float(v))
+            }
+            fn visit_char<E>(self, v: char) -> Result<Json, E> {
+                Ok(Json::Str(v.to_string()))
+            }
+            fn visit_str<E>(self, v: &str) -> Result<Json, E> {
+                Ok(Json::Str(v.to_string()))
+            }
+            fn visit_string<E>(self, v: String) -> Result<Json, E> {
+                Ok(Json::Str(v))
+            }
+            fn visit_none<E>(self) -> Result<Json, E> {
+                Ok(Json::Null)
+            }
+            fn visit_unit<E>(self) -> Result<Json, E> {
+                Ok(Json::Null)
+            }
+            fn visit_some<D: de::Deserializer<'de>>(self, d: D) -> Result<Json, D::Error> {
+                de::Deserialize::deserialize(d)
+            }
+            fn visit_seq<A: de::SeqAccess<'de>>(self, mut seq: A) -> Result<Json, A::Error> {
+                let mut items = Vec::new();
+                while let Some(item) = seq.next_element()? {
+                    items.push(item);
+                }
+                Ok(Json::Arr(items))
+            }
+            fn visit_map<A: de::MapAccess<'de>>(self, mut map: A) -> Result<Json, A::Error> {
+                let mut pairs = Vec::new();
+                while let Some((k, v)) = map.next_entry::<String, Json>()? {
+                    pairs.push((k, v));
+                }
+                Ok(Json::Obj(pairs))
+            }
+        }
+        d.deserialize_any(V)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::{BTreeMap, HashMap};
@@ -720,6 +809,26 @@ mod tests {
             unit: (),
             big: u64::from(u32::MAX) * 4,
         }
+    }
+
+    #[test]
+    fn json_values_ride_inside_other_types() {
+        #[derive(Debug, PartialEq, Serialize, serde::Deserialize)]
+        struct Holder {
+            extra: Json,
+        }
+        let extra = Json::parse(
+            r#"{"x-tool": {"pinned": true, "tags": ["a", "b"], "n": 3, "k": 0.5, "none": null}}"#,
+        )
+        .unwrap();
+        let h = Holder { extra };
+        let json = to_json(&h).unwrap();
+        assert_eq!(json.get("extra"), Some(&h.extra));
+        let back: Holder = from_json(&json).unwrap();
+        assert_eq!(back, h);
+        let pretty = json.pretty();
+        assert!(pretty.contains("\"tags\": [\"a\", \"b\"]"), "{pretty}");
+        assert_eq!(Json::parse(&pretty).unwrap(), json);
     }
 
     #[test]

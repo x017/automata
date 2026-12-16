@@ -2529,7 +2529,7 @@ impl EditorApp {
 
     /// Creates a UI document from a template unless it exists: a HUD for
     /// names ending in "hud", else a menu screen. Returns its path
-    /// (always `*.ui.ron`).
+    /// (`*.ui.ron` unless the name asks for `*.ui.json`).
     fn ensure_ui_screen(&mut self, path: std::path::PathBuf) -> Option<std::path::PathBuf> {
         let path = if crate::uidoc::is_ui_doc_path(&path) {
             path

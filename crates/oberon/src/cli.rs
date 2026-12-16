@@ -41,6 +41,9 @@ usage:
                                  every scene component and field, as JSON Schema
   oberon scene [FILE] [--calls JSON] [--new empty|starter] [--dry-run]
                                  read or change a scene file with editor link calls
+  oberon ui [check|convert|schema]
+                                 check UI documents, or turn .ui.ron into .ui.json
+                                 and back (the universal UI format)
   oberon serve [SCENE|FOLDER] [--port N] [--link-file PATH] [--until-stdin-closes]
                                  the editor without a window, for tools (AI link on)
   oberon python [ARGS…]          the project's own Python
@@ -214,6 +217,7 @@ type, default, range and description, made from the engine's own types (so
 it matches this Oberon). COMPONENT prints just that one (point_light,
 rigid_body…); --list names them all. What automata-cli schema does."
         }
+        "ui" => crate::ui_format::HELP,
         "python" => {
             "\
 usage: oberon python [ARGS…]
@@ -345,6 +349,8 @@ pub enum Command {
     Schema(Vec<String>),
     /// Editor link calls on a scene file.
     Scene(Vec<String>),
+    /// `oberon ui check|convert|schema`.
+    UiFormat(Vec<String>),
     /// The editor without a window, its link on.
     Serve {
         /// The scene or project folder.
@@ -461,6 +467,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         "run" => parse_run(rest),
         "test" => Ok(Command::Test(rest.to_vec())),
         "schema" => Ok(Command::Schema(rest.to_vec())),
+        "ui" => Ok(Command::UiFormat(rest.to_vec())),
         "serve" => {
             let (pos, flags) = split(rest, &["port", "link-file"], &["until-stdin-closes"])?;
             at_most(&pos, 1, "serve")?;
@@ -690,6 +697,7 @@ pub fn main(args: &[String]) -> ExitCode {
             automata_cli::cli::run(full, "oberon").map(|()| ExitCode::SUCCESS)
         }
         Command::Scene(args) => Ok(scene_command(&args)),
+        Command::UiFormat(args) => Ok(crate::ui_format::command(&args)),
         Command::Serve {
             path,
             port,
@@ -1714,7 +1722,7 @@ mod tests {
         );
         for c in [
             "open", "new", "setup", "run", "test", "export", "bench", "schema", "python", "pip",
-            "doctor", "projects", "pythons", "venv", "self",
+            "doctor", "projects", "pythons", "venv", "self", "ui",
         ] {
             let text = command_help(c).unwrap_or_else(|| panic!("no help for {c}"));
             assert!(text.starts_with(&format!("usage: oberon {c}")), "{c}");

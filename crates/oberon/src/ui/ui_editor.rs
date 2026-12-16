@@ -740,7 +740,7 @@ impl Ui {
         let tab = &self.code.tabs[idx];
         let text = tab.buf.text();
         if self.uied.parsed.as_ref().map(|(t, _)| t) != Some(&text) {
-            let doc = UiDoc::parse(&text);
+            let doc = UiDoc::parse_for(&text, &tab.path);
             self.uied.parsed = Some((text, doc));
         }
         if self.uied.selected_for.as_ref() != Some(&tab.path) {
@@ -776,7 +776,7 @@ impl Ui {
             return;
         }
         let tab = &mut self.code.tabs[idx];
-        let text = doc.to_ron(&uidoc::screen_name(&tab.path));
+        let text = doc.to_text_for(&tab.path);
         tab.buf.set_text(&text);
         self.uied.parsed = Some((text, Ok(doc)));
     }
@@ -3246,6 +3246,48 @@ mod tests {
         let text = ui.code.tabs[ui.code.active.unwrap()].buf.text();
         let back = UiDoc::parse(&text).unwrap();
         assert_eq!(&back, ui.ui_editor_doc().unwrap());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn json_documents_edit_as_json_and_keep_other_tools_data() {
+        let dir = std::env::temp_dir().join(format!("oberon-uied-{}-json", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("ui").join("hud.ui.json");
+        let mut hud = UiDoc::template_hud();
+        let studio = crate::json::Json::parse(r#"{"guides": [640, 360]}"#).unwrap();
+        hud.extensions.insert("x-studio".into(), studio.clone());
+        hud.nodes[0].children[1]
+            .extensions
+            .insert("x-studio".into(), crate::json::Json::Bool(true));
+        hud.save(&path).unwrap();
+        let mut ui = Ui::new();
+        ui.open_code(&path, None);
+        let mut canvas = Canvas::new(1600, 950);
+        frame(&mut ui, &mut canvas, Pointer::default());
+        assert!(ui.ui_editor_shown(), "a .ui.json opens in the UI editor");
+        assert_eq!(ui.ui_editor_doc().unwrap(), &hud);
+
+        ui.uied.selected = Some(vec![0, 1]);
+        ui.commit_ui_prop(UiProp::Value, "40");
+        ui.ui_doc_action(UiDocAction::Add(NodeKind::Button));
+        let text = ui.code.tabs[ui.code.active.unwrap()].buf.text();
+        assert!(text.starts_with("{\n  \"$schema\""), "still JSON: {text}");
+        ui.code.focused = true;
+        assert!(ui.code_key(Key::Char('s'), ctrl()));
+        let saved = UiDoc::load(&path).unwrap();
+        assert!((saved.node(&[0, 1]).unwrap().value - 40.0).abs() < 1e-6);
+        assert_eq!(saved.nodes[0].children.len(), 3);
+        assert_eq!(
+            saved.extensions["x-studio"], studio,
+            "the document's extensions stay"
+        );
+        assert_eq!(
+            saved.node(&[0, 1]).unwrap().extensions["x-studio"],
+            crate::json::Json::Bool(true),
+            "and the node's"
+        );
+        assert!(!dir.join("ui").join("hud.ui.ron").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

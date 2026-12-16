@@ -1,5 +1,5 @@
 """Shape Signal's rules. The screens are UI documents made in Oberon's UI
-editor (``ui/title.ui.ron``, ``ui/hud.ui.ron`` and ``ui/results.ui.ron``):
+editor (``ui/title.ui.ron``, ``ui/hud.ui.ron`` and ``ui/results.ui.json``):
 this script doesn't draw anything. It fills the documents in and reacts to
 their widgets by the names given in the editor::
 

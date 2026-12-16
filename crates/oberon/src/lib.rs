@@ -83,6 +83,7 @@ pub mod theme;
 pub mod thumbs;
 pub mod tiles;
 pub mod ui;
+pub mod ui_format;
 pub mod uidoc;
 pub mod videos;
 pub mod view;

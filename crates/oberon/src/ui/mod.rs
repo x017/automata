@@ -8300,7 +8300,9 @@ impl Ui {
     }
 }
 
-/// Every `ui/**/*.ui.ron` under `root` that parses: its screen name,
+/// Every `ui/**/*.ui.ron` / `*.ui.json` under `root` that parses (a
+/// `.ui.json` beside a `.ui.ron` of the same name is skipped, as the game
+/// skips it): its screen name,
 /// named widgets and animations.
 pub(crate) fn read_screen_names(root: &std::path::Path) -> Vec<crate::code::api::ScreenNames> {
     fn walk(dir: &std::path::Path, depth: usize, out: &mut Vec<std::path::PathBuf>) {
@@ -8317,7 +8319,9 @@ pub(crate) fn read_screen_names(root: &std::path::Path) -> Vec<crate::code::api:
                 if depth < 4 {
                     walk(&path, depth + 1, out);
                 }
-            } else if crate::uidoc::is_ui_doc_path(&path) {
+            } else if crate::uidoc::is_ui_doc_path(&path)
+                && crate::uidoc::shadowed_by(&path).is_none()
+            {
                 out.push(path);
             }
         }

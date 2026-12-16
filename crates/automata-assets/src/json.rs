@@ -170,6 +170,67 @@ impl Json {
         out
     }
 
+    /// Readable serialization for files people and tools both edit: two
+    /// spaces an indent, one member a line, and short arrays of plain
+    /// values (`[0.3, 0.88, 0.78, 1.0]`) kept on one line. Ends with a
+    /// newline.
+    #[must_use]
+    pub fn pretty(&self) -> String {
+        let mut out = String::new();
+        self.write_pretty(&mut out, 0);
+        out.push('\n');
+        out
+    }
+
+    fn is_scalar(&self) -> bool {
+        !matches!(self, Self::Arr(_) | Self::Obj(_))
+    }
+
+    fn write_pretty(&self, out: &mut String, depth: usize) {
+        let pad = |out: &mut String, d: usize| {
+            for _ in 0..d {
+                out.push_str("  ");
+            }
+        };
+        match self {
+            Self::Arr(items) if items.is_empty() => out.push_str("[]"),
+            Self::Obj(pairs) if pairs.is_empty() => out.push_str("{}"),
+            Self::Arr(items) if items.len() <= 8 && items.iter().all(Self::is_scalar) => {
+                out.push('[');
+                for (n, item) in items.iter().enumerate() {
+                    if n > 0 {
+                        out.push_str(", ");
+                    }
+                    item.write(out);
+                }
+                out.push(']');
+            }
+            Self::Arr(items) => {
+                out.push_str("[\n");
+                for (n, item) in items.iter().enumerate() {
+                    pad(out, depth + 1);
+                    item.write_pretty(out, depth + 1);
+                    out.push_str(if n + 1 < items.len() { ",\n" } else { "\n" });
+                }
+                pad(out, depth);
+                out.push(']');
+            }
+            Self::Obj(pairs) => {
+                out.push_str("{\n");
+                for (n, (k, v)) in pairs.iter().enumerate() {
+                    pad(out, depth + 1);
+                    write_str(out, k);
+                    out.push_str(": ");
+                    v.write_pretty(out, depth + 1);
+                    out.push_str(if n + 1 < pairs.len() { ",\n" } else { "\n" });
+                }
+                pad(out, depth);
+                out.push('}');
+            }
+            scalar => scalar.write(out),
+        }
+    }
+
     fn write(&self, out: &mut String) {
         match self {
             Self::Null => out.push_str("null"),

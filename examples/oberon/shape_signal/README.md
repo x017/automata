@@ -17,7 +17,7 @@ Open the files in `ui/` in Oberon to see and change the screens:
 |---|---|---|
 | `ui/title.ui.ron` | **title**: modal, pauses the game | `play`, a `volume` slider and its `volume_text`, a `hints` toggle, the `language` button, the `best` score |
 | `ui/hud.ui.ron` | **hud**: a HUD, under every screen | `score`, `streak`, the `time` bar and its `clock`, the `lives` bar (`"{value} / {max} lives"`), the `picks` row of `pick_1`…`pick_3`, `verdict`, the `keys` hint |
-| `ui/results.ui.ron` | **results**: modal, pauses the game | `heading`, `final`, `detail`, `best`, `again`, `title` |
+| `ui/results.ui.json` | **results**: modal, pauses the game (the same format in JSON: see [The UI format](../../../docs/wiki/oberon/ui-format.md)) | `heading`, `final`, `detail`, `best`, `again`, `title` |
 
 Each document has its own theme: amber and navy menus with a pixel-font
 title, and a teal HUD. They're laid out for 1280×720 and scale to any

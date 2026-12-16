@@ -257,6 +257,14 @@ jobs:
       - name: First-game tutorial, step by step
         run: python scripts/check_tutorial.py --oberon target/release/oberon
 
+      # The universal UI format: the JSON Schema is valid, every .ui.json
+      # and every .ui.ron (as JSON) passes it, RON -> JSON -> RON loses
+      # nothing, and `oberon ui check` is clean on the examples.
+      - name: UI format (JSON Schema, round trips)
+        run: |
+          pip install jsonschema
+          python scripts/check_ui_format.py --oberon target/release/oberon
+
   # Puck, the MCP server (tools/puck): a self-contained package, driven by a
   # real MCP client against the real engine (oberon + the automata wheel).
   puck:

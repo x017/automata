@@ -203,7 +203,7 @@ impl FileDialog {
             DialogKind::ImportSound(_) => ".ogg .wav .mp3 .flac",
             DialogKind::ImportVideo(_) => ".webm .mkv .ivf (AV1)",
             DialogKind::ImportFont => ".ttf .otf",
-            DialogKind::NewUiScreen => ".ui.ron",
+            DialogKind::NewUiScreen => ".ui.ron .ui.json",
             DialogKind::NewMaterial
             | DialogKind::ChooseMaterial(_)
             | DialogKind::ChooseBlockMaterial(..) => ".mat.ron",

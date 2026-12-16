@@ -1,4 +1,13 @@
-//! UI documents: `ui/<name>.ui.ron` screens composed in Oberon's UI editor.
+//! UI documents: `ui/<name>.ui.ron` and `ui/<name>.ui.json` screens composed
+//! in Oberon's UI editor, or in any tool that writes the format.
+//!
+//! **The format is universal** ([`FORMAT`], version [`FORMAT_VERSION`],
+//! specified in `docs/wiki/oberon/ui-format.md` with a JSON Schema in
+//! `docs/ui-format/`). One model has two spellings: RON, which Oberon has
+//! always written, and JSON, which every language reads. They convert into
+//! each other without loss ([`DocFormat`]). Other editors keep their own
+//! data in `extensions` (on the document and on every node), which Oberon
+//! carries through every edit and save.
 //!
 //! The shared script API (`script_api.py`) reads these files and draws them
 //! with `ctx.ui` in Play, under `run_scene` and in exported games; scripts
@@ -8,36 +17,96 @@
 //! widgets exactly where the game will. A test keeps both copies in step
 //! (`tests/fixtures/ui_layout.json`).
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-/// What a node is.
+use crate::json::Json;
+
+/// What a UI document's `format` field says.
+pub const FORMAT: &str = "automata-ui";
+/// The newest version of the format this build reads and writes.
+pub const FORMAT_VERSION: u32 = 1;
+/// Where `.ui.json` files point their `$schema` (editors that know JSON
+/// Schema validate and complete them from it).
+pub const SCHEMA_URL: &str =
+    "https://raw.githubusercontent.com/x017/automata/main/docs/ui-format/automata-ui-1.schema.json";
+
+/// Other tools' data: keyed by the tool (`"x-mytool"`), anything inside.
+/// The engine ignores it; Oberon keeps it.
+pub type Extensions = BTreeMap<String, Json>;
+
+/// How a document is spelled on disk. Both hold the same model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DocFormat {
+    /// `.ui.ron`: Rusty Object Notation, with a comment header.
+    Ron,
+    /// `.ui.json`: plain JSON with a `$schema` link.
+    Json,
+}
+
+impl DocFormat {
+    /// The format a document's file name says (`None`: not a UI document).
+    #[must_use]
+    pub fn of(path: &Path) -> Option<Self> {
+        let name = path.file_name()?.to_str()?.to_ascii_lowercase();
+        if name.ends_with(".ui.ron") {
+            Some(Self::Ron)
+        } else if name.ends_with(".ui.json") {
+            Some(Self::Json)
+        } else {
+            None
+        }
+    }
+
+    /// The file name ending (`.ui.ron` / `.ui.json`).
+    #[must_use]
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Ron => ".ui.ron",
+            Self::Json => ".ui.json",
+        }
+    }
+}
+
+/// What a node is. Files spell it `Column`; tools may write `column`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum NodeKind {
     /// Children top to bottom.
     #[default]
+    #[serde(alias = "column")]
     Column,
     /// Children left to right.
+    #[serde(alias = "row")]
     Row,
     /// Children on top of each other.
+    #[serde(alias = "stack")]
     Stack,
     /// Text.
+    #[serde(alias = "label")]
     Label,
     /// A button.
+    #[serde(alias = "button")]
     Button,
     /// A checkbox with its text.
+    #[serde(alias = "toggle")]
     Toggle,
     /// A horizontal slider.
+    #[serde(alias = "slider")]
     Slider,
     /// A progress bar.
+    #[serde(alias = "progress")]
     Progress,
     /// An image from the project.
+    #[serde(alias = "image")]
     Image,
     /// Empty room in a layout.
+    #[serde(alias = "space")]
     Space,
     /// A widget the game draws itself: `screen.on_draw(name, fn)` gets a
     /// canvas to draw on, and it clicks like a button.
+    #[serde(alias = "custom")]
     Custom,
 }
 
@@ -221,6 +290,9 @@ pub struct UiNode {
     /// Layouts: what's inside.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<UiNode>,
+    /// Other tools' data for this node, kept as it is.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extensions: Extensions,
 }
 
 impl Default for UiNode {
@@ -261,6 +333,7 @@ impl UiNode {
             region: None,
             slice: 0.0,
             children: Vec::new(),
+            extensions: Extensions::new(),
         }
     }
 
@@ -740,6 +813,11 @@ fn bounce_out(t: f32) -> f32 {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UiDoc {
+    /// [`FORMAT`] (files without one are read as it).
+    pub format: String,
+    /// The format's version it was written in ([`FORMAT_VERSION`]; files
+    /// without one are version 1).
+    pub version: u32,
     /// The screen size it's laid out for; scaled to fit any screen.
     pub design_size: (f32, f32),
     /// A HUD: shown from the start, under every screen. Otherwise a
@@ -766,6 +844,9 @@ pub struct UiDoc {
     /// the animation ends (empty: none).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub hide_animation: String,
+    /// Other tools' data for the whole document, kept as it is.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub extensions: Extensions,
 }
 
 fn is_default_theme(t: &UiThemeOverrides) -> bool {
@@ -775,6 +856,8 @@ fn is_default_theme(t: &UiThemeOverrides) -> bool {
 impl Default for UiDoc {
     fn default() -> Self {
         Self {
+            format: FORMAT.to_string(),
+            version: FORMAT_VERSION,
             design_size: (1280.0, 720.0),
             hud: false,
             modal: true,
@@ -785,6 +868,7 @@ impl Default for UiDoc {
             animations: Vec::new(),
             show_animation: String::new(),
             hide_animation: String::new(),
+            extensions: Extensions::new(),
         }
     }
 }
@@ -855,28 +939,119 @@ impl UiDoc {
     /// The file can't be read or isn't a UI document.
     pub fn load(path: &Path) -> Result<Self, String> {
         let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        Self::parse(&text).map_err(|e| format!("{}: {e}", path.display()))
+        Self::parse_as(&text, DocFormat::of(path).unwrap_or(DocFormat::Ron))
+            .map_err(|e| format!("{}: {e}", path.display()))
     }
 
-    /// Parses a document's text.
+    /// Parses a document's RON text.
     ///
     /// # Errors
     /// It isn't a UI document.
     pub fn parse(text: &str) -> Result<Self, String> {
-        ron::from_str(text).map_err(|e| e.to_string())
+        Self::parse_as(text, DocFormat::Ron)
     }
 
-    /// The document as the file holds it, with a header naming the screen.
+    /// Parses a document's text in either spelling.
+    ///
+    /// # Errors
+    /// It isn't a UI document, or it's a newer version of the format.
+    pub fn parse_as(text: &str, format: DocFormat) -> Result<Self, String> {
+        let doc: Self = match format {
+            DocFormat::Ron => ron::from_str(text).map_err(|e| e.to_string())?,
+            DocFormat::Json => {
+                let mut value = Json::parse(text).map_err(|e| format!("not JSON: {e}"))?;
+                if let Json::Obj(pairs) = &mut value {
+                    pairs.retain(|(k, _)| k != "$schema");
+                } else {
+                    return Err("a UI document is a JSON object ({ ... })".into());
+                }
+                crate::json::from_json(&value).map_err(|e| e.to_string())?
+            }
+        };
+        doc.check_version()?;
+        Ok(doc)
+    }
+
+    /// Refuses documents of another format or a newer version.
+    fn check_version(&self) -> Result<(), String> {
+        if !self.format.is_empty() && self.format != FORMAT {
+            return Err(format!(
+                "format is {:?}: this reads \"{FORMAT}\" documents",
+                self.format
+            ));
+        }
+        if self.version > FORMAT_VERSION {
+            return Err(format!(
+                "written in version {} of the UI format; this Oberon reads up to version \
+                 {FORMAT_VERSION} (update Oberon to open it)",
+                self.version
+            ));
+        }
+        Ok(())
+    }
+
+    /// What's written: the current format and version, whatever was read.
+    fn current(&self) -> std::borrow::Cow<'_, Self> {
+        if self.format == FORMAT && self.version == FORMAT_VERSION {
+            std::borrow::Cow::Borrowed(self)
+        } else {
+            let mut doc = self.clone();
+            doc.format = FORMAT.to_string();
+            doc.version = FORMAT_VERSION;
+            std::borrow::Cow::Owned(doc)
+        }
+    }
+
+    /// The document as a `.ui.ron` file holds it, with a header naming
+    /// the screen.
     #[must_use]
     pub fn to_ron(&self, name: &str) -> String {
         let config = ron::ser::PrettyConfig::new()
             .indentor("    ".into())
             .separate_tuple_members(false);
-        let body = ron::ser::to_string_pretty(self, config).unwrap_or_default();
+        let body = ron::ser::to_string_pretty(&*self.current(), config).unwrap_or_default();
         format!("{}{body}\n", HEADER.replace("NAME", name))
     }
 
-    /// Writes the document.
+    /// The document as a `.ui.json` file holds it: `$schema` first, then
+    /// the same fields as the RON file.
+    #[must_use]
+    pub fn to_json(&self) -> String {
+        let mut value = crate::json::to_json(&*self.current()).unwrap_or_default();
+        if let Json::Obj(pairs) = &mut value {
+            pairs.insert(0, ("$schema".to_string(), Json::str(SCHEMA_URL)));
+        }
+        value.pretty()
+    }
+
+    /// The document in either spelling (`name`: the screen, for RON's
+    /// header).
+    #[must_use]
+    pub fn to_text(&self, format: DocFormat, name: &str) -> String {
+        match format {
+            DocFormat::Ron => self.to_ron(name),
+            DocFormat::Json => self.to_json(),
+        }
+    }
+
+    /// The document as the file at `path` should hold it.
+    #[must_use]
+    pub fn to_text_for(&self, path: &Path) -> String {
+        self.to_text(
+            DocFormat::of(path).unwrap_or(DocFormat::Ron),
+            &screen_name(path),
+        )
+    }
+
+    /// Parses the text of the file at `path` (its name says the format).
+    ///
+    /// # Errors
+    /// See [`UiDoc::parse_as`].
+    pub fn parse_for(text: &str, path: &Path) -> Result<Self, String> {
+        Self::parse_as(text, DocFormat::of(path).unwrap_or(DocFormat::Ron))
+    }
+
+    /// Writes the document, in the format its file name says.
     ///
     /// # Errors
     /// The file can't be written.
@@ -884,7 +1059,7 @@ impl UiDoc {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        std::fs::write(path, self.to_ron(&screen_name(path)))
+        std::fs::write(path, self.to_text_for(path))
     }
 
     /// The node at `path` (indices from the top level down).
@@ -951,27 +1126,39 @@ impl UiDoc {
     }
 }
 
-/// Whether `path` is a UI document (`*.ui.ron`).
+/// Whether `path` is a UI document (`*.ui.ron` or `*.ui.json`).
 #[must_use]
 pub fn is_ui_doc_path(path: &Path) -> bool {
-    path.file_name()
-        .and_then(|n| n.to_str())
-        .is_some_and(|n| n.to_ascii_lowercase().ends_with(".ui.ron"))
+    DocFormat::of(path).is_some()
+}
+
+/// For a `.ui.json` document with a `.ui.ron` beside it of the same
+/// name: that `.ui.ron`, which is the one the game uses (the JSON file is
+/// ignored, with a warning).
+#[must_use]
+pub fn shadowed_by(path: &Path) -> Option<std::path::PathBuf> {
+    if DocFormat::of(path) != Some(DocFormat::Json) {
+        return None;
+    }
+    let file = path.file_name()?.to_str()?;
+    let stem = &file[..file.len() - DocFormat::Json.extension().len()];
+    let ron = path.with_file_name(format!("{stem}{}", DocFormat::Ron.extension()));
+    ron.is_file().then_some(ron)
 }
 
 /// The screen name scripts use for the document at `path`: its path
-/// under the `ui/` folder without `.ui.ron` (`ui/menus/main.ui.ron` →
-/// `menus/main`), or just its file name outside one.
+/// under the `ui/` folder without `.ui.ron` / `.ui.json`
+/// (`ui/menus/main.ui.ron` → `menus/main`), or just its file name outside
+/// one.
 #[must_use]
 pub fn screen_name(path: &Path) -> String {
     let file = path
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("screen");
-    let stem = if file.to_ascii_lowercase().ends_with(".ui.ron") {
-        &file[..file.len() - ".ui.ron".len()]
-    } else {
-        file
+    let stem = match DocFormat::of(path) {
+        Some(f) => &file[..file.len() - f.extension().len()],
+        None => file,
     };
     let mut parts = vec![stem.to_string()];
     let mut dir = path.parent();
@@ -1714,5 +1901,167 @@ mod tests {
             .tracks
             .iter()
             .all(|t| t.target.is_empty() || room.find(&t.target).is_some())));
+    }
+
+    /// Every UI document in the repository: the fixture and the examples.
+    fn every_doc() -> Vec<std::path::PathBuf> {
+        fn walk(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+            let Ok(read) = std::fs::read_dir(dir) else {
+                return;
+            };
+            for e in read.flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p, out);
+                } else if is_ui_doc_path(&p) {
+                    out.push(p);
+                }
+            }
+        }
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut out = Vec::new();
+        walk(&root.join("tests/fixtures"), &mut out);
+        walk(&root.join("../../examples"), &mut out);
+        walk(&root.join("../../docs/ui-format"), &mut out);
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn ron_and_json_hold_the_same_document() {
+        let docs = every_doc();
+        assert!(docs.len() >= 4, "{docs:?}");
+        for path in docs {
+            let doc = UiDoc::load(&path).unwrap_or_else(|e| panic!("{e}"));
+            let json = doc.to_json();
+            let from_json = UiDoc::parse_as(&json, DocFormat::Json)
+                .unwrap_or_else(|e| panic!("{}: {e}\n{json}", path.display()));
+            assert_eq!(from_json, doc, "{} through JSON", path.display());
+            let ron = from_json.to_ron("x");
+            let back = UiDoc::parse(&ron).unwrap();
+            assert_eq!(back, doc, "{} through JSON and back to RON", path.display());
+            // The text is stable too: writing it again changes nothing.
+            assert_eq!(back.to_json(), json, "{}", path.display());
+            assert_eq!(UiDoc::parse(&doc.to_ron("x")).unwrap().to_ron("x"), ron);
+        }
+    }
+
+    /// The script API's layout test reads the fixture in both spellings.
+    #[test]
+    fn the_json_fixture_is_the_ron_fixture() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let ron = UiDoc::load(&dir.join("ui_layout.ui.ron")).unwrap();
+        let json = std::fs::read_to_string(dir.join("ui_layout.ui.json")).unwrap();
+        assert!(
+            json == ron.to_json(),
+            "tests/fixtures/ui_layout.ui.json is behind ui_layout.ui.ron: run \
+             oberon ui convert crates/oberon/tests/fixtures/ui_layout.ui.ron"
+        );
+    }
+
+    #[test]
+    fn json_documents_say_what_they_are() {
+        let json = UiDoc::template_hud().to_json();
+        let value = Json::parse(&json).unwrap();
+        let keys: Vec<&str> = match &value {
+            Json::Obj(pairs) => pairs.iter().map(|(k, _)| k.as_str()).collect(),
+            _ => panic!("{json}"),
+        };
+        assert_eq!(keys[..3], ["$schema", "format", "version"], "{json}");
+        assert_eq!(value.get("format"), Some(&Json::str(FORMAT)));
+        assert_eq!(
+            value.get("version"),
+            Some(&Json::Int(i64::from(FORMAT_VERSION)))
+        );
+        assert!(json.contains("\"design_size\": [1280.0, 720.0]"), "{json}");
+        // RON files say it too.
+        let ron = UiDoc::template_hud().to_ron("hud");
+        assert!(ron.contains("format: \"automata-ui\""), "{ron}");
+        assert!(ron.contains("version: 1"), "{ron}");
+    }
+
+    #[test]
+    fn a_minimal_json_document_is_enough() {
+        let doc = UiDoc::parse_as(
+            r#"{"nodes": [{"kind": "button", "name": "play", "text": "Play"}]}"#,
+            DocFormat::Json,
+        )
+        .unwrap();
+        assert_eq!(doc.format, FORMAT);
+        assert_eq!(doc.version, FORMAT_VERSION);
+        assert_eq!(doc.nodes[0].kind, NodeKind::Button);
+        assert_eq!(doc.nodes[0].gap, 10.0);
+        assert!(doc.modal && doc.escape);
+        // Files from before the format had a name read as version 1.
+        let old = UiDoc::parse("(hud: true, nodes: [(kind: Label, text: \"hi\")])").unwrap();
+        assert_eq!((old.format.as_str(), old.version), (FORMAT, 1));
+    }
+
+    #[test]
+    fn other_tools_data_survives_every_trip() {
+        let json = r#"{
+          "format": "automata-ui", "version": 1,
+          "extensions": {"x-studio": {"guides": [100, 200.5], "grid": {"on": true}, "note": null}},
+          "nodes": [{"kind": "Label", "name": "title", "text": "Hi",
+                     "extensions": {"x-studio": {"locked": true, "tags": ["a", "b"]}}}]
+        }"#;
+        let doc = UiDoc::parse_as(json, DocFormat::Json).unwrap();
+        let studio = &doc.extensions["x-studio"];
+        assert_eq!(studio.get("guides").unwrap().as_arr().unwrap().len(), 2);
+        assert_eq!(
+            doc.nodes[0].extensions["x-studio"].get("locked"),
+            Some(&Json::Bool(true))
+        );
+        let ron = doc.to_ron("t");
+        assert!(ron.contains("x-studio"), "{ron}");
+        let again = UiDoc::parse(&ron).unwrap();
+        assert_eq!(again, doc, "{ron}");
+        let back = UiDoc::parse_as(&again.to_json(), DocFormat::Json).unwrap();
+        assert_eq!(back, doc);
+        // An edit elsewhere leaves it alone.
+        let mut edited = back;
+        edited.nodes[0].text = "Hello".into();
+        let saved = UiDoc::parse_as(&edited.to_json(), DocFormat::Json).unwrap();
+        assert_eq!(saved.nodes[0].extensions, doc.nodes[0].extensions);
+        assert_eq!(saved.extensions, doc.extensions);
+    }
+
+    #[test]
+    fn newer_or_foreign_documents_are_refused_plainly() {
+        let newer = UiDoc::parse_as(r#"{"version": 2, "nodes": []}"#, DocFormat::Json);
+        assert!(newer.unwrap_err().contains("update Oberon"));
+        let other = UiDoc::parse("(format: \"figma\", nodes: [])");
+        assert!(other.unwrap_err().contains("automata-ui"));
+        assert!(UiDoc::parse_as("[1, 2]", DocFormat::Json)
+            .unwrap_err()
+            .contains("object"));
+        let bad = UiDoc::parse_as(r#"{"nodes": [{"kind": "Blob"}]}"#, DocFormat::Json);
+        assert!(
+            bad.unwrap_err().contains("nodes[0].kind"),
+            "error has the path"
+        );
+    }
+
+    #[test]
+    fn json_files_are_ui_documents_too() {
+        let dir = std::env::temp_dir().join(format!("oberon-uidoc-json-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let ui = dir.join("ui");
+        let path = ui.join("menus").join("main.ui.json");
+        assert!(is_ui_doc_path(&path));
+        assert_eq!(screen_name(&path), "menus/main");
+        UiDoc::template_menu().save(&path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with("{\n  \"$schema\""), "{text}");
+        assert_eq!(UiDoc::load(&path).unwrap(), UiDoc::template_menu());
+        assert_eq!(shadowed_by(&path), None);
+        UiDoc::template_hud()
+            .save(&ui.join("menus").join("main.ui.ron"))
+            .unwrap();
+        assert_eq!(
+            shadowed_by(&path),
+            Some(ui.join("menus").join("main.ui.ron"))
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

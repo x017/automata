@@ -990,6 +990,20 @@ Added in 0.1.5 (images, custom widgets and animations):
   `set("…")`, `play("…")` and the rest.
 - **Demo:** `examples/oberon/control_room`.
 
+Added in 0.1.6 (the universal UI format):
+- **Format:** documents are `format: "automata-ui"`, `version: 1`, in two
+  lossless spellings, `.ui.ron` and `.ui.json`. Other tools' data goes in
+  `extensions`, which Oberon keeps.
+- **Spec and schema:** `docs/wiki/oberon/ui-format.md` and
+  `docs/ui-format/automata-ui-1.schema.json`. A Rust test keeps the schema
+  equal to the types, and CI validates every document against it.
+- **Tools:** `oberon ui check`, `oberon ui convert` and `oberon ui schema`.
+- **Everywhere:** Oberon's UI editor, Files panel and completions, and the
+  script API in Play, `run_scene` and exports, all read `.ui.json`.
+- **Next (0.1.7):** Figma-style tools in Oberon's UI editor (shapes,
+  per-widget styles, components, zoom and pan, multi-select, snapping,
+  align). They will raise the format's version.
+
 ### D5. Material assets and editor ✅ M
 `.mat.ron` material files shared across entities, with texture slots for
 primitives too; an Oberon material editor with a live preview; drag a

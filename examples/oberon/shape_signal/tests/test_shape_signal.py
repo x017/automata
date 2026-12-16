@@ -4,7 +4,7 @@
 
 The scripts run the way Oberon's Play runs them: a ScriptHost fed the
 scripted entities, keys, mouse buttons and the cursor each frame, with the
-project folder as the base the ``ui/*.ui.ron`` documents are found under.
+project folder as the base the ``ui/*.ui.ron`` and ``ui/*.ui.json`` documents are found under.
 Widgets are found by where their text is drawn, so the tests don't depend
 on the exact layout someone gives them in the UI editor.
 """
@@ -254,7 +254,8 @@ def _keys_used():
     used = set()
     for name in os.listdir(os.path.join(GAME, "ui")):
         with open(os.path.join(GAME, "ui", name), encoding="utf-8") as f:
-            used |= set(re.findall(r'text: "([a-z]+\.[a-z_0-9]+)"', f.read()))
+            # RON (text: "hud.score") and JSON ("text": "hud.score") alike.
+            used |= set(re.findall(r'"?text"?: "([a-z]+\.[a-z_0-9]+)"', f.read()))
     with open(os.path.join(GAME, "scripts", "game.py"), encoding="utf-8") as f:
         used |= set(re.findall(r'"((?:title|hud|results)\.[a-z_0-9]+)"', f.read()))
     return used

@@ -1,7 +1,9 @@
 # The UI editor
 
 Game menus and HUDs can be laid out in Oberon instead of in code. Each
-screen is a **UI document**, a `ui/<name>.ui.ron` file in the project. You
+screen is a **UI document**, a `ui/<name>.ui.ron` file in the project (or
+`ui/<name>.ui.json`: the [UI format](ui-format.md) is open, so other tools
+can make screens too). You
 compose it on a canvas from columns, rows, buttons, labels, toggles,
 sliders, progress bars and images, and give it a theme. You can also add
 [custom widgets](#custom-widgets) that your script draws, and
@@ -34,11 +36,14 @@ menu) asks for a name and creates `ui/<name>.ui.ron` from a template:
 - any other name gets a menu screen: a centred panel with a title and Play
   and Quit buttons.
 
-The screen's name is its path under `ui/` without `.ui.ron`:
+Type a name ending in `.ui.json` (`menu.ui.json`) to make the document in
+JSON instead. Oberon keeps each file in the spelling it has.
+
+The screen's name is its path under `ui/` without `.ui.ron` / `.ui.json`:
 `ui/hud.ui.ron` is `"hud"`, and `ui/menus/pause.ui.ron` is `"menus/pause"`.
 Documents anywhere else aren't found by scripts.
 
-Double-click a `.ui.ron` file in the Files panel to open it. UI documents
+Double-click a `.ui.ron` or `.ui.json` file in the Files panel to open it. UI documents
 open as tabs next to your scripts, in the editor instead of as text.
 
 ## The editor
@@ -234,14 +239,18 @@ focus work on documents as on any [screen](scripting.md#keyboard-and-gamepad-foc
 
 ## The file
 
-A document is plain RON. Oberon writes the screen's settings, then only
-the theme colours and node fields that differ from the defaults, so the
-files stay short and diff well:
+A document is plain RON (or JSON, for a `.ui.json` file: the same fields,
+specified in [The UI format](ui-format.md)). Oberon writes the format and
+its version and the screen's settings, then only the theme colours and node
+fields that differ from the defaults, so the files stay short and diff
+well:
 
 ```ron
 // A UI screen made in Oberon's UI editor. Scripts reach its widgets by
 // name: ctx.ui.screen("hud").set("score", 10)
 (
+    format: "automata-ui",
+    version: 1,
     design_size: (1280.0, 720.0),
     hud: true,
     modal: false,
@@ -285,6 +294,11 @@ The game reads the files directly and checks them for changes every half
 second, so saving in Oberon updates a game in Play straight away. A
 document with a mistake (`kind: Buton`) is reported once in the Console,
 with a suggestion, and the other documents keep drawing.
+
+`oberon ui convert ui/hud.ui.ron` writes the same document as
+`ui/hud.ui.json`, and `oberon ui check` finds mistakes in every document
+without running the game. Other tools' data in a document's `extensions`
+is kept through every edit and save here. See [The UI format](ui-format.md).
 
 ## Examples
 

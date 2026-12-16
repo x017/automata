@@ -372,6 +372,31 @@ engine (wgpu sprites).
      preview. Show and hide animations play by themselves. Scripts call
      `play` / `stop` / `playing`, or tween with `animate`.
    - `examples/oberon/control_room` is the demo.
+7. **A universal UI format** (0.1.6; asked for "so we can create custom
+   ui editors for it").
+
+   ✅ **Done.**
+   - `.ui.ron` and `.ui.json` hold one model and convert without loss.
+     Files say `format` and `version`. `extensions` hold other tools'
+     data, and Oberon keeps it.
+   - A spec page (`docs/wiki/oberon/ui-format.md`) and a JSON Schema
+     (`docs/ui-format/automata-ui-1.schema.json`), both checked in CI.
+   - `oberon ui check | convert | schema`.
+8. **Figma-style tools in Oberon's UI editor** (0.1.7, next).
+   - Shape layers (rectangle, ellipse, line, path) and free text.
+   - A per-widget style panel: fill or gradient, border, corner radius,
+     shadow and opacity.
+   - Canvas tools: zoom and pan, multi-select, snapping and guides,
+     align and distribute, nudging with the arrow keys.
+   - Components with instances.
+   - **Format rule:** these add fields, so they raise the format to
+     version 2. Oberon should write version 1 when a document uses none of
+     them, so older engines can still read it. The spec, the schema
+     (`automata-ui-2.schema.json`), `oberon ui check` and the script API's
+     loader all move together.
+9. **Later, optional:** a Python UI studio built on nexa-ui
+   (`pip install nexa-ui`). It would read and write the same format, as
+   an example of an outside editor.
 
 ### Design notes and open questions
 
