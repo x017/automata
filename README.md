@@ -209,9 +209,8 @@ automata/
 
 ## Status
 
-**Version 0.1.9.** The roadmap's twelve tracks (A to L) are essentially
-complete; one phase, L1 (gameplay building blocks), is still open. See
-[`ROADMAP.md`](ROADMAP.md) for what's planned and
+**Version 0.1.9.** Every phase of the roadmap's twelve tracks (A to L) is
+done. See [`ROADMAP.md`](ROADMAP.md) for what's planned and
 [`CHANGELOG.md`](CHANGELOG.md) for what's in each release, including how
 version numbers count. As 0.x, the engine is usable but the APIs can still
 change between releases.

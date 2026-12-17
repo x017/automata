@@ -36,6 +36,21 @@ py=$venv/bin/python
 sys_python=${AUTOMATA_SYSTEM_PYTHON:-python3}
 
 say() { printf '%s\n' "$*"; }
+
+# This checkout's build of tool $1: the newer of target/release and
+# target/debug (so `install-dev.sh --debug` isn't shadowed by an old
+# release build). Prints nothing when neither is built.
+built() {
+    rel=$repo/target/release/$1
+    dbg=$repo/target/debug/$1
+    if [ -x "$rel" ] && [ -x "$dbg" ]; then
+        if [ "$dbg" -nt "$rel" ]; then say "$dbg"; else say "$rel"; fi
+    elif [ -x "$rel" ]; then
+        say "$rel"
+    elif [ -x "$dbg" ]; then
+        say "$dbg"
+    fi
+}
 die() {
     printf 'automata: %s\n' "$*" >&2
     exit 1
@@ -141,13 +156,8 @@ cli() {
     if [ -n "${AUTOMATA_CLI:-}" ]; then
         exec "$AUTOMATA_CLI" "$@"
     fi
-    for candidate in "$repo/target/release/automata-cli" \
-        "$repo/target/debug/automata-cli"; do
-        if [ -x "$candidate" ]; then
-            exec "$candidate" "$@"
-        fi
-    done
-    found=$(command -v automata-cli || true)
+    found=$(built automata-cli)
+    [ -n "$found" ] || found=$(command -v automata-cli || true)
     [ -n "$found" ] || die "automata-cli isn't built or on PATH (run: automata build)"
     exec "$found" "$@"
 }
@@ -156,11 +166,14 @@ doctor() {
     say "checkout: $repo"
     say "shell:    ${SHELL:-unknown}"
     venv_info
-    if [ -x "$repo/target/release/oberon" ]; then
-        say "oberon:   $("$repo/target/release/oberon" --version 2>&1 | head -n1)"
-    else
-        say "oberon:   not built (automata build)"
-    fi
+    for tool in oberon oberon-studio automata-cli; do
+        exe=$(built "$tool")
+        if [ -n "$exe" ]; then
+            say "$(printf '%-14s' "$tool:") $("$exe" --version 2>&1 | head -n1) ($exe)"
+        else
+            say "$(printf '%-14s' "$tool:") not built (automata build)"
+        fi
+    done
     desktop="${XDG_DATA_HOME:-$HOME/.local/share}/applications/oberon.desktop"
     if [ -f "$desktop" ]; then
         say "menu:     $desktop"

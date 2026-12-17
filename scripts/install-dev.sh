@@ -7,9 +7,11 @@
 # your shell finds them:
 #
 #   ~/.local/bin/oberon        -> this checkout's editor and game runtime
+#   ~/.local/bin/oberon-studio -> Oberon Studio, the UI designer (`oberon studio`)
 #   ~/.local/bin/automata-cli  -> the engine command line
 #   ~/.local/bin/automata      -> `automata`: automata-cli + this checkout's .venv
 #   ~/.local/share/applications/oberon.desktop   the menu/desktop entry
+#   ~/.local/share/applications/oberon-studio.desktop   and Oberon Studio's
 #
 # The Python environment is the checkout's own .venv (scripts/build.py
 # makes it). `automata` manages it:
@@ -91,10 +93,15 @@ BIN_DIR="${BIN_DIR%/}"
 # Where the tools land.
 BIN="$ROOT/target/$PROFILE"
 OBERON="$BIN/oberon"
+STUDIO="$BIN/oberon-studio"
 CLI="$BIN/automata-cli"
 
 desktop_file() {
     echo "${XDG_DATA_HOME:-$HOME/.local/share}/applications/oberon.desktop"
+}
+
+studio_desktop_file() {
+    echo "${XDG_DATA_HOME:-$HOME/.local/share}/applications/oberon-studio.desktop"
 }
 
 icon_file() {
@@ -152,7 +159,7 @@ installable_link() {
 
 uninstall() {
     say "removing the AUTOMATA development install from $BIN_DIR"
-    for name in oberon automata-cli automata; do
+    for name in oberon oberon-studio automata-cli automata; do
         link="$BIN_DIR/$name"
         if [ -L "$link" ]; then
             case "$(readlink "$link")" in
@@ -160,12 +167,16 @@ uninstall() {
             esac
         fi
     done
-    desktop="$(desktop_file)"
-    if [ -f "$desktop" ] && grep -qF "$MARK_BEGIN" "$desktop"; then
-        rm -f "$desktop"
-    fi
+    ours=0
+    for desktop in "$(desktop_file)" "$(studio_desktop_file)"; do
+        if [ -f "$desktop" ] && grep -qF "$MARK_BEGIN" "$desktop"; then
+            rm -f "$desktop"
+            ours=1
+        fi
+    done
+    # The icon is ours only when our desktop entry was there to use it.
     icon="$(icon_file)"
-    if [ -f "$icon" ]; then rm -f "$icon"; fi
+    if [ "$ours" = 1 ] && [ -f "$icon" ]; then rm -f "$icon"; fi
     for rc in "$HOME/.profile" "$HOME/.bashrc" "$HOME/.zshrc"; do
         strip_path_block "$rc"
     done
@@ -190,7 +201,7 @@ if [ "$SKIP_BUILD" = 0 ]; then
     need cargo || die "cargo isn't on PATH (install Rust from https://rustup.rs)"
     if [ "$PROFILE" = release ]; then profile_flag=--release; else profile_flag=; fi
     say "building the tools ($PROFILE)"
-    (cd "$ROOT" && cargo build $profile_flag -p oberon -p automata-cli)
+    (cd "$ROOT" && cargo build $profile_flag -p oberon -p oberon-studio -p automata-cli)
 fi
 [ -x "$OBERON" ] || die "no oberon at $OBERON (build it, or drop --skip-build)"
 if [ "$SKIP_PYTHON" = 0 ]; then
@@ -207,7 +218,7 @@ fi
 # --- links -------------------------------------------------------------------
 
 mkdir -p "$BIN_DIR"
-for pair in "$OBERON:oberon" "$CLI:automata-cli" "$ROOT/scripts/automata:automata"; do
+for pair in "$OBERON:oberon" "$STUDIO:oberon-studio" "$CLI:automata-cli" "$ROOT/scripts/automata:automata"; do
     source=${pair%:*}
     name=${pair##*:}
     link="$BIN_DIR/$name"
@@ -282,10 +293,31 @@ if [ "$DESKTOP" = 1 ]; then
         echo "Keywords=automata;game;engine;python;editor;"
         echo "$MARK_BEGIN"
     } >"$desktop"
+    say "added the Oberon desktop entry: $desktop"
+    studio_desktop="$(studio_desktop_file)"
+    if [ -x "$STUDIO" ]; then
+        if [ -f "$studio_desktop" ] && ! grep -qF "$MARK_BEGIN" "$studio_desktop"; then
+            warn "$studio_desktop already exists (from another install?); left it alone"
+        else
+            {
+                echo "[Desktop Entry]"
+                echo "Type=Application"
+                echo "Name=Oberon Studio"
+                echo "GenericName=UI Designer"
+                echo "Comment=Design game menus and HUDs for AUTOMATA"
+                echo "Exec=\"$BIN_DIR/oberon-studio\" %f"
+                echo "Icon=$icon"
+                echo "Terminal=false"
+                echo "Categories=Development;Graphics;Game;"
+                echo "Keywords=automata;ui;design;menu;hud;figma;"
+                echo "$MARK_BEGIN"
+            } >"$studio_desktop"
+            say "added the Oberon Studio desktop entry: $studio_desktop"
+        fi
+    fi
     if need update-desktop-database; then
         update-desktop-database "$(dirname "$desktop")" >/dev/null 2>&1 || true
     fi
-    say "added the Oberon desktop entry: $desktop"
 fi
 
 say ""
