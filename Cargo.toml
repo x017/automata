@@ -92,3 +92,45 @@ pedantic = { level = "warn", priority = -1 }
 cast_precision_loss = "allow"   # f32 is the engine's standard scalar; conversions are deliberate
 module_name_repetitions = "allow" # names like `config::EngineConfig` are acceptable
 similar_names = "allow"         # too noisy around math-heavy code
+
+# Oberon Studio (and Oberon's UI painting) draw every frame on the CPU.
+# Unoptimised, `cargo run -p oberon-studio` manages 2 to 4 frames a second;
+# with the crates on that path optimised even in dev builds, a frame takes
+# about as long as in a release build. Everything else stays at opt-level 0
+# for quick builds and easy debugging.
+[profile.dev.package.oberon]
+opt-level = 3
+[profile.dev.package.oberon-studio]
+opt-level = 3
+# The rasteriser, fonts and PNG (screenshots).
+[profile.dev.package.tiny-skia]
+opt-level = 3
+[profile.dev.package.tiny-skia-path]
+opt-level = 3
+[profile.dev.package.ab_glyph]
+opt-level = 3
+[profile.dev.package.ab_glyph_rasterizer]
+opt-level = 3
+[profile.dev.package.owned_ttf_parser]
+opt-level = 3
+[profile.dev.package.ttf-parser]
+opt-level = 3
+[profile.dev.package.png]
+opt-level = 3
+[profile.dev.package.fdeflate]
+opt-level = 3
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+[profile.dev.package.crc32fast]
+opt-level = 3
+[profile.dev.package.simd-adler32]
+opt-level = 3
+# Each frame's upload to the window.
+[profile.dev.package.wgpu]
+opt-level = 3
+[profile.dev.package.wgpu-core]
+opt-level = 3
+[profile.dev.package.wgpu-hal]
+opt-level = 3
+[profile.dev.package.wgpu-types]
+opt-level = 3
