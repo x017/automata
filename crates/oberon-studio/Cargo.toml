@@ -1,0 +1,29 @@
+[package]
+name = "oberon-studio"
+description = "Oberon Studio: a design tool for AUTOMATA game UI, laid out like Figma, in Oberon's colours."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "oberon-studio"
+path = "src/main.rs"
+
+[dependencies]
+# The UI format, its layout and painter, the canvas and fonts are Oberon's
+# own, so what Studio draws is what the game and Oberon draw.
+oberon = { path = "../oberon", default-features = false }
+automata-core = { path = "../automata-core" }
+automata-renderer = { path = "../automata-renderer" }
+tiny-skia.workspace = true
+winit.workspace = true
+pollster.workspace = true
+serde.workspace = true
+ron.workspace = true
+image.workspace = true

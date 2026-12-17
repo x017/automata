@@ -1,0 +1,1378 @@
+(
+    version: 2,
+    entities: [
+        (
+            name: Some("Ground 2 1"),
+            transform: Some((
+                position: (160.0, 0.0, 96.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            terrain: Some((
+                size: 64.0,
+                resolution: 33,
+                layers: ((
+                    color: (0.85, 0.9, 0.75),
+                    texture: "ground/grass.jpg",
+                    tile: 4.0,
+                ), (
+                    color: (0.9, 0.9, 0.9),
+                    texture: "ground/rocky.jpg",
+                    tile: 6.0,
+                ), (
+                    color: (0.9, 0.9, 0.9),
+                    texture: "ground/road.jpg",
+                    tile: 3.0,
+                ), (
+                    color: (0.75, 0.7, 0.65),
+                    texture: "ground/forest_floor.jpg",
+                    tile: 4.0,
+                )),
+                roughness: 0.95,
+                collide: true,
+                heights: (
+                    min: -2.1613622,
+                    max: 13.341231,
+                    png: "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",
+                ),
+                splat: "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAXSklEQVR4Ae3AA6AkWZbG8f937o3IzKdyS2Oubdu2bdu2bdu2bWmMnpZKr54yMyLu+Xa3anqmhztr1a+e4edeaWBjgoOtxmIwB9vJ5hL2t83mEexvw8YRHGzBxhHsb8NiCfvbYnEE+9uwdQC7xwuNYHdnxh1ngv3NOU94cGFde55+YzBFsJwJbJDABkFpE8cPoE4Txw9MyYnTu0nQuPacERPXnTNTN3LjfbCeNa6/D442Gteeg/1tOL4Lezuwswd7O3DsEuztwLFLsL8Nxy7B/jZsHsL+NmwdwN4ObO/XZHMpNlcmA3YORYbY2TcZcPwSZIjZCg43ep5+g7i0M+cfHlY4WHQ8/uHBUAvnTggDILBoARAkIAdNPJNBAAZxWSuVCzsAhbMnAYwAMAIsEwYwQuBEEtggnoupLTlxKamZnLqYFCdnzsPYFc4fD4YaXDwmxhpc2q6wXEDrxf6WGOZmf0csN8TeTnKwBbvHRTcEF48Vzh4T+1uVi9vB0bznqAZDLawV2AYJMCCwQQIMCGyQwAYJbJDAxhIYLIENEtgggU2TwAYJyEoKnB1NYIME1kAHU05tWaFOEwczU7LRb8BUCwczMdbKUYWpVtbUIKYZ5zbF7taMJzwk2N8M/vbFC0cz8/SHgpW4CCxSAEECIFIAwhgEYBCAQQAGARgEYBCAQQAGARgEYBCAQQAGARgEkJVsp9h1xzRdwwWDMIo1Xbmba2JqUQ4u7MhQOHsSwAgAYQCEAQCrVs4fq1zYFpd2Oi5sB/ubhf1ZsJyJNZBKLpNBAhsksAGBDRLYIIENEtgggQ0S2CCBDRLYIIENEtgggQ0S2CCBDRLYIBloFASsmQHCiIGqRCQhjACwBDZIYIMENkhgA3pPjn/NHuOpBuWQ8XjisqJtJsRAzg1qUPifRBgghXgAGQTGiBcN9Ri7mkANNIASWIMCMAhAYACDBDZIYIMENkhggwQ2SGCDBDZIYIMENkhggwQ2SGCDBDZIYIMENkhggwS2kcBhENgggQ0SYEBggwQ2SGCDBDZIYIMqDyCwwDyTwAYZxDMZBGAQgEEABgEYBGAQgEEABgEYBGAQgEEABgEYBGAQgEEABgEYBGAQgEEABgEYBGAQgEEABgEYBGAQQPAABhnEMxkEILDAAAIDCAwgMIDAAAIDCAwgMIDAAAIDCAwgMIDAAAIDCAwgMIDAAAIDCAwgMIDAAAIDCAwgMIDAAAIDCAxQeQCBBeaZBDbIIJ7JIACDAAwCMAjAIACDAAwCMAjAIACDAAwCMAjAIACDAAwCMAjAIACDAAwCMAjAIACDAAwCMAjAIACDAIIHMMggnskgAIEFBhAYQGAAgQEEBhAYQGAAgQEEBhAYQGAAgQEEBhAYQGAAgQEEBhAYQGAAgQEEBhAYQGAAgQEEBhAYQGCAygMILDDPJLBBBvFMBgEYBGAQgEEABgEYBGAQgEEABgEYBGAQgEEABgEYBGAQgEEABgEYBGAQgEEABgEYBGAQgEEABgEYBBA8gEEG8UwGAQgsMIDAAAIDCAwgMIDAAAIDCAwgMIDAAAIDCAwgMIDAAAIDCAwgMIDAAAIDCAwgMIDAAAIDCAwgMIDAAAIDVB5AYIF5JoENMohnMgjAIACDAAwCMAjAIACDAAwCMAjAIACDAAwCMAjAIACDAAwCMAjAIACDAAwCMAjAIACDAAwCMAjAIIDgAQwyiGcyCEBggQEEBhAYQGAAgQEEBhAYQGAAgQEEBhAYQGAAgQEEBhAYQGAAgQEEBhAYQGAAgQEEBhAYQGAAgQEEBhAYoPIAAgvMMwlskEE8k0EABgEYBGAQgEEABgEYBGAQgEEABgEYBGAQgEEABgEYBGAQgEEABgEYBGAQgEEABgEYBGAQgEEABgEED2CQQTyTQQACCwwgMIDAAAIDCAwgMIDAAAIDCAwgMIDAAAIDCAwgMIDAAAIDCAwgMIDAAAIDCAwgMIDAAAIDCAwgMIDAAJUHEFhgnklggwzimQwCMAjAIACDAAwCMAjAIACDAAwCMAjAIACDAAwCMAjAIACDAAwCMAjAIACDAAwCMAjAIACDAAwCMAggeACDDOKZDAIQWGAAgQEEBhAYQGAAgQEEBhAYQGAAgQEEBhAYQGAAgQEEBhAYQGAAgQEEBhAYQGAAgQEEBhAYQGAAgQEEBqg8gMAC80wCG2QQz2QQgEEABgEYBGAQgEEABgEYBGAQgEEABgEYBGAQgEEABgEYBGAQgEEABgEYBGAQgEEABgEYBGAQgEEAwQMYZBDPZBCAwAIDCAwgMIDAAAIDCAwgMIDAAAIDCAwgMIDAAAIDCAwgMIDAAAIDCAwgMIDAAAIDCAwgMIDAAAIDCAwgMEDlAQQWmGcS2CCDeCaDAAwCMAjAIACDAAwCMAjAIACDAAwCMAjAIACDAAwCMAjAIACDAAwCMAjAIACDAAwCMAjAIACDAAwCCB7AIIN4JoMABBYYQGAAgQEEBhAYQGAAgQEEBhAYQGAAgQEEBhAYQGAAgQEEBhAYQGAAgQEEBhAYQGAAgQEEBhAYQGAAgQEqDyCwwDyTwAYZxDMZBGAQgEEABgEYBGAQgEEABgEYBGAQgEEABgEYBGAQgEEABgEYBGAQgEEABgEYBGAQgEEABgEYBGAQQPAABhnEMxkEILDAAAIDCAwgMIDAAAIDCAwgMIDAAAIDCAwgMIDAAAIDCAwgMIDAAAIDCAwgMIDAAAIDCAwgMIDAAAIDCAxQeQCBBeaZBDbIIJ7JIACDAAwCMAjAIACDAAwCMAjAIACDAAwCMAjAIACDAAwCMAjAIACDAAwCMAjAIACDAAwCMAjAIACDAIIHMMggnskgAIEFBhAYQGAAgQEEBhAYQGAAgQEEBhAYQGAAgQEEBhAYQGAAgQEEBhAYQGAAgQEEBhAYQGAAgQEEBhAYQGCAygMILDDPJLBBBvFMBgEYBGAQgEEABgEYBGAQgEEABgEYBGAQgEEABgEYBGAQgEEABgEYBGAQgEEABgEYBGAQgEEABgEYBBA8gEEG8UwGAQgsMIDAAAIDCAwgMIDAAAIDCAwgMIDAAAIDCAwgMIDAAAIDCAwgMIDAAAIDCAwgMIDAAAIDCAwgMIDAAAIDVB5AYIF5JoENMohnMgjAIACDAAwCMAjAIACDAAwCMAjAIACDAAwCMAjAIACDAAwCMAjAIACDAAwCMAjAIACDAAwCMAjAIIDgAQwyiGcyCEBggQEEBhAYQGAAgQEEBhAYQGAAgQEEBhAYQGAAgQEEBhAYQGAAgQEEBhAYQGAAgQEEBhAYQGAAgQEEBhAYoPIAAgvMMwlskEE8k0EABgEYBGAQgEEABgEYBGAQgEEABgEYBGAQgEEABgEYBGAQgEEABgEYBGAQgEEABgEYBGAQgEEABgEED2CQQTyTQQACCwwgMIDAAAIDCAwgMIDAAAIDCAwgMIDAAAIDCAwgMIDAAAIDCAwgMIDAAAIDCAwgMIDAAAIDCAwgMIDAAJUHEFhgnklggwzimQwCMAjAIACDAAwCMAjAIACDAAwCMAjAIACDAAwCMAjAIACDAAwCMAjAIACDAAwCMAjAIACDAAwCMAggeACDDOKZDAIQWGAAgQEEBhAYQGAAgQEEBhAYQGAAgQEEBhAYQGAAgQEEBhAYQGAAgQEEBhAYQGAAgQEEBhAYQGAAgQEEBqg8gMAC80wCG2QQz2QQgEEABgEYBGAQgEEABgEYBGAQgEEABgEYBGAQgEEABgEYBGAQgEEABgEYBGAQgEEABgEYBGAQgEEAwQMYZBDPZBCAwAIDCAwgMIDAAAIDCAwgMIDAAAIDCAwgMIDAAAIDCAwgMIDAAAIDCAwgMIDAAAIDCAwgMIDAAAIDCAwgMEDlAQQWmGcS2CCDeCaDAAwCMAjAIACDAAwCMAjAIACDAAwCMAjAIACDAAwCMAjAIACDAAwCMAjAIACDAAwCMAjAIACDAAwCCB7AIIN4JoMABBYYQGAAgQEEBhAYQGAAgQEEBhAYQGAAgQEEBhAYQGAAgQEEBhAYQGAAgQEEBhAYQGAAgQEEBhAYQGAAgQEqDyCwwDyTwAYZxDMZBGAQgEEABgEYBGAQgEEABgEYBGAQgEEABgEYBGAQgEEABgEYBGAQgEEABgEYBGAQgEEABgEYBGAQQPAABhnEMxkEILDAAAIDCAwgMIDAAAIDCAwgMIDAAAIDCAwgMIDAAAIDCAwgMIDAAAITpIIGIDCAwAACAwgMIDCAwAACAwgMEDyAwALzTAIDGGQQgEEABgEYBGAQgEEABgEYBGAQgEEABgEYBGAQgEEABgEYBGAQgAPnnKHNmAAMAjAIwCAAgwAMAjAIwCAAgwAqD2CQQTyTQQACAxgksEECZ0cTOBesBc6eSeAMENgggWkUgd2oApOEwDYhsE0IbJDABglsgcBZsMCuNIJsCwYZck0vMBNVYNbMBGbFXGAmqsAGCWyQwAYJbFDlAQQWmGcS2CCDeCaDALKjTddzNucMwyN4RlZyvIW7aZQ8wSUPzFSYWDGPgcqaWVnSM9LFmo5GiYY80QlMEgK7UVWYbMJz1gB5nD2D2jWc90SXJ9n1SK+etVcs6iEzHbHob+faWDLrn8ItGujKLtsYARgEYBCAQQB1dYrDac1mg9JGNhPCjWZQQgJQmACyowncFgwU2ngtF+gZpmMcZiXbnNENZwUl6QLqaQ5MAQqNxpADHUlEAo2CEUYykARBYpQ9E0BusjYoe5orZMWYpAAdrc0ZgRIn2dNApxUzTRRvciSDlswFZsVcYCaqwDZRn/g2PI7b2deS+XgvqYkyHmKDGqwceNpilR1tup6z2TOtH8PTEmJ4aR6XaxbTI3g6uxz3Gc5xkROc4CIXOcEJLnKRE5zgIhc5wQkucpETnOAiFzmhY+xykRPssMdFTmiLfS5xTFvs+xLHOcFFLnHMpznPLsd9hnNc5AQnucBFTnCCi1zkBCe4yEVOcIKLOs/JmLHkAie7XTZ1iZ3ZU7kpDln0T+dGrenreY7JoJFal9tMOs0Ba8apcIFGWR9hgMHMEJ42GLKS7QT72dFaT0twrll4zdyXOM4Rm1ykccAWAAdsAXDAFgAHbAFwwBYA+2zbiAO2SQpHbGLEEZsGsWLBHskRm+zSOGCLSuOALYQ5YAuAA7YAOGALwIds5UDPmkVO9IJoCwYLpjNc1Ej1jCGMGejr09+cf2ibrHyJ497kiAuc9Jw1uxzPTZbsseMT7HqfHV/LfVzkhM9wjouc4AQXucgJTnCRQuMEFwE4wUUATnARgBNcBOAEFwE4wUUATnARYU5wkcrkE1xkxsBxdtnlOMfZZZfjHGeXjokTXESYE1wE4AQXATjBRQBOcBHAJ7jILseHR7DLRU6sX4M/5SInOMFFneek5ix1kePqWVevWCR0rFikqR5Y0OhZs7CpXrHhA5IlG97lBEdscpHGAVsAHLAFwAFbABywBcABWwAcsAXAAVsAHLAFwAFbABywBcABWwAcsIURB2xhxAFbGHHAFgAHbAFwwBYAB2wBcMAWAAdsAXDAFkYcsAXAAVsAPmSLgd4rNmKkqyxYapOVk/AOh4DyGPveZfRxLnGRExxnl12Oc5xdCo0TXATgBBcBOMFFAE5wEYATXATgBBcBOMFFAE5wEYATXATgBBcBOMFFAE5wEYATXATgBBcBOMFFAE5wEYATXATgBBcBOMFFAE5wEYATXATgBBcBOMFFAE5wEcAnuMgux9txditLFjYdR2xgqo/YtAgO2QTEAVsYccAWRhywBcABWwAcsAXAAVsAHLAFwAFbABywBcABWwAcsAXAAVsAHLAFwAFbABywBcABWwAcsAXAAVsAHLAFwAFbABywBcABWwAcsAXAAVsAHLAFwAFbABywBcABWxhVFiy1ycpJsMOhktAO+06C41zCiOPsAnCCiwCc4CIAJ7gIwAkuAnCCiwCc4CIAJ7gIwAkuAnCCiwCc4CIAJ7gIwAkuAnCCiwCc4CIAJ7gIwAkuAnCCiwCc4CIAJ7gIwAkuAnCCiwCc4CIAJ7gIwAkuAnCCiwCc4CIAJ7hYWbKw6ThiA1N9xKZFcMgmIA7YwogDtgA4YAuAA7YAOGALgAO2ADhgC4ADtgA4YAuAA7YAOGALgAO2ADhgC4ADtgA4YAuAA7YAOGALgAO2ADhgC4ADtgA4YAuAA7YAOGALgAO2ADhgC4ADtgA4YAuAA7YAKguW2mTlJNjhUEloh30nwXEuYcRxdgE4wUUATnARgBNcBOAEFwE4wUUATnARgBNcBOAEFwE4wUUATnARgBNcBOAEFwE4wUUATnARgBNcBOAEFwE4wUUATnARgBNcBOAEFwE4wUUATnARgBNcBOAEFwE4wUUATnARgBNcrCxZ2HQcsYGpPmLTIjhkExAHbGHEAVsAHLAFwAFbABywBcABWwAcsAXAAVsAHLAFwAFbABywBcABWwAcsAXAAVsAHLAFwAFbABywBcABWwAcsAXAAVsAHLAFwAFbABywBcABWwAcsAXAAVsAHLAFwAFbAJUFS22ychLscKgktMO+k+A4lzDiOLsAnOAiACe4CMAJLgJwgosAnOAiACe4CMAJLgJwgosAnOAiACe4CMAJLgJwgosAnOAiACe4CMAJLgJwgosAnOAiACe4CMAJLgJwgosAnOAiACe4CMAJLgJwgosAnOAiACe4CMAJLlaWLGw6jtjAVB+xaREcsgmIA7Yw4oAtAA7YAuCALQAO2ALggC0ADtgC4IAtAA7YAuCALQAO2ALggC0ADtgC4IAtAA7YAuCALQAO2ALggC0ADtgC4IAtAA7YAuCALQAO2ALggC0ADtgC4IAtAA7YAuCALYDKgqU2WTkJdjhUEtph30lwnEsYcZxdAE5wEYATXATgBBcBOMFFAE5wEYATXATgBBcBOMFFAE5wEYATXATgBBcBOMFFAE5wEYATXATgBBcBOMFFAE5wEYATXATgBBcBOMFFAE5wEYATXATgBBcBOMFFAE5wEYATXATgBBcrR2zYdByxgak+YtMiOGQTEAdsYcQBWwAcsAXAAVsAHLAFwAFbABywBcABWwAcsAXAAVsAHLAFwAFbABywBcABWwAcsAXAAVsAHLCFEQdskQQHbNEo7LPNRGWfbSYqB2yRBPtsY8QBWwAcsAXAAVsAHLAFwAFbALVvtLbFvpNgh0MloR32nQTHuYQRx9kF4AQXATjBRQBOcBGAE1wE4AQXATjBRQBOcBGAE1wE4AQXATjBRQBOcBGAE1wE4AQXATjBRQBOcBEjttlnotZDZtpjEfdynCM2IoGB3tscsGbWbsYsWbQz3Os1vU9wEYATXATgBBcBOMFFAE5wsdaznCjQe58dH7LlPY5pxUKXOJYr5uyx4zUz9tlmzYx9trVixj7bLJmzzzZL5uyzzZI5+2yzZM4eOyyZs8cORyzYZ5slc/bYYcmcfbZZMWOfbQ/07LPNQM8+21oxY48djlhwiWNcYkcXOR4DoQM2y5JeS+YyaKDzIXNPdK401sxyxqhDNrNRuMQxDtlgn22WzNln2wM9+2wz0Ou9j/HV583pVuDiJv3Uk3vXcZQFL69hP5OaG6yYqAhrpGqg00jVRKFRMKJREFYijDCiUZSIJGRwIRH2JkcplMfZA8gdDpioFJrW9LHPptb09U6ujTVdvYtrZJC5TObZjBAGsLjMAoENcqW1U+zmjHF6EHdmwe06zpKEZwx1+xIxgKaCVkmdenK1wbxVPHZcNg1UGgUjJmqMFE0UjVQZSIIkADCSASMaRYkwksGFtIAkDZpEw8gTolEcWBMl9tmMgdod0sVArWsUxgYJbJDABglskMAGCWyQAIOY0LSkZJKxxzwLnmZskUTOGCvPpEbUPTYKaOM82ylUYA4wQeUBBAbACGGMeCEE5gEMQphnMogHkAFhJQKQwSAAgwAMAjAIwCAAgwAMAqBR6jmOA9S7uAZhgwAQ/kfQG5yXNNJUlQAAAABJRU5ErkJggg==",
+            )),
+        ),
+        (
+            name: Some("Grass 2 1"),
+            transform: Some((
+                position: (160.0, 0.0, 96.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            grass: Some((
+                density: 14.0,
+                height: 0.45,
+                height_variation: 0.45,
+                width: 0.07,
+                base_color: (0.16, 0.13, 0.06),
+                tip_color: (0.52, 0.44, 0.25),
+                color_variation: 0.4,
+                draw_distance: 45.0,
+                seed: 15,
+                area: (64.0, 64.0),
+                strokes: [
+                    (
+                        position: (-32.0, 0.0, -32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-32.0, 0.0, -30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-32.0, 0.0, -28.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-30.0, 0.0, -32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-30.0, 0.0, -30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-30.0, 0.0, -28.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-28.0, 0.0, -32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-28.0, 0.0, -30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-28.0, 0.0, -28.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-26.0, 0.0, -32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-26.0, 0.0, -30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-24.0, 0.0, -32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-24.0, 0.0, -30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-22.0, 0.0, -32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-22.0, 0.0, -30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-20.0, 0.0, -32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-20.0, 0.0, -30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-18.0, 0.0, -32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-18.0, 0.0, -30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-16.0, 0.0, -32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-14.0, 0.0, -32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-12.0, 0.0, -32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-10.0, 0.0, -32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-8.0, 0.0, -32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (6.0, 0.0, -32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (8.0, 0.0, -32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (10.0, 0.0, -32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (12.0, 0.0, -32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (14.0, 0.0, -32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (16.0, 0.0, -32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (18.0, 0.0, -32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (20.0, 0.0, -32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (22.0, 0.0, -32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (24.0, 0.0, -32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (26.0, 0.0, -32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (26.0, 0.0, -30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (28.0, 0.0, -32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (30.0, 0.0, -32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (32.0, 0.0, -32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                ],
+            )),
+        ),
+        (
+            name: Some("Dead Pole 1"),
+            transform: Some((
+                position: (180.80934, -2.1657991, 71.17268),
+                rotation_euler: (-3.1293914, 0.2158269, -1.6148262),
+                scale: (3.0094094, 3.0094094, 3.0094094),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Dead Pole 2"),
+            transform: Some((
+                position: (188.54813, -0.80000484, 79.58593),
+                rotation_euler: (-0.057153195, 0.59139514, 1.614031),
+                scale: (2.7640815, 2.7640815, 2.7640815),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Dead Tree 5"),
+            transform: Some((
+                position: (189.48613, -0.75874466, 80.83501),
+                rotation_euler: (3.0951312, -1.0207003, -1.4665673),
+                scale: (2.05733, 2.05733, 2.05733),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree_2.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree_2.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Dead Tree 8"),
+            transform: Some((
+                position: (149.26326, 2.7332134, 113.23263),
+                rotation_euler: (-0.089422636, -0.12340862, 1.5979093),
+                scale: (1.9974244, 1.9974244, 1.9974244),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree_2.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree_2.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Dead Tree 11"),
+            transform: Some((
+                position: (146.78897, -1.2510761, 91.82731),
+                rotation_euler: (3.1249957, -0.9029888, -1.6309333),
+                scale: (1.716508, 1.716508, 1.716508),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree_2.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree_2.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Dead Pole 12"),
+            transform: Some((
+                position: (157.07335, 9.142029, 120.51149),
+                rotation_euler: (3.1012, 1.2305923, -1.5855579),
+                scale: (3.4618382, 3.4618382, 3.4618382),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Dead Pole 16"),
+            transform: Some((
+                position: (146.67409, -1.1993351, 92.73093),
+                rotation_euler: (0.053363632, 1.23521, 1.5852526),
+                scale: (3.540163, 3.540163, 3.540163),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Dead Tree 23"),
+            transform: Some((
+                position: (163.45758, 11.399592, 123.92291),
+                rotation_euler: (-3.0577757, -0.28962573, -1.5211408),
+                scale: (2.3370054, 2.3370054, 2.3370054),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree_2.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree_2.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Dead Pole 25"),
+            transform: Some((
+                position: (176.2299, -0.16791813, 98.86384),
+                rotation_euler: (3.1251633, -0.45746312, -1.559252),
+                scale: (3.1499527, 3.1499527, 3.1499527),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Dead Tree 28"),
+            transform: Some((
+                position: (151.92882, -1.1666324, 87.80016),
+                rotation_euler: (3.0904539, -0.7194453, -1.673148),
+                scale: (2.5204642, 2.5204642, 2.5204642),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree_2.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree_2.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Dead Tree 29"),
+            transform: Some((
+                position: (161.13425, -2.298161, 85.376434),
+                rotation_euler: (0.033508044, 1.0656732, 1.558635),
+                scale: (2.5057216, 2.5057216, 2.5057216),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree_2.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree_2.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Dead Tree 35"),
+            transform: Some((
+                position: (162.17395, -0.5080138, 98.98162),
+                rotation_euler: (-0.09954107, 0.8537665, 1.639842),
+                scale: (2.0548325, 2.0548325, 2.0548325),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree_2.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree_2.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Dead Tree 38"),
+            transform: Some((
+                position: (183.38594, -0.012814475, 89.700516),
+                rotation_euler: (-3.100268, 1.4303361, -1.5665184),
+                scale: (1.9457395, 1.9457395, 1.9457395),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree_2.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree_2.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Dead Tree 43"),
+            transform: Some((
+                position: (191.80435, 0.19542688, 98.894455),
+                rotation_euler: (-0.031728614, -0.5655511, 1.4834125),
+                scale: (2.4557834, 2.4557834, 2.4557834),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree_2.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree_2.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Dead Pole 44"),
+            transform: Some((
+                position: (179.31715, -2.270347, 70.03623),
+                rotation_euler: (-3.0984285, 0.07886974, -1.6316656),
+                scale: (2.4340925, 2.4340925, 2.4340925),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Dead Tree 47"),
+            transform: Some((
+                position: (150.78384, -1.2089237, 67.19961),
+                rotation_euler: (-3.136821, -1.4378641, -1.4988278),
+                scale: (2.238871, 2.238871, 2.238871),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree_2.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree_2.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Dead Pole 48"),
+            transform: Some((
+                position: (171.55821, 0.9159256, 105.43127),
+                rotation_euler: (0.06540658, 1.3084078, 1.5741793),
+                scale: (3.4209254, 3.4209254, 3.4209254),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Dead Tree 50"),
+            transform: Some((
+                position: (185.83525, -0.3501199, 86.91841),
+                rotation_euler: (-3.045907, -0.24325621, -1.4821159),
+                scale: (2.0137742, 2.0137742, 2.0137742),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree_2.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree_2.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Dead Tree 53"),
+            transform: Some((
+                position: (168.19513, -2.1299648, 78.37196),
+                rotation_euler: (-3.1394002, -1.4507482, -1.6230408),
+                scale: (1.7227833, 1.7227833, 1.7227833),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree_2.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree_2.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Dead Tree 54"),
+            transform: Some((
+                position: (147.70476, -1.043215, 67.64223),
+                rotation_euler: (-3.135446, 0.7807726, -1.6420628),
+                scale: (2.013402, 2.013402, 2.013402),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree_2.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree_2.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Dead Pole 55"),
+            transform: Some((
+                position: (148.55461, -0.6931738, 79.7578),
+                rotation_euler: (-3.125995, -0.18610176, -1.5209826),
+                scale: (3.4215097, 3.4215097, 3.4215097),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Dead Pole 56"),
+            transform: Some((
+                position: (152.24559, -1.1652809, 92.892586),
+                rotation_euler: (-0.025832484, -0.61149544, 1.6298257),
+                scale: (2.7790484, 2.7790484, 2.7790484),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Dead Pole 57"),
+            transform: Some((
+                position: (150.35876, 10.738285, 123.80246),
+                rotation_euler: (0.031636026, 0.84152097, 1.5372157),
+                scale: (2.687217, 2.687217, 2.687217),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Dead Tree 58"),
+            transform: Some((
+                position: (134.61206, -0.10927403, 103.86022),
+                rotation_euler: (-0.020361992, -1.3198721, 1.6095883),
+                scale: (1.7260033, 1.7260033, 1.7260033),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree_2.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree_2.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Dead Tree 64"),
+            transform: Some((
+                position: (181.01363, 0.037630994, 92.72011),
+                rotation_euler: (0.00263077, 1.2260122, 1.4693058),
+                scale: (1.7650766, 1.7650766, 1.7650766),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree_2.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree_2.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Dead Pole 66"),
+            transform: Some((
+                position: (187.55753, 8.822407, 121.92163),
+                rotation_euler: (-3.1074631, 1.5188705, -1.53198),
+                scale: (3.493559, 3.493559, 3.493559),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Dead Tree 68"),
+            transform: Some((
+                position: (174.74692, -0.9430052, 90.716125),
+                rotation_euler: (3.0390918, 0.994511, -1.6010313),
+                scale: (2.0688405, 2.0688405, 2.0688405),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree_2.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree_2.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Fallen Tree 8"),
+            transform: Some((
+                position: (190.47858, -0.26408303, 75.73984),
+                rotation_euler: (-3.1415927, 0.8446152, -3.1415927),
+                scale: (1.4286003, 1.4286003, 1.4286003),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Fallen Tree 11"),
+            transform: Some((
+                position: (142.35637, -0.6920853, 94.55734),
+                rotation_euler: (-3.1415927, 0.6914295, -3.1415927),
+                scale: (1.9180337, 1.9180337, 1.9180337),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Fallen Tree 13"),
+            transform: Some((
+                position: (131.55556, 1.86481, 112.66611),
+                rotation_euler: (-3.1415927, 0.44286576, -3.1415927),
+                scale: (1.5820868, 1.5820868, 1.5820868),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Fallen Tree 17"),
+            transform: Some((
+                position: (179.57234, -0.50131345, 84.14695),
+                rotation_euler: (-3.1415927, 0.279266, -3.1415927),
+                scale: (1.4097035, 1.4097035, 1.4097035),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Stump 2"),
+            transform: Some((
+                position: (136.80292, 1.237242, 111.123955),
+                rotation_euler: (-0.0, -1.3552277, -0.0),
+                scale: (1.2749859, 1.2749859, 1.2749859),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/stump.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/stump.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Stump 5"),
+            transform: Some((
+                position: (154.36493, 10.0834, 121.566505),
+                rotation_euler: (-0.0, -0.52953416, -0.0),
+                scale: (1.4272659, 1.4272659, 1.4272659),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/stump.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/stump.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Stump 8"),
+            transform: Some((
+                position: (133.23744, 0.23682293, 85.15361),
+                rotation_euler: (-3.1415927, -0.31810892, -3.1415927),
+                scale: (1.2786633, 1.2786633, 1.2786633),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/stump.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/stump.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Stump 13"),
+            transform: Some((
+                position: (164.30078, -1.5738986, 69.83362),
+                rotation_euler: (-3.1415927, -1.5463216, -3.1415927),
+                scale: (1.452495, 1.452495, 1.452495),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/stump.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/stump.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Stump 24"),
+            transform: Some((
+                position: (147.34485, -0.54190964, 71.65656),
+                rotation_euler: (-0.0, -1.2749661, -0.0),
+                scale: (1.2243369, 1.2243369, 1.2243369),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/stump.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/stump.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Branches 4"),
+            transform: Some((
+                position: (133.01099, 0.14841825, 80.09536),
+                rotation_euler: (-0.0, 0.9040117, -0.0),
+                scale: (1.5966332, 1.5966332, 1.5966332),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/branches.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+        ),
+        (
+            name: Some("Branches 5"),
+            transform: Some((
+                position: (150.65848, -1.0138637, 95.84236),
+                rotation_euler: (-3.1415927, -0.13542898, -3.1415927),
+                scale: (1.6117674, 1.6117674, 1.6117674),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/branches.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+        ),
+        (
+            name: Some("Branches 7"),
+            transform: Some((
+                position: (186.17606, -0.87636155, 68.48078),
+                rotation_euler: (-3.1415927, -1.3881763, -3.1415927),
+                scale: (1.5665125, 1.5665125, 1.5665125),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/branches.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+        ),
+        (
+            name: Some("Branches 19"),
+            transform: Some((
+                position: (162.5249, -1.4200362, 69.78815),
+                rotation_euler: (-0.0, -1.1490163, -0.0),
+                scale: (1.3835928, 1.3835928, 1.3835928),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/branches.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+        ),
+        (
+            name: Some("Branches 20"),
+            transform: Some((
+                position: (155.86037, 1.4207186, 110.49028),
+                rotation_euler: (-0.0, -0.53876436, -0.0),
+                scale: (1.27366, 1.27366, 1.27366),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/branches.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+        ),
+        (
+            name: Some("Branches 22"),
+            transform: Some((
+                position: (128.4619, 5.594906, 117.70242),
+                rotation_euler: (-0.0, -1.2477297, -0.0),
+                scale: (1.3079813, 1.3079813, 1.3079813),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/branches.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+        ),
+        (
+            name: Some("Branches 23"),
+            transform: Some((
+                position: (190.58621, -0.7476698, 65.8982),
+                rotation_euler: (-3.1415927, 1.4165435, -3.1415927),
+                scale: (1.7921965, 1.7921965, 1.7921965),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/branches.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+        ),
+        (
+            name: Some("Branches 28"),
+            transform: Some((
+                position: (141.58493, -0.4462326, 96.44533),
+                rotation_euler: (-0.0, 0.008578561, -0.0),
+                scale: (1.6571344, 1.6571344, 1.6571344),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/branches.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+        ),
+        (
+            name: Some("Branches 34"),
+            transform: Some((
+                position: (142.4817, -0.15130119, 103.841095),
+                rotation_euler: (-3.1415927, 1.1849573, -3.1415927),
+                scale: (1.2485974, 1.2485974, 1.2485974),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/branches.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+        ),
+        (
+            name: Some("Branches 36"),
+            transform: Some((
+                position: (168.76224, -1.6219409, 86.451324),
+                rotation_euler: (-0.0, 0.6644595, -0.0),
+                scale: (1.315389, 1.315389, 1.315389),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/branches.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+        ),
+        (
+            name: Some("Branches 37"),
+            transform: Some((
+                position: (182.02864, 8.746044, 120.029),
+                rotation_euler: (-0.0, -1.0697668, -0.0),
+                scale: (1.5231491, 1.5231491, 1.5231491),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/branches.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+        ),
+        (
+            name: Some("Branches 40"),
+            transform: Some((
+                position: (170.87854, -1.88461, 68.77211),
+                rotation_euler: (-3.1415927, 1.2679095, -3.1415927),
+                scale: (1.2699118, 1.2699118, 1.2699118),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/branches.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+        ),
+        (
+            name: Some("Mossy Rocks 1"),
+            transform: Some((
+                position: (172.98602, -1.346354, 84.002655),
+                rotation_euler: (-3.1415927, 1.53029, -3.1415927),
+                scale: (0.57997787, 0.57997787, 0.57997787),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/mossy_rocks.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/mossy_rocks.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Mossy Rocks 7"),
+            transform: Some((
+                position: (188.50351, -0.67088634, 81.66971),
+                rotation_euler: (-0.0, -1.4648532, -0.0),
+                scale: (0.82844317, 0.82844317, 0.82844317),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/mossy_rocks.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/mossy_rocks.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+    ],
+)

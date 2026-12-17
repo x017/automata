@@ -1,0 +1,45 @@
+(
+    version: 2,
+    entities: [
+        (
+            name: Some("Crate"),
+            transform: Some((
+                position: (0.0, 0.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.62, 0.42, 0.24, 1.0),
+                surface: (
+                    roughness: Some(0.8),
+                ),
+            )),
+            rigid_body: Some((
+                body_type: Dynamic,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (1.0, 1.0, 1.0),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+            attributes: {
+                "value": Int(1),
+            },
+            script: Some((
+                path: "scripts/crate.py",
+            )),
+        ),
+    ],
+)

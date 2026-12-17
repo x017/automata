@@ -1,0 +1,15 @@
+{
+  "frames": 12,
+  "entities": {
+    "Fist": {
+      "attributes": {
+        "shape": "sphere", "was_on": false, "seen_on": true,
+        "hits": 1, "volume": "jab", "other": "Dummy", "dir_x": 1.0, "by": "Fist",
+        "activations": 1, "recent": 1, "after_restart": 2
+      }
+    },
+    "Watcher": {
+      "attributes": {"heard": "Fist:hit:jab;"}
+    }
+  }
+}

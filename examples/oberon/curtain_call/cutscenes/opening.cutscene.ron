@@ -1,0 +1,199 @@
+// A cutscene: tracks of shots, clips, keys, sounds, video, show/hide,
+// events, subtitles, fades, weather, letterbox bars and other cutscenes,
+// bound to scene entities by name. Played by a Cutscene Player component
+// or ctx.cutscene.play(path).
+(
+    length: 8.0,
+    tracks: [
+        Camera(
+            shots: [
+                (
+                    time: 0.0,
+                    eye: (0.0, 2.4, 9.0),
+                    target: (0.0, 1.5, 0.0),
+                    fov: 45.0,
+                ),
+                (
+                    time: 3.4,
+                    eye: (0.0, 0.0, 0.0),
+                    target: (0.0, 0.0, -1.0),
+                    fov: 60.0,
+                    through: "Close Up",
+                    blend: 1.6,
+                    ease: "in_out_sine",
+                ),
+                (
+                    time: 6.3,
+                    eye: (0.0, 2.4, 9.0),
+                    target: (0.0, 1.5, 0.0),
+                    fov: 45.0,
+                ),
+            ],
+        ),
+        Fade(
+            keys: [
+                (
+                    time: 0.0,
+                    color: (0.0, 0.0, 0.0, 1.0),
+                ),
+                (
+                    time: 1.2,
+                    color: (0.0, 0.0, 0.0, 0.0),
+                ),
+                (
+                    time: 7.3,
+                    color: (0.0, 0.0, 0.0, 0.0),
+                ),
+                (
+                    time: 7.7,
+                    color: (0.0, 0.0, 0.0, 1.0),
+                    ease: "in_quad",
+                ),
+                (
+                    time: 8.0,
+                    color: (0.0, 0.0, 0.0, 0.0),
+                ),
+            ],
+        ),
+        Keyframes(
+            start: 0.8,
+            clip: (
+                length: 3.0,
+                looping: false,
+                tracks: [
+                    (
+                        target: "Curtain",
+                        property: "transform.position",
+                        keys: [
+                            (
+                                time: 0.0,
+                                value: (0.0, 1.75, 1.2),
+                            ),
+                            (
+                                time: 2.0,
+                                value: (0.0, 5.2, 1.2),
+                                ease: "in_out_cubic",
+                            ),
+                        ],
+                    ),
+                    (
+                        target: "Spotlight",
+                        property: "point_light.intensity",
+                        keys: [
+                            (
+                                time: 0.0,
+                                value: 0.0,
+                            ),
+                            (
+                                time: 2.5,
+                                value: 9.0,
+                                ease: "out_quad",
+                            ),
+                        ],
+                    ),
+                ],
+            ),
+        ),
+        Visibility(
+            entity: "Actor",
+            keys: [
+                (
+                    time: 1.6,
+                    visible: true,
+                ),
+            ],
+        ),
+        Audio(
+            sounds: [
+                (
+                    time: 2.8,
+                    sound: "sounds/thump.ogg",
+                    volume: 0.8,
+                ),
+            ],
+        ),
+        Animation(
+            entity: "Actor",
+            clips: [
+                (
+                    time: 3.6,
+                    clip: "wave",
+                    fade: 0.3,
+                    looping: true,
+                ),
+                (
+                    time: 6.0,
+                    clip: "Idle_Loop",
+                    fade: 0.5,
+                    looping: true,
+                ),
+            ],
+        ),
+        Subtitles(
+            lines: [
+                (
+                    time: 1.4,
+                    duration: 1.8,
+                    text: "The curtain rises.",
+                ),
+                (
+                    time: 4.0,
+                    duration: 2.2,
+                    text: "Good evening, and welcome!",
+                ),
+            ],
+        ),
+        Events(
+            events: [
+                (
+                    time: 5.6,
+                    name: "applause",
+                ),
+            ],
+        ),
+        Letterbox(
+            keys: [
+                (
+                    time: 1.2,
+                    amount: 0.0,
+                ),
+                (
+                    time: 2.2,
+                    amount: 1.0,
+                    ease: "in_out_sine",
+                ),
+                (
+                    time: 6.8,
+                    amount: 1.0,
+                ),
+                (
+                    time: 7.6,
+                    amount: 0.0,
+                    ease: "in_out_sine",
+                ),
+            ],
+        ),
+        Cutscene(
+            start: 6.3,
+            file: "cutscenes/applause.cutscene.ron",
+        ),
+        Visibility(
+            entity: "House Light L",
+            keys: [
+                (
+                    time: 0.8,
+                    visible: false,
+                ),
+            ],
+        ),
+        Visibility(
+            entity: "House Light R",
+            keys: [
+                (
+                    time: 0.8,
+                    visible: false,
+                ),
+            ],
+        ),
+    ],
+)

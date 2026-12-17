@@ -1,0 +1,129 @@
+(
+    version: 2,
+    entities: [
+        (
+            name: Some("Wall Left"),
+            transform: Some((
+                position: (-8.3, 0.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            sprite: Some((
+                image: "",
+                size: (0.6, 12.6),
+                color: (0.3, 0.32, 0.4, 1.0),
+                flip_x: false,
+                flip_y: false,
+                pixelated: true,
+                layer: 0,
+                columns: 1,
+                rows: 1,
+                frame: 0,
+            )),
+        ),
+        (
+            name: Some("Wall Right"),
+            transform: Some((
+                position: (8.3, 0.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            sprite: Some((
+                image: "",
+                size: (0.6, 12.6),
+                color: (0.3, 0.32, 0.4, 1.0),
+                flip_x: false,
+                flip_y: false,
+                pixelated: true,
+                layer: 0,
+                columns: 1,
+                rows: 1,
+                frame: 0,
+            )),
+        ),
+        (
+            name: Some("Wall Top"),
+            transform: Some((
+                position: (0.0, 6.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            sprite: Some((
+                image: "",
+                size: (17.2, 0.6),
+                color: (0.3, 0.32, 0.4, 1.0),
+                flip_x: false,
+                flip_y: false,
+                pixelated: true,
+                layer: 0,
+                columns: 1,
+                rows: 1,
+                frame: 0,
+            )),
+        ),
+        (
+            name: Some("Paddle"),
+            transform: Some((
+                position: (0.0, -5.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            sprite: Some((
+                image: "",
+                size: (2.4, 0.4),
+                color: (1.0, 0.56, 0.24, 1.0),
+                flip_x: false,
+                flip_y: false,
+                pixelated: true,
+                layer: 1,
+                columns: 1,
+                rows: 1,
+                frame: 0,
+            )),
+            script: Some((
+                path: "scripts/paddle.py",
+            )),
+        ),
+        (
+            name: Some("Ball"),
+            transform: Some((
+                position: (0.0, -4.6, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            sprite: Some((
+                image: "",
+                size: (0.4, 0.4),
+                color: (0.95, 0.95, 0.9, 1.0),
+                flip_x: false,
+                flip_y: false,
+                pixelated: true,
+                layer: 2,
+                columns: 1,
+                rows: 1,
+                frame: 0,
+            )),
+            script: Some((
+                path: "scripts/ball.py",
+            )),
+        ),
+        (
+            name: Some("Game"),
+            script: Some((
+                path: "scripts/game.py",
+            )),
+        ),
+        (
+            name: Some("Camera"),
+            transform: Some((
+                position: (0.0, 0.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            camera_2d: Some((
+                center: (0.0, 0.0),
+                half_height: 6.5,
+            )),
+        ),
+    ],
+)

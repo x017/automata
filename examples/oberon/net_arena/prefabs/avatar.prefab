@@ -1,0 +1,65 @@
+(
+    version: 2,
+    entities: [
+        (
+            name: Some("Avatar"),
+            transform: Some((
+                position: (0.0, 1.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 0.9,
+                ),
+                color: (0.95, 0.62, 0.3, 1.0),
+                surface: (
+                    roughness: Some(0.6),
+                ),
+            )),
+            rigid_body: Some((
+                body_type: KinematicPosition,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Capsule(
+                    half_height: 0.5,
+                    radius: 0.4,
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+            character_controller: Some((
+                mode: Normal,
+                max_slope_climb_angle: 0.7853982,
+                min_slope_slide_angle: 0.5235988,
+                autostep_height: None,
+                snap_to_ground: Some(0.3),
+                offset: 0.05,
+                slide: true,
+            )),
+            attributes: {
+                "score": Int(0),
+                "shots": Int(0),
+                "speed": Float(4.0),
+            },
+            script: Some((
+                path: "scripts/avatar.py",
+            )),
+            network_object: Some((
+                authority: Predicted,
+                attributes: [
+                    "score",
+                    "shots",
+                ],
+                max_speed: 5.0,
+            )),
+        ),
+    ],
+)

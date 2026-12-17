@@ -1,0 +1,18 @@
+{
+  "frames": 30,
+  "entities": {
+    "World": {
+      "attributes": {
+        "scale_read": 0.5, "scale_now": 0.5, "real": 0.5, "game": 0.238333,
+        "frozen_frames": 3, "fired_at": 14
+      }
+    },
+    "Hero": {
+      "attributes": {"own": 0.5, "own_scale": 1.0, "fired_at": 16},
+      "position": [0, 1.0, 0]
+    },
+    "Lift": {
+      "position": [0, 0.476667, 0]
+    }
+  }
+}

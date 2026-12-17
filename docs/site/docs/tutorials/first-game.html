@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tutorial: Your first game in 30 minutes · AUTOMATA docs</title>
+<meta name="description" content="Goal: a small finished game called Gem Dash. You walk around a yard and collect five gems before 30 seconds run out, and press R to play again. You&#x27;ll start from an empty project and end with…">
+<meta name="theme-color" content="#0a0a09">
+<link rel="preload" href="../../fonts/Doto-900.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../../fonts/DepartureMono-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../../site.css">
+<link rel="stylesheet" href="../_static/docs.css">
+<script>window.DOCS_ROOT = "../";</script>
+<script defer src="../_static/search-index.js"></script>
+<script defer src="../../dither.js"></script>
+<script defer src="../_static/docs.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar">
+  <button class="menu" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="sidebar">
+    <svg viewBox="0 0 7 7" shape-rendering="crispEdges" aria-hidden="true"><path d="M0 1h7v1H0zM0 3h7v1H0zM0 5h7v1H0z" fill="currentColor"/></svg>
+  </button>
+  <a class="brand" href="../../index.html" aria-label="AUTOMATA home">
+    <span class="glider" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>AUTOMATA
+  </a>
+  <a class="brand crumb-link" href="../index.html"><span class="crumb">Docs</span></a>
+  <div class="search" role="search">
+    <svg viewBox="0 0 7 7" shape-rendering="crispEdges" aria-hidden="true"><path d="M1 0h3v1H1zM0 1h1v3H0zM4 1h1v3H4zM1 4h3v1H1zM5 5h1v1H5zM6 6h1v1H6z" fill="currentColor"/></svg>
+    <input id="search" type="search" placeholder="Search docs" autocomplete="off" spellcheck="false" aria-label="Search docs" aria-controls="results" aria-autocomplete="list">
+    <kbd>/</kbd>
+    <ul id="results" role="listbox" hidden></ul>
+  </div>
+  <nav class="topnav" aria-label="Site">
+    <a href="../tutorials/index.html">Tutorials</a>
+    <a href="../api-reference.html">API</a>
+    <a href="../oberon/installing.html">Install</a>
+    <a class="gh" href="https://github.com/x017/automata" rel="noopener">GitHub</a>
+  </nav>
+</header>
+<div class="layout">
+  <nav class="sidebar" id="sidebar" aria-label="Documentation"><div class="nav-group"><h2><span class="n">01</span> Start</h2><ul><li><a href="../index.html">Overview</a></li><li><a href="../getting-started.html">Getting started</a></li><li><a href="first-game.html" aria-current="page">Your first game in 30 minutes</a></li><li><a href="index.html">All tutorials</a></li></ul></div><div class="nav-group"><h2><span class="n">02</span> Tutorials</h2><ul><li><a href="first-scene.html">Your first scene</a></li><li><a href="coin-collector.html">Coin collector</a></li><li><a href="third-person-camera.html">Third-person camera</a></li><li><a href="camera-rail.html">Camera rail &amp; intro shot</a></li><li><a href="lighting-and-mood.html">Lighting &amp; mood</a></li><li><a href="oberon-to-python.html">From Oberon to Python</a></li><li><a href="fps.html">A first-person shooter</a></li><li><a href="platformer.html">A 2D platformer</a></li><li><a href="../zero-to-hero.html">Zero to hero (Python)</a></li></ul></div><div class="nav-group"><h2><span class="n">03</span> Oberon</h2><ul><li><a href="../oberon/index.html">Introduction</a></li><li><a href="../oberon/interface.html">The interface</a></li><li><a href="../oberon/installing.html">Installing Oberon</a></li><li><a href="../oberon/command-line.html">The oberon command</a></li><li><a href="../oberon/tools-and-json.html">Tools, JSON &amp; headless runs</a></li><li><a href="../oberon/editor-link.html">The editor link</a></li><li><a href="../oberon/puck.html">AI assistants (Puck)</a></li><li><a href="../oberon/puck-setup.html">Setting up Puck</a></li><li><a href="../oberon/scripting.html">Scripting</a></li><li><a href="../oberon/cameras.html">Cameras</a></li><li><a href="../oberon/graphics.html">Graphics</a></li><li><a href="../oberon/code-editor.html">The code editor</a></li><li><a href="../oberon/ui-editor.html">The UI editor</a></li><li><a href="../oberon/studio.html">Oberon Studio</a></li><li><a href="../oberon/ui-format.html">The UI format</a></li><li><a href="../oberon/materials.html">Materials</a></li><li><a href="../oberon/shaders.html">Custom shaders</a></li><li><a href="../oberon/models.html">Models</a></li><li><a href="../oberon/animation-graphs.html">Animation graphs</a></li><li><a href="../oberon/keyframe-clips.html">Keyframe clips</a></li><li><a href="../oberon/cutscenes.html">Cutscenes</a></li><li><a href="../oberon/attachments-and-ik.html">Attachments &amp; IK</a></li><li><a href="../oberon/ragdolls.html">Ragdolls</a></li><li><a href="../oberon/navigation.html">Navigation</a></li><li><a href="../oberon/ai.html">AI</a></li><li><a href="../oberon/2d.html">2D games</a></li><li><a href="../oberon/blockout.html">Blockout</a></li><li><a href="../oberon/modular-snapping.html">Modular snapping</a></li><li><a href="../oberon/terrain.html">Terrain</a></li><li><a href="../oberon/foliage.html">Grass &amp; foliage</a></li><li><a href="../oberon/prefab-brush.html">Prefab brush</a></li><li><a href="../oberon/audio.html">Audio</a></li><li><a href="../oberon/video.html">Video</a></li><li><a href="../oberon/prefabs-and-attributes.html">Prefabs &amp; attributes</a></li><li><a href="../oberon/multiplayer.html">Multiplayer</a></li><li><a href="../oberon/editor-workflow.html">Editor workflow</a></li><li><a href="../oberon/exporting.html">Exporting your game</a></li><li><a href="../oberon/steam.html">Steam</a></li><li><a href="../oberon/shortcuts.html">Keyboard shortcuts</a></li></ul></div><div class="nav-group"><h2><span class="n">04</span> Python guides</h2><ul><li><a href="../guides/game-loop.html">The game loop</a></li><li><a href="../guides/scenes-and-entities.html">Scenes &amp; entities</a></li><li><a href="../guides/rendering-and-lights.html">Rendering &amp; lights</a></li><li><a href="../guides/grass-and-foliage.html">Grass &amp; foliage</a></li><li><a href="../guides/cameras.html">Cameras</a></li><li><a href="../guides/input.html">Input</a></li><li><a href="../guides/touch-controls.html">Touch controls</a></li><li><a href="../guides/physics.html">Physics</a></li><li><a href="../guides/events-and-resources.html">Events &amp; resources</a></li><li><a href="../guides/oop-style.html">OOP style</a></li><li><a href="../guides/scene-files.html">Scene files</a></li><li><a href="../guides/world-streaming.html">Big worlds</a></li><li><a href="../guides/bigger-games.html">Bigger games</a></li><li><a href="../guides/project-structure.html">Project structure</a></li><li><a href="../guides/testing.html">Testing</a></li><li><a href="../guides/performance.html">Performance</a></li></ul></div><div class="nav-group"><h2><span class="n">05</span> Reference</h2><ul><li><a href="../api-reference.html">API reference</a></li><li><a href="../cookbook.html">Cookbook</a></li></ul></div><div class="nav-group"><h2><span class="n">06</span> Engine</h2><ul><li><a href="../engine/architecture.html">Architecture</a></li><li><a href="../engine/development.html">Development</a></li><li><a href="../engine/api.html">API design</a></li><li><a href="../engine/oberon-design.html">Oberon design</a></li></ul></div></nav>
+  <main id="content" class="article">
+    <p class="label crumbs"><span class="n">01</span> Start</p>
+    <article class="prose">
+<h1>Tutorial<span class="pd">:</span> Your first game in 30 minutes</h1>
+<p><strong>Goal:</strong> a small finished game called <em>Gem Dash</em>. You walk around a yard
+and collect five gems before 30 seconds run out, and press R to play
+again. You'll start from an empty project and end with tests and a build
+you can send to a friend.</p>
+<p><strong>You'll learn:</strong></p>
+<ul><li>making a project</li><li>behaviour scripts (<code>start</code> and <code>update</code>)</li><li>prefabs, and spawning them</li><li>attributes</li><li>a HUD</li><li>reading an error</li><li>headless tests</li></ul>
+<p><strong>You need:</strong> Oberon installed (see <a href="../oberon/installing.html">Installing</a>:
+one command on Linux or Windows; on macOS, build it from source), and a
+text editor. VS Code is a good choice, because the project comes set up
+for it.</p>
+<p>Every step on this page is checked by CI. A script follows it from
+<code>oberon new</code> to the last test, so what you see here is what happens. The
+finished game is in
+<a href="https://github.com/x017/automata/tree/main/examples/oberon/gem_dash" rel="noopener"><code>examples/oberon/gem_dash/</code></a>.</p>
+<h2 id="1-make-the-project-3-min">1. Make the project (3 min)<a class="anchor" href="#1-make-the-project-3-min" aria-label="Link to this section">#</a></h2>
+<p>In a terminal:</p>
+<div class="codeblock" data-lang="sh"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>oberon new gem-dash
+cd gem-dash
+oberon run</code></pre></div>
+<p>A window opens on a small yard. Walk with <strong>WASD</strong> or the arrow keys,
+jump with <strong>Space</strong>, and close the window when you've had a look.</p>
+<p><code>oberon new</code> made these files:</p>
+<div class="table"><table><thead><tr><th>File</th><th>What it is</th></tr></thead><tbody><tr><td><code>level.ron</code></td><td>The scene: the ground, the crates, the player, the camera, the sun</td></tr><tr><td><code>scripts/player.py</code></td><td>The player's script: it reads the keys and moves the camera</td></tr><tr><td><code>tests/test_level.py</code></td><td>Two tests, which you'll add to in step 6</td></tr><tr><td><code>.venv/</code></td><td>The project's own Python, with the engine in it</td></tr></tbody></table></div>
+<p>Open the folder in your editor (<code>code .</code> for VS Code). Completions work
+straight away: type <code>entity.</code> or <code>ctx.</code> in a script to see what's there.</p>
+<aside class="note"><p>Prefer an editor with a viewport? Run <code>oberon open</code>. Everything on this
+page works there too. Press <strong>Play</strong> instead of <code>oberon run</code>, and see
+what scripts print in the <strong>Console</strong>. Scripts reload when you save,
+while the game is still playing.</p></aside>
+<h2 id="2-make-it-yours-2-min">2. Make it yours (2 min)<a class="anchor" href="#2-make-it-yours-2-min" aria-label="Link to this section">#</a></h2>
+<p>The player walks with a <strong>Character Motor</strong>: speed, acceleration,
+jump height and the rest are settings, not code. Open <code>level.ron</code>, find
+<code>character_motor</code>, and change the walking speed from 5 to 7:</p>
+<div class="codeblock" data-lang="ron"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>            character_motor: <span class="tok-k">Some</span>((
+                speed: <span class="tok-n">7.0</span>,</code></pre></div>
+<p>Run <code>oberon run</code> again: the player is quicker. (In Oberon, select the
+Player and change <strong>Speed</strong> in the Inspector.)</p>
+<h2 id="3-a-gem-6-min">3. A gem (6 min)<a class="anchor" href="#3-a-gem-6-min" aria-label="Link to this section">#</a></h2>
+<p>A gem is a small spinning cube that disappears when the player touches
+it. There will be five of them, so make one <em>prefab</em>, a saved entity you
+can make copies of. Make a folder called <code>prefabs</code>, and in it a file
+called <code>gem.prefab</code>:</p>
+<div class="codeblock" data-lang="ron"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>(
+    version: <span class="tok-n">2</span>,
+    entities: [
+        (
+            name: <span class="tok-k">Some</span>(<span class="tok-s">&quot;Gem&quot;</span>),
+            transform: <span class="tok-k">Some</span>((
+                position: (<span class="tok-n">0.0</span>, <span class="tok-n">0.0</span>, <span class="tok-n">0.0</span>),
+                rotation_euler: (<span class="tok-n">0.0</span>, <span class="tok-n">0.0</span>, <span class="tok-n">0.0</span>),
+                scale: (<span class="tok-n">0.45</span>, <span class="tok-n">0.45</span>, <span class="tok-n">0.45</span>),
+            )),
+            mesh_visual: <span class="tok-k">Some</span>((
+                primitive: <span class="tok-t">Cube</span>(
+                    size: <span class="tok-n">1.0</span>,
+                ),
+                color: (<span class="tok-n">0.25</span>, <span class="tok-n">0.95</span>, <span class="tok-n">0.65</span>, <span class="tok-n">1.0</span>),
+            )),
+            script: <span class="tok-k">Some</span>((
+                path: <span class="tok-s">&quot;scripts/gem.py&quot;</span>,
+            )),
+        ),
+    ],
+)</code></pre></div>
+<p>The last part attaches a script, <code>scripts/gem.py</code>. Make that file too:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-s">&quot;&quot;&quot;gem: bobs and spins, and is collected when the player comes close.&quot;&quot;&quot;</span>
+
+<span class="tok-k">import</span> math
+
+PICKUP_DISTANCE = <span class="tok-n">1.3</span>
+
+
+<span class="tok-k">def</span> <span class="tok-f">start</span>(entity, ctx):
+    entity.state[<span class="tok-s">&quot;home&quot;</span>] = entity.transform.position
+    entity.attributes[<span class="tok-s">&quot;collected&quot;</span>] = <span class="tok-b">False</span>
+
+
+<span class="tok-k">def</span> <span class="tok-f">update</span>(entity, ctx):
+    <span class="tok-k">if</span> entity.attributes[<span class="tok-s">&quot;collected&quot;</span>]:
+        <span class="tok-k">return</span>
+    x, y, z = entity.state[<span class="tok-s">&quot;home&quot;</span>]
+    t = ctx.time.elapsed
+    entity.transform.position = (x, y + <span class="tok-n">0.2</span> * math.sin(t * <span class="tok-n">3.0</span> + x), z)
+    entity.transform.rotation_euler = (<span class="tok-n">0.6</span>, t * <span class="tok-n">2.0</span>, <span class="tok-n">0.6</span>)
+
+    player = ctx.scene[<span class="tok-s">&quot;Player&quot;</span>]
+    <span class="tok-k">if</span> math.dist(player.transform.position, entity.transform.position) &lt; PICKUP_DISTANCE:
+        entity.attributes[<span class="tok-s">&quot;collected&quot;</span>] = <span class="tok-b">True</span>
+        entity.visible = <span class="tok-b">False</span>
+        <span class="tok-b">print</span>(<span class="tok-s">f&quot;{entity.name} collected!&quot;</span>)</code></pre></div>
+<p>Oberon calls <code>start</code> once, when the gem appears, and <code>update</code> every frame
+(60 times a second) after that. They get two things:</p>
+<ul><li><code>entity</code> is this gem: its <code>transform</code> (position, rotation, scale),
+whether it's <code>visible</code>, and two places to keep values.
+<code>entity.state</code> is for this script alone, here where the gem started.
+<code>entity.attributes</code> can be read by every script and shows in Oberon's
+Inspector.</li><li><code>ctx</code> is everything else: <code>ctx.time</code>, <code>ctx.scene</code> (every entity, by
+name), <code>ctx.input</code>, <code>ctx.hud</code> and more.</li></ul>
+<p>Positions are tuples of three numbers, <code>(x, y, z)</code>, and y is up. To move
+something, give it a whole new tuple, as the bobbing line does.</p>
+<p>Nothing uses the prefab yet, so the game looks the same for now.</p>
+<h2 id="4-the-rules-8-min">4. The rules (8 min)<a class="anchor" href="#4-the-rules-8-min" aria-label="Link to this section">#</a></h2>
+<p>One more script runs the game: it puts the gems out, counts down, and
+says when you've won or lost. Make <code>scripts/game.py</code>:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-s">&quot;&quot;&quot;game: puts the gems out, counts down, and says when you&#x27;ve won or lost.
+Press R to play again once it&#x27;s over.&quot;&quot;&quot;</span>
+
+GEM_SPOTS = [(-<span class="tok-n">3.0</span>, <span class="tok-n">1.0</span>, -<span class="tok-n">2.0</span>), (<span class="tok-n">5.0</span>, <span class="tok-n">1.0</span>, -<span class="tok-n">6.0</span>), (-<span class="tok-n">7.0</span>, <span class="tok-n">1.0</span>, -<span class="tok-n">5.0</span>), (<span class="tok-n">7.0</span>, <span class="tok-n">1.0</span>, <span class="tok-n">4.0</span>), (-<span class="tok-n">6.0</span>, <span class="tok-n">1.0</span>, <span class="tok-n">6.0</span>)]
+TIME_LIMIT = <span class="tok-n">30.0</span>  <span class="tok-c"># seconds</span>
+PLAYER_START = (-<span class="tok-n">3.0</span>, <span class="tok-n">0.9</span>, <span class="tok-n">2.0</span>)  <span class="tok-c"># where level.ron puts the player</span>
+
+
+<span class="tok-k">def</span> <span class="tok-f">start</span>(entity, ctx):
+    <span class="tok-k">for</span> number, spot <span class="tok-k">in</span> <span class="tok-b">enumerate</span>(GEM_SPOTS, start=<span class="tok-n">1</span>):
+        ctx.scene.spawn(<span class="tok-s">&quot;prefabs/gem.prefab&quot;</span>, position=spot, name=<span class="tok-s">f&quot;Gem {number}&quot;</span>)
+    entity.attributes[<span class="tok-s">&quot;time_left&quot;</span>] = TIME_LIMIT
+    entity.attributes[<span class="tok-s">&quot;result&quot;</span>] = <span class="tok-s">&quot;&quot;</span>
+
+
+<span class="tok-k">def</span> <span class="tok-f">update</span>(entity, ctx):
+    gems = [e <span class="tok-k">for</span> e <span class="tok-k">in</span> ctx.scene <span class="tok-k">if</span> e.name.startswith(<span class="tok-s">&quot;Gem&quot;</span>)]
+    found = <span class="tok-b">sum</span>(<span class="tok-n">1</span> <span class="tok-k">for</span> gem <span class="tok-k">in</span> gems <span class="tok-k">if</span> gem.attributes.get(<span class="tok-s">&quot;collected&quot;</span>))
+
+    <span class="tok-k">if</span> <span class="tok-k">not</span> entity.attributes[<span class="tok-s">&quot;result&quot;</span>]:
+        entity.attributes[<span class="tok-s">&quot;time_left&quot;</span>] = <span class="tok-b">max</span>(<span class="tok-n">0.0</span>, entity.attributes[<span class="tok-s">&quot;time_left&quot;</span>] - ctx.time.delta)
+        <span class="tok-k">if</span> gems <span class="tok-k">and</span> found == <span class="tok-b">len</span>(gems):
+            entity.attributes[<span class="tok-s">&quot;result&quot;</span>] = <span class="tok-s">&quot;You found them all!&quot;</span>
+        <span class="tok-k">elif</span> entity.attributes[<span class="tok-s">&quot;time_left&quot;</span>] == <span class="tok-n">0.0</span>:
+            entity.attributes[<span class="tok-s">&quot;result&quot;</span>] = <span class="tok-s">&quot;Out of time!&quot;</span>
+    <span class="tok-k">elif</span> ctx.input.just_pressed(<span class="tok-s">&quot;r&quot;</span>):
+        play_again(entity, ctx, gems)
+
+    ctx.hud.text(<span class="tok-s">f&quot;Gems {found}/{len(GEM_SPOTS)}   Time {entity.attributes[&#x27;time_left&#x27;]:.0f}&quot;</span>,
+                 <span class="tok-n">16</span>, <span class="tok-n">16</span>, size=<span class="tok-n">24</span>)
+    <span class="tok-k">if</span> entity.attributes[<span class="tok-s">&quot;result&quot;</span>]:
+        ctx.hud.text(entity.attributes[<span class="tok-s">&quot;result&quot;</span>] + <span class="tok-s">&quot;   Press R to play again&quot;</span>, <span class="tok-n">16</span>, <span class="tok-n">52</span>, size=<span class="tok-n">24</span>)
+
+
+<span class="tok-k">def</span> <span class="tok-f">play_again</span>(entity, ctx, gems):
+    <span class="tok-k">for</span> gem <span class="tok-k">in</span> gems:
+        gem.attributes[<span class="tok-s">&quot;collected&quot;</span>] = <span class="tok-b">False</span>
+        gem.visible = <span class="tok-b">True</span>
+    ctx.scene[<span class="tok-s">&quot;Player&quot;</span>].transform.position = PLAYER_START
+    entity.attributes[<span class="tok-s">&quot;time_left&quot;</span>] = TIME_LIMIT
+    entity.attributes[<span class="tok-s">&quot;result&quot;</span>] = <span class="tok-s">&quot;&quot;</span></code></pre></div>
+<p>A few things to notice:</p>
+<ul><li><code>ctx.scene.spawn</code> makes a copy of the prefab at a spot and gives it a
+name. The copies appear on the next frame, and each one's <code>start</code> runs
+then. That's why the win check says <code>if gems and ...</code>: on the very
+first frame there are no gems yet.</li><li><code>ctx.time.delta</code> is how long the last frame took, in seconds.
+Subtracting it every frame makes a clock that runs at the same speed on
+every computer.</li><li><code>ctx.hud.text</code> draws text over the game, for this frame only. Drawing
+it every frame keeps it on screen.</li><li>Moving the player is just setting its position.</li></ul>
+<p>The script needs an entity to run on. Open <code>level.ron</code>, scroll to the
+end, and paste this just above the last <code>],</code> line:</p>
+<div class="codeblock" data-lang="ron"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>        (
+            name: <span class="tok-k">Some</span>(<span class="tok-s">&quot;Game&quot;</span>),
+            script: <span class="tok-k">Some</span>((
+                path: <span class="tok-s">&quot;scripts/game.py&quot;</span>,
+            )),
+        ),</code></pre></div>
+<p>(In Oberon: <strong>+ → Empty</strong>, rename it <code>Game</code>, then <strong>Add Component →
+Script…</strong> and type <code>scripts/game.py</code>.)</p>
+<p>Now <code>oberon run</code>. That's the whole game: the gems, the clock, winning,
+losing and playing again. Try changing <code>TIME_LIMIT</code>, or adding a spot to
+<code>GEM_SPOTS</code>.</p>
+<h2 id="5-break-it-on-purpose-3-min">5. Break it on purpose (3 min)<a class="anchor" href="#5-break-it-on-purpose-3-min" aria-label="Link to this section">#</a></h2>
+<p>Everyone makes typos, so here's what one looks like. In
+<code>scripts/gem.py</code>, misspell the player's name:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>    player = ctx.scene[<span class="tok-s">&quot;Playr&quot;</span>]</code></pre></div>
+<p>Run <code>oberon run</code>. The game stops and says what went wrong, where, and
+what you probably meant:</p>
+<div class="codeblock"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>error in update(Gem 1):
+Traceback (most recent call last):
+  File &quot;scripts/gem.py&quot;, line 21, in update
+    player = ctx.scene[&quot;Playr&quot;]
+KeyError: no entity named &#x27;Playr&#x27;; did you mean &#x27;Player&#x27;?</code></pre></div>
+<p>Read it from the bottom up. The last line is the error, the lines above
+show which line of which file was running, and the first line says which
+entity's <code>update</code> it was. Put the name back, and it runs again:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>    player = ctx.scene[<span class="tok-s">&quot;Player&quot;</span>]</code></pre></div>
+<p>Many first mistakes come with a <code>hint:</code> line in plain words. For example:</p>
+<div class="table"><table><thead><tr><th>You wrote</th><th>The hint says</th></tr></thead><tbody><tr><td><code>entity.transform.position[1] = 2</code></td><td>positions, rotations and other vectors are tuples of numbers, which can't be changed in place: read them as <code>x, y, z = entity.transform.position</code> and set a whole new one, as in <code>entity.transform.position = (x + 1.0, y, z)</code></td></tr><tr><td><code>entity.state[&quot;score&quot;] += 1</code> in <code>update</code></td><td><code>entity.state</code> has no <code>&#x27;score&#x27;</code> yet (this script's own values): set it first, in <code>start()</code>, or read it with <code>entity.state.get(&#x27;score&#x27;, default)</code></td></tr><tr><td><code>math.sin(t)</code> with no <code>import math</code></td><td>add <code>import math</code> at the top of the file</td></tr><tr><td><code>def update(entity):</code></td><td>Oberon calls <code>update(entity, ctx)</code>, so write <code>def update(entity, ctx):</code></td></tr><tr><td><code>def udpate(entity, ctx):</code></td><td>(a warning when the script loads) <code>udpate()</code> looks like a misspelling of <code>update()</code>, so nothing calls it</td></tr></tbody></table></div>
+<p>In Oberon, errors show in the Console with the same hint, and the game
+keeps running. The broken script waits until you save a fix.</p>
+<h2 id="6-test-it-5-min">6. Test it (5 min)<a class="anchor" href="#6-test-it-5-min" aria-label="Link to this section">#</a></h2>
+<p>Playing by hand gets slow, so let the computer check the rules. Tests
+run the game with no window, press keys for you, and look at what
+happened. Make <code>tests/test_game.py</code>:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-s">&quot;&quot;&quot;Tests for Gem Dash. Run them with `oberon test`.&quot;&quot;&quot;</span>
+
+<span class="tok-k">import</span> os
+
+<span class="tok-k">from</span> automata.headless <span class="tok-k">import</span> run_report
+
+LEVEL = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), <span class="tok-s">&quot;level.ron&quot;</span>)
+
+
+<span class="tok-k">def</span> <span class="tok-f">test_walking_into_a_gem_collects_it</span>():
+    <span class="tok-c"># Hold W for a second: the player walks forward, into Gem 1.</span>
+    report = run_report(LEVEL, frames=<span class="tok-n">90</span>, input=[{<span class="tok-s">&quot;frame&quot;</span>: <span class="tok-n">1</span>, <span class="tok-s">&quot;hold&quot;</span>: <span class="tok-s">&quot;w&quot;</span>, <span class="tok-s">&quot;frames&quot;</span>: <span class="tok-n">60</span>}])
+    <span class="tok-k">assert</span> report[<span class="tok-s">&quot;ok&quot;</span>], report[<span class="tok-s">&quot;error&quot;</span>]
+    gems = {name: e[<span class="tok-s">&quot;attributes&quot;</span>][<span class="tok-s">&quot;collected&quot;</span>] <span class="tok-k">for</span> name, e <span class="tok-k">in</span> report[<span class="tok-s">&quot;entities&quot;</span>].items()
+            <span class="tok-k">if</span> name.startswith(<span class="tok-s">&quot;Gem&quot;</span>)}
+    <span class="tok-k">assert</span> gems == {<span class="tok-s">&quot;Gem 1&quot;</span>: <span class="tok-b">True</span>, <span class="tok-s">&quot;Gem 2&quot;</span>: <span class="tok-b">False</span>, <span class="tok-s">&quot;Gem 3&quot;</span>: <span class="tok-b">False</span>, <span class="tok-s">&quot;Gem 4&quot;</span>: <span class="tok-b">False</span>, <span class="tok-s">&quot;Gem 5&quot;</span>: <span class="tok-b">False</span>}
+
+
+<span class="tok-k">def</span> <span class="tok-f">test_the_clock_runs_out</span>():
+    report = run_report(LEVEL, frames=<span class="tok-n">31</span> * <span class="tok-n">60</span>)
+    game = report[<span class="tok-s">&quot;entities&quot;</span>][<span class="tok-s">&quot;Game&quot;</span>][<span class="tok-s">&quot;attributes&quot;</span>]
+    <span class="tok-k">assert</span> game == {<span class="tok-s">&quot;time_left&quot;</span>: <span class="tok-n">0.0</span>, <span class="tok-s">&quot;result&quot;</span>: <span class="tok-s">&quot;Out of time!&quot;</span>}</code></pre></div>
+<p><code>run_report</code> plays the level for some frames, with keys pressed when you
+say, then reports every entity as it ended up: its position and its
+attributes. 31 seconds of game take well under a second to test, because
+nothing waits for the screen. Run the tests:</p>
+<div class="codeblock" data-lang="sh"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>oberon test</code></pre></div>
+<p>All four should pass: these two and the two from <code>oberon new</code>. Now move
+<code>Gem 1</code> in <code>GEM_SPOTS</code> and run the tests again: the first one fails,
+because W doesn't lead to it any more. When a test fails after a change,
+either the change broke something or the test needs updating. Either way,
+you find out now rather than from a player.</p>
+<h2 id="7-share-it-3-min">7. Share it (3 min)<a class="anchor" href="#7-share-it-3-min" aria-label="Link to this section">#</a></h2>
+<div class="codeblock" data-lang="sh"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>oberon export --target linux      # or windows, or all</code></pre></div>
+<p>The game is in <code>build/</code>: a folder to zip up and send, and an archive
+that's already made. It runs on a computer without Oberon or Python
+installed. See <a href="../oberon/exporting.html">Exporting</a> for icons, the
+web, and Android.</p>
+<h2 id="where-next">Where next<a class="anchor" href="#where-next" aria-label="Link to this section">#</a></h2>
+<p>You've used the main pieces: scripts, prefabs, attributes, the HUD and
+tests. From here:</p>
+<ul><li><strong>Two more small games</strong> to read and change, each about 150 lines of
+script, with tests:
+<ul><li><a href="https://github.com/x017/automata/tree/main/examples/oberon/dodge_ball" rel="noopener"><code>dodge_ball</code></a>: dodge or jump the
+balls rolling across an arena, faster and faster. It adds lives,
+randomness, messages between scripts, and a best time that's saved.</li><li><a href="https://github.com/x017/automata/tree/main/examples/oberon/brick_break" rel="noopener"><code>brick_break</code></a>: the classic, in
+2D. It adds a paddle, a bouncing ball, levels, and a grid of spawned
+bricks.</li></ul></li><li><strong><a href="coin-collector.html">Coin collector</a></strong> builds a similar game in the
+editor, with save data and touch controls.</li><li><strong><a href="../oberon/scripting.html">The scripting reference</a></strong> covers everything
+<code>entity</code> and <code>ctx</code> can do.</li></ul>
+    </article>
+    <footer class="pager"><a class="prev" href="../getting-started.html"><small>Previous</small>Getting started</a><a class="next" href="index.html"><small>Next</small>All tutorials</a></footer>
+    <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/tutorials/first-game.md" rel="noopener">Edit this page on GitHub</a></p>
+  </main>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#1-make-the-project-3-min">1. Make the project (3 min)</a></li><li class="l2"><a href="#2-make-it-yours-2-min">2. Make it yours (2 min)</a></li><li class="l2"><a href="#3-a-gem-6-min">3. A gem (6 min)</a></li><li class="l2"><a href="#4-the-rules-8-min">4. The rules (8 min)</a></li><li class="l2"><a href="#5-break-it-on-purpose-3-min">5. Break it on purpose (3 min)</a></li><li class="l2"><a href="#6-test-it-5-min">6. Test it (5 min)</a></li><li class="l2"><a href="#7-share-it-3-min">7. Share it (3 min)</a></li><li class="l2"><a href="#where-next">Where next</a></li></ul></nav></aside>
+</div>
+</body>
+</html>

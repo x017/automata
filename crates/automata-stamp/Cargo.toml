@@ -1,0 +1,15 @@
+[package]
+name = "automata-stamp"
+description = "Build-script helper: stamps a crate with which build of the AUTOMATA engine it is (commit time and a hash of the engine sources)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+# No dependencies: it runs inside build scripts.
+[dependencies]

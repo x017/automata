@@ -1,0 +1,26 @@
+// Export settings for automata-cli and Oberon (Build → Build Settings).
+// Players can only join a game with the same name and version.
+BuildConfig(
+    name: "Co-op Crates",
+    version: "0.1.0",
+    start_scene: Some("level.ron"),
+    main_script: None,
+    resolution: (1280, 720),
+    targets: [
+        Linux,
+        Windows,
+        Server,
+    ],
+    output: "build",
+    archive: true,
+    exclude: [
+        "tests/",
+        "build_level.py",
+    ],
+    // The dedicated server (`automata-cli build --target server`).
+    server: (
+        port: 7777,
+        max_players: 4,
+        name: "",
+    ),
+)

@@ -1,0 +1,33 @@
+[package]
+name = "automata-video"
+description = "AUTOMATA video: AV1 in WebM or IVF, decoded with rav1d, with Vorbis sound tracks."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+# The workspace's lints, except `unsafe_code`: rav1d's API is dav1d's C
+# interface, so the one module that calls it (`av1`) allows unsafe code,
+# with each block explained. Everything else denies it.
+[lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+cast_precision_loss = "allow"
+module_name_repetitions = "allow"
+similar_names = "allow"
+
+[dependencies]
+rav1d.workspace = true
+# `EAGAIN`, which rav1d returns (rav1d depends on it too).
+libc = "0.2"
+symphonia-core.workspace = true
+symphonia-codec-vorbis.workspace = true
+thiserror.workspace = true
+tracing.workspace = true

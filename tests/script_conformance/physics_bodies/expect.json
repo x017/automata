@@ -1,0 +1,13 @@
+{
+  "frames": 24,
+  "entities": {
+    "Probe": {
+      "attributes": {
+        "gravity_y": -9.81, "bodies": 3, "bodies_2d": 0, "ground": "", "zone": 0.0,
+        "ray": "Crate", "overlap": "Crate", "cast": "Crate",
+        "vx": 2.0, "vx_after": 0.0, "gravity_after": -2.0, "ball_slower": true,
+        "vz": 1.0, "done": true
+      }
+    }
+  }
+}

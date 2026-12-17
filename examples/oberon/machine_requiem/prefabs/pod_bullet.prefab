@@ -1,0 +1,53 @@
+(
+    version: 1,
+    entities: [
+        (
+            name: Some("Pod Bullet"),
+            transform: Some((
+                position: (0.0, 0.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (0.16, 0.16, 0.16),
+            )),
+            mesh_visual: Some((
+                primitive: Sphere(
+                    size: 1.0,
+                ),
+                color: (0.6, 0.9, 1.0, 1.0),
+                surface: (
+                    roughness: Some(0.2),
+                    metallic: Some(0.0),
+                    emissive: (0.3, 0.8, 1.0),
+                    emissive_strength: 4.0,
+                    glow_light: 1.5,
+                ),
+            )),
+            projectile: Some((
+                name: "pod",
+                radius: 0.1,
+                speed: 34.0,
+                gravity: 0.0,
+                drag: 0.0,
+                lifetime: 1.4,
+                range: 0.0,
+                homing: 180.0,
+                on_contact: Vanish,
+                bounces: 3,
+                restitution: 0.6,
+                align: true,
+                push: 0.0,
+                layer: "PlayerHits",
+                collides_with: Some([
+                    "Default",
+                    "Enemies",
+                ]),
+            )),
+            attributes: {
+                "damage": Int(7),
+                "team": Text("pod"),
+            },
+            script: Some((
+                path: "scripts/bullet.py",
+            )),
+        ),
+    ],
+)

@@ -1,0 +1,11 @@
+{
+  "frames": 10,
+  "entities": {
+    "Probe": {
+      "attributes": {
+        "floor_edge": 0.0, "floor_out": -1.0, "block": 1.0,
+        "block_grown": 3.0, "block_side": 3.0, "done": true
+      }
+    }
+  }
+}

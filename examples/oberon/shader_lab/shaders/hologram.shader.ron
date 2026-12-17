@@ -1,0 +1,48 @@
+// A shader graph: nodes that compile to a material shader (fn material)
+// or a post effect (fn post). Inputs link to other nodes by id ("noise",
+// "tint.rgb") or hold numbers; param nodes are the shader numbers (p0, p1)
+// a material or Post Shader sets.
+(
+    kind: material,
+    nodes: [
+        (id: "colour", op: "param", name: "Colour", value: [0.25, 0.85, 1.0], at: (-1040.0, -100.0)),
+        (id: "lines_per_metre", op: "param", name: "Scanlines per Metre", value: [7.0], at: (-1820.0, 220.0)),
+        (id: "flicker", op: "param", name: "Flicker", value: [0.5], at: (-1040.0, -500.0)),
+        (id: "rim", op: "fresnel", inputs: {"power": 2.0}, at: (-1300.0, 100.0)),
+        (id: "position", op: "input", name: "position", at: (-1820.0, -180.0)),
+        (id: "clock", op: "time", at: (-2080.0, -80.0)),
+        (id: "rise", op: "multiply", inputs: {"a": "clock", "b": 0.6}, at: (-1820.0, 20.0)),
+        (id: "height", op: "subtract", inputs: {"a": "position.y", "b": "rise"}, at: (-1560.0, -100.0)),
+        (id: "frequency", op: "multiply", inputs: {"a": "lines_per_metre", "b": 6.2832}, at: (-1560.0, 100.0)),
+        (id: "phase", op: "multiply", inputs: {"a": "height", "b": "frequency"}, at: (-1300.0, -100.0)),
+        (id: "wave", op: "sin", inputs: {"a": "phase"}, at: (-1040.0, 80.0)),
+        (id: "lines", op: "remap", inputs: {"from_min": -1.0, "to_min": 0.55, "x": "wave"}, at: (-780.0, -120.0)),
+        (id: "frames", op: "multiply", inputs: {"a": "clock", "b": 24.0}, at: (-1820.0, -380.0)),
+        (id: "frame", op: "floor", inputs: {"a": "frames"}, at: (-1560.0, -280.0)),
+        (id: "chance", op: "random", inputs: {"a": "frame"}, at: (-1300.0, -280.0)),
+        (id: "drop", op: "step", inputs: {"edge": 0.93, "x": "chance"}, at: (-1040.0, -320.0)),
+        (id: "dip", op: "multiply", inputs: {"a": "drop", "b": "flicker"}, at: (-780.0, -320.0)),
+        (id: "steady", op: "one_minus", inputs: {"a": "dip"}, at: (-520.0, -180.0)),
+        (id: "rim_glow", op: "remap", inputs: {"to_max": 2.25, "to_min": 0.25, "x": "rim"}, at: (-1040.0, 260.0)),
+        (id: "glow", op: "multiply", inputs: {"a": "colour", "b": "rim_glow"}, at: (-780.0, 140.0)),
+        (id: "scanned", op: "multiply", inputs: {"a": "glow", "b": "lines"}, at: (-520.0, 0.0)),
+        (id: "light", op: "multiply", inputs: {"a": "scanned", "b": "steady"}, at: (-260.0, 140.0)),
+        (id: "dim", op: "multiply", inputs: {"a": "colour", "b": 0.1}, at: (-260.0, -320.0)),
+        (id: "see_through", op: "remap", inputs: {"to_max": 0.85, "to_min": 0.35, "x": "rim"}, at: (-260.0, -120.0)),
+    ],
+    output: {
+        "alpha": "see_through",
+        "color": "dim",
+        "emissive": "light",
+        "metallic": 0.0,
+        "roughness": 0.2,
+    },
+    output_at: (0.0, -80.0),
+    groups: [
+        (title: "Scanlines", nodes: ["position", "rise", "height", "frequency", "phase", "wave", "lines"]),
+        (title: "Flicker", nodes: ["frames", "frame", "chance", "drop", "dip", "steady"]),
+    ],
+    comments: [
+        (text: "Brightest at the rim, see-through in the middle", at: (-780.0, -640.0)),
+    ],
+)

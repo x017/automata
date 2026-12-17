@@ -1,0 +1,11 @@
+{
+  "frames": 45,
+  "entities": {
+    "Keeper": {
+      "attributes": {
+        "hash_hex": true, "pending": true, "taken": true, "fell": true,
+        "rewound": true, "back_up": true, "replayed": true, "bad_restore": "TypeError"
+      }
+    }
+  }
+}

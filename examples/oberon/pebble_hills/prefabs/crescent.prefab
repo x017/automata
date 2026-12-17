@@ -1,0 +1,53 @@
+(
+    version: 2,
+    entities: [
+        (
+            name: Some("Crescent"),
+            transform: Some((
+                position: (0.0, 0.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            sprite: Some((
+                image: "sprites/props.png",
+                size: (1.0, 1.0),
+                color: (1.0, 1.0, 1.0, 1.0),
+                flip_x: false,
+                flip_y: false,
+                pixelated: true,
+                layer: 2,
+                columns: 8,
+                rows: 1,
+                frame: 1,
+            )),
+            rigid_body: Some((
+                body_type: Dynamic,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_2d: Some((
+                shape: Polygon(
+                    points: [
+                        (0.1875, -0.4375),
+                        (0.4375, -0.1875),
+                        (0.4375, 0.1875),
+                        (0.3125, 0.1875),
+                        (0.1875, 0.0),
+                        (-0.1875, 0.0),
+                        (-0.3125, 0.1875),
+                        (-0.4375, 0.1875),
+                        (-0.375, -0.3125),
+                        (-0.1875, -0.4375),
+                    ],
+                ),
+                density: 1.0,
+                friction: 0.8,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+    ],
+)

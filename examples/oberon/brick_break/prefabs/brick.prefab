@@ -1,0 +1,28 @@
+(
+    version: 2,
+    entities: [
+        (
+            name: Some("Brick"),
+            transform: Some((
+                position: (0.0, 0.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            sprite: Some((
+                image: "",
+                size: (1.4, 0.5),
+                color: (1.0, 1.0, 1.0, 1.0),
+                flip_x: false,
+                flip_y: false,
+                pixelated: true,
+                layer: 1,
+                columns: 1,
+                rows: 1,
+                frame: 0,
+            )),
+            script: Some((
+                path: "scripts/brick.py",
+            )),
+        ),
+    ],
+)

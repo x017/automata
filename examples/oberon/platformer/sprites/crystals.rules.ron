@@ -1,0 +1,6 @@
+TileRules(
+    name: "Crystals",
+    rules: [
+        TileRule(pattern: ["???", "?*?", "???"], tiles: [57, 58, 59], weights: [3.0, 2.0, 1.0]),
+    ],
+)

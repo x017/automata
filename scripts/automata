@@ -1,0 +1,196 @@
+#!/bin/sh
+# automata: the AUTOMATA developer command.
+#
+# The engine's command line (automata-cli) plus this checkout's Python
+# environment, in one command:
+#
+#   automata build [ARGS…]     python scripts/build.py ARGS… (default: --release)
+#   automata test              the Rust and Python test suites
+#   automata check             the fmt / clippy / doc gates
+#   automata venv […]          this checkout's .venv (see `automata venv help`)
+#   automata python [ARGS…]    run Python from the .venv
+#   automata pip [ARGS…]       pip into the .venv
+#   automata …                 anything else goes to automata-cli
+#
+# Project environments (a game's own .venv) are Oberon's: `oberon venv`,
+# `oberon projects`, `oberon pythons`.
+#
+# scripts/install-dev.sh links this into ~/.local/bin as `automata`.
+# AUTOMATA_VENV picks another environment.
+
+set -eu
+
+# Where this script really is (following the link install-dev.sh made).
+self=$0
+while [ -L "$self" ]; do
+    dir=$(cd -P "$(dirname "$self")" && pwd)
+    self=$(readlink "$self")
+    case $self in
+    /*) ;;
+    *) self=$dir/$self ;;
+    esac
+done
+repo=$(cd -P "$(dirname "$self")/.." && pwd)
+venv=${AUTOMATA_VENV:-$repo/.venv}
+py=$venv/bin/python
+sys_python=${AUTOMATA_SYSTEM_PYTHON:-python3}
+
+say() { printf '%s\n' "$*"; }
+die() {
+    printf 'automata: %s\n' "$*" >&2
+    exit 1
+}
+
+usage() {
+    cat <<'EOF'
+automata: the AUTOMATA developer command.
+
+usage: automata COMMAND [ARGS…]
+  build [ARGS…]     build the engine and Python bindings (scripts/build.py;
+                    defaults to --release)
+  test              run the Rust and Python test suites
+  check             run the fmt / clippy / doc gates
+  venv [SUB]        this checkout's Python environment:
+                      info      what it is and what's installed (default)
+                      path      print its folder
+                      shell     a shell with it active
+                      python    run its Python
+                      pip       pip into it
+                      update    rebuild the wheel and reinstall it
+                      remove    delete it (asks)
+  python [ARGS…]    run Python from the .venv
+  pip [ARGS…]       pip into the .venv
+  doctor            show what this checkout is set up with
+  …                 anything else goes to automata-cli (try `automata schema --list`)
+
+A game's own environment is Oberon's: oberon venv, oberon projects, oberon pythons.
+AUTOMATA_VENV picks another environment than this checkout's .venv.
+EOF
+}
+
+need_venv() {
+    [ -x "$py" ] || die "no Python environment at $venv yet; run: automata venv update"
+}
+
+venv_info() {
+    say "venv:   $venv"
+    if [ -x "$py" ]; then
+        say "python: $("$py" -c 'import platform, sys; print(platform.python_implementation(), platform.python_version(), "(" + sys.executable + ")")' 2>&1)"
+        "$py" - "$venv" <<'PY'
+import importlib.metadata as metadata
+import sys
+
+for name in ("automata-engine", "maturin", "pytest"):
+    try:
+        print(f"{name:<15} {metadata.version(name)}")
+    except metadata.PackageNotFoundError:
+        print(f"{name:<15} not installed")
+PY
+    else
+        say "python: not made yet (automata venv update)"
+    fi
+}
+
+venv_update() {
+    exec "$sys_python" "$repo/scripts/build.py" --release --skip-rust
+}
+
+venv_remove() {
+    [ -d "$venv" ] || {
+        say "nothing to remove: $venv doesn't exist"
+        return 0
+    }
+    printf 'Remove %s? [y/N] ' "$venv"
+    read -r answer || answer=""
+    case $answer in
+    y | Y | yes | YES) rm -rf "$venv" && say "removed $venv" ;;
+    *) say "kept" ;;
+    esac
+}
+
+venv_command() {
+    sub=${1:-info}
+    [ $# -gt 0 ] && shift
+    case $sub in
+    info) venv_info ;;
+    path) say "$venv" ;;
+    shell)
+        need_venv
+        PATH="$venv/bin:$PATH" exec "${SHELL:-/bin/sh}"
+        ;;
+    python)
+        need_venv
+        exec "$py" "$@"
+        ;;
+    pip)
+        need_venv
+        exec "$py" -m pip "$@"
+        ;;
+    update | create)
+        venv_update
+        ;;
+    remove)
+        venv_remove
+        ;;
+    help | -h | --help) usage ;;
+    *) die "unknown venv command '$sub' (try: automata venv help)" ;;
+    esac
+}
+
+cli() {
+    if [ -n "${AUTOMATA_CLI:-}" ]; then
+        exec "$AUTOMATA_CLI" "$@"
+    fi
+    for candidate in "$repo/target/release/automata-cli" \
+        "$repo/target/debug/automata-cli"; do
+        if [ -x "$candidate" ]; then
+            exec "$candidate" "$@"
+        fi
+    done
+    found=$(command -v automata-cli || true)
+    [ -n "$found" ] || die "automata-cli isn't built or on PATH (run: automata build)"
+    exec "$found" "$@"
+}
+
+doctor() {
+    say "checkout: $repo"
+    say "shell:    ${SHELL:-unknown}"
+    venv_info
+    if [ -x "$repo/target/release/oberon" ]; then
+        say "oberon:   $("$repo/target/release/oberon" --version 2>&1 | head -n1)"
+    else
+        say "oberon:   not built (automata build)"
+    fi
+    desktop="${XDG_DATA_HOME:-$HOME/.local/share}/applications/oberon.desktop"
+    if [ -f "$desktop" ]; then
+        say "menu:     $desktop"
+    else
+        say "menu:     no Oberon desktop entry (scripts/install-dev.sh makes one)"
+    fi
+}
+
+command=${1:-help}
+[ $# -gt 0 ] && shift
+case $command in
+build)
+    # build.py with no stage flags builds engine + wheel; default to release.
+    case " $* " in
+    *" --release "*) exec "$sys_python" "$repo/scripts/build.py" "$@" ;;
+    *) exec "$sys_python" "$repo/scripts/build.py" --release "$@" ;;
+    esac
+    ;;
+test) exec "$sys_python" "$repo/scripts/build.py" --test "$@" ;;
+check) exec "$sys_python" "$repo/scripts/build.py" --check "$@" ;;
+venv) venv_command "$@" ;;
+python)
+    need_venv
+    exec "$py" "$@"
+    ;;
+pip)
+    need_venv
+    exec "$py" -m pip "$@"
+    ;;
+doctor) doctor ;;
+help | -h | --help) usage ;;
+*) cli "$command" "$@" ;;
+esac

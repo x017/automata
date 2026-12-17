@@ -1,0 +1,14 @@
+{
+  "frames": 7,
+  "entities": {
+    "Cam": {
+      "attributes": {
+        "first": "Middle", "no_sight_check": "Hidden",
+        "stepped": "Right", "past_last": true, "left_of_middle": "Left",
+        "hidden_seen": false, "right_seen": true,
+        "middle_right_of_centre": true, "behind": true,
+        "fits": true, "target_x": 0.5
+      }
+    }
+  }
+}

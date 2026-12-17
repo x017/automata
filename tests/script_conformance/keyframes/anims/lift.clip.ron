@@ -1,0 +1,69 @@
+// A keyframe clip: tracks of keys by property path, played by an
+// Animation component that lists it in clip_files (as "lift").
+(
+    looping: false,
+    tracks: [
+        (
+            property: "transform.position",
+            keys: [
+                (
+                    time: 0.0,
+                    value: (0.0, 0.0, 0.0),
+                ),
+                (
+                    time: 1.0,
+                    value: (0.0, 2.0, 0.0),
+                ),
+            ],
+        ),
+        (
+            property: "transform.rotation",
+            keys: [
+                (
+                    time: 0.0,
+                    value: (0.0, 0.0, 0.0),
+                    ease: "smooth",
+                ),
+                (
+                    time: 1.0,
+                    value: (0.0, 90.0, 0.0),
+                ),
+            ],
+        ),
+        (
+            property: "attributes.floor",
+            keys: [
+                (
+                    time: 0.0,
+                    value: 0.0,
+                    ease: "out_cubic",
+                ),
+                (
+                    time: 1.0,
+                    value: 3.0,
+                ),
+            ],
+        ),
+        (
+            target: "Lamp",
+            property: "transform.scale",
+            keys: [
+                (
+                    time: 0.0,
+                    value: (1.0, 1.0, 1.0),
+                    ease: "out_quad",
+                ),
+                (
+                    time: 1.0,
+                    value: (2.0, 2.0, 2.0),
+                ),
+            ],
+        ),
+    ],
+    events: [
+        (
+            time: 1.0,
+            name: "arrived",
+        ),
+    ],
+)

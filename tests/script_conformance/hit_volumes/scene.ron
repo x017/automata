@@ -1,0 +1,51 @@
+(
+    version: 2,
+    entities: [
+        (
+            name: Some("Dummy"),
+            transform: Some((
+                position: (0.0, 0.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (0.1, 2.0, 2.0),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Fist"),
+            transform: Some((
+                position: (-5.0, 0.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            hit_volume: Some((
+                name: "jab",
+                shape: Sphere(
+                    radius: 0.1,
+                ),
+            )),
+            script: Some((
+                path: "fist.py",
+            )),
+        ),
+        (
+            name: Some("Watcher"),
+            transform: Some((
+                position: (0.0, 5.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            script: Some((
+                path: "watcher.py",
+            )),
+        ),
+    ],
+)

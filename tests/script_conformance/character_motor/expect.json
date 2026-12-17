@@ -1,0 +1,21 @@
+{
+  "frames": 46,
+  "entities": {
+    "Walker": {
+      "attributes": {
+        "speed_before": 5.0, "speed_after": 6.0, "store_speed": 6.0, "air_control": 1.0, "moving_x": 1.0, "moving_z": 0.0,
+        "grounded": true, "at_speed": true, "went_right": true, "faces_right": true,
+        "in_the_air": true, "rising": true, "jump_speed": 7.0
+      }
+    },
+    "Runner": {
+      "attributes": {
+        "speed": 6.0, "turn_speed": 0.0, "grounded": true, "at_speed": true,
+        "went_left": true, "flat": true, "upright": true
+      }
+    },
+    "Watcher": {
+      "attributes": {"no_motor": true, "can_ask_another": true}
+    }
+  }
+}

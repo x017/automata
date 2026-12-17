@@ -1,0 +1,286 @@
+(
+    version: 2,
+    entities: [
+        (
+            name: Some("Sun"),
+            transform: Some((
+                position: (0.0, 6.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            directional_light: Some((
+                direction: (-0.4, -1.0, -0.3),
+                color: (1.0, 0.96, 0.88),
+                ambient: 0.35,
+                shadows: true,
+            )),
+            environment: Some((
+                sky_color: (0.75, 0.85, 1.0),
+                ground_color: (0.45, 0.4, 0.35),
+                background: (0.55, 0.68, 0.85),
+                exposure: 1.1,
+                tonemapping: Aces,
+                fog: true,
+                fog_color: (0.55, 0.68, 0.85),
+                fog_density: 0.012,
+                fog_start: 10.0,
+                sky: true,
+                zenith_color: (0.16, 0.34, 0.78),
+                sun_size: 2.0,
+                sun_glow: 1.0,
+                clouds: 0.35,
+                lens_flare: 1.0,
+                ambient_occlusion: 1.0,
+                fog_height: 2.0,
+                fog_falloff: 0.15,
+                fog_sun: 0.5,
+                god_rays: 0.5,
+                depth_of_field: 0.0,
+                focus_distance: 0.0,
+                focus_range: 1.0,
+                toon_bands: 0,
+                toon_softness: 0.15,
+                shadow_tint: (1.0, 1.0, 1.0),
+                rim_light: 0.0,
+                painted_sky: false,
+                outline: 0.0,
+                outline_color: (0.05, 0.04, 0.06),
+                pixelate: 0.0,
+                palette: 0,
+                post: (
+                    bloom: 1.0,
+                    contrast: 1.0,
+                    saturation: 1.0,
+                    temperature: 0.0,
+                    tint: 0.0,
+                    lift: (0.0, 0.0, 0.0),
+                    gamma: (1.0, 1.0, 1.0),
+                    gain: (1.0, 1.0, 1.0),
+                    vignette: 0.0,
+                    grain: 0.0,
+                    chromatic_aberration: 0.0,
+                ),
+                wind: 0.0,
+                wind_direction: 0.0,
+            )),
+        ),
+        (
+            name: Some("Ground"),
+            transform: Some((
+                position: (0.0, -0.1, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (20.0, 0.2, 20.0),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.16, 0.17, 0.2, 1.0),
+            )),
+            rigid_body: Some((
+                body_type: Static,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (1.0, 1.0, 1.0),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Cube"),
+            transform: Some((
+                position: (0.0, 0.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.62, 0.78, 1.0, 1.0),
+            )),
+        ),
+        (
+            name: Some("Player"),
+            transform: Some((
+                position: (-3.0, 0.9, 2.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (0.8, 1.6, 0.8),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (1.0, 0.56, 0.24, 1.0),
+            )),
+            rigid_body: Some((
+                body_type: KinematicPosition,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (1.0, 1.0, 1.0),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+            character_controller: Some((
+                mode: Normal,
+                max_slope_climb_angle: 0.7853982,
+                min_slope_slide_angle: 0.5235988,
+                autostep_height: None,
+                snap_to_ground: Some(0.3),
+                offset: 0.05,
+                slide: true,
+            )),
+            character_velocity: Some((
+                velocity: (0.0, 0.0, 0.0),
+            )),
+            character_motor: Some((
+                speed: 7.0,
+                acceleration: 40.0,
+                deceleration: 60.0,
+                air_control: 0.4,
+                turn_speed: 14.0,
+                jump_speed: 7.0,
+                gravity: 20.0,
+                max_fall_speed: 50.0,
+                coyote_time: 0.1,
+                jump_buffer: 0.12,
+            )),
+            script: Some((
+                path: "scripts/player.py",
+            )),
+        ),
+        (
+            name: Some("Crate 1"),
+            transform: Some((
+                position: (2.5, 0.5, -1.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.78, 0.62, 0.4, 1.0),
+            )),
+            rigid_body: Some((
+                body_type: Dynamic,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (1.0, 1.0, 1.0),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Crate 2"),
+            transform: Some((
+                position: (2.5, 1.5, -1.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.78, 0.62, 0.4, 1.0),
+            )),
+            rigid_body: Some((
+                body_type: Dynamic,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (1.0, 1.0, 1.0),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Crate 3"),
+            transform: Some((
+                position: (2.6, 2.5, -0.9),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Cube(
+                    size: 1.0,
+                ),
+                color: (0.78, 0.62, 0.4, 1.0),
+            )),
+            rigid_body: Some((
+                body_type: Dynamic,
+                gravity_scale: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_3d: Some((
+                shape: Cuboid(
+                    extents: (1.0, 1.0, 1.0),
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Camera"),
+            transform: Some((
+                position: (-3.0, 4.0, 10.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            camera_3d: Some((
+                position: (-3.0, 4.0, 10.0),
+                target: (-3.0, 1.0, 2.0),
+                up: (0.0, 1.0, 0.0),
+                fov_y_degrees: 60.0,
+                near: 0.1,
+                far: 1000.0,
+            )),
+        ),
+        (
+            name: Some("Game"),
+            script: Some((
+                path: "scripts/game.py",
+            )),
+        ),
+    ],
+)

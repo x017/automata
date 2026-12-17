@@ -1,0 +1,51 @@
+// A shader graph: nodes that compile to a material shader (fn material)
+// or a post effect (fn post). Inputs link to other nodes by id ("noise",
+// "tint.rgb") or hold numbers; param nodes are the shader numbers (p0, p1)
+// a material or Post Shader sets.
+(
+    kind: material,
+    nodes: [
+        (id: "amount", op: "param", name: "Amount", value: [0.0], at: (-2080.0, -100.0)),
+        (id: "speed", op: "param", name: "Speed", value: [0.6], at: (-2860.0, 200.0)),
+        (id: "size", op: "param", name: "Noise Size", value: [3.0], at: (-2860.0, -360.0)),
+        (id: "edge_colour", op: "param", name: "Edge Colour", value: [1.0, 0.45, 0.1], at: (-1040.0, -60.0)),
+        (id: "edge_brightness", op: "param", name: "Edge Brightness", value: [6.0], at: (-1040.0, 120.0)),
+        (id: "position", op: "input", name: "position", at: (-2860.0, -180.0)),
+        (id: "p", op: "multiply", inputs: {"a": "position", "b": "size"}, at: (-2600.0, -200.0)),
+        (id: "coarse", op: "noise", inputs: {"p": "p"}, at: (-2080.0, -520.0)),
+        (id: "p_fine", op: "multiply", inputs: {"a": "p", "b": 2.7}, at: (-2340.0, -180.0)),
+        (id: "fine", op: "noise", inputs: {"p": "p_fine"}, at: (-2080.0, -320.0)),
+        (id: "coarse_part", op: "multiply", inputs: {"a": "coarse", "b": 0.7}, at: (-1820.0, -300.0)),
+        (id: "fine_part", op: "multiply", inputs: {"a": "fine", "b": 0.3}, at: (-1820.0, -100.0)),
+        (id: "pattern", op: "add", inputs: {"a": "coarse_part", "b": "fine_part"}, at: (-1560.0, -200.0)),
+        (id: "clock", op: "time", at: (-2860.0, 20.0)),
+        (id: "swing_angle", op: "multiply", inputs: {"a": "clock", "b": "speed"}, at: (-2600.0, 20.0)),
+        (id: "swing", op: "sin", inputs: {"a": "swing_angle"}, at: (-2340.0, 20.0)),
+        (id: "to_and_fro", op: "remap", inputs: {"from_min": -1.0, "x": "swing"}, at: (-2080.0, 80.0)),
+        (id: "moving", op: "step", inputs: {"edge": 0.0001, "x": "speed"}, at: (-2080.0, 340.0)),
+        (id: "gone", op: "mix", inputs: {"a": "amount", "b": "to_and_fro", "t": "moving"}, at: (-1820.0, 100.0)),
+        (id: "threshold", op: "multiply", inputs: {"a": "gone", "b": 1.05}, at: (-1560.0, 20.0)),
+        (id: "edge", op: "subtract", inputs: {"a": "pattern", "b": "threshold"}, at: (-1300.0, -80.0)),
+        (id: "kept", op: "step", inputs: {"edge": 0.0, "x": "edge"}, at: (-260.0, 120.0)),
+        (id: "near", op: "smoothstep", inputs: {"from": 0.0, "to": 0.06, "x": "edge"}, at: (-1040.0, -280.0)),
+        (id: "glow", op: "one_minus", inputs: {"a": "near"}, at: (-780.0, -180.0)),
+        (id: "edge_light", op: "multiply", inputs: {"a": "edge_colour", "b": "edge_brightness"}, at: (-780.0, 0.0)),
+        (id: "burn", op: "multiply", inputs: {"a": "edge_light", "b": "glow"}, at: (-520.0, -80.0)),
+        (id: "emissive_in", op: "input", name: "emissive", at: (-520.0, 120.0)),
+        (id: "light", op: "add", inputs: {"a": "emissive_in", "b": "burn"}, at: (-260.0, -80.0)),
+        (id: "base", op: "input", name: "color", at: (-520.0, -280.0)),
+        (id: "charred", op: "multiply", inputs: {"a": "base.rgb", "b": "near"}, at: (-260.0, -300.0)),
+    ],
+    output: {
+        "color": "charred",
+        "cutout": "kept",
+        "emissive": "light",
+    },
+    output_at: (0.0, -80.0),
+    groups: [
+        (title: "Pattern", nodes: ["position", "p", "coarse", "p_fine", "fine", "coarse_part", "fine_part", "pattern"]),
+    ],
+    comments: [
+        (text: "Cut out where the pattern is below the amount gone", at: (-520.0, -600.0)),
+    ],
+)

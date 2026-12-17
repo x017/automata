@@ -1,0 +1,57 @@
+(
+    version: 2,
+    entities: [
+        (
+            name: Some("Doorway"),
+            transform: Some((
+                position: (6.0, 1.5, 30.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.7, 0.66, 0.6, 1.0),
+            )),
+            block: Some((
+                kind: Arch(
+                    thickness: 0.5,
+                    sides: 16,
+                ),
+                size: (4.0, 3.0, 0.5),
+            )),
+        ),
+        (
+            name: Some("Door End L"),
+            transform: Some((
+                position: (-2.0, -1.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Doorway",
+            )),
+        ),
+        (
+            name: Some("Door End R"),
+            transform: Some((
+                position: (2.0, -1.5, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Doorway",
+            )),
+        ),
+    ],
+)

@@ -1,0 +1,131 @@
+// Control Room's scanner, made in Oberon's UI editor. scripts/console.py
+// reaches its widgets by name: it draws "radar" (a Custom widget) with
+// on_draw, fills in "contacts" and "signal", and plays "pulse" when a
+// contact shows up. "intro" plays by itself when the screen is shown.
+(
+    format: "automata-ui",
+    version: 1,
+    design_size: (1280.0, 720.0),
+    hud: true,
+    modal: false,
+    pause: false,
+    escape: false,
+    theme: (
+        button: Some((0.07, 0.16, 0.2, 0.9)),
+        hover: Some((0.12, 0.3, 0.34, 0.95)),
+        accent: Some((0.3, 0.88, 0.78, 1.0)),
+        text_size: Some(18.0),
+    ),
+    nodes: [
+        (
+            kind: Stack,
+            name: "panel",
+            anchor: "top_left",
+            x: 24.0,
+            y: 24.0,
+            width: Some(320.0),
+            height: Some(372.0),
+            children: [
+                (
+                    kind: Image,
+                    name: "frame",
+                    text: "ui/panel.png",
+                    width: Some(320.0),
+                    height: Some(372.0),
+                    fit: "slice",
+                    slice: 8.0,
+                ),
+                (
+                    kind: Column,
+                    padding: 20.0,
+                    gap: 8.0,
+                    children: [
+                        (kind: Label, name: "title", text: "SECTOR SCAN", size: Some(20.0)),
+                        (kind: Custom, name: "radar", width: Some(280.0), height: Some(240.0)),
+                        (kind: Label, name: "contacts", text: "CONTACTS 0"),
+                        (kind: Progress, name: "signal", text: "SIGNAL {percent}%", width: Some(280.0), height: Some(16.0)),
+                    ],
+                ),
+            ],
+        ),
+        (
+            kind: Label,
+            name: "alert",
+            text: "CONTACT",
+            anchor: "top",
+            y: 40.0,
+            size: Some(32.0),
+            align: "center",
+            color: Some((1.0, 0.45, 0.3, 1.0)),
+            visible: false,
+        ),
+        (
+            kind: Button,
+            name: "ping",
+            text: "PING  [SPACE]",
+            anchor: "bottom_right",
+            x: 24.0,
+            y: 40.0,
+            width: Some(200.0),
+            height: Some(48.0),
+        ),
+    ],
+    animations: [
+        (
+            name: "intro",
+            length: 0.7,
+            tracks: [
+                (
+                    target: "panel",
+                    property: "x",
+                    keys: [
+                        (time: 0.0, value: -360.0, ease: "out_back"),
+                        (time: 0.6, value: 0.0),
+                    ],
+                ),
+                (
+                    target: "panel",
+                    property: "opacity",
+                    keys: [
+                        (time: 0.0, value: 0.0, ease: "out_quad"),
+                        (time: 0.4, value: 1.0),
+                    ],
+                ),
+                (
+                    target: "ping",
+                    property: "y",
+                    keys: [
+                        (time: 0.0, value: 120.0),
+                        (time: 0.3, value: 120.0, ease: "out_cubic"),
+                        (time: 0.7, value: 0.0),
+                    ],
+                ),
+            ],
+        ),
+        (
+            name: "pulse",
+            looping: true,
+            length: 0.8,
+            tracks: [
+                (
+                    target: "alert",
+                    property: "scale",
+                    keys: [
+                        (time: 0.0, value: 1.0, ease: "out_quad"),
+                        (time: 0.2, value: 1.18, ease: "in_out_sine"),
+                        (time: 0.8, value: 1.0),
+                    ],
+                ),
+                (
+                    target: "alert",
+                    property: "color",
+                    keys: [
+                        (time: 0.0, value: (1.0, 0.85, 0.4, 1.0), ease: "out_quad"),
+                        (time: 0.4, value: (1.0, 0.45, 0.3, 1.0)),
+                    ],
+                ),
+            ],
+        ),
+    ],
+    show_animation: "intro",
+)

@@ -1,0 +1,359 @@
+{
+  "$schema": "https://raw.githubusercontent.com/x017/automata/main/docs/ui-format/automata-ui-2.schema.json",
+  "format": "automata-ui",
+  "version": 2,
+  "design_size": [
+    1280.0,
+    720.0
+  ],
+  "modal": true,
+  "escape": false,
+  "theme": {
+    "accent": [
+      1.0,
+      0.78,
+      0.3,
+      1.0
+    ],
+    "text_size": 22.0
+  },
+  "nodes": [
+    {
+      "kind": "Rect",
+      "name": "shade",
+      "anchor": "left",
+      "width": 560.0,
+      "height": 720.0,
+      "style": {
+        "gradient": {
+          "kind": "linear",
+          "angle": 90.0,
+          "stops": [
+            {
+              "position": 0.0,
+              "color": [
+                0.02,
+                0.02,
+                0.05,
+                0.85
+              ]
+            },
+            {
+              "position": 1.0,
+              "color": [
+                0.02,
+                0.02,
+                0.05,
+                0.0
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "kind": "Frame",
+      "name": "menu",
+      "anchor": "left",
+      "x": 80.0,
+      "width": 400.0,
+      "height": 420.0,
+      "children": [
+        {
+          "kind": "Label",
+          "name": "title",
+          "text": "STARFALL",
+          "size": 64.0,
+          "color": [
+            1.0,
+            0.9,
+            0.7,
+            1.0
+          ]
+        },
+        {
+          "kind": "Line",
+          "y": 84.0,
+          "width": 240.0,
+          "height": 4.0,
+          "points": [
+            [
+              0.0,
+              2.0
+            ],
+            [
+              240.0,
+              2.0
+            ]
+          ],
+          "style": {
+            "border": 3.0,
+            "border_color": [
+              1.0,
+              0.78,
+              0.3,
+              1.0
+            ]
+          }
+        },
+        {
+          "kind": "Column",
+          "y": 120.0,
+          "width": 300.0,
+          "gap": 14.0,
+          "children": [
+            {
+              "kind": "Instance",
+              "name": "play",
+              "component": "MenuButton",
+              "overrides": {
+                "label": {
+                  "text": "Play"
+                }
+              }
+            },
+            {
+              "kind": "Instance",
+              "name": "options",
+              "component": "MenuButton",
+              "overrides": {
+                "label": {
+                  "text": "Options"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "kind": "Ellipse",
+          "name": "star",
+          "anchor": "bottom_right",
+          "width": 24.0,
+          "height": 24.0,
+          "style": {
+            "fill": [
+              1.0,
+              0.78,
+              0.3,
+              1.0
+            ],
+            "blur": 2.0
+          }
+        }
+      ]
+    }
+  ],
+  "components": [
+    {
+      "name": "MenuButton",
+      "node": {
+        "kind": "Stack",
+        "height": 56.0,
+        "style": {
+          "fill": [
+            0.08,
+            0.08,
+            0.12,
+            0.8
+          ],
+          "radius": 12.0,
+          "border": 1.0,
+          "border_color": [
+            1.0,
+            1.0,
+            1.0,
+            0.15
+          ],
+          "shadow": {
+            "x": 0.0,
+            "y": 6.0,
+            "blur": 16.0,
+            "spread": 0.0,
+            "color": [
+              0.0,
+              0.0,
+              0.0,
+              0.5
+            ]
+          }
+        },
+        "children": [
+          {
+            "kind": "Button",
+            "name": "label",
+            "text": "Button",
+            "style": {
+              "fill": [
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "radius": 12.0
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "animations": [
+    {
+      "name": "intro",
+      "tracks": [
+        {
+          "target": "@camera",
+          "property": "shot",
+          "keys": [
+            {
+              "time": 0.0,
+              "value": "ShotSky"
+            },
+            {
+              "time": 0.2,
+              "value": "ShotGate",
+              "ease": "in_out_cubic"
+            }
+          ]
+        },
+        {
+          "target": "@sound",
+          "property": "play",
+          "keys": [
+            {
+              "time": 0.0,
+              "value": "sounds/thump.ogg"
+            }
+          ]
+        },
+        {
+          "target": "menu",
+          "property": "x",
+          "keys": [
+            {
+              "time": 0.0,
+              "value": -480.0
+            },
+            {
+              "time": 1.2,
+              "value": 0.0,
+              "ease": "out_back"
+            }
+          ]
+        },
+        {
+          "target": "menu",
+          "property": "opacity",
+          "keys": [
+            {
+              "time": 0.0,
+              "value": 0.0
+            },
+            {
+              "time": 1.0,
+              "value": 1.0
+            }
+          ]
+        },
+        {
+          "target": "star",
+          "property": "rotation",
+          "keys": [
+            {
+              "time": 0.0,
+              "value": 0.0
+            },
+            {
+              "time": 2.0,
+              "value": 360.0
+            }
+          ]
+        },
+        {
+          "target": "@entity/Banner",
+          "property": "visible",
+          "keys": [
+            {
+              "time": 0.0,
+              "value": 0.0,
+              "ease": "step"
+            },
+            {
+              "time": 0.6,
+              "value": 1.0
+            }
+          ]
+        },
+        {
+          "target": "@event",
+          "property": "emit",
+          "keys": [
+            {
+              "time": 1.2,
+              "value": "menu_ready"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "start",
+      "tracks": [
+        {
+          "target": "@camera",
+          "property": "shot",
+          "keys": [
+            {
+              "time": 0.0,
+              "value": "ShotPlay",
+              "ease": "in_out_sine"
+            },
+            {
+              "time": 1.0,
+              "value": "ShotPlay"
+            }
+          ]
+        },
+        {
+          "target": "menu",
+          "property": "x",
+          "keys": [
+            {
+              "time": 0.0,
+              "value": 0.0
+            },
+            {
+              "time": 0.6,
+              "value": -480.0,
+              "ease": "in_back"
+            }
+          ]
+        },
+        {
+          "target": "shade",
+          "property": "opacity",
+          "keys": [
+            {
+              "time": 0.0,
+              "value": 1.0
+            },
+            {
+              "time": 0.8,
+              "value": 0.0
+            }
+          ]
+        },
+        {
+          "target": "@event",
+          "property": "emit",
+          "keys": [
+            {
+              "time": 1.0,
+              "value": "begin"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "show_animation": "intro"
+}

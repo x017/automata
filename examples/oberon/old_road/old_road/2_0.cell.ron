@@ -1,0 +1,1352 @@
+(
+    version: 2,
+    entities: [
+        (
+            name: Some("Ground 2 0"),
+            transform: Some((
+                position: (160.0, 0.0, 32.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            terrain: Some((
+                size: 64.0,
+                resolution: 33,
+                layers: ((
+                    color: (0.85, 0.9, 0.75),
+                    texture: "ground/grass.jpg",
+                    tile: 4.0,
+                ), (
+                    color: (0.9, 0.9, 0.9),
+                    texture: "ground/rocky.jpg",
+                    tile: 6.0,
+                ), (
+                    color: (0.9, 0.9, 0.9),
+                    texture: "ground/road.jpg",
+                    tile: 3.0,
+                ), (
+                    color: (0.75, 0.7, 0.65),
+                    texture: "ground/forest_floor.jpg",
+                    tile: 4.0,
+                )),
+                roughness: 0.95,
+                collide: true,
+                heights: (
+                    min: -1.4335836,
+                    max: 12.771693,
+                    png: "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",
+                ),
+                splat: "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",
+            )),
+        ),
+        (
+            name: Some("Grass 2 0"),
+            transform: Some((
+                position: (160.0, 0.0, 32.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            grass: Some((
+                density: 14.0,
+                height: 0.45,
+                height_variation: 0.45,
+                width: 0.07,
+                base_color: (0.16, 0.13, 0.06),
+                tip_color: (0.52, 0.44, 0.25),
+                color_variation: 0.4,
+                draw_distance: 45.0,
+                seed: 14,
+                area: (64.0, 64.0),
+                strokes: [
+                    (
+                        position: (-32.0, 0.0, 32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-30.0, 0.0, 32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-28.0, 0.0, 30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-28.0, 0.0, 32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-26.0, 0.0, 30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-26.0, 0.0, 32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-24.0, 0.0, 30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-24.0, 0.0, 32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-22.0, 0.0, 30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-22.0, 0.0, 32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-20.0, 0.0, 30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-20.0, 0.0, 32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-18.0, 0.0, 28.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-18.0, 0.0, 30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-18.0, 0.0, 32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-16.0, 0.0, 28.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-16.0, 0.0, 30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-16.0, 0.0, 32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-14.0, 0.0, 28.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-14.0, 0.0, 30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-14.0, 0.0, 32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-12.0, 0.0, 28.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-12.0, 0.0, 30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-12.0, 0.0, 32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-10.0, 0.0, 28.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-10.0, 0.0, 30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-10.0, 0.0, 32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-8.0, 0.0, 26.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-8.0, 0.0, 28.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-8.0, 0.0, 30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-8.0, 0.0, 32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-6.0, 0.0, 26.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-6.0, 0.0, 28.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-6.0, 0.0, 30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-4.0, 0.0, 26.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-4.0, 0.0, 28.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-4.0, 0.0, 30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-2.0, 0.0, 26.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-2.0, 0.0, 28.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (-2.0, 0.0, 30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (0.0, 0.0, 26.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (0.0, 0.0, 28.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (0.0, 0.0, 30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (2.0, 0.0, 26.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (2.0, 0.0, 28.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (2.0, 0.0, 30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (4.0, 0.0, 26.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (4.0, 0.0, 28.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (4.0, 0.0, 30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (6.0, 0.0, 26.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (6.0, 0.0, 28.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (6.0, 0.0, 30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (6.0, 0.0, 32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (8.0, 0.0, 28.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (8.0, 0.0, 30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (8.0, 0.0, 32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (10.0, 0.0, 28.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (10.0, 0.0, 30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (10.0, 0.0, 32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (12.0, 0.0, 28.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (12.0, 0.0, 30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (12.0, 0.0, 32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (14.0, 0.0, 28.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (14.0, 0.0, 30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (14.0, 0.0, 32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (16.0, 0.0, 28.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (16.0, 0.0, 30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (16.0, 0.0, 32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (18.0, 0.0, 28.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (18.0, 0.0, 30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (18.0, 0.0, 32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (20.0, 0.0, 28.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (20.0, 0.0, 30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (20.0, 0.0, 32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (22.0, 0.0, 28.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (22.0, 0.0, 30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (22.0, 0.0, 32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (24.0, 0.0, 28.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (24.0, 0.0, 30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (24.0, 0.0, 32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (26.0, 0.0, 28.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (26.0, 0.0, 30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (26.0, 0.0, 32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (28.0, 0.0, 28.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (28.0, 0.0, 30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (28.0, 0.0, 32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (30.0, 0.0, 28.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (30.0, 0.0, 30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (30.0, 0.0, 32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (32.0, 0.0, 28.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (32.0, 0.0, 30.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                    (
+                        position: (32.0, 0.0, 32.0),
+                        normal: (0.0, 1.0, 0.0),
+                        radius: 1.6,
+                        strength: -1.0,
+                    ),
+                ],
+            )),
+        ),
+        (
+            name: Some("Dead Tree 4"),
+            transform: Some((
+                position: (129.74164, -0.14625247, 26.824991),
+                rotation_euler: (-0.012455132, 0.1890145, 1.6425141),
+                scale: (2.0639346, 2.0639346, 2.0639346),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree_2.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree_2.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Dead Tree 10"),
+            transform: Some((
+                position: (154.03043, 2.1394997, 16.125557),
+                rotation_euler: (0.012418571, -1.2753514, 1.5597848),
+                scale: (1.7776781, 1.7776781, 1.7776781),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree_2.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree_2.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Dead Tree 14"),
+            transform: Some((
+                position: (164.7642, 0.5189235, 39.55897),
+                rotation_euler: (-0.05382322, 0.56622297, 1.5920092),
+                scale: (2.1827347, 2.1827347, 2.1827347),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree_2.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree_2.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Dead Tree 17"),
+            transform: Some((
+                position: (176.78944, 3.6014547, 16.460762),
+                rotation_euler: (0.04284701, -0.23447877, 1.5198987),
+                scale: (1.8384072, 1.8384072, 1.8384072),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree_2.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree_2.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Dead Tree 20"),
+            transform: Some((
+                position: (129.85922, -0.08914834, 25.150454),
+                rotation_euler: (3.1127205, -0.45345384, -1.4889182),
+                scale: (1.7315785, 1.7315785, 1.7315785),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree_2.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree_2.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Dead Pole 33"),
+            transform: Some((
+                position: (149.83044, -0.19725093, 53.678177),
+                rotation_euler: (-3.0942428, 0.038482103, -1.503491),
+                scale: (2.778446, 2.778446, 2.778446),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Dead Tree 34"),
+            transform: Some((
+                position: (180.82205, 5.21058, 12.961506),
+                rotation_euler: (0.043695536, -0.79903865, 1.5855789),
+                scale: (1.6414884, 1.6414884, 1.6414884),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree_2.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree_2.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Dead Tree 36"),
+            transform: Some((
+                position: (152.86317, 0.63556767, 20.904943),
+                rotation_euler: (-3.114373, -0.8116637, -1.538324),
+                scale: (2.0464807, 2.0464807, 2.0464807),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree_2.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree_2.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Dead Pole 51"),
+            transform: Some((
+                position: (138.50578, -0.94233805, 56.04131),
+                rotation_euler: (-0.025521707, -0.6248287, 1.5277147),
+                scale: (2.9718392, 2.9718392, 2.9718392),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Dead Pole 62"),
+            transform: Some((
+                position: (134.38203, 5.063396, 11.43341),
+                rotation_euler: (3.1174133, 0.23831643, -1.5754097),
+                scale: (3.3176646, 3.3176646, 3.3176646),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Dead Pole 63"),
+            transform: Some((
+                position: (188.98732, -1.4533551, 55.60975),
+                rotation_euler: (0.048068155, 0.08322708, 1.5262932),
+                scale: (3.2412362, 3.2412362, 3.2412362),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Fallen Tree 2"),
+            transform: Some((
+                position: (155.36235, -0.06909213, 52.18668),
+                rotation_euler: (-0.0, 0.31703028, -0.0),
+                scale: (1.3563569, 1.3563569, 1.3563569),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Fallen Tree 3"),
+            transform: Some((
+                position: (170.83797, 3.9456153, 15.81389),
+                rotation_euler: (-3.1415927, 1.5652202, -3.1415927),
+                scale: (1.9245147, 1.9245147, 1.9245147),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Fallen Tree 10"),
+            transform: Some((
+                position: (160.48526, 9.6902895, 5.681496),
+                rotation_euler: (-0.0, 1.5395237, -0.0),
+                scale: (1.2342192, 1.2342192, 1.2342192),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Fallen Tree 16"),
+            transform: Some((
+                position: (148.4754, 6.330609, 10.246684),
+                rotation_euler: (-3.1415927, -0.17655572, -3.1415927),
+                scale: (1.2994608, 1.2994608, 1.2994608),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/dead_tree.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/dead_tree.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Stump 3"),
+            transform: Some((
+                position: (168.69391, 0.96257806, 36.58142),
+                rotation_euler: (-3.1415927, -1.1626332, -3.1415927),
+                scale: (1.2389343, 1.2389343, 1.2389343),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/stump.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/stump.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Stump 9"),
+            transform: Some((
+                position: (149.38225, 0.04362741, 45.244064),
+                rotation_euler: (-3.1415927, -1.5382922, -3.1415927),
+                scale: (1.4031323, 1.4031323, 1.4031323),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/stump.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/stump.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Stump 10"),
+            transform: Some((
+                position: (131.66507, 1.0739199, 18.374622),
+                rotation_euler: (-0.0, -1.1989386, -0.0),
+                scale: (1.2742395, 1.2742395, 1.2742395),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/stump.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/stump.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Stump 14"),
+            transform: Some((
+                position: (177.59483, -0.75387794, 48.31126),
+                rotation_euler: (-0.0, 0.60957545, -0.0),
+                scale: (1.4251069, 1.4251069, 1.4251069),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/stump.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/stump.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Stump 15"),
+            transform: Some((
+                position: (132.206, 3.3287807, 13.962571),
+                rotation_euler: (-3.1415927, -0.403483, -3.1415927),
+                scale: (1.1909142, 1.1909142, 1.1909142),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/stump.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/stump.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Stump 17"),
+            transform: Some((
+                position: (132.62216, -0.89797115, 40.456627),
+                rotation_euler: (-3.1415927, -1.4136989, -3.1415927),
+                scale: (1.3163885, 1.3163885, 1.3163885),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/stump.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/stump.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Stump 18"),
+            transform: Some((
+                position: (158.77898, 1.0583817, 21.150175),
+                rotation_euler: (-3.1415927, 0.8934585, -3.1415927),
+                scale: (1.3355854, 1.3355854, 1.3355854),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/stump.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/stump.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Stump 19"),
+            transform: Some((
+                position: (169.63127, 2.6339817, 18.085863),
+                rotation_euler: (-3.1415927, -1.3149126, -3.1415927),
+                scale: (1.2415648, 1.2415648, 1.2415648),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/stump.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/stump.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Stump 23"),
+            transform: Some((
+                position: (169.52335, -0.25642544, 47.597412),
+                rotation_euler: (-3.1415927, 0.65590423, -3.1415927),
+                scale: (1.132548, 1.132548, 1.132548),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/stump.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/stump.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Branches 3"),
+            transform: Some((
+                position: (132.926, 3.5136793, 13.800713),
+                rotation_euler: (-3.1415927, -1.4894913, -3.1415927),
+                scale: (1.7192575, 1.7192575, 1.7192575),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/branches.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+        ),
+        (
+            name: Some("Branches 6"),
+            transform: Some((
+                position: (173.26973, 0.064576454, 44.537632),
+                rotation_euler: (-0.0, -0.19935639, -0.0),
+                scale: (1.5379099, 1.5379099, 1.5379099),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/branches.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+        ),
+        (
+            name: Some("Branches 13"),
+            transform: Some((
+                position: (148.56741, -0.19582474, 54.99342),
+                rotation_euler: (-3.1415927, 1.3067495, -3.1415927),
+                scale: (1.7758082, 1.7758082, 1.7758082),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/branches.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+        ),
+        (
+            name: Some("Branches 14"),
+            transform: Some((
+                position: (129.69691, -0.95283234, 41.01335),
+                rotation_euler: (-0.0, 0.72138953, -0.0),
+                scale: (1.5183842, 1.5183842, 1.5183842),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/branches.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+        ),
+        (
+            name: Some("Branches 17"),
+            transform: Some((
+                position: (145.9902, -0.57218033, 30.083721),
+                rotation_euler: (-0.0, 1.479117, -0.0),
+                scale: (1.573795, 1.573795, 1.573795),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/branches.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+        ),
+        (
+            name: Some("Branches 18"),
+            transform: Some((
+                position: (146.04831, -0.3258104, 37.727432),
+                rotation_euler: (-0.0, 1.0839335, -0.0),
+                scale: (1.606003, 1.606003, 1.606003),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/branches.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+        ),
+        (
+            name: Some("Branches 26"),
+            transform: Some((
+                position: (163.83449, 1.2611219, 35.130802),
+                rotation_euler: (-0.0, -0.82155454, -0.0),
+                scale: (1.4129002, 1.4129002, 1.4129002),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/branches.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+        ),
+        (
+            name: Some("Branches 35"),
+            transform: Some((
+                position: (131.88326, -0.8759844, 40.684166),
+                rotation_euler: (-3.1415927, 0.20592323, -3.1415927),
+                scale: (1.5721166, 1.5721166, 1.5721166),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/branches.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+        ),
+        (
+            name: Some("Mossy Rocks 6"),
+            transform: Some((
+                position: (142.42114, 0.58379096, 18.89298),
+                rotation_euler: (-3.1415927, 0.5853344, -3.1415927),
+                scale: (0.529073, 0.529073, 0.529073),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/mossy_rocks.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/mossy_rocks.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+        (
+            name: Some("Mossy Rocks 8"),
+            transform: Some((
+                position: (172.17291, -0.01055939, 43.76926),
+                rotation_euler: (-3.1415927, 0.5520376, -3.1415927),
+                scale: (0.5061702, 0.5061702, 0.5061702),
+            )),
+            mesh_visual: Some((
+                primitive: Model(
+                    path: "models/mossy_rocks.gltf",
+                ),
+                color: (1.0, 1.0, 1.0, 1.0),
+            )),
+            collider_3d: Some((
+                shape: ConvexHull(
+                    model: "models/mossy_rocks.gltf",
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+    ],
+)

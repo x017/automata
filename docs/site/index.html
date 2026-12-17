@@ -1,0 +1,712 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AUTOMATA: write games in Python</title>
+<meta name="description" content="AUTOMATA is a 2D and 3D game engine where your game is plain Python and the engine underneath is Rust: physics, rendering, audio and networking. Oberon, its native editor, puts the scene, the scripts and Play in one window.">
+<meta name="theme-color" content="#0a0a09">
+<meta property="og:title" content="AUTOMATA: write games in Python">
+<meta property="og:description" content="Your game is plain Python. The engine underneath is Rust. Plus Oberon, a native editor where you build the scene, write the scripts and press Play.">
+<meta property="og:image" content="../assets/oberon/editor.png">
+<script>document.documentElement.classList.add("js")</script>
+<link rel="preload" href="fonts/Doto-900.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/DepartureMono-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
+<style>
+  .wrap { max-width: 1320px; margin: 0 auto; padding: 0 clamp(16px, 4vw, 48px); }
+  body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: none; }
+  p code, li code, dd code { font-size: .88em; color: var(--ink); background: var(--bg-3); border: 1px solid var(--line); padding: .05em .35em; }
+  .soft { color: var(--dim); }
+
+  /* ---------------------------------------------------------------- hero */
+  .hero { padding: clamp(36px, 5vw, 64px) 0 clamp(64px, 8vw, 104px); }
+  .hero-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(24px, 4vw, 56px); align-items: stretch; }
+  .hero-copy { display: flex; flex-direction: column; padding-top: 8px; }
+  h1 {
+    font: 900 clamp(50px, 6.3vw, 96px)/.95 var(--display); letter-spacing: -.02em; color: var(--ink);
+    margin: 30px 0 30px; font-variant-ligatures: none;
+  }
+  .caret { display: inline-block; width: .42em; height: .74em; margin-left: .08em; background: var(--acc); vertical-align: -.02em; animation: blink 1.1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .lede { font-size: clamp(17px, 1.35vw, 19px); line-height: 1.6; color: var(--body); max-width: 44ch; margin: 0 0 36px; }
+  .lede strong { color: var(--acc); font-weight: 500; }
+  .specs { margin: auto 0 0; display: grid; grid-template-columns: max-content 1fr; border-top: 1px solid var(--line); }
+  .specs dt, .specs dd { margin: 0; padding: 11px 0; border-bottom: 1px solid var(--line); }
+  .specs dt { font: 400 11px/1.9 var(--pixel); letter-spacing: .08em; text-transform: uppercase; color: var(--dim); padding-right: 32px; }
+  .specs dd { font-size: 14.5px; color: var(--ink); }
+  .specs dd span { color: var(--dim); }
+
+  .hero-art { margin: 0; position: relative; min-height: 480px; background: #000; border: 1px solid var(--line); overflow: hidden; cursor: crosshair; touch-action: pan-y; }
+  .hero-art canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .hero-art .cap { position: absolute; z-index: 3; font: 400 10.5px/1 var(--pixel); letter-spacing: .08em; text-transform: uppercase; color: var(--dim); pointer-events: none; background: #000; padding: 5px 7px; }
+  .hero-art .tl { top: 10px; left: 10px; color: var(--ink); }
+  .hero-art .tr { top: 10px; right: 10px; display: flex; align-items: center; gap: 8px; }
+  .hero-art .tr i { width: 6px; height: 6px; background: var(--acc); animation: blink 1.4s steps(1) infinite; }
+  .hero-art .bl { bottom: 10px; left: 10px; }
+  .hero-art .br { bottom: 10px; right: 10px; }
+
+  .install { margin-top: clamp(32px, 4vw, 48px); }
+  .install pre { font-size: clamp(13px, 1.12vw, 15.5px); padding: 22px 22px; }
+  .install .note { margin-left: auto; padding: 0 14px; font: 400 10.5px/1 var(--pixel); letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
+  .install-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 28px; padding: 13px 22px; border-top: 1px solid var(--line); font-size: 14px; color: var(--dim); }
+  .install-foot .then { display: inline-flex; align-items: center; gap: 12px; }
+  .install-foot .then .label { color: var(--faint); }
+  .install-foot code { color: var(--ink); font-size: 13.5px; }
+  .install-foot a { color: var(--dim); text-decoration: none; display: inline-flex; gap: 8px; align-items: center; }
+  .install-foot a:hover { color: var(--ink); }
+  .install-foot .links { margin-left: auto; display: flex; flex-wrap: wrap; gap: 6px 24px; }
+  .install .mac { display: none; padding: 10px 22px; border-top: 1px solid var(--line); font-size: 14px; color: var(--body); background: var(--bg); }
+  .install.is-mac .mac { display: block; }
+  .mac a { color: var(--ink); text-underline-offset: 3px; }
+
+  /* ------------------------------------------------------------- sections */
+  .block { border-top: 1px solid var(--line); padding: clamp(72px, 9vw, 128px) 0; }
+  .head { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: 24px; margin-bottom: clamp(40px, 5vw, 64px); }
+  .head .label { grid-column: 1 / 4; align-self: start; margin-top: 12px; }
+  .head h2 { grid-column: 4 / 13; margin: 0; font: 900 clamp(34px, 4.3vw, 60px)/1.02 var(--display); letter-spacing: -.015em; color: var(--ink); font-variant-ligatures: none; }
+  .head p { grid-column: 4 / 11; margin: 22px 0 0; font-size: 17px; max-width: 62ch; }
+  h3 { color: var(--ink); font-weight: 500; font-size: 17px; letter-spacing: -.005em; margin: 0 0 6px; }
+  .more { display: inline-flex; align-items: center; gap: 10px; font: 400 11px/1 var(--pixel); letter-spacing: .08em; text-transform: uppercase; color: var(--ink); text-decoration: none; }
+  .more:hover { color: var(--acc); }
+  .more .arr { width: 10px; height: 10px; }
+
+  .js .rise { opacity: 0; transform: translateY(14px); transition: opacity .7s var(--ease), transform .7s var(--ease); }
+  .js .rise.in { opacity: 1; transform: none; }
+
+  /* ----------------------------------------------------------- playground */
+  .ide { border: 1px solid var(--line-2); background: var(--bg-2); }
+  .bar { display: flex; align-items: stretch; height: 40px; border-bottom: 1px solid var(--line); font: 400 11px/1 var(--pixel); letter-spacing: .06em; color: var(--dim); }
+  .bar > span { display: flex; align-items: center; padding: 0 14px; }
+  .bar .tab { color: var(--ink); background: var(--bg); border-right: 1px solid var(--line); gap: 10px; position: relative; }
+  .bar .tab::before { content: ""; width: 6px; height: 6px; background: var(--acc); }
+  .bar .tab::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; background: var(--bg); }
+  .bar .status { margin-left: auto; text-transform: uppercase; letter-spacing: .08em; gap: 8px; }
+  .bar .status::before { content: ""; width: 6px; height: 6px; background: currentColor; }
+  .bar .status.flash { color: var(--acc); }
+  .ide-body { display: grid; grid-template-columns: minmax(0, 1.04fr) minmax(0, 1fr); }
+  .code { font: 400 13px/1.75 var(--mono); color: var(--body); padding: 14px 0; counter-reset: ln; border-right: 1px solid var(--line); overflow-x: auto; tab-size: 4; }
+  .ln { white-space: pre; padding: 0 18px 0 0; min-height: 1.75em; position: relative; transition: background .25s; }
+  .ln::before {
+    counter-increment: ln; content: counter(ln); display: inline-block; width: 3.6em; padding-right: 1.4em; text-align: right;
+    font: 400 11px/1 var(--pixel); color: #46453f; user-select: none; transition: color .25s;
+  }
+  .ln.run { background: linear-gradient(90deg, var(--acc-dim), rgba(217, 98, 43, .03) 70%, transparent); }
+  .ln.run::before { color: var(--acc); }
+  .ln.hit { background: rgba(217, 98, 43, .28); transition: none; }
+  .ln.hit::before { color: var(--acc); }
+  .code .c, .ln.off .tx, .ln.off .tx * { color: #64625c; font-weight: 400; }
+  .ghost { font: 400 11px/1 var(--pixel); color: var(--dim); margin-left: 2em; user-select: none; }
+  .ghost:empty { display: none; }
+  .num {
+    font: inherit; color: #000; background: var(--acc); border: 0; padding: 0 .3em; margin: 0 -.05em;
+    cursor: ew-resize; touch-action: none; line-height: inherit; vertical-align: baseline;
+  }
+  .num:hover, .num.drag { background: var(--ink); }
+  .hash {
+    font: inherit; color: var(--acc); background: transparent; border: 1px dashed rgba(217, 98, 43, .6);
+    padding: 0 .15em; margin: 0 .1em 0 -.25em; cursor: pointer; line-height: 1.25; vertical-align: baseline; white-space: pre;
+  }
+  .hash:hover { background: var(--acc-dim); }
+  /* Switched on: the # leaves the line and becomes a bar in the gutter (click it to comment the line again). */
+  .hash[aria-pressed="true"] {
+    position: absolute; left: 0; top: 0; bottom: 0; width: 1.4em; margin: 0; padding: 0; border: 0;
+    color: transparent; overflow: hidden; box-shadow: inset 3px 0 0 var(--acc);
+  }
+  .hash[aria-pressed="true"]:hover { background: var(--acc-dim); }
+
+  .game { position: relative; min-height: 440px; background: #000; }
+  #game { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: pointer; outline: none; }
+  #game:focus-visible { box-shadow: inset 0 0 0 1px var(--acc); }
+  .hud { position: absolute; left: 12px; right: 12px; top: 12px; display: flex; gap: 6px; align-items: flex-start; pointer-events: none; font: 400 10.5px/1 var(--pixel); letter-spacing: .06em; text-transform: uppercase; }
+  .chip { display: inline-flex; gap: 8px; align-items: center; padding: 6px 8px; background: rgba(0, 0, 0, .8); border: 1px solid var(--line-2); color: var(--dim); }
+  .chip b { color: var(--ink); font-weight: 400; }
+  .chip[hidden] { display: none; }
+  .chip.drv { margin-left: auto; }
+  .chip.drv span.you { color: var(--acc); }
+  .chip.warn { color: var(--ink); border-color: var(--ink); }
+  .chip.slow { color: var(--acc); border-color: rgba(217, 98, 43, .6); }
+  .gamehint { position: absolute; left: 12px; bottom: 10px; right: 12px; margin: 0; font: 400 10.5px/1.5 var(--pixel); letter-spacing: .04em; color: var(--faint); pointer-events: none; }
+  .gamehint b { color: var(--dim); font-weight: 400; }
+  .waiting-veil { display: none; }
+  .ide.waiting .waiting-veil { display: grid; place-items: center; position: absolute; inset: 0; background: rgba(0, 0, 0, .6); }
+  .ide-foot { display: flex; flex-wrap: wrap; gap: 10px 26px; align-items: center; padding: 12px 16px; border-top: 1px solid var(--line); font: 400 10.5px/1 var(--pixel); letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
+  .ide-foot .tip { display: inline-flex; gap: 9px; align-items: center; }
+  .ide-foot .tip i { font: normal 400 12px/1 var(--mono); color: var(--acc); border: 1px dashed rgba(217, 98, 43, .6); padding: 3px 6px; text-transform: none; }
+  .ide-foot #reset { margin-left: auto; }
+  .after { margin: 18px 0 0; font-size: 15px; color: var(--dim); max-width: 80ch; }
+  .after a { color: var(--ink); text-underline-offset: 3px; }
+
+  /* ----------------------------------------------------------------- ctx */
+  .calls-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); gap: clamp(24px, 4vw, 56px); align-items: start; }
+  #calls { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+  #calls li { border-bottom: 1px solid var(--line); }
+  #calls button { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 34px minmax(0, 1fr); column-gap: 10px; padding: 14px 12px 14px 0; cursor: pointer; position: relative; }
+  #calls button:focus-visible { outline: 1px solid var(--acc); outline-offset: -1px; }
+  #calls .i { font: 400 11px/1.9 var(--pixel); color: var(--faint); padding-left: 2px; }
+  #calls .call { font: 400 14px/1.6 var(--mono); color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color .15s; }
+  #calls .call em { font-style: normal; color: var(--faint); }
+  #calls .what { display: none; }
+  #calls button:hover .call { color: var(--ink); }
+  #calls button[aria-pressed="true"] { background: linear-gradient(90deg, var(--bg-2), transparent); }
+  #calls button[aria-pressed="true"] .i { color: var(--acc); }
+  #calls button[aria-pressed="true"] .call { color: var(--ink); }
+  #calls button[aria-pressed="true"] .m { color: var(--acc); }
+  #calls button[aria-pressed="true"]::before { content: ""; position: absolute; left: -1px; top: -1px; bottom: -1px; width: 2px; background: var(--acc); }
+  .callshot { margin: 0; position: sticky; top: calc(var(--top) + 24px); }
+  .callshot .frame { position: relative; aspect-ratio: 16 / 9; background: #000; border: 1px solid var(--line); }
+  .callshot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; }
+  .callshot img.on { opacity: 1; }
+  .callshot canvas { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; pointer-events: none; z-index: 1; }
+  .callshot .meta { display: flex; justify-content: space-between; gap: 16px; margin-top: 12px; font: 400 10.5px/1 var(--pixel); letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
+  .callshot figcaption { margin-top: 10px; font-size: 15px; color: var(--body); min-height: 3.2em; }
+  .callshot figcaption a, #calls .what a { color: var(--ink); text-underline-offset: 3px; white-space: nowrap; }
+
+  /* --------------------------------------------------------------- engine */
+  .stack { border: 1px solid var(--line-2); }
+  .layer { display: grid; grid-template-columns: 220px minmax(0, 1fr); }
+  .layer + .layer { border-top: 1px solid var(--line-2); }
+  .lt { padding: 22px 20px; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+  .lt b { color: var(--ink); font-weight: 500; font-size: 17px; }
+  .lt .label { color: var(--faint); }
+  .lt .lang { font: 400 11px/1 var(--pixel); letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+  .engine .lang { color: var(--acc); }
+  .lb { padding: 22px 22px; }
+  .files { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+  .file { font: 400 12.5px/1 var(--mono); color: var(--ink); border: 1px solid var(--line-2); padding: 7px 9px; }
+  .file.py::before { content: "■ "; color: var(--ink); font-size: 9px; vertical-align: 1px; }
+  .lb p { margin: 0; font-size: 15px; }
+  .bridge .lb { display: flex; align-items: center; gap: 22px; font-size: 15px; }
+  .wire { flex: 1; min-width: 80px; height: 8px; position: relative; background: var(--d16); opacity: .6; image-rendering: pixelated; overflow: hidden; }
+  .wire::after { content: ""; position: absolute; top: 0; bottom: 0; width: 24px; background: var(--acc); animation: packet 2.4s steps(24) infinite; }
+  @keyframes packet { from { left: -24px; } to { left: 100%; } }
+  .crates { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .crate { padding: 18px 20px 20px; border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+  .crate:nth-child(4n + 1) { border-left: 0; }
+  .crate:nth-child(n + 5) { border-top: 1px solid var(--line); }
+  .crate .nm { font: 400 13px/1.3 var(--mono); color: var(--ink); }
+  .crate .on { font: 400 10.5px/1 var(--pixel); letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
+  .crate p { margin: 2px 0 8px; font-size: 14px; line-height: 1.5; color: var(--dim); }
+  .crate .api { margin-top: auto; font: 400 12px/1 var(--mono); color: var(--acc); }
+  .stack-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 32px; margin-top: 22px; font-size: 15px; color: var(--dim); }
+
+  /* --------------------------------------------------------------- oberon */
+  .oberon-shot { margin: 0; border: 1px solid var(--line); background: #000; }
+  .oberon-shot img { display: block; width: 100%; height: auto; }
+  .facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-bottom: 1px solid var(--line); }
+  .fact { padding: 24px 22px 26px 0; }
+  .fact + .fact { padding-left: 22px; border-left: 1px solid var(--line); }
+  .fact .label { margin-bottom: 14px; color: var(--faint); }
+  .fact p { margin: 0; font-size: 15px; color: var(--dim); }
+  .keys { display: flex; flex-wrap: wrap; gap: 14px 32px; align-items: center; padding-top: 22px; font-size: 14.5px; color: var(--dim); }
+  .keys > span { display: inline-flex; align-items: center; gap: 6px; }
+  .keys > span kbd + kbd { margin-left: -2px; }
+  .keys .more { margin-left: auto; }
+
+  /* ----------------------------------------------------------------- ship */
+  .duo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 1px solid var(--line-2); }
+  .card { display: flex; flex-direction: column; min-width: 0; }
+  .card + .card { border-left: 1px solid var(--line-2); }
+  .card .pad { padding: 26px 26px 20px; }
+  .card .pad .label { margin-bottom: 18px; color: var(--faint); }
+  .card .pad p { margin: 0; font-size: 15px; color: var(--dim); }
+  .card pre { margin: 0; padding: 18px 26px; border-top: 1px solid var(--line); background: var(--bg-2); font: 400 13px/1.7 var(--mono); color: var(--body); overflow-x: auto; }
+  .card pre.out { background: #000; color: var(--dim); }
+  .card pre .p { color: var(--acc); user-select: none; }
+  .card pre .ok { color: var(--acc); }
+  .targets { display: flex; flex-wrap: wrap; gap: 6px; padding: 18px 26px; border-top: 1px solid var(--line); }
+  .targets span { font: 400 10.5px/1 var(--pixel); letter-spacing: .08em; text-transform: uppercase; color: var(--ink); border: 1px solid var(--line-2); padding: 6px 8px; }
+  .phone { margin: 0; padding: 0 26px 6px; }
+  .phone .crop { border: 1px solid var(--line); overflow: hidden; background: #000; }
+  .phone img { display: block; width: 100%; height: auto; }
+  .phone figcaption { margin-top: 10px; font-size: 13.5px; color: var(--faint); }
+  .card .foot { margin-top: auto; padding: 18px 26px 22px; }
+
+  /* ---------------------------------------------------------------- start */
+  .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--line-2); }
+  .step { padding: 24px 24px 26px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .step + .step { border-left: 1px solid var(--line-2); }
+  .step .num-big { font: 900 44px/1 var(--display); color: var(--ink); }
+  .step p { margin: 0; font-size: 15px; color: var(--dim); }
+  .step pre { margin: 6px 0 0; padding: 12px 14px; background: var(--bg-2); border: 1px solid var(--line); font: 400 13px/1.6 var(--mono); color: var(--ink); white-space: pre-wrap; word-break: break-all; }
+  .step pre.win { margin-top: 0; color: var(--dim); }
+  .pd { font-family: var(--pixel); font-weight: 400; letter-spacing: 0; margin-left: -.06em; }
+  .step pre .p { color: var(--acc); user-select: none; }
+  .source { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: clamp(24px, 4vw, 56px); margin-top: clamp(48px, 6vw, 80px); align-items: start; }
+  .source h3 { font: 900 30px/1.05 var(--display); letter-spacing: -.01em; margin: 18px 0 14px; }
+  .source p { margin: 0 0 22px; font-size: 15.5px; color: var(--dim); max-width: 52ch; }
+  .source .links { display: flex; flex-wrap: wrap; gap: 10px; }
+
+  /* --------------------------------------------------------------- footer */
+  footer { border-top: 1px solid var(--line); padding: 56px 0 28px; }
+  .frow { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 18px 32px; align-items: center; font: 400 11px/1 var(--pixel); letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+  .frow nav { display: flex; flex-wrap: wrap; gap: 6px 22px; }
+  .frow a { color: var(--dim); text-decoration: none; }
+  .frow a:hover { color: var(--ink); }
+  .wordmark { margin-top: 48px; position: relative; }
+  .wordmark canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+  .wordmark .fallback { font: 900 clamp(60px, 16vw, 240px)/.85 var(--display); color: var(--line-2); letter-spacing: -.02em; display: block; }
+  .wordmark.drawn .fallback { display: none; }
+  .colophon { margin-top: 18px; font: 400 10.5px/1.6 var(--pixel); letter-spacing: .06em; text-transform: uppercase; color: var(--faint); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px 24px; }
+
+  /* --------------------------------------------------------------- narrow */
+  @media (max-width: 1080px) {
+    .hero-grid { grid-template-columns: minmax(0, 1fr); }
+    .hero-art { min-height: 0; aspect-ratio: 16 / 10; }
+    .specs { margin-top: 0; }
+    .ide-body { grid-template-columns: minmax(0, 1fr); }
+    .code { border-right: 0; border-bottom: 1px solid var(--line); }
+    .game { min-height: 380px; }
+    .calls-grid { grid-template-columns: minmax(0, 1fr); }
+    .callshot { position: static; order: -1; }
+    .crates { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .crate:nth-child(4n + 1) { border-left: 1px solid var(--line); }
+    .crate:nth-child(2n + 1) { border-left: 0; }
+    .crate:nth-child(n + 3) { border-top: 1px solid var(--line); }
+    .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .fact:nth-child(3) { padding-left: 0; border-left: 0; }
+    .fact:nth-child(n + 3) { border-top: 1px solid var(--line); }
+    .duo { grid-template-columns: minmax(0, 1fr); }
+    .card + .card { border-left: 0; border-top: 1px solid var(--line-2); }
+    .source { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 1080px) {
+    /* Phones and tablets: the install box right after the pitch, the art after it. */
+    .hero .wrap { display: flex; flex-direction: column; }
+    .hero-grid { display: contents; }
+    .hero-copy { order: 1; }
+    .install { order: 2; margin-top: 8px; }
+    .hero-art { order: 3; margin-top: 28px; }
+    .specs { margin-bottom: 28px; }
+  }
+  @media (max-width: 760px) {
+    .label .lic { display: none; }
+    .hero-art .bl { display: none; }
+    .install .term-bar > .t { display: none; }
+    .head { display: block; }
+    .head .label { margin: 0 0 18px; }
+    .layer { grid-template-columns: minmax(0, 1fr); }
+    .lt { border-right: 0; border-bottom: 1px solid var(--line); flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 16px 18px; }
+    .bridge .lb { flex-direction: column; align-items: stretch; }
+    .crates { grid-template-columns: minmax(0, 1fr); }
+    .crate, .crate:nth-child(4n + 1) { border-left: 0; }
+    .crate:nth-child(n + 2) { border-top: 1px solid var(--line); }
+    .facts { grid-template-columns: minmax(0, 1fr); }
+    .fact, .fact + .fact { padding-left: 0; border-left: 0; }
+    .fact + .fact { border-top: 1px solid var(--line); }
+    .steps { grid-template-columns: minmax(0, 1fr); }
+    .step + .step { border-left: 0; border-top: 1px solid var(--line-2); }
+    .install .note { display: none; }
+    .install-foot .links { margin-left: 0; }
+    .keys .more { margin-left: 0; }
+    .hud .chip.drv { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .js .rise { opacity: 1; transform: none; }
+    .caret { animation: none; }
+  }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="topbar" id="top">
+  <a class="brand" href="#main" aria-label="AUTOMATA home">
+    <span class="glider" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>AUTOMATA
+  </a>
+  <nav class="topnav" aria-label="Main">
+    <a href="#install-h">Install</a>
+    <a href="#api">API</a>
+    <a href="#stack">Engine</a>
+    <a href="#oberon">Oberon</a>
+    <a href="docs/tutorials/index.html">Tutorials</a>
+    <a class="keep" href="docs/index.html">Docs</a>
+    <a class="gh" href="https://github.com/x017/automata">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+  <section class="hero" aria-labelledby="hero-h">
+    <div class="wrap">
+      <div class="hero-grid">
+        <div class="hero-copy">
+          <p class="label acc">A 2D and 3D game engine <span class="n lic">/</span> <span class="lic">MIT</span></p>
+          <h1 id="hero-h">Write games<br>in Python<span class="pd">.</span><span class="caret" aria-hidden="true"></span></h1>
+          <p class="lede">
+            Players, enemies, rules and menus are plain Python files. Underneath, a
+            <strong>Rust</strong> engine runs the physics, the renderer, the audio and the
+            networking, so your scripts stay short and the frame stays fast.
+          </p>
+          <dl class="specs">
+            <dt>Scripts</dt><dd>Python 3.10+ <span>&middot; hot reload, pytest</span></dd>
+            <dt>Engine</dt><dd>Rust <span>&middot; wgpu, Rapier, Kira, renet</span></dd>
+            <dt>Editor</dt><dd>Oberon <span>&middot; scene, code, Play in one window</span></dd>
+            <dt>Targets</dt><dd>Linux, Windows, macOS, Android, Web <span>&middot; and a server</span></dd>
+          </dl>
+        </div>
+        <figure class="hero-art ticks" id="hero-art" aria-label="Conway's Game of Life running as pixel art: cells are born in rust, live in ink, and leave a dithered trail when they die. Drawing with the pointer adds cells.">
+          <canvas id="life" aria-hidden="true"></canvas>
+          <span class="cap tl">fig.0 &nbsp;life &middot; b3/s23</span>
+          <span class="cap tr"><i></i><span id="gen">gen 0000</span></span>
+          <span class="cap bl">born rust &middot; live ink &middot; dead dither</span>
+          <span class="cap br" id="art-hint">draw with the pointer</span>
+        </figure>
+      </div>
+
+      <div class="install term ticks rise" id="install">
+        <h2 id="install-h" hidden>Install Oberon</h2>
+        <div class="term-bar">
+          <span class="t">Install Oberon</span>
+          <div class="tabs" role="tablist" aria-label="Install Oberon on">
+            <button type="button" role="tab" id="tab-linux" aria-selected="true" aria-controls="os-linux">Linux</button>
+            <button type="button" role="tab" id="tab-windows" aria-selected="false" aria-controls="os-windows" tabindex="-1">Windows</button>
+          </div>
+          <span class="note">per user &middot; no admin &middot; Python included</span>
+          <button type="button" class="btn-sm" id="copy-install">Copy</button>
+        </div>
+        <div role="tabpanel" id="os-linux" aria-labelledby="tab-linux">
+<pre><span class="p">$ </span>curl -fsSL https://github.com/x017/automata/releases/download/oberon/install.sh | sh</pre>
+          <div class="install-foot">
+            <span class="then"><span class="label bare">then</span><code>oberon new mygame &amp;&amp; cd mygame &amp;&amp; oberon open</code></span>
+          </div>
+        </div>
+        <div role="tabpanel" id="os-windows" aria-labelledby="tab-windows" hidden>
+<pre><span class="p">PS&gt; </span>irm https://github.com/x017/automata/releases/download/oberon/install.ps1 | iex</pre>
+          <div class="install-foot">
+            <span class="then"><span class="label bare">then</span><code>oberon new mygame; cd mygame; oberon open</code></span>
+          </div>
+        </div>
+        <p class="mac">There is no macOS download yet: <a href="#source">build Oberon from source</a>, it takes one command.</p>
+        <div class="install-foot">
+          <div class="links">
+            <a href="docs/oberon/installing.html">What the installer does
+              <svg class="arr" viewBox="0 0 5 5" shape-rendering="crispEdges" aria-hidden="true" width="10" height="10"><path d="M0 2h4v1H0zM2 0h1v1H2zM3 1h1v1H3zM3 3h1v1H3zM2 4h1v1H2z" fill="currentColor"/></svg></a>
+            <a href="#source">macOS, or the engine itself: build from source
+              <svg class="arr" viewBox="0 0 5 5" shape-rendering="crispEdges" aria-hidden="true" width="10" height="10"><path d="M2 0h1v4H2zM0 2h1v1H0zM1 3h1v1H1zM3 3h1v1H3zM4 2h1v1H4z" fill="currentColor"/></svg></a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="play" aria-labelledby="play-h">
+    <div class="wrap">
+      <div class="head rise">
+        <p class="label"><span class="n">01</span> Playground</p>
+        <h2 id="play-h">Edit the script<span class="pd">.</span> <span class="soft">The game changes<span class="pd">.</span></span></h2>
+        <p>This is a behaviour script, the way Oberon runs it. Drag a number or switch a
+          commented line on, and the little platformer next to it plays by the new rules.</p>
+      </div>
+
+      <div class="ide ticks rise" id="ide">
+        <div class="bar">
+          <span class="tab">player.py</span>
+          <span>scripts/</span>
+          <span class="status" id="status" aria-live="polite">Playing</span>
+        </div>
+        <div class="ide-body">
+<div class="code" id="code" role="group" aria-label="player.py, a behaviour script you can edit">
+<div class="ln"><span class="k">import</span> math, random</div>
+<div class="ln"></div>
+<div class="ln">SPEED = <button class="num" type="button" data-k="SPEED" data-min="2" data-max="14" data-step="0.5" data-dec="1" aria-label="SPEED, metres a second">6.0</button></div>
+<div class="ln">JUMP = <button class="num" type="button" data-k="JUMP" data-min="4" data-max="16" data-step="0.5" data-dec="1" aria-label="JUMP, take-off speed">9.5</button></div>
+<div class="ln">GRAVITY = <button class="num" type="button" data-k="GRAVITY" data-min="5" data-max="40" data-step="1" data-dec="1" aria-label="GRAVITY, metres a second squared">20.0</button></div>
+<div class="ln">SPOTS = [(<span class="n">-5.6</span>, <span class="n">1</span>), (<span class="n">-3.5</span>, <span class="n">2.9</span>), (<span class="n">0</span>, <span class="n">4.8</span>), (<span class="n">3.5</span>, <span class="n">2.9</span>),</div>
+<div class="ln">         (<span class="n">-4</span>, <span class="n">6.7</span>), (<span class="n">4</span>, <span class="n">6.7</span>), (<span class="n">0</span>, <span class="n">8.6</span>), (<span class="n">5.6</span>, <span class="n">1</span>)]</div>
+<div class="ln"></div>
+<div class="ln"></div>
+<div class="ln"><span class="k">def</span> <span class="f">update</span>(player, ctx):</div>
+<div class="ln">    move = ctx.input.axis(<span class="s">"a"</span>, <span class="s">"d"</span>)<span class="ghost" data-ghost="move" aria-hidden="true"></span></div>
+<div class="ln">    vy = player.state.get(<span class="s">"vy"</span>, <span class="n">0.0</span>)</div>
+<div class="ln"></div>
+<div class="ln">    <span class="k">if</span> ctx.physics.grounded(player):<span class="ghost" data-ghost="grounded" aria-hidden="true"></span></div>
+<div class="ln" data-l="jump">        vy = JUMP <span class="k">if</span> ctx.input.just_pressed(<span class="s">"space"</span>) <span class="k">else</span> <span class="n">-1.0</span></div>
+<div class="ln">    <span class="k">else</span>:</div>
+<div class="ln" data-l="fall">        vy -= GRAVITY * ctx.time.delta</div>
+<div class="ln"></div>
+<div class="ln">    player.state[<span class="s">"vy"</span>] = vy<span class="ghost" data-ghost="vy" aria-hidden="true"></span></div>
+<div class="ln">    player.character_velocity = (move * SPEED, vy, <span class="n">0.0</span>)</div>
+<div class="ln off" data-l="slow">    <button class="hash" type="button" data-t="slow" aria-pressed="false" aria-label="Uncomment: slow motion"># </button><span class="tx">ctx.time.scale = <span class="n">0.3</span></span></div>
+<div class="ln"></div>
+<div class="ln">    coin = ctx.scene[<span class="s">"Coin"</span>]</div>
+<div class="ln">    p, c = player.transform.position, coin.transform.position</div>
+<div class="ln">    <span class="k">if</span> math.dist(p, c) &lt; <span class="n">1.0</span>:</div>
+<div class="ln" data-l="pickup">        player.state[<span class="s">"coins"</span>] = player.state.get(<span class="s">"coins"</span>, <span class="n">0</span>) + <span class="n">1</span><span class="ghost" data-ghost="coins" aria-hidden="true"></span></div>
+<div class="ln off" data-l="sparks">        <button class="hash" type="button" data-t="sparks" aria-pressed="false" aria-label="Uncomment: a burst of sparks"># </button><span class="tx">ctx.particles.burst(<span class="s">"sparks"</span>, c)</span></div>
+<div class="ln off" data-l="sound">        <button class="hash" type="button" data-t="sound" aria-pressed="false" aria-label="Uncomment: play a sound"># </button><span class="tx">ctx.audio.play(<span class="s">"assets/coin.wav"</span>)</span></div>
+<div class="ln off" data-l="freeze">        <button class="hash" type="button" data-t="freeze" aria-pressed="false" aria-label="Uncomment: hit-stop"># </button><span class="tx">ctx.time.freeze(<span class="n">0.06</span>)</span></div>
+<div class="ln">        far = [s <span class="k">for</span> s <span class="k">in</span> SPOTS <span class="k">if</span> math.dist(s, c[:<span class="n">2</span>]) &gt; <span class="n">2</span>]</div>
+<div class="ln">        coin.transform.position = (*random.choice(far), <span class="n">0.0</span>)</div>
+</div>
+          <div class="game">
+            <canvas id="game" tabindex="0" aria-label="The game player.py runs: a player runs and jumps across three platforms to collect a coin. Focus it and use A and D to run and Space to jump."></canvas>
+            <div class="hud" aria-hidden="true">
+              <span class="chip">coins <b id="coins">0</b></span>
+              <span class="chip slow" id="scale" hidden>time.scale 0.3</span>
+              <span class="chip warn" id="reach" hidden>Coin out of reach: raise JUMP</span>
+              <span class="chip drv"><span id="driver">Autopilot</span></span>
+            </div>
+            <p class="gamehint">Click the game, then <b>A</b>&thinsp;/&thinsp;<b>D</b> to run and <b>Space</b> to jump.</p>
+            <div class="waiting-veil"><button class="btn solid" type="button" id="start-game">Play the preview</button></div>
+          </div>
+        </div>
+        <div class="ide-foot">
+          <span class="tip"><i>9.5</i> Drag a number</span>
+          <span class="tip"><i>#</i> Click to uncomment a line</span>
+          <span class="tip">Lines light up as they run</span>
+          <button type="button" class="btn-sm" id="reset">Reset</button>
+        </div>
+      </div>
+      <p class="after">
+        The preview runs the same logic in your browser. In Oberon you save the file
+        while the game plays and it reloads within half a second, keeping
+        <code>player.state</code>. <a href="docs/oberon/scripting.html">How scripts work</a>
+      </p>
+    </div>
+  </section>
+
+  <section class="block" id="api" aria-labelledby="api-h">
+    <div class="wrap">
+      <div class="head rise">
+        <p class="label"><span class="n">02</span> ctx</p>
+        <h2 id="api-h">One line each<span class="pd">.</span> <span class="soft">The engine does the rest<span class="pd">.</span></span></h2>
+        <p>Every system is a call on <code>ctx</code>, the object each script gets. Point at a
+          line to see one of the repository's examples, rendered by the engine.</p>
+      </div>
+      <div class="calls-grid">
+        <ul id="calls" class="rise">
+          <li><button type="button" aria-pressed="true" data-img="physics"><span class="i">01</span><span class="call"><em>ctx.</em><span class="m">physics</span>.grounded(player)</span><span class="what">Rapier physics in 2D and 3D: bodies, joints, raycasts and character controllers. <a href="docs/guides/physics.html">Physics guide</a></span></button></li>
+          <li><button type="button" aria-pressed="false" data-img="sparks"><span class="i">02</span><span class="call"><em>ctx.</em><span class="m">particles</span>.burst("sparks", hit.point, hit.normal)</span><span class="what">One-off particle effects from 14 presets or your own <code>.particles</code> file, cleaned up when they finish. <a href="docs/api-reference.html">API reference</a></span></button></li>
+          <li><button type="button" aria-pressed="false" data-img="combat"><span class="i">03</span><span class="call"><em>ctx.</em><span class="m">projectiles</span>.fire(arrow, pos, direction=aim)</span><span class="what">Shots are swept every step, so they never pass through thin walls. Hit volumes cover swords and fists. <a href="docs/guides/physics.html">Projectiles</a></span></button></li>
+          <li><button type="button" aria-pressed="false" data-img="water"><span class="i">04</span><span class="call"><em>ctx.</em><span class="m">weather</span>.set("storm", fade=4.0)</span><span class="what">Sky, water, fog and weather belong to one Environment. Presets fade in: rain, storm, snow, sandstorm, fog and wind. <a href="docs/guides/rendering-and-lights.html">Rendering guide</a></span></button></li>
+          <li><button type="button" aria-pressed="false" data-img="fire"><span class="i">05</span><span class="call"><em>ctx.</em><span class="m">after</span>(random.uniform(0.8, 3.0), pop, entity, ctx)</span><span class="what">Timers call a function later, and tweens ease any value over time. The campfire pops now and then this way. <a href="docs/oberon/scripting.html#tweens-and-timers">Tweens and timers</a></span></button></li>
+          <li><button type="button" aria-pressed="false" data-img="lamps"><span class="i">06</span><span class="call"><em>ctx.</em><span class="m">scene</span>.spawn(lamp, position=p)</span><span class="what">Prefabs spawn whole entities: meshes, lights, colliders and their scripts. <a href="docs/oberon/prefabs-and-attributes.html">Prefabs</a></span></button></li>
+          <li><button type="button" aria-pressed="false" data-img="terrain"><span class="i">07</span><span class="call"><em>ctx.</em><span class="m">world</span>.focus_on(player)</span><span class="what">Streamed worlds load cells around whatever you focus on, with far stand-ins baked ahead. <a href="docs/guides/world-streaming.html">World streaming</a></span></button></li>
+          <li><button type="button" aria-pressed="false" data-img="menu"><span class="i">08</span><span class="call"><em>ctx.</em><span class="m">settings</span>.rebind("jump", "k")</span><span class="what">Controls are actions that players can rebind, and the change is remembered. Menus and HUDs are UI documents. <a href="docs/guides/input.html">Input</a></span></button></li>
+        </ul>
+        <figure class="callshot rise" id="callshot">
+          <div class="frame ticks">
+            <img class="on" data-name="physics" src="../assets/physics/joint_yard.jpg" width="1280" height="720" alt="The joint yard example: a rope bridge between two posts, a hinged door and a ball hanging from a gallows, all Rapier joints.">
+            <img data-name="sparks" src="../assets/rendering/particles_sparks.jpg" width="800" height="450" alt="Sparks off a drone hit in the FPS example." loading="lazy">
+            <img data-name="combat" src="../assets/old_road.png" width="960" height="540" alt="The Old Road example: the Wayfarer squares up to a training dummy in the ruins." loading="lazy">
+            <img data-name="water" src="../assets/rendering/water_beautiful.jpg" width="1280" height="720" alt="A small island with a jetty on open water under a blue sky." loading="lazy">
+            <img data-name="fire" src="../assets/rendering/particles_campfire.jpg" width="1280" height="720" alt="A campfire at night among trees, with smoke and embers rising." loading="lazy">
+            <img data-name="lamps" src="../assets/prefabs/lamplight_lane.jpg" width="1280" height="720" alt="A lane at night lit by a row of street lamps placed as prefabs." loading="lazy">
+            <img data-name="terrain" src="../assets/oberon/terrain.png" width="1577" height="760" alt="An island sculpted with Oberon's terrain tools, with the terrain inspector open." loading="lazy">
+            <img data-name="menu" src="../assets/ui/shape_signal_title.jpg" width="1280" height="720" alt="The title screen of the Shape Signal example with Play, volume, hints and language settings." loading="lazy">
+          </div>
+          <div class="meta"><span id="callnum">01 / 08</span><span>Rendered by the engine</span></div>
+          <figcaption id="callcap" aria-live="polite">Rapier physics in 2D and 3D: bodies, joints, raycasts and character controllers. <a href="docs/guides/physics.html">Physics guide</a></figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="stack" aria-labelledby="stack-h">
+    <div class="wrap">
+      <div class="head rise">
+        <p class="label"><span class="n">03</span> Underneath</p>
+        <h2 id="stack-h">Python decides<span class="pd">.</span> <span class="soft">Rust does the work<span class="pd">.</span></span></h2>
+        <p>A script runs once a frame and says what should happen. The engine does the
+          heavy part (contacts, shadows, skinning, mixing, packets) in Rust crates small
+          enough to read.</p>
+      </div>
+      <div class="stack ticks rise">
+        <div class="layer you">
+          <div class="lt"><span class="label bare">L2</span><b>Your game</b><span class="lang">Python</span></div>
+          <div class="lb">
+            <div class="files"><span class="file py">player.py</span><span class="file py">enemy.py</span><span class="file py">rules.py</span><span class="file py">hud.py</span><span class="file">level.ron</span></div>
+            <p>Behaviour scripts with <code>start</code>, <code>update</code> and <code>on_hit</code>, or a whole game as one Python program with <code>import automata</code>.</p>
+          </div>
+        </div>
+        <div class="layer bridge">
+          <div class="lt"><span class="label bare">L1</span><b>The bridge</b><span class="lang">PyO3</span></div>
+          <div class="lb">
+            <span><code>automata-python</code>: one module, the same in Oberon's Play and in plain Python</span>
+            <span class="wire" aria-hidden="true"></span>
+          </div>
+        </div>
+        <div class="layer engine">
+          <div class="lt"><span class="label bare">L0</span><b>The engine</b><span class="lang">Rust</span></div>
+          <div class="crates">
+            <div class="crate"><span class="on">hecs</span><span class="nm">automata-scene</span><p>Entities, components, events and resources</p><span class="api">ctx.scene</span></div>
+            <div class="crate"><span class="on">Rapier</span><span class="nm">automata-physics</span><p>Bodies, joints, queries and characters, in 2D and 3D</p><span class="api">ctx.physics</span></div>
+            <div class="crate"><span class="on">wgpu</span><span class="nm">automata-renderer</span><p>Lights, shadows, water, terrain, grass and post effects</p><span class="api">at.Environment</span></div>
+            <div class="crate"><span class="on">Kira</span><span class="nm">automata-audio</span><p>Sounds and music, fades and filters</p><span class="api">ctx.audio</span></div>
+            <div class="crate"><span class="on">gilrs</span><span class="nm">automata-input</span><p>Keyboard, mouse, gamepads and touch, with actions</p><span class="api">ctx.input</span></div>
+            <div class="crate"><span class="on">renet</span><span class="nm">automata-net</span><p>Replication, prediction and join codes</p><span class="api">ctx.net</span></div>
+            <div class="crate"><span class="on">glam</span><span class="nm">automata-nav</span><p>Navigation meshes, paths and agents</p><span class="api">at.Navigation</span></div>
+            <div class="crate"><span class="on">winit</span><span class="nm">automata-core</span><p>The window, the frame loop and the fixed timestep</p><span class="api">at.Game</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="stack-note rise">
+        <span>Every push runs rustfmt, Clippy with warnings as errors, and the Rust and Python test suites.</span>
+        <a class="more" href="docs/engine/architecture.html">How it fits together
+          <svg class="arr" viewBox="0 0 5 5" shape-rendering="crispEdges" aria-hidden="true"><path d="M0 2h4v1H0zM2 0h1v1H2zM3 1h1v1H3zM3 3h1v1H3zM2 4h1v1H2z" fill="currentColor"/></svg></a>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="oberon" aria-labelledby="oberon-h">
+    <div class="wrap">
+      <div class="head rise">
+        <p class="label"><span class="n">04</span> Oberon</p>
+        <h2 id="oberon-h">Rather click? <span class="soft">Open it in Oberon<span class="pd">.</span></span></h2>
+        <p>The native editor, written in Rust and drawn by the engine's own renderer. The
+          scene, the Inspector, a Python editor and Play share one window.</p>
+      </div>
+      <figure class="oberon-shot ticks rise">
+        <img id="oberon-img" src="../assets/oberon/editor.png" width="1600" height="950" alt="Oberon with the Coin Run level open: hierarchy and file tree on the left, the scene view in the middle, the Inspector on the right and the Console below." loading="lazy">
+      </figure>
+      <div class="facts rise">
+        <div class="fact"><p class="label bare">Scene view</p><p>The engine's renderer, live, with move, rotate and scale gizmos.</p></div>
+        <div class="fact"><p class="label bare">Code editor</p><p>Python in a tab, with completion, diagnostics and go to definition.</p></div>
+        <div class="fact"><p class="label bare">Inspector</p><p>Components as plain fields. Drag a label to scrub a value.</p></div>
+        <div class="fact"><p class="label bare">Console</p><p><code>print()</code> and Python errors, with clickable file and line links.</p></div>
+      </div>
+      <div class="keys rise">
+        <span><kbd>Ctrl</kbd> <kbd>P</kbd>&nbsp; Play and Stop</span>
+        <span><kbd>Ctrl</kbd> <kbd>S</kbd>&nbsp; Save, and the script reloads</span>
+        <span><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>B</kbd>&nbsp; Build the game</span>
+        <a class="more" href="docs/oberon/index.html">Oberon manual
+          <svg class="arr" viewBox="0 0 5 5" shape-rendering="crispEdges" aria-hidden="true"><path d="M0 2h4v1H0zM2 0h1v1H2zM3 1h1v1H3zM3 3h1v1H3zM2 4h1v1H2z" fill="currentColor"/></svg></a>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="ship" aria-labelledby="ship-h">
+    <div class="wrap">
+      <div class="head rise">
+        <p class="label"><span class="n">05</span> Tests and builds</p>
+        <h2 id="ship-h">It's Python<span class="pd">.</span> <span class="soft">Test it<span class="pd">,</span> then ship it<span class="pd">.</span></span></h2>
+        <p>A scene runs headless, so pytest can play your level in CI. When it passes, one
+          command builds it for every platform.</p>
+      </div>
+      <div class="duo ticks rise">
+        <div class="card">
+          <div class="pad">
+            <p class="label bare">test_level.py</p>
+            <h3>Play the level in a test</h3>
+            <p><code>at.run_scene</code> runs a scene without a window and calls you back every frame.</p>
+          </div>
+<pre><span class="k">import</span> automata <span class="k">as</span> at
+
+
+<span class="k">def</span> <span class="f">test_player_stands_on_the_ground</span>():
+    heights = []
+
+    <span class="k">def</span> <span class="f">after</span>(ctx):
+        heights.append(ctx.scene[<span class="s">"Player"</span>].transform.position[<span class="n">1</span>])
+
+    at.run_scene(LEVEL, headless=<span class="k">True</span>, max_frames=<span class="n">120</span>, update=after)
+    <span class="k">assert</span> <span class="n">0.5</span> &lt; heights[<span class="n">-1</span>] &lt; <span class="n">1.5</span>, <span class="s">"the player fell through the floor"</span></pre>
+<pre class="out"><span class="p">$</span> pytest -q
+<span class="ok">.</span>
+<span class="ok">1 passed</span></pre>
+          <div class="foot"><a class="more" href="docs/tutorials/oberon-to-python.html">From Oberon to Python
+            <svg class="arr" viewBox="0 0 5 5" shape-rendering="crispEdges" aria-hidden="true"><path d="M0 2h4v1H0zM2 0h1v1H2zM3 1h1v1H3zM3 3h1v1H3zM2 4h1v1H2z" fill="currentColor"/></svg></a></div>
+        </div>
+        <div class="card">
+          <div class="pad">
+            <p class="label bare">automata-cli</p>
+            <h3>Build for every screen</h3>
+            <p>Desktop, phones and the browser from one project, plus a headless dedicated server for multiplayer games.</p>
+          </div>
+<pre><span class="c"># or Ctrl+Shift+B in Oberon</span>
+automata-cli build my_game --target all
+automata-cli build my_game --target server
+automata-cli serve my_game   <span class="c"># play the web build</span></pre>
+          <div class="targets" aria-label="Targets"><span>Linux</span><span>Windows</span><span>macOS</span><span>Android</span><span>Web</span><span>Server</span></div>
+          <figure class="phone">
+            <div class="crop"><img src="../assets/ui/e1_touch_controls_android.jpg" width="1296" height="348" alt="Coin Run on Android with on-screen controls: a stick on the left and a lit Jump button on the right." loading="lazy"></div>
+            <figcaption>Coin Run on CI's Android emulator, with the on-screen stick and Jump button.</figcaption>
+          </figure>
+          <div class="foot"><a class="more" href="docs/oberon/exporting.html">Exporting
+            <svg class="arr" viewBox="0 0 5 5" shape-rendering="crispEdges" aria-hidden="true"><path d="M0 2h4v1H0zM2 0h1v1H2zM3 1h1v1H3zM3 3h1v1H3zM2 4h1v1H2z" fill="currentColor"/></svg></a></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="start" aria-labelledby="start-h">
+    <div class="wrap">
+      <div class="head rise">
+        <p class="label acc"><span class="n">06</span> Start</p>
+        <h2 id="start-h">Three commands<span class="pd">.</span> <span class="soft">Then press Ctrl+P<span class="pd">.</span></span></h2>
+        <p>The installer brings its own Python, so you need nothing else. It installs for your
+          user only, keeps the last two versions, and <code>oberon self update</code> fetches the next.</p>
+      </div>
+      <div class="steps ticks rise">
+        <div class="step">
+          <span class="num-big" aria-hidden="true">1</span>
+          <h3>Install Oberon</h3>
+<pre><span class="p">$ </span>curl -fsSL https://github.com/x017/automata/releases/download/oberon/install.sh | sh</pre>
+<pre class="win"><span class="p">PS&gt; </span>irm https://github.com/x017/automata/releases/download/oberon/install.ps1 | iex</pre>
+          <p>Then open a new terminal, so <code>oberon</code> is on your <code>PATH</code>.</p>
+        </div>
+        <div class="step">
+          <span class="num-big" aria-hidden="true">2</span>
+          <h3>Make a project</h3>
+<pre><span class="p">$ </span>oberon new mygame</pre>
+          <p>A level, a player script, a test, and the project's own Python in <code>.venv</code>.</p>
+        </div>
+        <div class="step">
+          <span class="num-big" aria-hidden="true">3</span>
+          <h3>Open it</h3>
+<pre><span class="p">$ </span>cd mygame
+<span class="p">$ </span>oberon open</pre>
+          <p>The editor opens on your level. <kbd>Ctrl</kbd> <kbd>P</kbd> plays it.</p>
+        </div>
+      </div>
+
+      <div class="source" id="source">
+        <div class="rise">
+          <p class="label"><span class="n">06.1</span> From source</p>
+          <h3>Or clone it<span class="pd">.</span></h3>
+          <p>On macOS, or to work on the engine itself, run Oberon from a checkout. You need
+            a Rust toolchain and Python 3.10 or newer. It opens Coin Run, a small platformer
+            with six coins, a follow camera and four scripts.</p>
+          <div class="links">
+            <a class="btn solid" href="docs/tutorials/index.html">Tutorials
+              <svg class="arr" viewBox="0 0 5 5" shape-rendering="crispEdges" aria-hidden="true"><path d="M0 2h4v1H0zM2 0h1v1H2zM3 1h1v1H3zM3 3h1v1H3zM2 4h1v1H2z" fill="currentColor"/></svg></a>
+            <a class="btn" href="docs/zero-to-hero.html">Zero to hero</a>
+            <a class="btn" href="docs/index.html">All docs</a>
+          </div>
+        </div>
+        <div class="term ticks rise">
+          <div class="term-bar"><span class="t">Terminal</span><span class="grow"></span><button type="button" class="btn-sm" id="copy">Copy</button></div>
+<pre id="cmds"><span class="p">$ </span>git clone https://github.com/x017/automata
+<span class="p">$ </span>cd automata
+<span class="p">$ </span>cargo run -p oberon --release \
+    examples/oberon/coin_run/level.ron</pre>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="frow">
+      <span>AUTOMATA &middot; MIT</span>
+      <nav aria-label="Footer">
+        <a href="docs/index.html">Docs</a>
+        <a href="docs/api-reference.html">API</a>
+        <a href="docs/tutorials/index.html">Tutorials</a>
+        <a href="docs/oberon/index.html">Oberon</a>
+        <a href="https://github.com/x017/automata">GitHub</a>
+      </nav>
+    </div>
+    <div class="wordmark" id="wordmark" aria-hidden="true">
+      <canvas width="1224" height="180"></canvas>
+      <span class="fallback">AUTOMATA</span>
+    </div>
+    <div class="colophon"><span>Set in Doto, Departure Mono and Geist</span><span>One bit, Bayer 8&times;8</span></div>
+  </div>
+</footer>
+
+<script src="dither.js"></script>
+<script src="landing.js"></script>
+</body>
+</html>

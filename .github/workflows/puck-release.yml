@@ -1,0 +1,109 @@
+# Releases Puck, the MCP server in tools/puck: PyPI first, then the MCP
+# registry (which checks the PyPI package's README for the mcp-name line).
+#
+# To release: bump the version in tools/puck/pyproject.toml,
+# tools/puck/src/puck/__init__.py and both places in tools/puck/server.json
+# (a unit test checks they agree), merge, then push a tag `puck-vX.Y.Z`.
+#
+# One-time setup on pypi.org (trusted publishing, no tokens): add a pending
+# publisher for project `puck-mcp`, owner `x017`, repository `automata`,
+# workflow `puck-release.yml`, environment `pypi`.
+name: Release Puck
+
+on:
+  push:
+    tags: ["puck-v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: The tag must match the package version
+        run: |
+          python - <<'PY'
+          import json, os, re, sys
+          tag = os.environ["GITHUB_REF_NAME"].removeprefix("puck-v")
+          text = open("tools/puck/pyproject.toml", encoding="utf-8").read()
+          version = re.search(r'^version = "(.+)"$', text, re.M).group(1)
+          server = json.load(open("tools/puck/server.json", encoding="utf-8"))
+          found = {version, server["version"], server["packages"][0]["version"]}
+          if found != {tag}:
+              sys.exit(f"tag says {tag}, the files say {sorted(found)}")
+          PY
+      - name: Test
+        run: |
+          pip install "./tools/puck[test]"
+          cd tools/puck && pytest -q -rs
+      - name: Build
+        run: |
+          pip install build twine
+          python -m build tools/puck -o dist
+          twine check --strict dist/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: puck-dist
+          path: dist/
+
+  pypi:
+    name: Publish to PyPI
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/puck-mcp
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: puck-dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  registry:
+    name: Publish to the MCP registry
+    needs: pypi
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Wait for PyPI to list the new version
+        run: |
+          version="${GITHUB_REF_NAME#puck-v}"
+          for i in $(seq 1 30); do
+            curl -fsS "https://pypi.org/pypi/puck-mcp/${version}/json" >/dev/null && exit 0
+            echo "not on PyPI yet ($i)"; sleep 10
+          done
+          exit 1
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6
+      - name: Install mcp-publisher (signature checked)
+        run: |
+          base="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          file="mcp-publisher_linux_amd64.tar.gz"
+          curl -fsSLO "${base}/${file}"
+          curl -fsSLO "${base}/${file}.sigstore.json"
+          cosign verify-blob "${file}" \
+            --bundle "${file}.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
+          tar xzf "${file}" mcp-publisher
+      - name: Publish
+        run: |
+          ./mcp-publisher login github-oidc
+          cd tools/puck && ../../mcp-publisher publish
+      - name: Check the registry lists it
+        run: |
+          curl -fsS "https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.x017/puck" | tee /tmp/found.json
+          grep -q "\"${GITHUB_REF_NAME#puck-v}\"" /tmp/found.json

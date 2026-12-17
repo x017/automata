@@ -1,0 +1,45 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "puck-mcp"
+version = "0.1.0"
+description = "Puck: an MCP server for making games with the AUTOMATA engine and its Oberon editor."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+keywords = ["mcp", "game engine", "automata", "oberon", "ai", "gamedev"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Environment :: Console",
+    "Topic :: Games/Entertainment",
+    "Topic :: Software Development :: Libraries :: Application Frameworks",
+]
+# The official MCP Python SDK. Puck talks to the engine only through the
+# `oberon` command line (its --json output), so it has no other dependency.
+dependencies = ["mcp>=2.3,<3"]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[project.scripts]
+puck-mcp = "puck.server:main"
+
+[project.urls]
+Homepage = "https://github.com/x017/automata/tree/main/tools/puck"
+Documentation = "https://github.com/x017/automata/blob/main/docs/wiki/oberon/puck.md"
+Issues = "https://github.com/x017/automata/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/puck"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

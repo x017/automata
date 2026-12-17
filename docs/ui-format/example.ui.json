@@ -1,0 +1,81 @@
+{
+  "$schema": "https://raw.githubusercontent.com/x017/automata/main/docs/ui-format/automata-ui-1.schema.json",
+  "format": "automata-ui",
+  "version": 1,
+  "design_size": [1280.0, 720.0],
+  "pause": true,
+  "theme": {
+    "accent": [1.0, 0.78, 0.3, 1.0],
+    "text_size": 22.0
+  },
+  "nodes": [
+    {
+      "kind": "Column",
+      "anchor": "center",
+      "width": 420.0,
+      "gap": 14.0,
+      "padding": 24.0,
+      "panel": true,
+      "title": "Paused",
+      "children": [
+        {
+          "kind": "Label",
+          "name": "hint",
+          "text": "Take a breath.",
+          "align": "center"
+        },
+        {
+          "kind": "Slider",
+          "name": "volume",
+          "text": "Volume",
+          "value": 0.8,
+          "step": 0.1
+        },
+        {
+          "kind": "Toggle",
+          "name": "subtitles",
+          "text": "Subtitles",
+          "value": 1.0
+        },
+        {
+          "kind": "Button",
+          "name": "resume",
+          "text": "Resume",
+          "extensions": {
+            "x-studio": {"locked": true, "notes": "Keep this first: the pad focuses it."}
+          }
+        },
+        {
+          "kind": "Button",
+          "name": "quit",
+          "text": "Quit"
+        }
+      ]
+    }
+  ],
+  "animations": [
+    {
+      "name": "in",
+      "tracks": [
+        {
+          "property": "opacity",
+          "keys": [
+            {"time": 0.0, "value": 0.0, "ease": "out_cubic"},
+            {"time": 0.25, "value": 1.0}
+          ]
+        },
+        {
+          "property": "y",
+          "keys": [
+            {"time": 0.0, "value": 40.0, "ease": "out_back"},
+            {"time": 0.3, "value": 0.0}
+          ]
+        }
+      ]
+    }
+  ],
+  "show_animation": "in",
+  "extensions": {
+    "x-studio": {"guides": [640, 360], "zoom": 1.5}
+  }
+}

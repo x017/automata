@@ -1,0 +1,42 @@
+(
+    version: 2,
+    entities: [
+        (
+            name: Some("Pellet"),
+            transform: Some((
+                position: (0.0, 0.0, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            sprite: Some((
+                image: "sprites/props.png",
+                size: (0.3, 0.3),
+                color: (1.0, 1.0, 1.0, 1.0),
+                flip_x: false,
+                flip_y: false,
+                pixelated: true,
+                layer: 3,
+                columns: 8,
+                rows: 1,
+                frame: 2,
+            )),
+            rigid_body: Some((
+                body_type: Dynamic,
+                gravity_scale: 30.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                enabled: true,
+            )),
+            collider_2d: Some((
+                shape: Ball(
+                    radius: 0.08,
+                ),
+                density: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                sensor: false,
+                enabled: true,
+            )),
+        ),
+    ],
+)

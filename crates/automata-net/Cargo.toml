@@ -1,0 +1,15 @@
+[package]
+name = "automata-net"
+description = "AUTOMATA multiplayer connections: renet channels over UDP or in-memory transports, a handshake, players and messages, and a link conditioner."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+renet.workspace = true

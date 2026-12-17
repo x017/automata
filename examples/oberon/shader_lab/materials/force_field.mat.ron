@@ -1,0 +1,7 @@
+// A material. Entities that use it share its colour, surface and
+// textures: material: "materials/force_field.mat.ron" on a Mesh Renderer. Texture paths are
+// relative to this file's folder.
+(
+    color: (0.04, 0.08, 0.12, 1.0),
+    shader: "../shaders/force_field.shader.ron",
+)

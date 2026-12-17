@@ -1,0 +1,42 @@
+(
+    version: 2,
+    entities: [
+        (
+            name: Some("Pillar"),
+            transform: Some((
+                position: (-6.0, 1.8, 30.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            mesh_visual: Some((
+                primitive: Custom(
+                    mesh: (
+                        vertices: [],
+                        indices: [],
+                    ),
+                ),
+                color: (0.5, 0.47, 0.44, 1.0),
+            )),
+            block: Some((
+                kind: Cylinder(
+                    sides: 16,
+                ),
+                size: (1.0, 3.6, 1.0),
+            )),
+        ),
+        (
+            name: Some("Pillar Foot"),
+            transform: Some((
+                position: (0.0, -1.8, 0.0),
+                rotation_euler: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            )),
+            snap_point: Some((
+                kind: "wall",
+            )),
+            attach: Some((
+                to: "Pillar",
+            )),
+        ),
+    ],
+)
