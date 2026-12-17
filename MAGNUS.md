@@ -1,0 +1,240 @@
+# MAGNUS
+
+The plan for **what to add to the engine**: the capability roadmap that sits
+next to [SAVANT](SAVANT.md) (which is about making what exists cleaner,
+faster and easier to maintain and use).
+
+The guiding idea: AUTOMATA's identity is *Python gameplay on a native
+engine, with everything as diffable text, scriptable headless*. Additions
+should deepen that, not widen the feature list toward engines that already
+have more renderer tricks.
+
+## Principles
+
+1. **Deepen the identity, don't chase feature parity.** A new renderer
+   effect is table stakes; a better Python workflow is a moat.
+2. **Every addition ships whole:** the engine code, the Python API, the
+   editor row/menu, an example, a test, and docs.
+3. **Fill the roadmap before inventing.** L1 is the one open phase.
+4. **"Make games easy" is a feature.** Higher-level helpers count as much
+   as engine systems.
+
+## Status
+
+⬜ not started · 🔨 in progress · ✅ done
+
+---
+
+## M1. Gameplay building blocks (the open L1 phase)
+
+High-level, Python-native helpers on top of the raw API: a state machine,
+behavior trees, inventory, dialogue, quests, spawners, camera rigs, a
+game-state stack. Every action game in `examples/` hand-rolls these.
+
+- ⬜ A small `automata.gameplay` module (pure Python, tested).
+- ⬜ Machine Requiem refactored onto one of them as the proof.
+- ⬜ Wiki chapter for each block.
+
+**Done when:** a new game can get a wave system, a boss pattern and a menu
+stack without copying a 600-line script.
+
+## M2. The dev loop: Python debugging first-class
+
+- ⬜ In-game error overlay: traceback, source line, "reload script".
+- ⬜ Breakpoints / a debugger for Play and `run_scene` (debugpy or built-in).
+- ⬜ Runtime inspector: pause, step a frame, entity state and script
+  variables.
+- ⬜ An in-game console / REPL to poke at a running game.
+- ⬜ Profiling for the script side, not just Oberon's frame profiler.
+
+**Done when:** a script bug is diagnosable inside the game, not by reading a
+log after it crashes.
+
+## M3. Async gameplay: `await` in scripts
+
+Coroutines for "wait 0.5 s", "move over 2 s", "play this sequence", the way
+Godot's `await` works. There's no coroutine support in the bindings today.
+
+- ⬜ `await ctx.wait(seconds)`, tween handles, and awaiting an animation.
+- ⬜ Script tasks that survive hot reload sanely.
+- ⬜ Examples using it instead of manual timers.
+
+**Done when:** timed gameplay reads top to bottom instead of as a pile of
+state timers.
+
+## M4. A generated Python surface
+
+Hand-maintained `_core.pyi` and API docs drift from the Rust bindings.
+
+- ⬜ Generate `_core.pyi` (and the API-reference entries) from the PyO3
+  signatures.
+- ⬜ Type-check the examples with the generated stubs.
+- ⬜ CI fails when a bound API has no stub.
+
+**Done when:** autocomplete is trustworthy and a PyO3 change can't silently
+leave Python behind.
+
+## M5. Scriptable editor: Oberon extensions in Python
+
+There's no plugin API today. "Python-first" should include the editor.
+
+- ⬜ An extension API: custom panels, menu items, tools, importers.
+- ⬜ A `oberon extensions` command and a docs page.
+- ⬜ One example extension in the repo.
+
+**Done when:** a user can add a tool to Oberon without touching Rust.
+
+## M6. AI-native
+
+The MCP engine side exists (Track J) and Puck lives in `tools/puck`.
+
+- ⬜ A first-party MCP server in this repo, with a documented, permissioned
+  tool set.
+- ⬜ An in-editor assistant that can see the scene and act through the
+  editor link.
+- ⬜ Guidance for agents (`AGENTS.md`, see SAVANT S1).
+
+**Done when:** an agent can build and test a small game end to end with the
+tools this repo ships.
+
+## M7. Shipping conveniences
+
+- ⬜ Save-slot versioning and migration.
+- ⬜ Localization for game text (UI and dialogue).
+- ⬜ An accessibility pass: subtitles, colorblind-safe UI, remappable
+  everything.
+- ⬜ Steam packaging (iOS export is deferred for now).
+
+**Done when:** someone can ship a real commercial game without leaving the
+engine for basic platform chores.
+
+---
+
+The tracks below are additions to the engine itself (Rust crates), as
+opposed to the workflow ones above. Each still ships whole: engine code,
+Python API, editor, example, test and docs.
+
+## M8. Rendering depth
+
+What's absent today: no temporal pass, no clustered lighting, no indirect
+light, no occlusion culling, no compressed textures.
+
+- ⬜ Temporal AA and upscaling (FSR-style): the biggest look-per-cost win,
+  especially on mobile and web.
+- ⬜ Clustered / forward+ lighting for many lights.
+- ⬜ Global illumination: light probes plus screen-space GI.
+- ⬜ Occlusion culling (frustum culling exists).
+- ⬜ Texture compression (KTX2/Basis) and mesh compression for shipping.
+- ⬜ A render graph: passes declared and reordered in one place instead of
+  hand-sequenced.
+- ⬜ GPU timing queries per pass, shown in the profiler.
+
+**Done when:** the same scene scales from mobile to desktop without
+hand-retuning the look, and every pass's cost is visible.
+
+## M9. Physics depth
+
+- ⬜ Soft bodies and cloth (spring bones exist for animation; there's no
+  cloth simulation).
+- ⬜ Convex decomposition for mesh colliders, and fracture/destruction.
+- ⬜ Solver tuning and CCD for fast dynamic bodies.
+- ⬜ Debug draw for every collider and joint shape.
+
+**Done when:** cloth and breakable props don't need custom scripts.
+
+## M10. Animation depth
+
+- ⬜ Blend trees / blend spaces, animation layers and additive clips (the
+  graph editor exists; blending is the missing half).
+- ⬜ Morph targets / facial animation.
+- ⬜ Animation compression for large casts.
+- ⬜ Motion matching as the later, data-driven layer.
+
+**Done when:** locomotion and actions blend without a hand-written state
+machine per character.
+
+## M11. Audio depth
+
+- ⬜ Mixer buses and effects (reverb, EQ, compressor), ducking.
+- ⬜ Better spatialization and occlusion.
+- ⬜ Streamed and adaptive music.
+
+**Done when:** a shipped game can mix dialogue, music and effects properly.
+
+## M12. Assets and runtime
+
+- ⬜ Async asset loading and background import (world cells stream already;
+  the rest doesn't).
+- ⬜ Full hot reload for every asset type.
+- ⬜ A shipping package format (binary scene/blob archive) and a
+  compression pipeline.
+- ⬜ Scene/ECS save and load snapshots.
+- ⬜ Crash reports (minidumps) and a startup log for support.
+
+**Done when:** a big project loads incrementally and a shipped build is
+compact.
+
+## M13. 2D
+
+- ⬜ 2D lighting and shadows (tilemaps, sprites and layers exist; the light
+  pass doesn't).
+- ⬜ Sprite normal maps.
+- ⬜ A pixel-perfect camera.
+
+**Done when:** a 2D game can be atmospheric without faking lights with
+sprite images.
+
+## M14. Core and performance
+
+- ⬜ A job system so scene systems run in parallel.
+- ⬜ Parallel render command encoding.
+- ⬜ Allocator tuning (mimalloc) and arenas in hot paths.
+- ⬜ Free-threaded Python / subinterpreters for scripts when PyO3 supports
+  them.
+- ⬜ Per-subsystem benchmarks with a baseline (SAVANT S4).
+
+**Done when:** a frame profile shows the main thread is no longer the
+ceiling.
+
+## M15. Graphics backends and platforms
+
+- ⬜ A WebGPU backend for the web player (it's WebGL2 today).
+- ⬜ Steam Deck verification and Linux ARM64 builds.
+- ⬜ Console backends only if the project ever wants them.
+
+**Done when:** the web player runs on the modern backend rather than the
+legacy subset.
+
+---
+
+## Later / moonshots
+
+Ideas worth keeping on the shelf, to pick up when the tracks above are done:
+
+- Virtual geometry / meshlets, bindless textures, GPU-driven rendering.
+- Lightmap baking and HDR display output with proper color management.
+- Volumetric clouds, an upgraded ocean simulation, procedural world
+  generation.
+- Async compute and WASM threads.
+- Mobile GPU tuning and local co-op input.
+- Time-travel debugging on top of replays.
+
+## Not now
+
+- **iOS export** (deferred by request).
+- **Networking depth** (rollback, prediction, interest management,
+  matchmaking): deferred by request, though it's the biggest action-game
+  differentiator when it's time.
+- Chasing parity for its own sake: an effect no example uses and no player
+  asks for.
+
+## Order
+
+M1 first (it closes the roadmap and makes games easier immediately), then
+M2 and M3 (the everyday dev loop), M4 (cheap, prevents drift), M5 and M6
+(community and AI), with M7 as the commercial-readiness pass.
+
+Engine-side, measure first (M14's benchmarks), then M8 (scaling the look)
+and M12 (shipping size and loading) since they touch every platform, then
+M11 (audio polish), M9 and M10 (depth), M13 for the 2D audience, and M15 as
+platform needs arise.
