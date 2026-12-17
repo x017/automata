@@ -7,6 +7,7 @@
 # your shell finds them:
 #
 #   ~/.local/bin/oberon        -> this checkout's editor and game runtime
+#   ~/.local/bin/oberon-studio -> Oberon Studio, the UI designer
 #   ~/.local/bin/automata-cli  -> the engine command line
 #   ~/.local/bin/automata      -> `automata`: automata-cli + this checkout's .venv
 #   ~/.local/share/applications/oberon.desktop   the menu/desktop entry
@@ -91,6 +92,7 @@ BIN_DIR="${BIN_DIR%/}"
 # Where the tools land.
 BIN="$ROOT/target/$PROFILE"
 OBERON="$BIN/oberon"
+STUDIO="$BIN/oberon-studio"
 CLI="$BIN/automata-cli"
 
 desktop_file() {
@@ -152,7 +154,7 @@ installable_link() {
 
 uninstall() {
     say "removing the AUTOMATA development install from $BIN_DIR"
-    for name in oberon automata-cli automata; do
+    for name in oberon oberon-studio automata-cli automata; do
         link="$BIN_DIR/$name"
         if [ -L "$link" ]; then
             case "$(readlink "$link")" in
@@ -190,9 +192,10 @@ if [ "$SKIP_BUILD" = 0 ]; then
     need cargo || die "cargo isn't on PATH (install Rust from https://rustup.rs)"
     if [ "$PROFILE" = release ]; then profile_flag=--release; else profile_flag=; fi
     say "building the tools ($PROFILE)"
-    (cd "$ROOT" && cargo build $profile_flag -p oberon -p automata-cli)
+    (cd "$ROOT" && cargo build $profile_flag -p oberon -p oberon-studio -p automata-cli)
 fi
 [ -x "$OBERON" ] || die "no oberon at $OBERON (build it, or drop --skip-build)"
+[ -x "$STUDIO" ] || warn "oberon-studio isn't built; oberon studio won't start it"
 if [ "$SKIP_PYTHON" = 0 ]; then
     need python3 || die "python3 isn't on PATH"
     say "setting up the Python environment (.venv)"
@@ -207,7 +210,7 @@ fi
 # --- links -------------------------------------------------------------------
 
 mkdir -p "$BIN_DIR"
-for pair in "$OBERON:oberon" "$CLI:automata-cli" "$ROOT/scripts/automata:automata"; do
+for pair in "$OBERON:oberon" "$STUDIO:oberon-studio" "$CLI:automata-cli" "$ROOT/scripts/automata:automata"; do
     source=${pair%:*}
     name=${pair##*:}
     link="$BIN_DIR/$name"

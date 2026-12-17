@@ -59,6 +59,13 @@ impl Canvas {
         self.text.fallback_count()
     }
 
+    /// Reads the system's fonts for characters the embedded fonts lack
+    /// (other scripts: Persian, Japanese, …). Fonts are loaded lazily, only
+    /// when a character needs one.
+    pub fn use_system_fonts(&mut self) {
+        self.text.set_system_fonts(crate::text::system_font_paths());
+    }
+
     /// Sets the face for following text calls; returns the previous one.
     pub fn set_face(&mut self, face: Face) -> Face {
         std::mem::replace(&mut self.face, face)
@@ -532,15 +539,21 @@ impl Canvas {
         }
         let ellipsis = "…";
         let budget = max_w - self.measure_text(size, ellipsis);
-        let mut fitted = String::new();
-        for ch in text.chars() {
-            fitted.push(ch);
-            if self.measure_text(size, &fitted) > budget {
-                fitted.pop();
-                break;
+        // The longest character prefix that fits, by binary search: one
+        // measure per probe instead of one per character.
+        let mut lo = 0;
+        let mut hi = text.chars().count();
+        while lo < hi {
+            let mid = (lo + hi).div_ceil(2);
+            let end = text.char_indices().nth(mid).map_or(text.len(), |(i, _)| i);
+            if self.measure_text(size, &text[..end]) <= budget {
+                lo = mid;
+            } else {
+                hi = mid - 1;
             }
         }
-        fitted.push_str(ellipsis);
+        let end = text.char_indices().nth(lo).map_or(text.len(), |(i, _)| i);
+        let fitted = format!("{}…", &text[..end]);
         self.text(x, y, size, &fitted, color)
     }
 
@@ -712,6 +725,20 @@ mod tests {
         assert_eq!(px.red(), 255);
         // Physical (30,30) is outside it.
         assert_eq!(c.pixmap.pixel(30, 30).unwrap().red(), 0);
+    }
+
+    #[test]
+    fn clipped_text_fits_its_width() {
+        let mut c = Canvas::new(400, 40);
+        let long = "a fairly long label that will not fit";
+        let max = c.measure_text(14.0, long) / 2.0;
+        let drawn = c.text_clipped(0.0, 0.0, 14.0, long, Color::WHITE, max);
+        assert!(drawn <= max + 0.01, "{drawn} is wider than {max}");
+        assert!(drawn > 0.0, "nothing was drawn");
+        // Text that fits is drawn whole.
+        let short = c.measure_text(14.0, "ok");
+        let drawn = c.text_clipped(0.0, 0.0, 14.0, "ok", Color::WHITE, 100.0);
+        assert!((drawn - short).abs() < 1e-3);
     }
 
     #[test]

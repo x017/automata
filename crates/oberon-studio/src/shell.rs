@@ -230,6 +230,7 @@ impl ApplicationHandler for Shell {
                 let size = window.inner_size();
                 let mut canvas = Canvas::new(size.width.max(1), size.height.max(1));
                 canvas.set_scale(window.scale_factor() as f32);
+                canvas.use_system_fonts();
                 self.canvas = Some(canvas);
                 self.renderer = Some(renderer);
                 window.request_redraw();
@@ -344,9 +345,9 @@ impl ApplicationHandler for Shell {
             _ => {}
         }
         self.dirty = true;
-        if let Some(w) = &self.window {
-            w.request_redraw();
-        }
+        // The redraw is asked for in `about_to_wait`, once per frame at
+        // most: an event storm (a mouse moving over the canvas) shouldn't
+        // paint more often than the screen can show.
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {

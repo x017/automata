@@ -117,6 +117,19 @@ impl RenderContext {
         let mut config = surface
             .get_default_config(&adapter, width, height)
             .ok_or(Error::IncompatibleSurface)?;
+        // Prefer an RGBA surface when the platform offers one: CPU-composited
+        // UIs (Oberon, Oberon Studio) upload RGBA pixels, so this skips a
+        // per-frame channel swap of the whole window.
+        let caps = surface.get_capabilities(&adapter);
+        for format in [
+            wgpu::TextureFormat::Rgba8UnormSrgb,
+            wgpu::TextureFormat::Rgba8Unorm,
+        ] {
+            if caps.formats.contains(&format) {
+                config.format = format;
+                break;
+            }
+        }
         config.present_mode = if vsync {
             wgpu::PresentMode::AutoVsync
         } else {
