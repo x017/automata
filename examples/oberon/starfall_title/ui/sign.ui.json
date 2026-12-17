@@ -1,0 +1,90 @@
+{
+  "$schema": "https://raw.githubusercontent.com/x017/automata/main/docs/ui-format/automata-ui-2.schema.json",
+  "format": "automata-ui",
+  "version": 2,
+  "design_size": [
+    400.0,
+    240.0
+  ],
+  "hud": true,
+  "modal": false,
+  "placement": {
+    "mode": "world",
+    "entity": "Gate Sign",
+    "width": 1.6,
+    "reach": 16.0
+  },
+  "nodes": [
+    {
+      "kind": "Frame",
+      "name": "board",
+      "width": 400.0,
+      "height": 240.0,
+      "style": {
+        "gradient": {
+          "kind": "linear",
+          "angle": 180.0,
+          "stops": [
+            {
+              "position": 0.0,
+              "color": [
+                0.35,
+                0.22,
+                0.12,
+                1.0
+              ]
+            },
+            {
+              "position": 1.0,
+              "color": [
+                0.2,
+                0.12,
+                0.07,
+                1.0
+              ]
+            }
+          ]
+        },
+        "radius": 18.0,
+        "border": 4.0,
+        "border_color": [
+          0.6,
+          0.45,
+          0.25,
+          1.0
+        ]
+      },
+      "children": [
+        {
+          "kind": "Label",
+          "name": "heading",
+          "text": "THE GATE",
+          "anchor": "top",
+          "y": 24.0,
+          "size": 40.0,
+          "align": "center"
+        },
+        {
+          "kind": "Label",
+          "name": "count",
+          "text": "Ring for the keeper",
+          "anchor": "center",
+          "size": 20.0,
+          "align": "center"
+        },
+        {
+          "kind": "Button",
+          "name": "ring",
+          "text": "Ring",
+          "anchor": "bottom",
+          "y": 24.0,
+          "width": 160.0,
+          "height": 48.0,
+          "style": {
+            "radius": 24.0
+          }
+        }
+      ]
+    }
+  ]
+}

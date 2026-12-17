@@ -49,9 +49,17 @@ screen is a <strong>UI document</strong>, a <code>ui/&lt;name&gt;.ui.ron</code> 
 <code>ui/&lt;name&gt;.ui.json</code>: the <a href="ui-format.html">UI format</a> is open, so other tools
 can make screens too). You
 compose it on a canvas from columns, rows, buttons, labels, toggles,
-sliders, progress bars and images, and give it a theme. You can also add
+sliders, progress bars and images, and give it a theme. Like a design tool,
+it has <a href="#frames-and-shapes">frames and vector shapes</a> with
+<a href="#styles">styles</a> (gradients, borders, rounded corners, shadows),
+<a href="#components">components</a> you reuse with overrides, and zoom, multi-select,
+snapping and align. You can also add
 <a href="#custom-widgets">custom widgets</a> that your script draws, and
-<a href="#animations">animations</a> that slide, fade, scale and recolour any of them.
+<a href="#animations">animations</a> that slide, fade, scale and recolour any of them,
+and that <a href="#scene-keys">direct the scene</a>: move the camera between shots,
+play sounds and entity clips. A document can be shown on the screen, on a
+<a href="#in-the-world-and-over-entities">panel in the 3D world, or over entities</a>
+as nameplates and health bars.
 Scripts don't draw the document. They fill it in and react to it by the
 names you gave its widgets:</p>
 <div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">def</span> <span class="tok-f">update</span>(entity, ctx):
@@ -78,7 +86,7 @@ Documents anywhere else aren't found by scripts.</p>
 <p>Double-click a <code>.ui.ron</code> or <code>.ui.json</code> file in the Files panel to open it. UI documents
 open as tabs next to your scripts, in the editor instead of as text.</p>
 <h2 id="the-editor">The editor<a class="anchor" href="#the-editor" aria-label="Link to this section">#</a></h2>
-<div class="table"><table><thead><tr><th>Part</th><th>What it does</th></tr></thead><tbody><tr><td><strong>Toolbar</strong></td><td><strong>+ Add</strong> a widget, <strong>Duplicate</strong>, <strong>Delete</strong>, move <strong>Up</strong> / <strong>Down</strong> among its siblings, the <strong>Preview</strong> screen size, the <strong>Text</strong> language (when the project has string tables), and <strong>Edit as Text</strong></td></tr><tr><td><strong>Widgets</strong> (left)</td><td>The tree: <strong>Screen</strong> (the document itself), then every node. Click one to select it. Hidden ones are dimmed</td></tr><tr><td><strong>Canvas</strong> (middle)</td><td>The screen as the game draws it, on the preview size: themes, anchors, images and scaling included. Click a widget to select it. Drag a top-level one to move it. Drag one inside a column or row to change its place there; a line shows where it will land. Drag the square <strong>handles</strong> on a selected widget's corners to resize it (labels and toggles size themselves, so they have none)</td></tr><tr><td><strong>Properties</strong> (right)</td><td>The selected node's properties, or the screen's and its theme's when <strong>Screen</strong> is selected. Click a field, type, and press Enter (or click away). Under them is the line a script uses to reach the widget, like <code>ctx.ui.screen(&quot;title&quot;).clicked(&quot;play&quot;)</code></td></tr><tr><td><strong>Status line</strong></td><td>The screen's name, how many nodes and names it has, unsaved changes, and names used twice</td></tr></tbody></table></div>
+<div class="table"><table><thead><tr><th>Part</th><th>What it does</th></tr></thead><tbody><tr><td><strong>Toolbar</strong></td><td><strong>+ Add</strong> a widget; the shape tools ▢ Frame, ■ Rect, ● Ellipse, ╱ Line, ▲ Path and T Text; <strong>Align</strong>; <strong>Duplicate</strong>, <strong>Delete</strong>, move <strong>Up</strong> / <strong>Down</strong> among its siblings; the <strong>Preview</strong> screen size, the <strong>Text</strong> language (when the project has string tables), and <strong>Edit as Text</strong></td></tr><tr><td><strong>Widgets</strong> (left)</td><td>The tree: <strong>Screen</strong> (the document itself), then every node. Click one to select it. Hidden ones are dimmed</td></tr><tr><td><strong>Canvas</strong> (middle)</td><td>The screen as the game draws it, on the preview size: themes, anchors, styles, images and scaling included. Click a widget to select it; Shift-click adds or removes one, and dragging on empty canvas selects every widget the box touches. Drag a top-level one (or a frame's child) to move it, with the whole selection. It snaps to the screen's edges and middle and to other widgets' edges and middles, and guide lines show what it lines up with; hold Alt to move it freely. Drag one inside a column or row to change its place there; a line shows where it will land. Drag the square <strong>handles</strong> on a selected widget's corners to resize it (labels and toggles size themselves, so they have none). The wheel zooms about the pointer, and dragging with the middle or right button pans</td></tr><tr><td><strong>Properties</strong> (right)</td><td>The selected node's properties, or the screen's and its theme's when <strong>Screen</strong> is selected. Click a field, type, and press Enter (or click away). Under them is the line a script uses to reach the widget, like <code>ctx.ui.screen(&quot;title&quot;).clicked(&quot;play&quot;)</code></td></tr><tr><td><strong>Status line</strong></td><td>The screen's name, how many nodes and names it has, unsaved changes, and names used twice</td></tr></tbody></table></div>
 <p><strong>+ Add</strong> puts the new widget inside the selected column, row or stack,
 after the selected widget otherwise, or (with <strong>Screen</strong> selected) at the
 top level, centred. A pasted or duplicated widget whose name is taken gets
@@ -97,14 +105,14 @@ Each language's <code>@font</code> draws on the canvas too.</p>
 <p><img src="../../../assets/ui/ui_editor_ja.jpg" alt="The UI editor showing Shape Signal's title in Japanese, with "Text 日本語" chosen in the toolbar and title.play in the Play button's Text property" loading="lazy" decoding="async"></p>
 <h3 id="keys">Keys<a class="anchor" href="#keys" aria-label="Link to this section">#</a></h3>
 <p>Click the canvas or the tree first.</p>
-<div class="table"><table><thead><tr><th>Keys</th><th>Action</th></tr></thead><tbody><tr><td>Delete / Backspace</td><td>Delete the selected widget</td></tr><tr><td>Ctrl+D</td><td>Duplicate it</td></tr><tr><td>Ctrl+C / Ctrl+X / Ctrl+V</td><td>Copy / cut / paste widgets</td></tr><tr><td>← → ↑ ↓ (Shift: by 10)</td><td>Move a top-level widget by its margin</td></tr><tr><td>Alt+↑ / Alt+↓</td><td>Move it up / down among its siblings</td></tr><tr><td>Tab / Shift+Tab</td><td>Select the next / previous widget in the tree</td></tr><tr><td>Esc</td><td>Select the screen</td></tr><tr><td>Ctrl+Z / Ctrl+Y</td><td>Undo / redo</td></tr><tr><td>Ctrl+S</td><td>Save</td></tr></tbody></table></div>
+<div class="table"><table><thead><tr><th>Keys</th><th>Action</th></tr></thead><tbody><tr><td>Delete / Backspace</td><td>Delete the selected widget</td></tr><tr><td>Ctrl+D</td><td>Duplicate it</td></tr><tr><td>Ctrl+C / Ctrl+X / Ctrl+V</td><td>Copy / cut / paste widgets</td></tr><tr><td>← → ↑ ↓ (Shift: by 10)</td><td>Nudge the selected top-level and frame widgets</td></tr><tr><td>Ctrl+A</td><td>Select the selected widget and all its siblings (with none selected, every top-level widget)</td></tr><tr><td>Ctrl+G</td><td>Group the selection in a frame</td></tr><tr><td>Ctrl+Alt+C / Ctrl+Alt+V</td><td>Copy / paste a style</td></tr><tr><td>Ctrl+= / Ctrl+- / Ctrl+0</td><td>Zoom in / out / back to fit</td></tr><tr><td>Alt+↑ / Alt+↓</td><td>Move it up / down among its siblings</td></tr><tr><td>Tab / Shift+Tab</td><td>Select the next / previous widget in the tree</td></tr><tr><td>Esc</td><td>Select the screen</td></tr><tr><td>Ctrl+Z / Ctrl+Y</td><td>Undo / redo</td></tr><tr><td>Ctrl+S</td><td>Save</td></tr></tbody></table></div>
 <p>Every change is one undo step. The file is the document, so the unsaved
 dot, <strong>Save All</strong>, reloading after an outside change, and <em>save before
 Play</em> work as they do for scripts. <strong>Edit as Text</strong> shows the file in the
 code editor. <strong>Back to the Editor</strong> returns. If the text stops being a
 valid document, the editor says why, with a <strong>Fix it as Text</strong> button.</p>
 <h2 id="nodes">Nodes<a class="anchor" href="#nodes" aria-label="Link to this section">#</a></h2>
-<div class="table"><table><thead><tr><th>Kind</th><th>Is</th><th>A script's <code>set(name, value)</code> gives it</th></tr></thead><tbody><tr><td><strong>Column</strong></td><td>Children top to bottom</td><td>(<code>set_visible</code> hides it with its children)</td></tr><tr><td><strong>Row</strong></td><td>Children side by side; <strong>Columns</strong> makes them equal</td><td></td></tr><tr><td><strong>Stack</strong></td><td>Children on top of each other</td><td></td></tr><tr><td><strong>Label</strong></td><td>Text. <strong>Align</strong>, <strong>Colour</strong>, <strong>Font</strong></td><td>Its text</td></tr><tr><td><strong>Button</strong></td><td><code>clicked(name)</code> is True after a click</td><td>Its text</td></tr><tr><td><strong>Toggle</strong></td><td>A check box with text</td><td>On or off (<code>get</code> reads it)</td></tr><tr><td><strong>Slider</strong></td><td><strong>Min</strong>, <strong>Max</strong>, <strong>Step</strong></td><td>Its value (<code>get</code> reads it)</td></tr><tr><td><strong>Progress</strong></td><td>A bar filled to value / max. Its <strong>Text</strong> can use <code>{value}</code>, <code>{max}</code> and <code>{percent}</code></td><td>Its value</td></tr><tr><td><strong>Image</strong></td><td>An image file. <strong>Fit</strong>, <strong>Region</strong>, <strong>Slice</strong> and <strong>Tint</strong>: see <a href="#images">Images</a></td><td>Its file</td></tr><tr><td><strong>Space</strong></td><td>Room between widgets</td><td></td></tr><tr><td><strong>Custom</strong></td><td>A box your script draws: see <a href="#custom-widgets">Custom widgets</a></td><td>Its <code>value</code> (anything)</td></tr></tbody></table></div>
+<div class="table"><table><thead><tr><th>Kind</th><th>Is</th><th>A script's <code>set(name, value)</code> gives it</th></tr></thead><tbody><tr><td><strong>Column</strong></td><td>Children top to bottom</td><td>(<code>set_visible</code> hides it with its children)</td></tr><tr><td><strong>Row</strong></td><td>Children side by side; <strong>Columns</strong> makes them equal</td><td></td></tr><tr><td><strong>Stack</strong></td><td>Children on top of each other</td><td></td></tr><tr><td><strong>Label</strong></td><td>Text. <strong>Align</strong>, <strong>Colour</strong>, <strong>Font</strong></td><td>Its text</td></tr><tr><td><strong>Button</strong></td><td><code>clicked(name)</code> is True after a click</td><td>Its text</td></tr><tr><td><strong>Toggle</strong></td><td>A check box with text</td><td>On or off (<code>get</code> reads it)</td></tr><tr><td><strong>Slider</strong></td><td><strong>Min</strong>, <strong>Max</strong>, <strong>Step</strong></td><td>Its value (<code>get</code> reads it)</td></tr><tr><td><strong>Progress</strong></td><td>A bar filled to value / max. Its <strong>Text</strong> can use <code>{value}</code>, <code>{max}</code> and <code>{percent}</code></td><td>Its value</td></tr><tr><td><strong>Image</strong></td><td>An image file. <strong>Fit</strong>, <strong>Region</strong>, <strong>Slice</strong> and <strong>Tint</strong>: see <a href="#images">Images</a></td><td>Its file</td></tr><tr><td><strong>Space</strong></td><td>Room between widgets</td><td></td></tr><tr><td><strong>Custom</strong></td><td>A box your script draws: see <a href="#custom-widgets">Custom widgets</a></td><td>Its <code>value</code> (anything)</td></tr><tr><td><strong>Frame</strong></td><td>A box whose children sit where you put them: see <a href="#frames-and-shapes">Frames and shapes</a></td><td></td></tr><tr><td><strong>Rect</strong>, <strong>Ellipse</strong></td><td>A shape filling its box</td><td>(<code>set_visible</code>)</td></tr><tr><td><strong>Line</strong>, <strong>Path</strong></td><td>An open line, or a closed shape, through its <strong>Points</strong></td><td>(<code>set_visible</code>)</td></tr><tr><td><strong>Instance</strong></td><td>A copy of a <a href="#components">component</a></td><td>(<code>set_visible</code>; its parts by <code>instance.part</code>)</td></tr></tbody></table></div>
 <p>Every node has a <strong>Name</strong> (what scripts use), <strong>Width</strong> and <strong>Height</strong>
 (empty means automatic, the same as leaving them out of a <code>ctx.ui</code> call),
 <strong>Visible</strong>, and for buttons, toggles and sliders, <strong>Enabled</strong>.</p>
@@ -114,6 +122,44 @@ it. With no anchor, <strong>X</strong> and <strong>Y</strong> are the top-left c
 layout go where the layout puts them. Columns and rows have a <strong>Gap</strong>
 between children and <strong>Padding</strong> inside their edge. With <strong>Panel</strong> on they
 draw a panel behind themselves, with an optional <strong>Title</strong>.</p>
+<h2 id="frames-and-shapes">Frames and shapes<a class="anchor" href="#frames-and-shapes" aria-label="Link to this section">#</a></h2>
+<p>A <strong>Frame</strong> is what a design tool calls one: a box, with its own style,
+whose children aren't laid out in a flow but sit where you drag them,
+anchored to the frame's edges or at X, Y from its corner. The toolbar's
+shape tools put a new frame, shape or text on the screen, or inside the
+selected frame. <strong>Group in a frame</strong> (Ctrl+G, or in <strong>Align</strong>) wraps the
+selected top-level widgets in a frame that fits them, keeping where they
+are.</p>
+<p><strong>Rect</strong> and <strong>Ellipse</strong> fill their box. <strong>Line</strong> and <strong>Path</strong> go
+through their <strong>Points</strong>, typed as <code>x,y x,y …</code> in units from the box's
+top-left corner. A line with no points runs across its box, and a path
+needs three or more; it can be any shape, concave too.</p>
+<p><strong>Align</strong> lines up the selected widgets' left edges, middles, right
+edges, tops or bottoms, or spaces three or more out evenly, across or
+down.</p>
+<h2 id="styles">Styles<a class="anchor" href="#styles" aria-label="Link to this section">#</a></h2>
+<p>Every node has a <strong>Style</strong> section; a design tool's styles, drawn the
+same way in the editor and in the game:</p>
+<div class="table"><table><thead><tr><th>Field</th><th>Is</th></tr></thead><tbody><tr><td><strong>Fill</strong></td><td>Its colour (<code>#rrggbb</code> or <code>#rrggbbaa</code>). Empty: the kind's own</td></tr><tr><td><strong>Gradient</strong></td><td>Off, linear or radial, with an <strong>Angle</strong> (degrees: 180 is top to bottom) and <strong>From</strong> and <strong>To</strong> colours. The file can hold more stops</td></tr><tr><td><strong>Border</strong>, <strong>Border col.</strong></td><td>An edge inside the box, and its colour. A line's thickness and colour</td></tr><tr><td><strong>Radius</strong></td><td>Rounded corners: one number, or four (<code>4, 8, 0, 0</code>: top-left, top-right, bottom-right, bottom-left)</td></tr><tr><td><strong>Shadow</strong></td><td>On or off, with its <strong>Offset</strong> (<code>x, y</code>), <strong>Soft</strong> (blur), <strong>Spread</strong> and <strong>Shadow col.</strong></td></tr><tr><td><strong>Opacity</strong></td><td><code>0</code> to <code>1</code>; it fades everything inside too</td></tr><tr><td><strong>Blur</strong></td><td>Softens the edge</td></tr></tbody></table></div>
+<p>A style on a button or progress bar replaces its box, keeping its hover
+and press colours unless you give it a fill. <strong>Copy style</strong> and <strong>Paste
+style</strong> (Ctrl+Alt+C, Ctrl+Alt+V) move a style to every selected widget.</p>
+<h2 id="components">Components<a class="anchor" href="#components" aria-label="Link to this section">#</a></h2>
+<p>A component is a widget you design once and use many times: a menu
+button, a card, an inventory slot. Select a widget and click <strong>Make
+component</strong>: it becomes a component of the document, and the widget an
+<strong>Instance</strong> of it. The <strong>Components</strong> list (at the end of the
+screen's settings) has every component, each with <strong>Insert</strong>.</p>
+<p>Select an instance to change what it copies (<strong>Copies</strong>) and to
+<strong>override</strong> its parts' text: each named text in the component has a
+field, and an empty one keeps the component's. Change the component and
+every instance follows. <strong>Detach</strong> turns an instance back into plain
+widgets.</p>
+<p>Scripts reach an instance's parts by <code>instance.part</code>, and a click
+anywhere in it counts for the instance:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>title = ctx.ui.screen(<span class="tok-s">&quot;title&quot;</span>)
+title.<span class="tok-b">set</span>(<span class="tok-s">&quot;play.label&quot;</span>, <span class="tok-s">&quot;Continue&quot;</span>)
+<span class="tok-k">if</span> title.clicked(<span class="tok-s">&quot;play&quot;</span>): ...</code></pre></div>
 <h2 id="images">Images<a class="anchor" href="#images" aria-label="Link to this section">#</a></h2>
 <p>Select an Image widget and click <strong>Picture</strong> to pick from the project's
 <code>.png</code> and <code>.jpg</code> files. The canvas shows the picture itself, fitted the way
@@ -159,6 +205,14 @@ Animated widgets need a name.</li><li>Pick a <strong>Property</strong> and an <s
 type the value in the <strong>At …s</strong> field. That adds a key, or changes the
 one at that time. Each key is listed under <strong>Keys</strong> with a ✕ to delete it.</li><li><strong>▶ Play</strong> previews it on the canvas, and so does dragging the playhead
 with <strong>Preview</strong> on.</li></ol>
+<h3 id="scene-keys">Scene keys<a class="anchor" href="#scene-keys" aria-label="Link to this section">#</a></h3>
+<p>The <strong>Property</strong> menu also has properties of the game, so a menu's
+animation can direct the scene around it:</p>
+<div class="table"><table><thead><tr><th>Property</th><th>Its keys</th><th>Does</th></tr></thead><tbody><tr><td><code>camera shot</code></td><td>entity names</td><td>Moves the camera to that entity's view (its Camera's, or along its -Z). A curve ease glides there until the next key; <code>linear</code> cuts</td></tr><tr><td><code>camera fov</code></td><td>degrees</td><td>The camera's field of view</td></tr><tr><td><code>sound play</code></td><td>sound files</td><td>Plays the sound</td></tr><tr><td><code>event emit</code></td><td>names</td><td><code>screen.fired(name)</code> is True in the next frame</td></tr><tr><td><code>entity animation</code></td><td>clip names</td><td>Plays the clip on the entity named in <strong>Entity</strong></td></tr><tr><td><code>entity visible</code></td><td><code>1</code> or <code>0</code></td><td>Shows or hides that entity</td></tr></tbody></table></div>
+<p>Name keys fire once, as the animation passes them. Put empty entities
+where you want the camera to go, and a title's <code>intro</code> can fly over the
+level, cut to the gate and ring a bell while the menu fades in.
+<a href="#examples">Starfall Title</a> does.</p>
 <p><strong>Loops</strong> makes it start over when it ends. <strong>Length</strong> is how long one
 play takes; empty means until the last key. <strong>On show</strong> plays it whenever
 <code>ctx.ui.screens.show</code> shows the screen; <strong>On hide</strong> plays it before
@@ -174,10 +228,30 @@ hud.animate(<span class="tok-s">&quot;health&quot;</span>, <span class="tok-s">&
 <h2 id="screens-huds-and-themes">Screens, HUDs and themes<a class="anchor" href="#screens-huds-and-themes" aria-label="Link to this section">#</a></h2>
 <p>Select <strong>Screen</strong> in the tree for the document's own settings:</p>
 <div class="table"><table><thead><tr><th>Setting</th><th>What it does</th></tr></thead><tbody><tr><td><strong>HUD</strong></td><td>Shown from the start, under every screen, until a script sets <code>ctx.ui.screen(&quot;hud&quot;).visible = False</code>. Without it the document is a screen, shown with <code>ctx.ui.screens.show(name)</code></td></tr><tr><td><strong>Modal</strong></td><td>As a screen, it takes the input; what's under it doesn't react</td></tr><tr><td><strong>Pause</strong></td><td>As a screen, <code>ctx.ui.screens.paused</code> is True while it's shown</td></tr><tr><td><strong>Escape</strong></td><td>As a screen, Escape (or a gamepad's B) closes it</td></tr><tr><td><strong>Design W / H</strong></td><td>The size it's laid out for</td></tr><tr><td><strong>Theme</strong></td><td>Text size, font, and the eleven <a href="scripting.html#game-ui">theme colours</a>. Empty means the default; type <code>#rrggbb</code> (or <code>#rrggbbaa</code>) to change one</td></tr><tr><td><strong>Animation</strong></td><td>The screen's animations; with <strong>Screen</strong> selected, keys move the whole screen (a menu that slides in, say)</td></tr></tbody></table></div>
+<p>| <strong>Show on</strong> | Where the document is shown: see <a href="#in-the-world-and-over-entities">In the world and over entities</a> |</p>
 <p><code>ctx.ui.screens.show(name)</code> uses the document's Modal, Pause and Escape
 unless the call passes its own. Each document draws with its own theme and
 design size, so a HUD and a menu can look different. Keyboard and gamepad
 focus work on documents as on any <a href="scripting.html#keyboard-and-gamepad-focus">screen</a>.</p>
+<h2 id="in-the-world-and-over-entities">In the world and over entities<a class="anchor" href="#in-the-world-and-over-entities" aria-label="Link to this section">#</a></h2>
+<p><strong>Show on</strong> (with <strong>Screen</strong> selected) moves a document off the screen:</p>
+<ul><li><strong>a panel in the world</strong>: a flat screen in the scene, on the entity
+named in <strong>On entity</strong> (or in the world), at its <strong>Offset</strong> and
+<strong>Rotation</strong>, <strong>Width</strong> metres wide, optionally turning to <strong>Face
+camera</strong>. Players click it with the mouse, from within <strong>Reach</strong>
+metres. Use it for a terminal, a shop sign, a scoreboard on a wall.</li><li><strong>entities (follow)</strong>: one copy over every entity named in
+<strong>Entities</strong> (<code>Enemy*</code> matches every name starting with Enemy) or
+having the attribute in <strong>With attr.</strong>, at its <strong>Offset</strong>, its design's
+<strong>Pivot</strong> on the entity, sized by <strong>Scale</strong>, hidden past <strong>Hide past</strong>
+metres. Use it for nameplates, health bars and "press E" prompts.</li></ul>
+<p>In both, a widget's <strong>Bind</strong> (in its properties) fills it from the
+entity: an attribute's name (<code>health</code>) gives a progress bar its value or a
+label its text, and <code>name</code> gives the entity's name. <code>screen.clicked_on(name)</code>
+says whose copy was clicked:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>plates = ctx.ui.screen(<span class="tok-s">&quot;lantern&quot;</span>)         <span class="tok-c"># follow: every entity with &quot;flame&quot;</span>
+lantern = plates.clicked_on(<span class="tok-s">&quot;light&quot;</span>)
+<span class="tok-k">if</span> lantern:
+    lantern.<span class="tok-b">set</span>(<span class="tok-s">&quot;flame&quot;</span>, <span class="tok-n">1.0</span>)</code></pre></div>
 <h2 id="the-file">The file<a class="anchor" href="#the-file" aria-label="Link to this section">#</a></h2>
 <p>A document is plain RON (or JSON, for a <code>.ui.json</code> file: the same fields,
 specified in <a href="ui-format.html">The UI format</a>). Oberon writes the format and
@@ -239,6 +313,13 @@ animations. Its scanner panel is a nine-sliced frame image behind a Custom
 <code>radar</code> widget that the script draws. The panel slides in with the
 document's <code>intro</code> animation, and a looping <code>pulse</code> flashes an alert when
 contacts appear.</p>
+<p><code>examples/oberon/starfall_title</code> is a title menu made of the game's own
+scene. A gradient shade and a styled menu frame with two instances of a
+<code>MenuButton</code> component sit over the live level; the <code>intro</code> animation
+flies the camera from the sky to the gate, plays a sound and raises a
+banner, and Play glides into the game. Nameplates with flame bars follow
+every lantern, and a sign on the gate is a UI panel you click in the
+world.</p>
 <p><code>examples/oberon/shape_signal</code> is a small game made this way. One of three
 shapes lifts, and you pick it with the HUD's buttons (or 1, 2, 3) before it
 drops. Its title screen, HUD and results screen are documents in its
@@ -249,7 +330,7 @@ anything: it only calls <code>set</code>, <code>clicked</code> and <code>changed
     <footer class="pager"><a class="prev" href="code-editor.html"><small>Previous</small>The code editor</a><a class="next" href="ui-format.html"><small>Next</small>The UI format</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/oberon/ui-editor.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#making-one">Making one</a></li><li class="l2"><a href="#the-editor">The editor</a></li><li class="l3"><a href="#keys">Keys</a></li><li class="l2"><a href="#nodes">Nodes</a></li><li class="l2"><a href="#images">Images</a></li><li class="l2"><a href="#custom-widgets">Custom widgets</a></li><li class="l2"><a href="#animations">Animations</a></li><li class="l2"><a href="#screens-huds-and-themes">Screens, HUDs and themes</a></li><li class="l2"><a href="#the-file">The file</a></li><li class="l2"><a href="#examples">Examples</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#making-one">Making one</a></li><li class="l2"><a href="#the-editor">The editor</a></li><li class="l3"><a href="#keys">Keys</a></li><li class="l2"><a href="#nodes">Nodes</a></li><li class="l2"><a href="#frames-and-shapes">Frames and shapes</a></li><li class="l2"><a href="#styles">Styles</a></li><li class="l2"><a href="#components">Components</a></li><li class="l2"><a href="#images">Images</a></li><li class="l2"><a href="#custom-widgets">Custom widgets</a></li><li class="l2"><a href="#animations">Animations</a></li><li class="l3"><a href="#scene-keys">Scene keys</a></li><li class="l2"><a href="#screens-huds-and-themes">Screens, HUDs and themes</a></li><li class="l2"><a href="#in-the-world-and-over-entities">In the world and over entities</a></li><li class="l2"><a href="#the-file">The file</a></li><li class="l2"><a href="#examples">Examples</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

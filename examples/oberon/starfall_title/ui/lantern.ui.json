@@ -1,0 +1,76 @@
+{
+  "$schema": "https://raw.githubusercontent.com/x017/automata/main/docs/ui-format/automata-ui-2.schema.json",
+  "format": "automata-ui",
+  "version": 2,
+  "design_size": [
+    220.0,
+    90.0
+  ],
+  "hud": true,
+  "modal": false,
+  "placement": {
+    "mode": "follow",
+    "attribute": "flame",
+    "offset": [
+      0.0,
+      0.8,
+      0.0
+    ],
+    "reach": 25.0
+  },
+  "nodes": [
+    {
+      "kind": "Column",
+      "name": "plate",
+      "anchor": "bottom",
+      "width": 180.0,
+      "gap": 6.0,
+      "padding": 8.0,
+      "style": {
+        "fill": [
+          0.05,
+          0.05,
+          0.08,
+          0.75
+        ],
+        "radius": 10.0
+      },
+      "children": [
+        {
+          "kind": "Label",
+          "name": "who",
+          "text": "Lantern",
+          "bind": "name",
+          "align": "center",
+          "size": 16.0
+        },
+        {
+          "kind": "Progress",
+          "name": "flame",
+          "max": 1.0,
+          "bind": "flame",
+          "height": 10.0,
+          "color": [
+            1.0,
+            0.78,
+            0.3,
+            1.0
+          ],
+          "style": {
+            "radius": 5.0
+          }
+        },
+        {
+          "kind": "Button",
+          "name": "light",
+          "text": "Light",
+          "height": 24.0,
+          "size": 14.0,
+          "style": {
+            "radius": 8.0
+          }
+        }
+      ]
+    }
+  ]
+}

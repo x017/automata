@@ -15,8 +15,31 @@ use super::{num, UiAnimAction, UiDocAction, UiProp, LABEL_W, ROW_H};
 use crate::canvas::Canvas;
 use crate::theme::{color, layout};
 use crate::uidoc::{
-    self, AnimValue, UiAnimation, UiDoc, UiKey, UiTrack, ANIM_EASES, ANIM_PROPERTIES,
+    self, AnimValue, UiAnimation, UiDoc, UiKey, UiTrack, ANIM_EASES, ANIM_PROPERTIES, SCENE_TRACKS,
 };
+
+/// How many properties the Property menu lists: the widgets', then the
+/// scene's.
+const PROPERTY_COUNT: usize = ANIM_PROPERTIES.len() + SCENE_TRACKS.len();
+
+/// The Property menu's `i`th entry: `(target prefix, property, takes a
+/// name)`; a widget property's prefix is `""`.
+fn property_entry(i: usize) -> (&'static str, &'static str, bool) {
+    let i = i.min(PROPERTY_COUNT - 1);
+    match i.checked_sub(ANIM_PROPERTIES.len()) {
+        None => ("", ANIM_PROPERTIES[i], false),
+        Some(j) => SCENE_TRACKS[j],
+    }
+}
+
+/// How a key's value reads in the section.
+fn shown_value(v: &AnimValue) -> String {
+    match v {
+        AnimValue::Number(n) => num(*n),
+        AnimValue::Color(c) => super::hex(*c),
+        AnimValue::Text(t) => format!("\u{201c}{t}\u{201d}"),
+    }
+}
 
 /// How a widget is moved by the animation at the playhead (the script
 /// API's animated props: offset, scale about its middle, opacity).
@@ -57,10 +80,11 @@ pub(super) fn apply_values(view: &mut UiDoc, anim: &UiAnimation, t: f32) -> Hash
                     match value {
                         AnimValue::Color(c) => n.color = Some(c),
                         AnimValue::Number(v) if track.property == "value" => n.value = v,
-                        AnimValue::Number(_) => {}
+                        AnimValue::Number(_) | AnimValue::Text(_) => {}
                     }
                 }
             }
+            _ if uidoc::is_scene_target(&track.target) => {}
             prop => {
                 let e = fx.entry(track.target.clone()).or_default();
                 let v = value.number();
@@ -160,6 +184,24 @@ impl Ui {
         }
     }
 
+    /// Where a new key goes: its track's target and property, and whether
+    /// its value is a name. Scene properties go on `@camera`, `@sound`,
+    /// `@event` or `@entity/<the entity field>`, whatever is selected.
+    fn key_track(&self, doc: &UiDoc) -> Result<(String, &'static str, bool), String> {
+        let (prefix, prop, text) = property_entry(self.uied.anim.property);
+        if prefix.is_empty() {
+            return self.anim_target(doc).map(|t| (t, prop, false));
+        }
+        if prefix.ends_with('/') {
+            let e = self.uied.anim.entity.trim();
+            if e.is_empty() {
+                return Err("Type the entity this key moves (Entity, above)".to_string());
+            }
+            return Ok((format!("{prefix}{e}"), prop, text));
+        }
+        Ok((prefix.to_string(), prop, text))
+    }
+
     /// Moves the playhead while playing.
     pub(super) fn anim_tick(&mut self, doc: &UiDoc) {
         let Some((start, from)) = self.uied.anim.playing else {
@@ -241,7 +283,7 @@ impl Ui {
                 });
                 self.ui_anim_action(UiAnimAction::Select(i.saturating_sub(1)));
             }
-            UiAnimAction::Property(i) => self.uied.anim.property = i.min(ANIM_PROPERTIES.len() - 1),
+            UiAnimAction::Property(i) => self.uied.anim.property = i.min(PROPERTY_COUNT - 1),
             UiAnimAction::Ease(i) => {
                 let i = i.min(ANIM_EASES.len() - 1);
                 self.uied.anim.ease = i;
@@ -249,11 +291,10 @@ impl Ui {
                 let Some(doc) = self.ui_editor_doc().cloned() else {
                     return;
                 };
-                let Ok(target) = self.anim_target(&doc) else {
+                let Ok((target, prop, _)) = self.key_track(&doc) else {
                     return;
                 };
                 let (shown, t) = (self.uied.anim.shown, self.uied.anim.time);
-                let prop = ANIM_PROPERTIES[self.uied.anim.property];
                 self.edit_ui_doc(|doc, _| {
                     let Some(anim) = doc.animations.get_mut(shown) else {
                         return;
@@ -344,24 +385,41 @@ impl Ui {
                 });
             }
             UiProp::KeyValue => self.add_key(&doc, text),
+            UiProp::SceneEntity => self.uied.anim.entity = text.trim().to_string(),
             _ => {}
         }
     }
 
     /// Types a key: the chosen property of the target at the playhead.
     fn add_key(&mut self, doc: &UiDoc, text: &str) {
-        let target = match self.anim_target(doc) {
+        let (target, prop, takes_name) = match self.key_track(doc) {
             Ok(t) => t,
             Err(e) => {
                 self.log(LogLevel::Warn, e);
                 return;
             }
         };
-        let prop = ANIM_PROPERTIES[self.uied.anim.property.min(ANIM_PROPERTIES.len() - 1)];
         if text.trim().is_empty() {
             return;
         }
-        let value = if prop == "color" {
+        let value = if takes_name {
+            AnimValue::Text(text.trim().to_string())
+        } else if prop == "visible" {
+            match text.trim().to_ascii_lowercase().as_str() {
+                "1" | "on" | "yes" | "true" | "shown" => AnimValue::Number(1.0),
+                "0" | "off" | "no" | "false" | "hidden" => AnimValue::Number(0.0),
+                other => match super::super::eval_number(other) {
+                    Some(v) => AnimValue::Number(if v > 0.5 { 1.0 } else { 0.0 }),
+                    None => {
+                        self.log(
+                            LogLevel::Warn,
+                            format!("\u{201c}{text}\u{201d}: type 1 (shown) or 0 (hidden)"),
+                        );
+                        return;
+                    }
+                },
+            }
+        } else if prop == "color" {
             match super::super::picker::parse_hex(text.trim()) {
                 Some(c) => AnimValue::Color(c),
                 None => {
@@ -569,7 +627,7 @@ impl Ui {
         );
         y += ROW_H;
         // The timeline: keys of every track, the target's bright.
-        let target = self.anim_target(doc);
+        let target = self.key_track(doc).map(|t| t.0);
         let bar = Rect::new(x, y + 2.0, w, 14.0);
         canvas.fill_rounded(bar.x, bar.y, bar.w, bar.h, 3.0, color::field());
         let dur = anim.duration().max(0.001);
@@ -618,6 +676,8 @@ impl Ui {
         };
         let who = if target.is_empty() {
             "Keys: the whole screen".to_string()
+        } else if uidoc::is_scene_target(&target) {
+            format!("Scene keys: {target}")
         } else {
             format!("Keys: {target}")
         };
@@ -636,10 +696,7 @@ impl Ui {
                 } else if self.hot(row) {
                     canvas.fill_rounded(row.x, row.y, row.w, row.h, 3.0, color::hover());
                 }
-                let value = match &key.value {
-                    AnimValue::Number(v) => num(*v),
-                    AnimValue::Color(c) => super::hex(*c),
-                };
+                let value = shown_value(&key.value);
                 let ease = if key.ease.is_empty() {
                     "linear"
                 } else {
@@ -657,7 +714,12 @@ impl Ui {
                     self.uied.anim.time = key.time;
                     self.uied.anim.playing = None;
                     self.uied.anim.preview = true;
-                    if let Some(p) = ANIM_PROPERTIES.iter().position(|p| *p == track.property) {
+                    if let Some(p) = (0..PROPERTY_COUNT).find(|&i| {
+                        let (prefix, prop, _) = property_entry(i);
+                        prop == track.property
+                            && (prefix.is_empty() != uidoc::is_scene_target(&track.target))
+                            && track.target.starts_with(prefix)
+                    }) {
                         self.uied.anim.property = p;
                     }
                 }
@@ -674,8 +736,13 @@ impl Ui {
 
         // A new key.
         y += 4.0;
-        let prop = ANIM_PROPERTIES[self.uied.anim.property.min(ANIM_PROPERTIES.len() - 1)];
-        let (ny, clicked) = self.prop_menu(canvas, x, y, w, "Property", prop);
+        let (prefix, prop, _) = property_entry(self.uied.anim.property);
+        let label = if prefix.is_empty() {
+            prop.to_string()
+        } else {
+            format!("{} {prop}", prefix.trim_end_matches('/'))
+        };
+        let (ny, clicked) = self.prop_menu(canvas, x, y, w, "Property", &label);
         if clicked {
             let hints = [
                 "offset right",
@@ -685,14 +752,24 @@ impl Ui {
                 "0 to 1",
                 "the widget's value",
                 "#rrggbb",
+                "cut to an entity's view",
+                "degrees",
+                "a sound file",
+                "screen.fired(name)",
+                "an entity's clip",
+                "1 shown, 0 hidden",
             ];
-            let items = ANIM_PROPERTIES
-                .iter()
+            let items = (0..PROPERTY_COUNT)
                 .zip(hints)
-                .enumerate()
-                .map(|(i, (p, h))| {
+                .map(|(i, h)| {
+                    let (prefix, p, _) = property_entry(i);
+                    let name = if prefix.is_empty() {
+                        p.to_string()
+                    } else {
+                        format!("{} {p}", prefix.trim_end_matches('/'))
+                    };
                     MenuItem::ui(
-                        *p,
+                        name,
                         h,
                         UiAction::UiDoc(UiDocAction::Anim(UiAnimAction::Property(i))),
                         true,
@@ -702,6 +779,19 @@ impl Ui {
             self.open_menu(x + LABEL_W, ny, items);
         }
         y = ny;
+        if prefix.ends_with('/') {
+            let entity = self.uied.anim.entity.clone();
+            y = self.prop_field(
+                canvas,
+                x,
+                y,
+                w,
+                "Entity",
+                UiProp::SceneEntity,
+                &entity,
+                "its name",
+            );
+        }
         let ease = ANIM_EASES[self.uied.anim.ease.min(ANIM_EASES.len() - 1)];
         let (ny, clicked) = self.prop_menu(canvas, x, y, w, "Ease", ease);
         if clicked {
@@ -727,10 +817,6 @@ impl Ui {
                 .iter()
                 .find(|k| (k.time - self.uied.anim.time).abs() < 1e-3)
         });
-        let shown_value = |v: &AnimValue| match v {
-            AnimValue::Number(n) => num(*n),
-            AnimValue::Color(c) => super::hex(*c),
-        };
         let current = at_key.map(|k| shown_value(&k.value)).unwrap_or_default();
         let hint = ti
             .and_then(|ti| anim.sample_value(ti, self.uied.anim.time))

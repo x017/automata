@@ -26,12 +26,18 @@ use crate::json::Json;
 
 /// What a UI document's `format` field says.
 pub const FORMAT: &str = "automata-ui";
-/// The newest version of the format this build reads and writes.
-pub const FORMAT_VERSION: u32 = 1;
-/// Where `.ui.json` files point their `$schema` (editors that know JSON
-/// Schema validate and complete them from it).
-pub const SCHEMA_URL: &str =
+/// The newest version of the format this build reads and writes. A
+/// document that uses nothing new in version 2 (styles, shapes, frames,
+/// components, placements, scene tracks) is still written as version 1, so
+/// older engines keep reading it.
+pub const FORMAT_VERSION: u32 = 2;
+/// Where version 1 `.ui.json` files point their `$schema` (editors that
+/// know JSON Schema validate and complete them from it).
+pub const SCHEMA_URL_V1: &str =
     "https://raw.githubusercontent.com/x017/automata/main/docs/ui-format/automata-ui-1.schema.json";
+/// Where version 2 `.ui.json` files point their `$schema`.
+pub const SCHEMA_URL: &str =
+    "https://raw.githubusercontent.com/x017/automata/main/docs/ui-format/automata-ui-2.schema.json";
 
 /// Other tools' data: keyed by the tool (`"x-mytool"`), anything inside.
 /// The engine ignores it; Oberon keeps it.
@@ -108,11 +114,33 @@ pub enum NodeKind {
     /// canvas to draw on, and it clicks like a button.
     #[serde(alias = "custom")]
     Custom,
+    /// Version 2. A box whose children sit where they say (`x`, `y` from
+    /// its top-left, or at an `anchor` inside it): free placement, as in
+    /// a design tool.
+    #[serde(alias = "frame")]
+    Frame,
+    /// Version 2. A rectangle (rounded by its style's `radius`).
+    #[serde(alias = "rect")]
+    Rect,
+    /// Version 2. The ellipse filling its box.
+    #[serde(alias = "ellipse")]
+    Ellipse,
+    /// Version 2. A line through its `points` (or across its box), drawn
+    /// with its style's border.
+    #[serde(alias = "line")]
+    Line,
+    /// Version 2. A closed shape through its `points`.
+    #[serde(alias = "path")]
+    Path,
+    /// Version 2. A copy of one of the document's `components`, with
+    /// `overrides`.
+    #[serde(alias = "instance")]
+    Instance,
 }
 
 impl NodeKind {
     /// Every kind, in the editor's Add order.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 17] = [
         Self::Column,
         Self::Row,
         Self::Stack,
@@ -124,6 +152,12 @@ impl NodeKind {
         Self::Image,
         Self::Space,
         Self::Custom,
+        Self::Frame,
+        Self::Rect,
+        Self::Ellipse,
+        Self::Line,
+        Self::Path,
+        Self::Instance,
     ];
 
     /// The kind's display name.
@@ -141,19 +175,52 @@ impl NodeKind {
             Self::Image => "Image",
             Self::Space => "Space",
             Self::Custom => "Custom",
+            Self::Frame => "Frame",
+            Self::Rect => "Rect",
+            Self::Ellipse => "Ellipse",
+            Self::Line => "Line",
+            Self::Path => "Path",
+            Self::Instance => "Instance",
         }
+    }
+
+    /// Whether it's only in version 2 of the format.
+    #[must_use]
+    pub fn is_v2(self) -> bool {
+        matches!(
+            self,
+            Self::Frame | Self::Rect | Self::Ellipse | Self::Line | Self::Path | Self::Instance
+        )
+    }
+
+    /// Whether it's a vector shape (drawn from its style).
+    #[must_use]
+    pub fn is_shape(self) -> bool {
+        matches!(self, Self::Rect | Self::Ellipse | Self::Line | Self::Path)
     }
 
     /// Whether it holds other nodes.
     #[must_use]
     pub fn is_layout(self) -> bool {
-        matches!(self, Self::Column | Self::Row | Self::Stack)
+        matches!(self, Self::Column | Self::Row | Self::Stack | Self::Frame)
     }
 
     /// Whether `screen.set(name, value)` gives it a value.
     #[must_use]
     pub fn has_value(self) -> bool {
-        !matches!(self, Self::Column | Self::Row | Self::Stack | Self::Space)
+        !matches!(
+            self,
+            Self::Column
+                | Self::Row
+                | Self::Stack
+                | Self::Space
+                | Self::Frame
+                | Self::Rect
+                | Self::Ellipse
+                | Self::Line
+                | Self::Path
+                | Self::Instance
+        )
     }
 }
 
@@ -197,6 +264,361 @@ fn left() -> String {
 fn is_zero_u32(v: &u32) -> bool {
     *v == 0
 }
+
+fn one_eighty() -> f32 {
+    180.0
+}
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_one_eighty(v: &f32) -> bool {
+    (*v - 180.0).abs() < 1e-6
+}
+fn is_linear_kind(v: &String) -> bool {
+    v.is_empty() || v == "linear"
+}
+
+/// Reads a gradient's kind, `"linear"` as empty (its default).
+fn gradient_kind<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let kind = String::deserialize(d)?;
+    Ok(if kind == "linear" {
+        String::new()
+    } else {
+        kind
+    })
+}
+
+/// One colour of a gradient.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct UiStop {
+    /// Where along the gradient, 0 to 1.
+    pub position: f32,
+    /// The colour there (sRGB RGBA).
+    pub color: [f32; 4],
+}
+
+/// A gradient fill (version 2).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UiGradient {
+    /// `"linear"` (empty: linear) or `"radial"` (from the middle out).
+    /// A file's `"linear"` reads as empty, so both spellings are one
+    /// document.
+    #[serde(
+        default,
+        skip_serializing_if = "is_linear_kind",
+        deserialize_with = "gradient_kind"
+    )]
+    pub kind: String,
+    /// Linear: degrees as CSS has them (90 runs left to right, 180 top to
+    /// bottom).
+    #[serde(default = "one_eighty", skip_serializing_if = "is_one_eighty")]
+    pub angle: f32,
+    /// Its colours, by position.
+    #[serde(default)]
+    pub stops: Vec<UiStop>,
+}
+
+/// A drop shadow (version 2).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct UiShadow {
+    /// How far right it's moved.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub x: f32,
+    /// How far down it's moved.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub y: f32,
+    /// How soft its edge is (UI units it fades over).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub blur: f32,
+    /// How much bigger than the shape it is.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub spread: f32,
+    /// Its colour (sRGB RGBA).
+    pub color: [f32; 4],
+}
+
+impl Default for UiShadow {
+    fn default() -> Self {
+        Self {
+            x: 0.0,
+            y: 4.0,
+            blur: 12.0,
+            spread: 0.0,
+            color: [0.0, 0.0, 0.0, 0.45],
+        }
+    }
+}
+
+/// How a node looks, as in a design tool (version 2): its box's fill or
+/// gradient, border, corner radius and shadow, a layer blur, and an
+/// opacity that multiplies down to everything inside it. Shapes are drawn
+/// from it; layouts draw it as their panel, buttons and progress bars as
+/// their box, and other widgets behind themselves.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UiStyle {
+    /// The fill colour (sRGB RGBA); `None`: none (or the theme's, for
+    /// widgets that have a box).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fill: Option<[f32; 4]>,
+    /// A gradient, drawn instead of `fill`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gradient: Option<UiGradient>,
+    /// An inside border this wide (0: none).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub border: f32,
+    /// The border's colour; `None`: the theme's border colour.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub border_color: Option<[f32; 4]>,
+    /// Corner radius.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub radius: f32,
+    /// Corner radii top-left, top-right, bottom-right, bottom-left,
+    /// instead of `radius`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub radii: Option<[f32; 4]>,
+    /// A drop shadow.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shadow: Option<UiShadow>,
+    /// 0 to 1; multiplies down to the node's children.
+    #[serde(skip_serializing_if = "is_one")]
+    pub opacity: f32,
+    /// Layer blur: the fill's edge fades over this many UI units.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub blur: f32,
+}
+
+impl Default for UiStyle {
+    fn default() -> Self {
+        Self {
+            fill: None,
+            gradient: None,
+            border: 0.0,
+            border_color: None,
+            radius: 0.0,
+            radii: None,
+            shadow: None,
+            opacity: 1.0,
+            blur: 0.0,
+        }
+    }
+}
+
+impl UiStyle {
+    /// Whether it paints a box (a fill, gradient, border or shadow).
+    #[must_use]
+    pub fn paints(&self) -> bool {
+        self.fill.is_some() || self.gradient.is_some() || self.border > 0.0 || self.shadow.is_some()
+    }
+
+    /// The four corner radii.
+    #[must_use]
+    pub fn corner_radii(&self) -> [f32; 4] {
+        self.radii.unwrap_or([self.radius; 4])
+    }
+
+    /// As the renderer's vector style, `k` pixels per UI unit, with
+    /// `fill` (sRGB) when the style has neither fill nor gradient, the
+    /// theme's `border` colour when it names none, and `opacity` instead
+    /// of its own (the product down the tree).
+    #[must_use]
+    pub fn vector(
+        &self,
+        k: f32,
+        fill: Option<[f32; 4]>,
+        border: [f32; 4],
+        opacity: f32,
+    ) -> automata_renderer::vector::VectorStyle {
+        use automata_renderer::vector::{Paint, Shadow, VectorStyle};
+        let paint = self
+            .gradient
+            .as_ref()
+            .filter(|g| !g.stops.is_empty())
+            .map(|g| {
+                let stops = g.stops.iter().map(|s| (s.position, s.color)).collect();
+                if g.kind == "radial" {
+                    Paint::Radial { stops }
+                } else {
+                    Paint::Linear {
+                        angle: g.angle,
+                        stops,
+                    }
+                }
+            })
+            .or_else(|| self.fill.or(fill).map(Paint::Solid));
+        VectorStyle {
+            fill: paint,
+            border: (self.border > 0.0)
+                .then(|| (self.border * k, self.border_color.unwrap_or(border))),
+            shadow: self.shadow.map(|s| Shadow {
+                offset: [s.x * k, s.y * k],
+                blur: s.blur * k,
+                spread: s.spread * k,
+                color: s.color,
+            }),
+            blur: self.blur * k,
+            opacity,
+        }
+    }
+}
+
+/// The outline a node's style draws in a `w` × `h` box (pixels), `k`
+/// pixels per UI unit: shapes by their kind and points, everything else a
+/// rectangle rounded by the style's radius.
+#[must_use]
+pub fn node_outline(node: &UiNode, w: f32, h: f32, k: f32) -> automata_renderer::vector::Outline {
+    use automata_renderer::vector::Outline;
+    let pts = || -> Vec<[f32; 2]> { node.points.iter().map(|p| [p.0 * k, p.1 * k]).collect() };
+    match node.kind {
+        NodeKind::Ellipse => Outline::Ellipse,
+        NodeKind::Path if node.points.len() >= 3 => Outline::Polygon(pts()),
+        NodeKind::Line if node.points.len() >= 2 => Outline::Polyline(pts()),
+        NodeKind::Line => Outline::Polyline(vec![[0.0, h / 2.0], [w, h / 2.0]]),
+        _ => {
+            let r = node.style.as_ref().map_or([0.0; 4], UiStyle::corner_radii);
+            Outline::Rect {
+                radii: r.map(|v| v.max(0.0) * k),
+            }
+        }
+    }
+}
+
+/// What an instance changes in its component's nodes (version 2): any
+/// field left out stays as the component has it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UiOverride {
+    /// The text (an image's path).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// The colour.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<[f32; 4]>,
+    /// The value.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub value: Option<f32>,
+    /// Shown or not.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub visible: Option<bool>,
+    /// Clickable or not.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    /// The whole style.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub style: Option<UiStyle>,
+}
+
+impl UiOverride {
+    /// Whether it changes nothing.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    fn apply(&self, node: &mut UiNode) {
+        if let Some(t) = &self.text {
+            node.text.clone_from(t);
+        }
+        if let Some(c) = self.color {
+            node.color = Some(c);
+        }
+        if let Some(v) = self.value {
+            node.value = v;
+        }
+        if let Some(v) = self.visible {
+            node.visible = v;
+        }
+        if let Some(v) = self.enabled {
+            node.enabled = v;
+        }
+        if let Some(s) = &self.style {
+            node.style = Some(s.clone());
+        }
+    }
+}
+
+/// A reusable piece of UI (version 2): `Instance` nodes copy it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UiComponent {
+    /// What instances call it.
+    pub name: String,
+    /// Its root node.
+    pub node: UiNode,
+}
+
+/// Where the document is shown (version 2): on the screen, on a panel in
+/// the 3D world, or following entities.
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UiPlacement {
+    /// `"screen"` (the default), `"world"` (a flat panel in the scene,
+    /// clicked with the mouse) or `"follow"` (over entities, like
+    /// nameplates and health bars).
+    pub mode: String,
+    /// World: the entity the panel sits on (empty: at `offset` in the
+    /// world). Follow: the entities followed, by name (`*` and `?` match
+    /// any letters: `"Enemy*"`).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub entity: String,
+    /// Follow: only entities with this attribute (and every entity with
+    /// it when `entity` is empty).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub attribute: String,
+    /// Where, in metres from the entity (or the world's origin).
+    #[serde(skip_serializing_if = "is_zero3")]
+    pub offset: [f32; 3],
+    /// World: the panel's turn in degrees (x, y, z); at 0 it faces +Z.
+    #[serde(skip_serializing_if = "is_zero3")]
+    pub rotation: [f32; 3],
+    /// World: the panel's width in metres (its height follows the design
+    /// size's shape; 0: 2 metres).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub width: f32,
+    /// World: it turns to face the camera.
+    #[serde(skip_serializing_if = "is_false")]
+    pub billboard: bool,
+    /// World: it takes clicks only from this close, in metres (0: from
+    /// anywhere); follow: it's hidden farther away than this.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub reach: f32,
+    /// Follow: its size, times what a 1280 × 720 design would get on
+    /// the screen (1: as designed).
+    #[serde(skip_serializing_if = "is_one")]
+    pub scale: f32,
+    /// Follow: the point of the design that sits on the entity, as
+    /// fractions of the design size (`(0.5, 1.0)`: the bottom middle).
+    #[serde(skip_serializing_if = "is_bottom_middle")]
+    pub pivot: (f32, f32),
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_bottom_middle(v: &(f32, f32)) -> bool {
+    *v == (0.5, 1.0)
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero3(v: &[f32; 3]) -> bool {
+    v.iter().all(|c| *c == 0.0)
+}
+
+impl Default for UiPlacement {
+    fn default() -> Self {
+        Self {
+            mode: "screen".into(),
+            entity: String::new(),
+            attribute: String::new(),
+            offset: [0.0; 3],
+            rotation: [0.0; 3],
+            width: 0.0,
+            billboard: false,
+            reach: 0.0,
+            scale: 1.0,
+            pivot: (0.5, 1.0),
+        }
+    }
+}
+
+/// The placement modes.
+pub const PLACEMENT_MODES: [&str; 3] = ["screen", "world", "follow"];
 
 /// One widget or layout. Fields that don't apply to its kind are ignored;
 /// the file only holds those that differ from the defaults.
@@ -287,6 +709,26 @@ pub struct UiNode {
     /// their size and the edges stretch (0: none).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub slice: f32,
+    /// Version 2: how it looks (fill, gradient, border, radius, shadow,
+    /// opacity, blur).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<UiStyle>,
+    /// Version 2. Paths and lines: their points, `(x, y)` from the box's
+    /// top-left in UI units.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub points: Vec<(f32, f32)>,
+    /// Version 2. Instances: the component they copy.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub component: String,
+    /// Version 2. Instances: changes to the component's nodes, by their
+    /// name (`""`: its root).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub overrides: BTreeMap<String, UiOverride>,
+    /// Version 2. In a document placed in the world or following
+    /// entities: the entity attribute that gives this widget its value
+    /// (`"health"`; `"name"`: the entity's name).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub bind: String,
     /// Layouts: what's inside.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<UiNode>,
@@ -332,6 +774,11 @@ impl UiNode {
             fit: String::new(),
             region: None,
             slice: 0.0,
+            style: None,
+            points: Vec::new(),
+            component: String::new(),
+            overrides: BTreeMap::new(),
+            bind: String::new(),
             children: Vec::new(),
             extensions: Extensions::new(),
         }
@@ -349,7 +796,7 @@ impl UiNode {
                 n.panel = true;
             }
             NodeKind::Row => n.columns = 2,
-            NodeKind::Stack | NodeKind::Image => {}
+            NodeKind::Stack | NodeKind::Image | NodeKind::Instance => {}
             NodeKind::Label => n.text = "Label".into(),
             NodeKind::Button => n.text = "Button".into(),
             NodeKind::Toggle => {
@@ -363,8 +810,80 @@ impl UiNode {
                 n.width = Some(100.0);
                 n.height = Some(100.0);
             }
+            NodeKind::Frame => {
+                n.width = Some(400.0);
+                n.height = Some(260.0);
+                n.style = Some(UiStyle {
+                    fill: Some([0.09, 0.1, 0.13, 0.94]),
+                    radius: 16.0,
+                    shadow: Some(UiShadow::default()),
+                    ..UiStyle::default()
+                });
+            }
+            NodeKind::Rect | NodeKind::Ellipse => {
+                n.width = Some(120.0);
+                n.height = Some(80.0);
+                n.style = Some(UiStyle {
+                    fill: Some([0.36, 0.55, 1.0, 1.0]),
+                    radius: if kind == NodeKind::Rect { 12.0 } else { 0.0 },
+                    ..UiStyle::default()
+                });
+            }
+            NodeKind::Line => {
+                n.width = Some(160.0);
+                n.height = Some(8.0);
+                n.style = Some(UiStyle {
+                    border: 3.0,
+                    border_color: Some([1.0, 1.0, 1.0, 0.9]),
+                    ..UiStyle::default()
+                });
+            }
+            NodeKind::Path => {
+                n.width = Some(100.0);
+                n.height = Some(100.0);
+                n.points = vec![(50.0, 0.0), (100.0, 100.0), (0.0, 100.0)];
+                n.style = Some(UiStyle {
+                    fill: Some([1.0, 0.78, 0.3, 1.0]),
+                    ..UiStyle::default()
+                });
+            }
         }
         n
+    }
+
+    /// Whether this node (not its children) uses anything of version 2.
+    #[must_use]
+    pub fn uses_v2(&self) -> bool {
+        self.kind.is_v2()
+            || self.style.is_some()
+            || !self.points.is_empty()
+            || !self.component.is_empty()
+            || !self.overrides.is_empty()
+            || !self.bind.is_empty()
+    }
+
+    /// The node and every node inside it, depth first.
+    pub fn walk<'a>(&'a self, f: &mut dyn FnMut(&'a UiNode)) {
+        f(self);
+        for c in &self.children {
+            c.walk(f);
+        }
+    }
+
+    /// The first node called `name` in this tree (`""`: this one).
+    pub fn named_mut(&mut self, name: &str) -> Option<&mut UiNode> {
+        if name.is_empty() || self.name == name {
+            return Some(self);
+        }
+        self.children.iter_mut().find_map(|c| c.named_mut(name))
+    }
+
+    /// The opacity its style gives it.
+    #[must_use]
+    pub fn opacity(&self) -> f32 {
+        self.style
+            .as_ref()
+            .map_or(1.0, |s| s.opacity.clamp(0.0, 1.0))
     }
 
     /// The node at `path` below this one (empty path: itself).
@@ -559,6 +1078,41 @@ impl UiThemeOverrides {
     }
 }
 
+/// Scene tracks (version 2): animations of a document that move the game
+/// around it. `(target, property, takes a name)`: `@camera` cuts or blends
+/// between shots (`shot`: an entity whose position and facing the camera
+/// takes) and changes its `fov`; `@sound` plays a file; `@event` fires a
+/// name scripts see with `screen.fired(name)`; `@entity/<name>` plays an
+/// animation clip on that entity, or shows and hides it (`visible`).
+pub const SCENE_TRACKS: [(&str, &str, bool); 6] = [
+    ("@camera", "shot", true),
+    ("@camera", "fov", false),
+    ("@sound", "play", true),
+    ("@event", "emit", true),
+    ("@entity/", "animation", true),
+    ("@entity/", "visible", false),
+];
+
+/// Whether a track's target is the scene's (`@camera`, `@entity/Door`…).
+#[must_use]
+pub fn is_scene_target(target: &str) -> bool {
+    target.starts_with('@')
+}
+
+/// The scene track `target` / `property` names, and whether its keys are
+/// names (`None`: not a scene track).
+#[must_use]
+pub fn scene_track(target: &str, property: &str) -> Option<bool> {
+    SCENE_TRACKS.iter().find_map(|&(t, p, text)| {
+        let hit = if t.ends_with('/') {
+            target.len() > t.len() && target.starts_with(t)
+        } else {
+            target == t
+        };
+        (hit && p == property).then_some(text)
+    })
+}
+
 /// What a UI animation track can move: an offset (`x`, `y`, UI units),
 /// `scale` (about the widget's middle), `rotation` (degrees, clockwise),
 /// `opacity`, and the widget's own `value` and `color`.
@@ -610,6 +1164,9 @@ pub enum AnimValue {
     Number(f32),
     /// A `color` track's colour.
     Color([f32; 4]),
+    /// Version 2: a scene track's name (a camera shot's entity, a sound's
+    /// file, an event, an entity's animation clip).
+    Text(String),
 }
 
 impl AnimValue {
@@ -619,6 +1176,7 @@ impl AnimValue {
         match self {
             Self::Number(v) => *v,
             Self::Color(c) => c[3],
+            Self::Text(_) => 0.0,
         }
     }
 }
@@ -721,6 +1279,7 @@ impl UiAnimation {
             _ => ease(&a.ease, f),
         };
         Some(match (&a.value, &b.value) {
+            (AnimValue::Text(_), _) | (_, AnimValue::Text(_)) => a.value.clone(),
             (AnimValue::Color(x), AnimValue::Color(y)) => {
                 AnimValue::Color(std::array::from_fn(|i| x[i] + (y[i] - x[i]) * w))
             }
@@ -844,6 +1403,12 @@ pub struct UiDoc {
     /// the animation ends (empty: none).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub hide_animation: String,
+    /// Version 2: reusable pieces that `Instance` nodes copy.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub components: Vec<UiComponent>,
+    /// Version 2: where it's shown (`None`: on the screen).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub placement: Option<UiPlacement>,
     /// Other tools' data for the whole document, kept as it is.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub extensions: Extensions,
@@ -857,7 +1422,7 @@ impl Default for UiDoc {
     fn default() -> Self {
         Self {
             format: FORMAT.to_string(),
-            version: FORMAT_VERSION,
+            version: 1,
             design_size: (1280.0, 720.0),
             hud: false,
             modal: true,
@@ -868,6 +1433,8 @@ impl Default for UiDoc {
             animations: Vec::new(),
             show_animation: String::new(),
             hide_animation: String::new(),
+            components: Vec::new(),
+            placement: None,
             extensions: Extensions::new(),
         }
     }
@@ -990,16 +1557,49 @@ impl UiDoc {
         Ok(())
     }
 
-    /// What's written: the current format and version, whatever was read.
+    /// Whether it uses anything of version 2 (styles, shapes, frames,
+    /// components, placements, scene tracks).
+    #[must_use]
+    pub fn uses_v2(&self) -> bool {
+        let mut v2 = !self.components.is_empty() || self.placement.is_some();
+        for n in &self.nodes {
+            n.walk(&mut |n| v2 |= n.uses_v2());
+        }
+        v2 || self.animations.iter().any(|a| {
+            a.tracks.iter().any(|t| {
+                is_scene_target(&t.target)
+                    || t.keys.iter().any(|k| matches!(k.value, AnimValue::Text(_)))
+            })
+        })
+    }
+
+    /// The version it's written as: 1 unless it uses version 2.
+    #[must_use]
+    pub fn written_version(&self) -> u32 {
+        if self.uses_v2() {
+            2
+        } else {
+            1
+        }
+    }
+
+    /// What's written: the format, and the oldest version that holds it.
     fn current(&self) -> std::borrow::Cow<'_, Self> {
-        if self.format == FORMAT && self.version == FORMAT_VERSION {
+        let version = self.written_version();
+        if self.format == FORMAT && self.version == version {
             std::borrow::Cow::Borrowed(self)
         } else {
             let mut doc = self.clone();
             doc.format = FORMAT.to_string();
-            doc.version = FORMAT_VERSION;
+            doc.version = version;
             std::borrow::Cow::Owned(doc)
         }
+    }
+
+    /// The component called `name`.
+    #[must_use]
+    pub fn component(&self, name: &str) -> Option<&UiComponent> {
+        self.components.iter().find(|c| c.name == name)
     }
 
     /// The document as a `.ui.ron` file holds it, with a header naming
@@ -1017,9 +1617,15 @@ impl UiDoc {
     /// the same fields as the RON file.
     #[must_use]
     pub fn to_json(&self) -> String {
-        let mut value = crate::json::to_json(&*self.current()).unwrap_or_default();
+        let doc = self.current();
+        let mut value = crate::json::to_json(&*doc).unwrap_or_default();
+        let schema = if doc.version >= 2 {
+            SCHEMA_URL
+        } else {
+            SCHEMA_URL_V1
+        };
         if let Json::Obj(pairs) = &mut value {
-            pairs.insert(0, ("$schema".to_string(), Json::str(SCHEMA_URL)));
+            pairs.insert(0, ("$schema".to_string(), Json::str(schema)));
         }
         value.pretty()
     }
@@ -1223,6 +1829,11 @@ pub struct Placed {
     /// Labels: where the text's anchor point is (x by `align`, y at the
     /// middle of the text), like the `ctx.hud.text` call the game makes.
     pub text_at: Option<(f32, f32)>,
+    /// Inside an instance: the node as its component and the instance's
+    /// overrides make it (`path` is then the instance's own).
+    pub node: Option<Box<UiNode>>,
+    /// Its opacity: its own style's times every parent's.
+    pub opacity: f32,
     /// The text size it's drawn with.
     pub text_size: f32,
 }
@@ -1396,11 +2007,22 @@ pub fn translate(doc: &mut UiDoc, table: &automata_core::StringTable, language: 
                     *n += 1;
                 }
             }
+            for ov in node.overrides.values_mut() {
+                if let Some(text) = ov.text.as_mut() {
+                    if let Some(t) = table.get(text, language) {
+                        *text = t.to_string();
+                        *n += 1;
+                    }
+                }
+            }
             walk(&mut node.children, table, language, n);
         }
     }
     let mut n = 0;
     walk(&mut doc.nodes, table, language, &mut n);
+    for c in &mut doc.components {
+        walk(std::slice::from_mut(&mut c.node), table, language, &mut n);
+    }
     n
 }
 
@@ -1416,10 +2038,20 @@ pub fn for_display(doc: &mut UiDoc) {
                     *field = automata_renderer::bidi::visual(field);
                 }
             }
+            for ov in node.overrides.values_mut() {
+                if let Some(text) = ov.text.as_mut() {
+                    if text.chars().any(automata_renderer::bidi::is_rtl) {
+                        *text = automata_renderer::bidi::visual(text);
+                    }
+                }
+            }
             walk(&mut node.children);
         }
     }
     walk(&mut doc.nodes);
+    for c in &mut doc.components {
+        walk(std::slice::from_mut(&mut c.node));
+    }
 }
 
 /// A label's estimated width (the script API can't measure text on every
@@ -1450,10 +2082,16 @@ fn wants(node: &UiNode, text_size: f32) -> (Option<f32>, Option<f32>, f32, f32) 
         NodeKind::Slider => (node.width, node.height, 200.0, 24.0),
         NodeKind::Progress => (node.width, node.height, 200.0, 18.0),
         NodeKind::Image => (node.width, node.height, 64.0, 64.0),
-        NodeKind::Custom => (node.width, node.height, 100.0, 100.0),
-        NodeKind::Space | NodeKind::Column | NodeKind::Row | NodeKind::Stack => {
-            (node.width, node.height, 0.0, 0.0)
+        NodeKind::Custom | NodeKind::Rect | NodeKind::Ellipse | NodeKind::Path => {
+            (node.width, node.height, 100.0, 100.0)
         }
+        NodeKind::Line => (node.width, node.height, 120.0, 8.0),
+        NodeKind::Space
+        | NodeKind::Column
+        | NodeKind::Row
+        | NodeKind::Stack
+        | NodeKind::Frame
+        | NodeKind::Instance => (node.width, node.height, 0.0, 0.0),
     }
 }
 
@@ -1465,16 +2103,138 @@ fn label_x(node: &UiNode, x: f32, w: f32) -> f32 {
     }
 }
 
+/// How deep instances may nest inside components.
+pub const MAX_INSTANCE_DEPTH: u32 = 8;
+
+/// The node an `Instance` stands for: its component's root with the
+/// instance's overrides applied, its place and size, its name, and every
+/// named node inside renamed `<instance>.<name>` (the script API's
+/// `_ui_instance`). `None`: no such component.
+#[must_use]
+pub fn resolve_instance(node: &UiNode, components: &[UiComponent]) -> Option<UiNode> {
+    let comp = components.iter().find(|c| c.name == node.component)?;
+    let mut root = comp.node.clone();
+    for (target, ov) in &node.overrides {
+        if let Some(n) = root.named_mut(target) {
+            ov.apply(n);
+        }
+    }
+    if !node.name.is_empty() {
+        fn prefix(n: &mut UiNode, p: &str) {
+            for c in &mut n.children {
+                if !c.name.is_empty() {
+                    c.name = format!("{p}.{}", c.name);
+                }
+                prefix(c, p);
+            }
+        }
+        prefix(&mut root, &node.name);
+    }
+    root.name.clone_from(&node.name);
+    root.anchor.clone_from(&node.anchor);
+    root.x = node.x;
+    root.y = node.y;
+    if node.width.is_some() {
+        root.width = node.width;
+    }
+    if node.height.is_some() {
+        root.height = node.height;
+    }
+    if node.style.is_some() {
+        root.style.clone_from(&node.style);
+    }
+    if !node.visible {
+        root.visible = false;
+    }
+    Some(root)
+}
+
+/// What laying out needs besides the nodes.
+struct LayCtx<'a> {
+    text_size: f32,
+    components: &'a [UiComponent],
+}
+
+/// Where a node's own data comes from while laying out: the document, or a
+/// resolved instance (whose nodes all select as the instance).
+#[derive(Clone, Copy)]
+struct Within<'a> {
+    /// The instance's path, inside one.
+    instance: Option<&'a [usize]>,
+    /// The opacity of the parents.
+    opacity: f32,
+    depth: u32,
+}
+
+impl Within<'_> {
+    fn placed(&self, path: &[usize], node: &UiNode, mut p: Placed) -> Placed {
+        if let Some(inst) = self.instance {
+            p.path = inst.to_vec();
+            p.node = Some(Box::new(node.clone()));
+        } else {
+            p.path = path.to_vec();
+        }
+        p.opacity = self.opacity * node.opacity();
+        p
+    }
+}
+
 /// Lays `doc` out on `frame` the way the script API draws it: every
 /// visible node's box in UI units, parents before their children.
 #[must_use]
 pub fn layout(doc: &UiDoc, frame: &Frame) -> Vec<Placed> {
     let text_size = doc.theme.text_size.unwrap_or(20.0);
+    let ctx = LayCtx {
+        text_size,
+        components: &doc.components,
+    };
     let mut out = Vec::new();
+    let top = Within {
+        instance: None,
+        opacity: 1.0,
+        depth: 0,
+    };
     for (i, node) in doc.nodes.iter().enumerate() {
-        if !node.visible {
-            continue;
+        place_node(&ctx, top, node, &[i], frame.size, frame, &mut out);
+    }
+    out
+}
+
+/// Lays out one node placed on its own (top-level, or in a frame of
+/// `room` size at the origin): anchored, or at its `x, y`.
+fn place_node(
+    ctx: &LayCtx<'_>,
+    within: Within<'_>,
+    node: &UiNode,
+    path: &[usize],
+    room: (f32, f32),
+    frame: &Frame,
+    out: &mut Vec<Placed>,
+) {
+    if !node.visible {
+        return;
+    }
+    if node.kind == NodeKind::Instance {
+        if within.depth >= MAX_INSTANCE_DEPTH {
+            return;
         }
+        if let Some(resolved) = resolve_instance(node, ctx.components) {
+            let inst = within.instance.unwrap_or(path);
+            let inner = Within {
+                instance: Some(inst),
+                opacity: within.opacity,
+                depth: within.depth + 1,
+            };
+            place_node(ctx, inner, &resolved, path, room, frame, out);
+        }
+        return;
+    }
+    let text_size = ctx.text_size;
+    let area = Frame {
+        scale: frame.scale,
+        size: room,
+    };
+    {
         let anchor = (!node.anchor.is_empty())
             .then(|| anchor_fractions(&node.anchor))
             .flatten();
@@ -1482,32 +2242,37 @@ pub fn layout(doc: &UiDoc, frame: &Frame) -> Vec<Placed> {
         if node.kind.is_layout() {
             let start = out.len();
             let (w, h) = lay_out(
+                ctx,
+                within,
                 node,
-                &[i],
+                path,
                 0.0,
                 0.0,
                 node.width,
                 node.height,
-                text_size,
-                &mut out,
+                frame,
+                out,
             );
             if let Some(a) = anchor {
-                let (x, y) = frame.place(a, w, h, margin);
+                let (x, y) = area.place(a, w, h, margin);
                 shift(&mut out[start..], x, y);
             } else {
                 shift(&mut out[start..], node.x, node.y);
             }
-            continue;
+            return;
         }
         let (ww, wh, dw, dh) = wants(node, text_size);
         let (bw, bh) = (ww.unwrap_or(dw), wh.unwrap_or(dh));
         let (x, y) = match anchor {
-            Some(a) => frame.place(a, bw, bh, margin),
+            Some(a) => area.place(a, bw, bh, margin),
             None => margin,
         };
-        out.push(widget(node, vec![i], [x, y, bw, bh], text_size));
+        out.push(within.placed(
+            path,
+            node,
+            widget(node, Vec::new(), [x, y, bw, bh], text_size),
+        ));
     }
-    out
 }
 
 fn shift(placed: &mut [Placed], dx: f32, dy: f32) {
@@ -1535,29 +2300,57 @@ fn widget(node: &UiNode, path: Vec<usize>, rect: UiRect, text_size: f32) -> Plac
         rect,
         text_at,
         text_size: size,
+        node: None,
+        opacity: node.opacity(),
     }
 }
 
 /// Lays a layout node out with its top-left at `(x, y)`; returns its size.
 #[allow(clippy::too_many_arguments)]
 fn lay_out(
+    ctx: &LayCtx<'_>,
+    within: Within<'_>,
     node: &UiNode,
     path: &[usize],
     x: f32,
     y: f32,
     w: Option<f32>,
     h: Option<f32>,
-    text_size: f32,
+    frame: &Frame,
     out: &mut Vec<Placed>,
 ) -> (f32, f32) {
+    let text_size = ctx.text_size;
     let me = out.len();
-    out.push(Placed {
-        path: path.to_vec(),
-        kind: node.kind,
-        rect: [x, y, 0.0, 0.0],
-        text_at: None,
-        text_size,
-    });
+    out.push(within.placed(
+        path,
+        node,
+        Placed {
+            path: Vec::new(),
+            kind: node.kind,
+            rect: [x, y, 0.0, 0.0],
+            text_at: None,
+            text_size,
+            node: None,
+            opacity: 1.0,
+        },
+    ));
+    let inner = Within {
+        opacity: within.opacity * node.opacity(),
+        ..within
+    };
+    if node.kind == NodeKind::Frame {
+        // Children sit where they say, inside the frame's box.
+        let (fw, fh) = (w.unwrap_or(320.0), h.unwrap_or(200.0));
+        for (i, child) in node.children.iter().enumerate() {
+            let mut cpath = path.to_vec();
+            cpath.push(i);
+            let start = out.len();
+            place_node(ctx, inner, child, &cpath, (fw, fh), frame, out);
+            shift(&mut out[start..], x, y);
+        }
+        out[me].rect = [x, y, fw, fh];
+        return (fw, fh);
+    }
     let titled = node.kind != NodeKind::Stack && !node.title.is_empty();
     let mut lay = Lay {
         kind: node.kind,
@@ -1583,9 +2376,30 @@ fn lay_out(
         }
         let mut cpath = path.to_vec();
         cpath.push(i);
+        let mut inner = inner;
+        let resolved;
+        let child = if child.kind == NodeKind::Instance {
+            if inner.depth >= MAX_INSTANCE_DEPTH {
+                continue;
+            }
+            let Some(r) = resolve_instance(child, ctx.components) else {
+                continue;
+            };
+            if !r.visible {
+                continue;
+            }
+            resolved = r;
+            inner.depth += 1;
+            if inner.instance.is_none() {
+                inner.instance = Some(&cpath);
+            }
+            &resolved
+        } else {
+            child
+        };
         if child.kind.is_layout() {
             let (cx, cy, cw, ch) = lay.peek(child.width, child.height);
-            let (sw, sh) = lay_out(child, &cpath, cx, cy, cw, ch, text_size, out);
+            let (sw, sh) = lay_out(ctx, inner, child, &cpath, cx, cy, cw, ch, frame, out);
             lay.next(Some(sw), Some(sh), sw, sh);
             continue;
         }
@@ -1607,7 +2421,7 @@ fn lay_out(
                 lay.next(ww, wh, dw, dh)
             }
         };
-        out.push(widget(child, cpath, rect, text_size));
+        out.push(inner.placed(&cpath, child, widget(child, Vec::new(), rect, text_size)));
     }
     let (sw, sh) = lay.size();
     out[me].rect = [x, y, sw, sh];
@@ -1969,10 +2783,10 @@ mod tests {
         };
         assert_eq!(keys[..3], ["$schema", "format", "version"], "{json}");
         assert_eq!(value.get("format"), Some(&Json::str(FORMAT)));
-        assert_eq!(
-            value.get("version"),
-            Some(&Json::Int(i64::from(FORMAT_VERSION)))
-        );
+        // Nothing of version 2 in it: written as version 1, for older
+        // engines.
+        assert_eq!(value.get("version"), Some(&Json::Int(1)));
+        assert_eq!(value.get("$schema"), Some(&Json::str(SCHEMA_URL_V1)));
         assert!(json.contains("\"design_size\": [1280.0, 720.0]"), "{json}");
         // RON files say it too.
         let ron = UiDoc::template_hud().to_ron("hud");
@@ -1988,7 +2802,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(doc.format, FORMAT);
-        assert_eq!(doc.version, FORMAT_VERSION);
+        assert_eq!(doc.version, 1);
         assert_eq!(doc.nodes[0].kind, NodeKind::Button);
         assert_eq!(doc.nodes[0].gap, 10.0);
         assert!(doc.modal && doc.escape);
@@ -2028,7 +2842,7 @@ mod tests {
 
     #[test]
     fn newer_or_foreign_documents_are_refused_plainly() {
-        let newer = UiDoc::parse_as(r#"{"version": 2, "nodes": []}"#, DocFormat::Json);
+        let newer = UiDoc::parse_as(r#"{"version": 3, "nodes": []}"#, DocFormat::Json);
         assert!(newer.unwrap_err().contains("update Oberon"));
         let other = UiDoc::parse("(format: \"figma\", nodes: [])");
         assert!(other.unwrap_err().contains("automata-ui"));
@@ -2063,5 +2877,237 @@ mod tests {
             Some(ui.join("menus").join("main.ui.ron"))
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn v2_doc() -> UiDoc {
+        let mut card = UiNode::new(NodeKind::Frame);
+        card.width = Some(200.0);
+        card.height = Some(100.0);
+        let mut title = UiNode::new(NodeKind::Label);
+        title.name = "title".into();
+        title.text = "Card".into();
+        title.x = 10.0;
+        title.y = 20.0;
+        card.children.push(title);
+        let mut dot = UiNode::new(NodeKind::Ellipse);
+        dot.anchor = "bottom_right".into();
+        dot.width = Some(20.0);
+        dot.height = Some(20.0);
+        card.children.push(dot);
+        let mut inst = UiNode::new(NodeKind::Instance);
+        inst.name = "a".into();
+        inst.component = "Card".into();
+        inst.x = 100.0;
+        inst.y = 50.0;
+        inst.overrides.insert(
+            "title".into(),
+            UiOverride {
+                text: Some("Hello".into()),
+                ..UiOverride::default()
+            },
+        );
+        UiDoc {
+            components: vec![UiComponent {
+                name: "Card".into(),
+                node: card,
+            }],
+            nodes: vec![inst],
+            ..UiDoc::default()
+        }
+    }
+
+    #[test]
+    fn version_two_is_written_only_when_used() {
+        let plain = UiDoc::template_hud();
+        assert!(!plain.uses_v2());
+        assert!(plain.to_ron("hud").contains("version: 1"));
+        let doc = v2_doc();
+        assert!(doc.uses_v2());
+        let json = doc.to_json();
+        assert!(json.contains("\"version\": 2"), "{json}");
+        assert!(json.contains(SCHEMA_URL), "{json}");
+        assert!(doc.to_ron("t").contains("version: 2"));
+        // A style alone makes it version 2; so does a scene track.
+        let mut styled = UiDoc::template_hud();
+        styled.nodes[0].style = Some(UiStyle {
+            radius: 8.0,
+            ..UiStyle::default()
+        });
+        assert_eq!(styled.written_version(), 2);
+        let mut scened = UiDoc::template_hud();
+        scened.animations.push(UiAnimation {
+            name: "intro".into(),
+            looping: false,
+            length: 0.0,
+            tracks: vec![UiTrack {
+                target: "@camera".into(),
+                property: "shot".into(),
+                keys: vec![UiKey {
+                    time: 0.0,
+                    value: AnimValue::Text("Cam".into()),
+                    ease: String::new(),
+                }],
+            }],
+        });
+        assert_eq!(scened.written_version(), 2);
+    }
+
+    #[test]
+    fn version_two_documents_round_trip_in_both_spellings() {
+        let mut doc = v2_doc();
+        doc.nodes[0].style = Some(UiStyle {
+            fill: Some([0.1, 0.2, 0.3, 1.0]),
+            gradient: Some(UiGradient {
+                kind: "radial".into(),
+                angle: 90.0,
+                stops: vec![
+                    UiStop {
+                        position: 0.0,
+                        color: [1.0, 0.0, 0.0, 1.0],
+                    },
+                    UiStop {
+                        position: 1.0,
+                        color: [0.0, 0.0, 1.0, 1.0],
+                    },
+                ],
+            }),
+            border: 2.0,
+            radii: Some([1.0, 2.0, 3.0, 4.0]),
+            shadow: Some(UiShadow::default()),
+            opacity: 0.5,
+            blur: 1.0,
+            ..UiStyle::default()
+        });
+        let mut path = UiNode::new(NodeKind::Path);
+        path.points = vec![(0.0, 0.0), (10.0, 0.0), (5.0, 8.0)];
+        doc.nodes.push(path);
+        doc.placement = Some(UiPlacement {
+            mode: "follow".into(),
+            entity: "Enemy*".into(),
+            offset: [0.0, 2.0, 0.0],
+            ..UiPlacement::default()
+        });
+        doc.version = 2;
+        let ron = doc.to_ron("t");
+        assert_eq!(UiDoc::parse(&ron).unwrap(), doc, "{ron}");
+        let json = doc.to_json();
+        assert_eq!(
+            UiDoc::parse_as(&json, DocFormat::Json).unwrap(),
+            doc,
+            "{json}"
+        );
+        // Lower-case kinds work in JSON, as for version 1's.
+        let lower = UiDoc::parse_as(
+            r#"{"version": 2, "nodes": [{"kind": "rect"}, {"kind": "frame"}, {"kind": "instance"}]}"#,
+            DocFormat::Json,
+        )
+        .unwrap();
+        assert_eq!(lower.nodes[0].kind, NodeKind::Rect);
+        assert_eq!(lower.nodes[2].kind, NodeKind::Instance);
+    }
+
+    #[test]
+    fn instances_lay_out_their_component_with_overrides() {
+        let doc = v2_doc();
+        let frame = Frame::new(&doc, (1280.0, 720.0));
+        let placed = layout(&doc, &frame);
+        // The frame, its label and its dot, all selecting as the instance.
+        assert_eq!(placed.len(), 3, "{placed:?}");
+        assert!(placed.iter().all(|p| p.path == vec![0]));
+        assert_eq!(placed[0].kind, NodeKind::Frame);
+        assert_eq!(placed[0].rect, [100.0, 50.0, 200.0, 100.0]);
+        let label = &placed[1];
+        assert_eq!(label.node.as_ref().unwrap().text, "Hello");
+        assert_eq!(label.node.as_ref().unwrap().name, "a.title");
+        assert_eq!((label.rect[0], label.rect[1]), (110.0, 70.0));
+        // Anchored inside the frame: its bottom-right corner.
+        assert_eq!(placed[2].rect, [280.0, 130.0, 20.0, 20.0]);
+        let resolved = resolve_instance(&doc.nodes[0], &doc.components).unwrap();
+        assert_eq!(resolved.name, "a");
+        assert_eq!(resolved.children[0].text, "Hello");
+        // A missing component draws nothing; one that holds itself stops.
+        let mut broken = doc.clone();
+        broken.nodes[0].component = "Nope".into();
+        assert_eq!(layout(&broken, &frame).len(), 0);
+        let mut looped = doc;
+        looped.components[0].node.children.push(UiNode {
+            component: "Card".into(),
+            ..UiNode::new(NodeKind::Instance)
+        });
+        let n = layout(&looped, &frame).len();
+        assert!(n > 3 && n < 64, "{n}");
+    }
+
+    #[test]
+    fn styles_multiply_opacity_down_the_tree() {
+        let mut doc = v2_doc();
+        doc.components[0].node.style = Some(UiStyle {
+            opacity: 0.5,
+            ..UiStyle::default()
+        });
+        doc.components[0].node.children[1].style = Some(UiStyle {
+            opacity: 0.5,
+            ..UiStyle::default()
+        });
+        let placed = layout(&doc, &Frame::new(&doc, (1280.0, 720.0)));
+        assert!((placed[0].opacity - 0.5).abs() < 1e-6);
+        assert!((placed[1].opacity - 0.5).abs() < 1e-6);
+        assert!((placed[2].opacity - 0.25).abs() < 1e-6);
+    }
+
+    #[test]
+    fn scene_tracks_are_known_by_target_and_property() {
+        assert_eq!(scene_track("@camera", "shot"), Some(true));
+        assert_eq!(scene_track("@camera", "fov"), Some(false));
+        assert_eq!(scene_track("@entity/Door", "animation"), Some(true));
+        assert_eq!(scene_track("@entity/", "animation"), None);
+        assert_eq!(scene_track("@sound", "volume"), None);
+        assert!(is_scene_target("@event"));
+        assert!(!is_scene_target("title"));
+        // Text keys hold their first value until the next key.
+        let anim = UiAnimation {
+            name: "a".into(),
+            looping: false,
+            length: 0.0,
+            tracks: vec![UiTrack {
+                target: "@camera".into(),
+                property: "shot".into(),
+                keys: vec![
+                    UiKey {
+                        time: 0.0,
+                        value: AnimValue::Text("A".into()),
+                        ease: String::new(),
+                    },
+                    UiKey {
+                        time: 1.0,
+                        value: AnimValue::Text("B".into()),
+                        ease: String::new(),
+                    },
+                ],
+            }],
+        };
+        assert_eq!(anim.sample_value(0, 0.5), Some(AnimValue::Text("A".into())));
+        assert_eq!(anim.sample_value(0, 1.5), Some(AnimValue::Text("B".into())));
+    }
+
+    #[test]
+    fn shapes_have_outlines_from_their_kind() {
+        use automata_renderer::vector::Outline;
+        let mut n = UiNode::new(NodeKind::Path);
+        n.points = vec![(0.0, 0.0), (10.0, 0.0), (5.0, 5.0)];
+        assert_eq!(
+            node_outline(&n, 10.0, 10.0, 2.0),
+            Outline::Polygon(vec![[0.0, 0.0], [20.0, 0.0], [10.0, 10.0]])
+        );
+        let line = UiNode::new(NodeKind::Line);
+        assert_eq!(
+            node_outline(&line, 100.0, 8.0, 1.0),
+            Outline::Polyline(vec![[0.0, 4.0], [100.0, 4.0]])
+        );
+        let rect = UiNode::new(NodeKind::Rect);
+        assert_eq!(
+            node_outline(&rect, 10.0, 10.0, 2.0),
+            Outline::Rect { radii: [24.0; 4] }
+        );
     }
 }

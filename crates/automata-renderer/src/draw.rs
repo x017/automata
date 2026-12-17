@@ -465,6 +465,10 @@ pub struct Sprite {
     /// how the HUD draws lines, circles, polygons and clipped images
     /// (see [`crate::shapes`]).
     pub corners: Option<[[f32; 4]; 4]>,
+    /// A colour per corner (in `corners`' order), replacing `color`: the
+    /// quad blends between them (gradients, soft edges; see
+    /// [`crate::vector`]).
+    pub colors: Option<[[f32; 4]; 4]>,
 }
 
 impl Sprite {
@@ -481,6 +485,7 @@ impl Sprite {
             color: [1.0, 1.0, 1.0, 1.0],
             uv: [0.0, 0.0, 1.0, 1.0],
             corners: None,
+            colors: None,
         }
     }
 

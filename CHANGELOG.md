@@ -23,6 +23,74 @@ build it is" under 0.1.1.
 The version is set once, in `[workspace.package]` in `Cargo.toml`. Every
 crate and the Python wheel (`automata-engine`) take it from there.
 
+## 0.1.7: design UI like Figma, and put it anywhere in the game
+
+Oberon's UI editor now works like a design tool, and UI documents can be
+shown over the live scene, on panels in the 3D world and over entities,
+with animations that direct the scene. These add fields, so they raise
+the [UI format](docs/wiki/oberon/ui-format.md) to **version 2**
+([`automata-ui-2.schema.json`](docs/ui-format/automata-ui-2.schema.json)).
+Oberon still writes version 1 when a document uses none of them, so
+older engines can read it.
+
+- **Shapes and frames.** New node kinds: `Frame` (a box whose children
+  sit where you put them, anchored or at x, y, as in a design tool),
+  `Rect`, `Ellipse`, `Line` and `Path` (closed, concave allowed). The
+  toolbar has ▢ ■ ● ╱ ▲ T tools for them and for free text.
+- **Styles.** Any node can have a `style`: fill or a linear or radial
+  gradient, border, a radius or four corner radii, a drop shadow,
+  opacity (which fades everything inside) and an edge blur. Styles on
+  buttons and progress bars replace their box. The editor and the game
+  draw them with the same triangles.
+- **Components.** **Make component** turns a widget into a reusable
+  component; `Instance` nodes copy it, with per-part overrides of text,
+  colour, value, visibility, enabled and style. Parts are named
+  `instance.part`, and a click on any part counts for the instance.
+  **Detach** turns an instance back into plain widgets.
+- **Canvas tools.** Zoom about the pointer and pan, Shift-click and
+  marquee multi-select, snapping to edges and middles with guides (Alt:
+  free), align and distribute, arrow-key nudging, Ctrl+A, Ctrl+G to group
+  in a frame, and copy/paste style (Ctrl+Alt+C / V).
+- **UI everywhere** (a document's `placement`, **Show on** in the editor):
+  - **Over the live game:** screens draw over the running scene, as
+    before, and now direct it.
+  - **In the world:** a panel on an entity (or in the world), so many
+    metres wide, maybe facing the camera, drawn in perspective and
+    clicked with the mouse within its reach.
+  - **Over entities:** a copy over every entity matching a name pattern
+    or having an attribute: nameplates, health bars, prompts. A widget's
+    `bind` fills it from that entity's attribute or name, and
+    `screen.clicked_on(widget)` says whose copy was clicked.
+- **Scene tracks.** Animation tracks on `@camera` (`shot`: glide or cut
+  to an entity's view; `fov`), `@sound` (`play`), `@event` (`emit`,
+  read with `screen.fired(name)` or on the channel `ui:<name>`) and
+  `@entity/<name>` (`animation`, `visible`). A title's intro can fly the
+  camera over the level, ring a bell and raise a banner while the menu
+  slides in.
+- **Scripts:** `ctx.hud.shape(kind, x, y, w, h, fill=, gradient=,
+  radius=, border=, shadow=, blur=, opacity=, points=)` draws the same
+  styled vector shapes, and `with ctx.hud.warp(w, h, corners):` bends
+  what's drawn onto four screen points (signs on walls, with
+  `camera.to_screen`). `UiScreen.fired` and `UiScreen.clicked_on` are new.
+- **Format and tools:** `oberon ui check` knows version 2 (missing or
+  recursive components, overrides of parts that don't exist, short paths
+  and gradients, bad placements, unknown scene tracks, v2 fields in a
+  version 1 file). `oberon ui schema` prints version 2's schema, and
+  `--v1` version 1's. `scripts/check_ui_format.py` validates documents
+  against both.
+- **Renderer:** `automata_renderer::vector` tessellates rounded
+  rectangles, ellipses, paths and lines with gradients, borders, shadows
+  and soft edges into coloured triangles, and the HUD carries them
+  (`HudShape`) with an optional perspective warp.
+- **Example:** `examples/oberon/starfall_title`: a title menu over its
+  own level, with camera shots, a sound and a banner in the intro, two
+  instances of a `MenuButton` component, nameplates over every lantern
+  and a clickable sign on the gate. Its tests run in CI.
+- **Docs:** [The UI editor](docs/wiki/oberon/ui-editor.md) (frames and
+  shapes, styles, components, scene keys, in the world and over
+  entities), [The UI format](docs/wiki/oberon/ui-format.md) (version 2)
+  and [Scripting](docs/wiki/oberon/scripting.md#ui-documents).
+
 ## 0.1.6: the universal UI format
 
 UI documents are now an open format, so you can build your own UI editors,

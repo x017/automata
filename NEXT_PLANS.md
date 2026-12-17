@@ -382,18 +382,28 @@ engine (wgpu sprites).
    - A spec page (`docs/wiki/oberon/ui-format.md`) and a JSON Schema
      (`docs/ui-format/automata-ui-1.schema.json`), both checked in CI.
    - `oberon ui check | convert | schema`.
-8. **Figma-style tools in Oberon's UI editor** (0.1.7, next).
-   - Shape layers (rectangle, ellipse, line, path) and free text.
-   - A per-widget style panel: fill or gradient, border, corner radius,
-     shadow and opacity.
-   - Canvas tools: zoom and pan, multi-select, snapping and guides,
-     align and distribute, nudging with the arrow keys.
-   - Components with instances.
-   - **Format rule:** these add fields, so they raise the format to
-     version 2. Oberon should write version 1 when a document uses none of
-     them, so older engines can still read it. The spec, the schema
-     (`automata-ui-2.schema.json`), `oberon ui check` and the script API's
-     loader all move together.
+8. **Figma-style tools in Oberon's UI editor, and UI everywhere**
+   (0.1.7; asked for "figma style ui design and creation" and to "use the
+   actual game environment to make beautiful menus or interactive in game
+   menus").
+
+   ✅ **Done.**
+   - Frames, shapes (rect, ellipse, line, path) and free text; per-node
+     styles (fill or gradient, border, radii, shadow, opacity, blur).
+   - Components with instances and overrides, and **Detach**.
+   - Zoom and pan, multi-select (Shift-click, marquee), snapping with
+     guides, align and distribute, nudging, grouping, copy and paste
+     style.
+   - Menus over the live scene with camera shots, panels in the 3D world
+     you click, documents over entities with `bind`, and animation scene
+     tracks (`@camera`, `@sound`, `@event`, `@entity/…`).
+   - Format version 2 (`automata-ui-2.schema.json`); Oberon writes
+     version 1 when nothing from version 2 is used. Spec, schema,
+     `oberon ui check` and the script API's loader moved together.
+   - `examples/oberon/starfall_title` is the demo.
+   - Not yet: the editor previews world and follow documents flat, on the
+     canvas, not in the 3D viewport; world panels take mouse clicks only
+     (no keyboard or gamepad focus).
 9. **Later, optional:** a Python UI studio built on nexa-ui
    (`pip install nexa-ui`). It would read and write the same format, as
    an example of an outside editor.

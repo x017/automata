@@ -5774,6 +5774,102 @@ class Hud:
         self._quads(float(x) * s, float(y) * s,
                     _q_rounded(w, h, _positive(radius, "radius", zero=True) * s, b), color)
 
+    def shape(self, kind: str = "rect", x: float = 0.0, y: float = 0.0, width: float = 0.0,
+              height: float = 0.0, *, fill: Any = (1.0, 1.0, 1.0, 1.0), gradient: Any = None,
+              radius: Any = 0.0, border: float = 0.0,
+              border_color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0),
+              shadow: Any = None, blur: float = 0.0, opacity: float = 1.0,
+              points: Any = None) -> None:
+        """Draws a vector shape centred at ``(x, y)`` this frame, the way a
+        design tool does::
+
+            ctx.hud.shape("rect", 640, 360, 320, 80, radius=16,
+                          gradient={"angle": 90, "stops": [(0, (0.9, 0.3, 0.5, 1)),
+                                                           (1, (0.3, 0.4, 1.0, 1))]},
+                          shadow={"y": 6, "blur": 18, "color": (0, 0, 0, 0.5)})
+
+        ``kind`` is ``"rect"`` (corners rounded by ``radius``: one number or
+        top-left, top-right, bottom-right, bottom-left), ``"ellipse"``,
+        ``"path"`` (a closed shape through ``points``, which may be concave)
+        or ``"line"`` (an open line through ``points``, ``border`` thick, in
+        ``border_color``, else 2 thick in ``fill``). ``points`` are
+        ``[(x, y), ...]`` from the box's top-left corner. ``fill`` is a
+        colour (None: no fill); ``gradient`` replaces it:
+        ``{"kind": "linear" | "radial", "angle": degrees, "stops": [(position,
+        colour), ...]}`` (angle as CSS: 90 runs left to right, 180, the
+        default, top to bottom). ``border`` is an inside edge that thick.
+        ``shadow`` is ``{"x", "y", "blur", "spread", "color"}`` (any left
+        out: 0, and translucent black). ``blur`` softens the shape's edge
+        over that many units; ``opacity`` fades all of it. Colours are
+        linear, like the rest of ``ctx.hud``."""
+        s = self.scale
+        w, h = max(float(width), 0.0) * s, max(float(height), 0.0) * s
+        cx, cy = float(x) * s, float(y) * s
+        style = _vector_style(fill=fill, gradient=gradient, radius=radius, border=border,
+                              border_color=border_color, shadow=shadow, blur=blur,
+                              opacity=opacity)
+        self._shape(kind, cx - w / 2, cy - h / 2, w, h, style, points, s, srgb=False)
+
+    def _shape(self, kind, x, y, w, h, style, points=None, scale=1.0, srgb=True):
+        """A vector shape in screen pixels: ``(x, y)`` its top-left,
+        ``style`` from :func:`_vector_style` in units ``scale`` pixels big."""
+        kind = str(kind).lower()
+        if kind not in _HUD_SHAPES:
+            raise ValueError(f"shape kind must be one of {', '.join(_HUD_SHAPES)}, not {kind!r}"
+                             f"{_did_you_mean(kind, _HUD_SHAPES)}")
+        item = {"k": "shape", "shape": kind, "x": float(x), "y": float(y), "w": float(w),
+                "h": float(h), "c": [1.0, 1.0, 1.0, 1.0]}
+        s = float(scale)
+        if kind == "rect":
+            item["r"] = [r * s for r in style["radius"]]
+        if kind in ("path", "line"):
+            flat = []
+            for p in points or ():
+                px, py = _vec(p, 2)
+                flat += [px * s, py * s]
+            item["pts"] = flat
+        if style["fill"] is not None:
+            item["fill"] = list(style["fill"])
+        if style["gradient"] is not None:
+            item["grad"] = style["gradient"]
+        if style["border"] > 0:
+            item["bw"] = style["border"] * s
+            item["bc"] = list(style["border_color"])
+        sh = style["shadow"]
+        if sh is not None:
+            item["sh"] = [sh[0] * s, sh[1] * s, sh[2] * s, sh[3] * s] + list(sh[4])
+        if style["blur"] > 0:
+            item["blur"] = style["blur"] * s
+        if style["opacity"] != 1.0:
+            item["o"] = style["opacity"]
+        if srgb:
+            item["srgb"] = True
+        self._add(item)
+
+    def warp(self, width: float, height: float, corners: Any) -> "_HudWarp":
+        """Bends what's drawn inside the ``with`` the way a flat picture in
+        3D looks: the rectangle from (0, 0) to (``width``, ``height``) is
+        stretched onto the four ``corners`` (top-left, top-right,
+        bottom-right, bottom-left, in HUD units). With the camera's
+        ``to_screen`` it puts a sign on a wall::
+
+            cam = ctx.camera
+            pts = [cam.to_screen(p) for p in wall_corners]
+            if None not in pts:
+                with ctx.hud.warp(400, 200, pts):
+                    ctx.hud.shape("rect", 200, 100, 400, 200, radius=20)
+                    ctx.hud.text("EXIT", 200, 100, 80)
+
+        (UI documents placed in the world do this for you.)"""
+        pts = [tuple(_vec(c, 2)) for c in corners]
+        if len(pts) != 4:
+            raise TypeError("corners are four (x, y) points: top-left, top-right, "
+                            "bottom-right, bottom-left")
+        s = self.scale
+        m = _warp_from_rect(float(width) * s, float(height) * s,
+                            [(x * s, y * s) for x, y in pts])
+        return _HudWarp(self, m)
+
     def clip(self, x: float, y: float, width: float, height: float) -> "_HudClip":
         """Only what's drawn inside the rectangle (``x, y`` its top-left
         corner) shows, while the ``with`` lasts; the rest is cut away::
@@ -5785,6 +5881,190 @@ class Hud:
         s = self.scale
         return _HudClip(self, (float(x) * s, float(y) * s, max(float(width), 0.0) * s,
                                max(float(height), 0.0) * s))
+
+
+#: What ``ctx.hud.shape`` draws.
+_HUD_SHAPES = ("rect", "ellipse", "path", "line")
+
+
+class _HudWarp:
+    """What :meth:`Hud.warp` returns: use it with ``with``."""
+
+    __slots__ = ("_hud", "_m", "_start")
+
+    def __init__(self, hud, m):
+        self._hud = hud
+        self._m = m
+        self._start = 0
+
+    def __enter__(self):
+        self._start = len(self._hud._items)
+        return self
+
+    def __exit__(self, *exc):
+        if self._m is not None:
+            for item in self._hud._items[self._start:]:
+                had = item.get("warp")
+                item["warp"] = list(self._m) if had is None else _warp_compose(self._m, had)
+        else:
+            del self._hud._items[self._start:]  # flat: nothing to see
+        return False
+
+
+def _ui_bound(entity, attr, kind, fallback):
+    """A bound widget's value from an entity: its name, or an attribute
+    (as the widget takes it)."""
+    if attr == "name":
+        v = entity.name
+    else:
+        v = entity.attributes.get(attr, fallback)
+    if kind in ("slider", "progress", "custom"):
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            return fallback
+    if kind == "toggle":
+        return bool(v)
+    if isinstance(v, float) and v.is_integer() and kind in ("label", "button"):
+        return str(int(v))
+    return str(v) if kind in ("label", "button", "image") else v
+
+
+def _warp_from_rect(w, h, quad):
+    """The projective map (3×3, row by row) taking the rectangle (0, 0,
+    w, h)'s corners to ``quad`` (top-left, top-right, bottom-right,
+    bottom-left), or None (as the renderer's ``warp_from_rect``)."""
+    src = ((0.0, 0.0), (w, 0.0), (w, h), (0.0, h))
+    a = []
+    for (sx, sy), (dx, dy) in zip(src, quad):
+        a.append([sx, sy, 1.0, 0.0, 0.0, 0.0, -dx * sx, -dx * sy, dx])
+        a.append([0.0, 0.0, 0.0, sx, sy, 1.0, -dy * sx, -dy * sy, dy])
+    for col in range(8):
+        pivot = max(range(col, 8), key=lambda i: abs(a[i][col]))
+        if abs(a[pivot][col]) < 1e-12:
+            return None
+        a[col], a[pivot] = a[pivot], a[col]
+        for row in range(8):
+            if row != col and a[row][col]:
+                f = a[row][col] / a[col][col]
+                a[row] = [x - f * y for x, y in zip(a[row], a[col])]
+    return [a[i][8] / a[i][i] for i in range(8)] + [1.0]
+
+
+def _warp_point(m, x, y):
+    w = m[6] * x + m[7] * y + m[8]
+    if abs(w) < 1e-12:
+        return None
+    return ((m[0] * x + m[1] * y + m[2]) / w, (m[3] * x + m[4] * y + m[5]) / w)
+
+
+def _warp_invert(m):
+    a, b, c, d, e, f, g, h, i = m
+    co = [e * i - f * h, c * h - b * i, b * f - c * e,
+          f * g - d * i, a * i - c * g, c * d - a * f,
+          d * h - e * g, b * g - a * h, a * e - b * d]
+    det = a * co[0] + b * co[3] + c * co[6]
+    if abs(det) < 1e-12:
+        return None
+    return [v / det for v in co]
+
+
+def _warp_compose(m, n):
+    """``m`` after ``n``."""
+    return [sum(m[r * 3 + k] * n[k * 3 + col] for k in range(3))
+            for r in range(3) for col in range(3)]
+
+
+def _ui_radii(style):
+    """A document style's corner radii: top-left, top-right, bottom-right,
+    bottom-left."""
+    radii = style.get("radii")
+    if radii:
+        return [max(float(r), 0.0) for r in radii][:4]
+    return [max(float(style.get("radius") or 0.0), 0.0)] * 4
+
+
+def _ui_gradient(g, convert):
+    """A document style's gradient as ``ctx.hud.shape`` takes it."""
+    stops = []
+    for stop in g.get("stops") or ():
+        if isinstance(stop, dict):
+            stops.append((float(stop.get("position", 0.0)), stop.get("color")))
+        else:
+            stops.append(tuple(stop))
+    stops = [(t, convert(c)) for t, c in stops if _color_or_none(c, "a gradient stop") is not None]
+    return {"kind": g.get("kind") or "linear", "angle": g.get("angle", 180.0), "stops": stops}
+
+
+def _color_or_none(c, what):
+    if c is None or c is False:
+        return None
+    try:
+        v = [float(x) for x in c]
+    except TypeError:
+        raise TypeError(f"{what} is a colour (r, g, b) or (r, g, b, a), not {c!r}") from None
+    if len(v) not in (3, 4):
+        raise TypeError(f"{what} is a colour (r, g, b) or (r, g, b, a), not {c!r}")
+    return tuple(v + [1.0] * (4 - len(v)))
+
+
+def _gradient_spec(g, convert=None):
+    """A gradient as the HUD sends it: ``{"kind", "angle", "stops": [[t, r,
+    g, b, a], ...]}``. ``convert`` maps each colour first."""
+    if g is None or g is False:
+        return None
+    if not isinstance(g, dict):
+        raise TypeError(f"a gradient is {{'kind': 'linear', 'angle': 180, 'stops': [(0, colour), "
+                        f"(1, colour)]}}, not {g!r}")
+    kind = str(g.get("kind") or "linear").lower()
+    if kind not in ("linear", "radial"):
+        raise ValueError(f"gradient kind must be 'linear' or 'radial', not {kind!r}")
+    stops = []
+    for stop in g.get("stops") or ():
+        if isinstance(stop, dict):
+            t, c = stop.get("position", stop.get("at", 0.0)), stop.get("color")
+        else:
+            t, c = stop
+        c = _color_or_none(c, "a gradient stop's colour")
+        if c is None:
+            continue
+        if convert is not None:
+            c = convert(c)
+        stops.append([float(t)] + list(c))
+    if not stops:
+        raise ValueError("a gradient needs stops: [(0, colour), (1, colour)]")
+    return {"kind": kind, "angle": float(g.get("angle", 180.0)), "stops": stops}
+
+
+def _vector_style(fill=None, gradient=None, radius=0.0, border=0.0,
+                  border_color=(1.0, 1.0, 1.0, 1.0), shadow=None, blur=0.0, opacity=1.0):
+    """Checked shape style values (units, colours as given)."""
+    if isinstance(radius, (int, float)):
+        radii = [max(float(radius), 0.0)] * 4
+    else:
+        radii = [max(float(r), 0.0) for r in radius]
+        if len(radii) != 4:
+            raise TypeError("radius is one number or four (top-left, top-right, bottom-right, "
+                            "bottom-left)")
+    sh = None
+    if shadow is not None and shadow is not False:
+        if isinstance(shadow, dict):
+            c = _color_or_none(shadow.get("color", (0.0, 0.0, 0.0, 0.5)), "shadow color")
+            sh = (float(shadow.get("x", 0.0)), float(shadow.get("y", 0.0)),
+                  max(float(shadow.get("blur", 0.0)), 0.0), float(shadow.get("spread", 0.0)),
+                  c or (0.0, 0.0, 0.0, 0.5))
+        else:
+            v = list(shadow)
+            if len(v) != 4:
+                raise TypeError("shadow is {'x', 'y', 'blur', 'spread', 'color'} or "
+                                "(x, y, blur, colour)")
+            sh = (float(v[0]), float(v[1]), max(float(v[2]), 0.0), 0.0,
+                  _color_or_none(v[3], "shadow color") or (0.0, 0.0, 0.0, 0.5))
+    return {"fill": _color_or_none(fill, "fill"), "gradient": _gradient_spec(gradient),
+            "radius": radii, "border": max(float(border or 0.0), 0.0),
+            "border_color": _color_or_none(border_color, "border_color") or (1.0, 1.0, 1.0, 1.0),
+            "shadow": sh, "blur": max(float(blur or 0.0), 0.0),
+            "opacity": max(0.0, min(1.0, float(opacity)))}
 
 
 def _shift_items(items, dx, dy):
@@ -6324,7 +6604,7 @@ class UiScreen:
                 raise TypeError(f"{widget!r} is a {kind}: set it to a number, not {value!r}") from None
             if not math.isfinite(value):
                 raise ValueError(f"{widget!r}: {value} isn't a finite number")
-        elif kind in ("column", "row", "stack", "space"):
+        elif kind in ("column", "row", "stack", "space", "frame") + _UI_SHAPES:
             raise TypeError(f"{widget!r} is a {kind}, which has no value; use "
                             "set_visible() to show or hide it")
         elif kind == "custom":
@@ -6345,6 +6625,29 @@ class UiScreen:
         doc = self._doc()
         doc.node(widget)
         return widget in doc.clicked
+
+    def clicked_on(self, widget: str) -> Entity | None:
+        """In a document following entities (or on panels in the world):
+        the entity whose copy of the widget was clicked the last time it
+        was drawn, or None::
+
+            foe = ctx.ui.screen("nameplate").clicked_on("target")
+            if foe:
+                player.attack(foe)
+        """
+        doc = self._doc()
+        doc.node(widget)
+        return doc.clicked_on.get(widget)
+
+    def fired(self, event: str) -> bool:
+        """An ``@event`` key of one of the document's animations called
+        ``event`` was passed the last time it was drawn (they're also
+        published on the channel ``ui:<event>``)::
+
+            if ctx.ui.screen("title").fired("logo_landed"):
+                ctx.audio.play("sounds/boom.ogg")
+        """
+        return str(event) in self._doc().fired
 
     def changed(self, widget: str) -> bool:
         """The player changed this slider or toggle the last time the
@@ -6768,8 +7071,11 @@ class _Ron:
 
 #: Node kinds a UI document holds, and the ones that hold other nodes.
 UI_NODE_KINDS = ("column", "row", "stack", "label", "button", "toggle", "slider", "progress",
-                 "image", "space", "custom")
+                 "image", "space", "custom", "frame", "rect", "ellipse", "line", "path",
+                 "instance")
 _UI_LAYOUTS = ("column", "row", "stack")
+#: Version 2's vector shapes, drawn from their style.
+_UI_SHAPES = ("rect", "ellipse", "line", "path")
 #: What a node is when its file leaves a field out (Oberon writes only
 #: what differs).
 _UI_NODE_DEFAULTS: dict[str, Any] = {
@@ -6777,7 +7083,7 @@ _UI_NODE_DEFAULTS: dict[str, Any] = {
     "gap": 10.0, "padding": 0.0, "columns": 0, "panel": False, "title": "", "size": None,
     "color": None, "align": "left", "font": "", "value": 0.0, "min": 0.0, "max": 1.0,
     "step": 0.0, "enabled": True, "visible": True, "children": (), "fit": "", "region": None,
-    "slice": 0.0,
+    "slice": 0.0, "style": None, "points": (), "component": "", "overrides": None, "bind": "",
 }
 _UI_THEME_FIELDS = ("text", "text_dim", "panel", "button", "hover", "press", "accent",
                     "on_accent", "track", "border", "focus", "text_size", "font")
@@ -6786,7 +7092,7 @@ _UI_THEME_FIELDS = ("text", "text_dim", "panel", "button", "hover", "press", "ac
 #: What a UI document's ``format`` says, and the newest version this reads
 #: (Oberon's ``uidoc::FORMAT`` / ``FORMAT_VERSION``).
 UI_FORMAT = "automata-ui"
-UI_FORMAT_VERSION = 1
+UI_FORMAT_VERSION = 2
 #: The two spellings of a UI document; when a screen has both, the first
 #: wins.
 UI_DOC_EXTENSIONS = (".ui.ron", ".ui.json")
@@ -6833,6 +7139,119 @@ def _ui_node(raw, where):
     return node
 
 
+#: How deep instances may nest inside components (Oberon's
+#: ``MAX_INSTANCE_DEPTH``).
+_UI_MAX_INSTANCE_DEPTH = 8
+
+
+def _ui_named(node, name):
+    """The node called ``name`` in ``node``'s tree (``""``: ``node``)."""
+    if not name:
+        return node
+    stack = list(node["children"])
+    while stack:
+        n = stack.pop(0)
+        if n["name"] == name:
+            return n
+        stack.extend(n["children"])
+    return None
+
+
+def _ui_copy(node):
+    copy = dict(node)
+    copy["children"] = [_ui_copy(c) for c in node["children"]]
+    return copy
+
+
+def _ui_resolve(node, components, depth=0, problems=None):
+    """``node`` with its instances replaced by copies of their components:
+    overrides applied, inner names ``<instance>.<name>`` (Oberon's
+    ``resolve_instance``). A missing component (or one nested too deep)
+    leaves nothing; ``problems`` collects why."""
+    if node["kind"] == "instance":
+        comp = components.get(node["component"])
+        if comp is None or depth >= _UI_MAX_INSTANCE_DEPTH:
+            if problems is not None:
+                problems.append(f"instance {node['name'] or '(unnamed)'} uses component "
+                                f"{node['component']!r}, which "
+                                + ("nests too deep" if comp is not None else
+                                   "the document doesn't have"))
+            return None
+        root = _ui_copy(comp)
+        for target, ov in (node["overrides"] or {}).items():
+            hit = _ui_named(root, target)
+            if hit is None or not isinstance(ov, dict):
+                continue
+            for key in ("text", "color", "value", "visible", "enabled", "style"):
+                if ov.get(key) is not None:
+                    hit[key] = ov[key]
+        if node["name"]:
+            def prefix(n):
+                for c in n["children"]:
+                    if c["name"]:
+                        c["name"] = f"{node['name']}.{c['name']}"
+                    prefix(c)
+            prefix(root)
+        root["name"] = node["name"]
+        root["anchor"] = node["anchor"]
+        root["x"], root["y"] = node["x"], node["y"]
+        for key in ("width", "height", "style"):
+            if node[key] is not None:
+                root[key] = node[key]
+        if not node["visible"]:
+            root["visible"] = False
+        root["instance_of"] = node["component"]
+        return _ui_resolve(root, components, depth + 1, problems)
+    out = dict(node)
+    kids = []
+    for c in node["children"]:
+        r = _ui_resolve(c, components, depth, problems)
+        if r is not None:
+            kids.append(r)
+    out["children"] = kids
+    return out
+
+
+#: Where a document is shown when its ``placement`` leaves a field out.
+_UI_PLACEMENT_DEFAULTS: dict[str, Any] = {
+    "mode": "screen", "entity": "", "attribute": "", "offset": (0.0, 0.0, 0.0),
+    "rotation": (0.0, 0.0, 0.0), "width": 0.0, "billboard": False, "reach": 0.0, "scale": 1.0,
+    "pivot": (0.5, 1.0),
+}
+UI_PLACEMENTS = ("screen", "world", "follow")
+
+
+def _ui_placement(raw, where):
+    """A document's placement with its defaults filled in, or None when
+    it's shown on the screen."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise RonError(f"{where}: placement is (mode: \"world\", ...), not {raw!r}")
+    p = dict(_UI_PLACEMENT_DEFAULTS)
+    p.update({k: v for k, v in raw.items() if v is not None and k != "extensions"})
+    mode = str(p["mode"]).lower()
+    if mode not in UI_PLACEMENTS:
+        raise RonError(f"{where}: placement mode is screen, world or follow, not {p['mode']!r}"
+                       f"{_did_you_mean(mode, UI_PLACEMENTS)}")
+    if mode == "screen":
+        return None
+    try:
+        p["offset"] = tuple(float(v) for v in p["offset"])
+        p["rotation"] = tuple(float(v) for v in p["rotation"])
+        p["pivot"] = tuple(float(v) for v in p["pivot"])
+        if len(p["offset"]) != 3 or len(p["rotation"]) != 3 or len(p["pivot"]) != 2:
+            raise ValueError
+        for key in ("width", "reach", "scale"):
+            p[key] = float(p[key])
+    except (TypeError, ValueError):
+        raise RonError(f"{where}: placement has a bad value: offset and rotation are (x, y, z), "
+                       f"pivot (x, y), width, reach and scale numbers") from None
+    p["mode"], p["entity"], p["attribute"] = mode, str(p["entity"]), str(p["attribute"])
+    p["billboard"] = bool(p["billboard"])
+    return p
+
+
 def _ui_format(text, value, top):
     """A progress bar's text: ``{value}``, ``{max}`` and ``{percent}``
     filled in (the same as Oberon's preview)."""
@@ -6851,6 +7270,21 @@ def _ui_format(text, value, top):
 #: ``value`` and ``color`` (rest: what the document or a script gave it).
 UI_ANIM_PROPERTIES = ("x", "y", "scale", "rotation", "opacity", "value", "color")
 _UI_ANIM_REST = {"x": 0.0, "y": 0.0, "scale": 1.0, "rotation": 0.0, "opacity": 1.0}
+#: Version 2's scene tracks: (target, property, keys are names). Their
+#: targets start with ``@``; ``@entity/<name>`` names an entity.
+UI_SCENE_TRACKS = (("@camera", "shot", True), ("@camera", "fov", False),
+                   ("@sound", "play", True), ("@event", "emit", True),
+                   ("@entity/", "animation", True), ("@entity/", "visible", False))
+
+
+def _ui_scene_track(target, prop):
+    """Whether a scene track's keys are names (None: there's no such
+    track)."""
+    for t, p, named in UI_SCENE_TRACKS:
+        hit = target.startswith(t) and len(target) > len(t) if t.endswith("/") else target == t
+        if hit and p == prop:
+            return named
+    return None
 
 
 def _ui_ease(name, where):
@@ -6895,6 +7329,31 @@ def _ui_anim(raw, where):
         if not isinstance(t, dict):
             raise RonError(f"{here}: a track is (target: ..., property: ..., keys: [...])")
         prop = str(t.get("property") or "")
+        target = str(t.get("target") or "")
+        if target.startswith("@"):
+            named = _ui_scene_track(target, prop)
+            if named is None:
+                known = ", ".join(f"{a}{'<name>' if a.endswith('/') else ''} {b}"
+                                  for a, b, _ in UI_SCENE_TRACKS)
+                raise RonError(f"{here}: there's no scene track {target} {prop} (there are "
+                               f"{known})")
+            keys = []
+            for k in t.get("keys") or ():
+                if not isinstance(k, dict) or "time" not in k or "value" not in k:
+                    raise RonError(f"{here}: a key is (time: ..., value: ...)")
+                v = k["value"]
+                if named:
+                    if not isinstance(v, str):
+                        raise RonError(f"{here}: {target} {prop} keys are names, not {v!r}")
+                else:
+                    v = _ui_anim_value(v, prop, here)
+                keys.append((float(k["time"]), v, _ui_ease("step" if named else k.get("ease"), here),
+                             str(k.get("ease") or "")))
+            keys.sort(key=lambda k: k[0])
+            if keys:
+                tracks.append({"target": target, "property": prop, "keys": keys,
+                               "times": [k[0] for k in keys], "scene": True, "named": named})
+            continue
         if prop not in UI_ANIM_PROPERTIES:
             raise RonError(f"{here}: can't animate {prop!r} (it can move "
                            f"{', '.join(UI_ANIM_PROPERTIES)}){_did_you_mean(prop, UI_ANIM_PROPERTIES)}")
@@ -6906,7 +7365,7 @@ def _ui_anim(raw, where):
                          _ui_ease(k.get("ease"), here)))
         keys.sort(key=lambda k: k[0])
         if keys:
-            tracks.append({"target": str(t.get("target") or ""), "property": prop,
+            tracks.append({"target": target, "property": prop,
                            "keys": keys, "times": [k[0] for k in keys]})
     length = float(raw.get("length") or 0.0)
     ends = [tr["times"][-1] for tr in tracks]
@@ -7011,6 +7470,19 @@ class UiDocument:
         self.props = {}
         #: Custom widgets' drawing functions, by name.
         self.drawers = {}
+        #: Version 2: components by name (instances are already resolved
+        #: in ``nodes``), and where the document is shown.
+        self.components = {}
+        self.placement = None
+        #: Scene keys passed this frame: (target, property, value, key
+        #: time, ease, next key's time); and scene tracks' values now.
+        self.scene_events = []
+        self.scene_values = {}
+        #: Names of ``@event`` keys passed in the last frame.
+        self.fired = set()
+        #: Follow and world documents: the entity each named widget was
+        #: last clicked on.
+        self.clicked_on = {}
         self.load()
 
     def load(self):
@@ -7019,7 +7491,17 @@ class UiDocument:
             with open(self.path, encoding="utf-8") as f:
                 raw = _ui_doc_parse(f.read(), self.path)
             where = os.path.basename(self.path)
-            nodes = [_ui_node(n, where) for n in raw.get("nodes") or ()]
+            components = {}
+            for c in raw.get("components") or ():
+                if not isinstance(c, dict) or not c.get("name"):
+                    raise RonError(f"{where}: a component is (name: ..., node: (...))")
+                components[str(c["name"])] = _ui_node(c.get("node") or {}, f"{where} > "
+                                                      f"component {c['name']!r}")
+            problems = []
+            nodes = [_ui_resolve(_ui_node(n, where), components, 0, problems)
+                     for n in raw.get("nodes") or ()]
+            nodes = [n for n in nodes if n is not None]
+            placement = _ui_placement(raw.get("placement"), where)
             anims = {}
             for a in raw.get("animations") or ():
                 anim = _ui_anim(a, where)
@@ -7030,7 +7512,11 @@ class UiDocument:
             self.error = str(exc)
             return False
         self.error = None
+        for problem in problems:
+            self._log("warn", f"UI document {self.path}: {problem}")
         self.nodes = nodes
+        self.components = components
+        self.placement = placement
         self.hud = bool(raw.get("hud", False))
         self.modal = bool(raw.get("modal", True))
         self.pause = bool(raw.get("pause", False))
@@ -7130,24 +7616,52 @@ class UiDocument:
         """Moves animations and tweens on ``dt`` real seconds and works out
         this frame's animated properties."""
         props = {}
+        events, scene = [], {}
         for name, st in list(self.playing_now.items()):
             anim = self.animations.get(name)
             if anim is None:
                 del self.playing_now[name]
                 continue
             dur = anim["duration"]
+            prev, fresh, wrapped = st[0], st[3], False
             if st[3]:
                 st[3] = False
             elif not st[2]:
                 st[0] += dt * st[1]
                 if anim["looping"] and dur > 0:
+                    wrapped = st[0] >= dur or st[0] < 0.0
                     st[0] %= dur
                 elif st[0] >= dur or st[0] <= 0.0 and st[1] < 0:
                     st[0] = max(0.0, min(st[0], dur))
                     st[2] = True  # holds its last frame
+            now, forward = st[0], st[1] >= 0
             for tr in anim["tracks"]:
+                if tr.get("scene"):
+                    if not tr["named"]:
+                        scene[(tr["target"], tr["property"])] = _sample_keys(
+                            tr["keys"], tr["times"], now)
+                        continue
+                    keys = tr["keys"]
+                    for i, key in enumerate(keys):
+                        kt = key[0]
+                        if fresh:
+                            hit = kt <= now + 1e-9 if forward else kt >= now - 1e-9
+                        elif prev == now and not wrapped:
+                            hit = False
+                        elif forward:
+                            hit = (kt > prev or kt <= now) if wrapped else prev < kt <= now
+                        else:
+                            hit = (kt < prev or kt >= now) if wrapped else now <= kt < prev
+                        if hit:
+                            after = keys[i + 1][0] if i + 1 < len(keys) else None
+                            events.append((tr["target"], tr["property"], key[1], kt, key[3],
+                                           after))
+                    continue
                 props.setdefault(tr["target"], {})[tr["property"]] = _sample_keys(
                     tr["keys"], tr["times"], st[0])
+        self.scene_events = events
+        self.scene_values = scene
+        self.fired = {e[2] for e in events if e[0] == "@event"}
         for (widget, prop), tw in self.tweens.items():
             if tw.pop("fresh", False):
                 pass  # its first frame shows where it starts
@@ -7328,6 +7842,17 @@ class Ui:
         self._docs_shown = set()  # documents drawn last frame, by name
         self._now = 0.0  # real seconds the UI has run (UiCanvas.time)
         self._layered = []  # (item, layer) for HUD items drawn in screens
+        # Drawing a document: the frame its free nodes sit in (x, y, w, h,
+        # UI units), and the room it has (world panels: the design size).
+        self._frame = None
+        self._room = None
+        self._scale_fix = None
+        self._prepared = None
+        # Follow and world documents: the entity drawn for (widget ids and
+        # bound values), its tag in widget ids.
+        self._bind_entity = None
+        # A camera shot gliding: see _apply_scene.
+        self._shot = None
         # Focus: keys and gamepads.
         self._focus = None
         self._focusables = []  # this frame's: (id, rect)
@@ -7523,6 +8048,8 @@ class Ui:
     def scale(self) -> float:
         """Screen pixels per UI unit: from :attr:`design_size` and the
         player's ``ctx.settings.ui_scale``."""
+        if self._scale_fix is not None:
+            return self._scale_fix
         s = 1.0
         if self.design_size is not None:
             dw, dh = float(self.design_size[0]), float(self.design_size[1])
@@ -7537,6 +8064,8 @@ class Ui:
     def size(self) -> tuple[float, float]:
         """The screen in UI units: ``design_size`` stretched to the
         screen's shape (or the screen in pixels)."""
+        if self._room is not None:
+            return self._room
         s = self.scale
         w, h = self._hud._pixels
         return (w / s, h / s)
@@ -7561,10 +8090,14 @@ class Ui:
         """
         fx, fy = _anchor(anchor)
         mx, my = _margins(margin)
-        sw, sh = self.size
+        if self._frame is not None:  # a document's frame
+            ox, oy, sw, sh = self._frame
+        else:
+            ox, oy = 0.0, 0.0
+            sw, sh = self.size
         w, h = float(width), float(height)
-        x = mx + (sw - 2 * mx - w) * fx
-        y = my + (sh - 2 * my - h) * fy
+        x = ox + mx + (sw - 2 * mx - w) * fx
+        y = oy + my + (sh - 2 * my - h) * fy
         return (x, y)
 
     def screen(self, name: str) -> UiScreen:
@@ -7651,9 +8184,12 @@ class Ui:
                     doc.load()
         self._scan_documents()
 
-    def _draw_documents(self):
-        """Draws the HUD documents and those of the shown screens (the host
-        calls this after every script's ``update``)."""
+    def _prepare_documents(self):
+        """Moves the documents' animations on and does what their scene
+        keys say (the host calls this after every script's ``update``,
+        before it gathers the frame's writes); :meth:`_draw_documents`
+        draws them."""
+        self._prepared = None
         if not self._docs_scanned:
             self._docs_scanned = True
             self._scan_documents()
@@ -7661,6 +8197,7 @@ class Ui:
             self._check_documents()
         docs = [d for d in self._documents.values() if d is not None]
         if not docs:
+            self._glide_shot(0.0)
             return
         ctx = self._host.ctx
         dt = max(0.0, float(ctx.time.real_delta)) if ctx is not None else 0.0
@@ -7688,22 +8225,286 @@ class Ui:
         leaving = [d for n, d in self._leaving.items() if n not in now]
         for doc in docs:
             doc.advance(dt)
+        for doc in hud + screens + leaving:
+            if doc.scene_events or doc.scene_values:
+                self._apply_scene(doc)
+        self._glide_shot(dt)
+        self._prepared = (hud, screens, leaving)
+
+    def _draw_documents(self):
+        """Draws the HUD documents and those of the shown screens, as
+        :meth:`_prepare_documents` left them."""
+        prepared, self._prepared = getattr(self, "_prepared", None), None
+        if prepared is None:
+            return
+        hud, screens, leaving = prepared
         before = self._screen_ctx
         try:
+            # In the world and over entities first: under the screens.
+            for doc in hud + screens:
+                if doc.placement is not None:
+                    self._draw_placed(doc, None if doc.hud else doc.name)
             for doc in hud:
-                self._draw_document(doc, None)
+                if doc.placement is None:
+                    self._draw_document(doc, None)
             for doc in screens:
-                self._draw_document(doc, doc.name)
+                if doc.placement is None:
+                    self._draw_document(doc, doc.name)
             # On their way out: drawn on top, taking no clicks.
             self._frozen = True
             for doc in leaving:
-                self._draw_document(doc, None)
+                if doc.placement is not None:
+                    self._draw_placed(doc, None)
+                else:
+                    self._draw_document(doc, None)
                 if not doc.is_playing(doc.hide_animation):
                     del self._leaving[doc.name]
                     doc.playing_now.clear()
         finally:
             self._frozen = False
             self._screen_ctx = before
+
+    # -- version 2: scene tracks and placement --
+
+    def _apply_scene(self, doc):
+        """What a document's scene keys do: camera shots, sounds, events,
+        entities' animations and visibility."""
+        ctx = self._host.ctx
+        if ctx is None:
+            return
+        for target, prop, value, at, ease, after in doc.scene_events:
+            try:
+                if target == "@event":
+                    ctx.publish(f"ui:{value}", doc.name)
+                elif target == "@sound":
+                    ctx.audio.play(value)
+                elif target == "@camera":
+                    self._start_shot(doc, value, ease, (after - at) if after is not None else 1.0)
+                elif prop == "animation":
+                    e = self._scene_entity(doc, target)
+                    if e is not None:
+                        e.play(value)
+            except (KeyError, ValueError, TypeError, AttributeError) as exc:
+                self._scene_warn(doc, f"{target} {prop} {value!r}: {exc}")
+        for (target, prop), v in doc.scene_values.items():
+            if target == "@camera" and prop == "fov":
+                cam = ctx.camera
+                if cam is not None:
+                    cam.fov = float(v)
+            elif prop == "visible":
+                e = self._scene_entity(doc, target)
+                if e is not None and e.visible != (float(v) > 0.5):
+                    e.visible = float(v) > 0.5
+
+    def _scene_warn(self, doc, message):
+        said = doc.__dict__.setdefault("_scene_said", set())
+        if message not in said:
+            said.add(message)
+            self._log("warn", f"UI document {doc.file}: {message}")
+
+    def _scene_entity(self, doc, target):
+        name = target[len("@entity/"):]
+        e = self._host._by_name.get(name)
+        if e is None:
+            self._scene_warn(doc, f"{target}: there's no entity named {name!r}"
+                             f"{_entity_suggestion(name, self._host._by_name)}")
+        return e
+
+    def _start_shot(self, doc, name, ease, span):
+        """Moves the scene camera to the shot entity ``name``'s view: its
+        camera's, or looking along its -Z. A key with a curve ease
+        (``smooth``, ``out_cubic``...) glides there until the next key;
+        others cut."""
+        ctx = self._host.ctx
+        cam = ctx.camera
+        shot = self._host._by_name.get(name)
+        if cam is None or shot is None:
+            self._scene_warn(doc, f"@camera shot {name!r}: " + (
+                "the scene has no camera" if cam is None else
+                f"there's no entity named {name!r}"
+                f"{_entity_suggestion(name, self._host._by_name)}"))
+            return
+        if shot.camera is not None and shot.camera._e is cam._e:
+            self._shot = None
+            return
+        if shot.camera is not None:
+            sc = shot.camera
+            to = (tuple(sc.position), tuple(sc.target), float(sc.fov))
+        else:
+            pos = tuple(float(v) for v in shot.transform.position)
+            f = _rotate_euler((0.0, 0.0, -1.0), shot.transform.rotation_euler)
+            to = (pos, tuple(p + d for p, d in zip(pos, f)), float(cam.fov))
+        n = _ease_name(ease or "")
+        fn = EASINGS.get(n) if n not in ("", "step", "constant", "linear") else None
+        if n in ("smooth", "auto"):
+            fn = EASINGS.get("in_out_sine")
+        start = (tuple(cam.position), tuple(cam.target), float(cam.fov))
+        self._shot = {"cam": cam, "from": start, "to": to, "t": 0.0,
+                      "span": max(float(span), 1e-3) if fn is not None else 0.0,
+                      "fn": fn or (lambda f: 1.0)}
+        self._glide_shot(0.0)
+
+    def _glide_shot(self, dt):
+        shot = self._shot
+        if shot is None:
+            return
+        shot["t"] += dt
+        f = 1.0 if shot["span"] <= 0 else min(shot["t"] / shot["span"], 1.0)
+        w = shot["fn"](f) if f < 1.0 else 1.0
+        (p0, t0, v0), (p1, t1, v1) = shot["from"], shot["to"]
+        cam = shot["cam"]
+        cam.position = tuple(a + (b - a) * w for a, b in zip(p0, p1))
+        cam.target = tuple(a + (b - a) * w for a, b in zip(t0, t1))
+        cam.fov = v0 + (v1 - v0) * w
+        if f >= 1.0:
+            self._shot = None
+
+    def _placed_entities(self, p):
+        """The entities a follow or world document is shown on."""
+        pat, attr = p["entity"], p["attribute"]
+        if not pat and not attr:
+            return []
+        hit = []
+        for e in self._host.entities.values():
+            if pat and not fnmatch.fnmatchcase(e.name, pat):
+                continue
+            if attr and attr not in e.attributes:
+                continue
+            hit.append(e)
+        return hit
+
+    def _draw_placed(self, doc, screen):
+        p = doc.placement
+        ctx = self._host.ctx
+        cam = ctx.camera if ctx is not None else None
+        if cam is None:
+            return
+        pw, ph = self._hud._pixels
+        if pw <= 0 or ph <= 0:
+            return
+        doc.clicked_on = {}
+        axes = cam._axes()
+        eye = cam.position
+        if p["mode"] == "follow":
+            spots = []
+            for e in self._placed_entities(p):
+                if not e.visible:
+                    continue
+                at = tuple(a + b for a, b in zip(e.transform.position, p["offset"]))
+                dist = math.dist(at, eye)
+                if p["reach"] > 0 and dist > p["reach"]:
+                    continue
+                v = cam._view(at, pw / ph, axes)
+                if v is None:
+                    continue
+                spots.append((dist, e, ((v[0] + 1.0) * 0.5 * pw, (1.0 - v[1]) * 0.5 * ph)))
+            # Far ones first, so near ones draw over them.
+            for _, e, (sx, sy) in sorted(spots, key=lambda t: -t[0]):
+                self._draw_follow(doc, screen, e, sx, sy, p)
+            return
+        ents = self._placed_entities(p) if p["entity"] else [None]
+        for e in ents:
+            if e is not None and not e.visible:
+                continue
+            self._draw_world(doc, screen, e, p, cam, axes)
+
+    def _draw_bound(self, doc, screen, entity, scale, pos):
+        """Draws ``doc`` at the origin in design units, ``scale`` pixels
+        each, with the cursor at ``pos``; returns the marks before it."""
+        saved = (self._room, self._scale_fix, self._bind_entity, self._pos)
+        self._room = (float(doc.design_size[0]), float(doc.design_size[1]))
+        self._scale_fix, self._bind_entity, self._pos = scale, entity, pos
+        clicked = set(doc.clicked)
+        marks = self._marks()
+        try:
+            self._draw_document(doc, screen)
+        finally:
+            self._room, self._scale_fix, self._bind_entity, self._pos = saved
+        if entity is not None:
+            for name in doc.clicked - clicked:
+                doc.clicked_on[name] = entity
+        return marks
+
+    def _draw_follow(self, doc, screen, entity, sx, sy, p):
+        s = self._screen_scale() * p["scale"]
+        dw, dh = doc.design_size
+        ox, oy = sx - p["pivot"][0] * dw * s, sy - p["pivot"][1] * dh * s
+        pos = self._pos
+        local = None if pos is None else (pos[0] - ox, pos[1] - oy)
+        n0, r0, f0 = self._draw_bound(doc, screen, entity, s, local)
+        _shift_items(self._hud._items[n0:], ox, oy)
+        rects = self._rects
+        for i in range(r0, len(rects)):
+            r = rects[i]
+            rects[i] = (r[0] + ox, r[1] + oy, r[2], r[3])
+        del self._focusables[f0:]  # the cursor's only: no keyboard focus
+
+    def _screen_scale(self):
+        """Pixels per unit of a follow document at scale 1: as a 1280 × 720
+        design on this screen."""
+        w, h = self._hud._pixels
+        s = min(w / 1280.0, h / 720.0)
+        if self._settings is not None:
+            s *= self._settings.ui_scale
+        return max(s, 0.05)
+
+    def _draw_world(self, doc, screen, entity, p, cam, axes):
+        dw, dh = float(doc.design_size[0]), float(doc.design_size[1])
+        width = p["width"] if p["width"] > 0 else 2.0
+        height = width * dh / max(dw, 1e-6)
+        base = (0.0, 0.0, 0.0)
+        turn = tuple(math.radians(v) for v in p["rotation"])
+        if entity is not None:
+            base = tuple(float(v) for v in entity.transform.position)
+            turn = tuple(a + b for a, b in zip(turn, entity.transform.rotation_euler))
+        centre = tuple(a + b for a, b in zip(base, p["offset"]))
+        f, cr, cu = axes
+        if p["billboard"]:
+            right, up = cr, cu
+        else:
+            right = _rotate_euler((1.0, 0.0, 0.0), turn)
+            up = _rotate_euler((0.0, 1.0, 0.0), turn)
+        eye = cam.position
+        normal = (right[1] * up[2] - right[2] * up[1], right[2] * up[0] - right[0] * up[2],
+                  right[0] * up[1] - right[1] * up[0])
+        to_eye = tuple(e - c for e, c in zip(eye, centre))
+        if sum(n * t for n, t in zip(normal, to_eye)) <= 0:
+            return  # seen from behind
+        pw, ph = self._hud._pixels
+        quad = []
+        for sx, sy in ((-0.5, 0.5), (0.5, 0.5), (0.5, -0.5), (-0.5, -0.5)):
+            pt = tuple(c + r * sx * width + u * sy * height
+                       for c, r, u in zip(centre, right, up))
+            v = cam._view(pt, pw / ph, axes)
+            if v is None:
+                return  # partly behind the camera
+            quad.append(((v[0] + 1.0) * 0.5 * pw, (1.0 - v[1]) * 0.5 * ph))
+        across = max(math.dist(quad[0], quad[1]), math.dist(quad[3], quad[2]))
+        s = max(0.25, min(4.0, across / max(dw, 1e-6)))
+        m = _warp_from_rect(dw * s, dh * s, quad)
+        if m is None:
+            return
+        inv = _warp_invert(m)
+        reach = p["reach"] <= 0 or math.dist(eye, centre) <= p["reach"]
+        local = None
+        if self._pos is not None and inv is not None and reach:
+            local = _warp_point(inv, *self._pos)
+            if local is not None and not (0 <= local[0] <= dw * s and 0 <= local[1] <= dh * s):
+                local = None
+        frozen = self._frozen
+        self._frozen = frozen or not reach
+        try:
+            n0, r0, f0 = self._draw_bound(doc, screen, entity, s, local)
+        finally:
+            self._frozen = frozen
+        for item in self._hud._items[n0:]:
+            had = item.get("warp")
+            item["warp"] = list(m) if had is None else _warp_compose(m, had)
+        del self._rects[r0:]
+        del self._focusables[f0:]
+        if local is not None:
+            xs, ys = [q[0] for q in quad], [q[1] for q in quad]
+            self._rects.append((min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)))
 
     def _draw_document(self, doc, screen):
         self._screen_ctx = None if screen is None else (None, screen)
@@ -7723,6 +8524,12 @@ class Ui:
             whole = doc.props.get("")
             if whole:
                 self._animate_items(marks, whole)
+            # A widget inside an instance clicks the instance too
+            # ("play.label" -> "play").
+            for got in (doc.clicked, doc.changed):
+                for name in [n for n in got if "." in n]:
+                    parts = name.split(".")
+                    got.update(".".join(parts[:i]) for i in range(1, len(parts)))
             doc.draw_error = None
         except (TypeError, ValueError, KeyError) as exc:
             if getattr(exc, "automata_error", None) is not None:
@@ -7742,6 +8549,13 @@ class Ui:
 
     def _draw_node(self, doc, node, path, top):
         props = doc.props.get(node["name"]) if node["name"] else None
+        style = node["style"]
+        if style and style.get("opacity", 1.0) is not None and float(
+                style.get("opacity", 1.0)) != 1.0:
+            # A style's opacity fades the node and everything in it.
+            props = dict(props or {})
+            props["opacity"] = float(props.get("opacity", 1.0)) * max(
+                0.0, min(1.0, float(style["opacity"])))
         if not props:
             self._draw_node_now(doc, node, path, top, None)
             return
@@ -7784,6 +8598,9 @@ class Ui:
         if fade != 1.0:
             fade = max(0.0, min(1.0, fade))
             for item in items:
+                if item["k"] == "shape":
+                    item["o"] = item.get("o", 1.0) * fade
+                    continue
                 for key in ("c", "shadow", "outline"):
                     c = item.get(key)
                     if c is not None:
@@ -7804,27 +8621,55 @@ class Ui:
             if "color" in props:
                 node["color"] = list(props["color"])
         kind = node["kind"]
-        wid = (doc.name, key)
+        bound = self._bind_entity
+        wid = (doc.name, key) if bound is None else (doc.name, key, bound.id)
         w, h = node["width"], node["height"]
         anchor = (node["anchor"] or None) if top else None
         margin = (float(node["x"]), float(node["y"]))
+        # Free nodes in a frame sit at their x, y from its corner.
+        ox, oy = (self._frame[0], self._frame[1]) if top and self._frame else (0.0, 0.0)
+        style = node["style"] or None
         x = y = None
         if kind in _UI_LAYOUTS:
             if top and anchor is None:
-                x, y = margin
+                x, y = margin[0] + ox, margin[1] + oy
             panel = node["panel"]
             if panel and node["color"]:
                 panel = tuple(node["color"])
+            title = self._doc_text(node["title"]) or None
             options = {"padding": float(node["padding"]), "anchor": anchor,
-                       "margin": margin if anchor else 0.0, "panel": panel, "id": wid}
+                       "margin": margin if anchor else 0.0,
+                       "panel": False if style else panel, "id": wid}
             if kind != "stack":
                 options["gap"] = float(node["gap"])
-                options["title"] = self._doc_text(node["title"]) or None
+                options["title"] = title
             if kind == "row":
                 options["columns"] = int(node["columns"]) or None
-            with getattr(self, kind)(x, y, w, h, **options):
+            n0 = len(self._hud._items)
+            with getattr(self, kind)(x, y, w, h, **options) as scope:
                 for i, child in enumerate(node["children"]):
                     self._draw_node(doc, child, path + (i,), False)
+            if style:
+                lay = scope._layout
+                lw, lh = lay.size()
+                fill = None
+                if panel:
+                    fill = _linear(self.theme.panel if panel is True else panel)
+                back = self._style_item(node, lay.x, lay.y, lw, lh, fill)
+                if back is not None:
+                    s = self.scale
+                    self._rects.append((lay.x * s, lay.y * s, lw * s, lh * s))
+                    if title and kind != "stack":
+                        size_ = self._size(None)
+                        m = len(self._hud._items)
+                        self._text(title, lay.x + 14, lay.y + 10 + size_ / 2, size_,
+                                   self.theme.text_dim, "left")
+                        back = [back] + self._hud._items[m:]
+                        del self._hud._items[m:]
+                    self._insert_items(n0, back if isinstance(back, list) else [back])
+            return
+        if kind == "frame":
+            self._draw_frame(doc, node, path, top, anchor, margin, (ox, oy))
             return
         size = node["size"]
         if top:
@@ -7832,12 +8677,41 @@ class Ui:
             if anchor is not None:
                 x, y = self.place(anchor, bw, bh, margin)
             else:
-                x, y = margin
+                x, y = margin[0] + ox, margin[1] + oy
             if kind == "label":
                 a = str(node["align"]).lower()
                 x += bw / 2 if a in ("center", "centre") else bw if a == "right" else 0.0
+        if kind in _UI_SHAPES:
+            dw, dh = (120.0, 8.0) if kind == "line" else (100.0, 100.0)
+            if top:
+                bx, by, bw, bh = x, y, bw, bh
+            elif self._layouts:
+                bx, by, bw, bh = self._place(kind, None, None, w, h, dw, dh)
+            else:
+                return
+            fill = _linear(self.theme.text if kind == "line" else self.theme.accent)
+            item = self._style_item(node, bx, by, bw, bh, fill)
+            if item is not None:
+                self._insert_items(len(self._hud._items), [item])
+            return
+        # A style behind any other widget: where it will go.
+        n0 = len(self._hud._items)
+        styled_box = None
+        if style:
+            if top:
+                lx = x - (bw / 2 if kind == "label" and str(node["align"]).lower() in (
+                    "center", "centre") else bw if kind == "label" and str(
+                        node["align"]).lower() == "right" else 0.0)
+                styled_box = (lx, y, bw, bh)
+            elif self._layouts:
+                px, py, pw, ph = self._layouts[-1].peek(
+                    None if w is None else float(w), None if h is None else float(h))
+                nw, nh = self._node_box(doc, node)
+                styled_box = (px, py, nw if pw is None else pw, nh if ph is None else ph)
         enabled = bool(node["enabled"]) and not doc.disabled.get(name, False)
         value = doc.values[key] if key in doc.values else doc.value(node)
+        if bound is not None and node["bind"]:
+            value = _ui_bound(bound, node["bind"], kind, value)
         if props and "value" in props:
             value = props["value"]
         if kind in ("label", "button"):
@@ -7899,6 +8773,128 @@ class Ui:
                     code = getattr(fn, "__code__", None)
                     path_ = code.co_filename if code is not None else doc.path
                     self._host._failed(exc, path_, f"on_draw({name!r}) of ui/{doc.name}")
+        if styled_box is not None:
+            self._restyle(node, kind, n0, styled_box)
+
+    def _restyle(self, node, kind, n0, box):
+        """Draws a widget's style: in place of a button's or progress
+        bar's box (keeping the colour it had: hovered, pressed...), behind
+        anything else."""
+        items = self._hud._items
+        bx, by, bw, bh = box
+        boxed = (kind in ("button", "progress") and len(items) >= n0 + 2
+                 and items[n0]["k"] == "rect" and items[n0 + 1]["k"] == "rect")
+        if boxed:
+            inner = items[n0 + 1]
+            s = self.scale
+            # The box as drawn (pixels, centred) is the truth in a layout.
+            bw, bh = items[n0]["w"] / s, items[n0]["h"] / s
+            bx, by = items[n0]["x"] / s - bw / 2, items[n0]["y"] / s - bh / 2
+            item = self._style_item(node, bx, by, bw, bh, tuple(inner["c"]))
+            if item is None:
+                return
+            items[n0].clear()
+            items[n0].update(item)
+            del items[n0 + 1]
+            if kind == "progress" and len(items) > n0 + 1 and items[n0 + 1]["k"] == "rect":
+                # The fill, rounded to fit inside the style's corners.
+                bar = items[n0 + 1]
+                st = node["style"] or {}
+                inset = 2.0 + max(float(st.get("border") or 0.0), 0.0)
+                fx = bx + inset
+                fw = max((bw - 2 * inset) * (bar["w"] / s) / max(bw - 4.0, 1e-6), 0.0)
+                radii = [max(r - inset, 0.0) for r in _ui_radii(st)]
+                fill = self._style_item({"kind": "rect", "style": {"radii": radii,
+                                                                  "fill": None},
+                                         "points": ()},
+                                        fx, by + inset, fw, max(bh - 2 * inset, 0.0),
+                                        tuple(bar["c"]), linear=True)
+                if fill is not None:
+                    bar.clear()
+                    bar.update(fill)
+            return
+        item = self._style_item(node, bx, by, bw, bh, None)
+        if item is not None:
+            self._insert_items(n0, [item])
+
+    def _insert_items(self, at, new):
+        """Puts HUD items in at index ``at`` (behind what's after it),
+        marked with the current screen's layer."""
+        self._hud._items[at:at] = new
+        name = self._current_screen()
+        if name is not None:
+            layer = self.screens._layer(name)
+            if layer:
+                self._layered.extend((item, layer) for item in new)
+
+    def _style_item(self, node, x, y, w, h, fill, linear=False):
+        """The HUD item drawing ``node``'s style in a box (UI units), or
+        None when it paints nothing. ``fill`` (linear) is used when the
+        style has none; its opacity is left to the node's fade."""
+        st = node.get("style") or {}
+        if not st and fill is None:
+            return None
+        conv = (lambda c: c) if linear else _linear
+        own = _color_or_none(st.get("fill"), "a style's fill")
+        grad = st.get("gradient")
+        if grad and not grad.get("stops"):
+            grad = None
+        shadow = st.get("shadow")
+        if shadow:
+            shadow = dict(shadow)
+            shadow["color"] = conv(_color_or_none(shadow.get("color"), "shadow color")
+                                   or (0.0, 0.0, 0.0, 0.5))
+        border_c = _color_or_none(st.get("border_color"), "border_color")
+        style = _vector_style(
+            fill=conv(own) if own is not None else fill,
+            gradient=_ui_gradient(grad, conv) if grad else None,
+            radius=_ui_radii(st), border=float(st.get("border") or 0.0),
+            border_color=conv(border_c) if border_c is not None else _linear(self.theme.border),
+            shadow=shadow or None, blur=float(st.get("blur") or 0.0))
+        if (style["fill"] is None and style["gradient"] is None and style["border"] <= 0
+                and style["shadow"] is None):
+            return None
+        kind = node.get("kind")
+        pts = [tuple(p) for p in node.get("points") or ()]
+        shape = ("ellipse" if kind == "ellipse" else "path" if kind == "path" and len(pts) >= 3
+                 else "line" if kind == "line" and len(pts) >= 2 else "rect")
+        s = self.scale
+        hud = self._hud
+        n = len(hud._items)
+        hud._shape(shape, x * s, y * s, max(w, 0.0) * s, max(h, 0.0) * s, style,
+                   pts if shape in ("path", "line") else None, s, srgb=False)
+        return hud._items.pop() if len(hud._items) > n else None
+
+    def _draw_frame(self, doc, node, path, top, anchor, margin, origin):
+        """A frame: its style (or panel) behind children placed where they
+        say inside it."""
+        w, h = node["width"], node["height"]
+        if top:
+            fw = 320.0 if w is None else float(w)
+            fh = 200.0 if h is None else float(h)
+            if anchor is not None:
+                fx, fy = self.place(anchor, fw, fh, margin)
+            else:
+                fx, fy = margin[0] + origin[0], margin[1] + origin[1]
+        elif self._layouts:
+            fx, fy, fw, fh = self._place("frame", None, None, w, h, 320.0, 200.0)
+        else:
+            return
+        fill = None
+        if node["panel"]:
+            fill = _linear(tuple(node["color"]) if node["color"] else self.theme.panel)
+        back = self._style_item(node, fx, fy, fw, fh, fill)
+        if back is not None:
+            self._insert_items(len(self._hud._items), [back])
+            s = self.scale
+            self._rects.append((fx * s, fy * s, fw * s, fh * s))
+        frame, layouts = self._frame, self._layouts
+        self._frame, self._layouts = (fx, fy, fw, fh), []
+        try:
+            for i, child in enumerate(node["children"]):
+                self._draw_node(doc, child, path + (i,), True)
+        finally:
+            self._frame, self._layouts = frame, layouts
 
     def _node_box(self, doc, node):
         """The size of a widget placed on its own (anchored or at x, y)."""
@@ -7912,7 +8908,9 @@ class Ui:
             box = size * 1.2
             return box + size * 0.5 + _text_ems(self._doc_text(node["text"])) * size, box
         dw, dh = {"button": (160.0, 44.0), "slider": (200.0, 24.0), "progress": (200.0, 18.0),
-                  "image": (64.0, 64.0), "custom": (100.0, 100.0)}.get(kind, (0.0, 0.0))
+                  "image": (64.0, 64.0), "custom": (100.0, 100.0), "rect": (100.0, 100.0),
+                  "ellipse": (100.0, 100.0), "path": (100.0, 100.0), "line": (120.0, 8.0),
+                  "frame": (320.0, 200.0)}.get(kind, (0.0, 0.0))
         return (float(dw if w is None else w), float(dh if h is None else h))
 
     def _doc_text(self, text):
@@ -8628,6 +9626,8 @@ def _items_middle(items):
         x, y, k = it["x"], it["y"], it["k"]
         if k in ("rect", "img") and "w" in it:
             take(x - it["w"] / 2, y - it["h"] / 2, x + it["w"] / 2, y + it["h"] / 2)
+        elif k == "shape":
+            take(x, y, x + it["w"], y + it["h"])
         elif k == "quads" and it["q"]:
             q = it["q"]
             take(x + min(q[0::2]), y + min(q[1::2]), x + max(q[0::2]), y + max(q[1::2]))
@@ -8666,6 +9666,18 @@ def _scale_item(item, pivot, k):
         item["size"] = max(item["size"] * k, 1e-3)
     elif kind == "quads":
         item["q"] = [v * k for v in item["q"]]
+    elif kind == "shape":
+        item["w"] *= k
+        item["h"] *= k
+        for key in ("r", "pts"):
+            if key in item:
+                item[key] = [v * k for v in item[key]]
+        for key in ("bw", "blur"):
+            if key in item:
+                item[key] *= k
+        if "sh" in item:
+            sh = item["sh"]
+            item["sh"] = [sh[0] * k, sh[1] * k, sh[2] * k, sh[3] * k] + sh[4:]
     clip = item.get("clip")
     if clip is not None:
         item["clip"] = [px + (clip[0] - px) * k, py + (clip[1] - py) * k, clip[2] * k,
@@ -14961,6 +15973,7 @@ class ScriptHost:
                 self.publish(Message(channel, hit, e, "hit"))
 
     def _collect(self):
+        self.ctx.ui._prepare_documents()
         writes = [w for w in (e._writes() for e in self.entities.values()) if w]
         writes, spawns = self._spawn_output(writes)
         gone = [e for e in self.entities.values() if e._despawn]

@@ -63,6 +63,20 @@ pub struct UiEditor {
     pub anim: AnimEdit,
     tree_scroll: f32,
     props_scroll: f32,
+    /// More selected nodes besides `selected` (Shift+click, a marquee).
+    pub multi: Vec<Vec<usize>>,
+    /// The canvas zoom (1: the preview fits; 0 reads as 1).
+    pub zoom: f32,
+    /// The canvas pan, in canvas pixels.
+    pub pan: (f32, f32),
+    /// Panning: where the pointer and the pan were when it began.
+    panning: Option<((f32, f32), (f32, f32))>,
+    /// A marquee selection's first corner (canvas pixels).
+    marquee: Option<(f32, f32)>,
+    /// A copied style (Ctrl+Alt+C), pasted with Ctrl+Alt+V: `Some(None)`
+    /// is a copied lack of style, which pastes as clearing it.
+    #[allow(clippy::option_option)]
+    style_clipboard: Option<Option<uidoc::UiStyle>>,
 }
 
 /// The Animation section: which animation is shown, the playhead, and
@@ -77,8 +91,11 @@ pub struct AnimEdit {
     pub playing: Option<(std::time::Instant, f32)>,
     /// The canvas shows the animation at the playhead.
     pub preview: bool,
-    /// New keys' property (`ANIM_PROPERTIES` index).
+    /// New keys' property: an `ANIM_PROPERTIES` index, or past them a
+    /// `SCENE_TRACKS` one.
     pub property: usize,
+    /// The entity `@entity/` scene keys go on.
+    pub entity: String,
     /// New keys' ease (`ANIM_EASES` index).
     pub ease: usize,
 }
@@ -86,8 +103,11 @@ pub struct AnimEdit {
 /// What a canvas drag does.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum DragMode {
-    /// A top-level node moves by its margin.
+    /// A freely placed node (top level, or in a frame) moves by its
+    /// margin, with the rest of the selection, snapping to other nodes.
     Move,
+    /// A path's or line's point moves.
+    Point(usize),
     /// A node inside a layout changes places with its siblings.
     Reorder,
     /// A handle of the selected node sets its width (`right`) and / or
@@ -111,7 +131,20 @@ struct NodeDrag {
     sign: (f32, f32),
     moved: bool,
     mode: DragMode,
+    /// Others moving with it: path, margin when the drag began, signs.
+    #[allow(clippy::type_complexity)]
+    others: Vec<(Vec<usize>, (f32, f32), (f32, f32))>,
+    /// Its box (UI units) when the drag began, for snapping.
+    box0: [f32; 4],
+    /// Lines it snaps to (UI units): x positions, then y positions.
+    snap: (Vec<f32>, Vec<f32>),
 }
+
+/// How near (canvas pixels) a dragged box's edge or middle snaps.
+const SNAP: f32 = 6.0;
+
+/// The canvas zoom's range.
+const ZOOM: (f32, f32) = (0.1, 16.0);
 
 /// How far (canvas pixels) from a resize handle still grabs it.
 const HANDLE: f32 = 5.0;
@@ -192,13 +225,56 @@ impl NodeDrag {
         ((from.0 + dx).max(1.0), (from.1 + dy).max(1.0))
     }
 
-    fn margin(&self, p: (f32, f32)) -> (f32, f32) {
-        let dx = ((p.0 - self.start.0) / self.k).round();
-        let dy = ((p.1 - self.start.1) / self.k).round();
+    fn margin(&self, p: (f32, f32), free: bool) -> (f32, f32) {
+        let (dx, dy) = self.delta(p, free).0;
         (
             self.from.0 + dx * self.sign.0,
             self.from.1 + dy * self.sign.1,
         )
+    }
+
+    /// How far the drag has moved things (UI units, whole), snapped to the
+    /// nearest guide unless `free`, and the guides it snapped to (an x
+    /// line, a y line).
+    fn delta(&self, p: (f32, f32), free: bool) -> ((f32, f32), (Option<f32>, Option<f32>)) {
+        let mut dx = (p.0 - self.start.0) / self.k;
+        let mut dy = (p.1 - self.start.1) / self.k;
+        let mut guides = (None, None);
+        if !free && self.mode == DragMode::Move {
+            let reach = SNAP / self.k;
+            let [x, y, w, h] = self.box0;
+            let best = |edges: [f32; 3], lines: &[f32]| {
+                let mut found: Option<(f32, f32)> = None;
+                for e in edges {
+                    for &l in lines {
+                        let d = l - e;
+                        if d.abs() <= reach && found.is_none_or(|f| d.abs() < f.0.abs()) {
+                            found = Some((d, l));
+                        }
+                    }
+                }
+                found
+            };
+            if self.sign.0 != 0.0 {
+                if let Some((d, l)) = best([x + dx, x + dx + w / 2.0, x + dx + w], &self.snap.0) {
+                    dx += d;
+                    guides.0 = Some(l);
+                }
+            }
+            if self.sign.1 != 0.0 {
+                if let Some((d, l)) = best([y + dy, y + dy + h / 2.0, y + dy + h], &self.snap.1) {
+                    dy += d;
+                    guides.1 = Some(l);
+                }
+            }
+        }
+        if guides.0.is_none() {
+            dx = dx.round();
+        }
+        if guides.1.is_none() {
+            dy = dy.round();
+        }
+        ((dx, dy), guides)
     }
 }
 
@@ -261,6 +337,57 @@ pub enum UiProp {
     AnimTime,
     /// A key's value at the playhead for the chosen property.
     KeyValue,
+    /// The entity scene keys go on (`@entity/<name>`).
+    SceneEntity,
+    /// Style: the fill colour.
+    Fill,
+    /// Style: the gradient's angle.
+    GradientAngle,
+    /// Style: the gradient's first colour.
+    GradientFrom,
+    /// Style: the gradient's last colour.
+    GradientTo,
+    /// Style: the border's width.
+    Border,
+    /// Style: the border's colour.
+    BorderColor,
+    /// Style: the corner radius (one number, or four).
+    Radius,
+    /// Style: the shadow's offset `x, y`.
+    ShadowOffset,
+    /// Style: the shadow's blur.
+    ShadowBlur,
+    /// Style: the shadow's spread.
+    ShadowSpread,
+    /// Style: the shadow's colour.
+    ShadowColor,
+    /// Style: the opacity.
+    Opacity,
+    /// Style: the layer blur.
+    Blur,
+    /// A path's or line's points: `x,y x,y …`.
+    Points,
+    /// The entity attribute a widget shows (world and follow placements).
+    Bind,
+    /// An instance's text override for the `i`th named node of its
+    /// component that has text.
+    OverrideText(usize),
+    /// Placement: the entity (pattern).
+    PlaceEntity,
+    /// Placement: the attribute entities need.
+    PlaceAttribute,
+    /// Placement: the offset `x, y, z`.
+    PlaceOffset,
+    /// Placement: the panel's rotation `x, y, z`.
+    PlaceRotation,
+    /// Placement: the panel's width in metres.
+    PlaceWidth,
+    /// Placement: the reach in metres.
+    PlaceReach,
+    /// Placement: the size over followed entities.
+    PlaceScale,
+    /// Placement: the pivot `x, y`.
+    PlacePivot,
 }
 
 /// A UI editor command (from its menus and toolbar).
@@ -283,6 +410,22 @@ pub enum UiDocAction {
     PickImage(usize),
     /// Animation commands (the Animation section).
     Anim(UiAnimAction),
+    /// Line the selection up (`ALIGN_OPS[i]`).
+    AlignNodes(usize),
+    /// The selected node's gradient: 0 none, 1 linear, 2 radial.
+    Gradient(usize),
+    /// Where the document is shown (`PLACEMENT_MODES[i]`).
+    Placement(usize),
+    /// Insert an instance of component `i`.
+    InsertComponent(usize),
+    /// The selected instance copies component `i`.
+    SetComponent(usize),
+    /// Group the selection in a frame.
+    Group,
+    /// Make the selected node a component (and put an instance there).
+    MakeComponent,
+    /// Turn the selected instance back into plain nodes.
+    Detach,
 }
 
 /// What the Animation section's buttons and menus do.
@@ -435,8 +578,39 @@ struct Pictures<'a> {
     cache: &'a mut super::ui_images::UiImages,
 }
 
-/// Draws one laid-out node the way the script API does.
-#[allow(clippy::too_many_lines)]
+/// Paints a node's style (version 2) in its box: `default` fills it when
+/// the style names no fill (widgets keep their theme colour). `a` is the
+/// opacity everything is drawn at; `theme` is already faded by it.
+/// Returns whether anything was painted.
+#[allow(clippy::too_many_arguments)]
+fn paint_style(
+    canvas: &mut Canvas,
+    node: &UiNode,
+    rect: (f32, f32, f32, f32),
+    k: f32,
+    default: Option<[f32; 4]>,
+    theme: &ThemeColors,
+    a: f32,
+) -> bool {
+    let style = node.style.clone().unwrap_or_default();
+    if !style.paints() && default.is_none() {
+        return false;
+    }
+    let unfade = |c: [f32; 4]| [c[0], c[1], c[2], (c[3] / a.max(1e-3)).min(1.0)];
+    let vs = style.vector(k, default.map(unfade), unfade(theme.border), a);
+    let (x, y, w, h) = rect;
+    let tris = automata_renderer::vector::tessellate(
+        [x, y, w, h],
+        &uidoc::node_outline(node, w, h, k),
+        &vs,
+    );
+    canvas.fill_triangles(&tris);
+    true
+}
+
+/// Draws one laid-out node the way the script API does; `a` is its
+/// opacity (an animation's times its styles').
+#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
 fn draw_node(
     canvas: &mut Canvas,
     p: &uidoc::Placed,
@@ -445,9 +619,14 @@ fn draw_node(
     origin: (f32, f32),
     k: f32,
     pictures: &mut Pictures<'_>,
+    a: f32,
 ) {
     let [x, y, w, h] = p.rect;
     let (x, y, w, h) = (origin.0 + x * k, origin.1 + y * k, w * k, h * k);
+    let styled = node.style.is_some();
+    let paint = |canvas: &mut Canvas, default: Option<[f32; 4]>| {
+        paint_style(canvas, node, (x, y, w, h), k, default, theme, a)
+    };
     let boxed = |canvas: &mut Canvas, x: f32, y: f32, w: f32, h: f32, fill: [f32; 4]| {
         canvas.fill_rect(x, y, w, h, rgba(theme.border));
         canvas.fill_rect(
@@ -468,9 +647,45 @@ fn draw_node(
     } else {
         theme.text_dim
     };
+    if !matches!(
+        p.kind,
+        NodeKind::Column
+            | NodeKind::Row
+            | NodeKind::Stack
+            | NodeKind::Button
+            | NodeKind::Progress
+            | NodeKind::Frame
+            | NodeKind::Rect
+            | NodeKind::Ellipse
+            | NodeKind::Line
+            | NodeKind::Path
+    ) && styled
+    {
+        paint(canvas, None);
+    }
     match p.kind {
+        NodeKind::Frame => {
+            paint(canvas, None);
+        }
+        NodeKind::Rect | NodeKind::Ellipse | NodeKind::Path => {
+            paint(canvas, Some(theme.accent));
+        }
+        NodeKind::Line => {
+            paint(canvas, Some(theme.text));
+        }
+        NodeKind::Instance => {
+            // Missing component: a dashed warning box.
+            canvas.fill_rect(
+                x,
+                y,
+                w.max(60.0 * k),
+                h.max(30.0 * k),
+                rgba([0.6, 0.2, 0.2, 0.25]),
+            );
+        }
         NodeKind::Column | NodeKind::Row | NodeKind::Stack => {
-            if node.panel {
+            let painted = styled && paint(canvas, node.panel.then_some(theme.panel));
+            if node.panel && !painted {
                 boxed(canvas, x, y, w, h, theme.panel);
             }
             if node.kind != NodeKind::Stack && !node.title.is_empty() {
@@ -509,7 +724,9 @@ fn draw_node(
             } else {
                 dim(theme.button)
             };
-            boxed(canvas, x, y, w, h, fill);
+            if !(styled && paint(canvas, Some(fill))) {
+                boxed(canvas, x, y, w, h, fill);
+            }
             let size = node
                 .size
                 .unwrap_or_else(|| theme.text_size.min(p.rect[3] * 0.5))
@@ -570,13 +787,37 @@ fn draw_node(
             canvas.fill_rect(kx + k, y + k, knob - 2.0 * k, h - 2.0 * k, rgba(accent));
         }
         NodeKind::Progress => {
-            boxed(canvas, x, y, w, h, theme.track);
+            let painted = styled && paint(canvas, Some(theme.track));
+            if !painted {
+                boxed(canvas, x, y, w, h, theme.track);
+            }
             let t = if node.max > 0.0 {
                 (node.value / node.max).clamp(0.0, 1.0)
             } else {
                 0.0
             };
-            if t > 0.0 {
+            if t > 0.0 && painted {
+                let st = node.style.clone().unwrap_or_default();
+                let inset = 2.0 * k + st.border * k;
+                let radii = st.corner_radii().map(|r| (r * k - inset).max(0.0));
+                let fill = node.color.unwrap_or(theme.accent);
+                let unfaded = [fill[0], fill[1], fill[2], (fill[3] / a.max(1e-3)).min(1.0)];
+                let tris = automata_renderer::vector::tessellate(
+                    [
+                        x + inset,
+                        y + inset,
+                        ((w - 2.0 * inset) * t).max(0.0),
+                        (h - 2.0 * inset).max(0.0),
+                    ],
+                    &automata_renderer::vector::Outline::Rect { radii },
+                    &automata_renderer::vector::VectorStyle {
+                        fill: Some(automata_renderer::vector::Paint::Solid(unfaded)),
+                        opacity: a,
+                        ..Default::default()
+                    },
+                );
+                canvas.fill_triangles(&tris);
+            } else if t > 0.0 {
                 let fw = (w - 4.0 * k) * t;
                 canvas.fill_rect(
                     x + 2.0 * k,
@@ -821,6 +1062,78 @@ impl Ui {
                 }
             }
             UiDocAction::Anim(a) => self.ui_anim_action(a),
+            UiDocAction::AlignNodes(i) => self.align_ui_nodes(i),
+            UiDocAction::Group => self.group_ui_nodes(),
+            UiDocAction::Gradient(i) => self.edit_selected(|n| {
+                let st = n.style.get_or_insert_with(Default::default);
+                st.gradient = match i {
+                    0 => None,
+                    _ => {
+                        let mut g = st.gradient.clone().unwrap_or_else(|| uidoc::UiGradient {
+                            kind: String::new(),
+                            angle: 180.0,
+                            stops: vec![
+                                uidoc::UiStop {
+                                    position: 0.0,
+                                    color: st.fill.unwrap_or([0.36, 0.55, 1.0, 1.0]),
+                                },
+                                uidoc::UiStop {
+                                    position: 1.0,
+                                    color: [0.6, 0.3, 0.95, 1.0],
+                                },
+                            ],
+                        });
+                        g.kind = if i == 2 {
+                            "radial".into()
+                        } else {
+                            String::new()
+                        };
+                        Some(g)
+                    }
+                };
+            }),
+            UiDocAction::Placement(i) => {
+                let mode = uidoc::PLACEMENT_MODES.get(i).copied().unwrap_or("screen");
+                self.edit_ui_doc(|doc, _| {
+                    if mode == "screen" {
+                        doc.placement = None;
+                    } else {
+                        let p = doc.placement.get_or_insert_with(Default::default);
+                        p.mode = mode.to_string();
+                        if mode == "world" && p.width <= 0.0 {
+                            p.width = 2.0;
+                        }
+                        if mode == "follow" && p.offset.iter().all(|v| *v == 0.0) {
+                            p.offset = [0.0, 2.2, 0.0];
+                        }
+                    }
+                });
+            }
+            UiDocAction::InsertComponent(i) => {
+                let Some(name) = self
+                    .ui_editor_doc()
+                    .and_then(|d| d.components.get(i))
+                    .map(|c| c.name.clone())
+                else {
+                    return;
+                };
+                let mut n = UiNode::new(NodeKind::Instance);
+                n.name = name.to_lowercase().replace(' ', "_");
+                n.component = name;
+                self.add_ui_node(n);
+            }
+            UiDocAction::SetComponent(i) => {
+                let Some(name) = self
+                    .ui_editor_doc()
+                    .and_then(|d| d.components.get(i))
+                    .map(|c| c.name.clone())
+                else {
+                    return;
+                };
+                self.edit_selected(|n| n.component = name);
+            }
+            UiDocAction::MakeComponent => self.make_ui_component(),
+            UiDocAction::Detach => self.detach_ui_instance(),
             UiDocAction::Language(i) => {
                 self.uied.language = Some(
                     i.checked_sub(1)
@@ -834,6 +1147,7 @@ impl Ui {
     /// Adds `node` into the selected layout, after the selected widget, or
     /// (nothing selected) at the top level, centred; selects it.
     fn add_ui_node(&mut self, mut node: UiNode) {
+        self.uied.multi.clear();
         self.edit_ui_doc(|doc, sel| {
             rename_clashes(doc, &mut node);
             let into_layout = sel
@@ -873,6 +1187,29 @@ impl Ui {
     }
 
     fn delete_ui_node(&mut self) {
+        if !self.uied.multi.is_empty() {
+            let Some(doc) = self.ui_editor_doc() else {
+                return;
+            };
+            let mut paths = self.ui_selection(doc);
+            // Deepest and last first, so earlier paths stay right; skip
+            // nodes inside other selected ones.
+            paths.sort();
+            paths.dedup();
+            let all = paths.clone();
+            paths.retain(|p| !all.iter().any(|q| q != p && p.starts_with(q)));
+            paths.reverse();
+            self.uied.multi.clear();
+            self.edit_ui_doc(|doc, sel| {
+                for p in &paths {
+                    if let Some((list, i)) = doc.siblings_mut(p) {
+                        list.remove(i);
+                    }
+                }
+                *sel = None;
+            });
+            return;
+        }
         self.edit_ui_doc(|doc, sel| {
             let Some(p) = sel.clone() else {
                 return;
@@ -895,6 +1232,7 @@ impl Ui {
     }
 
     fn move_ui_node(&mut self, down: bool) {
+        self.uied.multi.clear();
         self.edit_ui_doc(|doc, sel| {
             let Some(p) = sel.clone() else {
                 return;
@@ -918,18 +1256,285 @@ impl Ui {
         doc.node(self.uied.selected.as_deref()?).cloned()
     }
 
-    /// Moves a top-level node by its margin (arrow keys).
+    /// Moves the selected freely placed nodes (top level, or in a frame)
+    /// by their margins (arrow keys).
     fn nudge_ui_node(&mut self, dx: f32, dy: f32) {
+        let Some(doc) = self.ui_editor_doc() else {
+            return;
+        };
+        let paths: Vec<Vec<usize>> = self
+            .ui_selection(doc)
+            .into_iter()
+            .filter(|p| is_free(doc, p))
+            .collect();
+        self.edit_ui_doc(|doc, _| {
+            for p in &paths {
+                let Some(n) = doc.node_mut(p) else {
+                    continue;
+                };
+                let (sx, sy) = margin_signs(&n.anchor);
+                n.x += dx * sx;
+                n.y += dy * sy;
+            }
+        });
+    }
+
+    /// Copies the selected node's style (Ctrl+Alt+C).
+    fn copy_ui_style(&mut self) {
+        if let Some(n) = self.selected_ui_node() {
+            self.uied.style_clipboard = Some(n.style);
+        }
+    }
+
+    /// Gives every selected node the copied style (Ctrl+Alt+V).
+    fn paste_ui_style(&mut self) {
+        let Some(style) = self.uied.style_clipboard.clone() else {
+            return;
+        };
+        let Some(doc) = self.ui_editor_doc() else {
+            return;
+        };
+        let paths = self.ui_selection(doc);
+        self.edit_ui_doc(|doc, _| {
+            for p in &paths {
+                if let Some(n) = doc.node_mut(p) {
+                    n.style.clone_from(&style);
+                }
+            }
+        });
+    }
+
+    /// Selects every node at the selected one's level (Ctrl+A): the top
+    /// level, or the children of its parent.
+    fn select_all_ui(&mut self) {
+        let Some(doc) = self.ui_editor_doc() else {
+            return;
+        };
+        let parent: Vec<usize> = self
+            .uied
+            .selected
+            .as_deref()
+            .and_then(|p| p.split_last())
+            .map(|(_, up)| up.to_vec())
+            .unwrap_or_default();
+        let count = if parent.is_empty() {
+            doc.nodes.len()
+        } else {
+            doc.node(&parent).map_or(0, |n| n.children.len())
+        };
+        let mut all = (0..count).map(|i| {
+            let mut p = parent.clone();
+            p.push(i);
+            p
+        });
+        self.uied.selected = all.next();
+        self.uied.multi = all.collect();
+    }
+
+    /// Wraps the selected nodes of one level in a new frame (Ctrl+G): the
+    /// frame takes their bounds and they keep their places inside it.
+    fn group_ui_nodes(&mut self) {
+        let Some(doc) = self.ui_editor_doc() else {
+            return;
+        };
+        let (pw, ph, _) = PREVIEWS[self.uied.preview.min(PREVIEWS.len() - 1)];
+        let frame = uidoc::Frame::new(doc, (pw, ph));
+        let placed = uidoc::layout(doc, &frame);
+        let mut paths: Vec<Vec<usize>> = self
+            .ui_selection(doc)
+            .into_iter()
+            .filter(|p| is_free(doc, p))
+            .collect();
+        let Some(first) = paths.first().cloned() else {
+            return;
+        };
+        let parent = first[..first.len() - 1].to_vec();
+        paths.retain(|p| p[..p.len() - 1] == parent[..]);
+        paths.sort();
+        let rects: Vec<[f32; 4]> = paths
+            .iter()
+            .filter_map(|p| placed.iter().find(|q| &q.path == p).map(|q| q.rect))
+            .collect();
+        if rects.len() != paths.len() {
+            return;
+        }
+        let x0 = rects.iter().map(|r| r[0]).fold(f32::MAX, f32::min);
+        let y0 = rects.iter().map(|r| r[1]).fold(f32::MAX, f32::min);
+        let x1 = rects.iter().map(|r| r[0] + r[2]).fold(f32::MIN, f32::max);
+        let y1 = rects.iter().map(|r| r[1] + r[3]).fold(f32::MIN, f32::max);
+        // Where the parent's box starts (a frame's top-left), to keep the
+        // group where its nodes were.
+        let origin = if parent.is_empty() {
+            (0.0, 0.0)
+        } else {
+            placed
+                .iter()
+                .find(|q| q.path == parent)
+                .map_or((0.0, 0.0), |q| (q.rect[0], q.rect[1]))
+        };
+        self.uied.multi.clear();
         self.edit_ui_doc(|doc, sel| {
-            let Some(p) = sel.as_deref().filter(|p| p.len() == 1) else {
+            let mut group = UiNode::new(NodeKind::Frame);
+            group.style = None;
+            group.x = (x0 - origin.0).round();
+            group.y = (y0 - origin.1).round();
+            group.width = Some((x1 - x0).round().max(1.0));
+            group.height = Some((y1 - y0).round().max(1.0));
+            let mut taken = Vec::new();
+            for (p, r) in paths.iter().zip(&rects).rev() {
+                let Some((list, i)) = doc.siblings_mut(p) else {
+                    return;
+                };
+                let mut n = list.remove(i);
+                n.anchor.clear();
+                n.x = (r[0] - x0).round();
+                n.y = (r[1] - y0).round();
+                taken.push(n);
+            }
+            taken.reverse();
+            group.children = taken;
+            rename_clashes(doc, &mut group);
+            let at = paths[0][paths[0].len() - 1];
+            let list = if parent.is_empty() {
+                &mut doc.nodes
+            } else {
+                match doc.node_mut(&parent) {
+                    Some(n) => &mut n.children,
+                    None => return,
+                }
+            };
+            let at = at.min(list.len());
+            list.insert(at, group);
+            let mut p = parent.clone();
+            p.push(at);
+            *sel = Some(p);
+        });
+    }
+
+    /// Turns the selected node into a component named after it, and puts
+    /// an instance of it where it was.
+    fn make_ui_component(&mut self) {
+        self.uied.multi.clear();
+        self.edit_ui_doc(|doc, sel| {
+            let Some(path) = sel.clone() else {
                 return;
             };
-            let Some(n) = doc.node_mut(p) else {
+            let Some(node) = doc.node(&path).cloned() else {
                 return;
             };
-            let (sx, sy) = margin_signs(&n.anchor);
-            n.x += dx * sx;
-            n.y += dy * sy;
+            if node.kind == NodeKind::Instance {
+                return;
+            }
+            let base = if node.name.is_empty() {
+                node.kind.label().to_string()
+            } else {
+                let mut c = node.name.chars();
+                c.next()
+                    .map(|f| f.to_uppercase().chain(c).collect())
+                    .unwrap_or_default()
+            };
+            let mut name = base.clone();
+            let mut i = 2;
+            while doc.component(&name).is_some() {
+                name = format!("{base} {i}");
+                i += 1;
+            }
+            let mut inst = UiNode::new(NodeKind::Instance);
+            inst.name.clone_from(&node.name);
+            inst.anchor.clone_from(&node.anchor);
+            inst.x = node.x;
+            inst.y = node.y;
+            inst.component.clone_from(&name);
+            let mut root = node;
+            root.anchor.clear();
+            root.x = 0.0;
+            root.y = 0.0;
+            root.name.clear();
+            doc.components.push(uidoc::UiComponent { name, node: root });
+            if let Some(n) = doc.node_mut(&path) {
+                *n = inst;
+            }
+        });
+    }
+
+    /// Turns the selected instance into the nodes it shows.
+    fn detach_ui_instance(&mut self) {
+        self.edit_ui_doc(|doc, sel| {
+            let Some(path) = sel.clone() else {
+                return;
+            };
+            let Some(node) = doc.node(&path).filter(|n| n.kind == NodeKind::Instance) else {
+                return;
+            };
+            let Some(resolved) = uidoc::resolve_instance(node, &doc.components) else {
+                return;
+            };
+            if let Some(n) = doc.node_mut(&path) {
+                *n = resolved;
+            }
+        });
+    }
+
+    /// Lines the selected nodes up (`how`: an [`ALIGN_OPS`] index): with
+    /// two or more, by their bounds; with one, in its parent's box (the
+    /// screen, or a frame).
+    fn align_ui_nodes(&mut self, how: usize) {
+        let Some(doc) = self.ui_editor_doc() else {
+            return;
+        };
+        let (pw, ph, _) = PREVIEWS[self.uied.preview.min(PREVIEWS.len() - 1)];
+        let frame = uidoc::Frame::new(doc, (pw, ph));
+        let placed = uidoc::layout(doc, &frame);
+        let paths: Vec<Vec<usize>> = self
+            .ui_selection(doc)
+            .into_iter()
+            .filter(|p| is_free(doc, p))
+            .collect();
+        let boxes: Vec<(Vec<usize>, [f32; 4])> = paths
+            .iter()
+            .filter_map(|p| {
+                placed
+                    .iter()
+                    .find(|q| &q.path == p)
+                    .map(|q| (p.clone(), q.rect))
+            })
+            .collect();
+        if boxes.is_empty() {
+            return;
+        }
+        let bounds = if boxes.len() == 1 {
+            let p = &boxes[0].0;
+            let up = &p[..p.len() - 1];
+            if up.is_empty() {
+                [0.0, 0.0, frame.size.0, frame.size.1]
+            } else {
+                placed
+                    .iter()
+                    .find(|q| q.path == up)
+                    .map_or([0.0, 0.0, frame.size.0, frame.size.1], |q| q.rect)
+            }
+        } else {
+            let x0 = boxes.iter().map(|b| b.1[0]).fold(f32::MAX, f32::min);
+            let y0 = boxes.iter().map(|b| b.1[1]).fold(f32::MAX, f32::min);
+            let x1 = boxes
+                .iter()
+                .map(|b| b.1[0] + b.1[2])
+                .fold(f32::MIN, f32::max);
+            let y1 = boxes
+                .iter()
+                .map(|b| b.1[1] + b.1[3])
+                .fold(f32::MIN, f32::max);
+            [x0, y0, x1 - x0, y1 - y0]
+        };
+        let moves = align_moves(&boxes, bounds, how);
+        self.edit_ui_doc(|doc, _| {
+            for (p, (dx, dy)) in &moves {
+                if let Some(n) = doc.node_mut(p) {
+                    let (sx, sy) = margin_signs(&n.anchor);
+                    n.x = (n.x + dx * sx).round();
+                    n.y = (n.y + dy * sy).round();
+                }
+            }
         });
     }
 
@@ -940,6 +1545,35 @@ impl Ui {
         match (key, m.ctrl) {
             // Saving, undo and closing work on the file's text.
             (Key::Char('s' | 'z' | 'y' | 'w'), true) => self.code.key(key, m),
+            (Key::Char('c'), true) if m.alt => {
+                self.copy_ui_style();
+                true
+            }
+            (Key::Char('v'), true) if m.alt => {
+                self.paste_ui_style();
+                true
+            }
+            (Key::Char('a'), true) => {
+                self.select_all_ui();
+                true
+            }
+            (Key::Char('g'), true) => {
+                self.group_ui_nodes();
+                true
+            }
+            (Key::Char('0'), true) => {
+                self.uied.zoom = 1.0;
+                self.uied.pan = (0.0, 0.0);
+                true
+            }
+            (Key::Char('=' | '+'), true) => {
+                self.uied.zoom = (self.uied.zoom.max(0.1) * 1.25).min(ZOOM.1);
+                true
+            }
+            (Key::Char('-'), true) => {
+                self.uied.zoom = (self.uied.zoom.max(0.1) / 1.25).max(ZOOM.0);
+                true
+            }
             (Key::Char('d'), true) => {
                 if let Some(n) = self.selected_ui_node() {
                     if self.uied.selected.as_ref().is_some_and(|p| !p.is_empty()) {
@@ -969,6 +1603,7 @@ impl Ui {
             }
             (Key::Escape, false) => {
                 self.uied.selected = None;
+                self.uied.multi.clear();
                 true
             }
             (Key::Up | Key::Down, false) if m.alt => {
@@ -1031,9 +1666,17 @@ impl Ui {
         let number = super::eval_number(&trimmed);
         if matches!(
             prop,
-            UiProp::AnimName | UiProp::AnimLength | UiProp::AnimTime | UiProp::KeyValue
+            UiProp::AnimName
+                | UiProp::AnimLength
+                | UiProp::AnimTime
+                | UiProp::KeyValue
+                | UiProp::SceneEntity
         ) {
             self.commit_ui_anim_prop(prop, &trimmed);
+            return;
+        }
+        if is_v2_prop(prop) {
+            self.commit_v2_prop(prop, &trimmed);
             return;
         }
         let region = if prop == UiProp::Region && !trimmed.is_empty() {
@@ -1133,15 +1776,9 @@ impl Ui {
                 UiProp::Step => n.step = v.max(0.0),
                 UiProp::Region => n.region = region,
                 UiProp::Slice => n.slice = v.max(0.0),
-                UiProp::DesignW
-                | UiProp::DesignH
-                | UiProp::TextSize
-                | UiProp::ThemeFont
-                | UiProp::Theme(_)
-                | UiProp::AnimName
-                | UiProp::AnimLength
-                | UiProp::AnimTime
-                | UiProp::KeyValue => {}
+                // The screen's, the theme's, the animations' and the
+                // style's are set elsewhere.
+                _ => {}
             }
         });
     }
@@ -1213,11 +1850,62 @@ impl Ui {
         }
         x += add.w + 6.0;
         let has = self.uied.selected.is_some();
+        // Quick shape tools.
+        for (glyph, kind) in [
+            ("▢", NodeKind::Frame),
+            ("■", NodeKind::Rect),
+            ("●", NodeKind::Ellipse),
+            ("╱", NodeKind::Line),
+            ("▲", NodeKind::Path),
+            ("T", NodeKind::Label),
+        ] {
+            let b = Rect::new(x, y, 26.0, h);
+            if self.button(canvas, b, glyph, ButtonStyle::Ghost) {
+                let mut n = UiNode::new(kind);
+                if kind == NodeKind::Label {
+                    n.text = "Text".into();
+                }
+                // Shapes go on the screen (or into the selected frame),
+                // not into a layout's flow.
+                let into_frame = self
+                    .uied
+                    .selected
+                    .as_deref()
+                    .and_then(|p| doc.node(p))
+                    .is_some_and(|s| s.kind == NodeKind::Frame);
+                if !into_frame {
+                    self.uied.selected = None;
+                }
+                self.add_ui_node(n);
+            }
+            x += 27.0;
+        }
+        x += 6.0;
+        let ab = Rect::new(x, y, 62.0, h);
         let style = if has {
             ButtonStyle::Normal
         } else {
             ButtonStyle::Disabled
         };
+        let clicked = self.button(canvas, ab, "Align     ", style);
+        menu_caret(canvas, ab, color::text_dim());
+        if clicked && has {
+            let mut items: Vec<MenuItem> = ALIGN_OPS
+                .iter()
+                .enumerate()
+                .map(|(i, (l, hint))| {
+                    MenuItem::ui(*l, hint, UiAction::UiDoc(UiDocAction::AlignNodes(i)), true)
+                })
+                .collect();
+            items.push(MenuItem::ui(
+                "Group in a frame",
+                "Ctrl+G",
+                UiAction::UiDoc(UiDocAction::Group),
+                true,
+            ));
+            self.open_menu(ab.x, ab.y + ab.h + 2.0, items);
+        }
+        x += ab.w + 4.0;
         for (label, w) in [
             ("Duplicate", 78.0),
             ("Delete", 62.0),
@@ -1339,44 +2027,51 @@ impl Ui {
 
     /// The canvas: the preview screen with the document drawn on it; click
     /// selects, dragging a top-level node moves it.
+    #[allow(clippy::too_many_lines)]
     fn ui_canvas(&mut self, canvas: &mut Canvas, area: Rect, doc: &UiDoc) {
         canvas.fill_rect(area.x, area.y, area.w, area.h, color::viewport_bg());
         let (pw, ph, label) = PREVIEWS[self.uied.preview.min(PREVIEWS.len() - 1)];
         let fit = ((area.w - 40.0) / pw).min((area.h - 56.0) / ph).max(0.01);
+        let zoom = if self.uied.zoom > 0.0 {
+            self.uied.zoom
+        } else {
+            1.0
+        };
+        let view_k = fit * zoom;
+        let centre = (area.x + area.w / 2.0, area.y + 14.0 + area.h / 2.0);
         let screen = Rect::new(
-            (area.x + (area.w - pw * fit) / 2.0).round(),
-            (area.y + 28.0 + (area.h - 28.0 - ph * fit) / 2.0).round(),
-            pw * fit,
-            ph * fit,
+            (centre.0 - pw * view_k / 2.0 + self.uied.pan.0).round(),
+            (centre.1 - ph * view_k / 2.0 + self.uied.pan.1).round(),
+            pw * view_k,
+            ph * view_k,
         );
         let frame = uidoc::Frame::new(doc, (pw, ph));
-        let k = fit * frame.scale;
-        canvas.text(
-            screen.x,
-            screen.y - 20.0,
-            layout::SMALL_SIZE,
-            &format!(
-                "{label} · designed for {} × {} · {}%",
-                num(doc.design_size.0),
-                num(doc.design_size.1),
-                (frame.scale * 100.0).round()
-            ),
-            color::text_faint(),
-        );
+        let k = view_k * frame.scale;
+        let free_drag = self.p.alt;
 
-        // A live drag shows the node where it will land.
+        // A live drag shows the nodes where they will land.
         let mut view = doc.clone();
         if let Some(d) = &self.uied.drag {
             if d.moved {
-                let (mx, my) = d.margin((self.p.x, self.p.y));
-                let (sw, sh) = d.size((self.p.x, self.p.y));
-                if let Some(n) = view.node_mut(&d.path) {
-                    match d.mode {
-                        DragMode::Move => {
+                let pointer = (self.p.x, self.p.y);
+                match d.mode {
+                    DragMode::Move => {
+                        let (dx, dy) = d.delta(pointer, free_drag).0;
+                        let (mx, my) = d.margin(pointer, free_drag);
+                        if let Some(n) = view.node_mut(&d.path) {
                             n.x = mx;
                             n.y = my;
                         }
-                        DragMode::Resize { right, bottom, .. } => {
+                        for (path, from, sign) in &d.others {
+                            if let Some(n) = view.node_mut(path) {
+                                n.x = from.0 + dx * sign.0;
+                                n.y = from.1 + dy * sign.1;
+                            }
+                        }
+                    }
+                    DragMode::Resize { right, bottom, .. } => {
+                        let (sw, sh) = d.size(pointer);
+                        if let Some(n) = view.node_mut(&d.path) {
                             if right {
                                 n.width = Some(sw);
                             }
@@ -1384,8 +2079,14 @@ impl Ui {
                                 n.height = Some(sh);
                             }
                         }
-                        DragMode::Reorder => {}
                     }
+                    DragMode::Point(i) => {
+                        let (dx, dy) = d.delta(pointer, true).0;
+                        if let Some(pt) = view.node_mut(&d.path).and_then(|n| n.points.get_mut(i)) {
+                            *pt = (d.from.0 + dx, d.from.1 + dy);
+                        }
+                    }
+                    DragMode::Reorder => {}
                 }
             }
         }
@@ -1401,6 +2102,7 @@ impl Ui {
         });
         let theme = view.theme.resolve();
 
+        let area_clip = canvas.set_clip(Some((area.x, area.y, area.w, area.h)));
         // The game's backdrop: a dim gradient so panels read as overlays.
         canvas.fill_rect(
             screen.x,
@@ -1416,37 +2118,52 @@ impl Ui {
             screen.h * 0.38,
             Color::from_rgba8(36, 40, 44, 255),
         );
-        let prev = canvas.set_clip(Some((screen.x, screen.y, screen.w, screen.h)));
+        let sx0 = screen.x.max(area.x);
+        let sy0 = screen.y.max(area.y);
+        let sx1 = (screen.x + screen.w).min(area.x + area.w);
+        let sy1 = (screen.y + screen.h).min(area.y + area.h);
+        let screen_clip = Rect::new(sx0, sy0, (sx1 - sx0).max(0.0), (sy1 - sy0).max(0.0));
+        canvas.set_clip(Some((
+            screen_clip.x,
+            screen_clip.y,
+            screen_clip.w,
+            screen_clip.h,
+        )));
         let mut pictures = Pictures {
             root: &self.project_root,
             cache: &mut self.uied.images,
         };
         for p in &placed {
-            if let Some(node) = view.node(&p.path) {
-                match alpha.get(&p.path).copied() {
-                    Some(a) if a <= 0.004 => {}
-                    Some(a) => {
-                        let (faded, theme) = faded(node, &theme, a);
-                        draw_node(
-                            canvas,
-                            p,
-                            &faded,
-                            &theme,
-                            (screen.x, screen.y),
-                            k,
-                            &mut pictures,
-                        );
-                    }
-                    None => draw_node(
-                        canvas,
-                        p,
-                        node,
-                        &theme,
-                        (screen.x, screen.y),
-                        k,
-                        &mut pictures,
-                    ),
-                }
+            let Some(node) = p.node.as_deref().or_else(|| view.node(&p.path)) else {
+                continue;
+            };
+            let a = alpha.get(&p.path).copied().unwrap_or(1.0) * p.opacity;
+            if a <= 0.004 {
+                continue;
+            }
+            if (a - 1.0).abs() > 1e-6 {
+                let (faded, theme) = faded(node, &theme, a);
+                draw_node(
+                    canvas,
+                    p,
+                    &faded,
+                    &theme,
+                    (screen.x, screen.y),
+                    k,
+                    &mut pictures,
+                    a,
+                );
+            } else {
+                draw_node(
+                    canvas,
+                    p,
+                    node,
+                    &theme,
+                    (screen.x, screen.y),
+                    k,
+                    &mut pictures,
+                    1.0,
+                );
             }
         }
         let rect_of = |p: &uidoc::Placed| {
@@ -1458,7 +2175,7 @@ impl Ui {
             )
         };
         // Hover and selection outlines.
-        let inside = self.hot(screen) && self.hot(area);
+        let inside = self.hot(screen_clip) && self.hot(area);
         let hit = inside
             .then(|| {
                 placed.iter().rev().find(|p| {
@@ -1466,13 +2183,31 @@ impl Ui {
                 })
             })
             .flatten();
+        let selection = self.ui_selection(doc);
         if let Some(h) = hit {
-            if Some(&h.path) != self.uied.selected.as_ref() && self.uied.drag.is_none() {
+            if !selection.contains(&h.path) && self.uied.drag.is_none() {
                 let r = rect_of(h);
                 canvas.stroke_rect(r.x, r.y, r.w, r.h, color::accent_soft(), 1.0);
             }
         }
+        for sel in &selection {
+            if Some(sel) == self.uied.selected.as_ref() {
+                continue;
+            }
+            if let Some(p) = placed.iter().find(|p| &p.path == sel) {
+                let r = rect_of(p);
+                canvas.stroke_rect(
+                    r.x - 1.0,
+                    r.y - 1.0,
+                    r.w + 2.0,
+                    r.h + 2.0,
+                    color::accent(),
+                    1.0,
+                );
+            }
+        }
         let mut grab = None;
+        let mut point_grab = None;
         if let Some(sel) = &self.uied.selected {
             if let Some(p) = placed.iter().find(|p| &p.path == sel) {
                 let r = rect_of(p);
@@ -1484,7 +2219,25 @@ impl Ui {
                     color::accent(),
                     2.0,
                 );
-                if resizable(p.kind) && r.w > 0.0 && r.h > 0.0 {
+                let node = p.node.as_deref().or_else(|| view.node(&p.path));
+                let points = node
+                    .filter(|n| matches!(n.kind, NodeKind::Path | NodeKind::Line))
+                    .filter(|_| selection.len() == 1)
+                    .map(|n| n.points.clone())
+                    .unwrap_or_default();
+                if !points.is_empty() {
+                    for (i, (px, py)) in points.iter().enumerate() {
+                        let (hx, hy) = (r.x + px * k, r.y + py * k);
+                        let near =
+                            (self.p.x - hx).abs() <= HANDLE && (self.p.y - hy).abs() <= HANDLE;
+                        canvas.fill_circle(hx, hy, 4.5, color::accent());
+                        canvas.fill_circle(hx, hy, 2.5, color::surface());
+                        if near && inside {
+                            point_grab = Some((i, (*px, *py)));
+                            self.cursor = CursorHint::Grab;
+                        }
+                    }
+                } else if resizable(p.kind) && r.w > 0.0 && r.h > 0.0 && selection.len() == 1 {
                     for (right, bottom, hx, hy) in resize_handles(r) {
                         let near =
                             (self.p.x - hx).abs() <= HANDLE && (self.p.y - hy).abs() <= HANDLE;
@@ -1498,7 +2251,8 @@ impl Ui {
                 }
             }
         }
-        // Where a dragged widget would land among its siblings.
+        // Where a dragged widget would land among its siblings, and the
+        // guides a moved one snapped to.
         let to_ui = |x: f32, y: f32| ((x - screen.x) / k, (y - screen.y) / k);
         let drop = self
             .uied
@@ -1518,7 +2272,22 @@ impl Ui {
                 color::accent(),
             );
         }
-        canvas.restore_clip(prev);
+        if let Some(d) = self
+            .uied
+            .drag
+            .as_ref()
+            .filter(|d| d.moved && d.mode == DragMode::Move)
+        {
+            let guide = Color::from_rgba8(255, 72, 170, 255);
+            let (gx, gy) = d.delta((self.p.x, self.p.y), free_drag).1;
+            if let Some(gx) = gx {
+                canvas.fill_rect(screen.x + gx * k - 0.5, screen.y, 1.0, screen.h, guide);
+            }
+            if let Some(gy) = gy {
+                canvas.fill_rect(screen.x, screen.y + gy * k - 0.5, screen.w, 1.0, guide);
+            }
+        }
+        canvas.set_clip(Some((area.x, area.y, area.w, area.h)));
         canvas.stroke_rect(
             screen.x - 0.5,
             screen.y - 0.5,
@@ -1527,10 +2296,83 @@ impl Ui {
             color::border(),
             1.0,
         );
+        // A marquee being dragged.
+        if let Some((mx, my)) = self.uied.marquee {
+            let (x0, y0) = (mx.min(self.p.x), my.min(self.p.y));
+            let (w, h) = ((mx - self.p.x).abs(), (my - self.p.y).abs());
+            canvas.fill_rect(x0, y0, w, h, rgba([0.36, 0.55, 1.0, 0.12]));
+            canvas.stroke_rect(x0, y0, w, h, color::accent(), 1.0);
+        }
+        // What it shows, and the zoom (click it to fit).
+        canvas.fill_rect(area.x, area.y, area.w, 24.0, color::viewport_bg());
+        canvas.text(
+            area.x + 10.0,
+            area.y + 5.0,
+            layout::SMALL_SIZE,
+            &format!(
+                "{label} · designed for {} × {} · {}%",
+                num(doc.design_size.0),
+                num(doc.design_size.1),
+                (frame.scale * 100.0).round()
+            ),
+            color::text_faint(),
+        );
+        let zl = format!("{}%", (zoom * 100.0).round());
+        let zb = Rect::new(area.x + area.w - 62.0, area.y + 2.0, 54.0, 20.0);
+        if self.button(canvas, zb, &zl, ButtonStyle::Ghost) {
+            self.uied.zoom = 1.0;
+            self.uied.pan = (0.0, 0.0);
+        }
+        canvas.restore_clip(area_clip);
+
+        // Zoom (wheel, about the pointer) and pan (middle or right drag).
+        if self.hot(area) && self.p.scroll != 0.0 && self.menu.is_none() {
+            let nz = (zoom * 1.15_f32.powf(self.p.scroll)).clamp(ZOOM.0, ZOOM.1);
+            let u = (
+                (self.p.x - screen.x) / view_k,
+                (self.p.y - screen.y) / view_k,
+            );
+            let nk = fit * nz;
+            self.uied.pan = (
+                self.p.x - u.0 * nk - centre.0 + pw * nk / 2.0,
+                self.p.y - u.1 * nk - centre.1 + ph * nk / 2.0,
+            );
+            self.uied.zoom = nz;
+        }
+        if (self.p.middle_pressed || self.p.right_pressed) && self.hot(area) && self.menu.is_none()
+        {
+            self.uied.panning = Some(((self.p.x, self.p.y), self.uied.pan));
+        }
+        if let Some((start, from)) = self.uied.panning {
+            if self.p.middle_down || self.p.right_down {
+                self.uied.pan = (from.0 + self.p.x - start.0, from.1 + self.p.y - start.1);
+                self.cursor = CursorHint::Grabbing;
+            } else {
+                self.uied.panning = None;
+            }
+        }
 
         // Mouse.
-        if self.p.pressed && self.hot(area) && self.menu.is_none() {
-            if let (Some((right, bottom, from)), Some(path)) = (grab, self.uied.selected.clone()) {
+        if self.p.pressed
+            && self.hot(area)
+            && self.menu.is_none()
+            && !zb.contains(self.p.x, self.p.y)
+        {
+            let path = self.uied.selected.clone();
+            if let (Some((i, from)), Some(path)) = (point_grab, path.clone()) {
+                self.uied.drag = Some(NodeDrag {
+                    sign: (1.0, 1.0),
+                    from,
+                    path,
+                    start: (self.p.x, self.p.y),
+                    k,
+                    moved: false,
+                    mode: DragMode::Point(i),
+                    others: Vec::new(),
+                    box0: [0.0; 4],
+                    snap: (Vec::new(), Vec::new()),
+                });
+            } else if let (Some((right, bottom, from)), Some(path)) = (grab, path) {
                 self.uied.drag = Some(NodeDrag {
                     sign: (1.0, 1.0),
                     from: (0.0, 0.0),
@@ -1543,26 +2385,75 @@ impl Ui {
                         bottom,
                         from,
                     },
+                    others: Vec::new(),
+                    box0: [0.0; 4],
+                    snap: (Vec::new(), Vec::new()),
                 });
-            } else {
-                let target = hit.map(|h| h.path.clone());
-                self.uied.selected.clone_from(&target);
-                self.uied.drag = target.and_then(|path| {
-                    let n = doc.node(&path)?;
-                    Some(NodeDrag {
-                        sign: margin_signs(&n.anchor),
-                        from: (n.x, n.y),
-                        mode: if path.len() == 1 {
-                            DragMode::Move
+            } else if let Some(h) = hit {
+                let target = h.path.clone();
+                if self.p.shift {
+                    self.toggle_ui_selection(&target);
+                    self.uied.drag = None;
+                } else {
+                    if !selection.contains(&target) {
+                        self.uied.selected = Some(target.clone());
+                        self.uied.multi.clear();
+                    } else if self.uied.selected.as_ref() != Some(&target) {
+                        // Grab a node of the selection: it leads.
+                        let old = self.uied.selected.replace(target.clone());
+                        self.uied.multi.retain(|p| *p != target);
+                        if let Some(old) = old {
+                            self.uied.multi.push(old);
+                        }
+                    }
+                    let selection = self.ui_selection(doc);
+                    self.uied.drag = doc.node(&target).map(|n| {
+                        let free = is_free(doc, &target);
+                        let others = if free {
+                            selection
+                                .iter()
+                                .filter(|p| **p != target && is_free(doc, p))
+                                .filter_map(|p| {
+                                    let n = doc.node(p)?;
+                                    Some((p.clone(), (n.x, n.y), margin_signs(&n.anchor)))
+                                })
+                                .collect()
                         } else {
-                            DragMode::Reorder
-                        },
-                        path,
-                        start: (self.p.x, self.p.y),
-                        k,
-                        moved: false,
-                    })
-                });
+                            Vec::new()
+                        };
+                        let moving: Vec<&Vec<usize>> = std::iter::once(&target)
+                            .chain(others.iter().map(|o: &(Vec<usize>, _, _)| &o.0))
+                            .collect();
+                        let box0 = placed
+                            .iter()
+                            .find(|p| p.path == target)
+                            .map_or([0.0; 4], |p| p.rect);
+                        let snap = snap_lines(&placed, &moving, &target, frame.size);
+                        NodeDrag {
+                            sign: margin_signs(&n.anchor),
+                            from: (n.x, n.y),
+                            mode: if free {
+                                DragMode::Move
+                            } else {
+                                DragMode::Reorder
+                            },
+                            path: target.clone(),
+                            start: (self.p.x, self.p.y),
+                            k,
+                            moved: false,
+                            others,
+                            box0,
+                            snap,
+                        }
+                    });
+                }
+            } else {
+                if !self.p.shift {
+                    self.uied.selected = None;
+                    self.uied.multi.clear();
+                }
+                self.uied.drag = None;
+                self.uied.marquee = Some((self.p.x, self.p.y));
             }
         }
         let pointer = (self.p.x, self.p.y);
@@ -1575,15 +2466,41 @@ impl Ui {
             }
         }
         if !self.p.down {
+            if let Some((mx, my)) = self.uied.marquee.take() {
+                let (x0, y0) = to_ui(mx.min(pointer.0), my.min(pointer.1));
+                let (x1, y1) = to_ui(mx.max(pointer.0), my.max(pointer.1));
+                if (x1 - x0) * k + (y1 - y0) * k > 4.0 {
+                    let mut picked: Vec<Vec<usize>> = Vec::new();
+                    for p in &placed {
+                        let [px, py, pw, ph] = p.rect;
+                        let touches = px < x1 && px + pw > x0 && py < y1 && py + ph > y0;
+                        if touches && is_free(doc, &p.path) && !picked.contains(&p.path) {
+                            picked.push(p.path.clone());
+                        }
+                    }
+                    for p in picked {
+                        if !self.ui_selection(doc).contains(&p) {
+                            self.toggle_ui_selection(&p);
+                        }
+                    }
+                }
+            }
             if let Some(d) = self.uied.drag.take() {
                 if d.moved {
                     match d.mode {
                         DragMode::Move => {
-                            let (mx, my) = d.margin(pointer);
+                            let (dx, dy) = d.delta(pointer, free_drag).0;
+                            let (mx, my) = d.margin(pointer, free_drag);
                             self.edit_ui_doc(|doc, _| {
                                 if let Some(n) = doc.node_mut(&d.path) {
                                     n.x = mx;
                                     n.y = my;
+                                }
+                                for (path, from, sign) in &d.others {
+                                    if let Some(n) = doc.node_mut(path) {
+                                        n.x = from.0 + dx * sign.0;
+                                        n.y = from.1 + dy * sign.1;
+                                    }
                                 }
                             });
                         }
@@ -1600,6 +2517,16 @@ impl Ui {
                                 }
                             });
                         }
+                        DragMode::Point(i) => {
+                            let (dx, dy) = d.delta(pointer, true).0;
+                            self.edit_ui_doc(|doc, _| {
+                                if let Some(pt) =
+                                    doc.node_mut(&d.path).and_then(|n| n.points.get_mut(i))
+                                {
+                                    *pt = (d.from.0 + dx, d.from.1 + dy);
+                                }
+                            });
+                        }
                         DragMode::Reorder => {
                             if let Some((index, _)) = drop {
                                 self.reorder_ui_node(&d.path, index);
@@ -1608,6 +2535,35 @@ impl Ui {
                     }
                 }
             }
+        }
+    }
+
+    /// Every selected node: the one the panel shows first, then the rest
+    /// (those still in `doc`).
+    fn ui_selection(&self, doc: &UiDoc) -> Vec<Vec<usize>> {
+        let mut out: Vec<Vec<usize>> = self.uied.selected.iter().cloned().collect();
+        for p in &self.uied.multi {
+            if !out.contains(p) && doc.node(p).is_some() {
+                out.push(p.clone());
+            }
+        }
+        out
+    }
+
+    /// Shift+click: adds a node to the selection or takes it out.
+    fn toggle_ui_selection(&mut self, path: &[usize]) {
+        if self.uied.selected.as_deref() == Some(path) {
+            self.uied.selected = if self.uied.multi.is_empty() {
+                None
+            } else {
+                Some(self.uied.multi.remove(0))
+            };
+        } else if let Some(i) = self.uied.multi.iter().position(|p| p == path) {
+            self.uied.multi.remove(i);
+        } else if self.uied.selected.is_none() {
+            self.uied.selected = Some(path.to_vec());
+        } else {
+            self.uied.multi.push(path.to_vec());
         }
     }
 
@@ -1698,7 +2654,7 @@ impl Ui {
             .uied
             .selected
             .as_deref()
-            .and_then(|p| doc.node(p).map(|n| (p.len(), n.clone())));
+            .and_then(|p| doc.node(p).map(|n| (is_free(doc, p), n.clone())));
         match node {
             None => {
                 y = self.section_head(canvas, x, y, "Screen");
@@ -1793,8 +2749,10 @@ impl Ui {
                         &hex(default),
                     );
                 }
+                y = self.placement_props(canvas, x, y, w, doc);
+                y = self.components_list(canvas, x, y, w, doc);
             }
-            Some((depth, n)) => {
+            Some((free, n)) => {
                 y = self.section_head(canvas, x, y, n.kind.label());
                 let dup = !n.name.is_empty() && doc.names().get(&n.name).copied().unwrap_or(0) > 1;
                 y = self.prop_field(
@@ -1845,7 +2803,7 @@ impl Ui {
                 if n.kind == NodeKind::Image {
                     y = self.image_props(canvas, x, y, w, &n);
                 }
-                if depth == 1 {
+                if free {
                     y = self.section_head(canvas, x, y, "Place");
                     let anchor = if n.anchor.is_empty() {
                         "none"
@@ -1896,7 +2854,42 @@ impl Ui {
                     &opt(n.height),
                     "auto",
                 );
-                if n.kind.is_layout() {
+                if matches!(n.kind, NodeKind::Path | NodeKind::Line) {
+                    let pts = n
+                        .points
+                        .iter()
+                        .map(|(px, py)| format!("{},{}", num(*px), num(*py)))
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    y = self.prop_field(
+                        canvas,
+                        x,
+                        y,
+                        w,
+                        "Points",
+                        UiProp::Points,
+                        &pts,
+                        "x,y x,y …",
+                    );
+                }
+                if n.kind == NodeKind::Instance {
+                    y = self.instance_props(canvas, x, y, w, doc, &n);
+                }
+                y = self.style_props(canvas, x, y, w, &n, &doc.theme.resolve());
+                if doc.placement.as_ref().is_some_and(|p| p.mode != "screen") && n.kind.has_value()
+                {
+                    y = self.prop_field(
+                        canvas,
+                        x,
+                        y,
+                        w,
+                        "Bind",
+                        UiProp::Bind,
+                        &n.bind,
+                        "entity attribute",
+                    );
+                }
+                if n.kind.is_layout() && n.kind != NodeKind::Frame {
                     y = self.section_head(canvas, x, y, "Layout");
                     if n.kind != NodeKind::Stack {
                         y = self.prop_field(canvas, x, y, w, "Gap", UiProp::Gap, &num(n.gap), "");
@@ -2103,6 +3096,13 @@ impl Ui {
                         self.edit_selected(|n| n.enabled = !n.enabled);
                     }
                 }
+                if n.kind != NodeKind::Instance {
+                    let b = Rect::new(x, y + 2.0, w, ROW_H - 4.0);
+                    if self.button(canvas, b, "Make component", ButtonStyle::Normal) {
+                        self.ui_doc_action(UiDocAction::MakeComponent);
+                    }
+                    y += ROW_H;
+                }
                 if !n.name.is_empty() {
                     y += 6.0;
                     let call = match n.kind {
@@ -2113,7 +3113,13 @@ impl Ui {
                         | NodeKind::Row
                         | NodeKind::Stack
                         | NodeKind::Space
-                        | NodeKind::Image => {
+                        | NodeKind::Image
+                        | NodeKind::Frame
+                        | NodeKind::Rect
+                        | NodeKind::Ellipse
+                        | NodeKind::Line
+                        | NodeKind::Path
+                        | NodeKind::Instance => {
                             format!(".set_visible(\"{}\", False)", n.name)
                         }
                         NodeKind::Label => format!(".set(\"{}\", \"…\")", n.name),
@@ -2136,6 +3142,668 @@ impl Ui {
         self.uied.props_scroll = self.uied.props_scroll.min((used - r.h).max(0.0));
         self.clip = clip;
         canvas.restore_clip(prev);
+    }
+
+    /// The Style section (version 2): fill or gradient, border, radius,
+    /// shadow, opacity and blur, and copying styles between nodes.
+    #[allow(clippy::too_many_lines)]
+    fn style_props(
+        &mut self,
+        canvas: &mut Canvas,
+        x: f32,
+        y: f32,
+        w: f32,
+        n: &UiNode,
+        theme: &ThemeColors,
+    ) -> f32 {
+        let mut y = self.section_head(canvas, x, y, "Style");
+        let st = n.style.clone().unwrap_or_default();
+        let half = (w - 4.0) / 2.0;
+        if self.button(
+            canvas,
+            Rect::new(x, y, half, ROW_H - 4.0),
+            "Copy style",
+            ButtonStyle::Ghost,
+        ) {
+            self.copy_ui_style();
+        }
+        let paste = if self.uied.style_clipboard.is_some() {
+            ButtonStyle::Ghost
+        } else {
+            ButtonStyle::Disabled
+        };
+        if self.button(
+            canvas,
+            Rect::new(x + half + 4.0, y, half, ROW_H - 4.0),
+            "Paste style",
+            paste,
+        ) {
+            self.paste_ui_style();
+        }
+        y += ROW_H;
+        let shown_fill = st.fill.unwrap_or(match n.kind {
+            NodeKind::Rect | NodeKind::Ellipse | NodeKind::Path => theme.accent,
+            NodeKind::Button => theme.button,
+            NodeKind::Progress => theme.track,
+            _ => [0.0; 4],
+        });
+        let fill_hint = match n.kind {
+            NodeKind::Rect | NodeKind::Ellipse | NodeKind::Path => "accent",
+            NodeKind::Button | NodeKind::Progress => "theme",
+            _ => "none",
+        };
+        y = self.prop_colour(
+            canvas,
+            x,
+            y,
+            w,
+            "Fill",
+            UiProp::Fill,
+            st.fill,
+            shown_fill,
+            fill_hint,
+        );
+        let gkind = match &st.gradient {
+            None => "none",
+            Some(g) if g.kind == "radial" => "radial",
+            Some(_) => "linear",
+        };
+        let (ny, clicked) = self.prop_menu(canvas, x, y, w, "Gradient", gkind);
+        if clicked {
+            let items = ["none", "linear", "radial"]
+                .iter()
+                .enumerate()
+                .map(|(i, l)| MenuItem::ui(*l, "", UiAction::UiDoc(UiDocAction::Gradient(i)), true))
+                .collect();
+            self.open_menu(x + LABEL_W, ny, items);
+        }
+        y = ny;
+        if let Some(g) = &st.gradient {
+            if g.kind != "radial" {
+                y = self.prop_field(
+                    canvas,
+                    x,
+                    y,
+                    w,
+                    "Angle",
+                    UiProp::GradientAngle,
+                    &num(g.angle),
+                    "180",
+                );
+            }
+            let first = g.stops.first().map_or([1.0; 4], |s| s.color);
+            let last = g.stops.last().map_or([1.0; 4], |s| s.color);
+            y = self.prop_colour(
+                canvas,
+                x,
+                y,
+                w,
+                "From",
+                UiProp::GradientFrom,
+                Some(first),
+                first,
+                "",
+            );
+            y = self.prop_colour(
+                canvas,
+                x,
+                y,
+                w,
+                "To",
+                UiProp::GradientTo,
+                Some(last),
+                last,
+                "",
+            );
+        }
+        y = self.prop_field(
+            canvas,
+            x,
+            y,
+            w,
+            "Border",
+            UiProp::Border,
+            &num(st.border),
+            "0",
+        );
+        if st.border > 0.0 {
+            y = self.prop_colour(
+                canvas,
+                x,
+                y,
+                w,
+                "Border col.",
+                UiProp::BorderColor,
+                st.border_color,
+                st.border_color.unwrap_or(theme.border),
+                "theme",
+            );
+        }
+        if !matches!(n.kind, NodeKind::Ellipse | NodeKind::Line | NodeKind::Path) {
+            let radius = match st.radii {
+                Some(r) => r.iter().map(|v| num(*v)).collect::<Vec<_>>().join(", "),
+                None => num(st.radius),
+            };
+            y = self.prop_field(canvas, x, y, w, "Radius", UiProp::Radius, &radius, "0");
+        }
+        let (ny, clicked) = self.prop_check(canvas, x, y, w, "Shadow", st.shadow.is_some());
+        y = ny;
+        if clicked {
+            self.edit_selected(|n| {
+                let st = n.style.get_or_insert_with(Default::default);
+                st.shadow = match st.shadow {
+                    Some(_) => None,
+                    None => Some(uidoc::UiShadow::default()),
+                };
+            });
+        }
+        if let Some(sh) = st.shadow {
+            y = self.prop_field(
+                canvas,
+                x,
+                y,
+                w,
+                "Offset",
+                UiProp::ShadowOffset,
+                &format!("{}, {}", num(sh.x), num(sh.y)),
+                "x, y",
+            );
+            y = self.prop_field(
+                canvas,
+                x,
+                y,
+                w,
+                "Soft",
+                UiProp::ShadowBlur,
+                &num(sh.blur),
+                "0",
+            );
+            y = self.prop_field(
+                canvas,
+                x,
+                y,
+                w,
+                "Spread",
+                UiProp::ShadowSpread,
+                &num(sh.spread),
+                "0",
+            );
+            y = self.prop_colour(
+                canvas,
+                x,
+                y,
+                w,
+                "Shadow col.",
+                UiProp::ShadowColor,
+                Some(sh.color),
+                sh.color,
+                "",
+            );
+        }
+        y = self.prop_field(
+            canvas,
+            x,
+            y,
+            w,
+            "Opacity",
+            UiProp::Opacity,
+            &num(st.opacity),
+            "1",
+        );
+        self.prop_field(canvas, x, y, w, "Blur", UiProp::Blur, &num(st.blur), "0")
+    }
+
+    /// An instance's component, its text overrides and Detach.
+    fn instance_props(
+        &mut self,
+        canvas: &mut Canvas,
+        x: f32,
+        y: f32,
+        w: f32,
+        doc: &UiDoc,
+        n: &UiNode,
+    ) -> f32 {
+        let mut y = self.section_head(canvas, x, y, "Component");
+        let shown = if n.component.is_empty() {
+            "choose…"
+        } else {
+            n.component.as_str()
+        };
+        let (ny, clicked) = self.prop_menu(canvas, x, y, w, "Copies", shown);
+        if clicked && !doc.components.is_empty() {
+            let items = doc
+                .components
+                .iter()
+                .enumerate()
+                .map(|(i, c)| {
+                    MenuItem::ui(
+                        c.name.clone(),
+                        "",
+                        UiAction::UiDoc(UiDocAction::SetComponent(i)),
+                        true,
+                    )
+                })
+                .collect();
+            self.open_menu(x + LABEL_W, ny, items);
+        }
+        y = ny;
+        let Some(comp) = doc.component(&n.component) else {
+            canvas.text_clipped(
+                x,
+                y + 2.0,
+                layout::SMALL_SIZE,
+                "No such component: make one from a node (Make component)",
+                color::warn(),
+                w,
+            );
+            return y + ROW_H;
+        };
+        for (i, (name, text)) in override_targets(&comp.node).iter().enumerate() {
+            let set = n
+                .overrides
+                .get(name)
+                .and_then(|o| o.text.clone())
+                .unwrap_or_default();
+            let label = if name.is_empty() {
+                "Text"
+            } else {
+                name.as_str()
+            };
+            y = self.prop_field(canvas, x, y, w, label, UiProp::OverrideText(i), &set, text);
+        }
+        let b = Rect::new(x, y + 2.0, w, ROW_H - 4.0);
+        if self.button(canvas, b, "Detach (plain nodes)", ButtonStyle::Ghost) {
+            self.ui_doc_action(UiDocAction::Detach);
+        }
+        y + ROW_H
+    }
+
+    /// Where the document is shown: on the screen, on a panel in the
+    /// world, or over entities.
+    #[allow(clippy::too_many_lines)]
+    fn placement_props(&mut self, canvas: &mut Canvas, x: f32, y: f32, w: f32, doc: &UiDoc) -> f32 {
+        let mut y = self.section_head(canvas, x, y, "Show on");
+        let pl = doc.placement.clone().unwrap_or_default();
+        let label = match pl.mode.as_str() {
+            "world" => "a panel in the world",
+            "follow" => "entities (follow)",
+            _ => "the screen",
+        };
+        let (ny, clicked) = self.prop_menu(canvas, x, y, w, "Place", label);
+        if clicked {
+            let hints = [
+                "menus and HUDs",
+                "click it in 3D",
+                "nameplates, health bars",
+            ];
+            let items = uidoc::PLACEMENT_MODES
+                .iter()
+                .zip(hints)
+                .enumerate()
+                .map(|(i, (m, h))| {
+                    MenuItem::ui(*m, h, UiAction::UiDoc(UiDocAction::Placement(i)), true)
+                })
+                .collect();
+            self.open_menu(x + LABEL_W, ny, items);
+        }
+        y = ny;
+        let three = |v: [f32; 3]| format!("{}, {}, {}", num(v[0]), num(v[1]), num(v[2]));
+        match pl.mode.as_str() {
+            "world" => {
+                y = self.prop_field(
+                    canvas,
+                    x,
+                    y,
+                    w,
+                    "On entity",
+                    UiProp::PlaceEntity,
+                    &pl.entity,
+                    "the world",
+                );
+                y = self.prop_field(
+                    canvas,
+                    x,
+                    y,
+                    w,
+                    "Offset",
+                    UiProp::PlaceOffset,
+                    &three(pl.offset),
+                    "x, y, z (m)",
+                );
+                y = self.prop_field(
+                    canvas,
+                    x,
+                    y,
+                    w,
+                    "Rotation",
+                    UiProp::PlaceRotation,
+                    &three(pl.rotation),
+                    "x, y, z (°)",
+                );
+                y = self.prop_field(
+                    canvas,
+                    x,
+                    y,
+                    w,
+                    "Width",
+                    UiProp::PlaceWidth,
+                    &num(pl.width),
+                    "metres",
+                );
+                let (ny, clicked) = self.prop_check(canvas, x, y, w, "Face camera", pl.billboard);
+                y = ny;
+                if clicked {
+                    self.edit_ui_doc(|d, _| {
+                        if let Some(p) = d.placement.as_mut() {
+                            p.billboard = !p.billboard;
+                        }
+                    });
+                }
+                y = self.prop_field(
+                    canvas,
+                    x,
+                    y,
+                    w,
+                    "Reach",
+                    UiProp::PlaceReach,
+                    &num(pl.reach),
+                    "anywhere",
+                );
+            }
+            "follow" => {
+                y = self.prop_field(
+                    canvas,
+                    x,
+                    y,
+                    w,
+                    "Entities",
+                    UiProp::PlaceEntity,
+                    &pl.entity,
+                    "Enemy*",
+                );
+                y = self.prop_field(
+                    canvas,
+                    x,
+                    y,
+                    w,
+                    "With attr.",
+                    UiProp::PlaceAttribute,
+                    &pl.attribute,
+                    "health",
+                );
+                y = self.prop_field(
+                    canvas,
+                    x,
+                    y,
+                    w,
+                    "Offset",
+                    UiProp::PlaceOffset,
+                    &three(pl.offset),
+                    "x, y, z (m)",
+                );
+                y = self.prop_field(
+                    canvas,
+                    x,
+                    y,
+                    w,
+                    "Scale",
+                    UiProp::PlaceScale,
+                    &num(pl.scale),
+                    "1",
+                );
+                y = self.prop_field(
+                    canvas,
+                    x,
+                    y,
+                    w,
+                    "Pivot",
+                    UiProp::PlacePivot,
+                    &format!("{}, {}", num(pl.pivot.0), num(pl.pivot.1)),
+                    "0.5, 1",
+                );
+                y = self.prop_field(
+                    canvas,
+                    x,
+                    y,
+                    w,
+                    "Hide past",
+                    UiProp::PlaceReach,
+                    &num(pl.reach),
+                    "never",
+                );
+            }
+            _ => {}
+        }
+        y
+    }
+
+    /// The document's components, each with Insert.
+    fn components_list(&mut self, canvas: &mut Canvas, x: f32, y: f32, w: f32, doc: &UiDoc) -> f32 {
+        let mut y = self.section_head(canvas, x, y, "Components");
+        if doc.components.is_empty() {
+            canvas.text_clipped(
+                x,
+                y + 2.0,
+                layout::SMALL_SIZE,
+                "Select a node, then Make component",
+                color::text_faint(),
+                w,
+            );
+            return y + ROW_H;
+        }
+        for (i, c) in doc.components.iter().enumerate() {
+            let used = {
+                let mut count = 0;
+                for n in &doc.nodes {
+                    n.walk(&mut |n| {
+                        if n.kind == NodeKind::Instance && n.component == c.name {
+                            count += 1;
+                        }
+                    });
+                }
+                count
+            };
+            canvas.text_clipped(
+                x,
+                y + 5.0,
+                layout::FONT_SIZE,
+                &format!("{} · {used}×", c.name),
+                color::text(),
+                w - 70.0,
+            );
+            let b = Rect::new(x + w - 64.0, y, 64.0, ROW_H - 4.0);
+            if self.button(canvas, b, "Insert", ButtonStyle::Ghost) {
+                self.ui_doc_action(UiDocAction::InsertComponent(i));
+            }
+            y += ROW_H;
+        }
+        y
+    }
+
+    /// Applies a typed style, shape, component or placement property.
+    #[allow(clippy::too_many_lines)]
+    fn commit_v2_prop(&mut self, prop: UiProp, trimmed: &str) {
+        let nums: Vec<Option<f32>> = trimmed
+            .split([',', ' '])
+            .filter(|p| !p.is_empty())
+            .map(super::eval_number)
+            .collect();
+        let number = super::eval_number(trimmed);
+        let colour = super::picker::parse_hex(trimmed);
+        let wants_colour = matches!(
+            prop,
+            UiProp::Fill
+                | UiProp::BorderColor
+                | UiProp::ShadowColor
+                | UiProp::GradientFrom
+                | UiProp::GradientTo
+        );
+        let wants_text = matches!(
+            prop,
+            UiProp::Bind | UiProp::OverrideText(_) | UiProp::PlaceEntity | UiProp::PlaceAttribute
+        );
+        let wants_list = matches!(
+            prop,
+            UiProp::Points
+                | UiProp::Radius
+                | UiProp::ShadowOffset
+                | UiProp::PlaceOffset
+                | UiProp::PlaceRotation
+                | UiProp::PlacePivot
+        );
+        if wants_colour && !trimmed.is_empty() && colour.is_none() {
+            self.log(
+                LogLevel::Warn,
+                format!("\u{201c}{trimmed}\u{201d} isn't a colour: try #ff8800"),
+            );
+            return;
+        }
+        if wants_list && nums.iter().any(Option::is_none) {
+            self.log(
+                LogLevel::Warn,
+                format!("\u{201c}{trimmed}\u{201d}: type numbers split by commas"),
+            );
+            return;
+        }
+        let nums: Vec<f32> = nums.into_iter().flatten().collect();
+        let n_ok = |want: &[usize]| want.contains(&nums.len());
+        let fail = |ui: &mut Self, what: &str| {
+            ui.log(LogLevel::Warn, format!("\u{201c}{trimmed}\u{201d}: {what}"));
+        };
+        match prop {
+            UiProp::Radius if !n_ok(&[1, 4]) => return fail(self, "one radius, or four (↖ ↗ ↘ ↙)"),
+            UiProp::ShadowOffset | UiProp::PlacePivot if !n_ok(&[2]) => {
+                return fail(self, "two numbers: x, y")
+            }
+            UiProp::PlaceOffset | UiProp::PlaceRotation if !n_ok(&[3]) => {
+                return fail(self, "three numbers: x, y, z")
+            }
+            UiProp::Points if nums.len() % 2 == 1 => return fail(self, "pairs of x,y"),
+            _ => {}
+        }
+        if !wants_colour && !wants_text && !wants_list && number.is_none() && !trimmed.is_empty() {
+            return fail(self, "isn't a number");
+        }
+        let v = number.unwrap_or(0.0);
+        let text = trimmed.to_string();
+        if let UiProp::OverrideText(i) = prop {
+            let Some(doc) = self.ui_editor_doc() else {
+                return;
+            };
+            let Some(target) = self
+                .selected_ui_node()
+                .and_then(|n| doc.component(&n.component).cloned())
+                .and_then(|c| override_targets(&c.node).get(i).map(|t| t.0.clone()))
+            else {
+                return;
+            };
+            self.edit_selected(|n| {
+                let ov = n.overrides.entry(target.clone()).or_default();
+                ov.text = (!text.is_empty()).then(|| text.replace("\\n", "\n"));
+                if ov.is_empty() {
+                    n.overrides.remove(&target);
+                }
+            });
+            return;
+        }
+        if matches!(
+            prop,
+            UiProp::PlaceEntity
+                | UiProp::PlaceAttribute
+                | UiProp::PlaceOffset
+                | UiProp::PlaceRotation
+                | UiProp::PlaceWidth
+                | UiProp::PlaceReach
+                | UiProp::PlaceScale
+                | UiProp::PlacePivot
+        ) {
+            self.edit_ui_doc(|doc, _| {
+                let p = doc.placement.get_or_insert_with(Default::default);
+                match prop {
+                    UiProp::PlaceEntity => p.entity = text,
+                    UiProp::PlaceAttribute => p.attribute = text,
+                    UiProp::PlaceOffset => p.offset = [nums[0], nums[1], nums[2]],
+                    UiProp::PlaceRotation => p.rotation = [nums[0], nums[1], nums[2]],
+                    UiProp::PlaceWidth => p.width = v.max(0.0),
+                    UiProp::PlaceReach => p.reach = v.max(0.0),
+                    UiProp::PlaceScale => p.scale = if v > 0.0 { v } else { 1.0 },
+                    UiProp::PlacePivot => p.pivot = (nums[0], nums[1]),
+                    _ => {}
+                }
+            });
+            return;
+        }
+        self.edit_selected(|n| {
+            match prop {
+                UiProp::Points => {
+                    n.points = nums.chunks(2).map(|c| (c[0], c[1])).collect();
+                    return;
+                }
+                UiProp::Bind => {
+                    n.bind = text;
+                    return;
+                }
+                _ => {}
+            }
+            let st = n.style.get_or_insert_with(Default::default);
+            match prop {
+                UiProp::Fill => st.fill = colour,
+                UiProp::GradientAngle => {
+                    if let Some(g) = st.gradient.as_mut() {
+                        g.angle = v;
+                    }
+                }
+                UiProp::GradientFrom | UiProp::GradientTo => {
+                    if let (Some(g), Some(c)) = (st.gradient.as_mut(), colour) {
+                        let stop = if prop == UiProp::GradientFrom {
+                            g.stops.first_mut()
+                        } else {
+                            g.stops.last_mut()
+                        };
+                        if let Some(s) = stop {
+                            s.color = c;
+                        }
+                    }
+                }
+                UiProp::Border => st.border = v.max(0.0),
+                UiProp::BorderColor => st.border_color = colour,
+                UiProp::Radius => {
+                    if nums.len() == 4 {
+                        st.radii = Some([nums[0], nums[1], nums[2], nums[3]].map(|r| r.max(0.0)));
+                        st.radius = 0.0;
+                    } else {
+                        st.radii = None;
+                        st.radius = nums.first().copied().unwrap_or(0.0).max(0.0);
+                    }
+                }
+                UiProp::ShadowOffset => {
+                    let sh = st.shadow.get_or_insert_with(Default::default);
+                    sh.x = nums[0];
+                    sh.y = nums[1];
+                }
+                UiProp::ShadowBlur => {
+                    st.shadow.get_or_insert_with(Default::default).blur = v.max(0.0);
+                }
+                UiProp::ShadowSpread => st.shadow.get_or_insert_with(Default::default).spread = v,
+                UiProp::ShadowColor => {
+                    if let Some(c) = colour {
+                        st.shadow.get_or_insert_with(Default::default).color = c;
+                    }
+                }
+                UiProp::Opacity => {
+                    st.opacity = if trimmed.is_empty() {
+                        1.0
+                    } else {
+                        v.clamp(0.0, 1.0)
+                    };
+                }
+                UiProp::Blur => st.blur = v.max(0.0),
+                _ => {}
+            }
+            if *st == uidoc::UiStyle::default() {
+                n.style = None;
+            }
+        });
     }
 
     /// Moves the node at `path` to `index` among its siblings (counted
@@ -2333,7 +4001,17 @@ impl Ui {
     ) {
         let numeric = !matches!(
             prop,
-            UiProp::Name | UiProp::Text | UiProp::Title | UiProp::Font | UiProp::ThemeFont
+            UiProp::Name
+                | UiProp::Text
+                | UiProp::Title
+                | UiProp::Font
+                | UiProp::ThemeFont
+                | UiProp::SceneEntity
+                | UiProp::Bind
+                | UiProp::OverrideText(_)
+                | UiProp::PlaceEntity
+                | UiProp::PlaceAttribute
+                | UiProp::Points
         );
         self.field_box(
             canvas,
@@ -2662,6 +4340,159 @@ pub(super) fn menu_caret(canvas: &mut Canvas, r: Rect, c: Color) {
 
 /// How a node's margin moves it per axis for its anchor: +1 (towards the
 /// right / bottom), -1, or 0 (centred: the margin doesn't move it).
+/// Whether the node at `path` is placed by its own `x, y` (top level, or
+/// inside a frame) rather than by a layout.
+fn is_free(doc: &UiDoc, path: &[usize]) -> bool {
+    match path.split_last() {
+        Some((_, [])) => true,
+        Some((_, up)) => doc.node(up).is_some_and(|n| n.kind == NodeKind::Frame),
+        None => false,
+    }
+}
+
+/// The lines a moved node snaps to (UI units): the screen's edges and
+/// middle, and the edges and middles of every other node placed beside it.
+fn snap_lines(
+    placed: &[uidoc::Placed],
+    moving: &[&Vec<usize>],
+    lead: &[usize],
+    size: (f32, f32),
+) -> (Vec<f32>, Vec<f32>) {
+    let mut xs = vec![0.0, size.0 / 2.0, size.0];
+    let mut ys = vec![0.0, size.1 / 2.0, size.1];
+    let parent = &lead[..lead.len().saturating_sub(1)];
+    for p in placed {
+        let inside_moving = moving.iter().any(|m| p.path.starts_with(m));
+        if inside_moving || p.rect[2] <= 0.0 || p.rect[3] <= 0.0 {
+            continue;
+        }
+        // Siblings and the parent frame (not what's deep in other trees).
+        let sibling = p.path.len() == lead.len() && p.path.starts_with(parent);
+        if !(sibling || p.path == parent) {
+            continue;
+        }
+        let [x, y, w, h] = p.rect;
+        xs.extend([x, x + w / 2.0, x + w]);
+        ys.extend([y, y + h / 2.0, y + h]);
+    }
+    (xs, ys)
+}
+
+/// Whether a property is one of version 2's (style, shapes, components,
+/// placement).
+fn is_v2_prop(prop: UiProp) -> bool {
+    matches!(
+        prop,
+        UiProp::Fill
+            | UiProp::GradientAngle
+            | UiProp::GradientFrom
+            | UiProp::GradientTo
+            | UiProp::Border
+            | UiProp::BorderColor
+            | UiProp::Radius
+            | UiProp::ShadowOffset
+            | UiProp::ShadowBlur
+            | UiProp::ShadowSpread
+            | UiProp::ShadowColor
+            | UiProp::Opacity
+            | UiProp::Blur
+            | UiProp::Points
+            | UiProp::Bind
+            | UiProp::OverrideText(_)
+            | UiProp::PlaceEntity
+            | UiProp::PlaceAttribute
+            | UiProp::PlaceOffset
+            | UiProp::PlaceRotation
+            | UiProp::PlaceWidth
+            | UiProp::PlaceReach
+            | UiProp::PlaceScale
+            | UiProp::PlacePivot
+    )
+}
+
+/// The nodes of a component an instance can give other text: `(name
+/// (empty: the root), its text)`, for those with text.
+fn override_targets(root: &UiNode) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut first = true;
+    root.walk(&mut |n| {
+        let has_text = matches!(
+            n.kind,
+            NodeKind::Label
+                | NodeKind::Button
+                | NodeKind::Toggle
+                | NodeKind::Progress
+                | NodeKind::Image
+        );
+        if has_text && (first || !n.name.is_empty()) {
+            out.push((
+                if first { String::new() } else { n.name.clone() },
+                n.text.clone(),
+            ));
+        }
+        first = false;
+    });
+    out
+}
+
+/// The Align menu: label, hint.
+const ALIGN_OPS: [(&str, &str); 8] = [
+    ("Align left", "left edges"),
+    ("Align centre", "middles, across"),
+    ("Align right", "right edges"),
+    ("Align top", "top edges"),
+    ("Align middle", "middles, up and down"),
+    ("Align bottom", "bottom edges"),
+    ("Distribute across", "equal gaps, left to right"),
+    ("Distribute down", "equal gaps, top to bottom"),
+];
+
+/// How far each box moves (UI units) for align operation `how` within
+/// `bounds`.
+fn align_moves(
+    boxes: &[(Vec<usize>, [f32; 4])],
+    bounds: [f32; 4],
+    how: usize,
+) -> Vec<(Vec<usize>, (f32, f32))> {
+    let [bx, by, bw, bh] = bounds;
+    if how >= 6 {
+        let across = how == 6;
+        let a = usize::from(!across);
+        let mut order: Vec<&(Vec<usize>, [f32; 4])> = boxes.iter().collect();
+        order.sort_by(|p, q| p.1[a].total_cmp(&q.1[a]));
+        if order.len() < 3 {
+            return Vec::new();
+        }
+        let used: f32 = order.iter().map(|b| b.1[a + 2]).sum();
+        let span = if across { bw } else { bh };
+        #[allow(clippy::cast_precision_loss)]
+        let gap = (span - used) / (order.len() - 1) as f32;
+        let mut at = if across { bx } else { by };
+        return order
+            .into_iter()
+            .map(|(p, r)| {
+                let d = at - r[a];
+                at += r[a + 2] + gap;
+                (p.clone(), if across { (d, 0.0) } else { (0.0, d) })
+            })
+            .collect();
+    }
+    boxes
+        .iter()
+        .map(|(p, r)| {
+            let d = match how {
+                0 => (bx - r[0], 0.0),
+                1 => (bx + bw / 2.0 - (r[0] + r[2] / 2.0), 0.0),
+                2 => (bx + bw - (r[0] + r[2]), 0.0),
+                3 => (0.0, by - r[1]),
+                4 => (0.0, by + bh / 2.0 - (r[1] + r[3] / 2.0)),
+                _ => (0.0, by + bh - (r[1] + r[3])),
+            };
+            (p.clone(), d)
+        })
+        .collect()
+}
+
 fn margin_signs(anchor: &str) -> (f32, f32) {
     let sign = |f: f32| {
         if f < 0.25 {
@@ -2731,6 +4562,28 @@ fn draw_kind_glyph(canvas: &mut Canvas, kind: Option<NodeKind>, cx: f32, cy: f32
         Some(NodeKind::Custom) => {
             canvas.stroke_circle(cx, cy, 5.5, c, 1.0);
             canvas.line(cx, cy, cx + 3.5, cy - 3.5, a, 1.5);
+        }
+        Some(NodeKind::Frame) => {
+            canvas.stroke_rect(cx - 6.0, cy - 5.0, 12.0, 10.0, c, 1.0);
+            canvas.line(cx - 6.0, cy - 2.0, cx + 6.0, cy - 2.0, c, 1.0);
+        }
+        Some(NodeKind::Rect) => canvas.fill_rounded(cx - 5.0, cy - 5.0, 10.0, 10.0, 2.0, a),
+        Some(NodeKind::Ellipse) => canvas.fill_circle(cx, cy, 5.0, a),
+        Some(NodeKind::Line) => canvas.line(cx - 5.0, cy + 5.0, cx + 5.0, cy - 5.0, a, 1.6),
+        Some(NodeKind::Path) => canvas.fill_polygon(
+            &[(cx, cy - 6.0), (cx + 6.0, cy + 5.0), (cx - 6.0, cy + 5.0)],
+            a,
+        ),
+        Some(NodeKind::Instance) => {
+            canvas.fill_polygon(
+                &[
+                    (cx, cy - 6.0),
+                    (cx + 6.0, cy),
+                    (cx, cy + 6.0),
+                    (cx - 6.0, cy),
+                ],
+                Color::from_rgba8(180, 120, 255, 255),
+            );
         }
     }
 }
@@ -3307,6 +5160,397 @@ mod tests {
         assert!(!ui.ui_editor_shown());
         frame(&mut ui, &mut canvas, Pointer::default());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn open_doc(tag: &str, doc: &UiDoc) -> (Ui, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("oberon-uied-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("ui").join("menu.ui.json");
+        doc.save(&path).unwrap();
+        let mut ui = Ui::new();
+        ui.open_code(&path, None);
+        (ui, dir)
+    }
+
+    /// Two rects at the top left and one at (600, 300), no anchors.
+    fn shapes_doc() -> UiDoc {
+        let rect = |x: f32, y: f32, name: &str| {
+            let mut n = UiNode::new(NodeKind::Rect);
+            n.name = name.into();
+            n.x = x;
+            n.y = y;
+            n.width = Some(100.0);
+            n.height = Some(50.0);
+            n
+        };
+        UiDoc {
+            nodes: vec![
+                rect(100.0, 100.0, "a"),
+                rect(300.0, 160.0, "b"),
+                rect(600.0, 300.0, "c"),
+            ],
+            ..UiDoc::default()
+        }
+    }
+
+    #[test]
+    fn shift_click_and_marquee_select_several_and_they_move_together() {
+        let (mut ui, dir) = open_doc("multi", &shapes_doc());
+        let mut canvas = Canvas::new(1600, 950);
+        frame(&mut ui, &mut canvas, Pointer::default());
+        let (sx, sy, fit) = screen_of(&ui);
+        let at = |x: f32, y: f32| (sx + x * fit, sy + y * fit);
+        let (ax, ay) = at(120.0, 120.0);
+        click(&mut ui, &mut canvas, ax, ay);
+        assert_eq!(ui.uied.selected, Some(vec![0]));
+        let (bx, by) = at(320.0, 180.0);
+        let shift_click = |ui: &mut Ui, canvas: &mut Canvas, x: f32, y: f32| {
+            let p = Pointer {
+                x,
+                y,
+                pressed: true,
+                down: true,
+                shift: true,
+                ..Pointer::default()
+            };
+            frame(ui, canvas, p);
+            frame(
+                ui,
+                canvas,
+                Pointer {
+                    x,
+                    y,
+                    shift: true,
+                    ..Pointer::default()
+                },
+            );
+        };
+        shift_click(&mut ui, &mut canvas, bx, by);
+        let doc = ui.ui_editor_doc().unwrap().clone();
+        assert_eq!(ui.ui_selection(&doc), vec![vec![0], vec![1]]);
+        // Arrow keys nudge both.
+        ui.code.focused = true;
+        assert!(ui.ui_editor_key(Key::Right, Mods::default()));
+        let doc = ui.ui_editor_doc().unwrap().clone();
+        assert_eq!(
+            (doc.nodes[0].x, doc.nodes[1].x, doc.nodes[2].x),
+            (101.0, 301.0, 600.0)
+        );
+        // Dragging one moves the other too (Alt: no snapping).
+        let (fx, fy) = at(140.0, 120.0);
+        let alt = |x, y, pressed, down| Pointer {
+            x,
+            y,
+            pressed,
+            down,
+            alt: true,
+            ..Pointer::default()
+        };
+        frame(&mut ui, &mut canvas, alt(fx, fy, true, true));
+        frame(&mut ui, &mut canvas, alt(fx + 20.0 * fit, fy, false, true));
+        frame(
+            &mut ui,
+            &mut canvas,
+            alt(fx + 40.0 * fit, fy + 10.0 * fit, false, true),
+        );
+        frame(
+            &mut ui,
+            &mut canvas,
+            alt(fx + 40.0 * fit, fy + 10.0 * fit, false, false),
+        );
+        let doc = ui.ui_editor_doc().unwrap().clone();
+        assert!((doc.nodes[0].x - 141.0).abs() < 1.01, "{}", doc.nodes[0].x);
+        assert!((doc.nodes[1].x - 341.0).abs() < 1.01, "{}", doc.nodes[1].x);
+        assert!((doc.nodes[1].y - 170.0).abs() < 1.01, "{}", doc.nodes[1].y);
+        assert_eq!(doc.nodes[2].x, 600.0);
+        // A marquee from empty space picks what it touches.
+        let (m0x, m0y) = at(560.0, 280.0);
+        let (m1x, m1y) = at(1000.0, 600.0);
+        drag(&mut ui, &mut canvas, (m0x, m0y), (m1x, m1y));
+        let doc = ui.ui_editor_doc().unwrap().clone();
+        assert_eq!(ui.ui_selection(&doc), vec![vec![2]]);
+        // Ctrl+A: everything at that level; Delete removes them all.
+        assert!(ui.ui_editor_key(Key::Char('a'), ctrl()));
+        assert_eq!(ui.ui_selection(&doc).len(), 3);
+        assert!(ui.ui_editor_key(Key::Delete, Mods::default()));
+        assert_eq!(ui.ui_editor_doc().unwrap().nodes.len(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_moved_node_snaps_to_others_and_the_screen() {
+        let (mut ui, dir) = open_doc("snap", &shapes_doc());
+        let mut canvas = Canvas::new(1600, 950);
+        frame(&mut ui, &mut canvas, Pointer::default());
+        let (sx, sy, fit) = screen_of(&ui);
+        let at = |x: f32, y: f32| (sx + x * fit, sy + y * fit);
+        // Drag b so its left edge lands 3 units right of a's: it snaps.
+        let from = at(320.0, 180.0);
+        let to = at(320.0 - 197.0, 180.0 + 37.0);
+        drag(&mut ui, &mut canvas, from, to);
+        let doc = ui.ui_editor_doc().unwrap();
+        assert_eq!(doc.nodes[1].x, 100.0, "snapped to a's left edge");
+        assert!((doc.nodes[1].y - 197.0).abs() < 1.01, "{}", doc.nodes[1].y);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_wheel_zooms_about_the_pointer_and_the_badge_fits_again() {
+        let (mut ui, dir) = open_doc("zoom", &shapes_doc());
+        let mut canvas = Canvas::new(1600, 950);
+        frame(&mut ui, &mut canvas, Pointer::default());
+        let (sx, sy, fit) = screen_of(&ui);
+        let (px, py) = (sx + 600.0 * fit, sy + 300.0 * fit);
+        frame(
+            &mut ui,
+            &mut canvas,
+            Pointer {
+                x: px,
+                y: py,
+                scroll: 2.0,
+                ..Pointer::default()
+            },
+        );
+        let zoom = ui.uied.zoom;
+        assert!((zoom - 1.15_f32.powi(2)).abs() < 1e-3, "{zoom}");
+        // The point under the pointer stays: c is still there.
+        frame(&mut ui, &mut canvas, Pointer::default());
+        click(&mut ui, &mut canvas, px + 2.0, py + 2.0);
+        assert_eq!(ui.uied.selected, Some(vec![2]));
+        assert!(ui.ui_editor_key(Key::Char('0'), ctrl()));
+        assert!((ui.uied.zoom - 1.0).abs() < 1e-6);
+        assert_eq!(ui.uied.pan, (0.0, 0.0));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn align_distribute_and_group() {
+        let (mut ui, dir) = open_doc("align", &shapes_doc());
+        let mut canvas = Canvas::new(1600, 950);
+        frame(&mut ui, &mut canvas, Pointer::default());
+        ui.uied.selected = Some(vec![0]);
+        ui.uied.multi = vec![vec![1], vec![2]];
+        ui.ui_doc_action(UiDocAction::AlignNodes(0));
+        let doc = ui.ui_editor_doc().unwrap().clone();
+        assert!(
+            doc.nodes.iter().all(|n| (n.x - 100.0).abs() < 1e-3),
+            "left edges"
+        );
+        ui.ui_doc_action(UiDocAction::AlignNodes(5));
+        let doc = ui.ui_editor_doc().unwrap().clone();
+        assert!(
+            doc.nodes.iter().all(|n| (n.y - 300.0).abs() < 1e-3),
+            "bottom edges"
+        );
+        // Spread them across 100..900 with equal gaps.
+        ui.edit_ui_doc(|d, _| {
+            d.nodes[1].x = 200.0;
+            d.nodes[2].x = 800.0;
+        });
+        ui.ui_doc_action(UiDocAction::AlignNodes(6));
+        let doc = ui.ui_editor_doc().unwrap().clone();
+        assert_eq!(doc.nodes[1].x, 450.0);
+        // One node aligns in the screen.
+        ui.uied.multi.clear();
+        ui.ui_doc_action(UiDocAction::AlignNodes(1));
+        assert_eq!(ui.ui_editor_doc().unwrap().nodes[0].x, 590.0);
+        // Ctrl+G puts the selection in a frame that keeps them in place.
+        ui.uied.selected = Some(vec![1]);
+        ui.uied.multi = vec![vec![2]];
+        ui.code.focused = true;
+        assert!(ui.ui_editor_key(Key::Char('g'), ctrl()));
+        let doc = ui.ui_editor_doc().unwrap().clone();
+        assert_eq!(doc.nodes.len(), 2);
+        let group = &doc.nodes[1];
+        assert_eq!(group.kind, NodeKind::Frame);
+        assert_eq!((group.x, group.y, group.width), (450.0, 300.0, Some(450.0)));
+        assert_eq!((group.children[0].x, group.children[1].x), (0.0, 350.0));
+        assert_eq!(ui.uied.selected, Some(vec![1]));
+        let placed = uidoc::layout(&doc, &uidoc::Frame::new(&doc, (1280.0, 720.0)));
+        let c = placed.iter().find(|p| p.path == vec![1, 1]).unwrap();
+        assert_eq!((c.rect[0], c.rect[1]), (800.0, 300.0), "where it was");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn styles_are_typed_copied_and_pasted() {
+        let (mut ui, dir) = open_doc("style", &shapes_doc());
+        let mut canvas = Canvas::new(1600, 950);
+        frame(&mut ui, &mut canvas, Pointer::default());
+        ui.uied.selected = Some(vec![0]);
+        ui.commit_ui_prop(UiProp::Fill, "#ff0000");
+        ui.commit_ui_prop(UiProp::Radius, "4, 8, 0, 0");
+        ui.commit_ui_prop(UiProp::Border, "2");
+        ui.commit_ui_prop(UiProp::ShadowOffset, "0, 6");
+        ui.commit_ui_prop(UiProp::Opacity, "0.5");
+        ui.commit_ui_prop(UiProp::Radius, "lots");
+        ui.ui_doc_action(UiDocAction::Gradient(2));
+        ui.commit_ui_prop(UiProp::GradientTo, "#0000ff");
+        let st = ui.selected_ui_node().unwrap().style.unwrap();
+        assert_eq!(st.fill, Some([1.0, 0.0, 0.0, 1.0]));
+        assert_eq!(st.radii, Some([4.0, 8.0, 0.0, 0.0]));
+        assert_eq!(st.border, 2.0);
+        assert_eq!(st.shadow.map(|s| (s.x, s.y)), Some((0.0, 6.0)));
+        assert_eq!(st.opacity, 0.5);
+        let g = st.gradient.clone().unwrap();
+        assert_eq!(g.kind, "radial");
+        assert_eq!(g.stops[0].color, [1.0, 0.0, 0.0, 1.0], "from the fill");
+        assert_eq!(g.stops[1].color, [0.0, 0.0, 1.0, 1.0]);
+        // Ctrl+Alt+C / Ctrl+Alt+V copy it onto the others.
+        ui.code.focused = true;
+        let ctrl_alt = Mods {
+            ctrl: true,
+            alt: true,
+            ..Mods::default()
+        };
+        assert!(ui.ui_editor_key(Key::Char('c'), ctrl_alt));
+        ui.uied.selected = Some(vec![1]);
+        ui.uied.multi = vec![vec![2]];
+        assert!(ui.ui_editor_key(Key::Char('v'), ctrl_alt));
+        let doc = ui.ui_editor_doc().unwrap().clone();
+        assert_eq!(doc.nodes[1].style.as_ref(), Some(&st));
+        assert_eq!(doc.nodes[2].style.as_ref(), Some(&st));
+        assert_eq!(doc.written_version(), 2);
+        // Points: typed as pairs.
+        ui.ui_doc_action(UiDocAction::Add(NodeKind::Path));
+        ui.commit_ui_prop(UiProp::Points, "0,0 10,0 5,8");
+        assert_eq!(
+            ui.selected_ui_node().unwrap().points,
+            [(0.0, 0.0), (10.0, 0.0), (5.0, 8.0)]
+        );
+        ui.commit_ui_prop(UiProp::Points, "1,2 3");
+        assert_eq!(
+            ui.selected_ui_node().unwrap().points.len(),
+            3,
+            "odd numbers change nothing"
+        );
+        // It draws (the triangles reach the canvas).
+        frame(&mut ui, &mut canvas, Pointer::default());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn components_are_made_used_overridden_and_detached() {
+        let mut doc = UiDoc::template_hud();
+        doc.nodes[0].name = "stats".into();
+        let (mut ui, dir) = open_doc("comp", &doc);
+        let mut canvas = Canvas::new(1600, 950);
+        frame(&mut ui, &mut canvas, Pointer::default());
+        ui.uied.selected = Some(vec![0]);
+        ui.ui_doc_action(UiDocAction::MakeComponent);
+        let doc = ui.ui_editor_doc().unwrap().clone();
+        assert_eq!(doc.components.len(), 1);
+        assert_eq!(doc.components[0].name, "Stats");
+        assert_eq!(doc.nodes[0].kind, NodeKind::Instance);
+        assert_eq!(doc.nodes[0].name, "stats");
+        assert_eq!(doc.nodes[0].anchor, "top_left");
+        // Insert another from the Components list and give it other text.
+        ui.uied.selected = None;
+        ui.ui_doc_action(UiDocAction::InsertComponent(0));
+        let path = ui.uied.selected.clone().unwrap();
+        assert_eq!(path, vec![1]);
+        let targets = override_targets(&doc.components[0].node);
+        let score = targets.iter().position(|t| t.0 == "score").unwrap();
+        ui.commit_ui_prop(UiProp::OverrideText(score), "Lives 3");
+        let doc = ui.ui_editor_doc().unwrap().clone();
+        let inst = &doc.nodes[1];
+        assert_eq!(inst.overrides["score"].text.as_deref(), Some("Lives 3"));
+        let placed = uidoc::layout(&doc, &uidoc::Frame::new(&doc, (1280.0, 720.0)));
+        assert!(placed
+            .iter()
+            .any(|p| p.path == vec![1] && p.node.as_ref().is_some_and(|n| n.text == "Lives 3")));
+        // The canvas draws instances; clicking one selects the instance.
+        frame(&mut ui, &mut canvas, Pointer::default());
+        // Detach: plain nodes again, the override kept.
+        ui.ui_doc_action(UiDocAction::Detach);
+        let doc = ui.ui_editor_doc().unwrap().clone();
+        assert_eq!(doc.nodes[1].kind, NodeKind::Column);
+        assert!(doc.nodes[1].children.iter().any(|c| c.text == "Lives 3"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn placement_and_scene_keys_are_set_from_the_panel() {
+        let (mut ui, dir) = open_doc("place", &shapes_doc());
+        let mut canvas = Canvas::new(1600, 950);
+        frame(&mut ui, &mut canvas, Pointer::default());
+        ui.ui_doc_action(UiDocAction::Placement(2));
+        ui.commit_ui_prop(UiProp::PlaceEntity, "Enemy*");
+        ui.commit_ui_prop(UiProp::PlacePivot, "0.5, 0.5");
+        ui.commit_ui_prop(UiProp::PlaceOffset, "0, 2");
+        let p = ui.ui_editor_doc().unwrap().placement.clone().unwrap();
+        assert_eq!(p.mode, "follow");
+        assert_eq!(p.entity, "Enemy*");
+        assert_eq!(p.pivot, (0.5, 0.5));
+        assert_eq!(p.offset, [0.0, 2.2, 0.0], "a bad offset changes nothing");
+        frame(&mut ui, &mut canvas, Pointer::default());
+        ui.ui_doc_action(UiDocAction::Placement(0));
+        assert!(ui.ui_editor_doc().unwrap().placement.is_none());
+        // Scene keys: a camera shot at 0 s, an entity's clip at 0.5 s.
+        ui.uied.selected = None;
+        let shot = uidoc::ANIM_PROPERTIES.len();
+        ui.ui_doc_action(UiDocAction::Anim(UiAnimAction::Property(shot)));
+        ui.commit_ui_prop(UiProp::KeyValue, "MenuCam");
+        let clip = shot + 4;
+        ui.ui_doc_action(UiDocAction::Anim(UiAnimAction::Property(clip)));
+        ui.commit_ui_prop(UiProp::AnimTime, "0.5");
+        ui.commit_ui_prop(UiProp::KeyValue, "wave");
+        assert_eq!(
+            ui.ui_editor_doc().unwrap().animations[0].tracks.len(),
+            1,
+            "needs an entity"
+        );
+        ui.commit_ui_prop(UiProp::SceneEntity, "Hero");
+        ui.commit_ui_prop(UiProp::KeyValue, "wave");
+        let doc = ui.ui_editor_doc().unwrap().clone();
+        let tracks = &doc.animations[0].tracks;
+        assert_eq!(
+            (tracks[0].target.as_str(), tracks[0].property.as_str()),
+            ("@camera", "shot")
+        );
+        assert_eq!(
+            tracks[0].keys[0].value,
+            uidoc::AnimValue::Text("MenuCam".into())
+        );
+        assert_eq!(tracks[1].target, "@entity/Hero");
+        assert_eq!(tracks[1].keys[0].time, 0.5);
+        assert_eq!(doc.written_version(), 2);
+        frame(&mut ui, &mut canvas, Pointer::default());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn coloured_triangles_reach_the_canvas() {
+        use automata_renderer::vector::{tessellate, Outline, Paint, VectorStyle};
+        let mut canvas = Canvas::new(64, 64);
+        let tris = tessellate(
+            [8.0, 8.0, 48.0, 48.0],
+            &Outline::Rect { radii: [8.0; 4] },
+            &VectorStyle {
+                fill: Some(Paint::Linear {
+                    angle: 90.0,
+                    stops: vec![(0.0, [1.0, 0.0, 0.0, 1.0]), (1.0, [0.0, 0.0, 1.0, 1.0])],
+                }),
+                ..VectorStyle::default()
+            },
+        );
+        canvas.fill_triangles(&tris);
+        let px = |x: u32, y: u32| {
+            let p = canvas.pixmap.pixel(x, y).unwrap();
+            (p.red(), p.green(), p.blue(), p.alpha())
+        };
+        let left = px(12, 32);
+        let right = px(52, 32);
+        assert!(left.0 > 200 && left.2 < 60, "{left:?}");
+        assert!(right.2 > 200 && right.0 < 60, "{right:?}");
+        assert_eq!(px(2, 2).3, 0, "outside");
+        assert_eq!(px(9, 9).3, 0, "the rounded corner is cut");
+        // The clip holds.
+        let mut clipped = Canvas::new(64, 64);
+        clipped.set_clip(Some((0.0, 0.0, 32.0, 64.0)));
+        clipped.fill_triangles(&tris);
+        assert_eq!(clipped.pixmap.pixel(52, 32).unwrap().alpha(), 0);
+        assert!(clipped.pixmap.pixel(20, 32).unwrap().alpha() > 0);
     }
 
     #[test]

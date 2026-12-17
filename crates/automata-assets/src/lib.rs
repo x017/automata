@@ -23,6 +23,7 @@ pub mod anim;
 pub mod anim_graph;
 pub mod cutscene;
 mod gltf;
+pub mod hud_shape;
 pub mod import;
 pub mod json;
 pub mod key_clip;

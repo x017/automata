@@ -4101,10 +4101,11 @@ impl SpriteBatch {
         let mut vertices = Vec::with_capacity(sprites.len() * 4);
         for (i, sprite) in sprites.iter().enumerate() {
             if let Some(corners) = sprite.corners {
-                vertices.extend(corners.iter().map(|c| SpriteVertex {
+                let colors = sprite.colors.unwrap_or([sprite.color; 4]);
+                vertices.extend(corners.iter().zip(colors).map(|(c, color)| SpriteVertex {
                     position: [c[0], c[1]],
                     uv: [c[2], c[3]],
-                    color: sprite.color,
+                    color,
                 }));
                 continue;
             }

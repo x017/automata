@@ -571,6 +571,11 @@ class _EngineBackend(api.Backend):
                 extra["clip"] = item["clip"]
             if "turn" in item:
                 extra["turn"] = item["turn"]
+            if "warp" in item:
+                extra["warp"] = item["warp"]
+            if kind == "shape":
+                ctx.screen.shape(json.dumps(item), **extra)
+                continue
             if kind == "img":
                 size = (item["w"], item["h"]) if "w" in item else None
                 for key in ("region", "fit", "slice"):

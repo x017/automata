@@ -5653,7 +5653,9 @@ for `entity` and `ctx`.
 | `ctx.hud.rounded_rect(x, y, width, height, radius, color=(1,1,1,1), border=None)` | A rectangle with round corners, centred on `(x, y)`: filled, or only its edge `border` thick |
 | `ctx.hud.circle(x, y, radius, color=(1,1,1,1), width=None)`, `ctx.hud.arc(x, y, radius, start, end, color=(1,1,1,1), width=None)` | A disc, or a ring `width` thick. An arc goes from `start` to `end` degrees, clockwise from the top: a pie slice, or with `width` a band (cooldowns, gauges) |
 | `ctx.hud.line(x1, y1, x2, y2, color=(1,1,1,1), width=2)`, `ctx.hud.polyline(points, color, width=2, closed=False)`, `ctx.hud.polygon(points, color)` | Lines, joined lines through `[(x, y), ...]`, and a filled shape through them that doesn't cross itself |
+| `ctx.hud.shape(kind, x, y, width, height, *, fill=(1,1,1,1), gradient=None, radius=0, border=0, border_color=(1,1,1,1), shadow=None, blur=0, opacity=1, points=None)` | A vector shape centred on `(x, y)`, styled like a design tool's: `kind` is `"rect"` (`radius` one number or four corners), `"ellipse"`, `"path"` (a closed, maybe concave shape through `points`) or `"line"` (through `points`). `points` are `[(x, y), ...]` from the box's top-left. `gradient={"kind": "linear" or "radial", "angle": 90, "stops": [(0, colour), (1, colour)]}` replaces the fill; `shadow={"x": 0, "y": 6, "blur": 16, "spread": 0, "color": (0, 0, 0, 0.5)}` |
 | `with ctx.hud.clip(x, y, width, height):` | Only what's drawn inside the box (top-left `x, y`) shows, for scrolling lists and bars that fill |
+| `with ctx.hud.warp(width, height, corners):` | What's drawn inside is bent as a flat picture in 3D looks: the box from `(0, 0)` to `(width, height)` lands on the four `corners` (top-left, top-right, bottom-right, bottom-left). With `ctx.camera.to_screen` it puts a sign on a wall; UI documents [placed in the world](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/ui-editor.md#in-the-world-and-over-entities) do it for you |
 | `ctx.hud.text("100%", x, y, size=24, color=(1,1,1,1), align="left", shadow=None, outline=None, font=None)` | Draw text this frame, in the built-in font or a [font file](#fonts) (see below) |
 | `ctx.hud.size`, `ctx.hud.center` | The game view's size in HUD units, and its centre |
 | `ctx.hud.scale` | Screen pixels per HUD unit: the player's `ctx.settings.ui_scale` (see [scaling](#scaling-to-any-screen)). Assign a number to fix it (`1` draws in raw pixels), or `None` to follow the setting again |
@@ -6056,6 +6058,8 @@ def update(entity, ctx):
 | `get(widget)` | Its value now: what `set` gave it, or what the player chose |
 | `clicked(widget)` | The button was clicked (or the toggle or slider used) the last time the document drew |
 | `changed(widget)` | The player changed the slider or toggle the last time it drew |
+| `fired(event)` | An [`@event` key](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/ui-format.md#scene-tracks) of one of its animations called `event` was passed the last time it drew (also published on the channel `ui:<event>`) |
+| `clicked_on(widget)` | In a document [over entities or in the world](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/ui-editor.md#in-the-world-and-over-entities): the `Entity` whose copy of the widget was clicked the last time it drew, or `None` |
 | `set_visible(widget, visible=True)`, `set_enabled(widget, enabled=True)` | Show or hide a widget (a column, row or stack hides its children too), and enable or dim one |
 | `on_draw(widget, fn)` | Draws a Custom widget: `fn(canvas)` runs each frame it shows, with a [`UiCanvas`](#drawing-your-own-widgets) its size whose `value` is what `set` gave it. Works as a decorator (`@screen.on_draw("radar")`); `None` stops it |
 | `play(animation, speed=1.0)`, `stop(animation=None)`, `playing(animation=None)` | Play one of the document's [animations](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/ui-editor.md#animations) from the start (`speed=-1` plays it backwards), stop it (or all of them) and put back what it moved, and ask whether it's running |
@@ -6084,10 +6088,19 @@ def update(entity, ctx):
 - **Completions:** in Oberon's code editor, `screen("` offers the
   project's documents, and `set("`, `clicked("`, `on_draw("` and
   `play("` offer that document's widgets and animations.
+- **Components:** an instance's parts are named `instance.part`
+  (`set("play.label", "Go")`), and a click on any part also counts as
+  `clicked("play")`.
+- **Scene keys** in a document's animations (`@camera`, `@sound`,
+  `@entity/…`) move the camera, play sounds and entity clips as the
+  animation passes them, in the same frame as the scripts' writes.
 - **Mixing:** `ui.screen(name)` is still truthy while the screen is shown,
   so a script can draw extra widgets onto a document's screen with
   `if ui.screen("pause"): ...`.
 
+`examples/oberon/starfall_title` is a title menu over its live level:
+camera shots in the menu's animations, nameplates over every lantern,
+and a sign on a gate clicked in the world.
 `examples/oberon/shape_signal` is a game whose title screen, HUD and
 results screen are all documents. Its script only calls `set`, `clicked`
 and `changed`. `examples/oberon/control_room` adds a nine-sliced frame
@@ -7387,9 +7400,17 @@ screen is a **UI document**, a `ui/<name>.ui.ron` file in the project (or
 `ui/<name>.ui.json`: the [UI format](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/ui-format.md) is open, so other tools
 can make screens too). You
 compose it on a canvas from columns, rows, buttons, labels, toggles,
-sliders, progress bars and images, and give it a theme. You can also add
+sliders, progress bars and images, and give it a theme. Like a design tool,
+it has [frames and vector shapes](#frames-and-shapes) with
+[styles](#styles) (gradients, borders, rounded corners, shadows),
+[components](#components) you reuse with overrides, and zoom, multi-select,
+snapping and align. You can also add
 [custom widgets](#custom-widgets) that your script draws, and
-[animations](#animations) that slide, fade, scale and recolour any of them.
+[animations](#animations) that slide, fade, scale and recolour any of them,
+and that [direct the scene](#scene-keys): move the camera between shots,
+play sounds and entity clips. A document can be shown on the screen, on a
+[panel in the 3D world, or over entities](#in-the-world-and-over-entities)
+as nameplates and health bars.
 Scripts don't draw the document. They fill it in and react to it by the
 names you gave its widgets:
 
@@ -7432,9 +7453,9 @@ open as tabs next to your scripts, in the editor instead of as text.
 
 | Part | What it does |
 |---|---|
-| **Toolbar** | **+ Add** a widget, **Duplicate**, **Delete**, move **Up** / **Down** among its siblings, the **Preview** screen size, the **Text** language (when the project has string tables), and **Edit as Text** |
+| **Toolbar** | **+ Add** a widget; the shape tools ▢ Frame, ■ Rect, ● Ellipse, ╱ Line, ▲ Path and T Text; **Align**; **Duplicate**, **Delete**, move **Up** / **Down** among its siblings; the **Preview** screen size, the **Text** language (when the project has string tables), and **Edit as Text** |
 | **Widgets** (left) | The tree: **Screen** (the document itself), then every node. Click one to select it. Hidden ones are dimmed |
-| **Canvas** (middle) | The screen as the game draws it, on the preview size: themes, anchors, images and scaling included. Click a widget to select it. Drag a top-level one to move it. Drag one inside a column or row to change its place there; a line shows where it will land. Drag the square **handles** on a selected widget's corners to resize it (labels and toggles size themselves, so they have none) |
+| **Canvas** (middle) | The screen as the game draws it, on the preview size: themes, anchors, styles, images and scaling included. Click a widget to select it; Shift-click adds or removes one, and dragging on empty canvas selects every widget the box touches. Drag a top-level one (or a frame's child) to move it, with the whole selection. It snaps to the screen's edges and middle and to other widgets' edges and middles, and guide lines show what it lines up with; hold Alt to move it freely. Drag one inside a column or row to change its place there; a line shows where it will land. Drag the square **handles** on a selected widget's corners to resize it (labels and toggles size themselves, so they have none). The wheel zooms about the pointer, and dragging with the middle or right button pans |
 | **Properties** (right) | The selected node's properties, or the screen's and its theme's when **Screen** is selected. Click a field, type, and press Enter (or click away). Under them is the line a script uses to reach the widget, like `ctx.ui.screen("title").clicked("play")` |
 | **Status line** | The screen's name, how many nodes and names it has, unsaved changes, and names used twice |
 
@@ -7467,7 +7488,11 @@ Click the canvas or the tree first.
 | Delete / Backspace | Delete the selected widget |
 | Ctrl+D | Duplicate it |
 | Ctrl+C / Ctrl+X / Ctrl+V | Copy / cut / paste widgets |
-| ← → ↑ ↓ (Shift: by 10) | Move a top-level widget by its margin |
+| ← → ↑ ↓ (Shift: by 10) | Nudge the selected top-level and frame widgets |
+| Ctrl+A | Select the selected widget and all its siblings (with none selected, every top-level widget) |
+| Ctrl+G | Group the selection in a frame |
+| Ctrl+Alt+C / Ctrl+Alt+V | Copy / paste a style |
+| Ctrl+= / Ctrl+- / Ctrl+0 | Zoom in / out / back to fit |
 | Alt+↑ / Alt+↓ | Move it up / down among its siblings |
 | Tab / Shift+Tab | Select the next / previous widget in the tree |
 | Esc | Select the screen |
@@ -7495,6 +7520,10 @@ valid document, the editor says why, with a **Fix it as Text** button.
 | **Image** | An image file. **Fit**, **Region**, **Slice** and **Tint**: see [Images](#images) | Its file |
 | **Space** | Room between widgets | |
 | **Custom** | A box your script draws: see [Custom widgets](#custom-widgets) | Its `value` (anything) |
+| **Frame** | A box whose children sit where you put them: see [Frames and shapes](#frames-and-shapes) | |
+| **Rect**, **Ellipse** | A shape filling its box | (`set_visible`) |
+| **Line**, **Path** | An open line, or a closed shape, through its **Points** | (`set_visible`) |
+| **Instance** | A copy of a [component](#components) | (`set_visible`; its parts by `instance.part`) |
 
 Every node has a **Name** (what scripts use), **Width** and **Height**
 (empty means automatic, the same as leaving them out of a `ctx.ui` call),
@@ -7506,6 +7535,67 @@ it. With no anchor, **X** and **Y** are the top-left corner. Nodes inside a
 layout go where the layout puts them. Columns and rows have a **Gap**
 between children and **Padding** inside their edge. With **Panel** on they
 draw a panel behind themselves, with an optional **Title**.
+
+## Frames and shapes
+
+A **Frame** is what a design tool calls one: a box, with its own style,
+whose children aren't laid out in a flow but sit where you drag them,
+anchored to the frame's edges or at X, Y from its corner. The toolbar's
+shape tools put a new frame, shape or text on the screen, or inside the
+selected frame. **Group in a frame** (Ctrl+G, or in **Align**) wraps the
+selected top-level widgets in a frame that fits them, keeping where they
+are.
+
+**Rect** and **Ellipse** fill their box. **Line** and **Path** go
+through their **Points**, typed as `x,y x,y …` in units from the box's
+top-left corner. A line with no points runs across its box, and a path
+needs three or more; it can be any shape, concave too.
+
+**Align** lines up the selected widgets' left edges, middles, right
+edges, tops or bottoms, or spaces three or more out evenly, across or
+down.
+
+## Styles
+
+Every node has a **Style** section; a design tool's styles, drawn the
+same way in the editor and in the game:
+
+| Field | Is |
+|---|---|
+| **Fill** | Its colour (`#rrggbb` or `#rrggbbaa`). Empty: the kind's own |
+| **Gradient** | Off, linear or radial, with an **Angle** (degrees: 180 is top to bottom) and **From** and **To** colours. The file can hold more stops |
+| **Border**, **Border col.** | An edge inside the box, and its colour. A line's thickness and colour |
+| **Radius** | Rounded corners: one number, or four (`4, 8, 0, 0`: top-left, top-right, bottom-right, bottom-left) |
+| **Shadow** | On or off, with its **Offset** (`x, y`), **Soft** (blur), **Spread** and **Shadow col.** |
+| **Opacity** | `0` to `1`; it fades everything inside too |
+| **Blur** | Softens the edge |
+
+A style on a button or progress bar replaces its box, keeping its hover
+and press colours unless you give it a fill. **Copy style** and **Paste
+style** (Ctrl+Alt+C, Ctrl+Alt+V) move a style to every selected widget.
+
+## Components
+
+A component is a widget you design once and use many times: a menu
+button, a card, an inventory slot. Select a widget and click **Make
+component**: it becomes a component of the document, and the widget an
+**Instance** of it. The **Components** list (at the end of the
+screen's settings) has every component, each with **Insert**.
+
+Select an instance to change what it copies (**Copies**) and to
+**override** its parts' text: each named text in the component has a
+field, and an empty one keeps the component's. Change the component and
+every instance follows. **Detach** turns an instance back into plain
+widgets.
+
+Scripts reach an instance's parts by `instance.part`, and a click
+anywhere in it counts for the instance:
+
+```python
+title = ctx.ui.screen("title")
+title.set("play.label", "Continue")
+if title.clicked("play"): ...
+```
 
 ## Images
 
@@ -7583,6 +7673,25 @@ To make one:
 5. **▶ Play** previews it on the canvas, and so does dragging the playhead
    with **Preview** on.
 
+### Scene keys
+
+The **Property** menu also has properties of the game, so a menu's
+animation can direct the scene around it:
+
+| Property | Its keys | Does |
+|---|---|---|
+| `camera shot` | entity names | Moves the camera to that entity's view (its Camera's, or along its -Z). A curve ease glides there until the next key; `linear` cuts |
+| `camera fov` | degrees | The camera's field of view |
+| `sound play` | sound files | Plays the sound |
+| `event emit` | names | `screen.fired(name)` is True in the next frame |
+| `entity animation` | clip names | Plays the clip on the entity named in **Entity** |
+| `entity visible` | `1` or `0` | Shows or hides that entity |
+
+Name keys fire once, as the animation passes them. Put empty entities
+where you want the camera to go, and a title's `intro` can fly over the
+level, cut to the gate and ring a bell while the menu fades in.
+[Starfall Title](#examples) does.
+
 **Loops** makes it start over when it ends. **Length** is how long one
 play takes; empty means until the last key. **On show** plays it whenever
 `ctx.ui.screens.show` shows the screen; **On hide** plays it before
@@ -7614,10 +7723,39 @@ Select **Screen** in the tree for the document's own settings:
 | **Theme** | Text size, font, and the eleven [theme colours](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/scripting.md#game-ui). Empty means the default; type `#rrggbb` (or `#rrggbbaa`) to change one |
 | **Animation** | The screen's animations; with **Screen** selected, keys move the whole screen (a menu that slides in, say) |
 
+| **Show on** | Where the document is shown: see [In the world and over entities](#in-the-world-and-over-entities) |
+
 `ctx.ui.screens.show(name)` uses the document's Modal, Pause and Escape
 unless the call passes its own. Each document draws with its own theme and
 design size, so a HUD and a menu can look different. Keyboard and gamepad
 focus work on documents as on any [screen](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/scripting.md#keyboard-and-gamepad-focus).
+
+## In the world and over entities
+
+**Show on** (with **Screen** selected) moves a document off the screen:
+
+- **a panel in the world**: a flat screen in the scene, on the entity
+  named in **On entity** (or in the world), at its **Offset** and
+  **Rotation**, **Width** metres wide, optionally turning to **Face
+  camera**. Players click it with the mouse, from within **Reach**
+  metres. Use it for a terminal, a shop sign, a scoreboard on a wall.
+- **entities (follow)**: one copy over every entity named in
+  **Entities** (`Enemy*` matches every name starting with Enemy) or
+  having the attribute in **With attr.**, at its **Offset**, its design's
+  **Pivot** on the entity, sized by **Scale**, hidden past **Hide past**
+  metres. Use it for nameplates, health bars and "press E" prompts.
+
+In both, a widget's **Bind** (in its properties) fills it from the
+entity: an attribute's name (`health`) gives a progress bar its value or a
+label its text, and `name` gives the entity's name. `screen.clicked_on(name)`
+says whose copy was clicked:
+
+```python
+plates = ctx.ui.screen("lantern")         # follow: every entity with "flame"
+lantern = plates.clicked_on("light")
+if lantern:
+    lantern.set("flame", 1.0)
+```
 
 ## The file
 
@@ -7690,6 +7828,14 @@ animations. Its scanner panel is a nine-sliced frame image behind a Custom
 document's `intro` animation, and a looping `pulse` flashes an alert when
 contacts appear.
 
+`examples/oberon/starfall_title` is a title menu made of the game's own
+scene. A gradient shade and a styled menu frame with two instances of a
+`MenuButton` component sit over the live level; the `intro` animation
+flies the camera from the sky to the gate, plays a sound and raises a
+banner, and Play glides into the game. Nameplates with flame bars follow
+every lantern, and a sign on the gate is a UI panel you click in the
+world.
+
 `examples/oberon/shape_signal` is a small game made this way. One of three
 shapes lifts, and you pick it with the HUD's buttons (or 1, 2, 3) before it
 drops. Its title screen, HUD and results screen are documents in its
@@ -7717,17 +7863,22 @@ draw what it writes.
   losing anything. JSON is what most tools read and write. RON is what
   Oberon has always written, and it keeps comments.
 - **Versioned.** Every file says `"format": "automata-ui"` and a
-  `"version"`. This page describes **version 1**. The engine and Oberon
-  refuse files from a newer version instead of drawing them wrong.
+  `"version"`. This page describes **versions 1 and 2**. Version 2 adds
+  [vector shapes and styles](#styles), [frames](#frames),
+  [components](#components-and-instances), [placement in the world and
+  over entities](#placement) and [scene tracks](#scene-tracks); every
+  field it adds is marked *v2* below. The engine and Oberon refuse files
+  from a newer version instead of drawing them wrong.
 - **Room for your data.** Your tool keeps its own data (guides, locks,
   notes, links back to a design file) in `extensions`, on the document or
   on any node. The game ignores it, and Oberon writes it back unchanged
   on every save.
 - **A JSON Schema.**
-  [`docs/ui-format/automata-ui-1.schema.json`](https://raw.githubusercontent.com/x017/automata/main/docs/ui-format/automata-ui-1.schema.json)
-  describes every field, with its type, default and meaning. Editors such
-  as VS Code use it to complete and check `.ui.json` files, because each
-  file links to it with `$schema`.
+  [`docs/ui-format/automata-ui-2.schema.json`](https://raw.githubusercontent.com/x017/automata/main/docs/ui-format/automata-ui-2.schema.json)
+  describes every field, with its type, default and meaning
+  ([`automata-ui-1.schema.json`](https://raw.githubusercontent.com/x017/automata/main/docs/ui-format/automata-ui-1.schema.json)
+  is version 1 alone). Editors such as VS Code use it to complete and
+  check `.ui.json` files, because each file links to it with `$schema`.
 
 ```json
 {
@@ -7756,6 +7907,13 @@ been made in Oberon.
 
 A larger example, with a theme, an animation and extensions, is
 [`docs/ui-format/example.ui.json`](https://raw.githubusercontent.com/x017/automata/main/docs/ui-format/example.ui.json).
+[`docs/ui-format/example-v2.ui.json`](https://raw.githubusercontent.com/x017/automata/main/docs/ui-format/example-v2.ui.json)
+is a version 2 title menu: a gradient, a frame, styled buttons from one
+component, and an intro that flies the camera between two shots.
+[`examples/oberon/starfall_title`](https://raw.githubusercontent.com/x017/automata/main/examples/oberon/starfall_title)
+uses all of version 2 in a running game: that menu over the live scene,
+nameplates that follow the lanterns, and a sign on the gate you click in
+the 3D world.
 [`examples/oberon/shape_signal`](https://raw.githubusercontent.com/x017/automata/main/examples/oberon/shape_signal)
 uses both spellings: its results screen is `ui/results.ui.json`, and its
 title screen and HUD are `.ui.ron` files.
@@ -7790,6 +7948,8 @@ left out, and then it has the default shown here.
 | `animations` | [animation](#animations)\[\] | `[]` | Animations that scripts can play. |
 | `show_animation` | string | `""` | The animation that plays each time the screen shows. Empty: none. |
 | `hide_animation` | string | `""` | The animation that plays as the screen hides. The screen stays up, taking no clicks, until it ends. |
+| `components` | [component](#components-and-instances)\[\] | `[]` | *v2.* Reusable pieces that `Instance` nodes copy. |
+| `placement` | [placement](#placement) or null | null | *v2.* Where it's shown: on the screen (null), on a panel in the world, or over entities. |
 | `extensions` | object | `{}` | [Other tools' data](#extensions). |
 
 Units are **design units**: pixels at `design_size`. Colours are
@@ -7813,6 +7973,12 @@ doesn't apply to the node's kind is ignored.
 | `Image` | A picture from the project. |
 | `Space` | Empty room in a layout. |
 | `Custom` | A box the game's script draws with `screen.on_draw(name, fn)`. It clicks like a button. |
+| `Frame` | *v2.* A box whose children sit where they say inside it (anchored, or at `x, y` from its corner), like a frame in a design tool. Default size 320 × 200. |
+| `Rect` | *v2.* A rectangle, its corners rounded by its style. |
+| `Ellipse` | *v2.* An ellipse filling its box. |
+| `Line` | *v2.* An open line through its `points` (none: across its box). |
+| `Path` | *v2.* A closed shape through its `points`; it may be concave. |
+| `Instance` | *v2.* A copy of a [component](#components-and-instances). |
 
 Writers should use these spellings. Readers also accept lower case
 (`"button"`).
@@ -7843,13 +8009,114 @@ Writers should use these spellings. Readers also accept lower case
 | `fit` | string | `""` | Images: `stretch`, `contain`, `cover`, `slice` or `tile`. Empty: `stretch`, or `slice` when `slice` is set. |
 | `region` | `[x, y, w, h]` or null | null | Images: the part of the file to show, in its pixels (a sprite sheet's cell). Null: all of it. |
 | `slice` | number | `0` | Images: a nine-slice border in the file's pixels. The corners keep their size and the edges stretch. 0: none. |
-| `children` | node\[\] | `[]` | Layouts: what's inside, in order. |
+| `style` | [style](#styles) or null | null | *v2.* Fill or gradient, border, corners, shadow, opacity and blur. Any node can have one. |
+| `points` | `[[x, y], …]` | `[]` | *v2.* `Line` and `Path`: the points, in design units from the node's top-left corner. |
+| `component` | string | `""` | *v2.* `Instance`: the name of the component it copies. |
+| `overrides` | object | `{}` | *v2.* `Instance`: changes to the component's nodes, by node name (`""` is the component's root): `{"title": {"text": "Hello"}}`. |
+| `bind` | string | `""` | *v2.* In a document [placed](#placement) in the world or over entities: the entity attribute that gives this widget its value (`"health"`), or `"name"` for the entity's name. |
+| `children` | node\[\] | `[]` | Layouts and frames: what's inside, in order. |
 | `extensions` | object | `{}` | [Other tools' data](#extensions) for this node. |
 
 How layouts size and place their children is defined by the engine's
 layout code, and a test keeps the editor's copy of it in step with the
 game's. To see exactly where things land, open the document in Oberon's UI
 editor or run the game.
+
+## Styles
+
+*Version 2.* A `style` paints a node the way a design tool does. Every
+field is optional:
+
+```json
+"style": {
+  "fill": [0.08, 0.08, 0.12, 0.8],
+  "gradient": {"kind": "linear", "angle": 90, "stops": [
+    {"position": 0, "color": [1, 0.3, 0.5, 1]},
+    {"position": 1, "color": [0.3, 0.4, 1, 1]}]},
+  "border": 1, "border_color": [1, 1, 1, 0.15],
+  "radius": 12, "radii": [12, 12, 0, 0],
+  "shadow": {"x": 0, "y": 6, "blur": 16, "spread": 0, "color": [0, 0, 0, 0.5]},
+  "opacity": 0.9, "blur": 0
+}
+```
+
+| Field | Default | Meaning |
+|---|---|---|
+| `fill` | null | A colour. Null: the kind's own (shapes: the theme's accent, lines: its text colour; buttons and progress bars keep theirs, so hover and press still show). |
+| `gradient` | null | Replaces the fill. `kind` is `linear` or `radial`; `angle` is in degrees as in CSS (180, the default, runs top to bottom; 90, left to right); `stops` are two or more `{position, color}`. |
+| `border`, `border_color` | `0`, the theme's border | An edge inside the box, this many units thick. For a `Line`, its thickness and colour. |
+| `radius` | `0` | Rounds every corner. |
+| `radii` | null | Rounds each corner: top-left, top-right, bottom-right, bottom-left. Wins over `radius`. |
+| `shadow` | null | A drop shadow: offset `x`, `y`, `blur`, `spread`, `color`. |
+| `opacity` | `1` | Fades the node **and everything inside it** (it multiplies down the tree, and with animations' `opacity`). |
+| `blur` | `0` | Softens the shape's edge over this many units. |
+
+On a layout, frame or widget, the style is drawn behind it. On a button
+or progress bar it replaces the box, and the bar's fill follows the
+corners.
+
+## Frames
+
+*Version 2.* A `Frame` is a box. Its children aren't laid out in a row
+or column: each sits on its own, with its `anchor` (now relative to the
+frame) or at `x, y` from the frame's corner, as top-level nodes do on the
+screen. Frames go anywhere: on the screen, inside a column (which gives
+them a slot), inside other frames.
+
+## Components and instances
+
+*Version 2.* A component is a piece of UI you reuse: a fancy button, a
+card, an inventory slot. It lives in the document's `components`, and
+`Instance` nodes copy it:
+
+```json
+"components": [{"name": "MenuButton", "node": {"kind": "Stack", "height": 56,
+  "style": {"radius": 12, "fill": [0.08, 0.08, 0.12, 0.8]},
+  "children": [{"kind": "Button", "name": "label", "text": "Button"}]}}],
+"nodes": [{"kind": "Column", "children": [
+  {"kind": "Instance", "name": "play", "component": "MenuButton",
+   "overrides": {"label": {"text": "Play"}}},
+  {"kind": "Instance", "name": "quit", "component": "MenuButton",
+   "overrides": {"label": {"text": "Quit"}, "": {"style": {"radius": 4}}}}]}]
+```
+
+| Rule | Detail |
+|---|---|
+| What's copied | The component's `node`, with the instance's `name`, `anchor`, `x`, `y`, `visible`, and its `width`, `height` and `style` when set. |
+| Overrides | By the name of a node in the component (`""`: its root). Each may change `text`, `color`, `value`, `visible`, `enabled` and `style`. |
+| Names | Named nodes inside are renamed `<instance>.<name>`, so scripts reach them: `screen.set("play.label", "Go")`. A click inside an instance also clicks the instance: `screen.clicked("play")`. |
+| Nesting | Components may hold instances of others, up to 8 deep. One that holds itself is drawn only that far. |
+| Missing | An instance of a component the document doesn't have draws nothing (and `oberon ui check` says so). |
+
+## Placement
+
+*Version 2.* `placement` says where the document is shown. Without one,
+it's on the screen like any other.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `mode` | `"screen"` | `screen`, `world` (a flat panel in the scene, clicked with the mouse) or `follow` (over entities: nameplates, health bars, prompts). |
+| `entity` | `""` | World: the entity the panel sits on (empty: at `offset` in the world). Follow: the entities followed, by name; `*` and `?` match any letters (`"Enemy*"`). |
+| `attribute` | `""` | Follow: only entities with this attribute (every entity with it, when `entity` is empty). |
+| `offset` | `[0, 0, 0]` | Where, in metres from the entity (or the world's origin). |
+| `rotation` | `[0, 0, 0]` | World: the panel's turn in degrees (x, y, z), added to its entity's. At 0 it faces +Z. |
+| `width` | `0` | World: the panel's width in metres; its height follows the design size. 0: 2 m. |
+| `billboard` | `false` | World: it turns to face the camera. |
+| `reach` | `0` | World: it takes clicks only from this close, in metres. Follow: it's hidden farther away. 0: no limit. |
+| `scale` | `1` | Follow: its size, times what a 1280 × 720 design would get on this screen. |
+| `pivot` | `[0.5, 1]` | Follow: the point of the design that sits on the entity, as fractions of `design_size` (the default is the bottom middle). |
+
+A placed document is shown like any other: a HUD (`hud: true`) from the
+start, a screen while it's shown. It's drawn under the screens and HUDs
+on the screen.
+
+- **Follow:** one copy per entity, drawn over it, nearer ones on top.
+  Widgets with a `bind` show that entity's attribute (or name), and
+  `screen.clicked_on(name)` says whose copy was clicked.
+- **World:** the panel is drawn in perspective over the scene, and the
+  mouse clicks it where it is. It isn't drawn while the camera sees its
+  back, and isn't drawn at all once any corner goes behind the camera.
+  Keyboard and gamepad focus skip it.
 
 ## The theme
 
@@ -7885,6 +8152,25 @@ number) and `font` (a `.ttf` or `.otf` file in the project).
 
 Animations run in real time, so they keep playing while the game is
 paused.
+
+### Scene tracks
+
+*Version 2.* A track whose `target` starts with `@` acts on the game
+instead of a widget, so a menu's animation can direct the scene around
+it:
+
+| `target` | `property` | Keys are | What a key does |
+|---|---|---|---|
+| `@camera` | `shot` | entity names | Moves the scene's camera to that entity's view: its Camera's, or looking along its -Z. A key with a curve ease (`smooth`, `in_out_cubic`…) glides there until the track's next key (the last key: over a second); others cut. |
+| `@camera` | `fov` | numbers | The camera's field of view, in degrees, as it moves between keys. |
+| `@sound` | `play` | sound files | Plays the sound once. |
+| `@event` | `emit` | names | Fires the event: `screen.fired(name)` is true in the next frame, and it's published on the channel `ui:<name>`. |
+| `@entity/<name>` | `animation` | clip names | Plays that clip on the entity. |
+| `@entity/<name>` | `visible` | numbers | Shows (above 0.5) or hides the entity. |
+
+Name keys (`shot`, `play`, `emit`, `animation`) fire once, as the
+animation passes them; they're strings in the file: `{"time": 0.5,
+"value": "ShotGate"}`.
 
 ## Extensions
 
@@ -7937,7 +8223,8 @@ oberon ui check ui/hud.ui.json --json # one file, as JSON for tools
 oberon ui convert ui/hud.ui.ron       # writes ui/hud.ui.json beside it
 oberon ui convert ui/hud.ui.ron --replace          # …and deletes the .ui.ron
 oberon ui convert ui/menu.ui.json --to ron --out -  # print it as RON
-oberon ui schema > automata-ui.schema.json
+oberon ui schema > automata-ui.schema.json       # version 2's
+oberon ui schema --v1 > automata-ui-1.schema.json
 ```
 
 `check` loads each document the way the game does. **Errors** stop the
@@ -7958,7 +8245,13 @@ document from loading:
 - colours outside 0 to 1;
 - images and fonts missing from the project;
 - a `show_animation` that doesn't exist;
-- a `.ui.json` hidden by a `.ui.ron` of the same name.
+- a `.ui.json` hidden by a `.ui.ron` of the same name;
+- *v2:* version 2 fields in a file that says version 1; instances of
+  missing components, components without names or holding themselves,
+  overrides of nodes a component doesn't have; paths with fewer than
+  three points; gradients with fewer than two stops; unknown placements,
+  world panels without a width, follow documents that follow nothing; and
+  scene tracks that don't exist or whose keys are the wrong type.
 
 Each problem says where it is, like
 `nodes[1].children[0].anchor`. `check` exits 1 when a document has errors.
@@ -7985,12 +8278,12 @@ With `--json` it prints one object for tools:
 - **Preview:** put the file in a project's `ui/` folder while the game
   runs in Oberon's Play. It reloads within half a second.
 
-Future versions will add fields, such as the shapes, styles and components
-planned for Oberon's editor in 0.1.7. Every version that adds fields
-raises `version`. An older Oberon or engine then refuses the file and says
-to update, instead of drawing it without the new parts or dropping them on
-save. Documents that don't use anything new keep version 1, so every
-reader can still open them.
+Every version that adds fields raises `version`; version 2 (Oberon
+0.1.7) added the ones marked *v2*. An older Oberon or engine refuses a
+newer file and says to update, instead of drawing it without the new
+parts or dropping them on save. Oberon writes version 1 when a document
+uses nothing from version 2, so every reader can still open it. Do the
+same in your tool: write the lowest version that holds what you wrote.
 
 
 ---

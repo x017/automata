@@ -994,6 +994,10 @@ pub enum HudKind {
     /// Solid quads: eight numbers a quad (four corners' `x, y`),
     /// relative to the item's `x`, `y` (lines, circles, polygons…).
     Quads(Vec<f32>),
+    /// A vector shape: rounded box, ellipse, path or line with a fill or
+    /// gradient, border, shadow, blur and opacity (`ctx.hud.shape`, and
+    /// UI documents' styled widgets).
+    Shape(Box<automata_assets::hud_shape::HudShape>),
     /// A string, anchored at the item's `x`, `y`.
     Text {
         /// The string (`\n` starts a new line).
@@ -1040,6 +1044,9 @@ pub struct HudItem {
     pub clip: Option<[f32; 4]>,
     /// Turned by `[radians, pivot x, pivot y]` (clockwise).
     pub turn: Option<[f32; 3]>,
+    /// Then moved through this projective map (a 3×3 matrix, row by row):
+    /// a UI panel placed in the 3D world, or following an entity.
+    pub warp: Option<[f32; 9]>,
 }
 
 /// The runner's reply to one frame.
@@ -3194,6 +3201,9 @@ fn parse_hud(v: &Json) -> Option<HudItem> {
                 .collect::<Option<Vec<f32>>>()
                 .filter(|q| q.len() % 8 == 0)?,
         ),
+        "shape" => HudKind::Shape(Box::new(automata_assets::hud_shape::HudShape::from_json(
+            v,
+        )?)),
         "text" => HudKind::Text {
             text: v.get("text")?.as_str()?.to_string(),
             size: field("size").unwrap_or(24.0),
@@ -3238,6 +3248,7 @@ fn parse_hud(v: &Json) -> Option<HudItem> {
         },
         clip: v.get("clip").and_then(Json::as_floats::<4>),
         turn: v.get("turn").and_then(Json::as_floats::<3>),
+        warp: v.get("warp").and_then(Json::as_floats::<9>),
     })
 }
 
@@ -3691,6 +3702,42 @@ mod tests {
         assert!(parse_hud(&plain).unwrap().style.is_plain());
         let text = Json::parse(r#"{"k":"text","text":"Hi","x":1,"y":2,"clip":[0,0,5,5]}"#).unwrap();
         assert_eq!(parse_hud(&text).unwrap().clip, Some([0.0, 0.0, 5.0, 5.0]));
+    }
+
+    #[test]
+    fn vector_shapes_and_warps_cross_the_bridge() {
+        let shape = Json::parse(
+            r#"{"k":"shape","shape":"rect","x":10,"y":20,"w":100,"h":50,"r":[4,4,0,0],"c":[1,1,1,1],"grad":{"kind":"linear","angle":90,"stops":[[0,1,0,0,1],[1,0,0,1,1]]},"bw":2,"bc":[1,1,1,1],"sh":[0,3,6,0,0,0,0,0.5],"o":0.5,"srgb":true,"warp":[1,0,5,0,1,6,0,0,1]}"#,
+        )
+        .unwrap();
+        let item = parse_hud(&shape).unwrap();
+        let HudKind::Shape(s) = &item.kind else {
+            panic!("{:?}", item.kind);
+        };
+        assert_eq!(s.rect, [10.0, 20.0, 100.0, 50.0]);
+        assert!(s.srgb);
+        assert_eq!(
+            s.outline,
+            automata_renderer::vector::Outline::Rect {
+                radii: [4.0, 4.0, 0.0, 0.0]
+            }
+        );
+        assert!((s.style.opacity - 0.5).abs() < 1e-6);
+        assert!(s.style.border.is_some() && s.style.shadow.is_some());
+        assert_eq!(
+            item.warp,
+            Some([1.0, 0.0, 5.0, 0.0, 1.0, 6.0, 0.0, 0.0, 1.0])
+        );
+        // A path needs three points; a bad warp is dropped, not half used.
+        let path =
+            Json::parse(r#"{"k":"shape","shape":"path","x":0,"y":0,"w":9,"h":9,"pts":[0,0,9,0]}"#)
+                .unwrap();
+        let HudKind::Shape(p) = parse_hud(&path).unwrap().kind else {
+            panic!("a shape");
+        };
+        assert!(p.triangles().is_empty(), "two points fill nothing");
+        let warped = Json::parse(r#"{"k":"rect","x":0,"y":0,"w":2,"h":2,"warp":[1,2,3]}"#).unwrap();
+        assert_eq!(parse_hud(&warped).unwrap().warp, None);
     }
 
     #[test]

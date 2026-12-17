@@ -5,9 +5,17 @@ screen is a **UI document**, a `ui/<name>.ui.ron` file in the project (or
 `ui/<name>.ui.json`: the [UI format](ui-format.md) is open, so other tools
 can make screens too). You
 compose it on a canvas from columns, rows, buttons, labels, toggles,
-sliders, progress bars and images, and give it a theme. You can also add
+sliders, progress bars and images, and give it a theme. Like a design tool,
+it has [frames and vector shapes](#frames-and-shapes) with
+[styles](#styles) (gradients, borders, rounded corners, shadows),
+[components](#components) you reuse with overrides, and zoom, multi-select,
+snapping and align. You can also add
 [custom widgets](#custom-widgets) that your script draws, and
-[animations](#animations) that slide, fade, scale and recolour any of them.
+[animations](#animations) that slide, fade, scale and recolour any of them,
+and that [direct the scene](#scene-keys): move the camera between shots,
+play sounds and entity clips. A document can be shown on the screen, on a
+[panel in the 3D world, or over entities](#in-the-world-and-over-entities)
+as nameplates and health bars.
 Scripts don't draw the document. They fill it in and react to it by the
 names you gave its widgets:
 
@@ -50,9 +58,9 @@ open as tabs next to your scripts, in the editor instead of as text.
 
 | Part | What it does |
 |---|---|
-| **Toolbar** | **+ Add** a widget, **Duplicate**, **Delete**, move **Up** / **Down** among its siblings, the **Preview** screen size, the **Text** language (when the project has string tables), and **Edit as Text** |
+| **Toolbar** | **+ Add** a widget; the shape tools ▢ Frame, ■ Rect, ● Ellipse, ╱ Line, ▲ Path and T Text; **Align**; **Duplicate**, **Delete**, move **Up** / **Down** among its siblings; the **Preview** screen size, the **Text** language (when the project has string tables), and **Edit as Text** |
 | **Widgets** (left) | The tree: **Screen** (the document itself), then every node. Click one to select it. Hidden ones are dimmed |
-| **Canvas** (middle) | The screen as the game draws it, on the preview size: themes, anchors, images and scaling included. Click a widget to select it. Drag a top-level one to move it. Drag one inside a column or row to change its place there; a line shows where it will land. Drag the square **handles** on a selected widget's corners to resize it (labels and toggles size themselves, so they have none) |
+| **Canvas** (middle) | The screen as the game draws it, on the preview size: themes, anchors, styles, images and scaling included. Click a widget to select it; Shift-click adds or removes one, and dragging on empty canvas selects every widget the box touches. Drag a top-level one (or a frame's child) to move it, with the whole selection. It snaps to the screen's edges and middle and to other widgets' edges and middles, and guide lines show what it lines up with; hold Alt to move it freely. Drag one inside a column or row to change its place there; a line shows where it will land. Drag the square **handles** on a selected widget's corners to resize it (labels and toggles size themselves, so they have none). The wheel zooms about the pointer, and dragging with the middle or right button pans |
 | **Properties** (right) | The selected node's properties, or the screen's and its theme's when **Screen** is selected. Click a field, type, and press Enter (or click away). Under them is the line a script uses to reach the widget, like `ctx.ui.screen("title").clicked("play")` |
 | **Status line** | The screen's name, how many nodes and names it has, unsaved changes, and names used twice |
 
@@ -85,7 +93,11 @@ Click the canvas or the tree first.
 | Delete / Backspace | Delete the selected widget |
 | Ctrl+D | Duplicate it |
 | Ctrl+C / Ctrl+X / Ctrl+V | Copy / cut / paste widgets |
-| ← → ↑ ↓ (Shift: by 10) | Move a top-level widget by its margin |
+| ← → ↑ ↓ (Shift: by 10) | Nudge the selected top-level and frame widgets |
+| Ctrl+A | Select the selected widget and all its siblings (with none selected, every top-level widget) |
+| Ctrl+G | Group the selection in a frame |
+| Ctrl+Alt+C / Ctrl+Alt+V | Copy / paste a style |
+| Ctrl+= / Ctrl+- / Ctrl+0 | Zoom in / out / back to fit |
 | Alt+↑ / Alt+↓ | Move it up / down among its siblings |
 | Tab / Shift+Tab | Select the next / previous widget in the tree |
 | Esc | Select the screen |
@@ -113,6 +125,10 @@ valid document, the editor says why, with a **Fix it as Text** button.
 | **Image** | An image file. **Fit**, **Region**, **Slice** and **Tint**: see [Images](#images) | Its file |
 | **Space** | Room between widgets | |
 | **Custom** | A box your script draws: see [Custom widgets](#custom-widgets) | Its `value` (anything) |
+| **Frame** | A box whose children sit where you put them: see [Frames and shapes](#frames-and-shapes) | |
+| **Rect**, **Ellipse** | A shape filling its box | (`set_visible`) |
+| **Line**, **Path** | An open line, or a closed shape, through its **Points** | (`set_visible`) |
+| **Instance** | A copy of a [component](#components) | (`set_visible`; its parts by `instance.part`) |
 
 Every node has a **Name** (what scripts use), **Width** and **Height**
 (empty means automatic, the same as leaving them out of a `ctx.ui` call),
@@ -124,6 +140,67 @@ it. With no anchor, **X** and **Y** are the top-left corner. Nodes inside a
 layout go where the layout puts them. Columns and rows have a **Gap**
 between children and **Padding** inside their edge. With **Panel** on they
 draw a panel behind themselves, with an optional **Title**.
+
+## Frames and shapes
+
+A **Frame** is what a design tool calls one: a box, with its own style,
+whose children aren't laid out in a flow but sit where you drag them,
+anchored to the frame's edges or at X, Y from its corner. The toolbar's
+shape tools put a new frame, shape or text on the screen, or inside the
+selected frame. **Group in a frame** (Ctrl+G, or in **Align**) wraps the
+selected top-level widgets in a frame that fits them, keeping where they
+are.
+
+**Rect** and **Ellipse** fill their box. **Line** and **Path** go
+through their **Points**, typed as `x,y x,y …` in units from the box's
+top-left corner. A line with no points runs across its box, and a path
+needs three or more; it can be any shape, concave too.
+
+**Align** lines up the selected widgets' left edges, middles, right
+edges, tops or bottoms, or spaces three or more out evenly, across or
+down.
+
+## Styles
+
+Every node has a **Style** section; a design tool's styles, drawn the
+same way in the editor and in the game:
+
+| Field | Is |
+|---|---|
+| **Fill** | Its colour (`#rrggbb` or `#rrggbbaa`). Empty: the kind's own |
+| **Gradient** | Off, linear or radial, with an **Angle** (degrees: 180 is top to bottom) and **From** and **To** colours. The file can hold more stops |
+| **Border**, **Border col.** | An edge inside the box, and its colour. A line's thickness and colour |
+| **Radius** | Rounded corners: one number, or four (`4, 8, 0, 0`: top-left, top-right, bottom-right, bottom-left) |
+| **Shadow** | On or off, with its **Offset** (`x, y`), **Soft** (blur), **Spread** and **Shadow col.** |
+| **Opacity** | `0` to `1`; it fades everything inside too |
+| **Blur** | Softens the edge |
+
+A style on a button or progress bar replaces its box, keeping its hover
+and press colours unless you give it a fill. **Copy style** and **Paste
+style** (Ctrl+Alt+C, Ctrl+Alt+V) move a style to every selected widget.
+
+## Components
+
+A component is a widget you design once and use many times: a menu
+button, a card, an inventory slot. Select a widget and click **Make
+component**: it becomes a component of the document, and the widget an
+**Instance** of it. The **Components** list (at the end of the
+screen's settings) has every component, each with **Insert**.
+
+Select an instance to change what it copies (**Copies**) and to
+**override** its parts' text: each named text in the component has a
+field, and an empty one keeps the component's. Change the component and
+every instance follows. **Detach** turns an instance back into plain
+widgets.
+
+Scripts reach an instance's parts by `instance.part`, and a click
+anywhere in it counts for the instance:
+
+```python
+title = ctx.ui.screen("title")
+title.set("play.label", "Continue")
+if title.clicked("play"): ...
+```
 
 ## Images
 
@@ -201,6 +278,25 @@ To make one:
 5. **▶ Play** previews it on the canvas, and so does dragging the playhead
    with **Preview** on.
 
+### Scene keys
+
+The **Property** menu also has properties of the game, so a menu's
+animation can direct the scene around it:
+
+| Property | Its keys | Does |
+|---|---|---|
+| `camera shot` | entity names | Moves the camera to that entity's view (its Camera's, or along its -Z). A curve ease glides there until the next key; `linear` cuts |
+| `camera fov` | degrees | The camera's field of view |
+| `sound play` | sound files | Plays the sound |
+| `event emit` | names | `screen.fired(name)` is True in the next frame |
+| `entity animation` | clip names | Plays the clip on the entity named in **Entity** |
+| `entity visible` | `1` or `0` | Shows or hides that entity |
+
+Name keys fire once, as the animation passes them. Put empty entities
+where you want the camera to go, and a title's `intro` can fly over the
+level, cut to the gate and ring a bell while the menu fades in.
+[Starfall Title](#examples) does.
+
 **Loops** makes it start over when it ends. **Length** is how long one
 play takes; empty means until the last key. **On show** plays it whenever
 `ctx.ui.screens.show` shows the screen; **On hide** plays it before
@@ -232,10 +328,39 @@ Select **Screen** in the tree for the document's own settings:
 | **Theme** | Text size, font, and the eleven [theme colours](scripting.md#game-ui). Empty means the default; type `#rrggbb` (or `#rrggbbaa`) to change one |
 | **Animation** | The screen's animations; with **Screen** selected, keys move the whole screen (a menu that slides in, say) |
 
+| **Show on** | Where the document is shown: see [In the world and over entities](#in-the-world-and-over-entities) |
+
 `ctx.ui.screens.show(name)` uses the document's Modal, Pause and Escape
 unless the call passes its own. Each document draws with its own theme and
 design size, so a HUD and a menu can look different. Keyboard and gamepad
 focus work on documents as on any [screen](scripting.md#keyboard-and-gamepad-focus).
+
+## In the world and over entities
+
+**Show on** (with **Screen** selected) moves a document off the screen:
+
+- **a panel in the world**: a flat screen in the scene, on the entity
+  named in **On entity** (or in the world), at its **Offset** and
+  **Rotation**, **Width** metres wide, optionally turning to **Face
+  camera**. Players click it with the mouse, from within **Reach**
+  metres. Use it for a terminal, a shop sign, a scoreboard on a wall.
+- **entities (follow)**: one copy over every entity named in
+  **Entities** (`Enemy*` matches every name starting with Enemy) or
+  having the attribute in **With attr.**, at its **Offset**, its design's
+  **Pivot** on the entity, sized by **Scale**, hidden past **Hide past**
+  metres. Use it for nameplates, health bars and "press E" prompts.
+
+In both, a widget's **Bind** (in its properties) fills it from the
+entity: an attribute's name (`health`) gives a progress bar its value or a
+label its text, and `name` gives the entity's name. `screen.clicked_on(name)`
+says whose copy was clicked:
+
+```python
+plates = ctx.ui.screen("lantern")         # follow: every entity with "flame"
+lantern = plates.clicked_on("light")
+if lantern:
+    lantern.set("flame", 1.0)
+```
 
 ## The file
 
@@ -307,6 +432,14 @@ animations. Its scanner panel is a nine-sliced frame image behind a Custom
 `radar` widget that the script draws. The panel slides in with the
 document's `intro` animation, and a looping `pulse` flashes an alert when
 contacts appear.
+
+`examples/oberon/starfall_title` is a title menu made of the game's own
+scene. A gradient shade and a styled menu frame with two instances of a
+`MenuButton` component sit over the live level; the `intro` animation
+flies the camera from the sky to the gate, plays a sound and raises a
+banner, and Play glides into the game. Nameplates with flame bars follow
+every lantern, and a sign on the gate is a UI panel you click in the
+world.
 
 `examples/oberon/shape_signal` is a small game made this way. One of three
 shapes lifts, and you pick it with the HUD's buttons (or 1, 2, 3) before it

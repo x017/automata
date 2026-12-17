@@ -1000,9 +1000,21 @@ Added in 0.1.6 (the universal UI format):
 - **Tools:** `oberon ui check`, `oberon ui convert` and `oberon ui schema`.
 - **Everywhere:** Oberon's UI editor, Files panel and completions, and the
   script API in Play, `run_scene` and exports, all read `.ui.json`.
-- **Next (0.1.7):** Figma-style tools in Oberon's UI editor (shapes,
-  per-widget styles, components, zoom and pan, multi-select, snapping,
-  align). They will raise the format's version.
+
+Added in 0.1.7 (design like Figma, UI everywhere):
+- **Editor:** frames, rect, ellipse, line and path shapes and free text;
+  per-node styles (fill, gradients, borders, corner radii, shadows,
+  opacity, blur); components with instances and overrides; zoom and pan,
+  multi-select, snapping with guides, align and distribute, nudging,
+  grouping, copy and paste style.
+- **Everywhere:** documents placed over entities (nameplates, health
+  bars, prompts, with `bind`) or on clickable panels in the 3D world, and
+  animation scene tracks that move the camera between shots, play sounds,
+  fire events and drive entities.
+- **Format version 2**, with `automata-ui-2.schema.json`; documents that
+  use none of it stay version 1.
+- **Scripts:** `ctx.hud.shape`, `ctx.hud.warp`, `fired`, `clicked_on`.
+- **Demo:** `examples/oberon/starfall_title`.
 
 ### D5. Material assets and editor ✅ M
 `.mat.ron` material files shared across entities, with texture slots for

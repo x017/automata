@@ -367,19 +367,26 @@ pub fn upright_clip(
 /// it's all outside; itself when it's all inside).
 #[must_use]
 pub fn clip_corners(corners: &[[f32; 4]; 4], clip: [f32; 4]) -> Vec<[[f32; 4]; 4]> {
+    clip_quad(corners, clip)
+}
+
+/// [`clip_corners`] for corners carrying any values after their `x, y`
+/// (texture coordinates, colours), all cut alike.
+#[must_use]
+pub fn clip_quad<const N: usize>(corners: &[[f32; N]; 4], clip: [f32; 4]) -> Vec<[[f32; N]; 4]> {
     let [cx, cy, cw, ch] = clip;
     let (x0, y0, x1, y1) = (cx, cy, cx + cw.max(0.0), cy + ch.max(0.0));
-    let inside = |c: &[f32; 4]| c[0] >= x0 && c[0] <= x1 && c[1] >= y0 && c[1] <= y1;
+    let inside = |c: &[f32; N]| c[0] >= x0 && c[0] <= x1 && c[1] >= y0 && c[1] <= y1;
     if corners.iter().all(inside) {
         return vec![*corners];
     }
-    let mut poly: Vec<[f32; 4]> = corners.to_vec();
+    let mut poly: Vec<[f32; N]> = corners.to_vec();
     // Sutherland–Hodgman against each edge: (axis, bound, keep below).
     for (axis, bound, below) in [(0, x0, false), (0, x1, true), (1, y0, false), (1, y1, true)] {
         if poly.is_empty() {
             break;
         }
-        let keep = |c: &[f32; 4]| {
+        let keep = |c: &[f32; N]| {
             if below {
                 c[axis] <= bound
             } else {
@@ -433,6 +440,23 @@ pub fn clip_sprites(sprites: Vec<Sprite>, clip: [f32; 4]) -> Vec<Sprite> {
                     uv,
                     ..s
                 });
+            }
+            continue;
+        }
+        if let Some(colors) = s.colors {
+            // Colours are cut with the corners.
+            let c = sprite_corners(&s);
+            let both: [[f32; 8]; 4] = std::array::from_fn(|i| {
+                std::array::from_fn(|k| if k < 4 { c[i][k] } else { colors[i][k - 4] })
+            });
+            for piece in clip_quad(&both, clip) {
+                let mut part = Sprite {
+                    texture: s.texture.clone(),
+                    ..s
+                };
+                part.corners = Some(piece.map(|p| [p[0], p[1], p[2], p[3]]));
+                part.colors = Some(piece.map(|p| [p[4], p[5], p[6], p[7]]));
+                out.push(part);
             }
             continue;
         }

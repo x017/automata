@@ -1,6 +1,6 @@
 //! `ctx.screen`: the window's size, a simple HUD layer, and cursor lock.
 //!
-//! HUD calls (`image`, `rect`, `quads`, `text`) are recorded during the update callback and
+//! HUD calls (`image`, `rect`, `quads`, `shape`, `text`) are recorded during the update callback and
 //! drawn on top of the 3D scene that frame, in screen pixels with the
 //! origin at the top-left (`+y` down). Shapes are positioned by their
 //! centre. Draw them every frame you want them visible, like any immediate
@@ -26,6 +26,9 @@ pub struct ItemFx {
     pub clip: Option<[f32; 4]>,
     /// Turned by `[radians, pivot x, pivot y]` (clockwise on the screen).
     pub turn: Option<[f32; 3]>,
+    /// Then moved through this projective map (3×3, row by row): a UI
+    /// panel in the 3D world or following an entity.
+    pub warp: Option<[f32; 9]>,
 }
 
 impl ItemFx {
@@ -34,8 +37,12 @@ impl ItemFx {
         if let Some([angle, px, py]) = self.turn {
             shapes::turn_sprites(&mut sprites, angle, Vec2::new(px, py));
         }
-        match self.clip {
+        let sprites = match self.clip {
             Some(clip) => shapes::clip_sprites(sprites, clip),
+            None => sprites,
+        };
+        match &self.warp {
+            Some(m) => automata_renderer::vector::warp_sprites(sprites, m),
             None => sprites,
         }
     }
@@ -86,6 +93,13 @@ pub enum HudItem {
         /// Clip and turn.
         fx: ItemFx,
     },
+    /// A vector shape (see [`automata_assets::hud_shape`]).
+    Shape {
+        /// The shape.
+        shape: Box<automata_assets::hud_shape::HudShape>,
+        /// Clip, turn and warp.
+        fx: ItemFx,
+    },
     /// A string, anchored at `anchor` (see
     /// [`automata_renderer::text::layout`]).
     Text {
@@ -114,6 +128,7 @@ impl HudItem {
             Self::Image { fx, .. }
             | Self::Rect { fx, .. }
             | Self::Quads { fx, .. }
+            | Self::Shape { fx, .. }
             | Self::Text { fx, .. } => *fx,
         }
     }
@@ -129,10 +144,15 @@ fn finite<const N: usize>(v: Option<[f32; N]>, what: &str) -> PyResult<Option<[f
     }
 }
 
-fn item_fx(clip: Option<[f32; 4]>, turn: Option<[f32; 3]>) -> PyResult<ItemFx> {
+fn item_fx(
+    clip: Option<[f32; 4]>,
+    turn: Option<[f32; 3]>,
+    warp: Option<[f32; 9]>,
+) -> PyResult<ItemFx> {
     Ok(ItemFx {
         clip: finite(clip, "clip")?,
         turn: finite(turn, "turn")?,
+        warp: finite(warp, "warp")?,
     })
 }
 
@@ -273,7 +293,7 @@ impl PyScreen {
     /// image's pixels, drawn `scale` times as big). `clip` (`x, y, w, h`)
     /// hides what's outside it; `turn` (`radians, pivot x, pivot y`) turns
     /// it about a point.
-    #[pyo3(signature = (path, x, y, size=None, color=(1.0, 1.0, 1.0, 1.0), rotation=0.0, scale=1.0, region=None, fit=None, slice=None, clip=None, turn=None))]
+    #[pyo3(signature = (path, x, y, size=None, color=(1.0, 1.0, 1.0, 1.0), rotation=0.0, scale=1.0, region=None, fit=None, slice=None, clip=None, turn=None, warp=None))]
     #[allow(clippy::too_many_arguments)]
     fn image(
         &self,
@@ -289,6 +309,7 @@ impl PyScreen {
         slice: Option<[f32; 4]>,
         clip: Option<[f32; 4]>,
         turn: Option<[f32; 3]>,
+        warp: Option<[f32; 9]>,
     ) -> PyResult<()> {
         let fit = match fit {
             None => ImageFit::Stretch,
@@ -310,7 +331,7 @@ impl PyScreen {
             slice: finite(slice, "slice")?.unwrap_or([0.0; 4]),
             pixel: scale,
         };
-        let fx = item_fx(clip, turn)?;
+        let fx = item_fx(clip, turn, warp)?;
         let path = self.resolve(path);
         self.queue.borrow_mut().items.push(HudItem::Image {
             path,
@@ -327,7 +348,7 @@ impl PyScreen {
 
     /// Draws a solid rectangle centred at `(x, y)` this frame (`clip` and
     /// `turn` as for `image`).
-    #[pyo3(signature = (x, y, width, height, color=(1.0, 1.0, 1.0, 1.0), clip=None, turn=None))]
+    #[pyo3(signature = (x, y, width, height, color=(1.0, 1.0, 1.0, 1.0), clip=None, turn=None, warp=None))]
     #[allow(clippy::too_many_arguments)]
     fn rect(
         &self,
@@ -338,11 +359,12 @@ impl PyScreen {
         color: (f32, f32, f32, f32),
         clip: Option<[f32; 4]>,
         turn: Option<[f32; 3]>,
+        warp: Option<[f32; 9]>,
     ) -> PyResult<()> {
         if !(width.is_finite() && height.is_finite()) {
             return Err(PyValueError::new_err("rect size must be finite"));
         }
-        let fx = item_fx(clip, turn)?;
+        let fx = item_fx(clip, turn, warp)?;
         self.queue.borrow_mut().items.push(HudItem::Rect {
             center: (x, y),
             size: (width.max(0.0), height.max(0.0)),
@@ -357,7 +379,7 @@ impl PyScreen {
     /// corner), measured from `(x, y)`. `ctx.hud.line`, `circle`, `arc`,
     /// `polygon` and `rounded_rect` come here (`clip` and `turn` as for
     /// `image`).
-    #[pyo3(signature = (x, y, points, color=(1.0, 1.0, 1.0, 1.0), clip=None, turn=None))]
+    #[pyo3(signature = (x, y, points, color=(1.0, 1.0, 1.0, 1.0), clip=None, turn=None, warp=None))]
     #[allow(clippy::too_many_arguments)]
     fn quads(
         &self,
@@ -367,6 +389,7 @@ impl PyScreen {
         color: (f32, f32, f32, f32),
         clip: Option<[f32; 4]>,
         turn: Option<[f32; 3]>,
+        warp: Option<[f32; 9]>,
     ) -> PyResult<()> {
         if points.len() % 8 != 0 {
             return Err(PyValueError::new_err(format!(
@@ -374,11 +397,35 @@ impl PyScreen {
                 points.len()
             )));
         }
-        let fx = item_fx(clip, turn)?;
+        let fx = item_fx(clip, turn, warp)?;
         self.queue.borrow_mut().items.push(HudItem::Quads {
             origin: (x, y),
             points,
             color: color4(color),
+            fx,
+        });
+        Ok(())
+    }
+
+    /// Draws a vector shape this frame: `spec` is its JSON (a rounded
+    /// box, ellipse, path or line with a fill or gradient, border,
+    /// shadow, blur and opacity; see `ctx.hud.shape`, which writes it).
+    /// `clip`, `turn` and `warp` as for `image`.
+    #[pyo3(signature = (spec, clip=None, turn=None, warp=None))]
+    fn shape(
+        &self,
+        spec: &str,
+        clip: Option<[f32; 4]>,
+        turn: Option<[f32; 3]>,
+        warp: Option<[f32; 9]>,
+    ) -> PyResult<()> {
+        let value = automata_assets::json::Json::parse(spec)
+            .map_err(|e| PyValueError::new_err(format!("shape: not JSON: {e}")))?;
+        let shape = automata_assets::hud_shape::HudShape::from_json(&value)
+            .ok_or_else(|| PyValueError::new_err("shape: needs at least x and y"))?;
+        let fx = item_fx(clip, turn, warp)?;
+        self.queue.borrow_mut().items.push(HudItem::Shape {
+            shape: Box::new(shape),
             fx,
         });
         Ok(())
@@ -393,7 +440,7 @@ impl PyScreen {
     /// drawn with `fallback` (another font file, such as the language's)
     /// and then the built-in font. A file that won't load is logged once
     /// and drawn with the built-in font. `clip` and `turn` as for `image`.
-    #[pyo3(signature = (text, x, y, size=24.0, color=(1.0, 1.0, 1.0, 1.0), align="left", shadow=None, outline=None, font=None, fallback=None, clip=None, turn=None))]
+    #[pyo3(signature = (text, x, y, size=24.0, color=(1.0, 1.0, 1.0, 1.0), align="left", shadow=None, outline=None, font=None, fallback=None, clip=None, turn=None, warp=None))]
     #[allow(clippy::too_many_arguments)]
     fn text(
         &self,
@@ -409,8 +456,9 @@ impl PyScreen {
         fallback: Option<&str>,
         clip: Option<[f32; 4]>,
         turn: Option<[f32; 3]>,
+        warp: Option<[f32; 9]>,
     ) -> PyResult<()> {
-        let fx = item_fx(clip, turn)?;
+        let fx = item_fx(clip, turn, warp)?;
         let align = TextAlign::parse(align).ok_or_else(|| {
             PyValueError::new_err(format!(
                 "align must be \"left\", \"center\" or \"right\", not {align:?}"
@@ -632,6 +680,10 @@ impl HudTextures {
                 Vec2::new(origin.0, origin.1),
                 points,
                 *color,
+            ),
+            HudItem::Shape { shape, .. } => automata_renderer::vector::mesh_sprites(
+                &renderer.white_texture(),
+                &shape.triangles(),
             ),
             HudItem::Text { .. } => Vec::new(),
         }

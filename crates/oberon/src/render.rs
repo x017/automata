@@ -314,8 +314,12 @@ fn hud_fx(item: &HudItem, mut sprites: Vec<Sprite>) -> Vec<Sprite> {
     if let Some([angle, px, py]) = item.turn {
         automata_renderer::shapes::turn_sprites(&mut sprites, angle, Vec2::new(px, py));
     }
-    match item.clip {
+    let sprites = match item.clip {
         Some(clip) => automata_renderer::shapes::clip_sprites(sprites, clip),
+        None => sprites,
+    };
+    match &item.warp {
+        Some(m) => automata_renderer::vector::warp_sprites(sprites, m),
         None => sprites,
     }
 }
@@ -689,6 +693,12 @@ impl ViewportRenderer {
     /// The sprites for a HUD image, rectangle or quads (before its turn
     /// and clip).
     fn hud_shape(&mut self, renderer: &Renderer, root: &Path, item: &HudItem) -> Vec<Sprite> {
+        if let HudKind::Shape(shape) = &item.kind {
+            return automata_renderer::vector::mesh_sprites(
+                &renderer.white_texture(),
+                &shape.triangles(),
+            );
+        }
         if let HudKind::Quads(points) = &item.kind {
             return automata_renderer::shapes::quad_sprites(
                 &renderer.white_texture(),
@@ -700,7 +710,7 @@ impl ViewportRenderer {
         let one: Option<Sprite> = Some(item).and_then(|item| {
             let texture = match &item.kind {
                 HudKind::Rect => renderer.white_texture(),
-                HudKind::Text { .. } | HudKind::Quads(_) => return None,
+                HudKind::Text { .. } | HudKind::Quads(_) | HudKind::Shape(_) => return None,
                 HudKind::Image(rel) if rel.starts_with(automata_renderer::BUILTIN_IMAGE_PREFIX) => {
                     renderer.builtin_image(rel)?
                 }

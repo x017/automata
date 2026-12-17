@@ -37,6 +37,7 @@ mod ssao;
 mod style;
 pub mod text;
 mod texture;
+pub mod vector;
 mod water;
 mod weather;
 

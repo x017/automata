@@ -692,13 +692,13 @@ def update(entity, ctx):
 
 
 def test_newer_or_foreign_documents_are_refused(tmp_path):
-    newer = HUD_JSON.replace('"version": 1', '"version": 2')
+    newer = HUD_JSON.replace('"version": 1', '"version": 3')
     rig = Rig(tmp_path, "def update(entity, ctx):\n    pass\n",
               [("hud.ui.json", newer), ("other", '(format: "figma", hud: true, nodes: [])')])
     rig.step()
     errors = sorted(m for level, m in rig.backend.logs if level == "error")
     assert len(errors) == 2, errors
-    assert "version 2" in errors[0] and "update it" in errors[0]
+    assert "version 3" in errors[0] and "update it" in errors[0]
     assert "'figma'" in errors[1] and "automata-ui" in errors[1]
     rig = Rig(tmp_path / "bad", "def update(entity, ctx):\n    pass\n",
               [("hud.ui.json", "[1, 2]"), ("menu.ui.json", "{nope")])

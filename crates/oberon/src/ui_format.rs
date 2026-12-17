@@ -17,14 +17,17 @@ use crate::uidoc::{
     THEME_SLOTS,
 };
 
+/// The JSON Schema of `.ui.json` files (version 2, which takes version 1
+/// files too).
+pub const SCHEMA: &str = include_str!("../../../docs/ui-format/automata-ui-2.schema.json");
 /// The JSON Schema of version 1 `.ui.json` files.
-pub const SCHEMA: &str = include_str!("../../../docs/ui-format/automata-ui-1.schema.json");
+pub const SCHEMA_V1: &str = include_str!("../../../docs/ui-format/automata-ui-1.schema.json");
 
 /// What `oberon ui check --json` prints says its shape with this.
 pub const CHECK_PROTOCOL: &str = "oberon-ui-check/1";
 
 /// A document's fields, as files spell them.
-pub const DOC_FIELDS: [&str; 14] = [
+pub const DOC_FIELDS: [&str; 16] = [
     "format",
     "version",
     "design_size",
@@ -37,12 +40,14 @@ pub const DOC_FIELDS: [&str; 14] = [
     "animations",
     "show_animation",
     "hide_animation",
+    "components",
+    "placement",
     "extensions",
     "$schema",
 ];
 
 /// A node's fields.
-pub const NODE_FIELDS: [&str; 28] = [
+pub const NODE_FIELDS: [&str; 33] = [
     "kind",
     "name",
     "text",
@@ -69,8 +74,49 @@ pub const NODE_FIELDS: [&str; 28] = [
     "fit",
     "region",
     "slice",
+    "style",
+    "points",
+    "component",
+    "overrides",
+    "bind",
     "children",
     "extensions",
+];
+
+/// A style's fields (version 2).
+pub const STYLE_FIELDS: [&str; 9] = [
+    "fill",
+    "gradient",
+    "border",
+    "border_color",
+    "radius",
+    "radii",
+    "shadow",
+    "opacity",
+    "blur",
+];
+/// A gradient's fields.
+pub const GRADIENT_FIELDS: [&str; 3] = ["kind", "angle", "stops"];
+/// A gradient stop's fields.
+pub const STOP_FIELDS: [&str; 2] = ["position", "color"];
+/// A shadow's fields.
+pub const SHADOW_FIELDS: [&str; 5] = ["x", "y", "blur", "spread", "color"];
+/// An override's fields.
+pub const OVERRIDE_FIELDS: [&str; 6] = ["text", "color", "value", "visible", "enabled", "style"];
+/// A component's fields.
+pub const COMPONENT_FIELDS: [&str; 2] = ["name", "node"];
+/// A placement's fields.
+pub const PLACEMENT_FIELDS: [&str; 10] = [
+    "mode",
+    "entity",
+    "attribute",
+    "offset",
+    "rotation",
+    "width",
+    "billboard",
+    "reach",
+    "scale",
+    "pivot",
 ];
 
 /// An animation's fields.
@@ -192,20 +238,68 @@ fn join(at: &str, key: &str) -> String {
 
 /// Fields nobody reads, anywhere in the document.
 fn unknown_fields(value: &Json) -> Vec<Problem> {
+    fn style(st: Option<&Json>, at: &str, out: &mut Vec<Problem>) {
+        let Some(st) = st.filter(|s| !matches!(s, Json::Null)) else {
+            return;
+        };
+        unknown_in(st, &STYLE_FIELDS, at, out);
+        if let Some(g) = st.get("gradient").filter(|g| !matches!(g, Json::Null)) {
+            let at = join(at, "gradient");
+            unknown_in(g, &GRADIENT_FIELDS, &at, out);
+            for (i, stop) in g
+                .get("stops")
+                .and_then(Json::as_arr)
+                .unwrap_or(&[])
+                .iter()
+                .enumerate()
+            {
+                unknown_in(stop, &STOP_FIELDS, &format!("{at}.stops[{i}]"), out);
+            }
+        }
+        if let Some(sh) = st.get("shadow").filter(|g| !matches!(g, Json::Null)) {
+            unknown_in(sh, &SHADOW_FIELDS, &join(at, "shadow"), out);
+        }
+    }
+    fn node(node: &Json, here: &str, out: &mut Vec<Problem>) {
+        unknown_in(node, &NODE_FIELDS, here, out);
+        style(node.get("style"), &join(here, "style"), out);
+        if let Some(Json::Obj(ovs)) = node.get("overrides") {
+            for (name, ov) in ovs {
+                let at = format!("{here}.overrides.{name}");
+                unknown_in(ov, &OVERRIDE_FIELDS, &at, out);
+                style(ov.get("style"), &join(&at, "style"), out);
+            }
+        }
+        nodes(node.get("children"), &format!("{here}.children"), out);
+    }
     fn nodes(list: Option<&Json>, at: &str, out: &mut Vec<Problem>) {
-        for (i, node) in list
+        for (i, n) in list
             .and_then(Json::as_arr)
             .unwrap_or(&[])
             .iter()
             .enumerate()
         {
-            let here = format!("{at}[{i}]");
-            unknown_in(node, &NODE_FIELDS, &here, out);
-            nodes(node.get("children"), &format!("{here}.children"), out);
+            node(n, &format!("{at}[{i}]"), out);
         }
     }
     let mut out = Vec::new();
     unknown_in(value, &DOC_FIELDS, "", &mut out);
+    for (i, c) in value
+        .get("components")
+        .and_then(Json::as_arr)
+        .unwrap_or(&[])
+        .iter()
+        .enumerate()
+    {
+        let at = format!("components[{i}]");
+        unknown_in(c, &COMPONENT_FIELDS, &at, &mut out);
+        if let Some(n) = c.get("node") {
+            node(n, &join(&at, "node"), &mut out);
+        }
+    }
+    if let Some(p) = value.get("placement").filter(|p| !matches!(p, Json::Null)) {
+        unknown_in(p, &PLACEMENT_FIELDS, "placement", &mut out);
+    }
     if let Some(theme) = value.get("theme") {
         let known: Vec<&str> = THEME_SLOTS
             .iter()
@@ -264,16 +358,68 @@ pub fn check_doc(doc: &UiDoc, root: Option<&Path>) -> Vec<Problem> {
         check_file_ref(font, root, "theme.font", "font", &mut out);
     }
     check_extensions(&doc.extensions, "", &mut out);
+    if doc.version < doc.written_version() {
+        out.push(Problem::warn(
+            "version",
+            format!(
+                "it uses {FORMAT} version 2 (styles, shapes, frames, components, placement or \
+                 scene tracks), so say \"version\": 2 (Oberon does when it saves)"
+            ),
+        ));
+    }
+    let ctx = NodeCheck {
+        root,
+        components: &doc.components,
+        placed: doc.placement.as_ref().is_some_and(|p| p.mode != "screen"),
+    };
     let mut names: Vec<(String, String)> = Vec::new();
     for (i, node) in doc.nodes.iter().enumerate() {
         check_node(
+            &ctx,
             node,
             &format!("nodes[{i}]"),
             true,
-            root,
             &mut names,
             &mut out,
         );
+    }
+    let mut comp_names: Vec<&str> = Vec::new();
+    for (i, c) in doc.components.iter().enumerate() {
+        let at = format!("components[{i}]");
+        if c.name.is_empty() {
+            out.push(Problem::warn(
+                join(&at, "name"),
+                "has no name, so no instance can copy it",
+            ));
+        } else if comp_names.contains(&c.name.as_str()) {
+            out.push(Problem::warn(
+                join(&at, "name"),
+                format!(
+                    "another component is called {:?}: instances copy the first",
+                    c.name
+                ),
+            ));
+        }
+        comp_names.push(&c.name);
+        if instances_itself(&c.name, &c.node, &doc.components, 0) {
+            out.push(Problem::warn(
+                join(&at, "node"),
+                "it has an instance of itself inside: it's drawn only a few levels deep",
+            ));
+        }
+        // Names inside a component are the instance's (`<instance>.<name>`).
+        let mut inner = Vec::new();
+        check_node(
+            &ctx,
+            &c.node,
+            &join(&at, "node"),
+            true,
+            &mut inner,
+            &mut out,
+        );
+    }
+    if let Some(p) = &doc.placement {
+        check_placement(p, &mut out);
     }
     let mut anim_names: Vec<&str> = Vec::new();
     for (a, anim) in doc.animations.iter().enumerate() {
@@ -301,6 +447,35 @@ pub fn check_doc(doc: &UiDoc, root: Option<&Path>) -> Vec<Problem> {
         }
         for (t, track) in anim.tracks.iter().enumerate() {
             let at = format!("{at}.tracks[{t}]");
+            if uidoc::is_scene_target(&track.target) {
+                match uidoc::scene_track(&track.target, &track.property) {
+                    None => out.push(Problem::warn(
+                        join(&at, "property"),
+                        format!(
+                            "{:?} {:?} isn't a scene track (use @camera shot or fov, @sound play, \
+                             @event emit, @entity/NAME animation or visible)",
+                            track.target, track.property
+                        ),
+                    )),
+                    Some(text) => {
+                        for (k, key) in track.keys.iter().enumerate() {
+                            let ok = matches!(
+                                (&key.value, text),
+                                (uidoc::AnimValue::Text(_), true)
+                                    | (uidoc::AnimValue::Number(_), false)
+                            );
+                            if !ok {
+                                let want = if text { "names (text)" } else { "numbers" };
+                                out.push(Problem::warn(
+                                    format!("{at}.keys[{k}].value"),
+                                    format!("a {} track's keys are {want}", track.property),
+                                ));
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
             if !track.target.is_empty() && !names.iter().any(|(n, _)| *n == track.target) {
                 out.push(Problem::warn(
                     join(&at, "target"),
@@ -343,6 +518,10 @@ pub fn check_doc(doc: &UiDoc, root: Option<&Path>) -> Vec<Problem> {
                     (uidoc::AnimValue::Color(c), true) => {
                         check_colour(c, &join(&at, "value"), &mut out);
                     }
+                    (uidoc::AnimValue::Text(_), _) => out.push(Problem::warn(
+                        join(&at, "value"),
+                        "only scene tracks (@camera, @sound, @event, @entity/…) take names",
+                    )),
                     _ => {}
                 }
                 if !key.ease.is_empty() && !ANIM_EASES.contains(&key.ease.as_str()) {
@@ -400,14 +579,124 @@ fn check_file_ref(file: &str, root: Option<&Path>, at: &str, what: &str, out: &m
     }
 }
 
+/// What checking a node needs besides the node.
+struct NodeCheck<'a> {
+    root: Option<&'a Path>,
+    components: &'a [uidoc::UiComponent],
+    /// The document is shown in the world or over entities.
+    placed: bool,
+}
+
+/// Whether component `name`'s tree holds an instance of it, however deep.
+fn instances_itself(
+    name: &str,
+    node: &UiNode,
+    components: &[uidoc::UiComponent],
+    depth: u32,
+) -> bool {
+    if depth > uidoc::MAX_INSTANCE_DEPTH {
+        return true;
+    }
+    let mut found = false;
+    node.walk(&mut |n| {
+        if n.kind == NodeKind::Instance && !found {
+            if n.component == name {
+                found = true;
+            } else if let Some(c) = components.iter().find(|c| c.name == n.component) {
+                found = instances_itself(name, &c.node, components, depth + 1);
+            }
+        }
+    });
+    found
+}
+
+fn check_style(st: &uidoc::UiStyle, at: &str, out: &mut Vec<Problem>) {
+    let at = join(at, "style");
+    for (field, c) in [("fill", st.fill), ("border_color", st.border_color)] {
+        if let Some(c) = c {
+            check_colour(&c, &join(&at, field), out);
+        }
+    }
+    if let Some(g) = &st.gradient {
+        if !matches!(g.kind.as_str(), "" | "linear" | "radial") {
+            out.push(Problem::warn(
+                join(&at, "gradient.kind"),
+                format!("{:?}: use linear or radial", g.kind),
+            ));
+        }
+        if g.stops.len() < 2 {
+            out.push(Problem::warn(
+                join(&at, "gradient.stops"),
+                "a gradient needs two stops or more",
+            ));
+        }
+        for (i, stop) in g.stops.iter().enumerate() {
+            check_colour(&stop.color, &format!("{at}.gradient.stops[{i}].color"), out);
+            if !(0.0..=1.0).contains(&stop.position) {
+                out.push(Problem::warn(
+                    format!("{at}.gradient.stops[{i}].position"),
+                    "positions go from 0 to 1",
+                ));
+            }
+        }
+    }
+    if let Some(sh) = &st.shadow {
+        check_colour(&sh.color, &join(&at, "shadow.color"), out);
+        if sh.blur < 0.0 {
+            out.push(Problem::warn(join(&at, "shadow.blur"), "is below 0"));
+        }
+    }
+    for (field, v) in [
+        ("border", st.border),
+        ("radius", st.radius),
+        ("blur", st.blur),
+    ] {
+        if v < 0.0 {
+            out.push(Problem::warn(join(&at, field), format!("{v} is below 0")));
+        }
+    }
+    if !(0.0..=1.0).contains(&st.opacity) {
+        out.push(Problem::warn(join(&at, "opacity"), "goes from 0 to 1"));
+    }
+}
+
+fn check_placement(p: &uidoc::UiPlacement, out: &mut Vec<Problem>) {
+    if !uidoc::PLACEMENT_MODES.contains(&p.mode.as_str()) {
+        out.push(Problem::warn(
+            "placement.mode",
+            format!(
+                "{:?} isn't a placement (use one of: {}); it's shown on the screen",
+                p.mode,
+                uidoc::PLACEMENT_MODES.join(", ")
+            ),
+        ));
+    }
+    if p.mode == "world" && p.width <= 0.0 {
+        out.push(Problem::warn(
+            "placement.width",
+            "a panel in the world needs a width in metres (2 is a sign; 0.6 a tablet)",
+        ));
+    }
+    if p.mode == "follow" && p.entity.is_empty() && p.attribute.is_empty() {
+        out.push(Problem::warn(
+            "placement.entity",
+            "say which entities it follows: a name (\"Enemy*\") or an attribute",
+        ));
+    }
+    if p.scale <= 0.0 {
+        out.push(Problem::warn("placement.scale", "must be above 0"));
+    }
+}
+
 fn check_node(
+    ctx: &NodeCheck<'_>,
     node: &UiNode,
     at: &str,
     top: bool,
-    root: Option<&Path>,
     names: &mut Vec<(String, String)>,
     out: &mut Vec<Problem>,
 ) {
+    let root = ctx.root;
     if !node.name.is_empty() {
         if let Some((_, first)) = names.iter().find(|(n, _)| *n == node.name) {
             out.push(Problem::warn(
@@ -427,11 +716,74 @@ fn check_node(
             "a Custom widget needs a name: scripts draw it with screen.on_draw(name, fn)",
         ));
     }
+    if let Some(st) = &node.style {
+        check_style(st, at, out);
+    }
+    match node.kind {
+        NodeKind::Path if node.points.len() < 3 => out.push(Problem::warn(
+            join(at, "points"),
+            "a path needs three points or more: it isn't drawn",
+        )),
+        NodeKind::Line if node.points.len() == 1 => out.push(Problem::warn(
+            join(at, "points"),
+            "a line needs two points (or none: across its box)",
+        )),
+        NodeKind::Instance => {
+            if node.component.is_empty() {
+                out.push(Problem::warn(
+                    join(at, "component"),
+                    "an instance names the component it copies",
+                ));
+            } else if let Some(c) = ctx.components.iter().find(|c| c.name == node.component) {
+                let mut inside = Vec::new();
+                c.node.walk(&mut |n| {
+                    if !n.name.is_empty() {
+                        inside.push(n.name.clone());
+                    }
+                });
+                for target in node.overrides.keys() {
+                    if !target.is_empty() && !inside.contains(target) {
+                        out.push(Problem::warn(
+                            format!("{at}.overrides.{target}"),
+                            format!("{:?} has no node called {target:?}", node.component),
+                        ));
+                    }
+                }
+                if !node.name.is_empty() {
+                    for n in inside.iter().filter(|n| **n != c.node.name) {
+                        names.push((format!("{}.{n}", node.name), at.to_string()));
+                    }
+                }
+            } else {
+                out.push(Problem::warn(
+                    join(at, "component"),
+                    format!(
+                        "there's no component called {:?}: nothing is drawn",
+                        node.component
+                    ),
+                ));
+            }
+            for (target, ov) in &node.overrides {
+                if let Some(st) = &ov.style {
+                    check_style(st, &format!("{at}.overrides.{target}"), out);
+                }
+            }
+        }
+        _ => {}
+    }
+    if !node.bind.is_empty() && !ctx.placed {
+        out.push(Problem::warn(
+            join(at, "bind"),
+            "bind fills widgets from an entity: it works in documents placed in the world or \
+             following entities",
+        ));
+    }
     if !node.anchor.is_empty() {
         if !top {
             out.push(Problem::warn(
                 join(at, "anchor"),
-                "only top-level nodes are anchored; its layout places this one",
+                "only top-level nodes and a frame's children are anchored; its layout places \
+                 this one",
             ));
         } else if uidoc::anchor_fractions(&node.anchor).is_none() {
             let all: Vec<&str> = uidoc::ANCHORS.iter().map(|(n, ..)| *n).collect();
@@ -496,21 +848,15 @@ fn check_node(
         out.push(Problem::warn(
             join(at, "children"),
             format!(
-                "a {} has no children (only Column, Row and Stack do): they aren't drawn",
+                "a {} has no children (only Column, Row, Stack and Frame do): they aren't drawn",
                 node.kind.label()
             ),
         ));
     }
     check_extensions(&node.extensions, at, out);
+    let free = node.kind == NodeKind::Frame;
     for (i, child) in node.children.iter().enumerate() {
-        check_node(
-            child,
-            &format!("{at}.children[{i}]"),
-            false,
-            root,
-            names,
-            out,
-        );
+        check_node(ctx, child, &format!("{at}.children[{i}]"), free, names, out);
     }
 }
 
@@ -667,7 +1013,7 @@ pub fn convert(from: &Path, to: Option<DocFormat>, out: Option<&Path>) -> Result
 pub const HELP: &str = "\
 usage: oberon ui check [PATH…] [--json]
        oberon ui convert FILE… [--to json|ron] [--out PATH] [--replace]
-       oberon ui schema
+       oberon ui schema [--v1]
 
 UI documents (ui/NAME.ui.ron or ui/NAME.ui.json) are one format in two
 spellings, so any tool can write screens the game draws. See the wiki page
@@ -684,7 +1030,12 @@ convert   writes FILE in the other spelling beside it (hud.ui.ron →
           --to picks the spelling, --out the file (one FILE; - for stdout),
           --replace deletes FILE afterwards (otherwise the .ui.ron wins
           while both are there).
-schema    prints the JSON Schema of .ui.json files.";
+schema    prints the JSON Schema of .ui.json files (version 2, which
+          takes version 1 files too; --v1: version 1's).
+
+Oberon writes version 1 while a document uses nothing of version 2
+(styles, shapes, frames, components, placement, scene tracks), so older
+engines keep reading it.";
 
 /// Runs `oberon ui …` (`args`: what follows `ui`).
 pub fn command(args: &[String]) -> ExitCode {
@@ -708,7 +1059,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     let mut it = rest.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
-            "--json" | "--replace" => flags.push((a[2..].to_string(), String::new())),
+            "--json" | "--replace" | "--v1" => flags.push((a[2..].to_string(), String::new())),
             "--to" | "--out" => {
                 let v = it.next().ok_or_else(|| format!("{a} needs a value"))?;
                 flags.push((a[2..].to_string(), v.clone()));
@@ -805,8 +1156,12 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             })
         }
         "schema" => {
-            allow(&[])?;
-            print!("{SCHEMA}");
+            allow(&["v1"])?;
+            if flag("v1").is_some() {
+                print!("{SCHEMA_V1}");
+            } else {
+                print!("{SCHEMA}");
+            }
             Ok(ExitCode::SUCCESS)
         }
         other => Err(format!(
@@ -948,20 +1303,105 @@ mod tests {
         n.fit = "tile".into();
         n.region = Some([1.0; 4]);
         n.slice = 1.0;
+        n.style = Some(full_style());
+        n.points = vec![(1.0, 2.0)];
+        n.component = "c".into();
+        n.overrides.insert("t".into(), full_override());
+        n.bind = "health".into();
         n.children = vec![UiNode::bare(NodeKind::Label)];
         n.extensions.insert("x-t".into(), Json::Bool(true));
         n
+    }
+
+    fn full_style() -> uidoc::UiStyle {
+        uidoc::UiStyle {
+            fill: Some([1.0; 4]),
+            gradient: Some(uidoc::UiGradient {
+                kind: "radial".into(),
+                angle: 90.0,
+                stops: vec![uidoc::UiStop {
+                    position: 0.5,
+                    color: [1.0; 4],
+                }],
+            }),
+            border: 1.0,
+            border_color: Some([1.0; 4]),
+            radius: 1.0,
+            radii: Some([1.0; 4]),
+            shadow: Some(uidoc::UiShadow {
+                x: 1.0,
+                y: 1.0,
+                blur: 1.0,
+                spread: 1.0,
+                color: [1.0; 4],
+            }),
+            opacity: 0.5,
+            blur: 1.0,
+        }
+    }
+
+    fn full_override() -> uidoc::UiOverride {
+        uidoc::UiOverride {
+            text: Some("t".into()),
+            color: Some([1.0; 4]),
+            value: Some(1.0),
+            visible: Some(false),
+            enabled: Some(false),
+            style: Some(uidoc::UiStyle::default()),
+        }
+    }
+
+    fn full_placement() -> uidoc::UiPlacement {
+        uidoc::UiPlacement {
+            mode: "world".into(),
+            entity: "e".into(),
+            attribute: "a".into(),
+            offset: [1.0; 3],
+            rotation: [1.0; 3],
+            width: 1.0,
+            billboard: true,
+            reach: 1.0,
+            scale: 2.0,
+            pivot: (0.0, 0.0),
+        }
     }
 
     #[test]
     fn the_field_lists_match_the_types() {
         let node = crate::json::to_json(&full_node()).unwrap();
         assert_eq!(keys(&node), NODE_FIELDS.map(String::from));
+        let style = crate::json::to_json(&full_style()).unwrap();
+        assert_eq!(keys(&style), STYLE_FIELDS.map(String::from));
+        assert_eq!(
+            keys(style.get("gradient").unwrap()),
+            GRADIENT_FIELDS.map(String::from)
+        );
+        let stop = &style
+            .get("gradient")
+            .unwrap()
+            .get("stops")
+            .unwrap()
+            .as_arr()
+            .unwrap()[0];
+        assert_eq!(keys(stop), STOP_FIELDS.map(String::from));
+        assert_eq!(
+            keys(style.get("shadow").unwrap()),
+            SHADOW_FIELDS.map(String::from)
+        );
+        let ov = crate::json::to_json(&full_override()).unwrap();
+        assert_eq!(keys(&ov), OVERRIDE_FIELDS.map(String::from));
+        let pl = crate::json::to_json(&full_placement()).unwrap();
+        assert_eq!(keys(&pl), PLACEMENT_FIELDS.map(String::from));
         let mut doc = UiDoc {
             hud: true,
             pause: true,
             show_animation: "a".into(),
             hide_animation: "a".into(),
+            components: vec![uidoc::UiComponent {
+                name: "c".into(),
+                node: UiNode::bare(NodeKind::Label),
+            }],
+            placement: Some(full_placement()),
             ..UiDoc::default()
         };
         doc.theme.text = Some([1.0; 4]);
@@ -984,6 +1424,8 @@ mod tests {
         let mut expected: Vec<String> = DOC_FIELDS.map(String::from).to_vec();
         expected.retain(|k| k != "$schema");
         assert_eq!(keys(&value), expected);
+        let comp = &value.get("components").unwrap().as_arr().unwrap()[0];
+        assert_eq!(keys(comp), COMPONENT_FIELDS.map(String::from));
         let anim = &value.get("animations").unwrap().as_arr().unwrap()[0];
         assert_eq!(keys(anim), ANIMATION_FIELDS.map(String::from));
         let track = &anim.get("tracks").unwrap().as_arr().unwrap()[0];
@@ -1014,6 +1456,37 @@ mod tests {
         assert_eq!(
             props(defs.get("key").unwrap()),
             KEY_FIELDS.map(String::from)
+        );
+        for (def, fields) in [
+            ("style", &STYLE_FIELDS[..]),
+            ("gradient", &GRADIENT_FIELDS[..]),
+            ("stop", &STOP_FIELDS[..]),
+            ("shadow", &SHADOW_FIELDS[..]),
+            ("override", &OVERRIDE_FIELDS[..]),
+            ("component", &COMPONENT_FIELDS[..]),
+            ("placement", &PLACEMENT_FIELDS[..]),
+        ] {
+            let want: Vec<String> = fields.iter().map(|s| (*s).to_string()).collect();
+            assert_eq!(props(defs.get(def).unwrap()), want, "{def}");
+        }
+        // Scene track properties are in the track's enum.
+        let track_props = defs
+            .get("track")
+            .and_then(|n| n.get("properties"))
+            .and_then(|p| p.get("property"))
+            .and_then(|k| k.get("enum"))
+            .and_then(Json::as_arr)
+            .expect("track.property.enum");
+        for (_, p, _) in uidoc::SCENE_TRACKS {
+            assert!(track_props.contains(&Json::str(p)), "{p}");
+        }
+        // Version 1's schema still describes version 1.
+        let v1 = Json::parse(SCHEMA_V1).expect("the v1 schema is JSON");
+        assert_eq!(
+            v1.get("properties")
+                .and_then(|p| p.get("version"))
+                .and_then(|v| v.get("maximum")),
+            Some(&Json::Int(1))
         );
         let theme: Vec<String> = THEME_SLOTS
             .iter()
@@ -1181,5 +1654,72 @@ mod tests {
             .contains("ends in .ui.ron"));
         assert!(convert(Path::new("a.ron"), None, None).is_err());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn version_two_documents_check_their_new_parts() {
+        let json = r#"{
+          "format": "automata-ui", "version": 1,
+          "placement": {"mode": "follow"},
+          "components": [
+            {"name": "Card", "node": {"kind": "Frame", "width": 200, "height": 80,
+              "style": {"fill": [0.1, 0.1, 0.1, 1], "radius": 12, "opacity": 3,
+                        "gradient": {"stops": [{"position": 0, "color": [1, 0, 0, 1]}]}},
+              "children": [{"kind": "Label", "name": "title", "text": "Card", "anchor": "top"}]}},
+            {"name": "Loop", "node": {"kind": "Instance", "component": "Loop"}}
+          ],
+          "nodes": [
+            {"kind": "Instance", "name": "a", "component": "Card",
+             "overrides": {"title": {"text": "Hi"}, "nope": {"text": "x"}}},
+            {"kind": "Instance", "component": "Missing"},
+            {"kind": "Path", "points": [[0, 0], [1, 1]]},
+            {"kind": "Label", "bind": "name"}
+          ],
+          "animations": [{"name": "intro", "tracks": [
+            {"target": "@camera", "property": "shot", "keys": [{"time": 0, "value": "Cam2"}]},
+            {"target": "@camera", "property": "zoom", "keys": []},
+            {"target": "@sound", "property": "play", "keys": [{"time": 0, "value": 1}]},
+            {"target": "a.title", "property": "opacity", "keys": [{"time": 0, "value": 1}]}
+          ]}]
+        }"#;
+        let c = check_text(json, Path::new("t.ui.json"));
+        let at: Vec<&str> = c.problems.iter().map(|p| p.at.as_str()).collect();
+        for want in [
+            "version",
+            "placement.entity",
+            "components[0].node.style.opacity",
+            "components[0].node.style.gradient.stops",
+            "components[1].node",
+            "nodes[0].overrides.nope",
+            "nodes[1].component",
+            "nodes[2].points",
+            "animations[0].tracks[1].property",
+            "animations[0].tracks[2].keys[0].value",
+        ] {
+            assert!(at.contains(&want), "{want} in {at:?}");
+        }
+        // The anchor inside a frame is fine; so is the instance's widget
+        // in a track, and the bind (it follows entities).
+        assert!(
+            !at.iter().any(|a| a.contains("children[0].anchor")),
+            "{at:?}"
+        );
+        assert!(!at.contains(&"animations[0].tracks[3].target"), "{at:?}");
+        assert!(!at.contains(&"nodes[3].bind"), "{at:?}");
+        assert!(!c.failed(), "{:?}", c.problems);
+    }
+
+    #[test]
+    fn version_two_fields_are_known_fields() {
+        let json = r#"{"format": "automata-ui", "version": 2,
+          "nodes": [{"kind": "Rect", "style": {"fill": [1, 1, 1, 1], "glow": 2},
+                     "overrides": {"x": {"txt": "a"}}}],
+          "placement": {"mode": "world", "width": 2, "size": 3}}"#;
+        let c = check_text(json, Path::new("t.ui.json"));
+        let at: Vec<&str> = c.problems.iter().map(|p| p.at.as_str()).collect();
+        assert!(at.contains(&"nodes[0].style.glow"), "{at:?}");
+        assert!(at.contains(&"nodes[0].overrides.x.txt"), "{at:?}");
+        assert!(at.contains(&"placement.size"), "{at:?}");
+        assert!(!at.iter().any(|a| a.ends_with("style.fill")), "{at:?}");
     }
 }

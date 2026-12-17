@@ -270,6 +270,90 @@ impl Canvas {
         self.fill_path(&path, color);
     }
 
+    /// Fills triangles with a colour per corner (sRGB RGBA, blended
+    /// across each triangle): the UI editor draws styled widgets and
+    /// shapes with the same triangles the game does
+    /// ([`automata_renderer::vector`]). Respects the clip.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_precision_loss,
+        clippy::many_single_char_names
+    )]
+    pub fn fill_triangles(&mut self, tris: &[automata_renderer::vector::ColorTri]) {
+        let s = self.scale;
+        let (pw, ph) = (self.pixmap.width() as i32, self.pixmap.height() as i32);
+        let [cx0, cy0, cx1, cy1] = self.clip.unwrap_or([0, 0, pw, ph]);
+        let (cx0, cy0, cx1, cy1) = (cx0.max(0), cy0.max(0), cx1.min(pw), cy1.min(ph));
+        if cx1 <= cx0 || cy1 <= cy0 {
+            return;
+        }
+        let width = pw as usize;
+        let data = self.pixmap.data_mut();
+        let edge = |a: (f32, f32), b: (f32, f32), c: (f32, f32)| {
+            (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0)
+        };
+        for t in tris {
+            let mut p = [0; 3].map(|_| (0.0_f32, 0.0_f32));
+            let mut c = [[0.0_f32; 4]; 3];
+            for i in 0..3 {
+                p[i] = (t[i].pos[0] * s, t[i].pos[1] * s);
+                c[i] = t[i].color;
+            }
+            if !p.iter().all(|q| q.0.is_finite() && q.1.is_finite()) {
+                continue;
+            }
+            let mut area = edge(p[0], p[1], p[2]);
+            if area.abs() < 1e-6 {
+                continue;
+            }
+            if area < 0.0 {
+                p.swap(1, 2);
+                c.swap(1, 2);
+                area = -area;
+            }
+            let x0 = (p.iter().map(|q| q.0).fold(f32::MAX, f32::min).floor() as i32).max(cx0);
+            let x1 = (p.iter().map(|q| q.0).fold(f32::MIN, f32::max).ceil() as i32).min(cx1);
+            let y0 = (p.iter().map(|q| q.1).fold(f32::MAX, f32::min).floor() as i32).max(cy0);
+            let y1 = (p.iter().map(|q| q.1).fold(f32::MIN, f32::max).ceil() as i32).min(cy1);
+            // A pixel on a shared edge belongs to one triangle only.
+            let owns = |a: (f32, f32), b: (f32, f32)| {
+                let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+                dy < 0.0 || (dy == 0.0 && dx > 0.0)
+            };
+            let tl = [owns(p[1], p[2]), owns(p[2], p[0]), owns(p[0], p[1])];
+            for y in y0..y1 {
+                let py = y as f32 + 0.5;
+                for x in x0..x1 {
+                    let q = (x as f32 + 0.5, py);
+                    let w = [
+                        edge(p[1], p[2], q),
+                        edge(p[2], p[0], q),
+                        edge(p[0], p[1], q),
+                    ];
+                    if !(0..3).all(|i| w[i] > 0.0 || (w[i] == 0.0 && tl[i])) {
+                        continue;
+                    }
+                    let col: [f32; 4] = std::array::from_fn(|k| {
+                        (w[0] * c[0][k] + w[1] * c[1][k] + w[2] * c[2][k]) / area
+                    });
+                    let a = col[3].clamp(0.0, 1.0);
+                    if a <= 0.0 {
+                        continue;
+                    }
+                    let i = (y as usize * width + x as usize) * 4;
+                    let keep = 1.0 - a;
+                    for k in 0..3 {
+                        let src = col[k].clamp(0.0, 1.0) * a * 255.0;
+                        let dst = f32::from(data[i + k]);
+                        data[i + k] = (src + dst * keep).round().clamp(0.0, 255.0) as u8;
+                    }
+                    let dst = f32::from(data[i + 3]);
+                    data[i + 3] = (a * 255.0 + dst * keep).round().clamp(0.0, 255.0) as u8;
+                }
+            }
+        }
+    }
+
     /// Fills a circle.
     pub fn fill_circle(&mut self, cx: f32, cy: f32, r: f32, color: Color) {
         let Some(path) = PathBuilder::from_circle(cx, cy, r.max(0.1)) else {

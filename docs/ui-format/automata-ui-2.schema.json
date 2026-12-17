@@ -1,0 +1,1035 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/x017/automata/main/docs/ui-format/automata-ui-2.schema.json",
+  "title": "AUTOMATA UI document, version 2",
+  "description": "A UI screen or HUD for the AUTOMATA engine: ui/NAME.ui.json (or the same model in RON, ui/NAME.ui.ron). Oberon's UI editor and any other tool can write it; the game draws it and scripts reach its widgets by name with ctx.ui.screen(\"NAME\"). Version 2 adds styles, vector shapes, frames, components, placement in the world or over entities, and scene tracks; version 1 files are valid version 2 files. Spec: docs/wiki/oberon/ui-format.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "format": {
+      "const": "automata-ui",
+      "description": "What the file is. Left out: read as automata-ui."
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2,
+      "default": 1,
+      "description": "The version of the format it's written in (1 or 2). Readers refuse newer versions. Writers use 1 when nothing of version 2 is used."
+    },
+    "design_size": {
+      "type": "array",
+      "items": {
+        "type": "number",
+        "exclusiveMinimum": 0
+      },
+      "minItems": 2,
+      "maxItems": 2,
+      "default": [
+        1280,
+        720
+      ],
+      "description": "The screen size it's laid out for, [width, height]; scaled to fit any screen."
+    },
+    "hud": {
+      "type": "boolean",
+      "default": false,
+      "description": "A HUD: shown from the start, under every screen. Otherwise a screen, shown with ctx.ui.screens.show(name)."
+    },
+    "modal": {
+      "type": "boolean",
+      "default": true,
+      "description": "As a screen: blocks what's under it."
+    },
+    "pause": {
+      "type": "boolean",
+      "default": false,
+      "description": "As a screen: sets ctx.ui.screens.paused while shown."
+    },
+    "escape": {
+      "type": "boolean",
+      "default": true,
+      "description": "As a screen: Escape / the pad's B closes it."
+    },
+    "theme": {
+      "$ref": "#/$defs/theme"
+    },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/node"
+      },
+      "default": [],
+      "description": "The top-level nodes, drawn in order (later ones on top)."
+    },
+    "animations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/animation"
+      },
+      "default": [],
+      "description": "Animations scripts can play."
+    },
+    "show_animation": {
+      "type": "string",
+      "default": "",
+      "description": "Plays each time the screen shows (empty: none)."
+    },
+    "hide_animation": {
+      "type": "string",
+      "default": "",
+      "description": "Plays as the screen hides; it stays up, taking no clicks, until it ends (empty: none)."
+    },
+    "components": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/component"
+      },
+      "default": [],
+      "description": "Version 2. Reusable pieces of UI: Instance nodes copy them by name, with overrides."
+    },
+    "placement": {
+      "description": "Version 2. Where it's shown; left out or null: on the screen.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/placement"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "extensions": {
+      "$ref": "#/$defs/extensions"
+    },
+    "$schema": {
+      "type": "string",
+      "description": "This schema's URL, for editors."
+    }
+  },
+  "$defs": {
+    "node": {
+      "type": "object",
+      "description": "One widget or layout. Fields that don't apply to its kind are ignored; leave out any that are at their default.",
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "description": "What it is. Column, Row and Stack are layouts with children; Custom is drawn by the game's script (screen.on_draw(name, fn)). Version 2: Frame holds children placed freely (x, y or an anchor inside it); Rect, Ellipse, Line and Path are vector shapes drawn from their style; Instance copies a component. Lower case works too.",
+          "enum": [
+            "Column",
+            "Row",
+            "Stack",
+            "Label",
+            "Button",
+            "Toggle",
+            "Slider",
+            "Progress",
+            "Image",
+            "Space",
+            "Custom",
+            "Frame",
+            "Rect",
+            "Ellipse",
+            "Line",
+            "Path",
+            "Instance",
+            "column",
+            "row",
+            "stack",
+            "label",
+            "button",
+            "toggle",
+            "slider",
+            "progress",
+            "image",
+            "space",
+            "custom",
+            "frame",
+            "rect",
+            "ellipse",
+            "line",
+            "path",
+            "instance"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "default": "",
+          "description": "The name scripts use: ctx.ui.screen(\"hud\").set(name, value). Unique in the document."
+        },
+        "text": {
+          "type": "string",
+          "default": "",
+          "description": "A label's, button's or toggle's text; a progress bar's text ({value}, {max}, {percent} filled in); an image's file, from the project folder."
+        },
+        "anchor": {
+          "default": "",
+          "description": "Top-level nodes and a frame's children: where on the screen (or in the frame); empty: at x, y from the top left.",
+          "enum": [
+            "",
+            "top_left",
+            "top",
+            "top_right",
+            "left",
+            "center",
+            "right",
+            "bottom_left",
+            "bottom",
+            "bottom_right"
+          ]
+        },
+        "x": {
+          "type": "number",
+          "default": 0,
+          "description": "Top-level nodes: the position, or the margin from the anchor, in design units."
+        },
+        "y": {
+          "type": "number",
+          "default": 0,
+          "description": "See x."
+        },
+        "width": {
+          "description": "Size in design units; null: the kind's own, or from its layout.",
+          "default": null,
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "height": {
+          "description": "See width.",
+          "default": null,
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "gap": {
+          "type": "number",
+          "default": 10,
+          "description": "Layouts: space between children."
+        },
+        "padding": {
+          "type": "number",
+          "default": 0,
+          "description": "Layouts: space inside the edges."
+        },
+        "columns": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0,
+          "description": "Rows: equal cells (0: each child its own width)."
+        },
+        "panel": {
+          "type": "boolean",
+          "default": false,
+          "description": "Layouts: draw a panel behind the children."
+        },
+        "title": {
+          "type": "string",
+          "default": "",
+          "description": "Columns and rows with a panel: its title."
+        },
+        "size": {
+          "description": "Text size; null: the theme's.",
+          "default": null,
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "color": {
+          "description": "A label's text, a progress bar's fill, an image's tint, a panel's fill; null: the theme's.",
+          "default": null,
+          "anyOf": [
+            {
+              "$ref": "#/$defs/colour"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "align": {
+          "enum": [
+            "left",
+            "center",
+            "right"
+          ],
+          "default": "left",
+          "description": "Labels: how the text lines up."
+        },
+        "font": {
+          "type": "string",
+          "default": "",
+          "description": "Labels: a .ttf / .otf file in the project; empty: the theme's."
+        },
+        "value": {
+          "type": "number",
+          "default": 0,
+          "description": "Sliders and progress bars: the value; toggles: on when not 0."
+        },
+        "min": {
+          "type": "number",
+          "default": 0,
+          "description": "Sliders: the smallest value."
+        },
+        "max": {
+          "type": "number",
+          "default": 1,
+          "description": "Sliders and progress bars: the largest value."
+        },
+        "step": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0,
+          "description": "Sliders: values snap to this (0: no snapping)."
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "false: dimmed, and it never clicks."
+        },
+        "visible": {
+          "type": "boolean",
+          "default": true,
+          "description": "false: not drawn (scripts can show it with set_visible)."
+        },
+        "fit": {
+          "enum": [
+            "",
+            "stretch",
+            "contain",
+            "cover",
+            "slice",
+            "tile"
+          ],
+          "default": "",
+          "description": "Images: how the picture fills the box; empty: stretch, or slice when slice is set."
+        },
+        "region": {
+          "description": "Images: the part of the file to show, [x, y, width, height] in its pixels (a sprite sheet's cell); null: all of it.",
+          "default": null,
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "number"
+          },
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "slice": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0,
+          "description": "Images: a nine-slice border in the file's pixels; the corners keep their size and the edges stretch (0: none)."
+        },
+        "style": {
+          "description": "Version 2. How it looks: shapes are drawn from it; layouts and frames draw it as their panel, buttons and progress bars as their box, other widgets behind themselves.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/style"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "default": [],
+          "description": "Version 2. Path and Line: their points, [x, y] from the box's top left in design units. A path needs 3 or more; a line with none goes across its box."
+        },
+        "component": {
+          "type": "string",
+          "default": "",
+          "description": "Version 2. Instance: the component it copies."
+        },
+        "overrides": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/override"
+          },
+          "default": {},
+          "description": "Version 2. Instance: changes to its component's nodes, by their name (\"\": the component's root)."
+        },
+        "bind": {
+          "type": "string",
+          "default": "",
+          "description": "Version 2. In a document placed in the world or following entities: the entity attribute that gives this widget its value (\"name\": the entity's name)."
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/node"
+          },
+          "default": [],
+          "description": "Layouts and frames: what's inside."
+        },
+        "extensions": {
+          "$ref": "#/$defs/extensions"
+        }
+      }
+    },
+    "style": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Version 2: a node's look, as in a design tool. Leave out what's at its default.",
+      "properties": {
+        "fill": {
+          "description": "The fill colour; null: none (widgets keep their theme colour).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/colour"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "gradient": {
+          "description": "A gradient, drawn instead of fill.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/gradient"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "border": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0,
+          "description": "An inside border this wide (a line's thickness)."
+        },
+        "border_color": {
+          "description": "The border's colour; null: the theme's border.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/colour"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "radius": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0,
+          "description": "Corner radius."
+        },
+        "radii": {
+          "description": "Corner radii top-left, top-right, bottom-right, bottom-left, instead of radius.",
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": 0
+              },
+              "minItems": 4,
+              "maxItems": 4
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "shadow": {
+          "description": "A drop shadow.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/shadow"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1,
+          "description": "0 to 1; multiplies down to the node's children."
+        },
+        "blur": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0,
+          "description": "Layer blur: the fill's edge fades over this many design units."
+        }
+      }
+    },
+    "gradient": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stops"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "",
+            "linear",
+            "radial"
+          ],
+          "default": "",
+          "description": "linear (empty: linear) or radial, from the middle out."
+        },
+        "angle": {
+          "type": "number",
+          "default": 180,
+          "description": "Linear: degrees as CSS has them (90: left to right, 180: top to bottom)."
+        },
+        "stops": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/stop"
+          },
+          "minItems": 2,
+          "description": "Its colours, by position."
+        }
+      }
+    },
+    "stop": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "position",
+        "color"
+      ],
+      "properties": {
+        "position": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Where along the gradient."
+        },
+        "color": {
+          "$ref": "#/$defs/colour"
+        }
+      }
+    },
+    "shadow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "color"
+      ],
+      "properties": {
+        "x": {
+          "type": "number",
+          "default": 0,
+          "description": "How far right it's moved."
+        },
+        "y": {
+          "type": "number",
+          "default": 0,
+          "description": "How far down it's moved."
+        },
+        "blur": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0,
+          "description": "How soft its edge is."
+        },
+        "spread": {
+          "type": "number",
+          "default": 0,
+          "description": "How much bigger than the shape it is."
+        },
+        "color": {
+          "$ref": "#/$defs/colour"
+        }
+      }
+    },
+    "override": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What an instance changes in one node of its component; what's left out stays.",
+      "properties": {
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "color": {
+          "description": "The colour.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/colour"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "value": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "visible": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "enabled": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "style": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/style"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "component": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "node"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "What instances call it."
+        },
+        "node": {
+          "$ref": "#/$defs/node"
+        }
+      }
+    },
+    "placement": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "enum": [
+            "screen",
+            "world",
+            "follow"
+          ],
+          "default": "screen",
+          "description": "screen (menus, HUDs), world (a flat panel in the scene, clicked with the mouse) or follow (over entities: nameplates, health bars)."
+        },
+        "entity": {
+          "type": "string",
+          "default": "",
+          "description": "World: the entity it sits on (empty: the world). Follow: the entities followed, by name; * and ? match any letters."
+        },
+        "attribute": {
+          "type": "string",
+          "default": "",
+          "description": "Follow: only entities with this attribute (every one with it when entity is empty)."
+        },
+        "offset": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "default": [
+            0,
+            0,
+            0
+          ],
+          "description": "Metres from the entity (or the world's origin)."
+        },
+        "rotation": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "default": [
+            0,
+            0,
+            0
+          ],
+          "description": "World: the panel's turn in degrees; at 0 it faces +Z."
+        },
+        "width": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0,
+          "description": "World: the panel's width in metres; its height follows the design size's shape. 0: 2 metres."
+        },
+        "billboard": {
+          "type": "boolean",
+          "default": false,
+          "description": "World: it turns to face the camera."
+        },
+        "reach": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0,
+          "description": "World: clicks only from this close, in metres (0: anywhere). Follow: hidden farther away than this (0: never)."
+        },
+        "scale": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 1,
+          "description": "Follow: its size, times what a 1280 x 720 design would get on this screen (1: as designed)."
+        },
+        "pivot": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "default": [
+            0.5,
+            1
+          ],
+          "description": "Follow: the point of the design that sits on the entity, as fractions of the design size."
+        }
+      }
+    },
+    "theme": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Colours and text the document changes from the engine's theme; leave out the rest.",
+      "properties": {
+        "text": {
+          "description": "Labels and button text.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/colour"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "text_dim": {
+          "description": "Disabled text and hints.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/colour"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "panel": {
+          "description": "Panel backgrounds.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/colour"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "button": {
+          "description": "Buttons at rest.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/colour"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hover": {
+          "description": "Buttons under the cursor.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/colour"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "press": {
+          "description": "Buttons held down.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/colour"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "accent": {
+          "description": "Filled parts: progress, sliders, toggles that are on.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/colour"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "on_accent": {
+          "description": "Text on the accent.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/colour"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "track": {
+          "description": "Empty bars, slider tracks and toggle boxes.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/colour"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "border": {
+          "description": "The thin edge around buttons and panels.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/colour"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "focus": {
+          "description": "The keyboard focus ring.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/colour"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "text_size": {
+          "description": "Text height when a widget has no size (the engine's: 20).",
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "font": {
+          "description": "A .ttf / .otf file for every widget's text.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "animation": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "What scripts call it: screen.play(name)."
+        },
+        "looping": {
+          "type": "boolean",
+          "default": false,
+          "description": "Starts over when it ends."
+        },
+        "length": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0,
+          "description": "Seconds; 0: until the last key."
+        },
+        "tracks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/track"
+          },
+          "default": [],
+          "description": "What it moves."
+        }
+      }
+    },
+    "track": {
+      "type": "object",
+      "required": [
+        "property"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "target": {
+          "type": "string",
+          "default": "",
+          "description": "The widget's name; empty: the whole screen. Version 2 scene tracks: @camera, @sound, @event or @entity/NAME."
+        },
+        "property": {
+          "enum": [
+            "x",
+            "y",
+            "scale",
+            "rotation",
+            "opacity",
+            "value",
+            "color",
+            "shot",
+            "fov",
+            "play",
+            "emit",
+            "animation",
+            "visible"
+          ],
+          "description": "What moves: x and y offsets in design units, scale (1: as laid out), rotation in degrees clockwise, opacity 0 to 1, a widget's value, or its color. Scene tracks (version 2): @camera shot (an entity whose view the camera takes) and fov; @sound play (a file); @event emit (a name, seen with screen.fired(name)); @entity/NAME animation (a clip) and visible (1 or 0)."
+        },
+        "keys": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/key"
+          },
+          "default": [],
+          "description": "Its keys, by time."
+        }
+      }
+    },
+    "key": {
+      "type": "object",
+      "required": [
+        "time",
+        "value"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "time": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Seconds from the animation's start."
+        },
+        "value": {
+          "description": "The value there: a number, a colour for color tracks, or (version 2) a name for scene tracks that take one.",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "$ref": "#/$defs/colour"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "ease": {
+          "enum": [
+            "linear",
+            "step",
+            "smooth",
+            "in_sine",
+            "out_sine",
+            "in_out_sine",
+            "in_quad",
+            "out_quad",
+            "in_out_quad",
+            "in_cubic",
+            "out_cubic",
+            "in_out_cubic",
+            "in_quart",
+            "out_quart",
+            "in_out_quart",
+            "in_quint",
+            "out_quint",
+            "in_out_quint",
+            "in_expo",
+            "out_expo",
+            "in_out_expo",
+            "in_circ",
+            "out_circ",
+            "in_out_circ",
+            "in_back",
+            "out_back",
+            "in_out_back",
+            "in_elastic",
+            "out_elastic",
+            "in_out_elastic",
+            "in_bounce",
+            "out_bounce",
+            "in_out_bounce"
+          ],
+          "default": "linear",
+          "description": "How it moves on to the next key (empty or left out: linear)."
+        }
+      }
+    },
+    "colour": {
+      "type": "array",
+      "items": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "minItems": 4,
+      "maxItems": 4,
+      "description": "sRGB red, green, blue and alpha, each 0 to 1.",
+      "examples": [
+        [
+          1.0,
+          0.78,
+          0.3,
+          1.0
+        ]
+      ]
+    },
+    "extensions": {
+      "type": "object",
+      "description": "Other tools' data, kept as it is by Oberon and ignored by the game. Key it by your tool, starting with x- (\"x-mytool\"); put anything inside.",
+      "propertyNames": {
+        "pattern": "^x-[A-Za-z0-9._-]+$"
+      },
+      "default": {}
+    }
+  }
+}

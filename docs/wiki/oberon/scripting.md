@@ -210,7 +210,9 @@ for `entity` and `ctx`.
 | `ctx.hud.rounded_rect(x, y, width, height, radius, color=(1,1,1,1), border=None)` | A rectangle with round corners, centred on `(x, y)`: filled, or only its edge `border` thick |
 | `ctx.hud.circle(x, y, radius, color=(1,1,1,1), width=None)`, `ctx.hud.arc(x, y, radius, start, end, color=(1,1,1,1), width=None)` | A disc, or a ring `width` thick. An arc goes from `start` to `end` degrees, clockwise from the top: a pie slice, or with `width` a band (cooldowns, gauges) |
 | `ctx.hud.line(x1, y1, x2, y2, color=(1,1,1,1), width=2)`, `ctx.hud.polyline(points, color, width=2, closed=False)`, `ctx.hud.polygon(points, color)` | Lines, joined lines through `[(x, y), ...]`, and a filled shape through them that doesn't cross itself |
+| `ctx.hud.shape(kind, x, y, width, height, *, fill=(1,1,1,1), gradient=None, radius=0, border=0, border_color=(1,1,1,1), shadow=None, blur=0, opacity=1, points=None)` | A vector shape centred on `(x, y)`, styled like a design tool's: `kind` is `"rect"` (`radius` one number or four corners), `"ellipse"`, `"path"` (a closed, maybe concave shape through `points`) or `"line"` (through `points`). `points` are `[(x, y), ...]` from the box's top-left. `gradient={"kind": "linear" or "radial", "angle": 90, "stops": [(0, colour), (1, colour)]}` replaces the fill; `shadow={"x": 0, "y": 6, "blur": 16, "spread": 0, "color": (0, 0, 0, 0.5)}` |
 | `with ctx.hud.clip(x, y, width, height):` | Only what's drawn inside the box (top-left `x, y`) shows, for scrolling lists and bars that fill |
+| `with ctx.hud.warp(width, height, corners):` | What's drawn inside is bent as a flat picture in 3D looks: the box from `(0, 0)` to `(width, height)` lands on the four `corners` (top-left, top-right, bottom-right, bottom-left). With `ctx.camera.to_screen` it puts a sign on a wall; UI documents [placed in the world](ui-editor.md#in-the-world-and-over-entities) do it for you |
 | `ctx.hud.text("100%", x, y, size=24, color=(1,1,1,1), align="left", shadow=None, outline=None, font=None)` | Draw text this frame, in the built-in font or a [font file](#fonts) (see below) |
 | `ctx.hud.size`, `ctx.hud.center` | The game view's size in HUD units, and its centre |
 | `ctx.hud.scale` | Screen pixels per HUD unit: the player's `ctx.settings.ui_scale` (see [scaling](#scaling-to-any-screen)). Assign a number to fix it (`1` draws in raw pixels), or `None` to follow the setting again |
@@ -613,6 +615,8 @@ def update(entity, ctx):
 | `get(widget)` | Its value now: what `set` gave it, or what the player chose |
 | `clicked(widget)` | The button was clicked (or the toggle or slider used) the last time the document drew |
 | `changed(widget)` | The player changed the slider or toggle the last time it drew |
+| `fired(event)` | An [`@event` key](ui-format.md#scene-tracks) of one of its animations called `event` was passed the last time it drew (also published on the channel `ui:<event>`) |
+| `clicked_on(widget)` | In a document [over entities or in the world](ui-editor.md#in-the-world-and-over-entities): the `Entity` whose copy of the widget was clicked the last time it drew, or `None` |
 | `set_visible(widget, visible=True)`, `set_enabled(widget, enabled=True)` | Show or hide a widget (a column, row or stack hides its children too), and enable or dim one |
 | `on_draw(widget, fn)` | Draws a Custom widget: `fn(canvas)` runs each frame it shows, with a [`UiCanvas`](#drawing-your-own-widgets) its size whose `value` is what `set` gave it. Works as a decorator (`@screen.on_draw("radar")`); `None` stops it |
 | `play(animation, speed=1.0)`, `stop(animation=None)`, `playing(animation=None)` | Play one of the document's [animations](ui-editor.md#animations) from the start (`speed=-1` plays it backwards), stop it (or all of them) and put back what it moved, and ask whether it's running |
@@ -641,10 +645,19 @@ def update(entity, ctx):
 - **Completions:** in Oberon's code editor, `screen("` offers the
   project's documents, and `set("`, `clicked("`, `on_draw("` and
   `play("` offer that document's widgets and animations.
+- **Components:** an instance's parts are named `instance.part`
+  (`set("play.label", "Go")`), and a click on any part also counts as
+  `clicked("play")`.
+- **Scene keys** in a document's animations (`@camera`, `@sound`,
+  `@entity/…`) move the camera, play sounds and entity clips as the
+  animation passes them, in the same frame as the scripts' writes.
 - **Mixing:** `ui.screen(name)` is still truthy while the screen is shown,
   so a script can draw extra widgets onto a document's screen with
   `if ui.screen("pause"): ...`.
 
+`examples/oberon/starfall_title` is a title menu over its live level:
+camera shots in the menu's animations, nameplates over every lantern,
+and a sign on a gate clicked in the world.
 `examples/oberon/shape_signal` is a game whose title screen, HUD and
 results screen are all documents. Its script only calls `set`, `clicked`
 and `changed`. `examples/oberon/control_room` adds a nine-sliced frame
