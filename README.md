@@ -18,7 +18,7 @@ Everything still to build, phased and in order, is in
 
 ## Status
 
-**Version 0.1.8** ✅: every phase on the [roadmap](ROADMAP.md) is done
+**Version 0.1.9** ✅: every phase on the [roadmap](ROADMAP.md) is done
 (92 phases in twelve tracks, from graphics and animation to multiplayer,
 cutscenes, effects and streamed worlds). See [`CHANGELOG.md`](CHANGELOG.md)
 for what's in it and for how version numbers count.
@@ -66,6 +66,8 @@ Play. Oberon also has these:
   fog, with one-click test scenes
 - **scene cameras** with frustums and a live preview
 - a built-in code editor with completion and LSP
+- **Oberon Studio** (`oberon studio`), a separate Figma-style designer for
+  game menus and HUDs that comes with it ([Oberon Studio](docs/wiki/oberon/studio.md))
 
 Start with the [tutorials](docs/wiki/tutorials/README.md) or the
 [Oberon manual](docs/wiki/oberon/README.md). The landing page is in
@@ -101,7 +103,7 @@ wheel repair.
 
 ```console
 $ cargo run -p automata-core            # opens a 1280x720 window (Esc quits)
-INFO automata_core: automata initialized title="AUTOMATA" version="0.1.8"
+INFO automata_core: automata initialized title="AUTOMATA" version="0.1.9"
 INFO automata_core::app: entering main loop mode=Windowed(...)
 INFO automata_renderer: GPU adapter selected ...
 INFO automata_renderer: surface configured ...

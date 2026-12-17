@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Oberon Studio · AUTOMATA docs</title>
+<meta name="description" content="Oberon Studio is a design tool for your game&#x27;s menus and HUDs, laid out like Figma: layers on the left, an infinite canvas with a floating toolbar in the middle, and Design and Game tabs on the…">
+<meta name="theme-color" content="#0a0a09">
+<link rel="preload" href="../../fonts/Doto-900.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../../fonts/DepartureMono-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../../site.css">
+<link rel="stylesheet" href="../_static/docs.css">
+<script>window.DOCS_ROOT = "../";</script>
+<script defer src="../_static/search-index.js"></script>
+<script defer src="../../dither.js"></script>
+<script defer src="../_static/docs.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar">
+  <button class="menu" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="sidebar">
+    <svg viewBox="0 0 7 7" shape-rendering="crispEdges" aria-hidden="true"><path d="M0 1h7v1H0zM0 3h7v1H0zM0 5h7v1H0z" fill="currentColor"/></svg>
+  </button>
+  <a class="brand" href="../../index.html" aria-label="AUTOMATA home">
+    <span class="glider" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>AUTOMATA
+  </a>
+  <a class="brand crumb-link" href="../index.html"><span class="crumb">Docs</span></a>
+  <div class="search" role="search">
+    <svg viewBox="0 0 7 7" shape-rendering="crispEdges" aria-hidden="true"><path d="M1 0h3v1H1zM0 1h1v3H0zM4 1h1v3H4zM1 4h3v1H1zM5 5h1v1H5zM6 6h1v1H6z" fill="currentColor"/></svg>
+    <input id="search" type="search" placeholder="Search docs" autocomplete="off" spellcheck="false" aria-label="Search docs" aria-controls="results" aria-autocomplete="list">
+    <kbd>/</kbd>
+    <ul id="results" role="listbox" hidden></ul>
+  </div>
+  <nav class="topnav" aria-label="Site">
+    <a href="../tutorials/index.html">Tutorials</a>
+    <a href="../api-reference.html">API</a>
+    <a href="../oberon/installing.html">Install</a>
+    <a class="gh" href="https://github.com/x017/automata" rel="noopener">GitHub</a>
+  </nav>
+</header>
+<div class="layout">
+  <nav class="sidebar" id="sidebar" aria-label="Documentation"><div class="nav-group"><h2><span class="n">01</span> Start</h2><ul><li><a href="../index.html">Overview</a></li><li><a href="../getting-started.html">Getting started</a></li><li><a href="../tutorials/first-game.html">Your first game in 30 minutes</a></li><li><a href="../tutorials/index.html">All tutorials</a></li></ul></div><div class="nav-group"><h2><span class="n">02</span> Tutorials</h2><ul><li><a href="../tutorials/first-scene.html">Your first scene</a></li><li><a href="../tutorials/coin-collector.html">Coin collector</a></li><li><a href="../tutorials/third-person-camera.html">Third-person camera</a></li><li><a href="../tutorials/camera-rail.html">Camera rail &amp; intro shot</a></li><li><a href="../tutorials/lighting-and-mood.html">Lighting &amp; mood</a></li><li><a href="../tutorials/oberon-to-python.html">From Oberon to Python</a></li><li><a href="../tutorials/fps.html">A first-person shooter</a></li><li><a href="../tutorials/platformer.html">A 2D platformer</a></li><li><a href="../zero-to-hero.html">Zero to hero (Python)</a></li></ul></div><div class="nav-group"><h2><span class="n">03</span> Oberon</h2><ul><li><a href="index.html">Introduction</a></li><li><a href="interface.html">The interface</a></li><li><a href="installing.html">Installing Oberon</a></li><li><a href="command-line.html">The oberon command</a></li><li><a href="tools-and-json.html">Tools, JSON &amp; headless runs</a></li><li><a href="editor-link.html">The editor link</a></li><li><a href="puck.html">AI assistants (Puck)</a></li><li><a href="puck-setup.html">Setting up Puck</a></li><li><a href="scripting.html">Scripting</a></li><li><a href="cameras.html">Cameras</a></li><li><a href="graphics.html">Graphics</a></li><li><a href="code-editor.html">The code editor</a></li><li><a href="ui-editor.html">The UI editor</a></li><li><a href="studio.html" aria-current="page">Oberon Studio</a></li><li><a href="ui-format.html">The UI format</a></li><li><a href="materials.html">Materials</a></li><li><a href="shaders.html">Custom shaders</a></li><li><a href="models.html">Models</a></li><li><a href="animation-graphs.html">Animation graphs</a></li><li><a href="keyframe-clips.html">Keyframe clips</a></li><li><a href="cutscenes.html">Cutscenes</a></li><li><a href="attachments-and-ik.html">Attachments &amp; IK</a></li><li><a href="ragdolls.html">Ragdolls</a></li><li><a href="navigation.html">Navigation</a></li><li><a href="ai.html">AI</a></li><li><a href="2d.html">2D games</a></li><li><a href="blockout.html">Blockout</a></li><li><a href="modular-snapping.html">Modular snapping</a></li><li><a href="terrain.html">Terrain</a></li><li><a href="foliage.html">Grass &amp; foliage</a></li><li><a href="prefab-brush.html">Prefab brush</a></li><li><a href="audio.html">Audio</a></li><li><a href="video.html">Video</a></li><li><a href="prefabs-and-attributes.html">Prefabs &amp; attributes</a></li><li><a href="multiplayer.html">Multiplayer</a></li><li><a href="editor-workflow.html">Editor workflow</a></li><li><a href="exporting.html">Exporting your game</a></li><li><a href="steam.html">Steam</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li></ul></div><div class="nav-group"><h2><span class="n">04</span> Python guides</h2><ul><li><a href="../guides/game-loop.html">The game loop</a></li><li><a href="../guides/scenes-and-entities.html">Scenes &amp; entities</a></li><li><a href="../guides/rendering-and-lights.html">Rendering &amp; lights</a></li><li><a href="../guides/grass-and-foliage.html">Grass &amp; foliage</a></li><li><a href="../guides/cameras.html">Cameras</a></li><li><a href="../guides/input.html">Input</a></li><li><a href="../guides/touch-controls.html">Touch controls</a></li><li><a href="../guides/physics.html">Physics</a></li><li><a href="../guides/events-and-resources.html">Events &amp; resources</a></li><li><a href="../guides/oop-style.html">OOP style</a></li><li><a href="../guides/scene-files.html">Scene files</a></li><li><a href="../guides/world-streaming.html">Big worlds</a></li><li><a href="../guides/bigger-games.html">Bigger games</a></li><li><a href="../guides/project-structure.html">Project structure</a></li><li><a href="../guides/testing.html">Testing</a></li><li><a href="../guides/performance.html">Performance</a></li></ul></div><div class="nav-group"><h2><span class="n">05</span> Reference</h2><ul><li><a href="../api-reference.html">API reference</a></li><li><a href="../cookbook.html">Cookbook</a></li></ul></div><div class="nav-group"><h2><span class="n">06</span> Engine</h2><ul><li><a href="../engine/architecture.html">Architecture</a></li><li><a href="../engine/development.html">Development</a></li><li><a href="../engine/api.html">API design</a></li><li><a href="../engine/oberon-design.html">Oberon design</a></li></ul></div></nav>
+  <main id="content" class="article">
+    <p class="label crumbs"><span class="n">03</span> Oberon</p>
+    <article class="prose">
+<h1>Oberon Studio</h1>
+<p><strong>Oberon Studio</strong> is a design tool for your game's menus and HUDs, laid out
+like Figma: layers on the left, an infinite canvas with a floating toolbar
+in the middle, and <strong>Design</strong> and <strong>Game</strong> tabs on the right. It's a
+separate program that comes with Oberon (<code>oberon-studio</code>). It draws
+everything with the game's own UI code, so what you design is what the game
+shows, and it works offline.</p>
+<p>It works on the same files as Oberon's <a href="ui-editor.html">UI editor</a>: the
+project's <code>ui/</code> folder, in the <a href="ui-format.html">universal UI format</a>. Use
+whichever you like, or both at once. Each picks up the other's saved
+changes within a second.</p>
+<p><img src="../../../assets/ui/studio.png" alt="Oberon Studio with Starfall Title open: the layers of four screens on the left, the title screen selected on the canvas, and its design size and widget theme on the right" loading="lazy" decoding="async"></p>
+<h2 id="opening-it">Opening it<a class="anchor" href="#opening-it" aria-label="Link to this section">#</a></h2>
+<ul><li>From Oberon: <strong>Window ▸ Oberon Studio (UI Designer)</strong> opens the project
+you're editing.</li><li>From a terminal: <code>oberon studio</code> in a project folder, or
+<code>oberon studio path/to/project</code> (<code>oberon-studio</code> works too).</li><li>From the desktop: the installers add an <strong>Oberon Studio</strong> menu entry
+(Linux) or Start menu shortcut (Windows) next to Oberon's.</li></ul>
+<p>A UI document can be passed instead of a folder (`oberon studio
+ui/title.ui.json`). Studio opens the project around it.</p>
+<h2 id="the-file-is-your-ui-folder">The file is your <code>ui/</code> folder<a class="anchor" href="#the-file-is-your-ui-folder" aria-label="Link to this section">#</a></h2>
+<p>Studio treats the project's <code>ui/</code> folder as one design file:</p>
+<div class="table"><table><thead><tr><th>Studio</th><th>On disk</th></tr></thead><tbody><tr><td>A <strong>frame</strong> on the canvas</td><td>A screen: <code>ui/&lt;name&gt;.ui.json</code> (or <code>.ui.ron</code>, kept in its spelling)</td></tr><tr><td>The <strong>Screens</strong> page</td><td>The screens directly in <code>ui/</code></td></tr><tr><td>Any other <strong>page</strong></td><td>A subfolder: page <code>menus</code> holds <code>ui/menus/*.ui.json</code>, which scripts call <code>&quot;menus/pause&quot;</code></td></tr><tr><td>A frame's place on the canvas</td><td><code>extensions.studio</code> in its file, which the game ignores</td></tr><tr><td><strong>Loose layers</strong> (shapes drawn outside every frame)</td><td><code>.oberon/studio/&lt;page&gt;.scratch.ui.json</code>, never loaded by the game</td></tr></tbody></table></div>
+<p><strong>Changes save by themselves</strong> about half a second after you stop. The
+title bar shows a dot while something is unsaved, and <strong>Ctrl+S</strong> saves at
+once. Closing the window saves too. Files changed elsewhere (in Oberon, in
+a text editor, by git) reload within a second.</p>
+<p>Opening a project changes nothing. Frames that have never been moved are
+laid out in a row, and only frames you move get a position written to
+their file.</p>
+<p>A deleted screen, or the old file of a renamed one, goes to
+<code>.oberon/studio/trash/</code> instead of disappearing. After a rename, Studio
+reminds you of the name scripts use now (<code>ctx.ui.screen(&quot;&lt;name&gt;&quot;)</code>).</p>
+<h2 id="tools">Tools<a class="anchor" href="#tools" aria-label="Link to this section">#</a></h2>
+<div class="table"><table><thead><tr><th>Tool</th><th>Key</th><th>What it does</th></tr></thead><tbody><tr><td>Move</td><td>V</td><td>Select, move and resize</td></tr><tr><td>Hand</td><td>H, or hold Space</td><td>Pan the canvas</td></tr><tr><td>Frame</td><td>F or A</td><td>Drag on empty canvas to make a new screen; inside a frame, to make a frame layer</td></tr><tr><td>Rectangle, Ellipse, Line</td><td>R, O, L</td><td>Vector shapes (Shift keeps squares, circles and 45° lines)</td></tr><tr><td>Pen</td><td>P</td><td>Click points for a path; Enter, a double-click or a click on the first point ends it</td></tr><tr><td>Text</td><td>T</td><td>Click to add a label and type</td></tr><tr><td>Button</td><td>B</td><td>Add a button widget</td></tr></tbody></table></div>
+<p>After drawing, the tool goes back to Move, as in Figma. New frames are
+white, shapes light grey, lines get a 2 px black stroke, and text is black
+on light backgrounds. New widgets get a free name (<code>button</code>,
+<code>button_2</code>…), because scripts find widgets by name.</p>
+<h2 id="selecting-and-editing">Selecting and editing<a class="anchor" href="#selecting-and-editing" aria-label="Link to this section">#</a></h2>
+<ul><li><strong>A click</strong> selects a top-level layer, or a sibling of what's selected.
+<strong>Double-click</strong> goes one level deeper, or edits a text. <strong>Ctrl+click</strong>
+selects the deepest layer under the pointer. <strong>Esc</strong> selects the parent.
+<strong>Shift+click</strong> adds to the selection, and dragging on empty canvas
+selects every layer the box touches.</li><li><strong>Drag</strong> to move, with snapping to edges, centres and other layers, and
+red guides and distances. <strong>Alt+drag</strong> moves a copy. Drag the handles to
+resize.</li><li><strong>Right-click</strong> opens the context menu: copy and paste, z-order, group,
+auto layout, components, show/hide, lock and rename.</li><li>The <strong>layers panel</strong> shows every page's frames and layers, top layer
+first. Drag rows to reorder or re-parent them. Click the eye to hide a
+layer and the lock to lock it. Double-click a row to rename it.</li></ul>
+<h2 id="the-design-tab">The Design tab<a class="anchor" href="#the-design-tab" aria-label="Link to this section">#</a></h2>
+<p>What it shows depends on the selection:</p>
+<ul><li><strong>A frame (screen):</strong> a size preset (HD 1280×720, Full HD, phone…), its
+position on the canvas, and its <strong>design size</strong>, which the game scales to
+fit any window. Below that is the screen's <strong>widget theme</strong>: text,
+panel, button, accent, focus and other colours, plus the text size.</li><li><strong>Any layer:</strong> align buttons, <strong>Position</strong> (X, Y and <strong>constraints</strong>,
+meaning which edges it keeps its distance to when the screen changes
+size), <strong>Layout</strong> (width and height, empty means hug the content, and
+<strong>auto layout</strong> as a column, row or stack with gap and padding),
+<strong>Appearance</strong> (opacity, corner radius), <strong>Fill</strong> (solid or gradient),
+<strong>Stroke</strong>, and <strong>Effects</strong> (shadow, blur).</li><li><strong>Text, images and bars</strong> add their own sections: the text, size, font
+and alignment; the image file, fit and nine-slice; a bar's value range.</li><li><strong>An instance</strong> of a component shows the component, <strong>Detach</strong> and
+<strong>Reset</strong>, and the texts you can change in this copy.</li></ul>
+<h2 id="components">Components<a class="anchor" href="#components" aria-label="Link to this section">#</a></h2>
+<p><strong>Ctrl+Alt+K</strong> turns the selection into a component of its screen, and
+the original becomes its first instance. The <strong>Assets</strong> tab lists every
+component on the page, with a preview and a search box. Drag one onto a
+frame to place an instance. When it comes from another screen, the
+component is copied into that screen, since components live in their
+document. <strong>Go to main component</strong> and <strong>Detach instance</strong> are on the
+context menu, and <strong>Ctrl+Alt+B</strong> detaches too.</p>
+<h2 id="the-game-tab">The Game tab<a class="anchor" href="#the-game-tab" aria-label="Link to this section">#</a></h2>
+<p>This is where the design meets the game:</p>
+<ul><li><strong>Widget:</strong> its name, whether it starts shown and enabled, a <strong>bind</strong>
+(in a document over entities: the entity attribute it shows, like
+<code>health</code>), and the line of script that reaches it. For a widget inside an
+instance, that's the <code>&lt;instance&gt;.&lt;widget&gt;</code> name the game uses. Click
+<strong>Copy</strong> to copy the line.</li><li><strong>Screen:</strong> whether it's a <strong>screen</strong> that scripts show and hide, or a
+<strong>HUD</strong> that's always there. Also whether it's modal, pauses the game,
+or closes with Escape / Back, plus the animations it plays when shown and
+hidden.</li><li><strong>Shown on:</strong> <strong>the screen</strong>, <strong>in the world</strong> (a panel on an entity,
+with width, reach and billboard settings), or <strong>over entities</strong>
+(nameplates and health bars on every entity with an attribute, with
+offset, scale and pivot). These are the same
+<a href="ui-editor.html#in-the-world-and-over-entities">placements</a> Oberon's UI
+editor makes.</li><li><strong>Open in Oberon to play it live:</strong> opens the project in Oberon. Press
+Play there and screens you change in Studio update in the running game
+within a second. <strong>Play game</strong> in the top bar starts the game on its own
+(<code>oberon run</code>) with the screens as they're saved.</li></ul>
+<h2 id="keys">Keys<a class="anchor" href="#keys" aria-label="Link to this section">#</a></h2>
+<p>On macOS, use Cmd for Ctrl.</p>
+<div class="table"><table><thead><tr><th>Keys</th><th>Action</th></tr></thead><tbody><tr><td>Ctrl+Z / Ctrl+Shift+Z or Ctrl+Y</td><td>Undo / redo (each page has its own history)</td></tr><tr><td>Ctrl+C / Ctrl+X / Ctrl+V</td><td>Copy / cut / paste</td></tr><tr><td>Ctrl+D</td><td>Duplicate</td></tr><tr><td>Delete / Backspace</td><td>Delete</td></tr><tr><td>Ctrl+A</td><td>Select all</td></tr><tr><td>Ctrl+G / Ctrl+Shift+G</td><td>Group / ungroup</td></tr><tr><td>Shift+A</td><td>Add auto layout</td></tr><tr><td>Ctrl+Alt+K / Ctrl+Alt+B</td><td>Make a component / detach an instance</td></tr><tr><td>Ctrl+] / Ctrl+[ (with Shift: to the front / back)</td><td>Bring forward / send backward</td></tr><tr><td>Ctrl+Shift+H / Ctrl+Shift+L</td><td>Show or hide / lock or unlock</td></tr><tr><td>Ctrl+R or F2</td><td>Rename</td></tr><tr><td>Alt+A, H, D / Alt+W, V, S</td><td>Align left, centre, right / top, middle, bottom</td></tr><tr><td>← → ↑ ↓ (Shift: by 10)</td><td>Nudge</td></tr><tr><td>Enter / Shift+Enter, Tab / Shift+Tab</td><td>Select children / parent, next / previous sibling</td></tr><tr><td>Shift+1 / Shift+2 / Shift+0</td><td>Zoom to fit / to the selection / to 100%</td></tr><tr><td>Ctrl+wheel, pinch, Ctrl+= / Ctrl+-</td><td>Zoom</td></tr><tr><td>Wheel, Space+drag, middle-drag</td><td>Pan</td></tr><tr><td>Ctrl+\\</td><td>Hide or show the panels</td></tr><tr><td>Ctrl+S</td><td>Save now</td></tr></tbody></table></div>
+<h2 id="for-tools-and-ci">For tools and CI<a class="anchor" href="#for-tools-and-ci" aria-label="Link to this section">#</a></h2>
+<p><code>oberon-studio --screenshot out.png [--size 1440x900] [FOLDER]</code> draws the
+window into a PNG without opening one, and writes nothing to the project.
+<code>--version</code> prints the version.</p>
+<h2 id="still-to-come">Still to come<a class="anchor" href="#still-to-come" aria-label="Link to this section">#</a></h2>
+<p>Studio is shipping in phases. Already in this first phase: design, the
+game settings above, and the shared files. Next, roughly in this order:</p>
+<ul><li>a <strong>Prototype</strong> tab: links between frames ("on click, open screen…")
+and other no-code actions (play an animation, fire an event, set a
+setting);</li><li>a <strong>live link</strong> to Play in Oberon: click a menu in the running game to
+select it in Studio;</li><li>the <strong>real game scene</strong> behind frames (a camera shot), with world panels
+and entity UIs previewed on their entities;</li><li><strong>variants</strong>, colour and text <strong>styles</strong>, and <strong>variables</strong>;</li><li>editing <strong>animations and scene keys</strong> in Studio (Oberon's UI editor has
+them now).</li></ul>
+    </article>
+    <footer class="pager"><a class="prev" href="ui-editor.html"><small>Previous</small>The UI editor</a><a class="next" href="ui-format.html"><small>Next</small>The UI format</a></footer>
+    <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/oberon/studio.md" rel="noopener">Edit this page on GitHub</a></p>
+  </main>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#opening-it">Opening it</a></li><li class="l2"><a href="#the-file-is-your-ui-folder">The file is your ui/ folder</a></li><li class="l2"><a href="#tools">Tools</a></li><li class="l2"><a href="#selecting-and-editing">Selecting and editing</a></li><li class="l2"><a href="#the-design-tab">The Design tab</a></li><li class="l2"><a href="#components">Components</a></li><li class="l2"><a href="#the-game-tab">The Game tab</a></li><li class="l2"><a href="#keys">Keys</a></li><li class="l2"><a href="#for-tools-and-ci">For tools and CI</a></li><li class="l2"><a href="#still-to-come">Still to come</a></li></ul></nav></aside>
+</div>
+</body>
+</html>

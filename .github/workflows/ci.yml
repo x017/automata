@@ -265,6 +265,17 @@ jobs:
           pip install jsonschema
           python scripts/check_ui_format.py --oberon target/release/oberon
 
+      # Oberon Studio, the separate UI designer, opens a real project's ui/
+      # and draws it without a window, writing nothing to the project.
+      - name: Oberon Studio (draws Starfall Title, changes nothing)
+        run: |
+          cargo build --release -p oberon-studio
+          ./target/release/oberon-studio --version
+          ./target/release/oberon-studio --screenshot "$RUNNER_TEMP/studio.png" examples/oberon/starfall_title
+          test -s "$RUNNER_TEMP/studio.png"
+          test ! -e examples/oberon/starfall_title/.oberon
+          git diff --exit-code -- examples/oberon/starfall_title
+
   # Puck, the MCP server (tools/puck): a self-contained package, driven by a
   # real MCP client against the real engine (oberon + the automata wheel).
   puck:

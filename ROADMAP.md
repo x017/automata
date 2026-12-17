@@ -1020,6 +1020,12 @@ Added in 0.1.8: placed documents drawn in Oberon's scene view while
 editing (View ▸ Show UI in Scene), keyboard and gamepad focus for world
 panels and entity UIs, and Starfall's Options screen.
 
+Added in 0.1.9: **Oberon Studio** (`oberon studio`), a separate,
+Figma-style designer for the same `ui/` files: every screen is a frame on
+one canvas, every subfolder a page, with components, auto layout and
+constraints, and the game's settings (names, binds, screen options,
+placement). Its later phases are in [`NEXT_PLANS.md`](NEXT_PLANS.md) #15.
+
 ### D5. Material assets and editor ✅ M
 `.mat.ron` material files shared across entities, with texture slots for
 primitives too; an Oberon material editor with a live preview; drag a

@@ -170,6 +170,8 @@ pub enum UiAction {
     ShowFiles,
     /// Open the Settings dialog.
     Settings,
+    /// Open the project's UI in Oberon Studio (the separate UI designer).
+    OpenStudio,
     /// Open the command palette.
     CommandPalette,
     /// Open Find Script (scripts by name).
@@ -775,6 +777,13 @@ impl Ui {
                         true,
                     ),
                     MenuItem::separator(),
+                    MenuItem::ui(
+                        "Oberon Studio (UI Designer)",
+                        "",
+                        UiAction::OpenStudio,
+                        true,
+                    ),
+                    MenuItem::separator(),
                     MenuItem::ui("Reset Layout", "", UiAction::ResetLayout, true),
                     MenuItem::separator(),
                     MenuItem::header(format!(
@@ -1192,6 +1201,21 @@ impl Ui {
                 self.open_settings_page(super::settings::SettingsPage::Build);
             }
             UiAction::Settings => self.open_settings(),
+            UiAction::OpenStudio => {
+                // The scene's project (Studio finds it from the scene file).
+                let target = doc
+                    .path
+                    .as_deref()
+                    .map(|p| crate::pyenv::project_root(p).unwrap_or_else(|| p.to_path_buf()))
+                    .or_else(|| std::env::current_dir().ok());
+                match crate::cli::launch_studio(target.as_deref()) {
+                    Ok(()) => self.log(
+                        super::LogLevel::Info,
+                        "Opened Oberon Studio: its edits to ui/ show here as they save",
+                    ),
+                    Err(e) => self.log(super::LogLevel::Error, e),
+                }
+            }
             UiAction::CommandPalette => self.open_palette(doc),
             UiAction::QuickOpen => self.open_quick_open(doc),
             UiAction::SearchScripts => {

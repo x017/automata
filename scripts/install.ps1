@@ -17,7 +17,8 @@ What it makes (nothing needs administrator rights):
     versions\<version>\     the unpacked download (oberon.exe, python\, wheels\)
     current\                a junction to the version in use (on your PATH)
     install.json            what this script did, for `oberon self`
-  Start menu\Programs\Oberon.lnk, and an entry in Settings > Apps.
+  Start menu\Programs\Oberon.lnk (and Oberon Studio.lnk, the UI designer),
+  and an entry in Settings > Apps.
 
 Updating installs the new version next to the old one and switches
 `current`; the two newest are kept. Your projects are never touched;
@@ -156,6 +157,9 @@ param(
     function Get-StartMenuShortcut {
         return Join-Path ([Environment]::GetFolderPath('Programs')) 'Oberon.lnk'
     }
+    function Get-StudioShortcut {
+        return Join-Path ([Environment]::GetFolderPath('Programs')) 'Oberon Studio.lnk'
+    }
 
     # --- where ------------------------------------------------------------
 
@@ -195,13 +199,16 @@ param(
         Remove-UserPath $pathDir
         Remove-UserPath $currentDir
         if ($customBin) {
-            $shim = Join-Path $pathDir 'oberon.cmd'
-            if ((Test-Path -LiteralPath $shim) -and (Select-String -LiteralPath $shim -Pattern $installDir -SimpleMatch -Quiet)) {
-                Remove-Item -LiteralPath $shim -Force
+            foreach ($name in @('oberon.cmd', 'oberon-studio.cmd')) {
+                $shim = Join-Path $pathDir $name
+                if ((Test-Path -LiteralPath $shim) -and (Select-String -LiteralPath $shim -Pattern $installDir -SimpleMatch -Quiet)) {
+                    Remove-Item -LiteralPath $shim -Force
+                }
             }
         }
-        $lnk = Get-StartMenuShortcut
-        if (Test-Path -LiteralPath $lnk) { Remove-Item -LiteralPath $lnk -Force }
+        foreach ($lnk in @((Get-StartMenuShortcut), (Get-StudioShortcut))) {
+            if (Test-Path -LiteralPath $lnk) { Remove-Item -LiteralPath $lnk -Force }
+        }
         if (Test-Path $AppsKey) { Remove-Item $AppsKey -Recurse -Force }
         Remove-Junction $currentDir
         try {
@@ -360,6 +367,9 @@ param(
             New-Item -ItemType Directory -Path $pathDir -Force | Out-Null
             $command = Join-Path $pathDir 'oberon.cmd'
             [IO.File]::WriteAllText($command, "@echo off`r`n`"$currentDir\oberon.exe`" %*`r`n")
+            if (Test-Path -LiteralPath (Join-Path $currentDir 'oberon-studio.exe')) {
+                [IO.File]::WriteAllText((Join-Path $pathDir 'oberon-studio.cmd'), "@echo off`r`n`"$currentDir\oberon-studio.exe`" %*`r`n")
+            }
         }
         $pathFiles = @()
         $wasOnPath = Test-OnUserPath $pathDir
@@ -384,6 +394,20 @@ param(
             if (Test-Path -LiteralPath $icon) { $link.IconLocation = "$icon,0" } else { $link.IconLocation = "$(Join-Path $currentDir 'oberon.exe'),0" }
             $link.Save()
             $shortcuts = @($lnk)
+            # Oberon Studio, the UI designer, comes in the same download.
+            $studioLnk = Get-StudioShortcut
+            $studioExe = Join-Path $currentDir 'oberon-studio.exe'
+            if (Test-Path -LiteralPath $studioExe) {
+                $link = $shell.CreateShortcut($studioLnk)
+                $link.TargetPath = $studioExe
+                $link.WorkingDirectory = $env:USERPROFILE
+                $link.Description = 'Design game menus and HUDs for AUTOMATA'
+                $link.IconLocation = "$studioExe,0"
+                $link.Save()
+                $shortcuts += $studioLnk
+            } elseif (Test-Path -LiteralPath $studioLnk) {
+                Remove-Item -LiteralPath $studioLnk -Force
+            }
         }
 
         # Settings > Apps lists it, with Uninstall.

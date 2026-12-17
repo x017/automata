@@ -340,7 +340,7 @@ jobs:
       - name: Build oberon
         run: |
           set +e
-          cargo build --release -p oberon 2>&1 | tee build.log
+          cargo build --release -p oberon -p oberon-studio 2>&1 | tee build.log
           code=${PIPESTATUS[0]}
           if [ $code -ne 0 ]; then
             # Compiler errors as annotations: readable without the raw logs.
@@ -366,6 +366,9 @@ jobs:
           export PATH="$(echo "$PATH" | tr ':' '\n' | grep -vi python | paste -sd: -)"
           cd "$RUNNER_TEMP"
           "$OBERON" --version
+          # Oberon Studio comes in the bundle and draws without a window.
+          STUDIO="$PWD/dist/oberon/oberon-studio${{ matrix.target == 'windows' && '.exe' || '' }}"
+          "$STUDIO" --version
           "$OBERON" new mygame
           cd mygame
           "$OBERON" doctor
@@ -381,6 +384,9 @@ jobs:
           (cd ../flat && "$OBERON" test && "$OBERON" run --headless --frames 5)
           "$OBERON" new ../bare --template empty
           (cd ../bare && "$OBERON" test)
+          "$STUDIO" --screenshot "$RUNNER_TEMP/studio.png" --size 1280x800 .
+          test -s "$RUNNER_TEMP/studio.png"
+          test ! -e .oberon/studio   # opening it writes nothing
 
       - name: Completions and typo diagnostics in the new project
         timeout-minutes: 15
@@ -404,6 +410,9 @@ jobs:
           grep -q ">>> oberon" "$HOME/.profile"
           test -f "$HOME/.local/share/applications/oberon.desktop"
           grep -q "Icon=$ROOT/current/oberon.png" "$HOME/.local/share/applications/oberon.desktop"
+          test -f "$HOME/.local/share/applications/oberon-studio.desktop"
+          "$HOME/.local/bin/oberon-studio" --version
+          "$OB" studio --version
           "$OB" self --json | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['install']['root'] == sys.argv[1], d" "$ROOT"
           "$OB" pythons
           cd "$RUNNER_TEMP" && "$OB" new installed-game --template empty
@@ -411,7 +420,8 @@ jobs:
           grep -q "installed-game  ready" projects.txt
           (cd installed-game && "$OB" venv)
           "$OB" self uninstall -y
-          test ! -e "$ROOT" && test ! -e "$OB"
+          test ! -e "$ROOT" && test ! -e "$OB" && test ! -e "$HOME/.local/bin/oberon-studio"
+          test ! -e "$HOME/.local/share/applications/oberon-studio.desktop"
           if grep -q ">>> oberon" "$HOME/.profile"; then echo "::error::PATH block left in .profile"; exit 1; fi
           test -d installed-game   # projects are kept
 
@@ -468,6 +478,7 @@ jobs:
           $userPath = (Get-ItemProperty HKCU:\Environment).Path
           if ($userPath -notlike "*$root\current*") { throw "not on the user PATH: $userPath" }
           if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'Oberon.lnk'))) { throw 'no Start menu shortcut' }
+          if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'Oberon Studio.lnk'))) { throw 'no Oberon Studio shortcut' }
           if (-not (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Oberon')) { throw 'not in Settings > Apps' }
           $script:lastOut = & $ob self --json | Out-String
           $self = $script:lastOut | ConvertFrom-Json

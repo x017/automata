@@ -4,10 +4,14 @@
     python scripts/bundle_oberon.py --oberon target/release/oberon --out dist/oberon
     python scripts/bundle_oberon.py --oberon target/release/oberon.exe --out dist/oberon --archive
 
+``--studio`` adds Oberon Studio (the UI designer); by default it's the
+``oberon-studio`` next to the ``--oberon`` executable, when there is one.
+
 Produces::
 
     dist/oberon/
       oberon[.exe]   the editor and command line
+      oberon-studio[.exe]  Oberon Studio, the UI designer (`oberon studio`)
       python/        a standalone CPython (python-build-standalone)
       wheels/        automata-engine for that Python, basedpyright, pytest
                      and their dependencies
@@ -116,6 +120,8 @@ def build_wheel(python, wheels, features):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--oberon", type=Path, help="the oberon executable (default: build it)")
+    parser.add_argument("--studio", type=Path,
+                        help="the oberon-studio executable (default: next to --oberon, or build it)")
     parser.add_argument("--out", type=Path, default=ROOT / "dist" / "oberon")
     parser.add_argument("--python-archive", type=Path,
                         help="a python-build-standalone install_only tarball (default: download)")
@@ -133,6 +139,16 @@ def main():
         run(["cargo", "build", "--release", "-p", "oberon"], cwd=ROOT)
         oberon = ROOT / "target" / "release" / exe_name
     shutil.copy2(oberon, out / exe_name)
+    studio_name = "oberon-studio.exe" if sys.platform.startswith("win") else "oberon-studio"
+    studio = args.studio
+    if studio is None:
+        studio = Path(oberon).with_name(studio_name)
+        if not studio.exists() and args.oberon is None:
+            run(["cargo", "build", "--release", "-p", "oberon-studio"], cwd=ROOT)
+    if studio.exists():
+        shutil.copy2(studio, out / studio_name)
+    else:
+        print(f"note: no {studio}: the bundle has no Oberon Studio")
 
     archive = args.python_archive or download_python(host_triple(), out / "python.tar.gz")
     python = extract_python(archive, out)
@@ -167,6 +183,7 @@ def main():
         "  oberon open           the editor\n"
         "  oberon run            play it\n"
         "  oberon test           run its tests\n"
+        "  oberon studio         Oberon Studio, the UI designer\n"
         "  oberon help           everything else\n\n"
         "python/ and wheels/ give new projects their Python without installing\n"
         "anything; keep them next to the oberon executable.\n\n"
@@ -180,7 +197,9 @@ def main():
            "  curl -fsSL https://github.com/x017/automata/releases/download/oberon/install.sh | sh\n")
     )
     names = sorted(p.name for p in wheels.iterdir())
-    print(f"\nbundled {out}:\n  {exe_name}\n  python/ ({PBS_PYTHON})\n  wheels/ ({len(names)}): "
+    print(f"\nbundled {out}:\n  {exe_name}\n"
+          + (f"  {studio_name}\n" if (out / studio_name).exists() else "")
+          + f"  python/ ({PBS_PYTHON})\n  wheels/ ({len(names)}): "
           + ", ".join(names))
 
     if args.archive:

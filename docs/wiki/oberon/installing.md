@@ -44,9 +44,9 @@ macOS has no download yet. [Build it from source](../../../README.md#building).
 |---|---|---|
 | Install folder | `~/.local/share/oberon/` (`$XDG_DATA_HOME`) | `%LOCALAPPDATA%\Oberon\` |
 | Versions | `versions/<version>/`, `current` is a link | `versions\<version>\`, `current` is a junction |
-| The command | `~/.local/bin/oberon` links to `current/oberon` | `current\` is added to your user `PATH` |
+| The command | `~/.local/bin/oberon` links to `current/oberon` (and `oberon-studio` to [Oberon Studio](studio.md)) | `current\` is added to your user `PATH` |
 | `PATH` | a marked block in `~/.profile`, `~/.bashrc`, `~/.zshrc` (if present), and fish's `conf.d/oberon.fish` | the user `PATH` (registry), so new terminals see it |
-| Menu | `~/.local/share/applications/oberon.desktop` | Start menu **Oberon**, and an entry in **Settings > Apps** with Uninstall |
+| Menu | `~/.local/share/applications/oberon.desktop` and `oberon-studio.desktop` | Start menu **Oberon** and **Oberon Studio**, and an entry in **Settings > Apps** with Uninstall |
 | Settings | `~/.config/oberon/` | `%APPDATA%\oberon\` |
 
 The two newest versions are kept, so you can go back to the previous one

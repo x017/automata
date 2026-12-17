@@ -1251,6 +1251,54 @@ on a background thread). Everything else is game code, or an example.
   place before a cut). Several focuses at once can come later if a game
   needs them.
 
+## 15. Oberon Studio: a separate UI designer 🟢 phase 1 done (0.1.9)
+
+The user asked for the UI designer to be **a separate tool instead of more
+of Oberon**, "basically 1:1 of figma but with oberon colorscheme", without
+forgetting game integration.
+
+### Decisions
+
+| Question | Decision |
+|---|---|
+| What it is | A native desktop program in Rust (`crates/oberon-studio`, `oberon-studio`), installed with Oberon and opened from it (`oberon studio`, Window menu). It draws with Oberon's canvas and UI painter, so designs match the game, and it works offline. |
+| Oberon's UI editor | **Kept as it is.** Both edit the same files and pick up each other's saves. |
+| The file | The project's `ui/` folder: the **Screens** page is `ui/`, and every subfolder is a page. Each frame is a document. Its canvas position is in `extensions.studio`, and loose layers are in `.oberon/studio/<page>.scratch.ui.json`. Nothing is written until you edit. |
+| Saving | Autosave about 0.6 s after the last change, external changes reloaded every second, an undo history per page (200 steps, same-field edits merged), and deleted or renamed files moved to `.oberon/studio/trash/`. |
+| Scope | Design, prototype and game, the big option, shipped in phases. **All** game features: a live link with Play, the real scene behind frames, bindings and no-code actions, animations and scene keys, export to the UI format. |
+
+### Phases
+
+1. ✅ **Design and game settings (0.1.9).** Pages and frames on an infinite
+   canvas, the layers and assets panels, the toolbar (frame, shapes, pen,
+   text, button), selection, snapping, resize, auto layout and
+   constraints, styles, components with instances, and the Design and Game
+   tabs (names, binds, script lines, screen options, show and hide
+   animations, placement on the screen, in the world or over entities).
+   It also ships with Oberon: `oberon studio`, the menu item, the
+   installers and bundles, and CI.
+2. **Prototype tab and no-code actions.** Links between frames ("on click:
+   open screen / back / close") and actions (play an animation, fire an
+   event, set a setting, quit) stored in the document and run by the game
+   without scripts. This needs a new format field, so the version goes up,
+   and documents that don't use it keep the older one.
+3. **Live link.** Studio talks to Oberon's Play: edits apply without
+   waiting for the file, and clicking a menu in the running game selects
+   it in Studio.
+4. **The scene behind frames.** A camera shot from the game behind a
+   frame, and world panels and entity UIs previewed on their entities,
+   through Oberon's renderer.
+5. **Variants, styles and variables.** Component variants, shared colour
+   and text styles, and variables (themes, languages).
+6. **Animations and scene keys in Studio**, a timeline like Oberon's.
+
+### Still open
+
+- Whether no-code actions (phase 2) should cover settings bindings
+  (`ctx.settings`) as two-way binds on sliders and toggles, or as actions.
+- How the live link finds Play: the editor link's port file, or a new
+  channel just for Studio.
+
 ## Order
 
 Agreed: **quick wins first.**
