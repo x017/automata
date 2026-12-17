@@ -1181,9 +1181,24 @@ def on_update(self, ctx):
     player.character_velocity = (dx * WALK_SPEED, self.vy, 0.0)
 ```
 
-`CharacterController` options (keyword-only): `snap_to_ground`,
-`autostep`, `max_slope_climb_angle`, `min_slope_slide_angle`,
-`offset`, `slide`, and `mode="normal"` (or `"autostep"`-friendly setups).
+`CharacterController` options (all keyword-only):
+
+| Option | Default | What it does |
+|---|---|---|
+| `snap_to_ground` | `None` | Pulls a walking character down onto ground up to this many metres below, so it stays on slopes and steps it walks down. `None`: it comes down only as fast as it moves down |
+| `autostep` | `None` | Climbs ledges up to this high while walking into them (`None`: off) |
+| `max_slope_climb_angle` | `0.785` (45°) | Steepest slope it can walk up, in radians |
+| `min_slope_slide_angle` | `0.524` (30°) | Slopes steeper than this slide it down when it stands still |
+| `offset` | `0.05` | The gap kept between the character and what it touches, in metres |
+| `slide` | `True` | Slides along walls it walks into, instead of stopping |
+| `mode` | `"normal"` | `"normal"`, `"no_events"` (collides without reporting it) or `"ghost"` (walks through everything) |
+
+**How a standing character moves.** While it's on the ground and not
+jumping, each step lifts it by its `offset`, walks it level, then puts it
+back down onto the ground: by as far as it rose plus the move's own drop,
+or by `snap_to_ground` when that's more. So bumps and the seams between
+floor tiles never stop it, while walls still do and slopes lift it. Ground
+steeper than `max_slope_climb_angle` isn't ground: it slides down it.
 
 ## The character motor
 

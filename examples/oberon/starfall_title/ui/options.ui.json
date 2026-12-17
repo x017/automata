@@ -1,0 +1,169 @@
+{
+  "$schema": "https://raw.githubusercontent.com/x017/automata/main/docs/ui-format/automata-ui-2.schema.json",
+  "format": "automata-ui",
+  "version": 2,
+  "design_size": [
+    1280.0,
+    720.0
+  ],
+  "modal": true,
+  "escape": true,
+  "theme": {
+    "accent": [
+      1.0,
+      0.78,
+      0.3,
+      1.0
+    ],
+    "text_size": 22.0
+  },
+  "nodes": [
+    {
+      "kind": "Frame",
+      "name": "panel",
+      "anchor": "left",
+      "x": 80.0,
+      "width": 400.0,
+      "height": 460.0,
+      "style": {
+        "fill": [
+          0.06,
+          0.06,
+          0.1,
+          0.96
+        ],
+        "radius": 20.0,
+        "border": 1.0,
+        "border_color": [
+          1.0,
+          0.78,
+          0.3,
+          0.35
+        ],
+        "shadow": {
+          "x": 0.0,
+          "y": 10.0,
+          "blur": 30.0,
+          "spread": 0.0,
+          "color": [
+            0.0,
+            0.0,
+            0.0,
+            0.6
+          ]
+        }
+      },
+      "children": [
+        {
+          "kind": "Label",
+          "name": "heading",
+          "text": "OPTIONS",
+          "anchor": "top",
+          "y": 28.0,
+          "size": 40.0,
+          "align": "center"
+        },
+        {
+          "kind": "Line",
+          "anchor": "top",
+          "y": 84.0,
+          "width": 240.0,
+          "height": 4.0,
+          "points": [
+            [
+              0.0,
+              2.0
+            ],
+            [
+              240.0,
+              2.0
+            ]
+          ],
+          "style": {
+            "border": 3.0,
+            "border_color": [
+              1.0,
+              0.78,
+              0.3,
+              1.0
+            ]
+          }
+        },
+        {
+          "kind": "Column",
+          "anchor": "top",
+          "y": 110.0,
+          "width": 300.0,
+          "gap": 12.0,
+          "children": [
+            {
+              "kind": "Label",
+              "name": "volume_label",
+              "text": "Volume",
+              "size": 20.0
+            },
+            {
+              "kind": "Slider",
+              "name": "volume",
+              "value": 1.0,
+              "min": 0.0,
+              "max": 1.0,
+              "step": 0.1,
+              "width": 300.0,
+              "height": 28.0
+            },
+            {
+              "kind": "Label",
+              "name": "ui_scale_label",
+              "text": "Interface size",
+              "size": 20.0
+            },
+            {
+              "kind": "Slider",
+              "name": "ui_scale",
+              "value": 1.0,
+              "min": 0.75,
+              "max": 1.5,
+              "step": 0.25,
+              "width": 300.0,
+              "height": 28.0
+            },
+            {
+              "kind": "Toggle",
+              "name": "nameplates",
+              "text": "Lantern nameplates",
+              "value": 1.0
+            },
+            {
+              "kind": "Space",
+              "height": 8.0
+            },
+            {
+              "kind": "Button",
+              "name": "back",
+              "text": "Back",
+              "width": 300.0,
+              "height": 52.0,
+              "style": {
+                "fill": [
+                  0.08,
+                  0.08,
+                  0.12,
+                  0.8
+                ],
+                "radius": 12.0,
+                "border": 1.0,
+                "border_color": [
+                  1.0,
+                  1.0,
+                  1.0,
+                  0.15
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

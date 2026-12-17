@@ -869,9 +869,14 @@ slopes:</p>
     <span class="tok-k">else</span>:
         <span class="tok-b">self</span>.vy -= GRAVITY * ctx.time.delta
     player.character_velocity = (dx * WALK_SPEED, <span class="tok-b">self</span>.vy, <span class="tok-n">0.0</span>)</code></pre></div>
-<p><code>CharacterController</code> options (keyword-only): <code>snap_to_ground</code>,
-<code>autostep</code>, <code>max_slope_climb_angle</code>, <code>min_slope_slide_angle</code>,
-<code>offset</code>, <code>slide</code>, and <code>mode=&quot;normal&quot;</code> (or <code>&quot;autostep&quot;</code>-friendly setups).</p>
+<p><code>CharacterController</code> options (all keyword-only):</p>
+<div class="table"><table><thead><tr><th>Option</th><th>Default</th><th>What it does</th></tr></thead><tbody><tr><td><code>snap_to_ground</code></td><td><code>None</code></td><td>Pulls a walking character down onto ground up to this many metres below, so it stays on slopes and steps it walks down. <code>None</code>: it comes down only as fast as it moves down</td></tr><tr><td><code>autostep</code></td><td><code>None</code></td><td>Climbs ledges up to this high while walking into them (<code>None</code>: off)</td></tr><tr><td><code>max_slope_climb_angle</code></td><td><code>0.785</code> (45°)</td><td>Steepest slope it can walk up, in radians</td></tr><tr><td><code>min_slope_slide_angle</code></td><td><code>0.524</code> (30°)</td><td>Slopes steeper than this slide it down when it stands still</td></tr><tr><td><code>offset</code></td><td><code>0.05</code></td><td>The gap kept between the character and what it touches, in metres</td></tr><tr><td><code>slide</code></td><td><code>True</code></td><td>Slides along walls it walks into, instead of stopping</td></tr><tr><td><code>mode</code></td><td><code>&quot;normal&quot;</code></td><td><code>&quot;normal&quot;</code>, <code>&quot;no_events&quot;</code> (collides without reporting it) or <code>&quot;ghost&quot;</code> (walks through everything)</td></tr></tbody></table></div>
+<p><strong>How a standing character moves.</strong> While it's on the ground and not
+jumping, each step lifts it by its <code>offset</code>, walks it level, then puts it
+back down onto the ground: by as far as it rose plus the move's own drop,
+or by <code>snap_to_ground</code> when that's more. So bumps and the seams between
+floor tiles never stop it, while walls still do and slopes lift it. Ground
+steeper than <code>max_slope_climb_angle</code> isn't ground: it slides down it.</p>
 <h2 id="the-character-motor">The character motor<a class="anchor" href="#the-character-motor" aria-label="Link to this section">#</a></h2>
 <p>Most games want the same walk: ease up to speed and back down, steer less
 in the air, turn to face where it walks, forgive a jump pressed a moment

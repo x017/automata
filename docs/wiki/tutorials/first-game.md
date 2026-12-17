@@ -274,11 +274,11 @@ Many first mistakes come with a `hint:` line in plain words. For example:
 
 | You wrote | The hint says |
 |---|---|
-| `entity.transform.position[1] = 2` | positions are tuples: set a whole new one, `(x, y + 2.0, z)` |
-| `entity.state["score"] += 1` in `update` | set `entity.state["score"]` in `start()` first, or use `.get("score", 0)` |
+| `entity.transform.position[1] = 2` | positions, rotations and other vectors are tuples of numbers, which can't be changed in place: read them as `x, y, z = entity.transform.position` and set a whole new one, as in `entity.transform.position = (x + 1.0, y, z)` |
+| `entity.state["score"] += 1` in `update` | `entity.state` has no `'score'` yet (this script's own values): set it first, in `start()`, or read it with `entity.state.get('score', default)` |
 | `math.sin(t)` with no `import math` | add `import math` at the top of the file |
-| `def update(entity):` | Oberon calls `update(entity, ctx)` |
-| `def udpate(entity, ctx):` | a warning when the script loads: nothing calls `udpate` |
+| `def update(entity):` | Oberon calls `update(entity, ctx)`, so write `def update(entity, ctx):` |
+| `def udpate(entity, ctx):` | (a warning when the script loads) `udpate()` looks like a misspelling of `update()`, so nothing calls it |
 
 In Oberon, errors show in the Console with the same hint, and the game
 keeps running. The broken script waits until you save a fix.

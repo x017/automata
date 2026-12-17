@@ -76,6 +76,7 @@ pub mod ui_editor;
 pub mod ui_images;
 mod vehicle;
 mod world;
+pub mod world_ui;
 
 use dialogs::Dialog;
 pub use graphics::{FrameStats, RightTab};
@@ -1351,6 +1352,12 @@ pub struct Ui {
     /// Show Colliders (View menu): every collider's outline over the scene
     /// view, while editing and in Play.
     pub show_colliders: bool,
+    /// Show UI in Scene (View menu): UI documents placed in the world and
+    /// over entities drawn in the scene view while editing.
+    pub show_world_ui: bool,
+    /// What draws them.
+    #[allow(clippy::struct_field_names)]
+    world_ui: world_ui::WorldUi,
     /// How many play and how good their connection is (the Players menu
     /// next to Play); read when Play starts.
     pub players: crate::players::PlayersSetup,
@@ -1521,6 +1528,8 @@ impl Ui {
             nav_missing: None,
             show_nav: true,
             show_colliders: false,
+            show_world_ui: true,
+            world_ui: world_ui::WorldUi::default(),
             players: crate::players::PlayersSetup::default(),
             brush: brush::Brush::default(),
             tiles: tile_tools::TileTools::default(),
@@ -7182,6 +7191,15 @@ impl Ui {
             } else {
                 world::draw_cells(canvas, doc, &proj);
             }
+            if self.show_world_ui {
+                // The document open in the UI editor as it is now.
+                let live = self
+                    .ui_editor_doc()
+                    .cloned()
+                    .zip(self.code.current().map(|t| t.path.clone()));
+                let live = live.as_ref().map(|(d, path)| (path.as_path(), d));
+                self.world_ui.draw(canvas, doc, &proj, rect, live);
+            }
             if let Some(id) = brushing.filter(|_| self.brush.tool.is_some_and(BrushTool::is_tile)) {
                 sprite2d::draw_tile_grid(canvas, doc, id, &proj);
             }
@@ -8546,6 +8564,106 @@ mod tests {
         };
         out.extend(ui.frame(c, doc, release, None));
         out
+    }
+
+    #[test]
+    fn placed_ui_documents_show_in_the_scene_view() {
+        // Starfall Title: a sign panel on the Gate Sign entity, and a
+        // nameplate over every lantern.
+        let level = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/oberon/starfall_title/level.ron");
+        let mut doc = Document::load(&level).unwrap();
+        doc.select(None);
+        let mut ui = Ui::new();
+        ui.camera.target = [0.0, 1.6, -2.8];
+        ui.camera.distance = 8.0;
+        ui.camera.yaw = 0.0;
+        ui.camera.pitch = 0.1;
+        let view = lay().viewport;
+        let idle = Pointer {
+            x: 5.0,
+            y: 5.0,
+            ..Pointer::default()
+        };
+        let mut c = canvas();
+        ui.show_world_ui = false;
+        ui.frame(&mut c, &doc, idle, None);
+        let without = c.pixmap.clone();
+        ui.show_world_ui = true;
+        ui.frame(&mut c, &doc, idle, None);
+        let with = c.pixmap.clone();
+        let changed = |x: f32, y: f32, r: i32| {
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let (x, y) = (x as i32, y as i32);
+            let mut n = 0;
+            for dy in -r..=r {
+                for dx in -r..=r {
+                    #[allow(clippy::cast_sign_loss)]
+                    let (px, py) = ((x + dx) as u32, (y + dy) as u32);
+                    if with.pixel(px, py) != without.pixel(px, py) {
+                        n += 1;
+                    }
+                }
+            }
+            n
+        };
+        let mut found = ui.world_ui.paths();
+        found.sort();
+        let names: Vec<String> = found
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, ["lantern.ui.json", "sign.ui.json"]);
+        // The sign: drawn in perspective where the game puts it, its
+        // wooden board filling the middle.
+        let sign_doc = crate::uidoc::UiDoc::load(&level.with_file_name("ui/sign.ui.json")).unwrap();
+        let placement = sign_doc.placement.clone().unwrap();
+        let sign = doc
+            .entities
+            .iter()
+            .find(|e| e.name() == "Gate Sign")
+            .unwrap();
+        let proj = Projector::new(&ui.camera, view);
+        let quad = world_ui::panel_quad(&doc, &proj, &sign_doc, &placement, Some(sign)).unwrap();
+        let mid = (quad[0] + quad[2]) / 2.0;
+        assert!(view.contains(mid.x, mid.y), "{quad:?}");
+        // (Its middle has the entity's marker on top, so look near its
+        // left edge.)
+        let side = quad[0].x + (quad[1].x - quad[0].x) * 0.08;
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let board = with.pixel(side as u32, mid.y as u32).unwrap();
+        assert!(
+            board.red() > board.blue() + 20 && board.alpha() == 255,
+            "a brown board: {board:?}"
+        );
+        assert!(changed(side, mid.y, 3) > 40);
+        // Nothing outside it changed near it.
+        assert_eq!(changed(quad[1].x + 40.0, mid.y, 3), 0);
+        // A nameplate over each lantern in view (above it).
+        let plate = crate::uidoc::UiDoc::load(&level.with_file_name("ui/lantern.ui.json"))
+            .unwrap()
+            .placement
+            .unwrap();
+        let mut plates = 0;
+        for e in doc
+            .entities
+            .iter()
+            .filter(|e| e.data.attributes.contains_key("flame"))
+        {
+            let t = doc.world_transform(e).unwrap();
+            let at = Vec3::from(t.position) + Vec3::from(plate.offset);
+            let Some((x, y)) = proj.project(at) else {
+                continue;
+            };
+            if view.contains(x, y - 30.0) && changed(x, y - 30.0, 12) > 20 {
+                plates += 1;
+            }
+        }
+        assert!(plates >= 2, "{plates} nameplates");
+        // Off (View ▸ Show UI in Scene), the view is as before.
+        ui.show_world_ui = false;
+        ui.frame(&mut c, &doc, idle, None);
+        assert_eq!(c.pixmap.data(), without.data());
     }
 
     #[test]

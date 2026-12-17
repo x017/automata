@@ -547,11 +547,11 @@ Many first mistakes come with a `hint:` line in plain words. For example:
 
 | You wrote | The hint says |
 |---|---|
-| `entity.transform.position[1] = 2` | positions are tuples: set a whole new one, `(x, y + 2.0, z)` |
-| `entity.state["score"] += 1` in `update` | set `entity.state["score"]` in `start()` first, or use `.get("score", 0)` |
+| `entity.transform.position[1] = 2` | positions, rotations and other vectors are tuples of numbers, which can't be changed in place: read them as `x, y, z = entity.transform.position` and set a whole new one, as in `entity.transform.position = (x + 1.0, y, z)` |
+| `entity.state["score"] += 1` in `update` | `entity.state` has no `'score'` yet (this script's own values): set it first, in `start()`, or read it with `entity.state.get('score', default)` |
 | `math.sin(t)` with no `import math` | add `import math` at the top of the file |
-| `def update(entity):` | Oberon calls `update(entity, ctx)` |
-| `def udpate(entity, ctx):` | a warning when the script loads: nothing calls `udpate` |
+| `def update(entity):` | Oberon calls `update(entity, ctx)`, so write `def update(entity, ctx):` |
+| `def udpate(entity, ctx):` | (a warning when the script loads) `udpate()` looks like a misspelling of `update()`, so nothing calls it |
 
 In Oberon, errors show in the Console with the same hint, and the game
 keeps running. The broken script waits until you save a fix.
@@ -997,8 +997,16 @@ behave the same outside the editor too (see
 [From Oberon to Python](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/tutorials/oberon-to-python.md)). Attach `scripts/player.py`
 to the Player. Use the version in
 [`examples/oberon/coin_run/scripts/player.py`](https://raw.githubusercontent.com/x017/automata/main/examples/oberon/coin_run/scripts/player.py):
-it walks relative to the camera, sprints, jumps, and has gravity. A
-character with a script skips the built-in controller.
+it walks relative to the camera, sprints and jumps. A character with a
+script skips the built-in controller.
+
+Give the Player a **Character Motor** first (Inspector → Add Component →
+Character Motor). The motor does the moving: it speeds up and slows down
+instead of starting and stopping dead, turns the player to face where it
+walks, and forgives a jump pressed a moment too early or too late. Its
+settings (speed, acceleration, jump speed, gravity…) are in the Inspector,
+so you can tune the feel while the game runs. The script only says where to
+go.
 
 Its controls are *actions*: `start` binds names to default keys, and
 `update` asks about the names. A settings screen can then let players
@@ -1007,23 +1015,24 @@ remembers it:
 
 ```python
 def start(entity, ctx):
-    entity.state["vy"] = 0.0
     ctx.settings.bind("forward", "w", "arrow_up")
     ctx.settings.bind("jump", "space")
     ...
 ```
 
-The heart of `update`:
+The heart of `update`, after it has worked out the camera's forward
+(`fx, fz`) and right (`rx, rz`) on the ground:
 
 ```python
-vy = entity.state["vy"]
-if ctx.physics.grounded(entity):
-    vy = JUMP if keys.just_pressed("jump") else -2.0
-else:
-    vy -= GRAVITY * ctx.time.delta
-entity.state["vy"] = vy
-entity.character_velocity = (vx, vy, vz)
+entity.motor.move(fx * forward + rx * right, fz * forward + rz * right)
+entity.motor.speed = SPEED * (SPRINT if keys.pressed("sprint") else 1.0)
+if keys.just_pressed("jump"):
+    entity.motor.jump()
 ```
+
+`move` takes a direction (it shortens diagonals, so they're no faster), and
+`jump` jumps when the player stands, just ran off a ledge, or lands within
+a moment.
 
 ## 7. Remember the best run
 
@@ -1776,8 +1785,9 @@ The camera, physics, lighting, Environment, and attributes all come from
 the file.
 
 > **The built-in Player controller is an editor convenience.** In the
-> engine, characters move only when a script sets
-> `entity.character_velocity`. Attach
+> engine, characters move only when a script moves them (with a
+> Character Motor's `entity.motor.move`, or `entity.character_velocity`).
+> Attach
 > [`player.py`](https://raw.githubusercontent.com/x017/automata/main/examples/oberon/coin_run/scripts/player.py) to
 > your player so it behaves the same everywhere.
 
@@ -2670,6 +2680,12 @@ pytest examples/oberon/platformer/tests
   ASCII map, one character per cell.
 - Read about everything else on the [2D games](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/2d.md) page:
   auto-tile masks, `ctx.physics2d`, triggers and the limits.
+- Add platforms you jump up through and drop down through:
+  [Cloud Tower](https://raw.githubusercontent.com/x017/automata/main/examples/oberon/cloud_tower/README.md) has
+  one-way plank tiles and cloud entities, `entity.drop_through(0.25)` on
+  the down key, crates with Lock Rotation and Max Speed, and Fast bodies
+  that can't jump past a thin moving gate
+  ([One-way platforms](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/physics.md#one-way-platforms)).
 
 
 ---
@@ -4286,7 +4302,7 @@ old-jam   missing     —         2mo ago    /home/me/jam/old-jam
 | `oberon projects path NAME` | Prints its folder: `cd "$(oberon projects path cave)"`. |
 | `oberon projects add [FOLDER]` | Remembers a project made some other way (default: the current one). |
 | `oberon projects forget NAME` | Drops it from the list. Its files stay. `--missing` drops every project whose folder is gone. |
-| `oberon projects upgrade [NAME…] [--all] [--dry-run]` | Moves projects to this Oberon's engine. It changes the `automata-engine==` pin in `pyproject.toml` and reinstalls the engine into `.venv`. With no name, it upgrades the current project. |
+| `oberon projects upgrade [NAME…] [--all] [--dry-run]` | Moves projects to this Oberon's engine. It changes the `automata-engine==` pin in `pyproject.toml` and reinstalls the engine into `.venv`. With no name, it upgrades the current project. `--dry-run` lists what it would do for each project and changes nothing. |
 
 `NAME` is the `name` in the project's `pyproject.toml`, the start of it
 if that's unique, or a folder. The status is `ready`, `outdated` (`.venv`
@@ -6015,7 +6031,8 @@ held direction repeats.
 - A screen opened from the keyboard or a gamepad focuses its first widget.
   The mouse still works, and a click hides the ring.
 - Outside screens, set `ui.keyboard_navigation = True` to get focus in the
-  HUD too. `ui.focused` is the focused widget's id, or None.
+  HUD too, and in UI documents placed in the world (within their reach)
+  and over entities. `ui.focused` is the focused widget's id, or None.
 - Keys the UI uses are hidden from `ctx.input` until they're released, so
   Enter on a menu button doesn't also make the player jump.
 
@@ -7756,6 +7773,20 @@ lantern = plates.clicked_on("light")
 if lantern:
     lantern.set("flame", 1.0)
 ```
+
+Keyboard and gamepad reach them too, with `ctx.ui.keyboard_navigation =
+True` (focus outside modal screens): Tab or the arrow keys (or the d-pad)
+move the focus to their buttons, an arrow to the one nearest that way on
+screen, and Enter (or A) presses. A world panel's buttons take the focus
+only from within its **Reach**.
+
+While you edit a scene, Oberon draws its placed documents in the scene
+view where the game will show them: world panels in perspective on their
+entities, follow documents over every matching entity, with the bound
+values the entities have now. **View ▸ Show UI in Scene** turns that off.
+Oberon looks for them in the project's `ui/` folder and picks up a
+changed document within a second; the document open in the UI editor is
+shown as you edit it.
 
 ## The file
 
@@ -17666,9 +17697,24 @@ def on_update(self, ctx):
     player.character_velocity = (dx * WALK_SPEED, self.vy, 0.0)
 ```
 
-`CharacterController` options (keyword-only): `snap_to_ground`,
-`autostep`, `max_slope_climb_angle`, `min_slope_slide_angle`,
-`offset`, `slide`, and `mode="normal"` (or `"autostep"`-friendly setups).
+`CharacterController` options (all keyword-only):
+
+| Option | Default | What it does |
+|---|---|---|
+| `snap_to_ground` | `None` | Pulls a walking character down onto ground up to this many metres below, so it stays on slopes and steps it walks down. `None`: it comes down only as fast as it moves down |
+| `autostep` | `None` | Climbs ledges up to this high while walking into them (`None`: off) |
+| `max_slope_climb_angle` | `0.785` (45°) | Steepest slope it can walk up, in radians |
+| `min_slope_slide_angle` | `0.524` (30°) | Slopes steeper than this slide it down when it stands still |
+| `offset` | `0.05` | The gap kept between the character and what it touches, in metres |
+| `slide` | `True` | Slides along walls it walks into, instead of stopping |
+| `mode` | `"normal"` | `"normal"`, `"no_events"` (collides without reporting it) or `"ghost"` (walks through everything) |
+
+**How a standing character moves.** While it's on the ground and not
+jumping, each step lifts it by its `offset`, walks it level, then puts it
+back down onto the ground: by as far as it rose plus the move's own drop,
+or by `snap_to_ground` when that's more. So bumps and the seams between
+floor tiles never stop it, while walls still do and slopes lift it. Ground
+steeper than `max_slope_climb_angle` isn't ground: it slides down it.
 
 ## The character motor
 
@@ -20882,8 +20928,10 @@ the pointer draws cells and a click drops a glider. The rest of the art is
 one-bit, ordered (Bayer 8x8) dithering from `docs/site/dither.js`:
 screenshots that develop from a dither as they scroll in (`develop`) or swap
 in place (`reveal`), and the dithered footer wordmark. The docs section
-banners in `docs/site/img/` are stills of the same shader, exported with
+banners in `docs/site/img/` are stills of its ray-marched scene
+(`Dither.scene`, a WebGL shader), exported with
 `scripts/site/export-art.html`; its header lists the parameters for each.
+Re-export them after changing the shader.
 
 **Landing page** (`docs/site/index.html` + `docs/site/landing.js`). It
 leads with the one-line install (Linux and Windows tabs, picked from the

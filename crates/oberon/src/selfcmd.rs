@@ -282,6 +282,7 @@ fn installer_copy(receipt: &Receipt, windows: bool) -> Result<PathBuf, String> {
     if fetch(&url, &copy) {
         return Ok(copy);
     }
+    let _ = std::fs::remove_dir_all(&dir);
     Err(format!(
         "the installer isn't in {} and couldn't be downloaded from {url}",
         bundled.display()
@@ -479,9 +480,9 @@ pub fn command(args: &[String]) -> Result<(), String> {
                 println!("removing Oberon once this command exits…");
                 return Ok(());
             }
-            let status = cmd
-                .status()
-                .map_err(|e| format!("cannot run the installer: {e}"))?;
+            let status = cmd.status();
+            let _ = std::fs::remove_dir_all(script.parent().unwrap_or(&script));
+            let status = status.map_err(|e| format!("cannot run the installer: {e}"))?;
             if status.success() {
                 Ok(())
             } else {
@@ -563,7 +564,8 @@ mod tests {
 
     #[test]
     fn the_receipt_is_found_above_the_program() {
-        let root = std::env::temp_dir().join(format!("oberon-self-{}", std::process::id()));
+        // Not `oberon-self-<pid>`: that's where the installer is copied.
+        let root = std::env::temp_dir().join(format!("oberon-receipt-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let exe = root.join("versions").join("0.1.0").join("oberon");
         std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
@@ -581,6 +583,7 @@ mod tests {
             std::fs::canonicalize(&r.root).unwrap(),
             std::fs::canonicalize(&root).unwrap()
         );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

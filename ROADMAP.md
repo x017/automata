@@ -1016,6 +1016,10 @@ Added in 0.1.7 (design like Figma, UI everywhere):
 - **Scripts:** `ctx.hud.shape`, `ctx.hud.warp`, `fired`, `clicked_on`.
 - **Demo:** `examples/oberon/starfall_title`.
 
+Added in 0.1.8: placed documents drawn in Oberon's scene view while
+editing (View ▸ Show UI in Scene), keyboard and gamepad focus for world
+panels and entity UIs, and Starfall's Options screen.
+
 ### D5. Material assets and editor ✅ M
 `.mat.ron` material files shared across entities, with texture slots for
 primitives too; an Oberon material editor with a live preview; drag a

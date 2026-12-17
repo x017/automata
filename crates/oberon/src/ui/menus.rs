@@ -157,6 +157,8 @@ pub enum UiAction {
     Toggle2D,
     /// Show (or hide) every collider's outline in the scene view.
     ToggleColliders,
+    /// Show UI in Scene: UI documents in the world and over entities.
+    ToggleWorldUi,
     /// How many play (the Players menu).
     SetPlayers(u8),
     /// A simulated connection for Play (an index into
@@ -580,6 +582,15 @@ impl Ui {
                     ),
                     "",
                     UiAction::ToggleColliders,
+                    true,
+                ),
+                MenuItem::ui(
+                    format!(
+                        "{}Show UI in Scene",
+                        if self.show_world_ui { "✓ " } else { "   " }
+                    ),
+                    "",
+                    UiAction::ToggleWorldUi,
                     true,
                 ),
                 MenuItem::separator(),
@@ -1143,6 +1154,9 @@ impl Ui {
             UiAction::Toggle2D => {
                 let on = !self.camera.two_d;
                 self.camera.set_two_d(on);
+            }
+            UiAction::ToggleWorldUi => {
+                self.show_world_ui = !self.show_world_ui;
             }
             UiAction::ToggleColliders => {
                 self.show_colliders = !self.show_colliders;

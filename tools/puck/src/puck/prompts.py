@@ -38,7 +38,9 @@ Make a 2D side-scrolling platformer with AUTOMATA, themed {theme}, with {levels}
 {_LEARN.format(template="2d")}
 
 Build: a Tilemap for the ground and platforms (paint_tiles; collide on),
-a player that runs and jumps with coyote time and a jump buffer, things to
+a player that runs and jumps with coyote time and a jump buffer (give it a
+Character Motor and drive it with entity.motor.move and entity.motor.jump;
+its feel is in its settings), things to
 collect with a score on the HUD, a hazard that sends the player back to the
 start, and a goal at the end. Keep gameplay in scripts attached to entities
 (write_script with attach_scene/attach_entity).

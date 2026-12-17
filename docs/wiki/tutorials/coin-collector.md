@@ -139,8 +139,16 @@ behave the same outside the editor too (see
 [From Oberon to Python](oberon-to-python.md)). Attach `scripts/player.py`
 to the Player. Use the version in
 [`examples/oberon/coin_run/scripts/player.py`](../../../examples/oberon/coin_run/scripts/player.py):
-it walks relative to the camera, sprints, jumps, and has gravity. A
-character with a script skips the built-in controller.
+it walks relative to the camera, sprints and jumps. A character with a
+script skips the built-in controller.
+
+Give the Player a **Character Motor** first (Inspector → Add Component →
+Character Motor). The motor does the moving: it speeds up and slows down
+instead of starting and stopping dead, turns the player to face where it
+walks, and forgives a jump pressed a moment too early or too late. Its
+settings (speed, acceleration, jump speed, gravity…) are in the Inspector,
+so you can tune the feel while the game runs. The script only says where to
+go.
 
 Its controls are *actions*: `start` binds names to default keys, and
 `update` asks about the names. A settings screen can then let players
@@ -149,23 +157,24 @@ remembers it:
 
 ```python
 def start(entity, ctx):
-    entity.state["vy"] = 0.0
     ctx.settings.bind("forward", "w", "arrow_up")
     ctx.settings.bind("jump", "space")
     ...
 ```
 
-The heart of `update`:
+The heart of `update`, after it has worked out the camera's forward
+(`fx, fz`) and right (`rx, rz`) on the ground:
 
 ```python
-vy = entity.state["vy"]
-if ctx.physics.grounded(entity):
-    vy = JUMP if keys.just_pressed("jump") else -2.0
-else:
-    vy -= GRAVITY * ctx.time.delta
-entity.state["vy"] = vy
-entity.character_velocity = (vx, vy, vz)
+entity.motor.move(fx * forward + rx * right, fz * forward + rz * right)
+entity.motor.speed = SPEED * (SPRINT if keys.pressed("sprint") else 1.0)
+if keys.just_pressed("jump"):
+    entity.motor.jump()
 ```
+
+`move` takes a direction (it shortens diagonals, so they're no faster), and
+`jump` jumps when the player stands, just ran off a ledge, or lands within
+a moment.
 
 ## 7. Remember the best run
 

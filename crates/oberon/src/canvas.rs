@@ -354,6 +354,95 @@ impl Canvas {
         }
     }
 
+    /// Draws `src` (premultiplied RGBA, like a canvas's own pixmap) with
+    /// its corners on `quad` (logical pixels: top-left, top-right,
+    /// bottom-right, bottom-left) in perspective: a UI panel standing in
+    /// the 3D scene view. Every covered pixel is looked up through the
+    /// inverse map and sampled bilinearly. Respects the clip.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_precision_loss,
+        clippy::cast_sign_loss
+    )]
+    pub fn draw_warped(&mut self, src: &Pixmap, quad: [(f32, f32); 4]) {
+        let s = self.scale;
+        let (sw, sh) = (src.width() as f32, src.height() as f32);
+        let to = quad.map(|(x, y)| [x * s, y * s]);
+        if !to.iter().flatten().all(|v| v.is_finite()) {
+            return;
+        }
+        let Some(m) = automata_renderer::vector::warp_from_rect([0.0, 0.0, sw, sh], to) else {
+            return;
+        };
+        let Some(inv) = invert3(&m) else {
+            return;
+        };
+        let (pw, ph) = (self.pixmap.width() as i32, self.pixmap.height() as i32);
+        let [cx0, cy0, cx1, cy1] = self.clip.unwrap_or([0, 0, pw, ph]);
+        let xs = to.map(|p| p[0]);
+        let ys = to.map(|p| p[1]);
+        let x0 = (xs.iter().copied().fold(f32::MAX, f32::min).floor() as i32).max(cx0.max(0));
+        let x1 = (xs.iter().copied().fold(f32::MIN, f32::max).ceil() as i32).min(cx1.min(pw));
+        let y0 = (ys.iter().copied().fold(f32::MAX, f32::min).floor() as i32).max(cy0.max(0));
+        let y1 = (ys.iter().copied().fold(f32::MIN, f32::max).ceil() as i32).min(cy1.min(ph));
+        if x1 <= x0 || y1 <= y0 {
+            return;
+        }
+        let (iw, ih) = (src.width() as usize, src.height() as usize);
+        let from = src.data();
+        let texel = |x: usize, y: usize| {
+            let i = (y * iw + x) * 4;
+            [
+                f32::from(from[i]),
+                f32::from(from[i + 1]),
+                f32::from(from[i + 2]),
+                f32::from(from[i + 3]),
+            ]
+        };
+        let width = pw as usize;
+        let data = self.pixmap.data_mut();
+        for y in y0..y1 {
+            let qy = y as f32 + 0.5;
+            for x in x0..x1 {
+                let qx = x as f32 + 0.5;
+                let w = inv[6] * qx + inv[7] * qy + inv[8];
+                if w.abs() < 1e-9 {
+                    continue;
+                }
+                let u = (inv[0] * qx + inv[1] * qy + inv[2]) / w;
+                let v = (inv[3] * qx + inv[4] * qy + inv[5]) / w;
+                if !(0.0..sw).contains(&u) || !(0.0..sh).contains(&v) {
+                    continue;
+                }
+                // Bilinear between the four nearest texel centres.
+                let (fu, fv) = ((u - 0.5).max(0.0), (v - 0.5).max(0.0));
+                let (ux, vy) = (fu as usize, fv as usize);
+                let (ux1, vy1) = ((ux + 1).min(iw - 1), (vy + 1).min(ih - 1));
+                let (tx, ty) = (fu - ux as f32, fv - vy as f32);
+                let (a, b, c, d) = (
+                    texel(ux, vy),
+                    texel(ux1, vy),
+                    texel(ux, vy1),
+                    texel(ux1, vy1),
+                );
+                let px: [f32; 4] = std::array::from_fn(|k| {
+                    let top = a[k] + (b[k] - a[k]) * tx;
+                    let bottom = c[k] + (d[k] - c[k]) * tx;
+                    top + (bottom - top) * ty
+                });
+                if px[3] <= 0.5 {
+                    continue;
+                }
+                let keep = 1.0 - px[3] / 255.0;
+                let i = (y as usize * width + x as usize) * 4;
+                for k in 0..4 {
+                    let dst = f32::from(data[i + k]);
+                    data[i + k] = (px[k] + dst * keep).round().clamp(0.0, 255.0) as u8;
+                }
+            }
+        }
+    }
+
     /// Fills a circle.
     pub fn fill_circle(&mut self, cx: f32, cy: f32, r: f32, color: Color) {
         let Some(path) = PathBuilder::from_circle(cx, cy, r.max(0.1)) else {
@@ -559,6 +648,28 @@ impl Canvas {
 }
 
 /// Builds a rounded-rectangle path for `rect` with corner `radius`.
+/// The inverse of a 3×3 matrix (row by row), or None when it's singular.
+fn invert3(m: &[f32; 9]) -> Option<[f32; 9]> {
+    let [a, b, c, d, e, f, g, h, i] = m.map(f64::from);
+    let co = [
+        e * i - f * h,
+        c * h - b * i,
+        b * f - c * e,
+        f * g - d * i,
+        a * i - c * g,
+        c * d - a * f,
+        d * h - e * g,
+        b * g - a * h,
+        a * e - b * d,
+    ];
+    let det = a * co[0] + b * co[3] + c * co[6];
+    if det.abs() < 1e-12 || !det.is_finite() {
+        return None;
+    }
+    #[allow(clippy::cast_possible_truncation)]
+    Some(co.map(|v| (v / det) as f32))
+}
+
 fn rounded_rect_path(rect: Rect, radius: f32) -> Option<tiny_skia::Path> {
     let r = radius
         .min(rect.width() / 2.0)

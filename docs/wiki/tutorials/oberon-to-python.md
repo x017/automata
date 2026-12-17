@@ -45,8 +45,9 @@ The camera, physics, lighting, Environment, and attributes all come from
 the file.
 
 > **The built-in Player controller is an editor convenience.** In the
-> engine, characters move only when a script sets
-> `entity.character_velocity`. Attach
+> engine, characters move only when a script moves them (with a
+> Character Motor's `entity.motor.move`, or `entity.character_velocity`).
+> Attach
 > [`player.py`](../../../examples/oberon/coin_run/scripts/player.py) to
 > your player so it behaves the same everywhere.
 

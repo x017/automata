@@ -219,6 +219,14 @@ param(
             Say "removed Oberon (settings are in $settings; -Purge removes them)"
         }
         Say 'your projects are untouched'
+        # `oberon self uninstall` ran a copy of this script from a temporary
+        # folder it can't remove itself (it has exited): tidy it up.
+        if ($env:OBERON_WAIT_PID -and $PSCommandPath) {
+            $copyDir = Split-Path -Parent $PSCommandPath
+            if ((Split-Path -Leaf $copyDir) -like 'oberon-self-*') {
+                Remove-Item -LiteralPath $copyDir -Recurse -Force -ErrorAction SilentlyContinue
+            }
+        }
         return
     }
 

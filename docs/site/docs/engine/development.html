@@ -116,8 +116,10 @@ the pointer draws cells and a click drops a glider. The rest of the art is
 one-bit, ordered (Bayer 8x8) dithering from <code>docs/site/dither.js</code>:
 screenshots that develop from a dither as they scroll in (<code>develop</code>) or swap
 in place (<code>reveal</code>), and the dithered footer wordmark. The docs section
-banners in <code>docs/site/img/</code> are stills of the same shader, exported with
-<code>scripts/site/export-art.html</code>; its header lists the parameters for each.</p>
+banners in <code>docs/site/img/</code> are stills of its ray-marched scene
+(<code>Dither.scene</code>, a WebGL shader), exported with
+<code>scripts/site/export-art.html</code>; its header lists the parameters for each.
+Re-export them after changing the shader.</p>
 <p><strong>Landing page</strong> (<code>docs/site/index.html</code> + <code>docs/site/landing.js</code>). It
 leads with the one-line install (Linux and Windows tabs, picked from the
 visitor's platform; macOS visitors are pointed at building from source).

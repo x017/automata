@@ -362,6 +362,20 @@ if lantern:
     lantern.set("flame", 1.0)
 ```
 
+Keyboard and gamepad reach them too, with `ctx.ui.keyboard_navigation =
+True` (focus outside modal screens): Tab or the arrow keys (or the d-pad)
+move the focus to their buttons, an arrow to the one nearest that way on
+screen, and Enter (or A) presses. A world panel's buttons take the focus
+only from within its **Reach**.
+
+While you edit a scene, Oberon draws its placed documents in the scene
+view where the game will show them: world panels in perspective on their
+entities, follow documents over every matching entity, with the bound
+values the entities have now. **View ▸ Show UI in Scene** turns that off.
+Oberon looks for them in the project's `ui/` folder and picks up a
+changed document within a second; the document open in the UI editor is
+shown as you edit it.
+
 ## The file
 
 A document is plain RON (or JSON, for a `.ui.json` file: the same fields,

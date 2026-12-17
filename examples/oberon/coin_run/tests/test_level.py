@@ -59,6 +59,29 @@ def test_player_stands_on_the_ground():
     assert 0.5 < heights[-1] < 1.5, "the player fell through the floor"
 
 
+def _walked(frames, *keys):
+    """How far the player gets across the ground holding ``keys``."""
+    from automata.headless import run_report
+
+    hold = [{"frame": 1, "hold": k, "frames": frames} for k in keys]
+    report = run_report(LEVEL, frames=frames, input=hold, echo=None)
+    assert report["ok"], report["error"]
+    x, _, z = report["entities"]["Player"]["position"]
+    return math.hypot(x, z)
+
+
+def test_the_player_speeds_up_and_runs_diagonals_no_faster():
+    # The Character Motor eases into a walk: after 3 frames it's well
+    # short of full speed (old scripts went from 0 to 5 m/s at once).
+    assert _walked(3, "w") < 0.5 * 3 / 60 * 5.0
+    straight = _walked(60, "w")
+    assert straight == pytest.approx(5.0 * 60 / 60, abs=0.6)
+    # W and D together go no further than W alone.
+    assert _walked(60, "w", "d") == pytest.approx(straight, abs=0.05)
+    # Shift sprints.
+    assert _walked(60, "w", "shift_left") > 1.4 * straight
+
+
 def test_intro_starts_at_the_first_shot():
     seen = []
 

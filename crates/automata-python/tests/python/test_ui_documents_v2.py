@@ -38,9 +38,9 @@ class Rig:
         self.screen = screen
         self.n = 0
 
-    def step(self, pos=None, buttons=()):
+    def step(self, pos=None, buttons=(), keys=()):
         self.n += 1
-        self.keys.update((), buttons, (0.0, 0.0), False, pos)
+        self.keys.update(keys, buttons, (0.0, 0.0), False, pos)
         self.out = self.host.frame(self.records, delta=1 / 60, elapsed=self.n / 60,
                                    frame=self.n, screen=self.screen)
         self.state = self.host.entities[1].state
@@ -345,6 +345,75 @@ def update(entity, ctx):
     rig3.click((400, 300))
     rig3.step()
     assert rig3.items() and not rig3.state.get("opened")
+
+
+def test_keys_and_gamepads_reach_world_panels_and_follow_documents(tmp_path):
+    panel = doc([{"kind": "Row", "anchor": "center", "gap": 40, "children": [
+        {"kind": "Button", "name": "left", "text": "Left", "width": 200, "height": 120},
+        {"kind": "Button", "name": "right", "text": "Right", "width": 200, "height": 120},
+    ]}], design_size=[800, 600],
+        placement={"mode": "world", "offset": [0, 1, 0], "width": 2, "reach": 20})
+    plate = doc([{"kind": "Button", "name": "pick", "text": "Pick", "anchor": "bottom",
+                  "width": 80, "height": 30}], design_size=[200, 100],
+                placement={"mode": "follow", "entity": "Foe", "offset": [0, 3, 0]})
+    source = """
+def update(entity, ctx):
+    ctx.ui.keyboard_navigation = True
+    for name in ("left", "right"):
+        if ctx.ui.screen("door").clicked(name):
+            entity.state["hit"] = name
+    if ctx.ui.screen("plate").clicked_on("pick"):
+        entity.state["hit"] = "pick"
+"""
+    entities = [{"name": "Foe", "p": [0, 0, 0]}]
+    rig = Rig(tmp_path, source, [("door.ui.json", panel), ("plate.ui.json", plate)], entities,
+              cam=(0, 1, 5, 0, 1, 0, 60))
+    rig.step()
+    rig.step()
+
+    def press(key):
+        rig.step(keys=[key])
+        rig.step()
+
+    def focused():
+        f = rig.ui._focus
+        return None if f is None else f[2][1][:2]
+
+    # The focus stops are where the widgets are seen: the panel's left
+    # button left of the screen's middle, the plate above it.
+    stops = {wid[2][1][1]: rect for wid, rect in rig.ui._prev_focusables}
+    assert set(stops) == {"left", "right", "pick"}
+    assert stops["left"][0] + stops["left"][2] < 400 < stops["right"][0]
+    assert stops["pick"][1] + stops["pick"][3] < stops["left"][1]
+    press("pad_right")
+    assert focused() is not None
+    # Step between them with the d-pad, as they sit on screen.
+    rig.ui._focus = next(w for w in rig.ui._prev_focusables if w[0][2][1][1] == "left")[0]
+    press("pad_right")
+    assert focused() == ("door", "right")
+    press("pad_up")
+    assert focused() == ("plate", "pick")
+    press("pad_down")
+    press("pad_south")
+    rig.step()
+    assert rig.state.get("hit") in ("left", "right")
+    press("arrow_up")
+    press("enter")
+    rig.step()
+    assert rig.state["hit"] == "pick"
+    # The focused widget wears the ring, warped onto the panel with it.
+    press("arrow_down")
+    ring = list(api._linear(rig.ui.theme.focus))
+    rings = [i for i in rig.items("rect") if i["c"] == pytest.approx(ring)]
+    assert len(rings) == 4 and all(len(r.get("warp", ())) == 9 for r in rings)
+    # Two pixels thick on screen, however small the panel is drawn.
+    assert min(min(r["w"], r["h"]) for r in rings) == pytest.approx(2.0, abs=0.01)
+    # Out of reach a panel takes no keys either.
+    far = Rig(tmp_path / "far", source, [("door.ui.json", panel), ("plate.ui.json", plate)],
+              entities, cam=(0, 1, 40, 0, 1, 0, 60))
+    far.step()
+    far.step()
+    assert [w[0][2][1][1] for w in far.ui._prev_focusables] == ["pick"]
 
 
 def test_the_warp_maps_the_rectangle_onto_the_quad():

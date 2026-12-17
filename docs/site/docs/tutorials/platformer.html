@@ -220,7 +220,12 @@ saved level and art match <code>build_level.py</code> and <code>build_art.py</co
 <h2 id="where-next">Where next<a class="anchor" href="#where-next" aria-label="Link to this section">#</a></h2>
 <ul><li>Export it with <strong>Build → Build</strong>, as in the <a href="fps.html#7-export-it">shooter</a>.</li><li>Change the layout in code: <code>build_level.py</code> writes the whole scene from an
 ASCII map, one character per cell.</li><li>Read about everything else on the <a href="../oberon/2d.html">2D games</a> page:
-auto-tile masks, <code>ctx.physics2d</code>, triggers and the limits.</li></ul>
+auto-tile masks, <code>ctx.physics2d</code>, triggers and the limits.</li><li>Add platforms you jump up through and drop down through:
+<a href="https://github.com/x017/automata/blob/main/examples/oberon/cloud_tower/README.md" rel="noopener">Cloud Tower</a> has
+one-way plank tiles and cloud entities, <code>entity.drop_through(0.25)</code> on
+the down key, crates with Lock Rotation and Max Speed, and Fast bodies
+that can't jump past a thin moving gate
+(<a href="../guides/physics.html#one-way-platforms">One-way platforms</a>).</li></ul>
     </article>
     <footer class="pager"><a class="prev" href="fps.html"><small>Previous</small>A first-person shooter</a><a class="next" href="../zero-to-hero.html"><small>Next</small>Zero to hero (Python)</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/tutorials/platformer.md" rel="noopener">Edit this page on GitHub</a></p>

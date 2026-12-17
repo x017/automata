@@ -7814,7 +7814,9 @@ class Ui:
         #: side gets more room). None: UI units are screen pixels.
         self.design_size: tuple[float, float] | None = None
         #: Arrow keys and the gamepad move focus between widgets even with
-        #: no modal screen shown (they always do while one is).
+        #: no modal screen shown (they always do while one is). That
+        #: includes UI documents in the world (in reach) and over entities:
+        #: the arrows step to the widget nearest that way on screen.
         self.keyboard_navigation = False
         #: Shown screens (see :class:`Screens`).
         self.screens = Screens(self)
@@ -8437,7 +8439,11 @@ class Ui:
         for i in range(r0, len(rects)):
             r = rects[i]
             rects[i] = (r[0] + ox, r[1] + oy, r[2], r[3])
-        del self._focusables[f0:]  # the cursor's only: no keyboard focus
+        # Keys and gamepads reach its widgets where they're drawn.
+        focus = self._focusables
+        for i in range(f0, len(focus)):
+            wid, r = focus[i]
+            focus[i] = (wid, (r[0] + ox, r[1] + oy, r[2], r[3]))
 
     def _screen_scale(self):
         """Pixels per unit of a follow document at scale 1: as a 1280 × 720
@@ -8501,7 +8507,19 @@ class Ui:
             had = item.get("warp")
             item["warp"] = list(m) if had is None else _warp_compose(m, had)
         del self._rects[r0:]
-        del self._focusables[f0:]
+        # Keys and gamepads reach its widgets (in reach only: out of it
+        # they took no input), stepping between them where they're seen.
+        focus = self._focusables
+        for i in range(f0, len(focus)):
+            wid, (x, y, w, h) = focus[i]
+            pts = [_warp_point(m, px, py) for px, py in
+                   ((x, y), (x + w, y), (x + w, y + h), (x, y + h))]
+            if any(pt is None for pt in pts):
+                focus[i] = None
+                continue
+            xs, ys = [pt[0] for pt in pts], [pt[1] for pt in pts]
+            focus[i] = (wid, (min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)))
+        focus[f0:] = [f for f in focus[f0:] if f is not None]
         if local is not None:
             xs, ys = [q[0] for q in quad], [q[1] for q in quad]
             self._rects.append((min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)))
@@ -9121,11 +9139,15 @@ class Ui:
 
     def _ring(self, x, y, w, h):
         """The focus ring around a widget."""
-        t, c = 2.0, self.theme.focus
-        self._rect(x + w / 2, y - t / 2 - 1, w + 2 * t + 2, t, c)
-        self._rect(x + w / 2, y + h + t / 2 + 1, w + 2 * t + 2, t, c)
-        self._rect(x - t / 2 - 1, y + h / 2, t, h + 2, c)
-        self._rect(x + w + t / 2 + 1, y + h / 2, t, h + 2, c)
+        t, gap, c = 2.0, 1.0, self.theme.focus
+        if self._scale_fix is not None and self._scale_fix < 1.0:
+            # A document drawn small (a panel far off in the world, a
+            # plate over an entity): the ring stays 2 pixels on screen.
+            t, gap = 2.0 / self._scale_fix, 1.0 / self._scale_fix
+        self._rect(x + w / 2, y - t / 2 - gap, w + 2 * t + 2 * gap, t, c)
+        self._rect(x + w / 2, y + h + t / 2 + gap, w + 2 * t + 2 * gap, t, c)
+        self._rect(x - t / 2 - gap, y + h / 2, t, h + 2 * gap, c)
+        self._rect(x + w + t / 2 + gap, y + h / 2, t, h + 2 * gap, c)
 
     def _box(self, x, y, w, h, fill, border=True):
         if border:

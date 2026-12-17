@@ -112,6 +112,9 @@ def build(mood="afternoon"):
         .add(at.Collider3D.cuboid(1, 1, 1))
         .add(at.CharacterController(snap_to_ground=0.3))
         .add(at.CharacterVelocity())
+        # Walks and jumps (player.py says where): speeds up and slows
+        # down, turns to face its way, coyote time and a jump buffer.
+        .add(at.CharacterMotor(speed=5.0, jump_speed=7.0, gravity=20.0))
     )
     player.script = "scripts/player.py"
     scene.add(player)

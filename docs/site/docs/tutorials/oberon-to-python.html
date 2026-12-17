@@ -66,8 +66,9 @@ the scene</li><li>imports the scripts</li><li>calls <code>start</code> and <code
 <p>The camera, physics, lighting, Environment, and attributes all come from
 the file.</p>
 <aside class="note"><p><strong>The built-in Player controller is an editor convenience.</strong> In the
-engine, characters move only when a script sets
-<code>entity.character_velocity</code>. Attach
+engine, characters move only when a script moves them (with a
+Character Motor's <code>entity.motor.move</code>, or <code>entity.character_velocity</code>).
+Attach
 <a href="https://github.com/x017/automata/blob/main/examples/oberon/coin_run/scripts/player.py" rel="noopener"><code>player.py</code></a> to
 your player so it behaves the same everywhere.</p></aside>
 <h2 id="3-whats-different-from-the-editor">3. What's different from the editor<a class="anchor" href="#3-whats-different-from-the-editor" aria-label="Link to this section">#</a></h2>

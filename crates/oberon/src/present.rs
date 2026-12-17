@@ -324,6 +324,9 @@ struct EditorApp {
     lsp_failed: bool,
     /// Whether the "scripts are slow" warning was shown this session.
     bridge_slow_warned: bool,
+    /// The project and `.venv` state Play last warned about, so pressing
+    /// Play again doesn't repeat it (a change, or another project, does).
+    venv_warned: Option<(PathBuf, crate::pyenv::VenvState)>,
     /// The scripts' time in their last answered frame (for the Profiler).
     last_script_ms: f32,
     /// Gamepads for scripts (`"pad_*"` keys), opened when Play first sends
@@ -412,6 +415,7 @@ impl EditorApp {
             lsp: None,
             lsp_failed: false,
             bridge_slow_warned: false,
+            venv_warned: None,
             last_script_ms: 0.0,
             gamepads: Pads::NotOpened,
             replay: PlayReplay::default(),
@@ -2873,8 +2877,12 @@ impl EditorApp {
         // The project's own .venv unless the preferences name a Python.
         let project = self.python_project();
         let python = crate::pyenv::project_python(self.ui.prefs.python.as_deref(), &project);
-        if self.ui.prefs.python.is_none() && project.join("pyproject.toml").is_file() {
-            match crate::pyenv::venv_state(&project) {
+        let state = (self.ui.prefs.python.is_none() && project.join("pyproject.toml").is_file())
+            .then(|| crate::pyenv::venv_state(&project))
+            .filter(|s| self.venv_warned.as_ref() != Some(&(project.clone(), s.clone())));
+        if let Some(state) = state {
+            self.venv_warned = Some((project.clone(), state.clone()));
+            match state {
                 crate::pyenv::VenvState::Outdated(v) => self.ui.log(
                     LogLevel::Warn,
                     format!(

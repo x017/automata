@@ -377,7 +377,8 @@ its range). <strong>Tab</strong> and <strong>Shift+Tab</strong> go through the w
 held direction repeats.</p>
 <ul><li>A screen opened from the keyboard or a gamepad focuses its first widget.
 The mouse still works, and a click hides the ring.</li><li>Outside screens, set <code>ui.keyboard_navigation = True</code> to get focus in the
-HUD too. <code>ui.focused</code> is the focused widget's id, or None.</li><li>Keys the UI uses are hidden from <code>ctx.input</code> until they're released, so
+HUD too, and in UI documents placed in the world (within their reach)
+and over entities. <code>ui.focused</code> is the focused widget's id, or None.</li><li>Keys the UI uses are hidden from <code>ctx.input</code> until they're released, so
 Enter on a menu button doesn't also make the player jump.</li></ul>
 <p><code>ctx.ui</code> works the same way in Play, under <code>run_scene</code> and in exported games.
 <code>examples/oberon/pause_menu</code> is a complete pause menu, built from anchored

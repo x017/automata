@@ -171,7 +171,7 @@ old-jam   missing     —         2mo ago    /home/me/jam/old-jam
 | `oberon projects path NAME` | Prints its folder: `cd "$(oberon projects path cave)"`. |
 | `oberon projects add [FOLDER]` | Remembers a project made some other way (default: the current one). |
 | `oberon projects forget NAME` | Drops it from the list. Its files stay. `--missing` drops every project whose folder is gone. |
-| `oberon projects upgrade [NAME…] [--all] [--dry-run]` | Moves projects to this Oberon's engine. It changes the `automata-engine==` pin in `pyproject.toml` and reinstalls the engine into `.venv`. With no name, it upgrades the current project. |
+| `oberon projects upgrade [NAME…] [--all] [--dry-run]` | Moves projects to this Oberon's engine. It changes the `automata-engine==` pin in `pyproject.toml` and reinstalls the engine into `.venv`. With no name, it upgrades the current project. `--dry-run` lists what it would do for each project and changes nothing. |
 
 `NAME` is the `name` in the project's `pyproject.toml`, the start of it
 if that's unique, or a folder. The status is `ready`, `outdated` (`.venv`

@@ -204,6 +204,12 @@ impl Projector {
         self.eye
     }
 
+    /// The screen rectangle it draws into (logical pixels).
+    #[must_use]
+    pub fn rect(&self) -> Rect {
+        self.rect
+    }
+
     /// Projects a world point to screen coordinates, or `None` when it is
     /// behind the camera.
     #[must_use]

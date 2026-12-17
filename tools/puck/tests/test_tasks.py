@@ -76,28 +76,19 @@ async def finish(s: Session) -> None:
 
 # --- a 2D platformer -----------------------------------------------------------------
 
-PLAYER_2D = '''"""Runs (A/D) and jumps (Space); counts coins and remembers its highest point."""
-
-SPEED = 6.0
-JUMP = 11.0
-GRAVITY = 28.0
+PLAYER_2D = '''"""Runs (A/D) and jumps (Space) with its Character Motor; counts coins and
+remembers its highest point."""
 
 
 def start(entity, ctx):
-    entity.state["vy"] = 0.0
     entity.attributes["coins"] = 0
     entity.attributes["peak"] = entity.transform.position[1]
 
 
 def update(entity, ctx):
-    x = max(-1.0, min(1.0, ctx.input.axis("a", "d")))
-    vy = entity.state["vy"]
-    if entity.grounded:
-        vy = JUMP if ctx.input.just_pressed("space") else -2.0
-    else:
-        vy -= GRAVITY * ctx.time.delta
-    entity.state["vy"] = vy
-    entity.character_velocity = (x * SPEED, vy, 0.0)
+    entity.motor.move(ctx.input.axis("a", "d"))
+    if ctx.input.just_pressed("space"):
+        entity.motor.jump()  # coyote time and a jump buffer come with it
     entity.attributes["peak"] = max(entity.attributes["peak"], entity.transform.position[1])
 '''
 
@@ -135,6 +126,7 @@ def test_a_2d_platformer(tmp_path: Path) -> None:
                     {"method": "entity.create", "params": {"kind": "Tilemap", "name": "Ground", "position": [-12, -2, 0]}},
                     {"method": "tiles.paint", "params": {"id": "Ground", "value": 1, "from": [0, 0], "to": [15, 0]}},
                     {"method": "entity.create", "params": {"kind": "2D Player", "name": "Player", "position": [-9.5, 0, 0]}},
+                    {"method": "component.add", "params": {"id": "Player", "component": "Character Motor"}},
                     {"method": "entity.create", "params": {"kind": "Sprite", "name": "Coin", "position": [-5, -0.5, 0]}},
                 ],
             },

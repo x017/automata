@@ -572,6 +572,30 @@ pub fn command(args: &[String], open: &dyn Fn(&Path) -> Result<(), String>) -> R
 
 /// `oberon projects upgrade`: re-pins each project to this Oberon's engine
 /// and reinstalls it into its `.venv`.
+/// The project's `pyproject.toml` asking for this Oberon's engine, when
+/// it asks for another.
+fn new_pyproject(root: &Path) -> Option<String> {
+    std::fs::read_to_string(root.join("pyproject.toml"))
+        .ok()
+        .and_then(|t| with_engine_pin(&t, ENGINE_VERSION).filter(|n| *n != t))
+}
+
+/// What upgrading the project would do, in words (`--dry-run` prints it).
+fn plan(root: &Path) -> Vec<String> {
+    let mut steps = Vec::new();
+    if new_pyproject(root).is_some() {
+        steps.push(format!(
+            "change pyproject.toml to ask for {ENGINE_PACKAGE}=={ENGINE_VERSION}"
+        ));
+    }
+    steps.push(match pyenv::venv_state(root) {
+        VenvState::Missing => format!("make .venv and install engine {ENGINE_VERSION} into it"),
+        VenvState::Ready => format!("reinstall engine {ENGINE_VERSION} into .venv (it has it)"),
+        _ => format!("install engine {ENGINE_VERSION} into .venv"),
+    });
+    steps
+}
+
 fn upgrade(names: &[&str], all: bool, dry_run: bool, no_uv: bool) -> Result<(), String> {
     let infos = known();
     let targets: Vec<PathBuf> = if all {
@@ -613,13 +637,13 @@ fn upgrade(names: &[&str], all: bool, dry_run: bool, no_uv: bool) -> Result<(), 
             }
         );
         if dry_run {
+            for step in plan(root) {
+                println!("  would {step}");
+            }
             continue;
         }
         let pyproject = root.join("pyproject.toml");
-        if let Some(text) = std::fs::read_to_string(&pyproject)
-            .ok()
-            .and_then(|t| with_engine_pin(&t, ENGINE_VERSION).filter(|n| *n != t))
-        {
+        if let Some(text) = new_pyproject(root) {
             std::fs::write(&pyproject, text)
                 .map_err(|e| format!("{}: {e}", pyproject.display()))?;
             println!("  pyproject.toml now asks for {ENGINE_PACKAGE}=={ENGINE_VERSION}");
@@ -749,6 +773,35 @@ mod tests {
             table.contains("upgrade --all") && table.contains("forget --missing"),
             "{table}"
         );
+    }
+
+    #[test]
+    fn a_dry_run_says_what_upgrading_would_do_and_changes_nothing() {
+        let dir = temp("dry-run");
+        let old = "[project]\nname = \"old\"\ndependencies = [\"automata-engine==0.0.9\"]\n";
+        let root = project(&dir, "old", old);
+        let steps = plan(&root);
+        assert_eq!(
+            steps,
+            [
+                format!("change pyproject.toml to ask for {ENGINE_PACKAGE}=={ENGINE_VERSION}"),
+                format!("make .venv and install engine {ENGINE_VERSION} into it"),
+            ]
+        );
+        // Named by its folder, a dry run leaves it as it was.
+        upgrade(&[root.to_str().unwrap()], false, true, true).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(root.join("pyproject.toml")).unwrap(),
+            old
+        );
+        assert!(!root.join(".venv").exists());
+        // Already asking for this engine: only the .venv is left to do.
+        let pin = format!(
+            "[project]\nname = \"new\"\ndependencies = [\"automata-engine=={ENGINE_VERSION}\"]\n"
+        );
+        let current = project(&dir, "new", &pin);
+        assert_eq!(plan(&current).len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

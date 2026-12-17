@@ -157,9 +157,11 @@ pub fn scene(template: Template) -> Document {
         }
         Template::TwoD => {
             let mut doc = Document::new();
-            // A tile grid (cell (0, 0) at its bottom-left corner): a floor
-            // and three ledges to climb, solid for 2D physics. Paint more
-            // with the Inspector's brush.
+            // A tile grid (cell (0, 0) at its bottom-left corner): a solid
+            // floor (tile 1) and three ledges to climb (tile 2, one-way:
+            // solid from above, so the player runs under them and jumps
+            // up through them; a solid ledge one tile up would be a wall
+            // at head height). Paint more with the Inspector's brush.
             let ground = doc.create(CreateKind::Tilemap);
             if let Some(idx) = doc.index_of(ground) {
                 let data = &mut doc.entities[idx].data;
@@ -170,9 +172,10 @@ pub fn scene(template: Template) -> Document {
                 let mut map = automata_scene::Tilemap::default();
                 map.resize(32, 12);
                 map.fill((0, 0), (31, 0), 1);
-                map.fill((7, 2), (10, 2), 1);
-                map.fill((13, 4), (16, 4), 1);
-                map.fill((19, 6), (22, 6), 1);
+                map.fill((7, 2), (10, 2), 2);
+                map.fill((13, 4), (16, 4), 2);
+                map.fill((19, 6), (22, 6), 2);
+                map.one_way = vec![2];
                 map.color = [0.36, 0.62, 0.36, 1.0];
                 data.tilemap = Some(map);
             }
@@ -357,6 +360,21 @@ fn test_level(template: Template) -> String {
         }
         Template::Empty => "    assert scene.find(\"Camera\") is not None\n",
     };
+    // The 2D player can run the whole floor: nothing at head height stops it.
+    let run = if template == Template::TwoD {
+        r#"
+
+def test_the_player_runs_the_floor():
+    # Holding D for two seconds: it runs under the ledges, far to the right.
+    from automata.headless import run_report
+
+    report = run_report(LEVEL, frames=120, input=[{"frame": 1, "hold": "d", "frames": 120}], echo=None)
+    assert report["ok"], report["error"]
+    assert report["entities"]["Player"]["position"][0] > 0.0
+"#
+    } else {
+        ""
+    };
     format!(
         r#""""Tests for the level. Run them with `oberon test` (or `pytest`)."""
 
@@ -376,7 +394,7 @@ def test_the_level_runs_headless():
     # Scripts run as in Play; no window opens.
     frames = at.run_scene(LEVEL, max_frames=60, headless=True, fixed_delta=1 / 60)
     assert frames == 60
-"#
+{run}"#
     )
 }
 
@@ -609,6 +627,14 @@ mod tests {
                     doc.entities.iter().any(|e| f(&e.data))
                 };
                 assert!(has(|d| d.tilemap.as_ref().is_some_and(|m| m.collide)));
+                // The ledges are one-way (tile 2), the floor solid (tile 1).
+                let map = doc
+                    .entities
+                    .iter()
+                    .find_map(|e| e.data.tilemap.as_ref())
+                    .unwrap();
+                assert_eq!(map.one_way, [2]);
+                assert_eq!((map.get(0, 0), map.get(7, 2)), (1, 2));
                 assert!(has(|d| d.sprite.is_some() && d.collider_2d.is_some()));
                 assert!(has(|d| d.camera_2d.is_some()
                     && d.camera_follow_2d

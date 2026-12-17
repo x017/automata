@@ -118,8 +118,7 @@
               "component": "MenuButton",
               "overrides": {
                 "label": {
-                  "text": "Options",
-                  "enabled": false
+                  "text": "Options"
                 }
               }
             }

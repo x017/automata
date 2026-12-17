@@ -190,7 +190,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "automata-assets"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "automata-renderer",
  "glam 0.33.12",
@@ -203,7 +203,7 @@ dependencies = [
 
 [[package]]
 name = "automata-audio"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "kira",
  "thiserror 2.0.21",
@@ -212,7 +212,7 @@ dependencies = [
 
 [[package]]
 name = "automata-cli"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "automata-assets",
  "automata-core",
@@ -232,7 +232,7 @@ dependencies = [
 
 [[package]]
 name = "automata-core"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "automata-assets",
  "automata-audio",
@@ -256,14 +256,14 @@ dependencies = [
 
 [[package]]
 name = "automata-input"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "gilrs",
 ]
 
 [[package]]
 name = "automata-nav"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "automata-physics",
  "automata-scene",
@@ -276,14 +276,14 @@ dependencies = [
 
 [[package]]
 name = "automata-net"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "renet",
 ]
 
 [[package]]
 name = "automata-physics"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "automata-assets",
  "automata-renderer",
@@ -302,14 +302,14 @@ dependencies = [
 
 [[package]]
 name = "automata-player"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "automata-stamp",
 ]
 
 [[package]]
 name = "automata-python"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "automata-assets",
  "automata-audio",
@@ -328,7 +328,7 @@ dependencies = [
 
 [[package]]
 name = "automata-renderer"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "ab_glyph",
  "bytemuck",
@@ -346,7 +346,7 @@ dependencies = [
 
 [[package]]
 name = "automata-scene"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "automata-assets",
  "automata-renderer",
@@ -362,11 +362,11 @@ dependencies = [
 
 [[package]]
 name = "automata-stamp"
-version = "0.1.7"
+version = "0.1.8"
 
 [[package]]
 name = "automata-video"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "libc",
  "rav1d",
@@ -1642,7 +1642,7 @@ dependencies = [
 
 [[package]]
 name = "oberon"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "ab_glyph",
  "automata-assets",

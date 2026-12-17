@@ -5392,6 +5392,50 @@ mod tests {
     }
 
     #[test]
+    fn validation_warns_about_a_motor_without_a_controller() {
+        use automata_core::scene_file::{EntityData, SceneFile};
+        use automata_physics::{CharacterController, CharacterMotor, Collider3D, RigidBody};
+        let dir = project("motor-alone");
+        let scene = SceneFile {
+            version: 1,
+            entities: vec![
+                // Walks: the motor drives its controller.
+                EntityData {
+                    name: Some("Hero".into()),
+                    rigid_body: Some(RigidBody::kinematic_position()),
+                    collider_3d: Some(Collider3D::capsule(0.4, 0.3)),
+                    character_controller: Some(CharacterController::new()),
+                    character_motor: Some(CharacterMotor::default()),
+                    ..Default::default()
+                },
+                // Can't: nothing for the motor to move.
+                EntityData {
+                    name: Some("Statue".into()),
+                    character_motor: Some(CharacterMotor::platformer()),
+                    ..Default::default()
+                },
+            ],
+        };
+        std::fs::write(dir.join("m.ron"), scene.to_ron().unwrap()).unwrap();
+        let cfg = BuildConfig {
+            start_scene: Some("m.ron".into()),
+            ..BuildConfig::default()
+        };
+        let messages = validate(&dir, &cfg);
+        let motor: Vec<&Message> = messages
+            .iter()
+            .filter(|m| m.text.contains("Character Motor"))
+            .collect();
+        assert_eq!(motor.len(), 1, "{messages:?}");
+        assert_eq!(motor[0].level, Level::Warning);
+        assert_eq!(
+            motor[0].text,
+            "Statue: its Character Motor needs a Character Controller on the same entity to move it"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn validation_checks_hit_volumes() {
         use automata_core::scene_file::{AttachData, EntityData, SceneFile};
         use automata_physics::HitVolume;

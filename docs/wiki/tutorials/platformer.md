@@ -282,3 +282,9 @@ pytest examples/oberon/platformer/tests
   ASCII map, one character per cell.
 - Read about everything else on the [2D games](../oberon/2d.md) page:
   auto-tile masks, `ctx.physics2d`, triggers and the limits.
+- Add platforms you jump up through and drop down through:
+  [Cloud Tower](../../../examples/oberon/cloud_tower/README.md) has
+  one-way plank tiles and cloud entities, `entity.drop_through(0.25)` on
+  the down key, crates with Lock Rotation and Max Speed, and Fast bodies
+  that can't jump past a thin moving gate
+  ([One-way platforms](../guides/physics.md#one-way-platforms)).

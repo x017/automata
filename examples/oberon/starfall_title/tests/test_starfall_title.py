@@ -62,11 +62,11 @@ class Play:
         self.n = 0
         self.cursor = None
 
-    def step(self, pos=None, buttons=()):
+    def step(self, pos=None, buttons=(), keys=()):
         if pos is not None:
             self.cursor = pos
         self.n += 1
-        self.keys.update((), buttons, (0.0, 0.0), False, self.cursor)
+        self.keys.update(keys, buttons, (0.0, 0.0), False, self.cursor)
         out = self.host.frame(self.records, delta=1 / 60, elapsed=self.n / 60, frame=self.n,
                               screen=self.screen)
         by_id = {r["id"]: r for r in self.records}
@@ -83,6 +83,17 @@ class Play:
     def click(self, pos):
         self.step(pos, ["left"])
         return self.step(pos)
+
+    def press(self, key):
+        """Down for a frame, then up (a key or a ``pad_*`` button)."""
+        self.step(keys=[key])
+        return self.step()
+
+    @property
+    def focus(self):
+        """The widget keys and gamepads have focused: (document, path), or None."""
+        f = self.host.ctx.ui._focus
+        return None if f is None else f[2][1][:2]
 
     def texts(self):
         return [i["text"] for i in self.out.hud if i["k"] == "text"]
@@ -122,7 +133,7 @@ def test_the_documents_are_version_two_and_follow_the_schema():
     root = os.path.join(GAME, "..", "..", "..", "docs", "ui-format")
     with open(os.path.join(root, "automata-ui-2.schema.json"), encoding="utf-8") as f:
         schema = json.load(f)
-    for name in ("title", "lantern", "sign"):
+    for name in ("title", "options", "lantern", "sign"):
         with open(os.path.join(GAME, "ui", f"{name}.ui.json"), encoding="utf-8") as f:
             doc = json.load(f)
         assert doc["version"] == 2
@@ -185,6 +196,80 @@ def test_the_gate_sign_is_a_panel_in_the_world():
     warped = [i for i in play.out.hud if i.get("warp")]
     assert warped, "the sign is drawn through a warp"
     play.click(ring)
+    play.step()
+    assert play.state["rings"] == 1
+    assert "Rung 1x" in play.texts()
+
+
+def _begin(play):
+    play.run(90)
+    play.click(play.at("Play"))
+    play.run(80)
+
+
+def test_options_set_the_volume_size_and_nameplates():
+    play = Play()
+    play.run(90)
+    play.click(play.at("Options"))
+    play.step()
+    assert play.host.ctx.ui.screens.names == ["title", "options"]
+    assert "OPTIONS" in play.texts() and "Back" in play.texts()
+    # Nameplates off: the lanterns' follow document hides, and the
+    # setting is kept.
+    play.click(play.at("Lantern nameplates"))
+    play.step()
+    settings = play.host.ctx.settings
+    assert settings.get("nameplates") is False
+    assert not play.host.ctx.ui.screen("lantern")
+    # Back to the title; the menu still works.
+    play.click(play.at("Back"))
+    play.step()
+    assert play.host.ctx.ui.screens.names == ["title"]
+    play.click(play.at("Play"))
+    play.run(80)
+    assert play.state["playing"]
+    assert not [t for t in play.texts() if t.startswith("Lantern")], "nameplates stay off"
+    assert not play.problems(), play.problems()
+
+
+def test_the_menus_work_from_a_gamepad_alone():
+    play = Play()
+    play.run(90)
+    play.press("pad_down")
+    assert play.focus == ("title", "play.label")
+    play.press("pad_down")
+    assert play.focus == ("title", "options.label")
+    play.press("pad_south")
+    play.step()
+    assert play.host.ctx.ui.screens.names == ["title", "options"]
+    # The options open with their first widget focused: the volume.
+    play.step()
+    assert play.focus[0] == "options"
+    play.press("pad_left")
+    play.step()
+    assert play.host.ctx.settings.volume == pytest.approx(0.9)
+    # B goes back; A on Play starts the game.
+    play.press("pad_east")
+    play.step()
+    assert play.host.ctx.ui.screens.names == ["title"]
+    # Closed with the gamepad: the title's first button has focus again.
+    assert play.focus == ("title", "play.label")
+    play.press("pad_south")
+    play.run(80)
+    assert play.state["playing"]
+
+
+def test_the_sign_rings_from_the_keyboard():
+    play = Play()
+    _begin(play)
+    # Tab steps through the widgets in the world and over the lanterns
+    # until it reaches the sign's Ring; Enter rings it.
+    for _ in range(6):
+        play.press("tab")
+        if play.focus == ("sign", "ring"):
+            break
+    assert play.focus == ("sign", "ring")
+    play.press("enter")
     play.step()
     assert play.state["rings"] == 1
     assert "Rung 1x" in play.texts()

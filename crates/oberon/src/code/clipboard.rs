@@ -7,7 +7,9 @@
 //! * macOS: `pbcopy` / `pbpaste`, which every Mac has.
 //! * Windows: copying goes through `clip.exe` (every Windows has it), fed
 //!   UTF-16 with a byte-order mark so any text survives. Pasting reads the
-//!   in-process copy.
+//!   clipboard through PowerShell's `Get-Clipboard` (in every Windows
+//!   since 10), as UTF-8, so text copied in another app pastes too. Oberon
+//!   forbids `unsafe`, which calling `user32` directly would need.
 //! * Always: an in-process copy, so copy/paste inside Oberon works even
 //!   without a display (tests, CI) or tools.
 
@@ -60,6 +62,12 @@ impl Clipboard {
         if let Some(text) = run_capture("pbpaste", &[]) {
             return text;
         }
+        #[cfg(windows)]
+        if let Some(text) =
+            run_capture("powershell", WINDOWS_PASTE).and_then(|out| from_powershell(&out))
+        {
+            return text;
+        }
         if wayland_only() {
             if let Some(text) = run_capture("wl-paste", &["--no-newline"]) {
                 return text;
@@ -71,6 +79,26 @@ impl Clipboard {
         }
         self.internal.clone()
     }
+}
+
+/// PowerShell reading the clipboard as UTF-8 text (`-Raw`: as one string,
+/// line breaks kept).
+#[cfg(windows)]
+const WINDOWS_PASTE: &[&str] = &[
+    "-NoProfile",
+    "-NonInteractive",
+    "-Command",
+    "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-Clipboard -Raw",
+];
+
+/// The clipboard's text from PowerShell's output: Windows line breaks
+/// become `\n`, and the one PowerShell adds at the end goes. None when the
+/// clipboard holds no text.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn from_powershell(out: &str) -> Option<String> {
+    let text = out.replace("\r\n", "\n");
+    let text = text.strip_suffix('\n').map_or(text.clone(), str::to_string);
+    (!text.is_empty()).then_some(text)
 }
 
 fn wayland_only() -> bool {
@@ -115,13 +143,19 @@ fn pipe_to(cmd: &str, args: &[&str], bytes: &[u8]) -> std::io::Result<()> {
     Ok(())
 }
 
-#[cfg_attr(windows, allow(dead_code))]
 fn run_capture(cmd: &str, args: &[&str]) -> Option<String> {
-    let out = std::process::Command::new(cmd)
+    let mut command = std::process::Command::new(cmd);
+    command
         .args(args)
-        .stderr(std::process::Stdio::null())
-        .output()
-        .ok()?;
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let out = command.output().ok()?;
     out.status
         .success()
         .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
@@ -289,6 +323,21 @@ mod tests {
             [0xFF, 0xFE, b'a', 0, 0xE9, 0, 0x3C, 0xD8, 0xAE, 0xDF]
         );
         assert_eq!(utf16_with_bom(""), [0xFF, 0xFE]);
+    }
+
+    #[test]
+    fn powershell_output_is_the_clipboard_text() {
+        // Windows line breaks, and the one PowerShell adds at the end.
+        assert_eq!(
+            from_powershell("def f():\r\n    pass\r\n").as_deref(),
+            Some("def f():\n    pass")
+        );
+        // Text that ended with a line break keeps it.
+        assert_eq!(from_powershell("x = 1\r\n\r\n").as_deref(), Some("x = 1\n"));
+        assert_eq!(from_powershell("é 🎮\r\n").as_deref(), Some("é 🎮"));
+        // No text on the clipboard (an image, or nothing).
+        assert_eq!(from_powershell(""), None);
+        assert_eq!(from_powershell("\r\n"), None);
     }
 
     #[test]

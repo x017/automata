@@ -572,7 +572,8 @@ held direction repeats.
 - A screen opened from the keyboard or a gamepad focuses its first widget.
   The mouse still works, and a click hides the ring.
 - Outside screens, set `ui.keyboard_navigation = True` to get focus in the
-  HUD too. `ui.focused` is the focused widget's id, or None.
+  HUD too, and in UI documents placed in the world (within their reach)
+  and over entities. `ui.focused` is the focused widget's id, or None.
 - Keys the UI uses are hidden from `ctx.input` until they're released, so
   Enter on a menu button doesn't also make the player jump.
 

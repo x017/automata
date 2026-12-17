@@ -143,25 +143,32 @@ behave the same outside the editor too (see
 <a href="oberon-to-python.html">From Oberon to Python</a>). Attach <code>scripts/player.py</code>
 to the Player. Use the version in
 <a href="https://github.com/x017/automata/blob/main/examples/oberon/coin_run/scripts/player.py" rel="noopener"><code>examples/oberon/coin_run/scripts/player.py</code></a>:
-it walks relative to the camera, sprints, jumps, and has gravity. A
-character with a script skips the built-in controller.</p>
+it walks relative to the camera, sprints and jumps. A character with a
+script skips the built-in controller.</p>
+<p>Give the Player a <strong>Character Motor</strong> first (Inspector → Add Component →
+Character Motor). The motor does the moving: it speeds up and slows down
+instead of starting and stopping dead, turns the player to face where it
+walks, and forgives a jump pressed a moment too early or too late. Its
+settings (speed, acceleration, jump speed, gravity…) are in the Inspector,
+so you can tune the feel while the game runs. The script only says where to
+go.</p>
 <p>Its controls are <em>actions</em>: <code>start</code> binds names to default keys, and
 <code>update</code> asks about the names. A settings screen can then let players
 change the keys (<code>ctx.settings.rebind(&quot;jump&quot;, &quot;k&quot;)</code>), and the game
 remembers it:</p>
 <div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">def</span> <span class="tok-f">start</span>(entity, ctx):
-    entity.state[<span class="tok-s">&quot;vy&quot;</span>] = <span class="tok-n">0.0</span>
     ctx.settings.bind(<span class="tok-s">&quot;forward&quot;</span>, <span class="tok-s">&quot;w&quot;</span>, <span class="tok-s">&quot;arrow_up&quot;</span>)
     ctx.settings.bind(<span class="tok-s">&quot;jump&quot;</span>, <span class="tok-s">&quot;space&quot;</span>)
     ...</code></pre></div>
-<p>The heart of <code>update</code>:</p>
-<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>vy = entity.state[<span class="tok-s">&quot;vy&quot;</span>]
-<span class="tok-k">if</span> ctx.physics.grounded(entity):
-    vy = JUMP <span class="tok-k">if</span> keys.just_pressed(<span class="tok-s">&quot;jump&quot;</span>) <span class="tok-k">else</span> -<span class="tok-n">2.0</span>
-<span class="tok-k">else</span>:
-    vy -= GRAVITY * ctx.time.delta
-entity.state[<span class="tok-s">&quot;vy&quot;</span>] = vy
-entity.character_velocity = (vx, vy, vz)</code></pre></div>
+<p>The heart of <code>update</code>, after it has worked out the camera's forward
+(<code>fx, fz</code>) and right (<code>rx, rz</code>) on the ground:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>entity.motor.move(fx * forward + rx * right, fz * forward + rz * right)
+entity.motor.speed = SPEED * (SPRINT <span class="tok-k">if</span> keys.pressed(<span class="tok-s">&quot;sprint&quot;</span>) <span class="tok-k">else</span> <span class="tok-n">1.0</span>)
+<span class="tok-k">if</span> keys.just_pressed(<span class="tok-s">&quot;jump&quot;</span>):
+    entity.motor.jump()</code></pre></div>
+<p><code>move</code> takes a direction (it shortens diagonals, so they're no faster), and
+<code>jump</code> jumps when the player stands, just ran off a ledge, or lands within
+a moment.</p>
 <h2 id="7-remember-the-best-run">7. Remember the best run<a class="anchor" href="#7-remember-the-best-run" aria-label="Link to this section">#</a></h2>
 <p>Scores reset every time you press Play. To keep something between runs,
 put it in <code>ctx.save</code>. It works like a dict that's written to disk at the

@@ -608,6 +608,45 @@ fn paint_style(
     true
 }
 
+/// Draws a whole document at rest (no animations playing), laid out in
+/// `size` UI units of `k` pixels each with its top-left at `origin`: the
+/// scene view's panels in the world and over entities. Image widgets'
+/// files are found under `root`.
+pub(super) fn paint_document(
+    canvas: &mut Canvas,
+    doc: &UiDoc,
+    size: (f32, f32),
+    origin: (f32, f32),
+    k: f32,
+    root: &std::path::Path,
+    images: &mut super::ui_images::UiImages,
+) {
+    let mut view = doc.clone();
+    uidoc::for_display(&mut view);
+    let frame = uidoc::Frame { scale: k, size };
+    let placed = uidoc::layout(&view, &frame);
+    let theme = view.theme.resolve();
+    let mut pictures = Pictures {
+        root,
+        cache: images,
+    };
+    for p in &placed {
+        let Some(node) = p.node.as_deref().or_else(|| view.node(&p.path)) else {
+            continue;
+        };
+        let a = p.opacity;
+        if a <= 0.004 {
+            continue;
+        }
+        if (a - 1.0).abs() > 1e-6 {
+            let (faded, theme) = faded(node, &theme, a);
+            draw_node(canvas, p, &faded, &theme, origin, k, &mut pictures, a);
+        } else {
+            draw_node(canvas, p, node, &theme, origin, k, &mut pictures, 1.0);
+        }
+    }
+}
+
 /// Draws one laid-out node the way the script API does; `a` is its
 /// opacity (an animation's times its styles').
 #[allow(clippy::too_many_lines, clippy::too_many_arguments)]

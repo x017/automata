@@ -1,7 +1,8 @@
 // AUTOMATA dither art: one-bit, ordered (Bayer 8x8) dithering in the brand's
 // black and off-white. Shared by the landing page and the docs.
 //
-//   Dither.scene(canvas, opts)  live ray-marched scene (WebGL), the hero art
+//   Dither.scene(canvas, opts)  ray-marched scene (WebGL): the docs banners
+//                               are stills of it (scripts/site/export-art.html)
 //   Dither.develop(img)         screenshot starts dithered, dissolves to colour
 //   Dither.reveal(canvas, img)  the same, again, each time a picture swaps in
 //   Dither.swatch(canvas, a, b) two-tone dithered sky/ground swatch

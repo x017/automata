@@ -23,6 +23,58 @@ build it is" under 0.1.1.
 The version is set once, in `[workspace.package]` in `Cargo.toml`. Every
 crate and the Python wheel (`automata-engine`) take it from there.
 
+## 0.1.8: placed UI in the editor, keys for world panels, and fixes
+
+What 0.1.7 left out, and a batch of fixes. Nothing here changes the UI
+format, so documents stay at the version they were.
+
+- **Placed UI shows in the scene view while you edit.** World panels are
+  drawn in perspective on their entities and follow documents (nameplates,
+  health bars) over every entity they match, with the values those
+  entities have now, as the game will show them. The document open in the
+  UI editor shows as you edit it; others are picked up from the project's
+  `ui/` folder within a second of being saved. **View ▸ Show UI in Scene**
+  turns it off.
+- **Keyboard and gamepad reach world panels and entity UIs.** With
+  `ctx.ui.keyboard_navigation = True`, Tab, the arrow keys and the d-pad
+  move the focus to their buttons (an arrow to the nearest one that way on
+  screen) and Enter or A presses them. A world panel takes the focus only
+  within its reach. The focus ring stays 2 pixels wide on far panels and
+  small plates, where it used to shrink to nothing.
+- **Starfall Title's Options work.** **Options** opens a screen
+  (`ui/options.ui.json`) with the volume, the interface size and a
+  nameplates toggle, applied as they change and kept in `ctx.settings`.
+  Back, Escape or B returns to the title, and the sign and the lanterns'
+  **Light** buttons can be reached with the keyboard and gamepad.
+- **Fixed: the `2d` template's player stuck at x -5.45.** Its first ledge
+  sat one tile above the floor, a wall at head height. The ledges are now
+  one-way tiles (solid from above), so the player runs under them and
+  jumps up through them. New 2D projects get a test that runs the floor.
+- **Coin Run moves with a Character Motor.** It speeds up and slows down,
+  turns to face its way, has coyote time and a jump buffer, and its
+  diagonals are no faster. A test holds its feel to that. The Coin
+  Collector and Oberon-to-Python tutorials follow it.
+- **`oberon projects upgrade --dry-run`** lists what upgrading each
+  project would do (change the pin, make or fill `.venv`) and changes
+  nothing.
+- **Fixed: pasting text copied in another app into Oberon on Windows.**
+  Paste reads the Windows clipboard through PowerShell, keeping any text
+  and line breaks.
+- **Fixed: `oberon self uninstall` and `self update` left a temporary
+  folder behind** with a copy of the installer. Both remove it, and the
+  Windows installer tidies the copy it ran from.
+- **Play warns about an old or missing `.venv` once**, not every time
+  Play is pressed; it warns again when that changes.
+- **Puck's 2D platformer** gives its player a Character Motor (its prompt
+  says so, and the coyote time and jump buffer it asks for come with it).
+- **Docs:** a table of `CharacterController`'s options and how a standing
+  character moves (physics guide); the first-game error table shows
+  Oberon's actual hints; the platformer tutorial points to Cloud Tower for
+  one-way platforms; the site's notes on its banners and `Dither.scene`
+  are right. A test checks the motor warning
+  ("Statue: its Character Motor needs a Character Controller on the same
+  entity to move it").
+
 ## 0.1.7: design UI like Figma, and put it anywhere in the game
 
 Oberon's UI editor now works like a design tool, and UI documents can be

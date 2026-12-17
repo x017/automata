@@ -166,6 +166,18 @@
             character_velocity: Some((
                 velocity: (0.0, 0.0, 0.0),
             )),
+            character_motor: Some((
+                speed: 5.0,
+                acceleration: 40.0,
+                deceleration: 60.0,
+                air_control: 0.4,
+                turn_speed: 14.0,
+                jump_speed: 7.0,
+                gravity: 20.0,
+                max_fall_speed: 50.0,
+                coyote_time: 0.1,
+                jump_buffer: 0.12,
+            )),
             script: Some((
                 path: "scripts/player.py",
             )),

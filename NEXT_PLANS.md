@@ -401,9 +401,10 @@ engine (wgpu sprites).
      version 1 when nothing from version 2 is used. Spec, schema,
      `oberon ui check` and the script API's loader moved together.
    - `examples/oberon/starfall_title` is the demo.
-   - Not yet: the editor previews world and follow documents flat, on the
-     canvas, not in the 3D viewport; world panels take mouse clicks only
-     (no keyboard or gamepad focus).
+   - 0.1.8 closed what was left: Oberon's scene view draws world and
+     follow documents where the game puts them while editing (**View ▸
+     Show UI in Scene**), keyboard and gamepad focus reach world panels
+     (in reach) and entity UIs, and Starfall's **Options** works.
 9. **Later, optional:** a Python UI studio built on nexa-ui
    (`pip install nexa-ui`). It would read and write the same format, as
    an example of an outside editor.
