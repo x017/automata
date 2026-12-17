@@ -32,6 +32,10 @@ The documents draw the same way in Play, under `run_scene` and in exported
 games (an export copies the whole project, `ui/` included). The [script
 side](scripting.md#ui-documents) is in Scripting.
 
+For designing many screens side by side, [Oberon Studio](studio.md) (a
+separate, Figma-style tool that comes with Oberon) edits the same files:
+**Window ▸ Oberon Studio (UI Designer)**.
+
 ![Oberon's UI editor: the widget tree of Shape Signal's title screen on the left, the screen drawn on a 1280×720 canvas in the middle with the Play button selected, and the button's name, text, size and state on the right](../../assets/ui/ui_editor.jpg)
 
 ## Making one

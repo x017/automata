@@ -44,6 +44,8 @@ usage:
   oberon ui [check|convert|schema]
                                  check UI documents, or turn .ui.ron into .ui.json
                                  and back (the universal UI format)
+  oberon studio [FOLDER]         Oberon Studio: design the game's menus and HUDs
+                                 (the project's ui/ folder) in a Figma-style tool
   oberon serve [SCENE|FOLDER] [--port N] [--link-file PATH] [--until-stdin-closes]
                                  the editor without a window, for tools (AI link on)
   oberon python [ARGS…]          the project's own Python
@@ -232,6 +234,18 @@ usage: oberon pip [ARGS…]
 Runs pip for the project's Python: `oberon pip install numpy`. Uses uv's pip
 when the venv was made by uv."
         }
+        "studio" => {
+            "\
+usage: oberon studio [FOLDER|FILE] [--screenshot FILE] [--size WxH]
+
+Opens Oberon Studio, the UI designer that comes with Oberon (also its own
+program: oberon-studio). It shows the project's ui/ folder as one design
+file: every screen is a frame on an infinite canvas, each subfolder of ui/ a
+page. Edits save as you go, in the same universal UI format the game and
+Oberon's own UI editor read, so both editors work on the same files.
+FOLDER defaults to the project around the current folder. --screenshot
+draws the window into a PNG without opening it (for CI and tools)."
+        }
         "doctor" => {
             "\
 usage: oberon doctor [PROJECT]
@@ -351,6 +365,8 @@ pub enum Command {
     Scene(Vec<String>),
     /// `oberon ui check|convert|schema`.
     UiFormat(Vec<String>),
+    /// Oberon Studio, the UI designer, with these arguments.
+    Studio(Vec<String>),
     /// The editor without a window, its link on.
     Serve {
         /// The scene or project folder.
@@ -413,7 +429,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
     let rest = &args[1..];
     // `oberon COMMAND --help` / `-h` (except where the arguments belong to
     // someone else).
-    let passthrough = ["python", "pip", "test", "export"];
+    let passthrough = ["python", "pip", "test", "export", "studio"];
     if !passthrough.contains(&first.as_str())
         && rest.iter().any(|a| a == "--help" || a == "-h")
         && command_help(first).is_some()
@@ -468,6 +484,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         "test" => Ok(Command::Test(rest.to_vec())),
         "schema" => Ok(Command::Schema(rest.to_vec())),
         "ui" => Ok(Command::UiFormat(rest.to_vec())),
+        "studio" => Ok(Command::Studio(rest.to_vec())),
         "serve" => {
             let (pos, flags) = split(rest, &["port", "link-file"], &["until-stdin-closes"])?;
             at_most(&pos, 1, "serve")?;
@@ -698,6 +715,7 @@ pub fn main(args: &[String]) -> ExitCode {
         }
         Command::Scene(args) => Ok(scene_command(&args)),
         Command::UiFormat(args) => Ok(crate::ui_format::command(&args)),
+        Command::Studio(args) => studio(&args),
         Command::Serve {
             path,
             port,
@@ -1271,6 +1289,74 @@ except Exception:
 print(sys.version.split()[0], engine)
 "#;
 
+/// The name of Oberon Studio's program on this system.
+pub const STUDIO_EXE: &str = if cfg!(windows) {
+    "oberon-studio.exe"
+} else {
+    "oberon-studio"
+};
+
+/// Where Oberon Studio is: next to this program (installed, bundled, or
+/// `cargo build`), else on PATH.
+#[must_use]
+pub fn studio_exe() -> Option<PathBuf> {
+    let here = std::env::current_exe().ok()?;
+    let mut dirs: Vec<PathBuf> = here.parent().map(Path::to_path_buf).into_iter().collect();
+    // `~/.local/bin/oberon` links to the install: look beside the target too.
+    if let Ok(real) = std::fs::canonicalize(&here) {
+        if let Some(d) = real.parent() {
+            dirs.push(d.to_path_buf());
+        }
+    }
+    if let Some(path) = std::env::var_os("PATH") {
+        dirs.extend(std::env::split_paths(&path));
+    }
+    dirs.into_iter()
+        .map(|d| d.join(STUDIO_EXE))
+        .find(|p| p.is_file())
+}
+
+/// Starts Oberon Studio on `target` (a project folder or UI document) and
+/// returns at once.
+///
+/// # Errors
+///
+/// Says what's missing when Oberon Studio isn't installed or won't start.
+pub fn launch_studio(target: Option<&Path>) -> Result<(), String> {
+    let exe = studio_exe().ok_or_else(studio_missing)?;
+    let mut cmd = Process::new(&exe);
+    if let Some(t) = target {
+        cmd.arg(t);
+    }
+    cmd.stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("couldn't start {}: {e}", exe.display()))
+}
+
+fn studio_missing() -> String {
+    format!(
+        "Oberon Studio ({STUDIO_EXE}) isn't next to oberon or on PATH: reinstall Oberon \
+         (it comes in the same download), or build it with `cargo build -p oberon-studio`"
+    )
+}
+
+/// `oberon studio [ARGS…]`: runs Oberon Studio and waits for it.
+fn studio(args: &[String]) -> CliResult {
+    let exe = studio_exe().ok_or_else(studio_missing)?;
+    let status = Process::new(&exe)
+        .args(args)
+        .status()
+        .map_err(|e| format!("couldn't start {}: {e}", exe.display()))?;
+    Ok(match status.code() {
+        Some(0) => ExitCode::SUCCESS,
+        Some(c) => ExitCode::from(u8::try_from(c).unwrap_or(1)),
+        None => ExitCode::FAILURE,
+    })
+}
+
 fn doctor(project_dir: Option<&Path>) -> ExitCode {
     let mut failed = false;
     let mut check = |mark: Mark, what: &str, detail: &str| {
@@ -1674,6 +1760,15 @@ mod tests {
             Command::Bench(args("a.ron"))
         );
         assert_eq!(parse(&args("doctor")).unwrap(), Command::Doctor(None));
+        // Oberon Studio's own options pass straight through.
+        assert_eq!(
+            parse(&args("studio --version")).unwrap(),
+            Command::Studio(vec!["--version".into()])
+        );
+        assert_eq!(
+            parse(&args("studio ui/title.ui.json")).unwrap(),
+            Command::Studio(vec!["ui/title.ui.json".into()])
+        );
         assert_eq!(parse(&args("projects")).unwrap(), Command::Projects(vec![]));
         assert_eq!(
             parse(&args("projects upgrade --all")).unwrap(),
@@ -1722,7 +1817,7 @@ mod tests {
         );
         for c in [
             "open", "new", "setup", "run", "test", "export", "bench", "schema", "python", "pip",
-            "doctor", "projects", "pythons", "venv", "self", "ui",
+            "doctor", "projects", "pythons", "venv", "self", "ui", "studio",
         ] {
             let text = command_help(c).unwrap_or_else(|| panic!("no help for {c}"));
             assert!(text.starts_with(&format!("usage: oberon {c}")), "{c}");

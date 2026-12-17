@@ -103,8 +103,10 @@ guide](docs/wiki/guides/performance.md).
 You build scenes visually, inspect entities and their components, attach
 Python behaviour scripts, and press Play. Oberon also has a **Graphics** tab
 for tuning the sun, environment, tone mapping and fog (with one-click test
-scenes), **scene cameras** with frustums and a live preview, and a built-in
-code editor with completion and LSP. From source:
+scenes), **scene cameras** with frustums and a live preview, a built-in code
+editor with completion and LSP, and **Oberon Studio** (`oberon studio`), a
+separate Figma-style designer for game menus and HUDs ([Oberon
+Studio](docs/wiki/oberon/studio.md)). From source:
 
 ```console
 cargo run -p oberon --release [level.ron]
@@ -124,6 +126,7 @@ python3 -m http.server -d docs 8000   # then open http://localhost:8000/site/
 ```
 
 - [Wiki home](docs/wiki/README.md): guides for the Python API and Oberon
+- [Oberon Studio](docs/wiki/oberon/studio.md): designing game menus and HUDs
 - [Tutorials](docs/wiki/tutorials/README.md): first scene, coin collector,
   third-person camera, camera rails, lighting & mood, shipping
 - [API reference](docs/wiki/api-reference.md)
@@ -131,6 +134,13 @@ python3 -m http.server -d docs 8000   # then open http://localhost:8000/site/
 The full project specification (vision, architecture, acceptance criteria)
 is in [`build.md`](build.md); [`docs/architecture.md`](docs/architecture.md)
 tracks what's implemented and why.
+
+## Run the engine
+
+```console
+cargo run -p automata-core                 # opens a 1280x720 window (Esc quits)
+cargo run -p automata-core -- --headless   # no display required
+```
 
 ## Try Coin Run
 
@@ -184,7 +194,8 @@ automata/
 │   ├── automata-player/    # The game launcher runtime
 │   ├── automata-stamp/     # Build stamps (which build is which)
 │   ├── automata-python/    # PyO3 bindings + the `automata` package
-│   └── oberon/             # The editor
+│   ├── oberon/             # The editor and command line
+│   └── oberon-studio/      # Oberon Studio, the Figma-style UI designer
 ├── docs/                   # Architecture, wiki, API reference, website
 ├── examples/
 │   ├── oberon/             # 40+ playable example games and demos
@@ -198,7 +209,7 @@ automata/
 
 ## Status
 
-**Version 0.1.8.** The roadmap's twelve tracks (A to L) are essentially
+**Version 0.1.9.** The roadmap's twelve tracks (A to L) are essentially
 complete; one phase, L1 (gameplay building blocks), is still open. See
 [`ROADMAP.md`](ROADMAP.md) for what's planned and
 [`CHANGELOG.md`](CHANGELOG.md) for what's in each release, including how

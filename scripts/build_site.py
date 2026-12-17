@@ -74,6 +74,7 @@ NAV: list[tuple[str, list[tuple[str, str]]]] = [
         ("wiki/oberon/graphics.md", "Graphics"),
         ("wiki/oberon/code-editor.md", "The code editor"),
         ("wiki/oberon/ui-editor.md", "The UI editor"),
+        ("wiki/oberon/studio.md", "Oberon Studio"),
         ("wiki/oberon/ui-format.md", "The UI format"),
         ("wiki/oberon/materials.md", "Materials"),
         ("wiki/oberon/shaders.md", "Custom shaders"),

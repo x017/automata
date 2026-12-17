@@ -13,6 +13,7 @@
 #     current -> versions/0.1.0
 #     install.json                    what this script did, for `oberon self`
 #   ~/.local/bin/oberon -> …/current/oberon   (--bin-dir, or OBERON_BIN_DIR)
+#   ~/.local/bin/oberon-studio -> …/current/oberon-studio (the UI designer)
 #
 # so updating never touches a running Oberon, and going back to a version
 # that's still installed works offline. Projects and settings are never
@@ -162,6 +163,10 @@ desktop_file() {
     echo "${XDG_DATA_HOME:-$HOME/.local/share}/applications/oberon.desktop"
 }
 
+studio_desktop_file() {
+    echo "${XDG_DATA_HOME:-$HOME/.local/share}/applications/oberon-studio.desktop"
+}
+
 shell_rc_files() {
     echo "$HOME/.profile"
     [ -f "$HOME/.bashrc" ] && echo "$HOME/.bashrc"
@@ -182,17 +187,19 @@ uninstall() {
         die "no Oberon installed in $ROOT (pass --dir if it's elsewhere)"
     fi
     confirm "Remove Oberon from $ROOT? Projects are kept." || die "cancelled"
-    link="$BIN_DIR/oberon"
-    if [ -L "$link" ]; then
-        case "$(readlink "$link")" in "$ROOT"/*) rm -f "$link" ;; esac
-    fi
+    for link in "$BIN_DIR/oberon" "$BIN_DIR/oberon-studio"; do
+        if [ -L "$link" ]; then
+            case "$(readlink "$link")" in "$ROOT"/*) rm -f "$link" ;; esac
+        fi
+    done
     for rc in "$HOME/.profile" "$HOME/.bashrc" "$HOME/.zshrc"; do
         strip_path_block "$rc"
     done
     fish="$(fish_conf)"
     if [ -f "$fish" ] && grep -qF "$MARK_BEGIN" "$fish"; then rm -f "$fish"; fi
-    desktop="$(desktop_file)"
-    if [ -f "$desktop" ] && grep -qF "$ROOT" "$desktop"; then rm -f "$desktop"; fi
+    for desktop in "$(desktop_file)" "$(studio_desktop_file)"; do
+        if [ -f "$desktop" ] && grep -qF "$ROOT" "$desktop"; then rm -f "$desktop"; fi
+    done
     rm -rf "$ROOT"
     if [ "$PURGE" = 1 ]; then
         rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/oberon"
@@ -307,6 +314,15 @@ if [ -e "$link" ] && [ ! -L "$link" ]; then
     die "$link exists and isn't a link this installer made; move it, or pass --bin-dir"
 fi
 ln -sfn "$ROOT/current/oberon" "$link"
+# Oberon Studio, the UI designer, comes in the same download.
+studio_link="$BIN_DIR/oberon-studio"
+if [ -x "$ROOT/current/oberon-studio" ]; then
+    if [ ! -e "$studio_link" ] || [ -L "$studio_link" ]; then
+        ln -sfn "$ROOT/current/oberon-studio" "$studio_link"
+    fi
+elif [ -L "$studio_link" ]; then
+    case "$(readlink "$studio_link")" in "$ROOT"/*) rm -f "$studio_link" ;; esac
+fi
 
 path_files=""
 case ":${PATH:-}:" in
@@ -359,10 +375,30 @@ if [ "$SHORTCUT" = 1 ]; then
         echo "Categories=Development;IDE;Game;"
         echo "Keywords=automata;game;engine;python;editor;"
     } >"$desktop"
+    shortcuts="$desktop"
+    studio_desktop="$(studio_desktop_file)"
+    if [ -x "$ROOT/current/oberon-studio" ]; then
+        studio_icon="$ROOT/current/oberon-studio.png"
+        [ -f "$studio_icon" ] || studio_icon="$icon"
+        {
+            echo "[Desktop Entry]"
+            echo "Type=Application"
+            echo "Name=Oberon Studio"
+            echo "GenericName=UI Designer"
+            echo "Comment=Design game menus and HUDs for AUTOMATA"
+            echo "Exec=\"$ROOT/current/oberon-studio\" %f"
+            [ -f "$studio_icon" ] && echo "Icon=$studio_icon"
+            echo "Terminal=false"
+            echo "Categories=Development;Graphics;Game;"
+            echo "Keywords=automata;ui;design;menu;hud;figma;"
+        } >"$studio_desktop"
+        shortcuts="$shortcuts $studio_desktop"
+    elif [ -f "$studio_desktop" ] && grep -qF "$ROOT" "$studio_desktop"; then
+        rm -f "$studio_desktop"
+    fi
     if need update-desktop-database; then
         update-desktop-database "$(dirname "$desktop")" >/dev/null 2>&1 || true
     fi
-    shortcuts="$desktop"
 fi
 
 # --- receipt and old versions -------------------------------------------------
@@ -383,7 +419,11 @@ source_url="$BASE_URL/$CHANNEL_TAG"
     done
     printf '],\n'
     printf '  "shortcuts": ['
-    [ -n "$shortcuts" ] && printf '%s' "$(json_str "$shortcuts")"
+    sep=""
+    for f in $shortcuts; do
+        printf '%s%s' "$sep" "$(json_str "$f")"
+        sep=", "
+    done
     printf '],\n'
     printf '  "installed": %s\n' "$(json_str "$(date -u +%Y-%m-%dT%H:%M:%SZ)")"
     printf '}\n'

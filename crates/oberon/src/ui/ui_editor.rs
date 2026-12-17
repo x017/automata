@@ -610,9 +610,9 @@ fn paint_style(
 
 /// Draws a whole document at rest (no animations playing), laid out in
 /// `size` UI units of `k` pixels each with its top-left at `origin`: the
-/// scene view's panels in the world and over entities. Image widgets'
-/// files are found under `root`.
-pub(super) fn paint_document(
+/// scene view's panels in the world and over entities, and Oberon
+/// Studio's canvas. Image widgets' files are found under `root`.
+pub fn paint_document(
     canvas: &mut Canvas,
     doc: &UiDoc,
     size: (f32, f32),

@@ -23,6 +23,54 @@ build it is" under 0.1.1.
 The version is set once, in `[workspace.package]` in `Cargo.toml`. Every
 crate and the Python wheel (`automata-engine`) take it from there.
 
+## 0.1.9: Oberon Studio, a UI designer laid out like Figma
+
+**Oberon Studio** is a new program that comes with Oberon: a design tool
+for game menus and HUDs, laid out like Figma and drawn in Oberon's
+colours. It draws screens with the game's own UI code, so a design looks
+the way the game will show it, and it works offline. It's the first phase
+of a larger plan (see `NEXT_PLANS.md` #15). Oberon's own UI editor is
+unchanged, and both work on the same files. Nothing here changes the UI
+format.
+
+- **The project's `ui/` folder is one design file.** Every screen is a
+  frame on an infinite canvas, and every subfolder of `ui/` is a page.
+  Frames keep their place in `extensions.studio`, which the game ignores.
+  Shapes drawn outside every frame stay in
+  `.oberon/studio/<page>.scratch.ui.json`, where the game never looks.
+  Changes save by themselves when you pause. Files changed elsewhere
+  reload within a second. Deleted and renamed screens go to
+  `.oberon/studio/trash/`. Opening a project writes nothing.
+- **Figma's layout and tools:** layers and assets on the left, a floating
+  toolbar (move, hand, frame, rectangle, ellipse, line, pen, text,
+  button), and Design and Game tabs on the right. Selection works as in
+  Figma (click for the top level, double-click to go deeper, Ctrl+click
+  for the deepest, Esc for the parent). You also get snapping with red
+  guides and distances, Alt+drag to duplicate, a context menu, and the
+  usual keys, with each page undone on its own.
+- **Design tab:** frame size presets and the design size; position,
+  constraints, size and auto layout; opacity, radius, fills and gradients,
+  strokes, shadows and blur; text, image and bar settings; and the
+  screen's widget theme.
+- **Components:** Ctrl+Alt+K makes one. The Assets tab lists them with
+  previews, and you drag one onto a frame to place an instance (copied
+  into that screen if it came from another). You can detach, reset and go
+  to the main component.
+- **Game tab:** widget names, whether a widget starts shown and enabled,
+  binds, and the script line that reaches a widget (with an instance's
+  `<instance>.<widget>` name). For a screen: screen or HUD, modal, pause,
+  Escape, and its show and hide animations. **Shown on** sets the screen,
+  a world panel or over entities, with all their settings. **Open in
+  Oberon** goes there to play the game live. **Play game** starts it with
+  `oberon run`.
+- **Everywhere you'd look for it:** `oberon studio [FOLDER]`, **Window ▸
+  Oberon Studio (UI Designer)** in Oberon, `oberon-studio` on the PATH,
+  and an **Oberon Studio** menu entry or Start menu shortcut from both
+  installers. The release archives include it.
+  `oberon-studio --screenshot FILE` draws it without a window for CI,
+  which runs it on Starfall Title and on new projects.
+- Docs: [Oberon Studio](docs/wiki/oberon/studio.md).
+
 ## 0.1.8: placed UI in the editor, keys for world panels, and fixes
 
 What 0.1.7 left out, and a batch of fixes. Nothing here changes the UI
