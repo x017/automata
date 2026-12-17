@@ -59,6 +59,17 @@ python examples/oberon/machine_requiem/main.py
 `python scripts/build.py --all` also runs the gates and tests. Requires a
 Rust toolchain, Python 3.11+ and (on Linux) `patchelf` for wheel repair.
 
+For a developer install (the `oberon` and `automata` commands on your PATH,
+an Oberon menu icon, and the checkout's Python environment managed for you):
+
+```console
+scripts/install-dev.sh
+automata doctor            # what this checkout is set up with
+automata venv info         # the Python environment (shell, pip, update, …)
+```
+
+`scripts/install-dev.sh --uninstall` removes it again.
+
 ## What's in the box
 
 Maturity is about how much has been proven, not a checklist: this is 0.x, so
