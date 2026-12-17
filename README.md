@@ -4,43 +4,30 @@
 
 # AUTOMATA
 
-**A general-purpose 2D & 3D game engine for independent game development.**
+**A 2D & 3D game engine with a Rust core and Python gameplay scripting.**
 
-- Native core in **Rust**
-- Gameplay scripting in **Python** (via PyO3)
-- Rendering on **wgpu**, physics via **Rapier**, audio via **Kira**
+Write your game in Python; run it on a native engine. AUTOMATA gives you wgpu
+rendering, Rapier physics, Kira audio and an editor (Oberon) for scenes, UI
+and play-testing, and keeps every part of a project as a text file you can
+read, diff and edit outside the editor.
 
-The full project specification — vision, architecture, roadmap, and
-acceptance criteria — lives in [`build.md`](build.md).
-Everything still to build, phased and in order, is in
-[`ROADMAP.md`](ROADMAP.md); the detailed designs behind some phases are in
-[`NEXT_PLANS.md`](NEXT_PLANS.md).
+- **Python-first gameplay.** Behaviour scripts in three styles: decorator,
+  procedural and OOP (subclassing).
+- **Rust underneath.** A native core, not a Python interpreter drawing
+  frames.
+- **All-in-one.** Renderer, physics, animation, UI, navigation, networking,
+  audio, cutscenes and streamed worlds share one scene and one scripting API.
+- **Open and hackable.** Scenes, prefabs, UI and settings are RON/JSON;
+  nothing is locked in a binary blob. MIT licensed.
 
-## Status
+**Who it's for:** indie developers and Python programmers who want to make
+2D or 3D games without leaving Python, and anyone who prefers an engine they
+can read and modify over one they can only configure.
 
-**Version 0.1.8** ✅: every phase on the [roadmap](ROADMAP.md) is done
-(92 phases in twelve tracks, from graphics and animation to multiplayer,
-cutscenes, effects and streamed worlds). See [`CHANGELOG.md`](CHANGELOG.md)
-for what's in it and for how version numbers count.
+## Quickstart
 
-- Rust workspace: `automata-core` (lifecycle, fixed-timestep loop),
-  `automata-scene` (hecs ECS, events, resources), `automata-renderer`
-  (wgpu 2D/3D), `automata-input` (keyboard/mouse/gamepad, action mapping),
-  `automata-physics` (Rapier 2D/3D, raycasts, character controllers),
-  `automata-nav` (navigation meshes, path finding, nav agents),
-  `automata-assets` (glTF / OBJ model import), `automata-python` (PyO3
-  bindings)
-- Python API: decorator, procedural, and OOP (subclassing) styles —
-  see [`docs/api.md`](docs/api.md) and [`examples/python/`](examples/python)
-- CI enforces fmt, Clippy (`-D warnings`), tests, docs, and the Python
-  test suite on every push
-
-## Oberon, the editor
-
-![Oberon](docs/assets/oberon/camera.png)
-
-Install it (Linux x86_64 / Windows 64-bit; no admin rights or Python
-needed):
+The easiest path is the editor. Install Oberon (Linux x86_64 / Windows
+64-bit; no admin rights or Python needed):
 
 ```console
 curl -fsSL https://github.com/x017/automata/releases/download/oberon/install.sh | sh
@@ -50,26 +37,70 @@ curl -fsSL https://github.com/x017/automata/releases/download/oberon/install.sh 
 irm https://github.com/x017/automata/releases/download/oberon/install.ps1 | iex
 ```
 
-Then run `oberon new mygame`, or follow
-[Your first game in 30 minutes](docs/wiki/tutorials/first-game.md) from
-there to a small finished game. Run `oberon self update` to update, and
-`oberon projects` and `oberon pythons` to manage your projects and their
-Python ([Installing Oberon](docs/wiki/oberon/installing.md)). From source:
+Then:
+
+```console
+oberon new mygame
+```
+
+and follow [Your first game in 30 minutes](docs/wiki/tutorials/first-game.md).
+Run `oberon self update` to update, and `oberon projects` / `oberon pythons`
+to manage your projects and their Python ([Installing
+Oberon](docs/wiki/oberon/installing.md)). macOS has no editor download yet:
+build it from source.
+
+From a checkout, build the engine and the Python package, then run a scene:
+
+```console
+python scripts/build.py             # engine + Python wheel + install
+python examples/oberon/machine_requiem/main.py
+```
+
+`python scripts/build.py --all` also runs the gates and tests. Requires a
+Rust toolchain, Python 3.11+ and (on Linux) `patchelf` for wheel repair.
+
+## What's in the box
+
+Maturity is about how much has been proven, not a checklist: this is 0.x, so
+any API can still change.
+
+| Area | What you get | Maturity |
+|---|---|---|
+| Core, ECS & scene files | Fixed-step loop, hecs ECS, events and resources, RON scenes and prefabs | ● Solid |
+| Rendering (3D & 2D) | wgpu; style presets from realistic to NieR; shadows, SSAO, water, particles, grass, terrain, a full post chain | ● Solid |
+| Physics | Rapier 3D/2D, character controllers, joints, raycasts, ragdolls | ● Solid |
+| Animation | Clips, events and root motion, state-machine graph editor, attachments and IK, spring bones | ● Solid |
+| Python scripting | The full script API, three styles, hot reload in Oberon's Play; Play mode and `run_scene` behave the same | ● Solid |
+| Oberon editor | Scene editing, Inspector, Play, code editor with completion and LSP, graphics tab | ● Solid |
+| Game UI | Widgets, layouts, focus and screens, world panels, a Figma-style UI editor | ◐ Works, newer |
+| Audio | Music and sound effects (Kira) | ◐ Works, newer |
+| Navigation & AI helpers | Navmesh baking, path finding, steering and avoidance agents | ◐ Works, newer |
+| Multiplayer | Host/join sessions, Network Object replication, lobby, arena and co-op examples | ◐ Works, newer |
+| Big worlds | Terrain, grass and foliage, streamed world cells | ◐ Works, newer |
+| Desktop | Linux, Windows and macOS builds; Oberon installers for Linux and Windows | ● Solid |
+| Android export | APK template with touch controls, built and emulator-tested by CI | ◐ Works, newer |
+| Cutscenes & video | Cutscene player and video playback | ○ Experimental |
+| Web | The engine in the browser through Pyodide and WebGL2 | ○ Experimental |
+
+Performance limits and how to measure them are in the [performance
+guide](docs/wiki/guides/performance.md).
+
+## Oberon, the editor
+
+![Oberon](docs/assets/oberon/camera.png)
+
+You build scenes visually, inspect entities and their components, attach
+Python behaviour scripts, and press Play. Oberon also has a **Graphics** tab
+for tuning the sun, environment, tone mapping and fog (with one-click test
+scenes), **scene cameras** with frustums and a live preview, and a built-in
+code editor with completion and LSP. From source:
 
 ```console
 cargo run -p oberon --release [level.ron]
 ```
 
-You build scenes visually and attach Python behaviour scripts, then press
-Play. Oberon also has these:
-- a **Graphics** tab for tuning the sun, environment, tone mapping, and
-  fog, with one-click test scenes
-- **scene cameras** with frustums and a live preview
-- a built-in code editor with completion and LSP
-
 Start with the [tutorials](docs/wiki/tutorials/README.md) or the
-[Oberon manual](docs/wiki/oberon/README.md). The landing page is in
-[`docs/site/index.html`](docs/site/index.html).
+[Oberon manual](docs/wiki/oberon/README.md).
 
 ## Documentation
 
@@ -86,34 +117,9 @@ python3 -m http.server -d docs 8000   # then open http://localhost:8000/site/
   third-person camera, camera rails, lighting & mood, shipping
 - [API reference](docs/wiki/api-reference.md)
 
-## Building
-
-```console
-python scripts/build.py            # engine + Python wheel + install
-python scripts/build.py --all      # also run gates and tests
-```
-
-Requires a Rust toolchain, Python 3.11+, and (on Linux) `patchelf` for
-wheel repair.
-
-
-## Quickstart
-
-```console
-$ cargo run -p automata-core            # opens a 1280x720 window (Esc quits)
-INFO automata_core: automata initialized title="AUTOMATA" version="0.1.8"
-INFO automata_core::app: entering main loop mode=Windowed(...)
-INFO automata_renderer: GPU adapter selected ...
-INFO automata_renderer: surface configured ...
-
-$ cargo run -p automata-core -- --headless   # no display required
-```
-
-Run the test suite:
-
-```console
-cargo test --workspace
-```
+The full project specification (vision, architecture, acceptance criteria)
+is in [`build.md`](build.md); [`docs/architecture.md`](docs/architecture.md)
+tracks what's implemented and why.
 
 ## Try Coin Run
 
@@ -121,37 +127,72 @@ Two builds of the example game Coin Run (`examples/oberon/coin_run`) sit at
 the top of the repo:
 
 - **`game.apk`**: install it on an Android phone (arm64) or emulator
-  (x86_64). It's signed with CI's debug key, for testing. The Android
+  (x86_64). It's signed with CI's debug key, for testing; the Android
   workflow commits it after the APK passed its emulator test.
 - **`game.zip`**: the exported game folder the web player runs
-  (`automata-cli stage --zip`), exactly what `automata-cli build
-  --target web` puts in a web build. Build it for your browser with
-  `automata-cli build examples/oberon/coin_run --target web` and play it
-  with `automata-cli serve examples/oberon/coin_run`, or package it with
+  (`automata-cli stage --zip`), exactly what `automata-cli build --target
+  web` puts in a web build. Build it for your browser with `automata-cli
+  build examples/oberon/coin_run --target web` and play it with
+  `automata-cli serve examples/oberon/coin_run`, or package it with
   `web/ci/package.sh game.zip` (see [`web/README.md`](web/README.md)).
+
+Run any example from source, too:
+
+```console
+python examples/oberon/coin_run/main.py
+python examples/python/headless_demo.py
+```
+
+## Running the tests
+
+```console
+cargo test --workspace
+```
+
+CI enforces `cargo fmt`, Clippy (`-D warnings`), the Rust test suites, the
+docs, and the Python test suite on every push.
 
 ## Repository layout
 
 ```text
 automata/
 ├── build.md                # Project specification (read this first)
+├── ROADMAP.md              # Every feature, phased and in order
 ├── crates/
-│   ├── automata-core/      # Engine core: lifecycle, time, window runtime
-│   ├── automata-scene/     # ECS scene graph, events, resources
-│   ├── automata-renderer/  # wgpu device, surface, presentation
-│   ├── automata-input/     # Keyboard/mouse/gamepad state, action mapping
-│   ├── automata-physics/   # Rapier 2D/3D worlds, raycasts, controllers
+│   ├── automata-core/      # Lifecycle, time, window runtime, scene files
+│   ├── automata-scene/     # ECS scene graph, transforms, animation, particles
+│   ├── automata-renderer/  # wgpu 2D/3D renderer, materials, post chain
+│   ├── automata-input/     # Keyboard/mouse/gamepad/touch state, actions
+│   ├── automata-physics/   # Rapier 2D/3D worlds, hit volumes, projectiles
 │   ├── automata-nav/       # Navmesh baking, path finding, nav agents
 │   ├── automata-assets/    # glTF / OBJ model loading and caching
-│   └── automata-python/    # PyO3 bindings + the `automata` package
-├── docs/                   # Architecture, development, and API documentation
-├── examples/python/        # Runnable example games (headless-capable)
+│   ├── automata-audio/     # Kira-based music and sound effects
+│   ├── automata-net/       # Multiplayer sessions and replication
+│   ├── automata-video/     # Video decoding and playback
+│   ├── automata-cli/       # `automata-cli`: build, stage, check, schema
+│   ├── automata-player/    # The game launcher runtime
+│   ├── automata-stamp/     # Build stamps (which build is which)
+│   ├── automata-python/    # PyO3 bindings + the `automata` package
+│   └── oberon/             # The editor
+├── docs/                   # Architecture, wiki, API reference, website
+├── examples/
+│   ├── oberon/             # 40+ playable example games and demos
+│   └── python/             # Runnable Python examples (headless-capable)
 ├── scripts/                # build.py (one-shot build) and env helpers
 ├── web/                    # The engine in the browser (Pyodide, WebGL2)
-├── game.zip                # Coin Run, exported for the web player (scripts/game_zip.sh)
+├── game.zip                # Coin Run, exported for the web player
 ├── game.apk                # Coin Run for Android, built and emulator-tested by CI
-└── tests/                  # (Cross-crate integration tests, when needed)
+└── tests/                  # Cross-crate integration tests
 ```
+
+## Status
+
+**Version 0.1.8.** The roadmap's twelve tracks (A to L) are essentially
+complete; one phase, L1 (gameplay building blocks), is still open. See
+[`ROADMAP.md`](ROADMAP.md) for what's planned and
+[`CHANGELOG.md`](CHANGELOG.md) for what's in each release, including how
+version numbers count. As 0.x, the engine is usable but the APIs can still
+change between releases.
 
 ## License
 
