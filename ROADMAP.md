@@ -3331,7 +3331,7 @@ only adds building blocks that many kinds of games need. Genre mechanics
 a game's own scripts, built with these blocks. The plan is in
 [`NEXT_PLANS.md` #14](NEXT_PLANS.md#14-building-blocks-for-bigger-games--proposed).
 
-### L1. Gameplay building blocks ✅ M
+### L1. Gameplay building blocks ⬜ M
 
 #### L1a. Hit volumes ✅ M
 Shapes on an entity or a bone (through Attach To Bone) that are only
