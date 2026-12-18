@@ -207,6 +207,14 @@ automata/
 └── tests/                  # Cross-crate integration tests
 ```
 
+## Contributing
+
+Start with [`CONTRIBUTING.md`](CONTRIBUTING.md) — setup, the test
+commands, the shape of a change and review. The
+[contributor map](docs/contributor-map.md) says which file a change
+belongs in ("where do I change the hit volume API?"), and
+[`AGENTS.md`](AGENTS.md) is how AI agents should work in the tree.
+
 ## Status
 
 **Version 0.1.9.** The roadmap's twelve tracks (A to L) are essentially

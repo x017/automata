@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contributor map · AUTOMATA docs</title>
+<meta name="description" content="One page: which layer a change belongs to, what has to move with it, and a worked example — &quot;where do I change the hit volume API?&quot; — answered file by file. Setup and test commands are in…">
+<meta name="theme-color" content="#0a0a09">
+<link rel="preload" href="../../fonts/Doto-900.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../../fonts/DepartureMono-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../../site.css">
+<link rel="stylesheet" href="../_static/docs.css">
+<script>window.DOCS_ROOT = "../";</script>
+<script defer src="../_static/search-index.js"></script>
+<script defer src="../../dither.js"></script>
+<script defer src="../_static/docs.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar">
+  <button class="menu" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="sidebar">
+    <svg viewBox="0 0 7 7" shape-rendering="crispEdges" aria-hidden="true"><path d="M0 1h7v1H0zM0 3h7v1H0zM0 5h7v1H0z" fill="currentColor"/></svg>
+  </button>
+  <a class="brand" href="../../index.html" aria-label="AUTOMATA home">
+    <span class="glider" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>AUTOMATA
+  </a>
+  <a class="brand crumb-link" href="../index.html"><span class="crumb">Docs</span></a>
+  <div class="search" role="search">
+    <svg viewBox="0 0 7 7" shape-rendering="crispEdges" aria-hidden="true"><path d="M1 0h3v1H1zM0 1h1v3H0zM4 1h1v3H4zM1 4h3v1H1zM5 5h1v1H5zM6 6h1v1H6z" fill="currentColor"/></svg>
+    <input id="search" type="search" placeholder="Search docs" autocomplete="off" spellcheck="false" aria-label="Search docs" aria-controls="results" aria-autocomplete="list">
+    <kbd>/</kbd>
+    <ul id="results" role="listbox" hidden></ul>
+  </div>
+  <nav class="topnav" aria-label="Site">
+    <a href="../tutorials/index.html">Tutorials</a>
+    <a href="../api-reference.html">API</a>
+    <a href="../oberon/installing.html">Install</a>
+    <a class="gh" href="https://github.com/x017/automata" rel="noopener">GitHub</a>
+  </nav>
+</header>
+<div class="layout">
+  <nav class="sidebar" id="sidebar" aria-label="Documentation"><div class="nav-group"><h2><span class="n">01</span> Start</h2><ul><li><a href="../index.html">Overview</a></li><li><a href="../getting-started.html">Getting started</a></li><li><a href="../tutorials/first-game.html">Your first game in 30 minutes</a></li><li><a href="../tutorials/index.html">All tutorials</a></li></ul></div><div class="nav-group"><h2><span class="n">02</span> Tutorials</h2><ul><li><a href="../tutorials/first-scene.html">Your first scene</a></li><li><a href="../tutorials/coin-collector.html">Coin collector</a></li><li><a href="../tutorials/third-person-camera.html">Third-person camera</a></li><li><a href="../tutorials/camera-rail.html">Camera rail &amp; intro shot</a></li><li><a href="../tutorials/lighting-and-mood.html">Lighting &amp; mood</a></li><li><a href="../tutorials/oberon-to-python.html">From Oberon to Python</a></li><li><a href="../tutorials/fps.html">A first-person shooter</a></li><li><a href="../tutorials/platformer.html">A 2D platformer</a></li><li><a href="../zero-to-hero.html">Zero to hero (Python)</a></li></ul></div><div class="nav-group"><h2><span class="n">03</span> Oberon</h2><ul><li><a href="../oberon/index.html">Introduction</a></li><li><a href="../oberon/interface.html">The interface</a></li><li><a href="../oberon/installing.html">Installing Oberon</a></li><li><a href="../oberon/command-line.html">The oberon command</a></li><li><a href="../oberon/tools-and-json.html">Tools, JSON &amp; headless runs</a></li><li><a href="../oberon/editor-link.html">The editor link</a></li><li><a href="../oberon/puck.html">AI assistants (Puck)</a></li><li><a href="../oberon/puck-setup.html">Setting up Puck</a></li><li><a href="../oberon/scripting.html">Scripting</a></li><li><a href="../oberon/cameras.html">Cameras</a></li><li><a href="../oberon/graphics.html">Graphics</a></li><li><a href="../oberon/code-editor.html">The code editor</a></li><li><a href="../oberon/ui-editor.html">The UI editor</a></li><li><a href="../oberon/studio.html">Oberon Studio</a></li><li><a href="../oberon/ui-format.html">The UI format</a></li><li><a href="../oberon/materials.html">Materials</a></li><li><a href="../oberon/shaders.html">Custom shaders</a></li><li><a href="../oberon/models.html">Models</a></li><li><a href="../oberon/animation-graphs.html">Animation graphs</a></li><li><a href="../oberon/keyframe-clips.html">Keyframe clips</a></li><li><a href="../oberon/cutscenes.html">Cutscenes</a></li><li><a href="../oberon/attachments-and-ik.html">Attachments &amp; IK</a></li><li><a href="../oberon/ragdolls.html">Ragdolls</a></li><li><a href="../oberon/navigation.html">Navigation</a></li><li><a href="../oberon/ai.html">AI</a></li><li><a href="../oberon/2d.html">2D games</a></li><li><a href="../oberon/blockout.html">Blockout</a></li><li><a href="../oberon/modular-snapping.html">Modular snapping</a></li><li><a href="../oberon/terrain.html">Terrain</a></li><li><a href="../oberon/foliage.html">Grass &amp; foliage</a></li><li><a href="../oberon/prefab-brush.html">Prefab brush</a></li><li><a href="../oberon/audio.html">Audio</a></li><li><a href="../oberon/video.html">Video</a></li><li><a href="../oberon/prefabs-and-attributes.html">Prefabs &amp; attributes</a></li><li><a href="../oberon/multiplayer.html">Multiplayer</a></li><li><a href="../oberon/editor-workflow.html">Editor workflow</a></li><li><a href="../oberon/exporting.html">Exporting your game</a></li><li><a href="../oberon/steam.html">Steam</a></li><li><a href="../oberon/shortcuts.html">Keyboard shortcuts</a></li></ul></div><div class="nav-group"><h2><span class="n">04</span> Python guides</h2><ul><li><a href="../guides/game-loop.html">The game loop</a></li><li><a href="../guides/scenes-and-entities.html">Scenes &amp; entities</a></li><li><a href="../guides/rendering-and-lights.html">Rendering &amp; lights</a></li><li><a href="../guides/grass-and-foliage.html">Grass &amp; foliage</a></li><li><a href="../guides/cameras.html">Cameras</a></li><li><a href="../guides/input.html">Input</a></li><li><a href="../guides/touch-controls.html">Touch controls</a></li><li><a href="../guides/physics.html">Physics</a></li><li><a href="../guides/events-and-resources.html">Events &amp; resources</a></li><li><a href="../guides/oop-style.html">OOP style</a></li><li><a href="../guides/scene-files.html">Scene files</a></li><li><a href="../guides/world-streaming.html">Big worlds</a></li><li><a href="../guides/bigger-games.html">Bigger games</a></li><li><a href="../guides/project-structure.html">Project structure</a></li><li><a href="../guides/testing.html">Testing</a></li><li><a href="../guides/performance.html">Performance</a></li></ul></div><div class="nav-group"><h2><span class="n">05</span> Reference</h2><ul><li><a href="../api-reference.html">API reference</a></li><li><a href="../cookbook.html">Cookbook</a></li></ul></div><div class="nav-group"><h2><span class="n">06</span> Engine</h2><ul><li><a href="architecture.html">Architecture</a></li><li><a href="development.html">Development</a></li><li><a href="contributor-map.html" aria-current="page">Contributor map</a></li><li><a href="api.html">API design</a></li><li><a href="oberon-design.html">Oberon design</a></li></ul></div></nav>
+  <main id="content" class="article">
+    <p class="label crumbs"><span class="n">06</span> Engine</p>
+    <article class="prose">
+<h1>Contributor map</h1>
+<p>One page: which layer a change belongs to, what has to move with it, and
+a worked example — "where do I change the hit volume API?" — answered
+file by file. Setup and test commands are in
+<a href="https://github.com/x017/automata/blob/main/CONTRIBUTING.md" rel="noopener">CONTRIBUTING.md</a>; why the layers exist is in
+<a href="architecture.html">architecture.md</a>.</p>
+<h2 id="the-layers">The layers<a class="anchor" href="#the-layers" aria-label="Link to this section">#</a></h2>
+<div class="codeblock"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>Python gameplay code            a game&#x27;s scripts, examples/
+        │  entity, ctx, on_hit, …
+        ▼
+automata package (pure Python) crates/automata-python/python/automata/
+        │  script_api.py   what behaviour scripts see (entity, ctx)
+        │  scripting.py    run_scene, the engine&#x27;s driver for it
+        │  __init__.py     the `import automata as at` surface
+        │  _core.pyi       type stubs for the native module
+        ▼
+PyO3 bridge                    crates/automata-python/src/*.rs
+        │  one module per subsystem; owned snapshots in, writes buffered
+        ▼
+Engine crates                  crates/automata-*  (core, scene, physics,
+                               renderer, input, nav, audio, assets, net,
+                               video, cli, player, stamp)
+        ▲
+Oberon (editor + Play)         crates/oberon  (runs scripts out of process
+                               through bridge.py + the same script_api.py)</code></pre></div>
+<p>Rules of the road:</p>
+<ul><li><strong>Each layer may only depend on the ones below it.</strong> Python never sees
+Rust ownership or lifetimes; the bridge hands scripts owned snapshots
+and applies their buffered writes after the callback returns
+(<a href="architecture.html">architecture.md</a>, "Python bridge").</li><li><strong>Behaviour scripts have one implementation:</strong> <code>script_api.py</code>.
+Oberon's Play compiles it into the editor (<code>include_str!</code> in
+<code>crates/oberon/src/bridge.rs</code>) and writes it next to <code>bridge.py</code>;
+<code>run_scene</code> imports it from the package. Change it once, both runners
+get it — and <code>tests/script_conformance/</code> runs every scenario through
+both and fails when they disagree.</li></ul>
+<h2 id="where-code-lives">Where code lives<a class="anchor" href="#where-code-lives" aria-label="Link to this section">#</a></h2>
+<div class="table"><table><thead><tr><th>You want to change…</th><th>Look in</th></tr></thead><tbody><tr><td>Engine behaviour (physics, animation, rendering, net, …)</td><td><code>crates/automata-&lt;subsystem&gt;/</code> — one crate each; the README's repository layout lists them</td></tr><tr><td>A Python-visible class or call (<code>at.HitVolume</code>, <code>ctx.physics.raycast</code>)</td><td>the PyO3 module <code>crates/automata-python/src/&lt;area&gt;.rs</code>, registered in <code>lib.rs</code> — then the three files in "What moves together"</td></tr><tr><td>What a behaviour script sees (<code>entity.hit_volume</code>, <code>ctx.particles</code>)</td><td><code>python/automata/script_api.py</code>, plus the frame-record producers in <code>scene.rs</code> (run_scene) and <code>play.rs</code> (Play)</td></tr><tr><td>A scene-file field (<code>hit_volume:</code> in a <code>.ron</code>)</td><td><code>crates/automata-core/src/scene_file.rs</code>; validation in <code>crates/automata-cli/src/lib.rs</code>; the JSON Schema is traced from the <code>Deserialize</code> impl in <code>crates/automata-cli/src/schema.rs</code>, never hand-written</td></tr><tr><td>The Inspector for a component</td><td><code>crates/oberon/src/fields*.rs</code> — one file per component family, hanging off <code>crate::fields</code></td></tr><tr><td>User docs</td><td><code>docs/wiki/…</code>; engine docs <code>docs/*.md</code>. Rebuild with <code>python3 scripts/build_site.py</code> (CI fails when stale)</td></tr><tr><td>Tests</td><td>see the suite table below</td></tr></tbody></table></div>
+<h2 id="what-moves-together">What moves together<a class="anchor" href="#what-moves-together" aria-label="Link to this section">#</a></h2>
+<p>A new API crosses the boundary in one change. Each line is a separate
+file that can silently drift from the others:</p>
+<ol><li>Rust: <code>crates/automata-python/src/&lt;area&gt;.rs</code> (+ <code>mod</code> and
+<code>add_class</code> in <code>lib.rs</code>)</li><li>Stubs: <code>python/automata/_core.pyi</code></li><li>Re-export: <code>python/automata/__init__.py</code> (including <code>__all__</code>)</li><li>Script view, when behaviour scripts can see it:
+<code>python/automata/script_api.py</code></li><li>Frame record, when it is per-frame state: the producer in
+<code>crates/automata-python/src/scene.rs</code> <strong>and</strong> the Play-side view in
+<code>crates/oberon/src/play.rs</code> + <code>crates/oberon/src/bridge.rs</code></li><li>Scene-file field, when it is a component: <code>scene_file.rs</code> (+ the
+<code>automata-cli</code> validation)</li><li>Docs: <code>docs/wiki/api-reference.md</code> (and a guide page when it needs
+one), then the site rebuild</li><li>Tests: a pytest file under <code>crates/automata-python/tests/python/</code>,
+and a <code>tests/script_conformance/&lt;name&gt;/</code> folder when a script can
+observe it (that one runs on both runners)</li></ol>
+<p>There is no automated drift guard for steps 1–3 yet (SAVANT S3); the
+conformance suite covers 4–5.</p>
+<h2 id="worked-example-the-hit-volume-api">Worked example: the hit volume API<a class="anchor" href="#worked-example-the-hit-volume-api" aria-label="Link to this section">#</a></h2>
+<p>"Where do I change the hit volume API?" — it lives in nine places, one
+per layer:</p>
+<ol><li><strong>Behaviour</strong> — <code>crates/automata-physics/src/hit_volume.rs</code>: the
+<code>HitVolume</code> component, <code>HitShape</code>, activation state and the
+<code>HitVolumeEdit</code> scripts send back. The sweeps are <code>hits3d.rs</code> /
+<code>hits2d.rs</code>; the debug draw is <code>hit_volume_draw.rs</code>.</li><li><strong>Scene file</strong> — the <code>hit_volume:</code> field on <code>EntityData</code>,
+<code>crates/automata-core/src/scene_file.rs</code> (round-trip test:
+<code>hit_volumes_round_trip</code>). <code>automata-cli check</code> validates it
+(<code>check_hit_volume</code> in <code>crates/automata-cli/src/lib.rs</code>);
+<code>automata-cli schema hit_volume</code> picks it up automatically from the
+<code>Deserialize</code> trace.</li><li><strong>Keyframe clips</strong> — <code>hit_volume.active</code> is a keyed property:
+<code>crates/automata-core/src/keyed.rs</code>.</li><li><strong>Python component</strong> — <code>crates/automata-python/src/hit_volumes.rs</code>
+(<code>HitVolume.sphere/box/capsule</code>), registered in <code>lib.rs</code>;
+re-exported from <code>python/automata/__init__.py</code>; typed in
+<code>python/automata/_core.pyi</code> (<code>class HitVolume</code>).</li><li><strong>Script view</strong> — <code>python/automata/script_api.py</code>:
+<code>entity.hit_volume</code> (<code>EntityHitVolume</code>: <code>active</code>, <code>restart()</code>,
+<code>hits</code>), <code>on_hit(entity, ctx, hit)</code> and the <code>&lt;name&gt;:hit:&lt;volume&gt;</code>
+channel (<code>_deliver_hits</code>).</li><li><strong>Frame record</strong> — run_scene side: <code>hit_volume_dict</code> and the
+<code>hit_volumes</code> write queue in <code>crates/automata-python/src/scene.rs</code>.
+Play side: <code>hit_volume_view</code> in <code>crates/oberon/src/play.rs</code>, the
+JSON in <code>crates/oberon/src/bridge.rs</code> (<code>HitVolumeView</code>), applied by
+the editor; the runner is <code>bridge.py</code> plus <code>_automata_script_api.py</code>
+— the compiled-in copy of step 5.</li><li><strong>Inspector</strong> — <code>crates/oberon/src/fields_hit.rs</code>: shape, size,
+offset, on/off animation events, layer, name.</li><li><strong>Docs</strong> — <a href="../guides/physics.html#hit-volumes">Physics → Hit volumes</a>
+and the builders plus the <code>entity.hit_volume</code> row in
+<a href="../api-reference.html">API reference</a>; rebuild the site.</li><li><strong>Tests</strong> — engine <code>crates/automata-physics/tests/hit_volumes.rs</code>;
+Python <code>crates/automata-python/tests/python/test_hit_volumes.py</code>;
+scene file <code>hit_volumes_round_trip</code>; CLI
+<code>validation_checks_hit_volumes</code>; scripts
+<code>tests/script_conformance/hit_volumes/</code> (pytest through <code>run_scene</code>
+<strong>and</strong> <code>cargo test -p oberon script_conformance</code> through Play).</li></ol>
+<p>The change is done when the steps that apply to it moved in the same
+commit and the suites in <a href="https://github.com/x017/automata/blob/main/CONTRIBUTING.md" rel="noopener">CONTRIBUTING.md</a> are
+green.</p>
+<h2 id="the-test-suites">The test suites<a class="anchor" href="#the-test-suites" aria-label="Link to this section">#</a></h2>
+<div class="table"><table><thead><tr><th>Suite</th><th>Lives in</th><th>Run with</th></tr></thead><tbody><tr><td>Rust unit + integration</td><td>next to the code, <code>crates/*/tests/</code></td><td><code>cargo test --workspace</code></td></tr><tr><td>Python bindings</td><td><code>crates/automata-python/tests/python/</code></td><td><code>pytest crates/automata-python/tests/python</code> (needs the installed wheel)</td></tr><tr><td>Script conformance (both runners)</td><td><code>tests/script_conformance/&lt;name&gt;/</code></td><td><code>pytest crates/automata-python/tests/python/test_script_conformance.py</code> <strong>and</strong> <code>cargo test -p oberon script_conformance</code></td></tr><tr><td>Example games</td><td><code>examples/oberon/&lt;game&gt;/tests/</code>, <code>examples/python/tests/</code></td><td><code>pytest examples/oberon/&lt;game&gt;/tests</code></td></tr><tr><td>Determinism fingerprint</td><td><code>tests/determinism/expected.txt</code></td><td><code>python scripts/check_determinism.py</code></td></tr></tbody></table></div>
+    </article>
+    <footer class="pager"><a class="prev" href="development.html"><small>Previous</small>Development</a><a class="next" href="api.html"><small>Next</small>API design</a></footer>
+    <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/contributor-map.md" rel="noopener">Edit this page on GitHub</a></p>
+  </main>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#the-layers">The layers</a></li><li class="l2"><a href="#where-code-lives">Where code lives</a></li><li class="l2"><a href="#what-moves-together">What moves together</a></li><li class="l2"><a href="#worked-example-the-hit-volume-api">Worked example: the hit volume API</a></li><li class="l2"><a href="#the-test-suites">The test suites</a></li></ul></nav></aside>
+</div>
+</body>
+</html>

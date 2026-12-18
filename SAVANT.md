@@ -33,12 +33,14 @@ companion plan, [MAGNUS](MAGNUS.md).
 
 - ✅ A README pitch (what it is, who it's for, why it) and a feature
   maturity table.
-- ⬜ `CONTRIBUTING.md`: setup, test, the shape of a change, review.
-- ⬜ A **contributor map**: Python API vs PyO3 bridge vs engine crate vs
-  editor; "where do I change the hit volume API?" answered in one page.
+- ✅ `CONTRIBUTING.md`: setup, test, the shape of a change, review.
+- ✅ A **contributor map**: Python API vs PyO3 bridge vs engine crate vs
+  editor; "where do I change the hit volume API?" answered in one page
+  (`docs/contributor-map.md`, with the nine-step hit-volume walk-through
+  as the worked example).
 - ⬜ "Add a scripting API" how-to (the Rust + `.pyi` + `script_api.py`
   path, so the two sides don't drift).
-- ⬜ `AGENTS.md`: how an AI agent should work here (layering, the
+- ✅ `AGENTS.md`: how an AI agent should work here (layering, the
   Python↔Rust boundary, test commands, do-not-touch areas). The audience is
   vibe coders; `llms.txt` teaches agents to *read* the docs, this teaches
   them to *work* in the repo.
@@ -55,8 +57,8 @@ a merged-shaped change using the docs alone.
   `build`, `test`, `check`, `doctor`.
 - ⬜ A version-skew guard: the running Python module and the checkout
   disagreeing is reported, not silent.
-- ⬜ One documented, minimal test command for each suite (Rust, Python,
-  example games).
+- ✅ One documented, minimal test command for each suite (Rust, Python,
+  example games) — the table in `CONTRIBUTING.md`.
 
 **Done when:** `git clone && scripts/install-dev.sh && automata test` is
 the whole story.
