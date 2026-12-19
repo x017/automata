@@ -105,6 +105,7 @@ from an empty scene to a tested, shippable game in about two hours.
 | Save and load scenes as files | [Guide: Scene Files](guides/scene-files.md) |
 | Make a world bigger than memory, loaded in cells as the player moves | [Guide: Big Worlds](guides/world-streaming.md) |
 | See how a third-person game with a streamed world fits together | [Guide: Bigger Games](guides/bigger-games.md) |
+| Run enemy waves, boss phases and a pause menu over the game | [Guide: Gameplay blocks](guides/gameplay.md) |
 
 ## The two rules of the frame model
 
