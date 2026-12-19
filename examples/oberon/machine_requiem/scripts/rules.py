@@ -1,8 +1,9 @@
 """rules: the mission director.
 
-Runs the machine waves, keeps score, and draws the mission HUD: banners,
-the score, and the Garden Engine's health bar. Clear every wave and the
-mission is complete; R begins again.
+Runs the machine waves through the `waves` gameplay block, keeps score,
+and draws the mission HUD: banners, the score, and the Garden Engine's
+health bar. Clear every wave and the mission is complete; R begins
+again.
 
 Wave enemies are spawned from prefab files, so the same prefabs are usable
 from Oberon by hand.
@@ -27,8 +28,14 @@ HEAL = 30
 
 def start(entity, ctx):
     s = entity.state
-    s["wave"] = -1
-    s["delay"] = 1.0
+    s["waves"] = ctx.gameplay.waves(
+        WAVES,
+        spawn=lambda index, spec, ctx: spawn_wave(entity, ctx, index),
+        remaining=lambda ctx: s.get("alive", 0),
+        gap=2.0,
+        intro=1.0,
+        on_done=lambda ctx: finish(entity, ctx),
+    )
     s["known"] = set()
     s["kills"] = 0
     s["score"] = 0
@@ -43,8 +50,6 @@ def start(entity, ctx):
 
 def spawn_wave(entity, ctx, index):
     s = entity.state
-    s["wave"] = index
-    s["delay"] = 2.0
     final = index == len(WAVES) - 1
     s["banner"] = "FINAL WAVE" if final else f"WAVE {index + 1} / {len(WAVES)}"
     s["sub"] = "THE GARDEN ENGINE AWAKENS" if final else "machines inbound"
@@ -82,22 +87,16 @@ def update(entity, ctx):
         s["kills"] += 1
         s["score"] += 10
     s["known"] = ids
+    s["alive"] = len(living)  # what the wave block counts on
     entity.attributes["score"] = s["score"]
-    entity.attributes["wave"] = s["wave"] + 1
+    entity.attributes["wave"] = s["waves"].number
     entity.attributes["done"] = s["done"]
 
     if s["done"]:
         if ctx.input.just_pressed("r"):
             restart(entity, ctx)
-    elif s["wave"] < 0 or not living:
-        s["delay"] -= dt
-        if s["delay"] <= 0.0:
-            if s["wave"] < 0:
-                spawn_wave(entity, ctx, 0)
-            elif s["wave"] + 1 < len(WAVES):
-                spawn_wave(entity, ctx, s["wave"] + 1)
-            else:
-                finish(entity, ctx)
+    else:
+        s["waves"].update(ctx)
     draw_hud(entity, ctx)
 
 
@@ -114,8 +113,7 @@ def finish(entity, ctx):
 
 def restart(entity, ctx):
     s = entity.state
-    s["wave"] = -1
-    s["delay"] = 1.0
+    s["waves"].restart()
     s["known"] = set()
     s["kills"] = 0
     s["score"] = 0

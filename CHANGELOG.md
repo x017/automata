@@ -10,7 +10,8 @@ Versions are `x.y.z`.
   out with the next one.
 - **Every 10 `z`s, `y` goes up by one and `z` starts again at 0**. So
   0.1.9 is followed by 0.2.0, not 0.1.10.
-- `x` stays 0 until we decide otherwise.
+- **Every 10 `y`s, `x` goes up by one and `y` starts again at 0**. So
+  0.9.9 is followed by 1.0.0. `x` stays 0 until then.
 - **Fixes come out as releases too, from 0.1.1 on.** A batch of fixes
   adds one to `z`, so one version doesn't stand for many different builds
   (0.1.0 did, and that hid stale templates and engines).

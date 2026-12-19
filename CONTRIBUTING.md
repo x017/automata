@@ -88,6 +88,31 @@ the steps small and reversible — `main` must always build, and a change
 should ship on its own. A reviewer (or a fresh AI session) should be able
 to find every part of it from the docs alone; update them in the same PR.
 
+## Versioning
+
+AUTOMATA counts releases its own way — the full rules are in
+[`CHANGELOG.md`](CHANGELOG.md) under "How versions count":
+
+- A release adds one to `z` (the patch number): a roadmap-sized feature
+  or a batch of fixes, each release with its own section in the
+  changelog.
+- **Every 10 patches, `y` goes up by one and `z` starts again at 0** —
+  so 0.1.9 is followed by 0.2.0, never 0.1.10.
+- **Every 10 minors, `x` goes up by one and `y` starts again at 0** —
+  so 0.9.9 is followed by 1.0.0. `x` is 0 until then.
+
+The number lives once, in `[workspace.package]` in
+[`Cargo.toml`](Cargo.toml); the workspace crates and the Python wheel
+(`automata-engine`) take it from there. Two places outside the
+workspace carry a copy by hand and are bumped with it:
+[`web/engine/Cargo.toml`](web/engine/Cargo.toml) and
+[`tools/oberon`](tools/oberon/pyproject.toml) (`pyproject.toml` and
+`oberon/__init__.py`). Puck (`tools/puck`) versions and releases on its
+own (`puck-vX.Y.Z` tags).
+
+Bump the version when a release goes out, not with individual pull
+requests.
+
 ## Where things live
 
 The [contributor map](docs/contributor-map.md) is one page: the layers

@@ -31,8 +31,8 @@ High-level, Python-native helpers on top of the raw API: a state machine,
 behavior trees, inventory, dialogue, quests, spawners, camera rigs, a
 game-state stack. Every action game in `examples/` hand-rolls these.
 
-- ⬜ A small `automata.gameplay` module (pure Python, tested).
-- ⬜ Machine Requiem refactored onto one of them as the proof.
+- ✅ A small `automata.gameplay` module (pure Python, tested).
+- ✅ Machine Requiem refactored onto one of them as the proof.
 - ⬜ Wiki chapter for each block.
 
 **Done when:** a new game can get a wave system, a boss pattern and a menu
@@ -92,7 +92,7 @@ The MCP engine side exists (Track J) and Puck lives in `tools/puck`.
   tool set.
 - ⬜ An in-editor assistant that can see the scene and act through the
   editor link.
-- ⬜ Guidance for agents (`AGENTS.md`, see SAVANT S1).
+- ✅ Guidance for agents (`AGENTS.md`, see SAVANT S1).
 
 **Done when:** an agent can build and test a small game end to end with the
 tools this repo ships.
