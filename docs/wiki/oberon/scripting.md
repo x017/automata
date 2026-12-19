@@ -1251,6 +1251,12 @@ of the scene keeps running. Fix the file and save, and the script resumes.
 
 A syntax error found when the script loads works the same way.
 
+The game shows it too: an overlay over the viewport with the same
+traceback and its failing source line, plus how to recover — fix the
+file and save (it reloads itself) or press **F5** to reload right away.
+The overlay clears as soon as the script reloads clean, and its title
+says how many scripts are paused when it's more than one.
+
 The same report appears in the terminal for `oberon run --headless` and
 `oberon test`. It names the hook and the entity, shows only your own
 files (not the engine's), and often ends with a `hint:`:

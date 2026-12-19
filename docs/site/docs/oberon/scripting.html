@@ -817,6 +817,11 @@ clickable <strong>file:line</strong> link that jumps to the code editor. That sc
 then <strong>pauses</strong> so you don't get the same error 60 times a second. The rest
 of the scene keeps running. Fix the file and save, and the script resumes.</p>
 <p>A syntax error found when the script loads works the same way.</p>
+<p>The game shows it too: an overlay over the viewport with the same
+traceback and its failing source line, plus how to recover — fix the
+file and save (it reloads itself) or press <strong>F5</strong> to reload right away.
+The overlay clears as soon as the script reloads clean, and its title
+says how many scripts are paused when it's more than one.</p>
 <p>The same report appears in the terminal for <code>oberon run --headless</code> and
 <code>oberon test</code>. It names the hook and the entity, shows only your own
 files (not the engine's), and often ends with a <code>hint:</code>:</p>

@@ -15552,6 +15552,9 @@ class ScriptHost:
     ``backend.error`` once and pauses that script until its file changes
     (Oberon). ``on_error="raise"`` lets it propagate (``run_scene``).
     ``hot_reload`` reloads changed script files about twice a second.
+    A paused script also gets an in-game overlay — its traceback with the
+    failing source line, and F5 to reload right away — that clears when
+    the file reloads clean (see :meth:`_draw_broken`).
     """
 
     def __init__(self, backend, input_source=None, on_error="raise", hot_reload=False,
@@ -15570,6 +15573,9 @@ class ScriptHost:
         self._name_count = {}
         self.scripts = {}
         self.started = set()
+        # Scripts paused by an error, by file path: their latest report,
+        # drawn as the in-game overlay until the file reloads clean.
+        self._broken = {}
         #: The runner's :class:`Replays` (``ctx.replay``), once it attaches.
         self.replays = None
         self._store_override = store
@@ -15672,6 +15678,8 @@ class ScriptHost:
         if self.hot_reload and (elapsed - self._last_check > 0.4 or elapsed < self._last_check):
             self._last_check = elapsed
             self.reload_changed()
+        if self._broken and self.ctx.input.just_pressed("f5"):
+            self.reload_changed()  # the overlay's reload, before this frame's scripts
         self._deliver_net()
         self.ctx.net._autostart()
         self._deliver_animation_events()
@@ -16293,6 +16301,37 @@ class ScriptHost:
                 channel = f"{e.name or e.id}:hit:{hit.volume}"
                 self.publish(Message(channel, hit, e, "hit"))
 
+    def _draw_broken(self):
+        """The in-game overlay for scripts paused by an error: the newest
+        report with its failing source line, how many scripts are paused,
+        and how to get them back — fix the file and save (the reload
+        check picks it up), or press F5, which reloads at the start of
+        the frame (see :meth:`frame`)."""
+        if not self._broken:
+            return
+        hud = self.ctx.hud
+        w, h = hud.size
+        info = next(reversed(self._broken.values()))
+        name = os.path.basename(info["file"])
+        hud.rect(w / 2, h / 2, w, h, (0.05, 0.01, 0.01, 0.82))
+        title = "SCRIPT ERROR"
+        if len(self._broken) > 1:
+            title += f" — {len(self._broken)} scripts paused"
+        hud.text(title, 40, 36, size=26, color=(0.98, 0.45, 0.38, 1.0))
+        hud.text(info["msg"], 40, 74, size=18, color=(0.95, 0.92, 0.88, 1.0))
+        lines = info["traceback"].splitlines()
+        room = max(4, int((h - 210) / 19))
+        if len(lines) > room:
+            # Keep the end: the failing frame, the error and the hint
+            # live there; the head is the outer frames.
+            lines = [lines[0], "…", *lines[-(room - 2):]]
+        y = 112.0
+        for line in lines:
+            hud.text(line, 40, y, size=16, color=(0.86, 0.84, 0.80, 0.95))
+            y += 19.0
+        hud.text(f"fix {name} and save — it reloads itself · F5 reloads now",
+                 40, h - 56, size=16, color=(0.96, 0.86, 0.45, 0.95))
+
     def _collect(self):
         self.ctx.ui._prepare_documents()
         writes = [w for w in (e._writes() for e in self.entities.values()) if w]
@@ -16318,6 +16357,7 @@ class ScriptHost:
         inp = self.ctx.input
         while isinstance(inp._src, _HeldInput):
             inp._src = inp._src._live
+        self._draw_broken()
         out = FrameOutput(writes, self.ctx.audio._queue, self.ctx.hud._items,
                           self.ctx.input._lock_request, self.ctx.settings._take_apply(),
                           spawns, self.ctx.net._take_ops())
@@ -16387,6 +16427,7 @@ class ScriptHost:
                     reloaded = getattr(self.backend, "reloaded", None)
                     if reloaded is not None:
                         reloaded(s.path)
+                    self._broken.pop(os.path.abspath(s.path), None)
                 except BaseException as exc:  # noqa: BLE001 - user code
                     s.broken = True
                     s.mtime = m
@@ -16431,6 +16472,9 @@ class ScriptHost:
                 exc.add_note(f"hint: {info['hint']}")
             raise exc
         self.backend.error(info)
+        key = os.path.abspath(info["file"])
+        self._broken.pop(key, None)  # a file's newest report goes last
+        self._broken[key] = info
 
     def _internal(self, filename):
         """A frame of the runner's, not the script's: this module, the

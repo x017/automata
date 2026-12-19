@@ -457,3 +457,66 @@ def test_spawn_checks_its_prefab(tmp_path):
     host.frame([], frame=2)
     assert e.id not in host.entities
     assert host.backend.logs == [("warn", "couldn't spawn a: the game didn't make it")]
+
+
+def test_error_overlay_shows_the_report_and_clears_when_it_reloads(tmp_path):
+    script = tmp_path / "bad.py"
+    write(script, "def update(entity, ctx):\n    1 / 0\n")
+    backend = Backend()
+    host = api.ScriptHost(backend, on_error="report", hot_reload=True)
+    rec = [{"id": 1, "name": "E", "script": str(script)}]
+    out = host.frame(rec, frame=1)
+    texts = [i["text"] for i in out.hud if i.get("k") == "text"]
+    assert any("SCRIPT ERROR" in t for t in texts)
+    assert any("ZeroDivisionError" in t for t in texts)
+    assert any(i.get("k") == "rect" for i in out.hud), "the dimming panel"
+    # The script is paused: one report only, the overlay stays up.
+    out = host.frame(rec, frame=2)
+    assert len(backend.errors) == 1
+    assert any("SCRIPT ERROR" in i.get("text", "") for i in out.hud)
+    # Fix the file: the next reload check clears the pause and the overlay.
+    write(script, "def update(entity, ctx):\n    entity.attributes['ok'] = 1\n")
+    later = time.time() + 5
+    os.utime(script, (later, later))
+    out = host.frame(rec, elapsed=1.0, frame=3)
+    assert not any("SCRIPT ERROR" in i.get("text", "") for i in out.hud)
+    assert out.writes and out.writes[0]["attrs"] == {"ok": 1}
+
+
+def test_error_overlay_f5_reloads_the_fixed_file(tmp_path):
+    script = tmp_path / "eager.py"
+    write(script, "def update(entity, ctx):\n    raise ValueError('nope')\n")
+    backend = Backend()
+    keys = api.KeySource()
+    host = api.ScriptHost(backend, input_source=keys, on_error="report")
+    rec = [{"id": 1, "name": "E", "script": str(script)}]
+    host.frame(rec, frame=1)
+    assert host._broken
+    write(script, "def update(entity, ctx):\n    entity.attributes['ok'] = 1\n")
+    later = time.time() + 5
+    os.utime(script, (later, later))
+    keys.update(["f5"])  # no hot_reload here: only F5 reloads
+    out = host.frame(rec, frame=2)
+    assert not host._broken
+    assert not any("SCRIPT ERROR" in i.get("text", "") for i in out.hud)
+    assert out.writes and out.writes[0]["attrs"] == {"ok": 1}
+
+
+def test_error_overlay_counts_paused_scripts(tmp_path):
+    for name in ("a.py", "b.py"):
+        write(tmp_path / name, "def update(entity, ctx):\n    1 / 0\n")
+    host = api.ScriptHost(Backend(), on_error="report")
+    out = host.frame([{"id": 1, "name": "E", "script": str(tmp_path / "a.py")},
+                      {"id": 2, "name": "F", "script": str(tmp_path / "b.py")}],
+                     frame=1)
+    texts = [i["text"] for i in out.hud if i.get("k") == "text"]
+    assert any("SCRIPT ERROR — 2 scripts paused" in t for t in texts)
+
+
+def test_error_overlay_never_draws_under_run_scene(tmp_path):
+    script = tmp_path / "boom.py"
+    write(script, "def update(entity, ctx):\n    1 / 0\n")
+    host = api.ScriptHost(Backend())  # on_error="raise": run_scene's mode
+    with pytest.raises(ZeroDivisionError):
+        host.frame([{"id": 1, "name": "E", "script": str(script)}], frame=1)
+    assert not host._broken
