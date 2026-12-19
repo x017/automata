@@ -122,6 +122,10 @@ __all__ = [
     "SUCCESS",
     "FAILURE",
     "RUNNING",
+    "Gameplay",
+    "Waves",
+    "Phases",
+    "GameStack",
     "FrameOutput",
     "Hit",
     "PhysicsSnapshot",
@@ -13167,6 +13171,299 @@ def _clear_weather():
     return out
 
 
+# Gameplay blocks: waves, fight phases and game states (ctx.gameplay)
+
+
+def _phase_hooks(spec):
+    """The ``enter``/``update``/``exit`` callables of a phase spec: a
+    function (its ``update``), a dict, or an object with those
+    attributes (any may be missing)."""
+    if spec is None:
+        return {}
+    if callable(spec):
+        return {"update": spec}
+    if isinstance(spec, dict):
+        return spec
+    return {k: getattr(spec, k, None) for k in ("enter", "update", "exit")}
+
+
+class Waves:
+    """Runs a list of waves: spawn one, wait until it's cleared, then the
+    next — the shape most horde and arena games hand-roll::
+
+        s["waves"] = ctx.gameplay.waves(
+            WAVES,
+            spawn=lambda index, spec, ctx: spawn_wave(entity, ctx, index),
+            remaining=lambda ctx: s.get("alive", 0),
+            gap=2.0, intro=1.0,
+            on_done=lambda ctx: mission_complete(entity, ctx),
+        )
+
+    Call ``update(ctx)`` once a frame from the game's ``update`` hook.
+    The ``intro`` counts down before the first wave and the ``gap``
+    after each cleared wave; while ``remaining(ctx) > 0`` the current
+    wave is still up and nothing counts down. ``spawn(index, spec,
+    ctx)`` starts wave ``index`` (``spec`` is ``waves[index]``, passed
+    through for convenience); ``on_wave(index, spec, ctx)`` follows each
+    spawn, and ``on_done(ctx)`` runs once when the last wave is
+    cleared. ``restart()`` starts the run over. ``number`` is the
+    1-based wave on screen (0 before the first).
+    """
+
+    def __init__(self, waves, spawn, remaining, *, gap: float = 2.0,
+                 intro: float = 1.0, on_wave=None, on_done=None):
+        if not waves:
+            raise ValueError("Waves needs at least one wave")
+        self.waves = list(waves)
+        self.spawn = spawn
+        self.remaining = remaining
+        self.gap = float(gap)
+        self.intro = float(intro)
+        self.on_wave = on_wave
+        self.on_done = on_done
+        self.index = -1
+        self.timer = float(intro)
+        self.finished = False
+
+    @property
+    def current(self):
+        """The running wave's spec, or ``None`` before the first."""
+        return None if self.index < 0 else self.waves[self.index]
+
+    @property
+    def number(self) -> int:
+        """The 1-based wave on screen: 0 before the first, and it stays
+        on the last wave once finished."""
+        return self.index + 1
+
+    def update(self, ctx) -> None:
+        """Advances the run — one call per frame."""
+        if self.finished:
+            return
+        if self.index >= 0 and self.remaining(ctx) > 0:
+            return
+        self.timer -= ctx.time.delta
+        if self.timer > 0:
+            return
+        if self.index < 0:
+            index = 0
+        elif self.index + 1 < len(self.waves):
+            index = self.index + 1
+        else:
+            self.finished = True
+            if self.on_done is not None:
+                self.on_done(ctx)
+            return
+        self.index = index
+        self.timer = self.gap
+        spec = self.waves[index]
+        self.spawn(index, spec, ctx)
+        if self.on_wave is not None:
+            self.on_wave(index, spec, ctx)
+
+    def restart(self) -> None:
+        """Back to before the first wave (the ``intro`` counts again)."""
+        self.index = -1
+        self.timer = self.intro
+        self.finished = False
+
+
+class Phases:
+    """Ordered phases of one fight, switched by a gauge — a boss that
+    changes pattern as its health drops::
+
+        s["phases"] = ctx.gameplay.phases(
+            [("slam", 0.66, slam), ("enrage", 0.0, enrage)],
+            gauge=lambda ctx: (boss.attributes["health"]
+                               / max(1, boss.attributes["max_health"])),
+            on_change=lambda name, ctx: ctx.log(f"boss enters {name}"),
+        )
+
+    Each phase is ``(name, floor, update)`` with floors descending: it
+    runs while ``gauge(ctx) >= floor``. When the gauge drops below the
+    current floor the next phase begins — ``exit`` of the old, ``enter``
+    of the new, then ``on_change(name, ctx)`` — and phases never go
+    back, even if the gauge rises. ``update`` is a function of ``ctx``
+    or a dict/object with ``enter``, ``update`` and ``exit`` (any may
+    be missing). On the first ``update(ctx)`` the gauge picks the
+    starting phase (a gauge already below every floor starts on the
+    last), then its ``enter`` runs; a drop can cross several phases in
+    one frame, each one's hooks in order.
+    """
+
+    def __init__(self, phases, gauge, *, on_change=None):
+        if not phases:
+            raise ValueError("Phases needs at least one phase")
+        floors = [float(floor) for _, floor, _ in phases]
+        if any(a < b for a, b in zip(floors, floors[1:])):
+            raise ValueError("phase floors must descend")
+        self._phases = [(str(name), float(floor), _phase_hooks(spec))
+                        for name, floor, spec in phases]
+        self.gauge = gauge
+        self.on_change = on_change
+        self.index = 0
+        self._entered = False
+
+    @property
+    def name(self) -> str:
+        """The current phase's name."""
+        return self._phases[self.index][0]
+
+    @property
+    def total(self) -> int:
+        """How many phases the fight has."""
+        return len(self._phases)
+
+    def update(self, ctx) -> None:
+        """Advances the fight — one call per frame."""
+        gauge = float(self.gauge(ctx))
+        if not self._entered:
+            while (self.index + 1 < len(self._phases)
+                   and gauge < self._phases[self.index][1]):
+                self.index += 1
+            self._entered = True
+            self._run("enter", ctx)
+        while (self.index + 1 < len(self._phases)
+               and gauge < self._phases[self.index][1]):
+            self._run("exit", ctx)
+            self.index += 1
+            self._run("enter", ctx)
+            if self.on_change is not None:
+                self.on_change(self.name, ctx)
+        update = self._phases[self.index][2].get("update")
+        if update is not None:
+            update(ctx)
+
+    def _run(self, kind: str, ctx) -> None:
+        fn = self._phases[self.index][2].get(kind)
+        if fn is not None:
+            fn(ctx)
+
+
+class _StackFrame:
+    __slots__ = ("name", "enter", "update", "exit")
+
+    def __init__(self, name, enter, update, exit):
+        self.name = name
+        self.enter = enter
+        self.update = update
+        self.exit = exit
+
+
+class GameStack:
+    """A stack of game states — the top one runs: a pause menu over the
+    game, settings over the pause menu::
+
+        s["stack"] = ctx.gameplay.stack()
+        s["stack"].push("play", update=play_update)
+        # Esc:
+        s["stack"].push("pause", enter=pause_enter, update=pause_update,
+                        exit=pause_exit)
+
+    ``push(name, enter=, update=, exit=)`` adds a state on top (the
+    state below keeps its place but stops running), ``pop()`` removes
+    it and returns its name (``None`` on an empty stack), and
+    ``replace(name, ...)`` swaps the top. ``update(ctx)`` runs the
+    pending ``enter``/``exit`` hooks first, in the order the stack
+    changed, then the top state's ``update(ctx)`` — its return value
+    passes through. Stack changes made *during* ``update`` take effect
+    on the next call to it; made before it in the same hook, they take
+    effect in it. ``top``, ``depth``, ``names`` and ``has(name)`` read
+    the stack without changing it.
+    """
+
+    def __init__(self):
+        self._frames: list[_StackFrame] = []
+        self._pending: list[tuple[str, _StackFrame]] = []
+
+    @property
+    def top(self):
+        """The top state's name, or ``None`` on an empty stack."""
+        return None if not self._frames else self._frames[-1].name
+
+    @property
+    def depth(self) -> int:
+        """How many states are stacked."""
+        return len(self._frames)
+
+    @property
+    def names(self) -> tuple:
+        """Every stacked name, bottom first."""
+        return tuple(frame.name for frame in self._frames)
+
+    def has(self, name) -> bool:
+        """Whether ``name`` is stacked anywhere (the top counts)."""
+        return any(frame.name == name for frame in self._frames)
+
+    def push(self, name, *, enter=None, update=None, exit=None) -> None:
+        """Adds ``name`` on top; its ``enter(ctx)`` runs at the next
+        :meth:`update`."""
+        frame = _StackFrame(name, enter, update, exit)
+        self._frames.append(frame)
+        self._pending.append(("enter", frame))
+
+    def pop(self):
+        """Removes the top state and returns its name (``None`` when
+        the stack is empty); its ``exit(ctx)`` runs at the next
+        :meth:`update`."""
+        if not self._frames:
+            return None
+        frame = self._frames.pop()
+        self._pending.append(("exit", frame))
+        return frame.name
+
+    def replace(self, name, *, enter=None, update=None, exit=None) -> None:
+        """Pops the top state and pushes ``name`` in its place: both
+        hooks run at the next :meth:`update`, the exit first."""
+        self.pop()
+        self.push(name, enter=enter, update=update, exit=exit)
+
+    def update(self, ctx):
+        """Runs the pending enter/exit hooks in the order the stack
+        changed, then the top state's ``update(ctx)`` — its return
+        value passes through. Nothing on an empty stack."""
+        pending, self._pending = self._pending, []
+        for kind, frame in pending:
+            fn = frame.enter if kind == "enter" else frame.exit
+            if fn is not None:
+                fn(ctx)
+        if self._frames:
+            update = self._frames[-1].update
+            if update is not None:
+                return update(ctx)
+        return None
+
+
+class Gameplay:
+    """``ctx.gameplay``: the building blocks for a game's flow — waves
+    (:class:`Waves`), fight phases (:class:`Phases`) and a game-state
+    stack (:class:`GameStack`).
+
+    The same classes are ``automata.gameplay`` in Python games.
+    """
+
+    Waves = Waves
+    Phases = Phases
+    GameStack = GameStack
+
+    def __init__(self, ctx):
+        self._ctx = ctx
+
+    def waves(self, waves, spawn, remaining, *, gap: float = 2.0,
+              intro: float = 1.0, on_wave=None, on_done=None) -> Waves:
+        """A new :class:`Waves` run (keep it in ``entity.state``)."""
+        return Waves(waves, spawn, remaining, gap=gap, intro=intro,
+                     on_wave=on_wave, on_done=on_done)
+
+    def phases(self, phases, gauge, *, on_change=None) -> Phases:
+        """A new :class:`Phases` fight (keep it in ``entity.state``)."""
+        return Phases(phases, gauge, on_change=on_change)
+
+    def stack(self) -> GameStack:
+        """A new :class:`GameStack` (keep it in ``entity.state``)."""
+        return GameStack()
+
+
 class Context:
     """The ``ctx`` every script function receives."""
 
@@ -13184,6 +13481,8 @@ class Context:
         self.nav = Nav(host)
         #: Sight, hearing, state machines and behaviour trees (see :class:`AI`).
         self.ai = AI(self)
+        #: Waves, fight phases and game states (see :class:`Gameplay`).
+        self.gameplay = Gameplay(self)
         self.particles = Particles(host)
         self.scene = SceneView(host)
         #: Multiplayer: hosting, joining, players and messages (see :class:`Net`).
