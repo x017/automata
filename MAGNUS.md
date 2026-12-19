@@ -44,7 +44,7 @@ stack without copying a 600-line script.
 
 ## M2. The dev loop: Python debugging first-class
 
-- ⬜ In-game error overlay: traceback, source line, "reload script".
+- ✅ In-game error overlay: traceback, source line, "reload script".
 - ⬜ Breakpoints / a debugger for Play and `run_scene` (debugpy or built-in).
 - ⬜ Runtime inspector: pause, step a frame, entity state and script
   variables.
