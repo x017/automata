@@ -1442,3 +1442,37 @@ the next; `hear(listener, hearing=1.0, kinds=None)` (noises within
 `radius × hearing` not yet heard by this listener, excluding its own);
 `noises`.
 
+### Gameplay blocks (`ctx.gameplay`, `automata.gameplay`)
+
+Plain Python, in `automata.script_api` (re-exported as
+`automata.gameplay`). The guide is [Gameplay blocks](guides/gameplay.md).
+
+**`Waves(waves, spawn, remaining, gap=2.0, intro=1.0, on_wave=None,
+on_done=None)`**: spawn each wave, wait until `remaining(ctx)` reaches
+0, count `gap` down, move on; `intro` counts down before the first.
+`spawn(index, spec, ctx)` starts `waves[index]` (`spec` is passed
+through); `on_wave(index, spec, ctx)` follows each spawn,
+`on_done(ctx)` runs once when the last is cleared. `update(ctx)` per
+frame; `restart()` starts over. Read `index` (−1 before the first),
+`number` (1-based on screen), `current`, `finished`.
+
+**`Phases(phases, gauge, on_change=None)`**: `(name, floor, update)`
+entries with descending floors — the phase runs while
+`gauge(ctx) >= floor`, and dropping below moves on (`exit`, `enter`,
+`on_change(name, ctx)`), never back. `update` is a function of `ctx`
+or a dict/object with `enter`/`update`/`exit`. The first `update(ctx)`
+picks the starting phase from the gauge; a drop can cross several
+phases in one frame. Read `name`, `total`. Empty or ascending floors
+raise `ValueError`.
+
+**`GameStack()`**: a stack of game states, the top one running.
+`push(name, enter=, update=, exit=)`, `pop()` (returns the name,
+`None` when empty), `replace(name, ...)`. Their hooks run at the next
+`update(ctx)` — in the order the stack changed — then the top state's
+`update(ctx)`, whose return value passes through; changes made during
+an update take effect on the next one. Read `top`, `depth`, `names`,
+`has(name)`.
+
+**`Gameplay`** is `ctx.gameplay`: factories `waves(...)`,
+`phases(...)`, `stack()`, plus the classes as attributes.
+
