@@ -33,7 +33,11 @@ game-state stack. Every action game in `examples/` hand-rolls these.
 
 - ✅ A small `automata.gameplay` module (pure Python, tested).
 - ✅ Machine Requiem refactored onto one of them as the proof.
-- ⬜ Wiki chapter for each block.
+- ✅ Wiki chapter for each block.
+
+Deferred past done-when: inventory, dialogue, quests, spawners and
+camera rigs — no example needs them yet; each ships with its chapter
+when one does.
 
 **Done when:** a new game can get a wave system, a boss pattern and a menu
 stack without copying a 600-line script.
