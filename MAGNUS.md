@@ -92,7 +92,7 @@ The MCP engine side exists (Track J) and Puck lives in `tools/puck`.
   tool set.
 - ⬜ An in-editor assistant that can see the scene and act through the
   editor link.
-- ⬜ Guidance for agents (`AGENTS.md`, see SAVANT S1).
+- ✅ Guidance for agents (`AGENTS.md`, see SAVANT S1).
 
 **Done when:** an agent can build and test a small game end to end with the
 tools this repo ships.
