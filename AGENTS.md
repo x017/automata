@@ -112,6 +112,12 @@ Sandbox caveats:
 - **MSRV (1.86) and edition (2021)** — bumped deliberately, not
   casually. `unsafe` is forbidden workspace-wide (`deny` in
   `automata-python` for PyO3's macros); do not add exceptions.
+- **The version number** — bumped only when cutting a release, per the
+  scheme in `CONTRIBUTING.md` (every 10 patches → a minor, every 10
+  minors → a major: 0.1.9 → 0.2.0, never 0.1.10). It lives in
+  `[workspace.package]` in `Cargo.toml`, with hand copies in
+  `web/engine/Cargo.toml` and `tools/oberon`; ordinary changes never
+  bump it.
 
 ## CI is the reviewer
 

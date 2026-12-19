@@ -156,7 +156,10 @@ doc tests for public API examples. New functionality ships with tests
 <h2 id="commits-and-branches">Commits and branches<a class="anchor" href="#commits-and-branches" aria-label="Link to this section">#</a></h2>
 <ul><li>Imperative commit messages (<code>Add …</code>, <code>Fix …</code>), referencing the phase or
 subsystem where relevant (<code>phase 1: …</code>).</li><li><code>main</code> must always build. Feature work happens on branches and lands via
-pull request with green CI.</li></ul>
+pull request with green CI.</li><li>The version follows the scheme in
+<a href="https://github.com/x017/automata/blob/main/CONTRIBUTING.md" rel="noopener">CONTRIBUTING.md</a> (every 10 patches make a minor,
+every 10 minors make a major — 0.1.9 is followed by 0.2.0, never
+0.1.10); it moves with a release, not with individual changes.</li></ul>
     </article>
     <footer class="pager"><a class="prev" href="architecture.html"><small>Previous</small>Architecture</a><a class="next" href="contributor-map.html"><small>Next</small>Contributor map</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/development.md" rel="noopener">Edit this page on GitHub</a></p>

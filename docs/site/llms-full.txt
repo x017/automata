@@ -21189,6 +21189,10 @@ Per build.md section 10:
   subsystem where relevant (`phase 1: …`).
 - `main` must always build. Feature work happens on branches and lands via
   pull request with green CI.
+- The version follows the scheme in
+  [CONTRIBUTING.md](https://raw.githubusercontent.com/x017/automata/main/CONTRIBUTING.md) (every 10 patches make a minor,
+  every 10 minors make a major — 0.1.9 is followed by 0.2.0, never
+  0.1.10); it moves with a release, not with individual changes.
 
 
 ---

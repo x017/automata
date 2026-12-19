@@ -221,8 +221,9 @@ belongs in ("where do I change the hit volume API?"), and
 complete; one phase, L1 (gameplay building blocks), is still open. See
 [`ROADMAP.md`](ROADMAP.md) for what's planned and
 [`CHANGELOG.md`](CHANGELOG.md) for what's in each release, including how
-version numbers count. As 0.x, the engine is usable but the APIs can still
-change between releases.
+version numbers count: every 10 patches make a minor and every 10 minors
+make a major (0.1.9 → 0.2.0 → … → 1.0.0). As 0.x, the engine is usable
+but the APIs can still change between releases.
 
 ## License
 
