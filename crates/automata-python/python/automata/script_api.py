@@ -15554,7 +15554,10 @@ class ScriptHost:
     ``hot_reload`` reloads changed script files about twice a second.
     A paused script also gets an in-game overlay — its traceback with the
     failing source line, and F5 to reload right away — that clears when
-    the file reloads clean (see :meth:`_draw_broken`).
+    the file reloads clean (see :meth:`_draw_broken`). ``F3`` opens the
+    runtime inspector: the game pauses, F10 steps one frame, and the
+    panel lists the scene's entities with their state
+    (see :meth:`_inspect_keys`).
     """
 
     def __init__(self, backend, input_source=None, on_error="raise", hot_reload=False,
@@ -15576,6 +15579,9 @@ class ScriptHost:
         # Scripts paused by an error, by file path: their latest report,
         # drawn as the in-game overlay until the file reloads clean.
         self._broken = {}
+        # The runtime inspector (F3): paused with a panel over the game,
+        # F10 steps one frame; None while it's closed.
+        self._inspect = None
         #: The runner's :class:`Replays` (``ctx.replay``), once it attaches.
         self.replays = None
         self._store_override = store
@@ -15680,6 +15686,7 @@ class ScriptHost:
             self.reload_changed()
         if self._broken and self.ctx.input.just_pressed("f5"):
             self.reload_changed()  # the overlay's reload, before this frame's scripts
+        self._inspect_keys()
         self._deliver_net()
         self.ctx.net._autostart()
         self._deliver_animation_events()
@@ -16301,6 +16308,105 @@ class ScriptHost:
                 channel = f"{e.name or e.id}:hit:{hit.volume}"
                 self.publish(Message(channel, hit, e, "hit"))
 
+    def _inspect_keys(self):
+        """The runtime inspector's keys: ``F3`` opens it, pausing the
+        world until ``F3`` resumes it with the game's own time scale
+        restored; ``F10`` steps exactly one frame while it's open;
+        ``,``/``.`` move the selection."""
+        inp = self.ctx.input
+        if self._inspect is None:
+            if inp.just_pressed("f3"):
+                self._inspect = {"prev": self.ctx.time.scale, "sel": 0,
+                                 "step": False}
+                self.ctx.time.scale = 0  # from the next frame
+            return
+        if inp.just_pressed("f3"):
+            self.ctx.time.scale = self._inspect["prev"]
+            self._inspect = None
+            return
+        if self._inspect["step"]:
+            # The stepped frame is running now: freeze the one after it.
+            self.ctx.time.scale = 0
+            self._inspect["step"] = False
+        if inp.just_pressed("f10"):
+            self.ctx.time.scale = 1
+            self._inspect["step"] = True
+        if inp.just_pressed("comma"):
+            self._inspect["sel"] = max(0, self._inspect["sel"] - 1)
+        if inp.just_pressed("period"):
+            self._inspect["sel"] += 1  # clamped when the panel draws
+
+    def _draw_inspector(self):
+        """The runtime inspector's panel: the frame's clock, the scene's
+        entities with the selection, and the selected one's script,
+        position, attributes and state."""
+        if self._inspect is None:
+            return
+        hud = self.ctx.hud
+        w, h = hud.size
+        ents = sorted(self.entities.values(),
+                      key=lambda e: (e.name or "", e.id))
+        sel = min(self._inspect["sel"], max(0, len(ents) - 1))
+        self._inspect["sel"] = sel
+        pw = min(560.0, w - 16.0)
+        hud.rect(pw / 2, h / 2, pw, h, (0.04, 0.05, 0.06, 0.90))
+        y = 16.0
+
+        def line(text, size=15.0, color=(0.85, 0.88, 0.91, 0.95)):
+            nonlocal y
+            hud.text(text, 16.0, y, size=size, color=color)
+            y += size + 4.0
+
+        def cut(value, limit=48):
+            s = value if isinstance(value, str) else repr(value)
+            return s if len(s) <= limit else s[:limit - 1] + "…"
+
+        t = self.ctx.time
+        line("INSPECTOR — paused", size=20.0, color=(0.55, 0.85, 1.0, 1.0))
+        line(f"frame {t.frame} · scale {t.scale:g} · {len(ents)} entities",
+             size=14.0, color=(0.6, 0.65, 0.7, 0.95))
+        y += 6.0
+        line(f"ENTITIES ({len(ents)})", size=13.0,
+             color=(0.5, 0.7, 0.85, 0.9))
+        room = max(3, int((h - 260.0) / 19.0))
+        start = max(0, min(sel - room // 2, len(ents) - room))
+        for i in range(start, min(len(ents), start + room)):
+            chosen = i == sel
+            line(f"{'▶' if chosen else ' '} {cut(ents[i].name or 'entity', 44)}",
+                 color=(1.0, 0.85, 0.35, 1.0) if chosen
+                 else (0.68, 0.72, 0.76, 0.9))
+        y += 8.0
+        if ents:
+            e = ents[sel]
+            line(f"SELECTED {cut(e.name or 'entity', 44)}", size=13.0,
+                 color=(0.5, 0.7, 0.85, 0.9))
+            try:
+                script = getattr(e, "script", None)
+                line(f"  script {os.path.basename(script) if script else '—'}",
+                     size=14.0, color=(0.75, 0.78, 0.82, 0.95))
+                pos = e.transform.position
+                line(f"  pos ({pos[0]:.2f}, {pos[1]:.2f}, {pos[2]:.2f})",
+                     size=14.0, color=(0.75, 0.78, 0.82, 0.95))
+                attrs = dict(e.attributes)
+                for key, value in list(attrs.items())[:4]:
+                    line(f"  {key} = {cut(value, 46)}", size=14.0)
+                if len(attrs) > 4:
+                    line(f"  … {len(attrs) - 4} more attributes", size=13.0,
+                         color=(0.6, 0.65, 0.7, 0.9))
+                state = dict(e.state)
+                for key, value in list(state.items())[:3]:
+                    line(f"  state.{key} = {cut(value, 44)}", size=14.0)
+                if len(state) > 3:
+                    line(f"  … {len(state) - 3} more state keys", size=13.0,
+                         color=(0.6, 0.65, 0.7, 0.9))
+            except Exception:  # noqa: BLE001 - the panel must not break the frame
+                line("  (details unavailable)", size=14.0,
+                     color=(0.7, 0.6, 0.6, 0.95))
+        else:
+            line("  no entities", size=14.0, color=(0.6, 0.65, 0.7, 0.9))
+        hud.text(",  .  select · F10 step one frame · F3 resume",
+                 16.0, h - 44.0, size=14.0, color=(0.58, 0.64, 0.7, 0.9))
+
     def _draw_broken(self):
         """The in-game overlay for scripts paused by an error: the newest
         report with its failing source line, how many scripts are paused,
@@ -16357,6 +16463,7 @@ class ScriptHost:
         inp = self.ctx.input
         while isinstance(inp._src, _HeldInput):
             inp._src = inp._src._live
+        self._draw_inspector()
         self._draw_broken()
         out = FrameOutput(writes, self.ctx.audio._queue, self.ctx.hud._items,
                           self.ctx.input._lock_request, self.ctx.settings._take_apply(),

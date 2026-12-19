@@ -520,3 +520,81 @@ def test_error_overlay_never_draws_under_run_scene(tmp_path):
     with pytest.raises(ZeroDivisionError):
         host.frame([{"id": 1, "name": "E", "script": str(script)}], frame=1)
     assert not host._broken
+
+
+def test_inspector_pauses_steps_and_resumes(tmp_path):
+    script = tmp_path / "tick.py"
+    write(script, ("def update(entity, ctx):\n"
+                   "    a = entity.attributes\n"
+                   "    a['n'] = a.get('n', 0) + 1\n"
+                   "    a['d'] = ctx.time.delta\n"))
+    keys = api.KeySource()
+    host = api.ScriptHost(Backend(), input_source=keys)
+    rec = [{"id": 1, "name": "E", "script": str(script),
+            "attrs": {"n": 0, "d": 0.0}}]
+
+    def frame(n, held=()):
+        keys.update(list(held))
+        # A real driver echoes the applied state back each frame.
+        entity = host.entities.get(1)
+        if entity is not None:
+            rec[0]["attrs"] = dict(entity.attributes)
+        out = host.frame(rec, delta=0.016, frame=n)
+        texts = [i["text"] for i in out.hud if i.get("k") == "text"]
+        d = out.writes[0]["attrs"]["d"] if out.writes else None
+        return out, texts, d
+
+    # Running: no panel, a real delta.
+    _, texts, d = frame(1)
+    assert not any("INSPECTOR" in t for t in texts) and d > 0
+    # F3 opens it; this frame already started at the old pace.
+    _, texts, d = frame(2, ["f3"])
+    assert host._inspect is not None and d > 0
+    assert any("INSPECTOR" in t for t in texts)
+    # The pause lands: the world's clock is stopped.
+    _, _, d = frame(3)
+    assert d == 0
+    # F10 queues a step: the stepping frame itself is still frozen…
+    _, _, d = frame(4, ["f10"])
+    assert d == 0
+    # …then exactly one frame runs at full pace…
+    _, _, d = frame(5)
+    assert d > 0
+    # …and the frame after it is frozen again.
+    _, _, d = frame(6)
+    assert d == 0
+    # F3 resumes with the game's own scale restored.
+    out, texts, _ = frame(7, ["f3"])
+    assert host._inspect is None
+    assert not any("INSPECTOR" in t for t in texts)
+    _, _, d = frame(8)
+    assert d > 0
+
+
+def test_inspector_selects_entities_with_comma_and_period():
+    keys = api.KeySource()
+    host = api.ScriptHost(Backend(), input_source=keys)
+    recs = [{"id": 1, "name": "Beta"}, {"id": 2, "name": "Alpha"},
+            {"id": 3, "name": "Gamma"}]
+
+    def frame(n, held=()):
+        keys.update(list(held))  # a press needs a release before the next
+        out = host.frame(recs, frame=n)
+        return [i["text"] for i in out.hud if i.get("k") == "text"]
+
+    # The list is sorted by name, so Alpha is selected first.
+    texts = frame(1, ["f3"])
+    assert any(t.startswith("▶ Alpha") for t in texts)
+    assert any("F10 step" in t for t in texts), "the key legend"
+    frame(2)
+    texts = frame(3, ["period"])
+    assert any(t.startswith("▶ Beta") for t in texts)
+    frame(4)
+    texts = frame(5, ["period"])
+    assert any(t.startswith("▶ Gamma") for t in texts)
+    frame(6)
+    texts = frame(7, ["period"])  # clamped at the end
+    assert any(t.startswith("▶ Gamma") for t in texts)
+    frame(8)
+    texts = frame(9, ["comma"])
+    assert any(t.startswith("▶ Beta") for t in texts)

@@ -1286,6 +1286,19 @@ The common mistakes it catches:
 | `entity.state["score"] += 1` before setting it | set it first, in `start`, or read it with `entity.state.get("score", 0)` |
 | `ctx` used in your own function | `ctx` only exists in the hooks Oberon calls; pass it on as an argument |
 
+## The inspector
+
+**F3** opens the runtime inspector over the game: time pauses (physics,
+animation and tweens stop; scripts keep running, so menus and input
+still work), and a panel on the left lists the scene's entities — `,`
+and `.` move the selection — with the selected one's script, position,
+attributes and state. **F10** steps exactly one frame while it's open,
+and **F3** resumes with the game's own time scale restored.
+
+The inspector and the error overlay come from the runner, not from
+`ctx`: nothing about them appears in the API, and `run_scene` gets
+them the same way Play does.
+
 ## Testing scripts headless
 
 `run_scene(..., headless=True)` runs frames as fast as it can, so
