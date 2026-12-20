@@ -10860,6 +10860,29 @@ def key_label(key: str) -> str:
     return k.replace("_", " ").title()
 
 
+def _clip(value, limit=48):
+    """One line for a name or a value in a debug panel: strings as they
+    are, anything else as its repr, cut at ``limit``."""
+    s = value if isinstance(value, str) else repr(value)
+    return s if len(s) <= limit else s[:limit - 1] + "…"
+
+
+#: The console's typing: key name → character, US layout, unshifted.
+_CONSOLE_CHARS = {
+    "space": " ", "minus": "-", "equal": "=", "comma": ",", "period": ".",
+    "slash": "/", "backslash": "\\", "semicolon": ";", "quote": "'",
+    "backquote": "`", "bracket_left": "[", "bracket_right": "]",
+}
+#: The same keys with Shift held.
+_CONSOLE_SHIFT = {
+    "1": "!", "2": "@", "3": "#", "4": "$", "5": "%", "6": "^", "7": "&",
+    "8": "*", "9": "(", "0": ")", "minus": "_", "equal": "+", "comma": "<",
+    "period": ">", "slash": "?", "backslash": "|", "semicolon": ":",
+    "quote": "\"", "backquote": "~", "bracket_left": "{",
+    "bracket_right": "}",
+}
+
+
 def pad_label(key: str, controller: str | None = "xbox") -> str:
     """How a ``pad_*`` key is written for a controller family
     (:data:`PAD_LABELS`): ``pad_label("pad_south", "playstation")`` is
@@ -15557,7 +15580,9 @@ class ScriptHost:
     the file reloads clean (see :meth:`_draw_broken`). ``F3`` opens the
     runtime inspector: the game pauses, F10 steps one frame, and the
     panel lists the scene's entities with their state
-    (see :meth:`_inspect_keys`).
+    (see :meth:`_inspect_keys`). The backquote key opens the in-game
+    console, a Python REPL over the running game that takes the input
+    from the game while it's open (see :meth:`_console_keys`).
     """
 
     def __init__(self, backend, input_source=None, on_error="raise", hot_reload=False,
@@ -15582,10 +15607,16 @@ class ScriptHost:
         # The runtime inspector (F3): paused with a panel over the game,
         # F10 steps one frame; None while it's closed.
         self._inspect = None
+        # The in-game console (backquote): a REPL over the running game;
+        # None while it's closed.
+        self._console = None
         #: The runner's :class:`Replays` (``ctx.replay``), once it attaches.
         self.replays = None
         self._store_override = store
         self.ctx = Context(self, input_source if input_source is not None else KeySource())
+        # The console's REPL namespace: what a session defines stays.
+        self._console_ns = {"ctx": self.ctx, "print": self._console_print,
+                            "__name__": "__console__"}
         if touch_controls:
             # A game's build.ron settings (game.json): "sticks", "buttons",
             # "look", "show".
@@ -15686,6 +15717,7 @@ class ScriptHost:
             self.reload_changed()
         if self._broken and self.ctx.input.just_pressed("f5"):
             self.reload_changed()  # the overlay's reload, before this frame's scripts
+        self._console_keys()
         self._inspect_keys()
         self._deliver_net()
         self.ctx.net._autostart()
@@ -16308,6 +16340,122 @@ class ScriptHost:
                 channel = f"{e.name or e.id}:hit:{hit.volume}"
                 self.publish(Message(channel, hit, e, "hit"))
 
+    def _console_keys(self):
+        """The console's keys: the backquote key (left of 1) opens and
+        closes it, Enter runs the line, Backspace deletes, Up/Down walk
+        the history. While it's open the game's scripts see no input at
+        all — the console reads the real source itself."""
+        inp = self.ctx.input
+        if self._console is None:
+            if inp._src.key_pressed("backquote"):
+                self._console = {"line": "", "out": [], "hist": [],
+                                 "at": None, "real": inp._src}
+                inp._src = KeySource()  # the game sees nothing while it's open
+            return
+        c = self._console
+        real = c["real"]
+        if real.key_pressed("backquote"):
+            inp._src = real
+            self._console = None
+            return
+        shift = real.key_down("shift_left") or real.key_down("shift_right")
+        typed = None
+        if shift:
+            for name, ch in _CONSOLE_SHIFT.items():
+                if real.key_pressed(name):
+                    typed = ch
+                    break
+        if typed is None:
+            for name, ch in _CONSOLE_CHARS.items():
+                if real.key_pressed(name):
+                    typed = ch
+                    break
+        if typed is None:
+            for name in "abcdefghijklmnopqrstuvwxyz0123456789":
+                if real.key_pressed(name):
+                    typed = name.upper() if shift else name
+                    break
+        if typed is not None:
+            c["line"] += typed
+            c["at"] = None
+        if real.key_pressed("backspace"):
+            c["line"] = c["line"][:-1]
+            c["at"] = None
+        if real.key_pressed("arrow_up") and c["hist"]:
+            i = c["at"]
+            c["at"] = len(c["hist"]) - 1 if i is None else max(0, i - 1)
+            c["line"] = c["hist"][c["at"]]
+        if real.key_pressed("arrow_down") and c["at"] is not None:
+            i = c["at"] + 1
+            if i >= len(c["hist"]):
+                c["at"], c["line"] = None, ""
+            else:
+                c["at"] = i
+                c["line"] = c["hist"][i]
+        if real.key_pressed("enter"):
+            line, c["line"], c["at"] = c["line"].strip(), "", None
+            if line:
+                c["hist"] = (c["hist"] + [line])[-100:]
+                self._console_run(line)
+
+    def _console_run(self, line):
+        """Runs one console line in the REPL namespace: an expression's
+        value goes to the scrollback, a statement just runs, and any
+        error is a line there — never a paused script."""
+        c = self._console
+        c["out"].append(("cmd", line))
+        ns = self._console_ns
+        try:
+            try:
+                code = compile(line, "<console>", "eval")
+            except SyntaxError:
+                code = None
+            if code is not None:
+                value = eval(code, ns)
+                if value is not None:
+                    c["out"].append(("res", repr(value)))
+            else:
+                exec(compile(line, "<console>", "exec"), ns)
+        except BaseException as exc:  # noqa: BLE001 - the console shows it
+            c["out"].append(("err", f"{type(exc).__name__}: {exc}"))
+        if len(c["out"]) > 300:
+            del c["out"][: len(c["out"]) - 300]
+
+    def _console_print(self, *args, **kwargs):
+        """``print`` in the console's namespace: the line lands in the
+        scrollback instead of the terminal."""
+        if self._console is None:
+            return
+        sep = kwargs.get("sep", " ")
+        self._console["out"].append(("res", sep.join(str(a) for a in args)))
+
+    def _draw_console(self):
+        """The console's panel along the bottom: the scrollback above
+        the input line."""
+        if self._console is None:
+            return
+        hud = self.ctx.hud
+        w, h = hud.size
+        c = self._console
+        ph = min(240.0, h * 0.45)
+        hud.rect(w / 2, h - ph / 2, w, ph, (0.03, 0.04, 0.05, 0.92))
+        hud.rect(w / 2, h - ph, w, 2.0, (0.55, 0.85, 1.0, 0.85))
+        hud.text("CONSOLE   ` close, Enter runs, Up/Down history",
+                 w - 16.0, h - ph + 8.0, size=12.0,
+                 color=(0.55, 0.62, 0.68, 0.9), align="right")
+        limit = max(20, int((w - 40.0) / 8.0))
+        room = max(2, int((ph - 52.0) / 17.0))
+        y = h - ph + 26.0
+        colors = {"cmd": (0.55, 0.75, 0.88, 0.95),
+                  "res": (0.86, 0.89, 0.92, 0.95),
+                  "err": (1.0, 0.5, 0.45, 1.0)}
+        for kind, text in c["out"][-room:]:
+            hud.text(_clip(text, limit), 16.0, y, size=14.0,
+                     color=colors.get(kind, colors["res"]))
+            y += 17.0
+        hud.text(f"> {c['line']}|", 16.0, h - 30.0, size=16.0,
+                 color=(0.96, 0.96, 0.92, 1.0))
+
     def _inspect_keys(self):
         """The runtime inspector's keys: ``F3`` opens it, pausing the
         world until ``F3`` resumes it with the game's own time scale
@@ -16357,10 +16505,6 @@ class ScriptHost:
             hud.text(text, 16.0, y, size=size, color=color)
             y += size + 4.0
 
-        def cut(value, limit=48):
-            s = value if isinstance(value, str) else repr(value)
-            return s if len(s) <= limit else s[:limit - 1] + "…"
-
         t = self.ctx.time
         line("INSPECTOR — paused", size=20.0, color=(0.55, 0.85, 1.0, 1.0))
         line(f"frame {t.frame} · scale {t.scale:g} · {len(ents)} entities",
@@ -16372,13 +16516,13 @@ class ScriptHost:
         start = max(0, min(sel - room // 2, len(ents) - room))
         for i in range(start, min(len(ents), start + room)):
             chosen = i == sel
-            line(f"{'▶' if chosen else ' '} {cut(ents[i].name or 'entity', 44)}",
+            line(f"{'▶' if chosen else ' '} {_clip(ents[i].name or 'entity', 44)}",
                  color=(1.0, 0.85, 0.35, 1.0) if chosen
                  else (0.68, 0.72, 0.76, 0.9))
         y += 8.0
         if ents:
             e = ents[sel]
-            line(f"SELECTED {cut(e.name or 'entity', 44)}", size=13.0,
+            line(f"SELECTED {_clip(e.name or 'entity', 44)}", size=13.0,
                  color=(0.5, 0.7, 0.85, 0.9))
             try:
                 script = getattr(e, "script", None)
@@ -16389,13 +16533,13 @@ class ScriptHost:
                      size=14.0, color=(0.75, 0.78, 0.82, 0.95))
                 attrs = dict(e.attributes)
                 for key, value in list(attrs.items())[:4]:
-                    line(f"  {key} = {cut(value, 46)}", size=14.0)
+                    line(f"  {key} = {_clip(value, 46)}", size=14.0)
                 if len(attrs) > 4:
                     line(f"  … {len(attrs) - 4} more attributes", size=13.0,
                          color=(0.6, 0.65, 0.7, 0.9))
                 state = dict(e.state)
                 for key, value in list(state.items())[:3]:
-                    line(f"  state.{key} = {cut(value, 44)}", size=14.0)
+                    line(f"  state.{key} = {_clip(value, 44)}", size=14.0)
                 if len(state) > 3:
                     line(f"  … {len(state) - 3} more state keys", size=13.0,
                          color=(0.6, 0.65, 0.7, 0.9))
@@ -16464,6 +16608,7 @@ class ScriptHost:
         while isinstance(inp._src, _HeldInput):
             inp._src = inp._src._live
         self._draw_inspector()
+        self._draw_console()
         self._draw_broken()
         out = FrameOutput(writes, self.ctx.audio._queue, self.ctx.hud._items,
                           self.ctx.input._lock_request, self.ctx.settings._take_apply(),

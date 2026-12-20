@@ -1299,6 +1299,21 @@ The inspector and the error overlay come from the runner, not from
 `ctx`: nothing about them appears in the API, and `run_scene` gets
 them the same way Play does.
 
+## The console
+
+The **`** key (left of 1) opens an in-game Python console along the
+bottom of the screen: a REPL over the running game with `ctx` in
+scope, its own `print`, and a scrollback. **Enter** runs the line —
+an expression shows its value, a statement just runs — **Up/Down**
+walk the history, **Backspace** edits, and the same key closes it.
+What a session defines (`x = 1`) stays for the next line.
+
+While the console is open the game sees **no input at all** — typing
+can't drive the player — but its scripts keep running. Console errors
+are lines in the scrollback: they never pause a script or raise the
+error overlay. Like the inspector, the console comes from the runner,
+not from `ctx`.
+
 ## Testing scripts headless
 
 `run_scene(..., headless=True)` runs frames as fast as it can, so

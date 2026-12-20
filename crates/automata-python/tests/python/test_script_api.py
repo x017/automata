@@ -598,3 +598,125 @@ def test_inspector_selects_entities_with_comma_and_period():
     frame(8)
     texts = frame(9, ["comma"])
     assert any(t.startswith("▶ Beta") for t in texts)
+
+
+def test_console_runs_python_and_takes_the_input(tmp_path):
+    script = tmp_path / "play.py"
+    write(script, ("def update(entity, ctx):\n"
+                   "    entity.attributes['w'] = ctx.input.just_pressed('w')\n"))
+    keys = api.KeySource()
+    host = api.ScriptHost(Backend(), input_source=keys)
+    rec = [{"id": 1, "name": "E", "script": str(script), "attrs": {"w": False}}]
+
+    def step(*held):
+        keys.update(list(held))
+        entity = host.entities.get(1)
+        if entity is not None:
+            rec[0]["attrs"] = dict(entity.attributes)
+        step.n += 1
+        return host.frame(rec, delta=0.016, frame=step.n)
+
+    step.n = 0
+
+    def type_text(text):
+        for ch in text:
+            if ch.isalpha():
+                step(ch.lower())
+            elif ch.isdigit():
+                step(ch)
+            elif ch == "*":
+                step("shift_right", "8")
+            elif ch == "(":
+                step("shift_right", "9")
+            elif ch == ")":
+                step("shift_right", "0")
+            elif ch == "+":
+                step("shift_right", "equal")
+            else:
+                step({" ": "space", "-": "minus", "=": "equal"}[ch])
+            step()  # release, so repeats work too
+
+    step()  # running: no console, w reaches the game
+    step("w")
+    assert host.entities[1].attributes["w"] is True
+    step()  # release
+    step("backquote")
+    assert host._console is not None
+    type_text("1-2")
+    step("enter")
+    out = host._console["out"]
+    assert ("cmd", "1-2") in out and ("res", "-1") in out
+    # The namespace keeps what a session defines, and Shift types.
+    type_text("x=6")
+    step("enter")
+    type_text("6*7")
+    step("enter")
+    assert ("res", "42") in out
+    # History: Up recalls the last command into the input line.
+    step("arrow_up")
+    assert host._console["line"] == "6*7"
+    assert any("> 6*7|" in i["text"] for i in step().hud
+               if i.get("k") == "text")
+    step("arrow_down")
+    assert host._console["line"] == ""
+    # print lands in the scrollback.
+    type_text("print(1+1)")
+    step("enter")
+    assert ("res", "2") in out
+    # While the console is open the game sees no input — but the
+    # console itself does (the typed w lands on its line).
+    step("w")
+    assert host.entities[1].attributes["w"] is False
+    assert host._console["line"] == "w"
+    # Closing gives the input back to the game.
+    step("backquote")
+    assert host._console is None
+    out = step("w")
+    assert out.writes[0]["attrs"]["w"] is True
+
+
+def test_console_errors_stay_in_the_scrollback(tmp_path):
+    script = tmp_path / "count.py"
+    write(script, ("def update(entity, ctx):\n"
+                   "    a = entity.attributes\n"
+                   "    a['n'] = a.get('n', 0) + 1\n"))
+    backend = Backend()
+    keys = api.KeySource()
+    host = api.ScriptHost(backend, input_source=keys, on_error="report")
+    rec = [{"id": 1, "name": "E", "script": str(script), "attrs": {"n": 0}}]
+
+    def step(*held):
+        keys.update(list(held))
+        entity = host.entities.get(1)
+        if entity is not None:
+            rec[0]["attrs"] = dict(entity.attributes)  # the driver echoes
+        step.n += 1
+        return host.frame(rec, delta=0.016, frame=step.n)
+
+    step.n = 0
+
+    def type_text(text):
+        for ch in text:
+            if ch.isalpha():
+                step(ch.lower())
+            elif ch.isdigit():
+                step(ch)
+            elif ch == "+":
+                step("shift_right", "equal")
+            else:
+                step({" ": "space", "-": "minus", "/": "slash"}[ch])
+            step()
+
+    step("backquote")
+    type_text("1/0")
+    step("enter")
+    assert ("err", "ZeroDivisionError: division by zero") in host._console["out"]
+    type_text("1+")
+    step("enter")
+    assert any(kind == "err" and "SyntaxError" in text
+               for kind, text in host._console["out"])
+    # Neither pauses a script nor raises the overlay; the game keeps running.
+    assert host._broken == {} and not backend.errors
+    step()
+    step()
+    assert host.entities[1].attributes["n"] >= 2
