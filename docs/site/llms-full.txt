@@ -6714,6 +6714,12 @@ of the scene keeps running. Fix the file and save, and the script resumes.
 
 A syntax error found when the script loads works the same way.
 
+The game shows it too: an overlay over the viewport with the same
+traceback and its failing source line, plus how to recover — fix the
+file and save (it reloads itself) or press **F5** to reload right away.
+The overlay clears as soon as the script reloads clean, and its title
+says how many scripts are paused when it's more than one.
+
 The same report appears in the terminal for `oberon run --headless` and
 `oberon test`. It names the hook and the entity, shows only your own
 files (not the engine's), and often ends with a `hint:`:
@@ -6742,6 +6748,19 @@ The common mistakes it catches:
 | `def update(entity):` | the hook is called as `update(entity, ctx)` |
 | `entity.state["score"] += 1` before setting it | set it first, in `start`, or read it with `entity.state.get("score", 0)` |
 | `ctx` used in your own function | `ctx` only exists in the hooks Oberon calls; pass it on as an argument |
+
+## The inspector
+
+**F3** opens the runtime inspector over the game: time pauses (physics,
+animation and tweens stop; scripts keep running, so menus and input
+still work), and a panel on the left lists the scene's entities — `,`
+and `.` move the selection — with the selected one's script, position,
+attributes and state. **F10** steps exactly one frame while it's open,
+and **F3** resumes with the game's own time scale restored.
+
+The inspector and the error overlay come from the runner, not from
+`ctx`: nothing about them appears in the API, and `run_scene` gets
+them the same way Play does.
 
 ## Testing scripts headless
 

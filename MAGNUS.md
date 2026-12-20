@@ -33,16 +33,20 @@ game-state stack. Every action game in `examples/` hand-rolls these.
 
 - ✅ A small `automata.gameplay` module (pure Python, tested).
 - ✅ Machine Requiem refactored onto one of them as the proof.
-- ⬜ Wiki chapter for each block.
+- ✅ Wiki chapter for each block.
+
+Deferred past done-when: inventory, dialogue, quests, spawners and
+camera rigs — no example needs them yet; each ships with its chapter
+when one does.
 
 **Done when:** a new game can get a wave system, a boss pattern and a menu
 stack without copying a 600-line script.
 
 ## M2. The dev loop: Python debugging first-class
 
-- ⬜ In-game error overlay: traceback, source line, "reload script".
+- ✅ In-game error overlay: traceback, source line, "reload script".
 - ⬜ Breakpoints / a debugger for Play and `run_scene` (debugpy or built-in).
-- ⬜ Runtime inspector: pause, step a frame, entity state and script
+- ✅ Runtime inspector: pause, step a frame, entity state and script
   variables.
 - ⬜ An in-game console / REPL to poke at a running game.
 - ⬜ Profiling for the script side, not just Oberon's frame profiler.
