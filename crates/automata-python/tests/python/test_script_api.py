@@ -720,3 +720,60 @@ def test_console_errors_stay_in_the_scrollback(tmp_path):
     step()
     step()
     assert host.entities[1].attributes["n"] >= 2
+
+
+def test_profiler_attributes_time_to_scripts(tmp_path):
+    slow = tmp_path / "slow.py"
+    write(slow, ("import time\n"
+                 "def update(entity, ctx):\n"
+                 "    time.sleep(0.003)\n"))
+    quick = tmp_path / "quick.py"
+    write(quick, "def update(entity, ctx):\n    pass\n")
+    keys = api.KeySource()
+    host = api.ScriptHost(Backend(), input_source=keys)
+    rec = [{"id": 1, "name": "A", "script": str(slow), "attrs": {}},
+           {"id": 2, "name": "B", "script": str(quick), "attrs": {}}]
+
+    def step(*held):
+        keys.update(list(held))
+        step.n += 1
+        return host.frame(rec, delta=0.016, frame=step.n)
+
+    step.n = 0
+    hud_texts = lambda out: [i["text"] for i in out.hud            # noqa: E731
+                             if i.get("k") == "text"]
+
+    # Off by default: nothing is drawn, nothing is timed.
+    assert host._prof is None
+    assert not any("PROFILER" in t for t in hud_texts(step()))
+
+    step("f4")  # just_pressed: down this frame, up on the next
+    step()
+    assert host._prof is not None
+    for _ in range(5):
+        step()
+
+    rows = host._prof_rows()
+    assert [r[0] for r in rows] == [str(slow), str(quick)]  # slowest first
+    assert rows[0][1] > rows[1][1] > 0.0                    # seconds
+    assert rows[0][2] >= 5 and rows[1][2] >= 5              # calls
+    # The console's prof() is the same table.
+    assert host._console_ns["prof"]() == rows
+
+    # The panel: header with the frame's script time, the hot script's share.
+    texts = hud_texts(step())
+    assert any("PROFILER" in t for t in texts)
+    assert any("scripts" in t and "ms" in t for t in texts)
+    assert any("slow.py" in t and "%" in t for t in texts)
+
+    # Off again: data and panel gone; on once more: fresh totals.
+    slow_total = rows[0][1]
+    step("f4")
+    step()
+    assert host._prof is None and host._prof_rows() == []
+    assert not any("PROFILER" in t for t in hud_texts(step()))
+    step("f4")
+    step()
+    assert host._prof is not None
+    fresh = dict(host._prof["total"])
+    assert fresh[str(slow)] < slow_total  # restarted, one frame's worth

@@ -15610,12 +15610,15 @@ class ScriptHost:
         # The in-game console (backquote): a REPL over the running game;
         # None while it's closed.
         self._console = None
+        # The script profiler (F4): per-script hook time; None while off.
+        self._prof = None
         #: The runner's :class:`Replays` (``ctx.replay``), once it attaches.
         self.replays = None
         self._store_override = store
         self.ctx = Context(self, input_source if input_source is not None else KeySource())
         # The console's REPL namespace: what a session defines stays.
         self._console_ns = {"ctx": self.ctx, "print": self._console_print,
+                            "prof": self._prof_rows,
                             "__name__": "__console__"}
         if touch_controls:
             # A game's build.ron settings (game.json): "sticks", "buttons",
@@ -15719,6 +15722,7 @@ class ScriptHost:
             self.reload_changed()  # the overlay's reload, before this frame's scripts
         self._console_keys()
         self._inspect_keys()
+        self._prof_keys()
         self._deliver_net()
         self.ctx.net._autostart()
         self._deliver_animation_events()
@@ -15747,6 +15751,13 @@ class ScriptHost:
                 t.delta = self._delta_for(e)  # start may have set its pace
             self.call(s, "update", e)
         t.delta = t._world_delta
+        if self._prof is not None:
+            p = self._prof
+            p["frames"] += 1
+            p["last"] = sum(p["frame"].values())
+            for path, secs in p["frame"].items():
+                p["total"][path] = p["total"].get(path, 0.0) + secs
+            p["frame"] = {}
         self._end_time()
         return self._collect()
 
@@ -16456,6 +16467,62 @@ class ScriptHost:
         hud.text(f"> {c['line']}|", 16.0, h - 30.0, size=16.0,
                  color=(0.96, 0.96, 0.92, 1.0))
 
+    def _prof_keys(self):
+        """F4 toggles the script profiler: on, it times every hook each
+        script runs (see :meth:`call`); off, it times nothing."""
+        if not self.ctx.input.just_pressed("f4"):
+            return
+        if self._prof is None:
+            self._prof = {"frame": {}, "total": {}, "calls": {},
+                          "last": 0.0, "frames": 0}
+        else:
+            self._prof = None
+
+    def _prof_rows(self):
+        """The profiler's rows as ``(script, seconds, calls)``, heaviest
+        first — `prof()` in the console; empty while it's off."""
+        p = self._prof
+        if p is None:
+            return []
+        rows = [(path, total, p["calls"].get(path, 0))
+                for path, total in p["total"].items()]
+        rows.sort(key=lambda row: -row[1])
+        return rows
+
+    def _draw_prof(self):
+        """The profiler's panel in the top-right: the frame's script
+        time against the delta, then each script's share."""
+        p = self._prof
+        if p is None:
+            return
+        hud = self.ctx.hud
+        w, _h = hud.size
+        delta = max(self.ctx.time.delta, 1e-9)
+        rows = self._prof_rows()
+        total = sum(secs for _, secs, _ in rows) or 1e-9
+        lines = [
+            ("PROFILER   F4 close", (0.55, 0.85, 1.0, 0.95), 14.0),
+            (f"scripts {p['last'] * 1000.0:.1f}ms / {delta * 1000.0:.1f}ms "
+             f"of the frame ({p['frames']} frames)",
+             (0.75, 0.8, 0.85, 0.95), 13.0),
+        ]
+        for path, secs, calls in rows[:8]:
+            name = os.path.basename(path) or path
+            share = secs / total * 100.0
+            avg = secs / calls * 1000.0 if calls else 0.0
+            hot = share >= 40.0
+            lines.append((
+                f"{_clip(name, 22):<22} {share:3.0f}%  {avg:5.2f}ms x{calls}",
+                (1.0, 0.72, 0.4, 0.95) if hot else (0.8, 0.84, 0.88, 0.92),
+                13.0))
+        if not rows:
+            lines.append(("no script hooks ran yet",
+                          (0.6, 0.65, 0.7, 0.9), 13.0))
+        y = 14.0
+        for text, color, size in lines:
+            hud.text(text, w - 16.0, y, size=size, color=color, align="right")
+            y += size + 5.0
+
     def _inspect_keys(self):
         """The runtime inspector's keys: ``F3`` opens it, pausing the
         world until ``F3`` resumes it with the game's own time scale
@@ -16607,6 +16674,7 @@ class ScriptHost:
         inp = self.ctx.input
         while isinstance(inp._src, _HeldInput):
             inp._src = inp._src._live
+        self._draw_prof()
         self._draw_inspector()
         self._draw_console()
         self._draw_broken()
@@ -16698,6 +16766,8 @@ class ScriptHost:
         fn = getattr(script.module, fn_name, None)
         if fn is None:
             return
+        prof = self._prof
+        t0 = time.perf_counter() if prof is not None else 0.0
         outer = self._running
         self._running = (script, entity)
         try:
@@ -16708,6 +16778,11 @@ class ScriptHost:
             self._failed(exc, script.path, f"{fn_name}({entity.name})")
         finally:
             self._running = outer
+            if prof is not None:
+                key = str(script.path)
+                prof["frame"][key] = (prof["frame"].get(key, 0.0)
+                                     + time.perf_counter() - t0)
+                prof["calls"][key] = prof["calls"].get(key, 0) + 1
 
     def _failed(self, exc, path, during):
         if isinstance(exc, (KeyboardInterrupt, SystemExit)):

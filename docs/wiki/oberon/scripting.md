@@ -1314,6 +1314,22 @@ are lines in the scrollback: they never pause a script or raise the
 error overlay. Like the inspector, the console comes from the runner,
 not from `ctx`.
 
+## The profiler
+
+**F4** toggles the script profiler: a panel in the top-right showing
+where the frame's Python time goes, per script. The header is the
+total time inside script hooks against the frame's delta; each row is
+one script file's share, its average cost per call, and how many hooks
+ran — the heaviest first, the hottest one in orange. Toggle it off and
+it stops timing entirely; toggling on starts the totals fresh.
+
+It times every hook Oberon calls — `start`, `update`, `stop`, `on_hit`
+— through the same path the engine uses, so what you see is what the
+game actually spends. The console's `prof()` returns the same rows as
+`(script, seconds, calls)`, heaviest first, for when you want the
+numbers rather than the picture. Like the inspector and the console,
+the profiler comes from the runner, not from `ctx`.
+
 ## Testing scripts headless
 
 `run_scene(..., headless=True)` runs frames as fast as it can, so
