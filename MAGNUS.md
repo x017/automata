@@ -48,7 +48,7 @@ stack without copying a 600-line script.
 - ⬜ Breakpoints / a debugger for Play and `run_scene` (debugpy or built-in).
 - ✅ Runtime inspector: pause, step a frame, entity state and script
   variables.
-- ⬜ An in-game console / REPL to poke at a running game.
+- ✅ An in-game console / REPL to poke at a running game (`80514c5`).
 - ⬜ Profiling for the script side, not just Oberon's frame profiler.
 
 **Done when:** a script bug is diagnosable inside the game, not by reading a
