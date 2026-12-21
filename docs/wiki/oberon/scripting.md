@@ -1330,6 +1330,28 @@ game actually spends. The console's `prof()` returns the same rows as
 numbers rather than the picture. Like the inspector and the console,
 the profiler comes from the runner, not from `ctx`.
 
+## Breakpoints
+
+Mark a line with a **`# bp` comment** — or set one from the console
+with `bp("rules.py", 42)` — and when execution reaches it the game
+stops **on that line**: the inspector opens with a `BREAK` banner
+showing the file, line number, source line, and the hook's local
+variables, frozen for as long as you want to look.
+
+The line event fires *before* the line runs, so nothing past the
+breakpoint has happened yet — the locals are exactly what the line is
+about to see. **F10** continues: the hook re-runs from its start and
+carries past its own breakpoint once (one-shot hooks like `start` or
+`on_hit` are re-queued and complete on resume; `update` re-runs every
+frame anyway). The mark stays, so the next frame stops there again —
+remove it with `bp("rules.py", 42)` (toggles) or `bp("clear")`, or
+delete the comment; `bp()` lists what's set. A script's own
+`except Exception` can't swallow a breakpoint — it isn't an `Exception`.
+
+Breakpoints cost nothing when there are none: tracing is only
+registered while a mark exists. Like everything else in this section,
+they come from the runner, not from `ctx`.
+
 ## Testing scripts headless
 
 `run_scene(..., headless=True)` runs frames as fast as it can, so

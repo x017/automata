@@ -777,3 +777,101 @@ def test_profiler_attributes_time_to_scripts(tmp_path):
     assert host._prof is not None
     fresh = dict(host._prof["total"])
     assert fresh[str(slow)] < slow_total  # restarted, one frame's worth
+
+
+def test_breakpoint_pauses_with_locals_and_resumes(tmp_path):
+    script = tmp_path / "play.py"
+    write(script, ("def update(entity, ctx):\n"
+                   "    x = entity.attributes.get('n', 0) + 1\n"
+                   "    entity.attributes['n'] = x  # bp\n"
+                   "    entity.attributes['done'] = x * 10\n"))
+    keys = api.KeySource()
+    host = api.ScriptHost(Backend(), input_source=keys)
+    rec = [{"id": 1, "name": "E", "script": str(script), "attrs": {"n": 0}}]
+
+    def step(*held):
+        keys.update(list(held))
+        entity = host.entities.get(1)
+        if entity is not None:
+            rec[0]["attrs"] = dict(entity.attributes)
+        step.n += 1
+        return host.frame(rec, delta=0.016, frame=step.n)
+
+    step.n = 0
+    hud_texts = lambda out: [i["text"] for i in out.hud            # noqa: E731
+                             if i.get("k") == "text"]
+
+    # The `# bp` mark registers on load; the first frame hits it.
+    out = step()
+    info = host._break_info
+    assert info is not None
+    assert info["line"] == 3 and info["src"] == "entity.attributes['n'] = x  # bp"
+    assert info["locals"]["x"] == 1
+    assert info["hook"] == "update" and info["entity"] == "E"
+    # The inspector opened with the banner and the locals.
+    texts = hud_texts(out)
+    assert any("BREAK" in t and "play.py:3" in t for t in texts)
+    assert any("x = 1" in t for t in texts)
+    # The line event fired before the line: the assignment and the line
+    # after it never ran, and paused frames run no scripts at all.
+    assert host.entities[1].attributes == {"n": 0}
+    step()
+    step()
+    assert host.entities[1].attributes == {"n": 0}
+    # F10 resumes: skip-once carries the re-run past its own line.
+    step("f10")
+    assert host._break_info is None
+    assert host.entities[1].attributes == {"n": 1, "done": 10}
+    # The breakpoint persists: the next frame hits it again, further in.
+    out = step()
+    assert host._break_info is not None
+    assert host._break_info["locals"]["x"] == 2
+    assert any("BREAK" in t for t in hud_texts(out))
+    # bp() lists it; clearing drops it and F3 resumes for good.
+    assert host._bp() == ["play.py:3"]
+    host._bp("clear")
+    assert host._bp() == []
+    step("f3")
+    assert host._break_info is None and host._inspect is None
+    for _ in range(3):
+        step()
+    assert host._break_info is None
+    assert host.entities[1].attributes["n"] >= 2
+    host._bp("clear")  # leave sys.settrace off for the other tests
+
+
+def test_console_breakpoint_without_a_comment(tmp_path):
+    script = tmp_path / "play.py"
+    write(script, ("def update(entity, ctx):\n"
+                   "    a = entity.attributes\n"
+                   "    a['n'] = a.get('n', 0) + 1\n"))
+    keys = api.KeySource()
+    host = api.ScriptHost(Backend(), input_source=keys)
+    rec = [{"id": 1, "name": "E", "script": str(script), "attrs": {"n": 0}}]
+
+    def step(*held):
+        keys.update(list(held))
+        entity = host.entities.get(1)
+        if entity is not None:
+            rec[0]["attrs"] = dict(entity.attributes)
+        step.n += 1
+        return host.frame(rec, delta=0.016, frame=step.n)
+
+    step.n = 0
+    step()  # loads the script; no marks, no tracing
+    assert host._bp() == [] and host._break_info is None
+    # The console sets one: bp("play.py", 3) toggles it on...
+    assert host._bp("play.py", 3) == ["play.py:3"]
+    out = step()
+    assert host._break_info is not None and host._break_info["line"] == 3
+    assert host._break_info["locals"]["a"] == host.entities[1].attributes
+    assert "entity" in host._break_info["locals"]
+    assert any("BREAK" in i["text"] for i in out.hud if i.get("k") == "text")
+    # ...and off again.
+    assert host._bp("play.py", 3) == []
+    step("f3")  # resume
+    for _ in range(3):
+        step()
+    assert host._break_info is None
+    assert host.entities[1].attributes["n"] >= 3  # kept running
+    assert host._bp("clear") == []                # tracing off

@@ -73,6 +73,7 @@ import gzip
 import importlib.util
 import hashlib
 import json
+import linecache
 import math
 import numbers
 import os
@@ -15568,6 +15569,15 @@ def _mtime(path):
         return None
 
 
+class _Break(BaseException):
+    """A breakpoint hit, raised from the tracer — a ``BaseException``
+    so a script's ``except Exception`` can't swallow it."""
+
+    def __init__(self, info):
+        super().__init__(f"{info['file']}:{info['line']}")
+        self.info = info
+
+
 class ScriptHost:
     """Runs behaviour scripts frame by frame.
 
@@ -15612,13 +15622,22 @@ class ScriptHost:
         self._console = None
         # The script profiler (F4): per-script hook time; None while off.
         self._prof = None
+        # Breakpoints: (file, line) marks, the current hit (None while
+        # running), resume's skip-once, one-shot hooks queued while a
+        # breakpoint holds the world, and the tracer's re-entry guard.
+        self._breaks = set()
+        self._break_files = set()
+        self._break_info = None
+        self._skip_break = None
+        self._retry = []
+        self._breaking = False
         #: The runner's :class:`Replays` (``ctx.replay``), once it attaches.
         self.replays = None
         self._store_override = store
         self.ctx = Context(self, input_source if input_source is not None else KeySource())
         # The console's REPL namespace: what a session defines stays.
         self._console_ns = {"ctx": self.ctx, "print": self._console_print,
-                            "prof": self._prof_rows,
+                            "prof": self._prof_rows, "bp": self._bp,
                             "__name__": "__console__"}
         if touch_controls:
             # A game's build.ron settings (game.json): "sticks", "buttons",
@@ -15723,6 +15742,10 @@ class ScriptHost:
         self._console_keys()
         self._inspect_keys()
         self._prof_keys()
+        if self._break_info is None and self._retry:
+            retry, self._retry = self._retry, []
+            for r in retry:
+                self.call(*r)
         self._deliver_net()
         self.ctx.net._autostart()
         self._deliver_animation_events()
@@ -15735,6 +15758,8 @@ class ScriptHost:
         started = self.started
         world_delta = t._world_delta
         for e in list(self.entities.values()):
+            if self._break_info is not None:
+                break  # paused at a breakpoint: this frame stops here
             if not e.script:
                 continue
             s = self.script(e.script)
@@ -16523,6 +16548,97 @@ class ScriptHost:
             hud.text(text, w - 16.0, y, size=size, color=color, align="right")
             y += size + 5.0
 
+    def _tracer(self, frame, event, arg):
+        """The breakpoint tracer: line events only inside scripts that
+        are running a hook, only for files with marks. Registered with
+        ``sys.settrace`` while any breakpoint exists, and not at all
+        otherwise — no marks, no overhead."""
+        if event == "call":
+            if self._running is None or self._breaking:
+                return None
+            if os.path.abspath(frame.f_code.co_filename) in self._break_files:
+                return self._tracer
+            return None
+        if event == "line" and not self._breaking:
+            key = (os.path.abspath(frame.f_code.co_filename), frame.f_lineno)
+            if key in self._breaks:
+                if key == self._skip_break:
+                    self._skip_break = None  # resume got past it once
+                else:
+                    self._break_hit(frame, key)
+        return self._tracer
+
+    def _break_hit(self, frame, key):
+        """Stops at a breakpoint: snapshot the line and the locals,
+        then raise out of the script (caught in :meth:`call`)."""
+        filename, lineno = key
+        self._breaking = True
+        info = {"file": filename, "line": lineno,
+                "src": linecache.getline(filename, lineno).strip(),
+                "locals": dict(frame.f_locals)}
+        raise _Break(info)
+
+    def _break_resume(self):
+        """Continuing from a breakpoint: skip it once, so the re-run
+        gets past its own line, and re-queue an aborted one-shot hook."""
+        info, self._break_info = self._break_info, None
+        if info is None:
+            return
+        self._skip_break = (info["file"], info["line"])
+        retry = info.get("retry")
+        if retry is not None:
+            self._retry.append(retry)
+
+    def _bp(self, file=None, line=None):
+        """The console's breakpoints: ``bp()`` lists them as
+        ``file:line``, ``bp("rules.py", 42)`` toggles one, and
+        ``bp("clear")`` drops them all. Scripts can also mark lines
+        with a ``# bp`` comment."""
+        if file == "clear":
+            self._breaks.clear()
+            self._break_files.clear()
+            self._skip_break = None
+            self._update_tracing()
+            return []
+        if file is None:
+            return sorted(f"{os.path.basename(f)}:{n}"
+                         for f, n in self._breaks)
+        if line is None:
+            raise ValueError(
+                "bp(file, line) — or bp() to list, bp('clear') to drop")
+        want = os.path.basename(str(file))
+        target = next((os.path.abspath(s.path)
+                       for s in self.scripts.values()
+                       if os.path.basename(s.path) == want), None)
+        if target is None:
+            raise ValueError(f"no script named {file!r} is loaded")
+        key = (target, int(line))
+        if key in self._breaks:
+            self._breaks.discard(key)
+        else:
+            self._breaks.add(key)
+        self._break_files = {f for f, _ in self._breaks}
+        self._update_tracing()
+        return self._bp()
+
+    def _scan_breaks(self, script):
+        """(Re)reads the script's ``# bp`` comment marks — called on
+        load and on reload, so editing them takes effect."""
+        abspath = os.path.abspath(script.path)
+        self._breaks = {k for k in self._breaks if k[0] != abspath}
+        try:
+            with open(script.path, encoding="utf-8") as fh:
+                for n, text in enumerate(fh, 1):
+                    if "# bp" in text:
+                        self._breaks.add((abspath, n))
+        except OSError:
+            pass
+        self._break_files = {f for f, _ in self._breaks}
+        self._update_tracing()
+
+    def _update_tracing(self):
+        sys.settrace(self._tracer if self._breaks else None)
+
     def _inspect_keys(self):
         """The runtime inspector's keys: ``F3`` opens it, pausing the
         world until ``F3`` resumes it with the game's own time scale
@@ -16536,6 +16652,7 @@ class ScriptHost:
                 self.ctx.time.scale = 0  # from the next frame
             return
         if inp.just_pressed("f3"):
+            self._break_resume()
             self.ctx.time.scale = self._inspect["prev"]
             self._inspect = None
             return
@@ -16544,6 +16661,7 @@ class ScriptHost:
             self.ctx.time.scale = 0
             self._inspect["step"] = False
         if inp.just_pressed("f10"):
+            self._break_resume()
             self.ctx.time.scale = 1
             self._inspect["step"] = True
         if inp.just_pressed("comma"):
@@ -16577,6 +16695,19 @@ class ScriptHost:
         line(f"frame {t.frame} · scale {t.scale:g} · {len(ents)} entities",
              size=14.0, color=(0.6, 0.65, 0.7, 0.95))
         y += 6.0
+        if self._break_info is not None:
+            b = self._break_info
+            line(f"BREAK {os.path.basename(b['file'])}:{b['line']}  "
+                 f"{b['src']}", size=15.0, color=(1.0, 0.62, 0.3, 1.0))
+            for k, v in list(b["locals"].items())[:6]:
+                line(f"    {k} = {_clip(v, 40)}", size=13.0,
+                     color=(0.9, 0.78, 0.55, 0.95))
+            if len(b["locals"]) > 6:
+                line(f"    … {len(b['locals'])} locals", size=13.0,
+                     color=(0.75, 0.68, 0.55, 0.9))
+            line("F10 steps on · F3 resumes", size=13.0,
+                 color=(0.7, 0.75, 0.8, 0.9))
+            y += 6.0
         line(f"ENTITIES ({len(ents)})", size=13.0,
              color=(0.5, 0.7, 0.85, 0.9))
         room = max(3, int((h - 260.0) / 19.0))
@@ -16729,6 +16860,7 @@ class ScriptHost:
                 self._failed(exc, path, "import")
             else:
                 self._check_hooks(s)
+                self._scan_breaks(s)
         if s.broken or s.module is None:
             return None
         return s
@@ -16744,6 +16876,7 @@ class ScriptHost:
                         self.replays.reloaded = True
                     self.backend.log("info", f"Reloaded {os.path.basename(s.path)}")
                     self._check_hooks(s)
+                    self._scan_breaks(s)
                     reloaded = getattr(self.backend, "reloaded", None)
                     if reloaded is not None:
                         reloaded(s.path)
@@ -16763,6 +16896,12 @@ class ScriptHost:
                 f"{hook}(), so nothing calls it. Oberon calls {hook}({HOOKS[hook]}).")
 
     def call(self, script, fn_name, entity, *args):
+        if self._break_info is not None:
+            # Paused at a breakpoint: updates wait (they run every frame
+            # anyway); a one-shot hook runs when the game resumes.
+            if fn_name != "update":
+                self._retry.append((script, fn_name, entity, args))
+            return
         fn = getattr(script.module, fn_name, None)
         if fn is None:
             return
@@ -16772,6 +16911,22 @@ class ScriptHost:
         self._running = (script, entity)
         try:
             fn(entity, self.ctx, *args)
+        except _Break as b:  # a breakpoint: pause the world, not the script
+            self._breaking = False
+            # Raising from the tracer makes CPython drop tracing; put it
+            # back so the next frame can hit again.
+            self._update_tracing()
+            info = b.info
+            info["script"] = str(script.path)
+            info["hook"] = fn_name
+            info["entity"] = getattr(entity, "name", "") or ""
+            info["retry"] = (None if fn_name == "update"
+                             else (script, fn_name, entity, args))
+            self._break_info = info
+            if self._inspect is None:
+                self._inspect = {"prev": self.ctx.time.scale, "sel": 0,
+                                 "step": False}
+                self.ctx.time.scale = 0  # from the next frame
         except BaseException as exc:  # noqa: BLE001 - user code
             # One report, then the script pauses until its file changes.
             script.broken = True
