@@ -49,7 +49,7 @@ stack without copying a 600-line script.
 - ✅ Runtime inspector: pause, step a frame, entity state and script
   variables.
 - ✅ An in-game console / REPL to poke at a running game (`80514c5`).
-- ⬜ Profiling for the script side, not just Oberon's frame profiler.
+- ✅ Profiling for the script side, not just Oberon's frame profiler (`801e643`).
 
 **Done when:** a script bug is diagnosable inside the game, not by reading a
 log after it crashes.
