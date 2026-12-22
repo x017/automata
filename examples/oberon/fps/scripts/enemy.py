@@ -188,7 +188,7 @@ def search(entity, ctx, brain):
         fly_to(entity, s["clue"])
     nav = entity.nav
     moving = nav is not None and not nav.arrived
-    if moving:
+    if nav is not None and moving:
         vx, _, vz = nav.velocity
         if math.hypot(vx, vz) > 0.3:
             s["yaw"] = math.atan2(-vx, -vz)  # face the way it's flying

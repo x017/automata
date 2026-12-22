@@ -63,7 +63,14 @@ Subclassing (OOP) style:
 levels as classes (see docs/api.md and examples/python/oop_platformer.py).
 """
 
-from typing import Any, Callable, Dict, List, Optional, Tuple, Union, cast
+from typing import Any, Callable, Dict, List, Optional, Tuple, TypeVar, Union, cast
+
+# `__new__` returns the class being constructed; without this every
+# `Subclass()` would type as the base (Entity/Scene/Game) and pyright
+# would reject the subclass's own attributes.
+_EntityT = TypeVar("_EntityT", bound="Entity")
+_SceneT = TypeVar("_SceneT", bound="Scene")
+_GameT = TypeVar("_GameT", bound="Game")
 
 from . import _core
 from .enums import GamepadAxis, GamepadButton, GraphicsQuality, Key, MouseButton
@@ -251,13 +258,14 @@ class Entity(_core.Entity):
     here exists so `super().__init__(name)` chains cleanly.
     """
 
-    def __new__(cls, name: Optional[str] = None, *args: Any, **kwargs: Any) -> "Entity":
+    def __new__(cls: type[_EntityT], name: Optional[str] = None,
+                *args: Any, **kwargs: Any) -> _EntityT:
         # Subclass constructors may declare their own parameters (e.g.
         # `Crate(position=...)`); those are not for the native constructor.
         # Direct construction stays strict so typos don't pass silently.
         if cls is Entity and (args or kwargs):
             raise TypeError(f"unexpected Entity arguments: {args}{sorted(kwargs)}")
-        return cast("Entity", super().__new__(cls, name))
+        return cast(_EntityT, super().__new__(cls, name))
 
     def __init__(self, name: Optional[str] = None) -> None:
         # Constructed by _core.Entity.__new__; apply the name here too so
@@ -283,12 +291,12 @@ class Scene(_core.Scene):
                 self.add(Player())
     """
 
-    def __new__(cls, *args: Any, **kwargs: Any) -> "Scene":
+    def __new__(cls: type[_SceneT], *args: Any, **kwargs: Any) -> _SceneT:
         # See Entity.__new__: subclass constructors may take their own
         # parameters; direct construction takes none.
         if cls is Scene and (args or kwargs):
             raise TypeError("Scene takes no arguments")
-        return cast("Scene", super().__new__(cls))
+        return cast(_SceneT, super().__new__(cls))
 
     def __init__(self) -> None:
         pass
@@ -485,7 +493,7 @@ class Game(_core.Game):
         "fixed_delta",
     )
 
-    def __new__(cls, **kwargs: Any) -> "Game":
+    def __new__(cls: type[_GameT], **kwargs: Any) -> _GameT:
         config: Dict[str, Any] = {}
         for key in cls._CONFIG_KEYS:
             value = kwargs.pop(key, getattr(cls, key, None))
@@ -496,7 +504,7 @@ class Game(_core.Game):
         if kwargs and cls is Game:
             unknown = ", ".join(sorted(kwargs))
             raise TypeError(f"unknown Game options: {unknown}")
-        return cast("Game", super().__new__(cls, **config))
+        return cast(_GameT, super().__new__(cls, **config))
 
     def __init__(self, **_options: Any) -> None:
         # Construction happened in __new__; the options arrive here too and
@@ -506,7 +514,7 @@ class Game(_core.Game):
         self._started = False
         self._frame_scene: Optional[SceneView] = None
 
-    def load_scene(self, scene: Scene) -> None:
+    def load_scene(self, scene: "_core.Scene") -> None:
         """Replaces the world with the entities of `scene`.
 
         Before `run` (and in `on_start`) the scene loads at once. While the
