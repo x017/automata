@@ -20930,6 +20930,144 @@ an update take effect on the next one. Read `top`, `depth`, `names`,
 **`Gameplay`** is `ctx.gameplay`: factories `waves(...)`,
 `phases(...)`, `stack()`, plus the classes as attributes.
 
+<!-- generated:bound-name-index:start -->
+## Index of every bound name
+
+Generated from the PyO3 signatures by
+`scripts/gen_core_stub.py` — every name `automata._core` binds,
+so a bound API can never go undocumented. The prose above stays
+hand-written; this table is the completeness floor.
+
+### Classes
+
+| Name | Summary |
+|---|---|
+| `ActionMap` | Named actions and axes bound to physical controls. |
+| `Animation` | Which clip an animated model plays: what Oberon's Inspector calls an |
+| `AnimationRef` | A running entity's animation (`view.animation`). Reads show the start |
+| `Attach` | Follows a bone of another entity's animated model: a sword in a hand, |
+| `Attributes` | An entity's custom attributes, used like a dict: |
+| `Audio` | Per-frame audio control, obtained via `ctx.audio`. |
+| `AudioSource` | A sound attached to an entity: what Oberon's Inspector calls an Audio |
+| `AutoTile` | 16 tiles of a tileset painted as one: each cell picks its tile from |
+| `AxisBinding` | An analog axis source for [`PyActionMap::axis`]. |
+| `Binding` | A physical input that can trigger an action. |
+| `Block` | A blockout shape centred on its entity: ``"box"``, ``"wedge"`` (a ramp, |
+| `BlockFace` | How one side of a block looks: its own material and where its texture |
+| `Camera2D` | An orthographic 2D camera. The first entity carrying one becomes the |
+| `Camera3D` | A perspective 3D camera. The first entity carrying one becomes the |
+| `CameraFollow2D` | Makes the entity's ``Camera2D`` follow the entity named ``target``: |
+| `CharacterController` | A kinematic character controller component. |
+| `CharacterMotor` | Walks and jumps the character on the same entity (it needs a |
+| `CharacterVelocity` | Velocity for a character controller: `CharacterVelocity((vx, vy, vz))`. |
+| `Clip` | A keyframe clip: tracks of keys that animate an entity's properties by |
+| `Collider2D` | A 2D collider: `Collider2D.ball(r)`, `.cuboid(x, y)`, `.capsule(hh, r)`, |
+| `Collider3D` | A 3D collider: `Collider3D.ball(r)`, `.cuboid(x, y, z)`, `.capsule(hh, r)`. |
+| `Cutscene` | A cutscene: tracks of camera shots, animation clips, keyframes, |
+| `CutscenePlayer` | Plays a cutscene file: with the scene (`play_on_start=True`) or when a |
+| `DirectionalLight` | The scene's directional sun: parallel light rays plus ambient fill. |
+| `Entity` |  |
+| `EntityView` | A handle to one entity inside [`SceneView`]. |
+| `Environment` | Scene-wide look: sky/ground ambient, background, exposure, tone mapping, |
+| `Error` | An error raised by the AUTOMATA engine runtime. |
+| `Events` | Event access during the update callback. |
+| `FogVolume` | A box of fog placed in the scene (a misty hollow, steam over a pool, a |
+| `ForceZone` | Pushes what's inside the sensor collider on the same entity: a steady |
+| `FrameContext` | The per-frame update context: timing, input, scene, events, resources, |
+| `FrameCutscene` | `ctx.cutscene` in the update callback: the cutscene playing (as of the |
+| `FrameProjectiles` | `ctx.projectiles`: fire shots from prefabs that have a `Projectile`, |
+| `FrameTime` | Frame timing information, and the world's time scale. |
+| `FrameWeather` | `ctx.weather`: the scene's weather now (as of the start of the frame) |
+| `FrameWorld` | `ctx.world`: the big world streaming (if the scene has a World |
+| `Game` |  |
+| `Gamepad` | One connected gamepad's state at the start of the frame. |
+| `GamepadEvent` | A gamepad event: connection, disconnection, or a button/axis change. |
+| `Gamepads` | Gamepad state at the start of the frame. |
+| `Grass` | A field of grass: blades that sway in the ``Environment``'s wind and |
+| `Hidden` | Keeps an entity (and what's attached under it) out of the picture and |
+| `HitVolume` | A shape that reports what it touches while it's **active**: a fist |
+| `Input` | Keyboard, mouse, and gamepad state at the start of the frame. |
+| `Joint` | A joint holding this entity's body to another entity's (named by |
+| `JointMotor` | A joint motor: `JointMotor(speed=2.0)` turns at a speed, |
+| `JointRef` | `entity.joint` in a game's update: the entity's joint and how it's |
+| `Layer2D` | One 2D layer of a ``Layers2D``: a name and look for draw layer |
+| `Layers2D` | A scene's 2D layers, kept on one entity (Oberon calls it "Layers"): |
+| `MeshRenderer` | A mesh rendered in 3D: a built-in primitive with a flat color, or a |
+| `Modifiers` | Modifier key state at the start of the frame. |
+| `NavAgent` | An entity that finds its own way around the navigation mesh (what |
+| `NavLink` | A hand-placed shortcut for nav agents: from this entity to the entity |
+| `Navigation` | The scene's navigation mesh settings, on one entity (Oberon names it |
+| `NetRelay` | A relay for join codes (`automata-cli relay` in Python): hosts get a |
+| `NetSession` | One machine's side of a network game: offline, hosting, connecting or |
+| `NetworkObject` | Marks an entity as part of the network game, copied to every player: |
+| `ParticleEmitter` | Makes particles: fire, smoke, sparks, dust, splashes, magic, motes. |
+| `Physics` | Per-frame 3D physics view: queries against the stepped world plus queued |
+| `Physics2D` | Per-frame 2D physics view. Obtained via `ctx.physics2d`. |
+| `PhysicsSettings` | Scene-wide physics settings (one per scene, usually on an entity called |
+| `PhysicsSnapshot` | A saved physics world (`ctx.physics.snapshot()`): give it to |
+| `PointLight` | A light placed in the scene shining every way from its entity's |
+| `PostShader` | A post effect: your WGSL ``fn post(in: PostInput) -> vec3<f32>`` run on |
+| `Prefab` | A reusable entity template (Oberon's `.prefab` files). |
+| `PrefabBrush` | A prefab brush: what Oberon paints copies of prefabs with. Put it on |
+| `Projectile` | How a prefab's shots fly: put it on a prefab's first entity (its model |
+| `ProjectileHit` | One thing a shot struck (`ctx.projectiles.hits`). |
+| `Ragdoll` | An animated model that can go limp (what Oberon's Inspector calls a |
+| `Resources` | Named, game-owned storage for arbitrary Python objects. |
+| `RigidBody` | A rigid body: `RigidBody("dynamic" \| "static" \| "kinematic_velocity" \| "kinematic_position")`. |
+| `RunControl` | `ctx.run`: the frame's exact clock and controls, and the levers a replay |
+| `Scatter` | Foliage scatter: draws the entity's model (its ``MeshRenderer``) at many |
+| `Scene` | A collection of entities, ready to load into a game. |
+| `SceneView` | Read access to the scene during the update callback. |
+| `Screen` | The screen: size, HUD drawing and the cursor (`ctx.screen`). |
+| `ShaderGraph` | A shader graph: nodes wired together that compile to a material shader |
+| `SnapPoint` | A spot on a modular kit piece where other pieces join: a doorway's |
+| `SpotLight` | A light placed in the scene shining in a cone along its entity's |
+| `Sprite` | A 2D image on the entity: centred on its position, turned by its Z |
+| `SpriteClip` | A named run of sprite-sheet frames, ``first`` to ``last`` (inclusive), |
+| `Terrain` | A heightmap ground: hills, valleys and cliffs over a square ``size`` |
+| `TerrainLayer` | One of a terrain's four ground materials: a colour, optionally an image |
+| `TileRule` | One rule of a ``TileRules``: a ``pattern`` over a cell's 8 neighbours, |
+| `TileRules` | A rule tile's rules, saved as a ``.rules.ron`` file next to the |
+| `Tilemap` | A grid of tiles cut from one ``tileset`` image (``columns × rows`` |
+| `Touch` | One finger on the screen, from `ctx.input.touches`. |
+| `Transform` | Position, rotation, and scale of an entity, relative to its parent. |
+| `TransformRef` | A live handle to an entity's local transform. |
+| `Vehicle` | Drives the entity's dynamic body like a car. In 3D it rides on its |
+| `Video` | Plays entities' Video Players (`ctx.video`). States are from the start |
+| `VideoPlayer` | A video attached to an entity: what Oberon's Inspector calls a Video |
+| `Water` | An animated water surface, centred on its entity's transform: Gerstner |
+| `Weather` | A weather: how much rain, snow, dust, wetness, snow cover, wind, |
+| `Wheel` | One wheel of a 3D `Vehicle`: where its suspension hangs from (the |
+| `WorldFile` | A world file (`.world.ron`): the grid of cells a big world is made of |
+| `WorldStreamer` | Streams a big world around the camera: a grid of cells, each its own |
+
+### Functions
+
+| Name | Summary |
+|---|---|
+| `asset_root` | The folder relative model paths resolve against, or `None`. |
+| `bake_world` | Bakes the far stand-ins of the world file at `path`: each cell's |
+| `check_shader` | Checks a shader file by the engine's rules (no GPU needed): ``None`` |
+| `check_video` | Checks a video file by the engine's rules: ``None`` when it plays, |
+| `determinism_check` | Runs the cross-platform physics determinism check for `steps` fixed |
+| `set_asset_root` | Sets the folder relative model paths resolve against. `None` clears it |
+| `step_running_game` | Runs one frame of the game in a stepped run. Returns whether a game is |
+
+### Type aliases
+
+| Name | Summary |
+|---|---|
+| `AttributeValue` |  |
+| `ParticleCollision` |  |
+| `ParticlePreset` |  |
+| `ParticleShape` |  |
+| `ParticleSimulation` |  |
+| `ParticleSprite` |  |
+| `Vec2` |  |
+| `Vec3` |  |
+
+<!-- generated:bound-name-index:end -->
+
 
 ---
 

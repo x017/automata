@@ -21,263 +21,6 @@ Vec2 = tuple[float, float]
 class Error(Exception):
     """An error raised by the AUTOMATA engine runtime."""
 
-class Transform:
-    """Position, rotation, and scale of an entity, relative to its parent."""
-
-    def __init__(
-        self,
-        position: Vec3 = (0.0, 0.0, 0.0),
-        rotation_euler: Vec3 = (0.0, 0.0, 0.0),
-        scale: Vec3 = (1.0, 1.0, 1.0),
-    ) -> None: ...
-    @property
-    def position(self) -> Vec3: ...
-    @position.setter
-    def position(self, value: Vec3) -> None: ...
-    @property
-    def rotation_euler(self) -> Vec3: ...
-    @rotation_euler.setter
-    def rotation_euler(self, value: Vec3) -> None: ...
-    @property
-    def scale(self) -> Vec3: ...
-    @scale.setter
-    def scale(self, value: Vec3) -> None: ...
-    def copy(self) -> "Transform": ...
-
-class TransformRef:
-    """A live handle to an entity's transform; writes apply after the callback."""
-
-    @property
-    def position(self) -> Vec3: ...
-    @position.setter
-    def position(self, value: Vec3) -> None: ...
-    @property
-    def rotation_euler(self) -> Vec3: ...
-    @rotation_euler.setter
-    def rotation_euler(self, value: Vec3) -> None: ...
-    @property
-    def scale(self) -> Vec3: ...
-    @scale.setter
-    def scale(self, value: Vec3) -> None: ...
-    def set(self, transform: "Transform") -> None: ...
-    def copy(self) -> Transform: ...
-
-class Camera3D:
-    """A perspective 3D camera."""
-
-    def __init__(
-        self,
-        position: Vec3 = (0.0, 0.0, 0.0),
-        target: Vec3 = (0.0, 0.0, -1.0),
-        fov: float = 60.0,
-    ) -> None: ...
-    @property
-    def position(self) -> Vec3: ...
-    @property
-    def target(self) -> Vec3: ...
-    @property
-    def fov(self) -> float: ...
-    def to_screen(
-        self, point: Any, size: tuple[float, float] = (1280.0, 720.0)
-    ) -> Optional[tuple[float, float]]:
-        """Where a point (or an entity) shows on a screen ``size`` pixels
-        big, in pixels from the top-left; None behind the eye."""
-    def frame_group(
-        self,
-        targets: list[Any],
-        direction: Optional[Vec3] = None,
-        padding: float = 1.2,
-        min_distance: float = 3.0,
-        max_distance: float = 60.0,
-        size: tuple[float, float] = (1280.0, 720.0),
-    ) -> Camera3D:
-        """The camera that keeps ``targets`` (points, entities, or
-        ``(target, weight[, radius])``) in frame."""
-    def pick(
-        self,
-        candidates: list[Any],
-        current: Optional[int] = None,
-        step: Optional[str] = None,
-        max_distance: Optional[float] = None,
-        max_angle: Optional[float] = None,
-        size: tuple[float, float] = (1280.0, 720.0),
-    ) -> Optional[int]:
-        """The index of the candidate nearest the middle of the screen, or
-        with ``step="left"``/``"right"`` the next one from ``current``."""
-    def eased(self, goal: Camera3D, rate: float, dt: float) -> Camera3D:
-        """Part of the way to ``goal``: ``1 - e^(-rate*dt)`` of the gap."""
-
-class Camera2D:
-    """An orthographic 2D camera."""
-
-    def __init__(
-        self, center: Vec2 = (0.0, 0.0), half_height: float = 100.0
-    ) -> None: ...
-    @property
-    def center(self) -> Vec2: ...
-    @property
-    def half_height(self) -> float: ...
-
-class MeshRenderer:
-    """A mesh rendered in 3D: a built-in primitive with a flat color, or a
-    model file (``MeshRenderer.model("models/tree.glb")``).
-
-    Plain data — the engine materializes it on the GPU in windowed mode;
-    headless runs ignore it. The entity's Transform scale sizes it.
-    """
-
-    kind: str
-    color: tuple[float, float, float, float]
-    path: str | None
-    bounds: tuple[tuple[float, float, float], tuple[float, float, float]] | None
-    roughness: float | None
-    """0 = mirror-smooth .. 1 = chalky; None = the default (0.6) or the model's own."""
-    metallic: float | None
-    """0 = plastic, wood, stone .. 1 = bare metal; None = default (0) / the model's own."""
-    emissive: tuple[float, float, float]
-    """RGB light the surface gives off (times emissive_strength)."""
-    emissive_strength: float
-    """How much the glow lights nearby surfaces (1 = like a real glowing
-    object of this size, 0 = not at all)."""
-    glow_light: float
-    """Whether objects block the glow's light, casting shadows (HIGH and up)."""
-    glow_shadows: bool
-    draw_distance: float
-    """Beyond this camera distance (metres) it isn't drawn, shadow included;
-    it dithers out over the last tenth. 0 = any distance."""
-    material: str | None
-    """The material file (``"materials/brick.mat.ron"``) it draws with
-    instead of its color and surface, or None. Every constructor takes
-    ``material=``; entities naming the same file share it."""
-    @classmethod
-    def model(
-        cls,
-        path: str,
-        color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0),
-        *,
-        roughness: float | None = None,
-        metallic: float | None = None,
-        emissive: tuple[float, float, float] = (0.0, 0.0, 0.0),
-        emissive_strength: float = 1.0,
-        glow_light: float = 1.0,
-        glow_shadows: bool = True,
-        draw_distance: float = 0.0,
-        material: str | None = None,
-    ) -> MeshRenderer:
-        """A glTF 2.0 (.glb / .gltf) or .obj model, tinted by `color`.
-
-        Relative paths resolve against the asset root (the scene's folder,
-        else the running script's folder). Unset `roughness` / `metallic`
-        keep the file's materials; `emissive` adds to its glow.
-        `material` replaces every part's material with a .mat.ron file.
-        Raises FileNotFoundError or ValueError.
-        """
-        ...
-    @classmethod
-    def cube(
-        cls,
-        size: float = 1.0,
-        color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0),
-        *,
-        roughness: float | None = None,
-        metallic: float | None = None,
-        emissive: tuple[float, float, float] = (0.0, 0.0, 0.0),
-        emissive_strength: float = 1.0,
-        glow_light: float = 1.0,
-        glow_shadows: bool = True,
-        draw_distance: float = 0.0,
-        material: str | None = None,
-    ) -> MeshRenderer:
-        """A cube `size` units a side. `roughness`/`metallic` 0..1; `emissive`
-        with `emissive_strength` above 1 glows (and blooms on BEAUTIFUL), and
-        lights its surroundings (scaled by `glow_light`; 0 turns that off),
-        casting shadows from objects in the way on HIGH and up unless
-        `glow_shadows=False`."""
-        ...
-    @classmethod
-    def sphere(
-        cls,
-        size: float = 1.0,
-        color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0),
-        *,
-        roughness: float | None = None,
-        metallic: float | None = None,
-        emissive: tuple[float, float, float] = (0.0, 0.0, 0.0),
-        emissive_strength: float = 1.0,
-        glow_light: float = 1.0,
-        glow_shadows: bool = True,
-        draw_distance: float = 0.0,
-        material: str | None = None,
-    ) -> MeshRenderer:
-        """A smooth sphere `size` units across."""
-        ...
-    @classmethod
-    def quad(
-        cls,
-        size: float = 1.0,
-        color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0),
-        *,
-        roughness: float | None = None,
-        metallic: float | None = None,
-        emissive: tuple[float, float, float] = (0.0, 0.0, 0.0),
-        emissive_strength: float = 1.0,
-        glow_light: float = 1.0,
-        glow_shadows: bool = True,
-        draw_distance: float = 0.0,
-        material: str | None = None,
-    ) -> MeshRenderer: ...
-
-class DirectionalLight:
-    """The scene's directional sun: parallel light rays plus ambient fill.
-
-    Attach to any entity; the first entity carrying one lights the frame.
-    Shadows are shadow-mapped and on by default.
-    """
-
-    direction: Vec3
-    color: tuple[float, float, float]
-    ambient: float
-    shadows: bool
-    shadow_distance: float
-    """How far from the camera shadows reach (metres); shorter is sharper."""
-    shadow_softness: float
-    """Shadow edge softness: 0 sharpest, 1 default, up to 8."""
-    def __init__(
-        self,
-        direction: Vec3 = (-0.5, -1.0, -0.35),
-        color: tuple[float, float, float] = (1.0, 1.0, 1.0),
-        ambient: float = 0.3,
-        shadows: bool = True,
-        *,
-        shadow_distance: float = 120.0,
-        shadow_softness: float = 1.0,
-    ) -> None: ...
-
-class PointLight:
-    """A placed light shining every way from its entity's position.
-
-    It fades with the square of the distance and ends at `range` (0 picks
-    it from the brightness). `intensity` 1 lights a surface 1 m away as
-    brightly as a white sun overhead. With `shadows` objects block it (the
-    nearest few shadowed lights, on High and up).
-    """
-
-    color: tuple[float, float, float]
-    intensity: float
-    range: float
-    radius: float
-    """The glowing source's size (metres): bigger is softer up close."""
-    shadows: bool
-    def __init__(
-        self,
-        color: tuple[float, float, float] = (1.0, 0.85, 0.65),
-        intensity: float = 3.0,
-        range: float = 0.0,
-        *,
-        radius: float = 0.05,
-        shadows: bool = True,
-    ) -> None: ...
-
 ParticleShape = Literal["point", "sphere", "box", "cone"]
 ParticleSprite = Literal["dot", "spark", "star", "flame", "puff"]
 ParticlePreset = Literal[
@@ -287,16 +30,330 @@ ParticlePreset = Literal[
 ParticleCollision = Literal["none", "bounce", "die", "stick"]
 ParticleSimulation = Literal["auto", "cpu", "gpu"]
 
+
+class Transform:
+    """Position, rotation, and scale of an entity, relative to its parent.
+
+    Rotation is exposed as Euler angles in radians, applied in XYZ order.
+    For parented entities the values are local; the engine computes the
+    world-space transform every frame.
+
+    Properties are mutable: `t.position = (1, 2, 0)`.
+    """
+
+    def __init__(self, position: Vec3 = (0.0, 0.0, 0.0), rotation_euler: Vec3 = (0.0, 0.0, 0.0), scale: Vec3 = (1.0, 1.0, 1.0)) -> None:
+        """Creates a transform. All parameters are optional 3-tuples."""
+        ...
+    @property
+    def position(self) -> Vec3: ...
+    @position.setter
+    def position(self, value: Vec3) -> None: ...
+    @property
+    def rotation_euler(self) -> Vec3: ...
+    @rotation_euler.setter
+    def rotation_euler(self, value: Vec3) -> None: ...
+    @property
+    def scale(self) -> Vec3: ...
+    @scale.setter
+    def scale(self, value: Vec3) -> None: ...
+    def copy(self) -> Transform:
+        """A detached copy of this transform."""
+        ...
+    def __repr__(self) -> str: ...
+
+class TransformRef:
+    """A live handle to an entity's local transform.
+
+    Reads see pending writes made earlier in the same frame, falling back to
+    the start-of-frame value; attribute writes
+    (`tref.position = (1, 0, 0)`) compose field-by-field into a pending
+    transform that the engine applies right after the update callback
+    returns.
+    """
+
+    @property
+    def position(self) -> Vec3: ...
+    @position.setter
+    def position(self, value: Vec3) -> None: ...
+    @property
+    def rotation_euler(self) -> Vec3: ...
+    @rotation_euler.setter
+    def rotation_euler(self, value: Vec3) -> None: ...
+    @property
+    def scale(self) -> Vec3: ...
+    @scale.setter
+    def scale(self, value: Vec3) -> None: ...
+    def set(self, transform: Any) -> None:
+        """Replaces the whole transform (applied after the callback returns)."""
+        ...
+    def copy(self) -> Transform:
+        """A detached [`Transform`] copy of the current value."""
+        ...
+    def __repr__(self) -> str: ...
+
+class Camera3D:
+    """A perspective 3D camera. The first entity carrying one becomes the
+    frame's 3D camera.
+    """
+
+    def __init__(self, position: Vec3 = (0.0, 0.0, 0.0), target: Vec3 = (0.0, 0.0, -1.0), fov: float = 60.0) -> None:
+        """Creates a camera at `position` looking at `target`."""
+        ...
+    @property
+    def position(self) -> Vec3: ...
+    @property
+    def target(self) -> Vec3: ...
+    @property
+    def fov(self) -> float: ...
+    def to_screen(self, point: Any, size: Vec2 = (1280.0, 720.0)) -> Vec2 | None:
+        """Where `point` (a point or an entity) shows on a screen `size`
+        pixels big: `(x, y)` in pixels from the top-left, like the HUD's
+        (off screen outside it), or None behind the eye.
+        """
+        ...
+    def frame_group(self, targets: list[Any], direction: Vec3 | None = None, padding: float = 1.2, min_distance: float = 3.0, max_distance: float = 60.0, size: Vec2 = (1280.0, 720.0)) -> Camera3D:
+        """The camera that keeps `targets` in frame: each a point, an entity,
+        or `(point_or_entity, weight)` / `(point_or_entity, weight, radius)`
+        (weight 1 and a 1 m margin otherwise). It looks at their weighted
+        centre along `direction` (else its own) from just far enough back
+        that all fit on a screen `size` pixels big, times `padding`,
+        between the distance limits. Ease towards it with :meth:`eased`.
+        """
+        ...
+    def pick(self, candidates: list[Any], current: int | None = None, step: str | None = None, max_distance: float | None = None, max_angle: float | None = None, size: Vec2 = (1280.0, 720.0)) -> int | None:
+        """The index of the candidate (points or entities) nearest the middle
+        of the screen, in front and on screen (or within `max_angle`
+        degrees of the view), within `max_distance` of the eye; with
+        `step="left"` / `"right"`, the next one that side of `current` (an
+        index). None when nothing qualifies. Leave out what can't be seen
+        (a raycast) before asking.
+        """
+        ...
+    def eased(self, goal: Camera3D, rate: float, dt: float) -> Camera3D:
+        """This camera moved part of the way to `goal` (eye, target and field
+        of view), closing `1 - e^(-rate·dt)` of the gap: the same at any
+        frame rate, never overshooting. `rate` 0 snaps.
+        """
+        ...
+    def __repr__(self) -> str: ...
+
+class Camera2D:
+    """An orthographic 2D camera. The first entity carrying one becomes the
+    frame's 2D camera.
+    """
+
+    def __init__(self, center: Vec2 = (0.0, 0.0), half_height: float = 100.0) -> None:
+        """Creates a 2D camera centered at `center` whose vertical view spans
+        `2 * half_height` world units.
+        """
+        ...
+    @property
+    def center(self) -> Vec2: ...
+    @property
+    def half_height(self) -> float: ...
+
+class MeshRenderer:
+    """A mesh rendered in 3D: a built-in primitive with a flat color, or a
+    model file (`MeshRenderer.model("models/tree.glb")`).
+
+    This is a plain-data visual: no GPU handles cross into Python. The
+    engine's windowed loop materializes it on the first frame; in headless
+    mode it is inert. The entity's `Transform` scale sizes it.
+    """
+
+    @classmethod
+    def cube(cls, size: float = 1.0, color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0), *, roughness: float | None = None, metallic: float | None = None, emissive: Vec3 = (0.0, 0.0, 0.0), emissive_strength: float = 1.0, glow_light: float = 1.0, glow_shadows: bool = True, draw_distance: float = 0.0, material: str | None = None) -> MeshRenderer:
+        """A cube centered on the entity, `size` units on a side before scaling.
+
+        The keyword-only surface arguments are shared by every constructor:
+        `roughness` (0 = mirror-smooth, 1 = chalky; default 0.6),
+        `metallic` (0 = plastic/wood/stone, 1 = bare metal; default 0),
+        `emissive` (RGB light the surface gives off),
+        `emissive_strength` (its multiplier; above 1 it glows and blooms) and
+        `glow_light` (how much the glow lights nearby surfaces: 1 like a
+        real glowing object of that size, 0 not at all) and `glow_shadows`
+        (whether objects block that light; on High and up).
+
+        `material` names a material file (`"materials/brick.mat.ron"`,
+        made in Oberon or by hand) to draw with instead of `color` and the
+        surface arguments: its colour, surface and texture maps, shared with
+        every entity that uses the same file. Relative paths resolve like
+        model paths. Raises `FileNotFoundError` when the file is missing
+        and `ValueError` when it isn't a material.
+
+        `draw_distance` (metres; 0 = any distance) hides it, shadow included,
+        when the camera is farther away, dithering it out over the last
+        tenth. Model files' `_LOD1`, `_LOD2`… levels apply either way.
+        """
+        ...
+    @classmethod
+    def sphere(cls, size: float = 1.0, color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0), *, roughness: float | None = None, metallic: float | None = None, emissive: Vec3 = (0.0, 0.0, 0.0), emissive_strength: float = 1.0, glow_light: float = 1.0, glow_shadows: bool = True, draw_distance: float = 0.0, material: str | None = None) -> MeshRenderer:
+        """A smooth sphere centered on the entity, `size` units across before
+        scaling. Surface arguments as for `cube`.
+        """
+        ...
+    @classmethod
+    def quad(cls, size: float = 1.0, color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0), *, roughness: float | None = None, metallic: float | None = None, emissive: Vec3 = (0.0, 0.0, 0.0), emissive_strength: float = 1.0, glow_light: float = 1.0, glow_shadows: bool = True, draw_distance: float = 0.0, material: str | None = None) -> MeshRenderer:
+        """A quad centered on the entity, facing +Z, `size` units on a side
+        before scaling. Surface arguments as for `cube`.
+        """
+        ...
+    @classmethod
+    def model(cls, path: str, color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0), *, roughness: float | None = None, metallic: float | None = None, emissive: Vec3 = (0.0, 0.0, 0.0), emissive_strength: float = 1.0, glow_light: float = 1.0, glow_shadows: bool = True, draw_distance: float = 0.0, material: str | None = None) -> MeshRenderer:
+        """A model file: glTF 2.0 (`.glb`, `.gltf`) or Wavefront `.obj`. Every
+        part keeps its own colors and textures; `color` tints them all
+        (white keeps the file's look).
+
+        Relative paths resolve against the asset root: the open scene's
+        folder (set by `Scene.load`), else the folder of the script you ran,
+        else the working directory. See `set_asset_root`.
+
+        Surface arguments as for `cube`, except that unset `roughness` and
+        `metallic` keep each part's values from the file, and `emissive`
+        adds to the file's own glow.
+
+        Raises `FileNotFoundError` when the file is missing and `ValueError`
+        when it isn't a readable model.
+        """
+        ...
+    @property
+    def kind(self) -> str: ...
+    @property
+    def color(self) -> tuple[float, float, float, float]: ...
+    @property
+    def roughness(self) -> float | None: ...
+    @property
+    def metallic(self) -> float | None: ...
+    @property
+    def emissive(self) -> Vec3: ...
+    @property
+    def emissive_strength(self) -> float: ...
+    @property
+    def glow_light(self) -> float: ...
+    @property
+    def glow_shadows(self) -> bool: ...
+    @property
+    def draw_distance(self) -> float: ...
+    @property
+    def material(self) -> str | None: ...
+    @property
+    def path(self) -> str | None: ...
+    @property
+    def bounds(self) -> tuple[Any, ...] | None: ...
+    def __repr__(self) -> str: ...
+
+class DirectionalLight:
+    """The scene's directional sun: parallel light rays plus ambient fill.
+
+    Attach it to any entity; the first entity carrying one lights the frame.
+    With `shadows=True` (the default) the sun casts shadow-mapped shadows.
+
+    ```python
+    scene.add(at.Entity("sun").add(at.DirectionalLight(
+    direction=(-0.4, -1.0, -0.3), color=(1.0, 0.95, 0.85), ambient=0.35)))
+    ```
+    """
+
+    def __init__(self, direction: Vec3 = (-0.5, -1.0, -0.35), color: Vec3 = (1.0, 1.0, 1.0), ambient: float = 0.3, shadows: bool = True, *, shadow_distance: float = 120.0, shadow_softness: float = 1.0) -> None:
+        """Creates a sun shining along `direction`. `shadow_distance` is how
+        far from the camera its shadows reach (metres;
+        shorter is sharper) and `shadow_softness` how soft their edges are
+        (0 sharpest, 1 default, up to 8).
+        """
+        ...
+    @property
+    def direction(self) -> Vec3: ...
+    @property
+    def color(self) -> Vec3: ...
+    @property
+    def ambient(self) -> float: ...
+    @property
+    def shadows(self) -> bool: ...
+    @property
+    def shadow_distance(self) -> float: ...
+    @property
+    def shadow_softness(self) -> float: ...
+    def __repr__(self) -> str: ...
+
+class PointLight:
+    """A light placed in the scene shining every way from its entity's
+    position: a torch, a lamp, a campfire. It fades with the square of the
+    distance and reaches nothing past `range` (0 picks it from the
+    brightness). `intensity` 1 lights a surface 1 m away as brightly as a
+    white sun overhead.
+
+    ```python
+    scene.add(at.Entity("torch").add(at.Transform(position=(0, 2, -3)))
+    .add(at.PointLight(color=(1.0, 0.6, 0.3), intensity=4.0)))
+    ```
+    """
+
+    def __init__(self, color: Vec3 = (1.0, 0.85, 0.65), intensity: float = 3.0, range: float = 0.0, *, radius: float = 0.05, shadows: bool = True) -> None:
+        """Creates a point light. `radius` is the glowing source's size
+        (bigger is softer up close); `shadows` lets objects block it (the
+        nearest few shadowed lights get shadows on High and up).
+        """
+        ...
+    @property
+    def color(self) -> Vec3: ...
+    @property
+    def intensity(self) -> float: ...
+    @property
+    def range(self) -> float: ...
+    @property
+    def radius(self) -> float: ...
+    @property
+    def shadows(self) -> bool: ...
+    def __repr__(self) -> str: ...
+
 class ParticleEmitter:
     """Makes particles: fire, smoke, sparks, dust, splashes, magic, motes.
 
-    Start from a preset and change what you like
-    (``ParticleEmitter.preset("fire", rate=60)``), or set fields by keyword
-    (the rest default: 20 white dots a second rising in a 25° cone).
-    Particles leave within `cone_angle` of the entity's up (+Y) axis
-    (spheres fly outward), slow by `drag`, fall by `gravity` (negative
-    rises), and over their life go from `size[0]` to `size[1]` and from
-    `color` to `color_end`.
+    Start from a preset and change what you like, or set fields from
+    scratch (any field below, by keyword):
+
+    ```python
+    fire = at.ParticleEmitter.preset("fire")
+    embers = at.ParticleEmitter.preset("sparks", rate=6.0, one_shot=False)
+    mist = at.ParticleEmitter(rate=4, sprite="puff", lit=True, size=(1, 3),
+    color=(1, 1, 1, 0.3), color_end=(1, 1, 1, 0))
+    scene.add(at.Entity("campfire").add(at.Transform()).add(fire))
+    ```
+
+    Fields: `emitting`, `rate` (per second), `burst` (at start),
+    `duration` (s, 0 = forever), `one_shot` (despawn when done),
+    `max_particles`, `lifetime` (min, max s), `shape` ("point", "sphere",
+    "box", "cone"), `shape_size` (radius or half extents, m), `cone_angle`
+    (degrees from up), `speed` (min, max m/s), `gravity` (m/s² down;
+    negative rises), `drag`, `size` (at birth, at death, m), `size_spread`,
+    `color` and `color_end` (RGBA; over 1 glows), `fade_in` and `fade_out`
+    (shares of life), `spin` (rad/s), `stretch` (s of travel), `blend`
+    ("alpha", "additive"), `lit`, `soft` (m), `sprite` ("dot", "spark",
+    "star", "flame", "puff"), `texture` (image file), `sheet` (columns,
+    rows), `world_space`, `follow_camera` (fill the air around the camera:
+    the emitter's box repeats through space, for dust motes or snow).
+
+    Over a particle's life: `size_curve`, `opacity_curve` and `speed_curve`
+    (lists of `(time, value)` keys, time 0..1), `gradient` (`(time, (r, g,
+    b, a))` keys), `sheet_fps` (frames a second, 0 = once over its life),
+    `sheet_random`. Forces: `wind` (how much the Environment's wind pushes),
+    `turbulence` (m/s²) and `turbulence_scale` (m), `vortex`, `attract`.
+    Collisions: `collision` ("none", "bounce", "die", "stick"), `bounce`,
+    `friction`, `floor` (world Y, or None for colliders only).
+    `sub_emitters`: a list of dicts with `on` ("birth", "death",
+    "collision"), `effect` (a preset or `.particles` file), `count`,
+    `chance`, `align`. Trails: `trail` (s), `trail_width`, `ribbon`. `mesh`
+    ("cube", "sphere" or a model file). Light: `lights` (how many particles
+    light their surroundings), `light_intensity`, `light_range` (m).
+    Performance: `simulation` ("auto", "cpu", "gpu": big emitters run on
+    the GPU where they can), `lod_distance` (m; fewer particles past it),
+    `cull_distance` (m; none past it).
+
+    ```python
+    rockets = at.ParticleEmitter.preset("fireworks")
+    sparks = at.ParticleEmitter.preset("sparks", collision="bounce", lights=4,
+    sub_emitters=[{"on": "collision", "effect": "smoke", "chance": 0.2}])
+    ```
     """
 
     emitting: bool
@@ -401,734 +458,855 @@ class ParticleEmitter:
     to a tenth at ten times it (0 = always all)."""
     cull_distance: float
     """Past this distance from the camera (m) it makes and draws none (0 = never)."""
-    preset_name: Optional[str]
-    """The preset this is exactly, or None."""
-    def __init__(self, **fields: Any) -> None: ...
+    def __init__(self, **fields: Any) -> None:
+        """An emitter with the given fields (the rest default: 20 white dots a
+        second rising in a 25° cone).
+        """
+        ...
     @staticmethod
-    def preset(name: ParticlePreset, **fields: Any) -> ParticleEmitter: ...
-    @staticmethod
-    def presets() -> list[str]: ...
-    @staticmethod
-    def effect(name: str, **fields: Any) -> ParticleEmitter:
-        """A preset or a `.particles` file (relative to the scene's folder),
-        with `fields` changed."""
+    def preset(name: str, **fields: Any) -> ParticleEmitter:
+        """A built-in look (any case; see `presets()`): "fire", "smoke",
+        "sparks", "dust", "splash", "magic", "motes", "embers", "fireworks",
+        "starburst", "debris", "swirl", "waterfall" or "spell", with
+        `fields` changed.
+        """
+        ...
     @staticmethod
     def load(path: str, **fields: Any) -> ParticleEmitter:
-        """An effect from a `.particles` file, with `fields` changed."""
+        """An effect from a `.particles` file (as the Particle editor saves
+        it), with `fields` changed.
+        """
+        ...
     def save(self, path: str) -> None:
-        """Writes the effect to a `.particles` file."""
+        """Writes the effect to a `.particles` file, for the Particle editor,
+        sub-emitters and `ctx.particles.burst`.
+        """
+        ...
+    @staticmethod
+    def effect(name: str, **fields: Any) -> ParticleEmitter:
+        """An effect by name: a preset (as `preset`) or a `.particles` file
+        (relative to the scene's folder), with `fields` changed.
+        """
+        ...
+    @staticmethod
+    def presets() -> list[str]:
+        """The built-in presets' names."""
+        ...
     def replace(self, **fields: Any) -> ParticleEmitter:
         """A copy with `fields` changed."""
+        ...
+    def preset_name(self) -> str | None:
+        """The preset this is exactly (lowercase), or None."""
+        ...
+    def __getattr__(self, name: str) -> Any: ...
+    def __dir__(self) -> list[str]: ...
+    def __eq__(self, other: Any) -> bool: ...
+    def __repr__(self) -> str: ...
 
 class SpotLight:
-    """A placed light shining in a cone along its entity's forward (-Z) axis.
+    """A light placed in the scene shining in a cone along its entity's
+    forward direction (local -Z, turned by the entity's rotation): a
+    flashlight, a headlight, a stage light. Full strength inside
+    `inner_angle` (degrees from the axis; three quarters of `outer_angle`
+    unless given), faded out by `outer_angle` (at most 80).
 
-    Full strength inside `inner_angle` (degrees from the axis; three
-    quarters of `outer_angle` unless given), faded out by `outer_angle`
-    (at most 80). Brightness as for `PointLight`, on the axis.
+    ```python
+    scene.add(at.Entity("headlight")
+    .add(at.Transform(position=(0, 0.7, 2), rotation_euler=(-0.1, 0, 0)))
+    .add(at.SpotLight(intensity=20.0, outer_angle=25.0)))
+    ```
     """
 
-    color: tuple[float, float, float]
-    intensity: float
-    outer_angle: float
-    inner_angle: float
-    range: float
-    radius: float
-    shadows: bool
-    def __init__(
-        self,
-        color: tuple[float, float, float] = (1.0, 1.0, 1.0),
-        intensity: float = 8.0,
-        outer_angle: float = 30.0,
-        inner_angle: float | None = None,
-        range: float = 0.0,
-        *,
-        radius: float = 0.05,
-        shadows: bool = True,
-    ) -> None: ...
+    def __init__(self, color: Vec3 = (1.0, 1.0, 1.0), intensity: float = 8.0, outer_angle: float = 30.0, inner_angle: float | None = None, range: float = 0.0, *, radius: float = 0.05, shadows: bool = True) -> None:
+        """Creates a spotlight."""
+        ...
+    @property
+    def color(self) -> Vec3: ...
+    @property
+    def intensity(self) -> float: ...
+    @property
+    def outer_angle(self) -> float: ...
+    @property
+    def inner_angle(self) -> float: ...
+    @property
+    def range(self) -> float: ...
+    @property
+    def radius(self) -> float: ...
+    @property
+    def shadows(self) -> bool: ...
+    def __repr__(self) -> str: ...
 
 class PostShader:
-    """A post effect: your WGSL ``fn post(in: PostInput) -> vec3<f32>`` (or a
-    ``.shader.ron`` graph of kind ``"post"``) run on every pixel of the
-    finished frame, under the HUD (the first entity carrying one draws it).
-    ``params`` (up to eight) reach the shader as ``in.p0`` / ``in.p1``; a
-    graph's params fill in the ones left out."""
+    """A post effect: your WGSL ``fn post(in: PostInput) -> vec3<f32>`` run on
+    every pixel of the finished frame, under the HUD. The first entity
+    carrying one draws it. ``params`` (up to eight numbers) reach the shader
+    as ``in.p0`` (first four) and ``in.p1``. A shader that doesn't pass the
+    checks logs why and the frame keeps its standard look; saving the file
+    shows the change at once.
 
-    shader: str
-    params: list[float]
-    def __init__(self, shader: str, params: Optional[list[float]] = None) -> None: ...
+    ```python
+    scene.add(at.Entity("look").add(at.PostShader("shaders/crt.wgsl", params=[0.3, 2.0])))
+    ```
+    """
+
+    def __init__(self, shader: str, params: list[float] | None = None) -> None:
+        """A post effect from a ``.wgsl`` file (relative to the scene folder)."""
+        ...
+    @property
+    def shader(self) -> str: ...
+    @property
+    def params(self) -> list[float]: ...
+    def __repr__(self) -> str: ...
 
 class ShaderGraph:
     """A shader graph: nodes wired together that compile to a material shader
-    (``"material"``) or a post effect (``"post"``). Save it as
-    ``<name>.shader.ron`` and name it where a ``.wgsl`` goes (a material
-    file's ``shader``, a ``PostShader``).
+    or a post effect. Save it as `<name>.shader.ron` and name it where a
+    `.wgsl` goes: a material file's `shader`, or a `PostShader`.
 
-    Methods add a node or set an output and return the graph, so calls
-    chain. Node inputs are keyword arguments: a string links to a node by id
-    (or parts of one: ``"tex.a"``, ``"tint.rgb"``), a number or 1 to 4
-    numbers is a value. ``ShaderGraph.ops()`` lists the operations.
+    Each method adds a node (or sets an output) and returns the graph, so
+    calls chain. Node inputs are keyword arguments: a string links to
+    another node by id (or parts of one: `"tex.a"`, `"tint.rgb"`), a
+    number or tuple of 1 to 4 numbers is a value. Inputs left out take
+    their defaults. `ShaderGraph.ops()` lists the operations.
+
+    ```python
+    shield = (at.ShaderGraph("material")
+    .param("tint", (0.3, 0.8, 1.0), name="Tint")
+    .node("rim", "fresnel", power=2.5)
+    .node("flow", "panner", speed=(0.0, 0.4))
+    .node("bands", "noise", p="flow", scale=6.0)
+    .node("glow", "multiply", a="tint", b="rim")
+    .output("emissive", "glow"))
+    shield.save("shaders/shield.shader.ron")
+    print(shield.wgsl())
+    ```
     """
 
-    kind: str
-    """``"material"`` or ``"post"``."""
-    nodes: list[tuple[str, str]]
-    """``(id, op)`` for each node."""
-    params: list[tuple[str, str, list[float]]]
-    """``(name, slots, default)`` for each exposed number; ``slots`` is where
-    it goes (``"p0.xyz"``), which is also its keyframe path after
-    ``material.``. Empty while the graph has problems."""
-    groups: list[tuple[str, list[str]]]
-    """``(title, node ids)`` for each group box on the editor's canvas."""
-    comments: list[tuple[str, tuple[float, float]]]
-    """``(text, (x, y))`` for each note on the editor's canvas."""
-    def __init__(self, kind: str = "material") -> None: ...
-    @staticmethod
-    def template(kind: str = "material") -> ShaderGraph:
-        """The graph Oberon starts from: glowing edges, or a tinted frame."""
+    def __init__(self, kind: str = "material") -> None:
+        """An empty graph: `"material"` (a surface) or `"post"` (the frame)."""
         ...
     @staticmethod
-    def load(path: str | os.PathLike[str]) -> ShaderGraph: ...
+    def template(kind: str = "material") -> ShaderGraph:
+        """The starting graph Oberon makes: a material whose edges glow, or a
+        post effect that tints the frame.
+        """
+        ...
     @staticmethod
-    def ops(kind: Optional[str] = None) -> list[str]:
-        """The operations nodes can run (just those working in ``kind``)."""
+    def load(path: str) -> ShaderGraph:
+        """Reads a `.shader.ron` file."""
+        ...
+    @staticmethod
+    def ops(kind: str | None = None) -> list[str]:
+        """The operation names nodes can run (`kind`: just those working in
+        `"material"` or `"post"` graphs).
+        """
         ...
     @staticmethod
     def describe(op: str) -> str:
-        """What ``op`` does, and its input names."""
+        """What operation `op` does, and its inputs with their defaults."""
         ...
-    def node(
-        self, id: str, op: str, at: Optional[tuple[float, float]] = None, **inputs: Any
-    ) -> ShaderGraph: ...
-    def param(
-        self,
-        id: str,
-        default: float | Sequence[float],
-        name: str = "",
-        at: Optional[tuple[float, float]] = None,
-    ) -> ShaderGraph:
-        """An exposed number: 1 to 4 numbers, shown on the material as
-        ``name``; params take the shader numbers p0, p1 in the order added."""
+    def node(self, id: str, op: str, at: Vec2 | None = None, **inputs: Any) -> Any:
+        """Adds node `id` running `op`; keyword arguments feed its inputs.
+        `at` places it on the editor's canvas.
+        """
         ...
-    def number(
-        self, id: str, value: float | Sequence[float], at: Optional[tuple[float, float]] = None
-    ) -> ShaderGraph: ...
-    def input(self, id: str, name: str, at: Optional[tuple[float, float]] = None) -> ShaderGraph:
-        """A scene input: ``"normal"``, ``"uv"``, ``"color"``, ``"time"``..."""
+    def param(self, id: str, default: Any, name: str = "", at: Vec2 | None = None) -> Any:
+        """Adds an exposed number `id`: `default` is 1 to 4 numbers (a colour
+        is 3 or 4), `name` the label the material editor shows (the id when
+        omitted). Params take the shader numbers p0, p1 in the order added.
+        """
         ...
-    def output(self, name: str, value: str | float | Sequence[float]) -> ShaderGraph:
-        """Material graphs: color, alpha, normal, roughness, metallic,
-        emissive, cutout; post graphs: color."""
+    def number(self, id: str, value: Any, at: Vec2 | None = None) -> Any:
+        """Adds a constant `id`: a number or 1 to 4 numbers."""
         ...
-    def group(self, title: str, nodes: Sequence[str]) -> ShaderGraph:
-        """Boxes nodes under a title on the editor's canvas (the shader is
-        unchanged); ``ValueError`` for an unknown id."""
+    def input(self, id: str, name: str, at: Vec2 | None = None) -> Any:
+        """Adds a scene input `id` reading `name` (`"normal"`, `"uv"`,
+        `"color"`, `"time"`…).
+        """
         ...
-    def comment(self, text: str, at: tuple[float, float] = (0.0, 0.0)) -> ShaderGraph:
-        """A note on the editor's canvas."""
+    def output(self, name: str, value: Any) -> Any:
+        """Sets output `name` (material graphs: color, alpha, normal,
+        roughness, metallic, emissive, cutout; post graphs: color) from a
+        node or a value.
+        """
         ...
-    def tidy(self) -> ShaderGraph:
-        """Lays the nodes out in columns, each left of what reads it."""
+    def group(self, title: str, nodes: list[str]) -> Any:
+        """Boxes nodes (by id) under a title on the editor's canvas. Groups
+        only tidy the canvas: they don't change the shader. Raises
+        `ValueError` for an unknown id.
+        """
         ...
+    def comment(self, text: str, at: Vec2 = (0.0, 0.0)) -> Any:
+        """A note on the editor's canvas at `at`."""
+        ...
+    def tidy(self) -> Any:
+        """Lays the nodes out in columns, each left of what reads it (like
+        the editor's Tidy), so a graph built without places reads well.
+        """
+        ...
+    @property
+    def groups(self) -> list[tuple[str, list[str]]]: ...
+    @property
+    def comments(self) -> list[tuple[Any, ...]]: ...
+    @property
+    def kind(self) -> str: ...
+    @property
+    def nodes(self) -> list[tuple[str, str]]: ...
+    @property
+    def params(self) -> list[tuple[str, str, list[float]]]: ...
     def defaults(self) -> list[float]:
-        """The eight shader numbers when a material sets none."""
+        """The eight shader numbers it runs with when a material sets none
+        (its params' defaults).
+        """
         ...
     def wgsl(self, name: str = "graph") -> str:
-        """The WGSL it compiles to; ``ValueError`` listing its problems when
-        it doesn't."""
+        """The WGSL it compiles to (`name` goes in the header comment).
+        Raises `ValueError` listing its problems when it doesn't.
+        """
         ...
     def problems(self) -> list[str]:
-        """What's wrong (by node), the engine's checks included."""
+        """What's wrong with it (by node), including the engine's checks on
+        the code it makes; empty when it loads.
+        """
         ...
-    def save(self, path: str | os.PathLike[str]) -> None: ...
-    def to_ron(self) -> str: ...
+    def save(self, path: str) -> None:
+        """Writes the graph to `path` (a `.shader.ron` file; folders are made)."""
+        ...
+    def to_ron(self) -> str:
+        """The file's text (what `save` writes)."""
+        ...
+    def __eq__(self, other: Any) -> bool: ...
+    def __repr__(self) -> str: ...
 
 class PhysicsSettings:
-    """Scene-wide physics (one per scene, usually on an entity called
+    """Scene-wide physics settings (one per scene, usually on an entity called
     "Physics"). ``rate`` is physics steps per second (10 to 240; 60 when a
-    scene has none). ``smooth`` shows bodies and characters part-way between
-    steps so they move as smoothly as the screen draws.
+    scene has none): 30 is cheaper, 120 steadier for fast objects and tall
+    stacks, and the game runs at the same speed either way. ``smooth``
+    shows bodies and characters part-way between steps, so they move as
+    smoothly as the screen draws.
 
-    ``layers`` names up to 15 collision layers after ``"Default"``;
-    ``ignore`` lists pairs of layers that pass through each other, e.g.
-    ``PhysicsSettings(layers=["Player", "Coins"], ignore=[("Coins", "Coins")])``.
+    ``layers`` names the scene's collision layers after ``"Default"`` (up to
+    15), and ``ignore`` lists pairs of them that pass through each other;
+    every other pair collides. Colliders pick a layer with
+    ``Collider2D.ball(0.5).layer("Coins")``.
+
+    ```python
+    scene.add(at.Entity("Physics").add(at.PhysicsSettings(
+    rate=120,
+    layers=["Player", "Enemies", "Bullets"],
+    ignore=[("Bullets", "Bullets"), ("Player", "Bullets")],
+    )))
+    ```
     """
 
-    rate: int
-    smooth: bool
-    timestep: float
-    layers: list[str]
-    """The collision layers after Default."""
-    ignore: list[tuple[str, str]]
-    """The pairs of layers that pass through each other."""
-    def __init__(
-        self,
-        rate: int = 60,
-        smooth: bool = True,
-        layers: list[str] = ...,
-        ignore: list[tuple[str, str]] = ...,
-    ) -> None: ...
+    def __init__(self, rate: int = 60, smooth: bool = True, layers: list[str] = [], ignore: list[tuple[str, str]] = []) -> None:
+        """Physics settings; see the class docs."""
+        ...
+    @property
+    def layers(self) -> list[str]: ...
+    @property
+    def ignore(self) -> list[tuple[str, str]]: ...
     def collides(self, a: str, b: str) -> bool:
         """Whether colliders on layers ``a`` and ``b`` collide."""
+        ...
+    @property
+    def rate(self) -> int: ...
+    @property
+    def smooth(self) -> bool: ...
+    @property
+    def timestep(self) -> float: ...
+    def __repr__(self) -> str: ...
 
 class Environment:
-    """Scene-wide look: sky and sun, ambient, exposure, tone mapping, fog
-    (optionally height fog lying low), god rays and depth of field
-    (Beautiful), and post effects (bloom, colour grading, vignette, grain,
-    chromatic aberration; Medium graphics and up).
+    """Scene-wide look: sky/ground ambient, background, exposure, tone mapping,
+    and distance fog. The first entity carrying one sets the frame's look.
 
-    Attach to any entity; the first entity carrying one sets the frame's look.
+    ```python
+    scene.add(at.Entity("environment").add(at.Environment.preset("dusk")))
+    scene.add(at.Entity("environment").add(at.Environment(
+    tonemapping="aces", exposure=1.2, fog=True, fog_density=0.02)))
+    ```
     """
 
-    sky_color: tuple[float, float, float]
-    ground_color: tuple[float, float, float]
-    background: tuple[float, float, float]
-    exposure: float
-    tonemapping: str
-    fog: bool
-    fog_color: tuple[float, float, float]
-    fog_density: float
-    fog_start: float
-    sky: bool
-    """Draw a sky dome with a sun; ``background`` becomes the horizon."""
-    zenith_color: tuple[float, float, float]
-    sun_size: float
-    """The sun disk's apparent diameter in degrees."""
-    sun_glow: float
-    clouds: float
-    """Cloud cover, 0 (clear) to 1 (overcast)."""
-    lens_flare: float
-    """Lens flare strength when looking at the sun (``"beautiful"`` only)."""
-    ambient_occlusion: float
-    """How much creases and the ground under objects darken, 0 (off) to 2
-    (``"beautiful"`` only)."""
-    fog_height: float
-    """Height fog: full density below this height (m) ..."""
-    fog_falloff: float
-    """... thinning by e per 1/falloff metres above it (0 = even fog)."""
-    fog_sun: float
-    """How much the fog glows toward the sun, 0 to 4."""
-    god_rays: float
-    """Sun shafts past geometry, 0 (off) to 2 (``"beautiful"`` only)."""
-    depth_of_field: float
-    """Blur away from the focus, 0 (off) to 4 (``"beautiful"`` only)."""
-    focus_distance: float
-    """Metres from the camera kept sharp; 0 = the camera's target."""
-    focus_range: float
-    """Metres either side of the focus that stay sharp too."""
-    toon_bands: int
-    """Toon shading: the light in this many flat bands (0 = smooth)."""
-    toon_softness: float
-    """Softness of the edges between toon bands, 0 (crisp) to 1."""
-    shadow_tint: tuple[float, float, float]
-    """The colour of shade (white = none)."""
-    rim_light: float
-    """Light along objects' edges, 0 (none) to 2."""
-    painted_sky: bool
-    """Banded sky gradient, flat clouds and a flat sun disk."""
-    outline: float
-    """Outline width in pixels on a 720-pixel-tall screen (0 = none;
-    ``"medium"`` and up)."""
-    outline_color: tuple[float, float, float]
-    pixelate: float
-    """Pixel art: pixel size on a 720-pixel-tall screen (0 or 1 = off;
-    ``"medium"`` and up)."""
-    palette: int
-    """Dithered levels per colour channel (0 = full colour; ``"medium"``
-    and up)."""
-    wind: float
-    """How hard the wind blows, 0 (still) to 1 (a gale): grass sways and
-    spring bones stream with it."""
-    wind_direction: float
-    """Which way the wind blows, degrees around +Y (0 = toward +X)."""
-    weather: dict[str, Any]
-    """The weather as a dict of fields (all 0 for clear skies; see
-    :meth:`weather_fields`)."""
-    weather_preset: str | None
-    """The weather preset this is exactly, or None."""
-    style_name: str
-    """The style this environment is exactly, or ``"Custom"``."""
-    bloom: float
-    """Glow around bright things, 0 (off) to 4 (``"high"`` and up)."""
-    contrast: float
-    """Contrast around mid grey (1 = unchanged)."""
-    saturation: float
-    """0 = black and white, 1 = unchanged, up to 3."""
-    temperature: float
-    """White balance, -1 (cool) to 1 (warm)."""
-    tint: float
-    """White balance, -1 (green) to 1 (magenta)."""
-    lift: tuple[float, float, float]
-    """Added to the shadows per channel (0 = none)."""
-    gamma: tuple[float, float, float]
-    """Midtone power per channel (1 = unchanged, above 1 brightens)."""
-    gain: tuple[float, float, float]
-    """Highlight multiplier per channel (1 = unchanged)."""
-    vignette: float
-    """Darkened corners, 0 (none) to 1."""
-    grain: float
-    """Animated film grain, 0 (none) to 1."""
-    chromatic_aberration: float
-    """Colour fringes toward the frame's edges, 0 (none) to 1."""
-    def __init__(
-        self,
-        sky_color: tuple[float, float, float] = (1.0, 1.0, 1.0),
-        ground_color: tuple[float, float, float] = (1.0, 1.0, 1.0),
-        background: tuple[float, float, float] = (0.012, 0.012, 0.012),
-        exposure: float = 1.0,
-        tonemapping: str = "none",
-        fog: bool = False,
-        fog_color: tuple[float, float, float] = (0.5, 0.55, 0.6),
-        fog_density: float = 0.02,
-        fog_start: float = 0.0,
-        sky: bool = False,
-        zenith_color: tuple[float, float, float] = (0.16, 0.34, 0.78),
-        sun_size: float = 2.0,
-        sun_glow: float = 1.0,
-        clouds: float = 0.0,
-        lens_flare: float = 1.0,
-        ambient_occlusion: float = 1.0,
-        fog_height: float = 0.0,
-        fog_falloff: float = 0.0,
-        fog_sun: float = 0.0,
-        god_rays: float = 0.0,
-        depth_of_field: float = 0.0,
-        focus_distance: float = 0.0,
-        focus_range: float = 1.0,
-        toon_bands: int = 0,
-        toon_softness: float = 0.15,
-        shadow_tint: tuple[float, float, float] = (1.0, 1.0, 1.0),
-        rim_light: float = 0.0,
-        painted_sky: bool = False,
-        outline: float = 0.0,
-        outline_color: tuple[float, float, float] = (0.05, 0.04, 0.06),
-        pixelate: float = 0.0,
-        palette: int = 0,
-        wind: float = 0.0,
-        wind_direction: float = 0.0,
-        post: str | None = None,
-        bloom: float | None = None,
-        contrast: float | None = None,
-        saturation: float | None = None,
-        temperature: float | None = None,
-        tint: float | None = None,
-        lift: tuple[float, float, float] | None = None,
-        gamma: tuple[float, float, float] | None = None,
-        gain: tuple[float, float, float] | None = None,
-        vignette: float | None = None,
-        grain: float | None = None,
-        chromatic_aberration: float | None = None,
-        weather: "str | Weather | dict[str, Any] | None" = None,
-    ) -> None:
-        """``post`` starts the post effects from a named look (see
-        :meth:`post_presets`); the other post keywords then change single
-        fields."""
+    def __init__(self, sky_color: Vec3 = (1.0, 1.0, 1.0), ground_color: Vec3 = (1.0, 1.0, 1.0), background: Vec3 = (0.012, 0.012, 0.012), exposure: float = 1.0, tonemapping: str = "none", fog: bool = False, fog_color: Vec3 = (0.5, 0.55, 0.6), fog_density: float = 0.02, fog_start: float = 0.0, sky: bool = False, zenith_color: Vec3 = (0.16, 0.34, 0.78), sun_size: float = 2.0, sun_glow: float = 1.0, clouds: float = 0.0, lens_flare: float = 1.0, ambient_occlusion: float = 1.0, fog_height: float = 0.0, fog_falloff: float = 0.0, fog_sun: float = 0.0, god_rays: float = 0.0, depth_of_field: float = 0.0, focus_distance: float = 0.0, focus_range: float = 1.0, toon_bands: int = 0, toon_softness: float = 0.15, shadow_tint: Vec3 = (1.0, 1.0, 1.0), rim_light: float = 0.0, painted_sky: bool = False, outline: float = 0.0, outline_color: Vec3 = (0.05, 0.04, 0.06), pixelate: float = 0.0, palette: int = 0, wind: float = 0.0, wind_direction: float = 0.0, post: str | None = None, bloom: float | None = None, contrast: float | None = None, saturation: float | None = None, temperature: float | None = None, tint: float | None = None, lift: Vec3 | None = None, gamma: Vec3 | None = None, gain: Vec3 | None = None, vignette: float | None = None, grain: float | None = None, chromatic_aberration: float | None = None, weather: Any | None = None) -> None:
+        """Creates an environment. Defaults reproduce the plain look (white
+        ambient, no fog, no tone mapping).
+        """
         ...
-    @staticmethod
-    def preset(name: str) -> Environment:
-        """``"neutral"``, ``"daylight"``, ``"dusk"``, or ``"night"``."""
+    def with_weather(self, weather: Any | None = None, **fields: Any) -> Environment:
+        """A copy with the weather changed: a preset (``"rain"``, ``"storm"``,
+        ``"snow"``, ``"sandstorm"``, ``"fog"``, ``"windy"``, ``"clear"``)
+        or a dict of fields (see ``Environment.weather_fields()``), with
+        keywords set over it (``env.with_weather("rain", wetness=0.4)``).
+        """
         ...
-    def with_post(
-        self,
-        post: str | None = None,
-        *,
-        bloom: float | None = None,
-        contrast: float | None = None,
-        saturation: float | None = None,
-        temperature: float | None = None,
-        tint: float | None = None,
-        lift: tuple[float, float, float] | None = None,
-        gamma: tuple[float, float, float] | None = None,
-        gain: tuple[float, float, float] | None = None,
-        vignette: float | None = None,
-        grain: float | None = None,
-        chromatic_aberration: float | None = None,
-    ) -> Environment:
-        """A copy with post effects from the look ``post`` (None keeps the
-        current ones), plus any field changed by keyword."""
-        ...
-    @staticmethod
-    def post_presets() -> list[str]:
-        """``["neutral", "bleached", "vivid", "film", "noir"]``."""
-        ...
-    def with_weather(
-        self, weather: "str | Weather | dict[str, Any] | None" = None, **fields: Any
-    ) -> Environment:
-        """A copy with the weather from a preset or a dict of fields (None
-        keeps the current), plus any field changed by keyword."""
-        ...
+    @property
+    def weather(self) -> dict[Any, Any]: ...
+    @property
+    def weather_preset(self) -> str | None: ...
     @staticmethod
     def weather_presets() -> list[str]:
-        """``["clear", "rain", "storm", "snow", "sandstorm", "fog", "windy"]``."""
+        """The weather preset names, for ``weather=``."""
         ...
     @staticmethod
     def weather_fields() -> list[str]:
-        """The weather's field names, each 0..1 (``haze_color`` an RGB)."""
+        """The weather's field names, for ``weather=`` dicts."""
         ...
     @staticmethod
     def style(name: str, base: Environment | None = None) -> Environment:
-        """``base`` (default: a plain environment) in the style ``name``:
-        ``"realistic"``, ``"semi-realistic"``, ``"botw"``, ``"a short
-        hike"`` or ``"nier"``. Keeps the base's colours, fog colour and
-        density, sky and clouds."""
+        """A style: ``"realistic"``, ``"semi-realistic"``, ``"botw"``,
+        ``"a short hike"`` or ``"nier"`` (case, spaces and dashes don't
+        matter). Applied to ``base`` (the default environment if omitted):
+        it sets tone mapping, exposure, the lens, the height fog's shape,
+        shading, outlines, pixelation and post effects, and keeps the
+        base's colours, fog colour and density, sky and clouds.
+        """
         ...
     def with_style(self, name: str) -> Environment:
-        """A copy of this environment in the style ``name``."""
+        """A copy of this environment in the style ``name`` (see
+        :meth:`style`).
+        """
         ...
     @staticmethod
     def styles() -> list[str]:
         """The style names, in the editor's order."""
         ...
+    @property
+    def style_name(self) -> str: ...
+    @property
+    def toon_bands(self) -> int: ...
+    @property
+    def toon_softness(self) -> float: ...
+    @property
+    def shadow_tint(self) -> Vec3: ...
+    @property
+    def rim_light(self) -> float: ...
+    @property
+    def painted_sky(self) -> bool: ...
+    @property
+    def outline(self) -> float: ...
+    @property
+    def outline_color(self) -> Vec3: ...
+    @property
+    def pixelate(self) -> float: ...
+    @property
+    def palette(self) -> int: ...
+    def with_post(self, post: str | None = None, *, bloom: float | None = None, contrast: float | None = None, saturation: float | None = None, temperature: float | None = None, tint: float | None = None, lift: Vec3 | None = None, gamma: Vec3 | None = None, gain: Vec3 | None = None, vignette: float | None = None, grain: float | None = None, chromatic_aberration: float | None = None) -> Environment:
+        """A copy with post effects: start from the named look ``post``
+        (``"neutral"``, ``"bleached"``, ``"vivid"``, ``"film"``, ``"noir"``;
+        ``None`` keeps the current ones) and change any field by keyword.
+        """
+        ...
+    @staticmethod
+    def post_presets() -> list[str]:
+        """The names of the post-effect looks, for ``post=``."""
+        ...
+    @property
+    def fog_height(self) -> float: ...
+    @property
+    def fog_falloff(self) -> float: ...
+    @property
+    def fog_sun(self) -> float: ...
+    @property
+    def god_rays(self) -> float: ...
+    @property
+    def depth_of_field(self) -> float: ...
+    @property
+    def focus_distance(self) -> float: ...
+    @property
+    def focus_range(self) -> float: ...
+    @property
+    def bloom(self) -> float: ...
+    @property
+    def contrast(self) -> float: ...
+    @property
+    def saturation(self) -> float: ...
+    @property
+    def temperature(self) -> float: ...
+    @property
+    def tint(self) -> float: ...
+    @property
+    def lift(self) -> Vec3: ...
+    @property
+    def gamma(self) -> Vec3: ...
+    @property
+    def gain(self) -> Vec3: ...
+    @property
+    def vignette(self) -> float: ...
+    @property
+    def grain(self) -> float: ...
+    @property
+    def chromatic_aberration(self) -> float: ...
+    @staticmethod
+    def preset(name: str) -> Environment:
+        """A named look: ``"neutral"``, ``"daylight"``, ``"dusk"``, or ``"night"``."""
+        ...
+    @property
+    def sky_color(self) -> Vec3: ...
+    @property
+    def ground_color(self) -> Vec3: ...
+    @property
+    def background(self) -> Vec3: ...
+    @property
+    def exposure(self) -> float: ...
+    @property
+    def tonemapping(self) -> str: ...
+    @property
+    def fog(self) -> bool: ...
+    @property
+    def fog_color(self) -> Vec3: ...
+    @property
+    def fog_density(self) -> float: ...
+    @property
+    def wind(self) -> float: ...
+    @property
+    def wind_direction(self) -> float: ...
+    @property
+    def fog_start(self) -> float: ...
+    @property
+    def sky(self) -> bool: ...
+    @property
+    def zenith_color(self) -> Vec3: ...
+    @property
+    def sun_size(self) -> float: ...
+    @property
+    def sun_glow(self) -> float: ...
+    @property
+    def clouds(self) -> float: ...
+    @property
+    def lens_flare(self) -> float: ...
+    @property
+    def ambient_occlusion(self) -> float: ...
+    def __repr__(self) -> str: ...
 
 class Water:
-    """An animated water surface centred on its entity's transform.
-
-    Waves, sky reflections and sun glints on every preset; refraction,
+    """An animated water surface, centred on its entity's transform: Gerstner
+    waves, sky reflections and sun glints on every preset; refraction,
     depth-based color and shoreline foam on ``"beautiful"`` graphics.
+    Under it: caustics, and a blue-green view when the camera dives in.
+
+    ```python
+    scene.add(at.Entity("lake").add(at.Transform(position=(0, -0.5, 0)))
+    .add(at.Water.preset("pond")))
+    scene.add(at.Entity("sea").add(at.Transform()).add(at.Water(
+    size=(300, 300), wave_height=0.6, wave_length=18.0)))
+    ```
     """
 
-    size: tuple[float, float]
-    deep_color: tuple[float, float, float]
-    shallow_color: tuple[float, float, float]
-    clarity: float
-    wave_height: float
-    wave_length: float
-    wave_speed: float
-    wave_direction: float
-    foam: float
-    density: float
-    """Buoyancy against colliders' density (2.0; colliders default to 1.0)."""
-    drag: float
-    """How much the water slows what moves and spins in it (1.0)."""
-    endless: bool
-    """The surface carries on to the horizon past ``size`` (oceans)."""
-    caustics: float
-    """Sunlight dancing on what's under the water, 0..2 (1.0)."""
-    wind: float
-    """Wind over the water, 0..1 (0.0); from 0.5 up spray blows off crests.
-    The ``Environment``'s wind blows here too (spray follows the stronger)."""
-    def __init__(
-        self,
-        size: Optional[tuple[float, float]] = None,
-        deep_color: Optional[tuple[float, float, float]] = None,
-        shallow_color: Optional[tuple[float, float, float]] = None,
-        clarity: Optional[float] = None,
-        wave_height: Optional[float] = None,
-        wave_length: Optional[float] = None,
-        wave_speed: Optional[float] = None,
-        wave_direction: Optional[float] = None,
-        foam: Optional[float] = None,
-        density: Optional[float] = None,
-        drag: Optional[float] = None,
-        endless: Optional[bool] = None,
-        caustics: Optional[float] = None,
-        wind: Optional[float] = None,
-    ) -> None: ...
+    def __init__(self, size: Vec2 | None = None, deep_color: Vec3 | None = None, shallow_color: Vec3 | None = None, clarity: float | None = None, wave_height: float | None = None, wave_length: float | None = None, wave_speed: float | None = None, wave_direction: float | None = None, foam: float | None = None, density: float | None = None, drag: float | None = None, endless: bool | None = None, caustics: float | None = None, wind: float | None = None) -> None:
+        """Creates a water surface; unspecified settings use the defaults."""
+        ...
     @staticmethod
     def preset(name: str) -> Water:
-        """``"pond"`` or ``"ocean"``."""
+        """A named surface: ``"pond"`` (calm, clear) or ``"ocean"`` (big swell)."""
         ...
+    @property
+    def size(self) -> Vec2: ...
+    @property
+    def deep_color(self) -> Vec3: ...
+    @property
+    def shallow_color(self) -> Vec3: ...
+    @property
+    def clarity(self) -> float: ...
+    @property
+    def wave_height(self) -> float: ...
+    @property
+    def wave_length(self) -> float: ...
+    @property
+    def wave_speed(self) -> float: ...
+    @property
+    def wave_direction(self) -> float: ...
+    @property
+    def foam(self) -> float: ...
+    @property
+    def density(self) -> float: ...
+    @property
+    def drag(self) -> float: ...
+    @property
+    def endless(self) -> bool: ...
+    @property
+    def caustics(self) -> float: ...
+    @property
+    def wind(self) -> float: ...
+    def __repr__(self) -> str: ...
 
 class Grass:
     """A field of grass: blades that sway in the ``Environment``'s wind and
     bend away from characters and moving bodies walking through them.
 
-    Grow it over ``area`` (metres along the entity's X and Z, centred on
-    it), paint more on with ``paint`` and cut it out with ``erase``. Past
-    ``draw_distance`` metres from the camera it's gone, thinning out over
-    the way there.
+    Grow it over a rectangle centred on the entity (``area``, metres along
+    its X and Z), paint it on with ``paint`` (a soft brush disc, in the
+    entity's space, lying on a surface facing ``normal``), and cut it out
+    again with ``erase``. Past ``draw_distance`` metres from the camera
+    it's gone, thinning out over the way there.
+
+    ```python
+    meadow = at.Grass(area=(30, 30), height=0.7, tip_color=(0.6, 0.7, 0.2))
+    meadow = meadow.erase((0, 0, 0), radius=3)       # a clearing
+    scene.add(at.Entity("meadow").add(at.Transform()).add(meadow))
+    scene.add(at.Entity("sky").add(at.Environment(sky=True, wind=0.4)))
+    ```
     """
 
-    area: tuple[float, float]
-    """The filled rectangle (metres along X and Z; zero for none)."""
-    density: float
-    """Blades per square metre where fully painted (60)."""
-    height: float
-    """The tallest blades, metres (0.6)."""
-    height_variation: float
-    """0..1: how much shorter some blades are (0.45)."""
-    width: float
-    """Blade width at the root, metres (0.07)."""
-    base_color: tuple[float, float, float]
-    """Colour at the root (linear RGB)."""
-    tip_color: tuple[float, float, float]
-    """Colour at the tip (linear RGB)."""
-    color_variation: float
-    """0..1: how much blades' colours differ (0.3)."""
-    draw_distance: float
-    """Metres from the camera it's drawn to (60; 0 = any distance)."""
-    seed: int
-    """Picks which random field grows."""
-    follow_terrain: bool
-    """Whether blades stand on a ``Terrain`` under them (True) instead of
-    on the entity's own plane."""
-    strokes: int
-    """How many brush strokes (paint and erase dabs) it has."""
-    def __init__(
-        self,
-        area: Optional[tuple[float, float]] = None,
-        density: Optional[float] = None,
-        height: Optional[float] = None,
-        height_variation: Optional[float] = None,
-        width: Optional[float] = None,
-        base_color: Optional[tuple[float, float, float]] = None,
-        tip_color: Optional[tuple[float, float, float]] = None,
-        color_variation: Optional[float] = None,
-        draw_distance: Optional[float] = None,
-        seed: Optional[int] = None,
-        follow_terrain: Optional[bool] = None,
-    ) -> None: ...
-    def paint(
-        self,
-        position: tuple[float, float, float],
-        radius: float = 2.0,
-        normal: tuple[float, float, float] = (0.0, 1.0, 0.0),
-        strength: float = 1.0,
-    ) -> Grass:
+    def __init__(self, area: Vec2 | None = None, density: float | None = None, height: float | None = None, height_variation: float | None = None, width: float | None = None, base_color: Any | None = None, tip_color: Any | None = None, color_variation: float | None = None, draw_distance: float | None = None, seed: int | None = None, follow_terrain: bool | None = None) -> None:
+        """Creates a field; unspecified settings use the defaults."""
+        ...
+    def paint(self, position: Any, radius: float = 2.0, normal: Any = (0.0, 1.0, 0.0), strength: float = 1.0) -> Grass:
         """A copy with grass painted in a soft disc of ``radius`` metres at
-        ``position`` (the entity's space) on a surface facing ``normal``."""
+        ``position`` (the entity's space) on a surface facing ``normal``.
+        ``strength`` (0..1) is how full it gets.
+        """
         ...
-    def erase(
-        self, position: tuple[float, float, float], radius: float = 2.0, strength: float = 1.0
-    ) -> Grass:
-        """A copy with the grass in a soft disc cut away."""
+    def erase(self, position: Any, radius: float = 2.0, strength: float = 1.0) -> Grass:
+        """A copy with the grass in a soft disc of ``radius`` metres at
+        ``position`` cut away (``strength`` 0..1 of it).
+        """
         ...
+    @property
+    def area(self) -> Vec2: ...
+    @property
+    def density(self) -> float: ...
+    @property
+    def height(self) -> float: ...
+    @property
+    def height_variation(self) -> float: ...
+    @property
+    def width(self) -> float: ...
+    @property
+    def base_color(self) -> Any: ...
+    @property
+    def tip_color(self) -> Any: ...
+    @property
+    def color_variation(self) -> float: ...
+    @property
+    def draw_distance(self) -> float: ...
+    @property
+    def seed(self) -> int: ...
+    @property
+    def follow_terrain(self) -> bool: ...
+    @property
+    def strokes(self) -> int: ...
     def blade_count(self) -> int:
         """How many blades it grows on an entity at the origin."""
         ...
+    def __eq__(self, other: Any) -> bool: ...
+    def __repr__(self) -> str: ...
 
 class Scatter:
-    """Foliage scatter: draws the entity's model (its ``MeshRenderer``) at
-    many spots on the ground instead of once (rocks, flowers, bushes).
-    Copies aren't solid."""
+    """Foliage scatter: draws the entity's model (its ``MeshRenderer``) at many
+    spots on the ground instead of once, for rocks, flowers and bushes.
 
-    area: tuple[float, float]
-    """The filled rectangle (metres along X and Z; zero for none)."""
-    density: float
-    """Copies per square metre where fully painted (0.2)."""
-    scale: tuple[float, float]
-    """The smallest and largest scale (0.7, 1.3)."""
-    align: float
-    """0 = upright, 1 = following the ground's slope (0.3)."""
-    seed: int
-    """Picks where the copies go."""
-    follow_terrain: bool
-    """Whether copies stand on a ``Terrain`` under them (True)."""
-    strokes: int
-    """How many brush strokes it has."""
-    def __init__(
-        self,
-        area: Optional[tuple[float, float]] = None,
-        density: Optional[float] = None,
-        scale: Optional[tuple[float, float]] = None,
-        align: Optional[float] = None,
-        seed: Optional[int] = None,
-        follow_terrain: Optional[bool] = None,
-    ) -> None: ...
-    def paint(
-        self,
-        position: tuple[float, float, float],
-        radius: float = 2.0,
-        normal: tuple[float, float, float] = (0.0, 1.0, 0.0),
-        strength: float = 1.0,
-    ) -> Scatter:
-        """A copy with copies painted in a soft disc."""
+    ``density`` copies per square metre, over ``area`` and whatever's
+    painted (``paint``/``erase``, as on ``Grass``), each turned at random,
+    scaled between ``scale[0]`` and ``scale[1]`` and tilted ``align`` of
+    the way to the ground's slope. Copies aren't solid.
+
+    ```python
+    scene.add(at.Entity("flowers").add(at.Transform())
+    .add(at.MeshRenderer.model("models/flower.glb"))
+    .add(at.Scatter(area=(20, 20), density=0.5, scale=(0.8, 1.2))))
+    ```
+    """
+
+    def __init__(self, area: Vec2 | None = None, density: float | None = None, scale: Vec2 | None = None, align: float | None = None, seed: int | None = None, follow_terrain: bool | None = None) -> None:
+        """Creates a scatter; unspecified settings use the defaults."""
         ...
-    def erase(
-        self, position: tuple[float, float, float], radius: float = 2.0, strength: float = 1.0
-    ) -> Scatter:
-        """A copy with the copies in a soft disc cut away."""
+    def paint(self, position: Any, radius: float = 2.0, normal: Any = (0.0, 1.0, 0.0), strength: float = 1.0) -> Scatter:
+        """A copy with copies painted in a soft disc (see ``Grass.paint``)."""
         ...
+    def erase(self, position: Any, radius: float = 2.0, strength: float = 1.0) -> Scatter:
+        """A copy with the copies in a soft disc cut away (see
+        ``Grass.erase``).
+        """
+        ...
+    @property
+    def area(self) -> Vec2: ...
+    @property
+    def density(self) -> float: ...
+    @property
+    def scale(self) -> Vec2: ...
+    @property
+    def align(self) -> float: ...
+    @property
+    def seed(self) -> int: ...
+    @property
+    def follow_terrain(self) -> bool: ...
+    @property
+    def strokes(self) -> int: ...
     def count(self) -> int:
         """How many copies it places."""
         ...
+    def __eq__(self, other: Any) -> bool: ...
+    def __repr__(self) -> str: ...
 
 class TerrainLayer:
-    """One of a terrain's four ground materials: a colour, optionally an
-    image tiled across the ground every ``tile`` metres."""
+    """One of a terrain's four ground materials: a colour, optionally an image
+    tiled across the ground every ``tile`` metres.
 
-    color: tuple[float, float, float]
-    """Its colour (linear RGB), multiplying the texture."""
-    texture: str
-    """An image path relative to the asset root (empty for a plain colour)."""
-    tile: float
-    """How wide one repeat is (metres)."""
-    def __init__(
-        self,
-        color: tuple[float, float, float] = (1.0, 1.0, 1.0),
-        texture: str = "",
-        tile: float = 4.0,
-    ) -> None: ...
-
-class Terrain:
-    """A heightmap ground ``size`` metres a side, centred on the entity,
-    painted with four blended layers (grass, rock, sand, dirt to start).
-    Solid when ``collide`` is on; ``Grass`` and ``Scatter`` over it follow
-    its surface. Every brush returns a changed copy."""
-
-    size: float
-    """The side of the square (metres)."""
-    resolution: int
-    """Height samples a side."""
-    spacing: float
-    """Metres between neighbouring samples."""
-    heights: list[float]
-    """Every height, row by row (rows along Z, from ``-size/2``)."""
-    height_range: tuple[float, float]
-    """The lowest and highest heights."""
-    layers: list[TerrainLayer]
-    """The four layers."""
-    roughness: float
-    """Lighting roughness (0 shiny .. 1 matte)."""
-    collide: bool
-    """Whether it's solid."""
-    collision_layer: str
-    """Its collision layer (``""``: Default)."""
-    def __init__(
-        self,
-        size: float = 64.0,
-        resolution: int = 129,
-        layers: Optional[list[TerrainLayer]] = None,
-        roughness: float = 0.9,
-        collide: bool = True,
-        collision_layer: str = "",
-    ) -> None: ...
-    def shape(self, height: Callable[[float, float], float]) -> Terrain:
-        """A copy with every height set by ``height(x, z)``."""
-        ...
-    def sculpt(
-        self,
-        tool: str,
-        center: tuple[float, float],
-        radius: float = 4.0,
-        amount: float = 1.0,
-        height: Optional[float] = None,
-    ) -> Terrain:
-        """A copy with one brush dab: ``"raise"``, ``"lower"``, ``"smooth"``,
-        ``"flatten"`` (towards ``height``) or ``"noise"``."""
-        ...
-    def paint(
-        self,
-        layer: Union[int, str],
-        center: tuple[float, float],
-        radius: float = 4.0,
-        strength: float = 1.0,
-    ) -> Terrain:
-        """A copy with a layer (0..3, or "grass", "rock", "sand", "dirt")
-        painted in a soft disc."""
-        ...
-    def auto_paint(
-        self, water_level: float = 0.0, beach: float = 1.5, cliff: float = 38.0
-    ) -> Terrain:
-        """A copy painted by shape: sand by the water, rock on cliffs."""
-        ...
-    def load_heightmap(self, path: str, low: float = 0.0, high: float = 10.0) -> Terrain:
-        """A copy with heights from a greyscale image (black ``low``, white ``high``)."""
-        ...
-    def with_resolution(self, resolution: int) -> Terrain:
-        """A copy resampled to ``resolution`` samples a side."""
-        ...
-    def height_at(self, x: float, z: float) -> float:
-        """The ground's height at ``(x, z)`` in the entity's space."""
-        ...
-    def normal_at(self, x: float, z: float) -> tuple[float, float, float]:
-        """The ground's normal at ``(x, z)``."""
-        ...
-    def weights_at(self, x: float, z: float) -> tuple[float, float, float, float]:
-        """How much of each layer shows at ``(x, z)``."""
-        ...
-
-class Entity:
-    """A game object builder: attach components, then add it to a Scene."""
-
-    def __init__(self, name: Optional[str] = None) -> None: ...
-    @property
-    def name(self) -> Optional[str]: ...
-    @name.setter
-    def name(self, value: Optional[str]) -> None: ...
-    def add(self, component: object) -> "Entity":
-        """Attaches a component, replacing one of the same kind."""
-        ...
-    def components(self) -> list[Any]:
-        """The staged components as fresh objects."""
-        ...
-    @property
-    def attributes(self) -> "Attributes":
-        """Custom attributes, used like a dict (`e.attributes["hp"] = 3`)."""
-        ...
-    @attributes.setter
-    def attributes(self, values: dict[str, AttributeValue]) -> None: ...
-    @property
-    def script(self) -> Optional[str]:
-        """Path of the attached behaviour script, or None."""
-        ...
-    @script.setter
-    def script(self, path: Optional[str]) -> None: ...
-    @property
-    def prefab(self) -> Optional[str]:
-        """The prefab file this entity is an instance of, or None.
-
-        Instances from `Prefab.load(...)` are linked, so a saved scene keeps
-        following the file (as in Oberon). Set None to unlink.
-        """
-        ...
-    @prefab.setter
-    def prefab(self, path: Optional[str]) -> None: ...
-
-class Attributes:
-    """An entity's custom attributes, used like a dict.
-
-    Values are bool, int, float, str, or 3/4-tuples (vectors and colors).
-    On live entities, writes are buffered and apply after the callback.
+    ```python
+    sand = at.TerrainLayer(color=(0.8, 0.7, 0.5), tile=3)
+    rock = at.TerrainLayer(texture="textures/rock.png", tile=6)
+    ```
     """
 
-    def __getitem__(self, key: str) -> AttributeValue: ...
-    def __setitem__(self, key: str, value: AttributeValue) -> None: ...
+    def __init__(self, color: Any = (1.0, 1.0, 1.0), texture: str = "", tile: float = 4.0) -> None:
+        """A layer; ``color`` multiplies ``texture`` (an image path relative to
+        the asset root, or none for a plain colour with a little grain).
+        """
+        ...
+    @property
+    def color(self) -> Any: ...
+    @property
+    def texture(self) -> str: ...
+    @property
+    def tile(self) -> float: ...
+    def __eq__(self, other: Any) -> bool: ...
+    def __repr__(self) -> str: ...
+
+class Terrain:
+    """A heightmap ground: hills, valleys and cliffs over a square ``size``
+    metres a side, centred on the entity, painted with four blended
+    ``layers`` (grass, rock, sand and dirt to start with).
+
+    It's solid when ``collide`` is on (bodies, characters and ray casts
+    meet it), and ``Grass`` and scattered models standing over it follow
+    its surface. Shape it with the same brushes as Oberon's Inspector —
+    each returns a changed copy:
+
+    ```python
+    island = at.Terrain(size=96, resolution=129)
+    island = island.sculpt("raise", (0, 0), radius=30, amount=12)
+    island = island.sculpt("noise", (0, 0), radius=40, amount=2)
+    island = island.auto_paint(water_level=0.0)   # sand by the sea, rock on cliffs
+    scene.add(at.Entity("island").add(at.Transform(position=(0, -2, 0))).add(island))
+    ```
+    """
+
+    def __init__(self, size: float = 64.0, resolution: int = 129, layers: list[Any] | None = None, roughness: float = 0.9, collide: bool = True, collision_layer: str = "") -> None:
+        """A flat terrain ``size`` metres a side with ``resolution`` height
+        samples a side (3..1025: 129 gives a sample every half metre on a
+        64 m terrain).
+        """
+        ...
+    def shape(self, height: Any) -> Terrain:
+        """A copy with every height set by ``height(x, z)`` (metres, in the
+        entity's space; ``x`` and ``z`` run from ``-size/2`` to ``size/2``).
+        """
+        ...
+    def sculpt(self, tool: str, center: Vec2, radius: float = 4.0, amount: float = 1.0, height: float | None = None) -> Terrain:
+        """A copy with one brush dab at ``center`` (``(x, z)`` in the entity's
+        space), fading out to ``radius`` metres. Tools: ``"raise"`` and
+        ``"lower"`` (by ``amount`` metres), ``"smooth"`` (``amount`` 0..1),
+        ``"flatten"`` (``amount`` 0..1 of the way to ``height``, by default
+        the ground's height at ``center``) and ``"noise"`` (bumps up to
+        ``amount`` metres).
+        """
+        ...
+    def paint(self, layer: Any, center: Vec2, radius: float = 4.0, strength: float = 1.0) -> Terrain:
+        """A copy with ``layer`` (0..3 or ``"grass"``, ``"rock"``, ``"sand"``,
+        ``"dirt"``) painted in a soft disc at ``center`` (``strength``
+        0..1 of the way to all that layer).
+        """
+        ...
+    def auto_paint(self, water_level: float = 0.0, beach: float = 1.5, cliff: float = 38.0) -> Terrain:
+        """A copy painted by shape: sand up to ``beach`` metres above
+        ``water_level``, rock on slopes steeper than ``cliff`` degrees, dirt
+        on the slopes leading up to them, grass elsewhere (heights in the
+        entity's space).
+        """
+        ...
+    def load_heightmap(self, path: str, low: float = 0.0, high: float = 10.0) -> Terrain:
+        """A copy with heights from a greyscale image (8- or 16-bit PNG and
+        the like, relative to the asset root): black is ``low`` metres,
+        white ``high``. The image is resampled to the terrain's resolution.
+        """
+        ...
+    def with_resolution(self, resolution: int) -> Terrain:
+        """A copy resampled to ``resolution`` samples a side, keeping its shape."""
+        ...
+    def height_at(self, x: float, z: float) -> float:
+        """The ground's height at ``(x, z)`` (entity space; edges clamp)."""
+        ...
+    def normal_at(self, x: float, z: float) -> Vec3:
+        """The ground's up-facing normal at ``(x, z)``."""
+        ...
+    def weights_at(self, x: float, z: float) -> tuple[float, float, float, float]:
+        """How much of each layer shows at ``(x, z)``: four weights summing to 1."""
+        ...
+    @property
+    def size(self) -> float: ...
+    @property
+    def resolution(self) -> int: ...
+    @property
+    def spacing(self) -> float: ...
+    @property
+    def heights(self) -> list[float]: ...
+    @property
+    def height_range(self) -> Vec2: ...
+    @property
+    def layers(self) -> list[TerrainLayer]: ...
+    @property
+    def roughness(self) -> float: ...
+    @property
+    def collide(self) -> bool: ...
+    @property
+    def collision_layer(self) -> str: ...
+    def __eq__(self, other: Any) -> bool: ...
+    def __repr__(self) -> str: ...
+
+class Entity:
+    def __init__(self, name: str | None = None) -> None:
+        """Creates an entity with an optional name for later lookup. Names
+        can't contain `:`, which separates the parts of a script key
+        (`"Player:animation:clip"`).
+        """
+        ...
+    @property
+    def attributes(self) -> Attributes: ...
+    @attributes.setter
+    def attributes(self, value: Any) -> None: ...
+    @property
+    def script(self) -> str | None: ...
+    @script.setter
+    def script(self, value: str | None) -> None: ...
+    @property
+    def prefab(self) -> str | None: ...
+    @prefab.setter
+    def prefab(self, value: str | None) -> None: ...
+    @property
+    def name(self) -> str | None: ...
+    @name.setter
+    def name(self, value: str | None) -> None: ...
+    def add(self, component: Any) -> Any:
+        """Attaches a component (`Transform`, `MeshRenderer`, a light, …),
+        replacing one of the same kind. Returns the entity so calls can
+        chain.
+        """
+        ...
+    def components(self) -> list[Any]:
+        """The staged components as fresh Python objects, for editors that need
+        to inspect a scene's contents (Oberon). Each call rebuilds the list.
+        """
+        ...
+    def __repr__(self) -> str: ...
+
+class Attributes:
+    """An entity's custom attributes, used like a dict:
+
+    ```python
+    hp = entity.attributes.get("health", 100)
+    entity.attributes["health"] = hp - 10
+    "team" in entity.attributes
+    ```
+
+    Values are `bool`, `int`, `float`, `str`, or 3/4-tuples (vectors and
+    colors) — the same types Oberon's inspector edits.
+    """
+
+    def __getitem__(self, key: str) -> Any: ...
+    def __setitem__(self, key: str, value: Any) -> None: ...
     def __delitem__(self, key: str) -> None: ...
-    def __contains__(self, key: object) -> bool: ...
+    def __contains__(self, key: str) -> bool: ...
     def __len__(self) -> int: ...
-    def __iter__(self) -> Iterator[str]: ...
-    def get(self, key: str, default: Any = None) -> Any: ...
-    def keys(self) -> list[str]: ...
-    def values(self) -> list[AttributeValue]: ...
-    def items(self) -> list[tuple[str, AttributeValue]]: ...
-    def update(self, values: Union[dict[str, AttributeValue], "Attributes"]) -> None: ...
-    def clear(self) -> None: ...
-    def to_dict(self) -> dict[str, AttributeValue]: ...
+    def __iter__(self) -> Any: ...
+    def get(self, key: str, default: Any | None = None) -> Any:
+        """The value for `key`, or `default` when missing."""
+        ...
+    def keys(self) -> list[str]:
+        """The attribute names, sorted."""
+        ...
+    def values(self) -> list[Any]:
+        """The values, in name order."""
+        ...
+    def items(self) -> list[tuple[str, Any]]:
+        """`(name, value)` pairs, in name order."""
+        ...
+    def update(self, values: Any) -> None:
+        """Sets several attributes from a dict."""
+        ...
+    def clear(self) -> Any:
+        """Removes every attribute."""
+        ...
+    def to_dict(self) -> dict[Any, Any]:
+        """A plain `dict` copy."""
+        ...
+    def __repr__(self) -> str: ...
 
 class Prefab:
-    """A reusable entity template (Oberon's `.prefab` files)."""
+    """A reusable entity template (Oberon's `.prefab` files).
 
-    def __init__(self, entities: Union[Entity, list[Entity], None] = None) -> None: ...
+    ```python
+    crate = at.Prefab.load("prefabs/crate.prefab")
+    scene.add(crate.instantiate(position=(2, 0, 0)))   # staged
+    ctx.scene.spawn(crate, position=(0, 5, 0))          # at runtime
+    ```
+
+    Build one from code with `Prefab(entity)` and write it with `save`.
+    """
+
+    def __init__(self, entities: Any | None = None) -> None:
+        """A prefab from one `Entity` or a list of them."""
+        ...
     @classmethod
-    def load(cls, path: str) -> "Prefab": ...
+    def from_ron(cls: type, text: str) -> Prefab:
+        """Parses a prefab from RON text (the scene-file format)."""
+        ...
     @classmethod
-    def from_ron(cls, text: str) -> "Prefab": ...
-    def to_ron(self) -> str: ...
+    def load(cls: type, path: str) -> Prefab:
+        """Loads a `.prefab` file."""
+        ...
+    def to_ron(self) -> str:
+        """Serializes the prefab to RON text."""
+        ...
     @property
-    def path(self) -> Optional[str]:
-        """The file it was loaded from (instances link to it), or None."""
+    def path(self) -> str | None: ...
+    def save(self, path: str) -> None:
+        """Writes the prefab to `path`."""
         ...
-    def save(self, path: str) -> None: ...
-    def entities(self) -> list[Entity]: ...
+    def entities(self) -> list[Entity]:
+        """Fresh copies of the template's entities."""
+        ...
     def __len__(self) -> int: ...
-    def instantiate(
-        self, position: Optional[Vec3] = None, name: Optional[str] = None
-    ) -> Entity:
-        """A staged copy of the root entity, optionally placed and renamed."""
+    def instantiate(self, position: Vec3 | None = None, name: str | None = None) -> Entity:
+        """A staged copy of the prefab's root (first) entity, optionally placed
+        at `position` and renamed. Raises `ValueError` for empty prefabs.
+        """
         ...
-    def instantiate_all(self, position: Optional[Vec3] = None) -> list[Entity]: ...
+    def instantiate_all(self, position: Vec3 | None = None) -> list[Entity]:
+        """Staged copies of every entity, moved together so the root lands at
+        `position`.
+        """
+        ...
+    def __repr__(self) -> str: ...
 
 class Scene:
-    """A collection of entities, ready to load into a game."""
+    """A collection of entities, ready to load into a game.
 
-    def __init__(self) -> None: ...
-    def add(self, entity: Union[Entity, Prefab]) -> "Scene": ...
-    def entities(self) -> list[Entity]: ...
-    def find(self, name: str) -> Optional[Entity]: ...
+    Staging a scene in Python and loading it in one shot avoids
+    per-entity FFI traffic at startup. Methods chain: `Scene().add(a).add(b)`.
+    """
+
+    def __init__(self) -> None:
+        """Creates an empty scene."""
+        ...
+    def add(self, entity: Any) -> Any:
+        """Stages an entity (the builder is copied; later edits to it do not
+        affect the scene), or every entity of a `Prefab`. Returns the scene
+        so calls can chain.
+        """
+        ...
     @property
     def entity_count(self) -> int: ...
     def __len__(self) -> int: ...
+    def entities(self) -> list[Entity]:
+        """The staged entities as fresh `Entity` objects, for editors that need
+        to walk a loaded scene (Oberon). Order matches the scene file.
+        """
+        ...
+    def find(self, name: str) -> Entity | None:
+        """Finds the first staged entity named `name` (a copy), or `None`."""
+        ...
     def to_ron(self) -> str:
         """Serializes the staged scene to RON text (the scene-file format)."""
         ...
@@ -1136,390 +1314,642 @@ class Scene:
         """Writes the staged scene to `path` as a RON scene file."""
         ...
     @classmethod
-    def from_ron(cls, text: str) -> "Scene":
-        """Parses a staged scene from RON text."""
+    def from_ron(cls: type, text: str) -> Scene:
+        """Parses a staged scene from RON text.
+
+        Raises `ValueError` for malformed files or files written by a newer
+        engine version.
+        """
         ...
     @classmethod
-    def load(cls, path: str) -> "Scene":
-        """Loads a staged scene from a RON scene file."""
+    def load(cls: type, path: str) -> Scene:
+        """Loads a staged scene from a RON scene file at `path`.
+
+        Raises `ValueError` for malformed files and `IOError` for unreadable
+        paths.
+        """
         ...
 
 class FrameTime:
     """Frame timing information, and the world's time scale."""
 
-    delta: float
-    """Real seconds since the previous frame."""
-    elapsed: float
-    frame: int
-    game_delta: float
-    """Game seconds this frame: ``delta`` through the time scale, minus
-    any freeze. Animation, particles, cutscenes, weather and physics ran on
-    it."""
-    frozen_for: float
-    """Real seconds of freeze left (0: not frozen)."""
+    delta: Any
+    elapsed: Any
+    frame: Any
+    game_delta: Any
     @property
-    def scale(self) -> float:
-        """The world's time scale (1 normal, 0 stopped, up to 20). Setting
-        it takes effect from the next frame."""
+    def scale(self) -> float: ...
     @scale.setter
     def scale(self, value: float) -> None: ...
     def freeze(self, seconds: float) -> None:
-        """Stops game time for ``seconds`` of real time, from the next
-        frame (a longer freeze already running stays)."""
-    def unfreeze(self) -> None:
+        """Stops game time for `seconds` of real time (a hit-stop, a photo
+        mode), from the next frame. A longer freeze already running stays.
+        """
+        ...
+    def unfreeze(self) -> Any:
         """Ends a freeze (from the next frame)."""
+        ...
+    @property
+    def frozen_for(self) -> float: ...
+    def __repr__(self) -> str: ...
 
 class Modifiers:
-    """Modifier key state at the start of the frame."""
+    """Modifier key state at the start of the frame.
 
-    shift: bool
-    ctrl: bool
-    alt: bool
-    super_key: bool
+    Four independent flags are the natural representation here.
+    """
+
+    shift: Any
+    ctrl: Any
+    alt: Any
+    super_key: Any
 
 class Touch:
-    """One finger on the screen, from ``Input.touches``. Without a touch
-    screen the held left mouse button is finger 0."""
+    """One finger on the screen, from `ctx.input.touches`.
 
-    finger: int
-    position: tuple[float, float]
-    start: tuple[float, float]
-    just_started: bool
-    just_ended: bool
-    primary: bool
+    Three flags for one moment of a finger's life read best as flags.
+    """
+
+    finger: Any
+    position: Any
+    start: Any
+    just_started: Any
+    just_ended: Any
+    primary: Any
     @property
-    def moved(self) -> tuple[float, float]: ...
+    def moved(self) -> Vec2: ...
+    def __repr__(self) -> str: ...
 
 class Input:
-    """Keyboard, mouse, and gamepad state at the start of the frame."""
+    """Keyboard, mouse, and gamepad state at the start of the frame.
 
-    cursor: Optional[tuple[float, float]]
-    scroll: tuple[float, float]
-    mouse_delta: tuple[float, float]
-    modifiers: Modifiers
-    gamepads: Gamepads
+    Keys are addressed by lowercase `snake_case` names (`"w"`, `"arrow_left"`,
+    `"f1"`, `"space"`, `"escape"`, ...); mouse buttons by `"left"`,
+    `"right"`, `"middle"`, `"back"`, `"forward"`. Gamepads live under
+    [`gamepads`](PyInput::gamepads).
+    """
+
+    cursor: Vec2 | None
+    scroll: Any
+    mouse_delta: Any
+    modifiers: Any
+    gamepads: Any
     touches: list[Touch]
-    keys_down: list[str]
-    keys_just_pressed: list[str]
-    keys_just_released: list[str]
-    buttons_down: list[str]
-    buttons_just_pressed: list[str]
-    buttons_just_released: list[str]
-    def pressed(self, key: str) -> bool: ...
-    def just_pressed(self, key: str) -> bool: ...
-    def just_released(self, key: str) -> bool: ...
-    def mouse_pressed(self, button: str) -> bool: ...
-    def mouse_just_pressed(self, button: str) -> bool: ...
-    def mouse_just_released(self, button: str) -> bool: ...
+    @property
+    def keys_down(self) -> list[str]: ...
+    @property
+    def keys_just_pressed(self) -> list[str]: ...
+    @property
+    def keys_just_released(self) -> list[str]: ...
+    @property
+    def buttons_down(self) -> list[str]: ...
+    @property
+    def buttons_just_pressed(self) -> list[str]: ...
+    @property
+    def buttons_just_released(self) -> list[str]: ...
+    def pressed(self, key: str) -> bool:
+        """Whether the key is currently held."""
+        ...
+    def just_pressed(self, key: str) -> bool:
+        """Whether the key was pressed during this frame."""
+        ...
+    def just_released(self, key: str) -> bool:
+        """Whether the key was released during this frame."""
+        ...
+    def mouse_pressed(self, button: str) -> bool:
+        """Whether the mouse button is currently held."""
+        ...
+    def mouse_just_pressed(self, button: str) -> bool:
+        """Whether the mouse button was pressed during this frame."""
+        ...
+    def mouse_just_released(self, button: str) -> bool:
+        """Whether the mouse button was released during this frame."""
+        ...
 
 class Gamepad:
     """One connected gamepad's state at the start of the frame."""
 
-    id: int
-    name: str
-    def pressed(self, button: str) -> bool: ...
-    def axis(self, axis: str) -> float: ...
-    def left_stick(self) -> tuple[float, float]: ...
-    def right_stick(self) -> tuple[float, float]: ...
+    id: Any
+    name: Any
+    def pressed(self, button: str) -> bool:
+        """Whether the button is currently held."""
+        ...
+    def axis(self, axis: str) -> float:
+        """Current value of the axis (0.0 when resting)."""
+        ...
+    def left_stick(self) -> Vec2:
+        """Left stick position as `(x, y)`."""
+        ...
+    def right_stick(self) -> Vec2:
+        """Right stick position as `(x, y)`."""
+        ...
+    def __repr__(self) -> str: ...
 
 class GamepadEvent:
     """A gamepad event: connection, disconnection, or a button/axis change.
 
-    `kind` is "connected", "disconnected", "button", or "axis"; only the
-    fields relevant to the kind are set. Like all engine events, gamepad
-    events are readable for two frames.
+    `kind` is `"connected"`, `"disconnected"`, `"button"`, or `"axis"`;
+    only the fields relevant to the kind are set.
     """
 
-    kind: str
-    id: int
-    name: Optional[str]
-    button: Optional[str]
-    pressed: Optional[bool]
-    axis: Optional[str]
-    value: Optional[float]
+    kind: Any
+    id: Any
+    name: str | None
+    button: str | None
+    pressed: bool | None
+    axis: str | None
+    value: float | None
+    def __repr__(self) -> str: ...
 
 class Gamepads:
     """Gamepad state at the start of the frame.
 
-    Buttons and axes are addressed by lowercase snake_case names
-    ("south", "dpad_up", "left_stick_x", ...). The *_any methods query
-    across all connected gamepads.
+    Buttons and axes are addressed by lowercase `snake_case` names
+    (`"south"`, `"dpad_up"`, `"left_stick_x"`, ...). The `*_any` methods
+    query across all connected gamepads — the common single-player case.
     """
 
     events: list[GamepadEvent]
-    def ids(self) -> list[int]: ...
-    def get(self, id: int) -> Optional[Gamepad]: ...
-    def primary(self) -> Optional[Gamepad]: ...
-    def any_connected(self) -> bool: ...
-    def pressed(self, id: int, button: str) -> bool: ...
-    def pressed_any(self, button: str) -> bool: ...
-    def axis(self, id: int, axis: str) -> float: ...
-    def axis_any(self, axis: str) -> float: ...
+    def ids(self) -> list[int]:
+        """The ids of all connected gamepads, sorted."""
+        ...
+    def get(self, id: int) -> Gamepad | None:
+        """The gamepad with `id`, or `None` when not connected."""
+        ...
+    def primary(self) -> Gamepad | None:
+        """The first connected gamepad, if any (single-player convenience)."""
+        ...
+    def any_connected(self) -> bool:
+        """Whether any gamepad is connected."""
+        ...
+    def pressed(self, id: int, button: str) -> bool:
+        """Whether the button is held on gamepad `id`."""
+        ...
+    def pressed_any(self, button: str) -> bool:
+        """Whether the button is held on any connected gamepad."""
+        ...
+    def axis(self, id: int, axis: str) -> float:
+        """Current value of the axis on gamepad `id` (0.0 when disconnected)."""
+        ...
+    def axis_any(self, axis: str) -> float:
+        """Current value of the axis on the primary gamepad (0.0 when none)."""
+        ...
     def __len__(self) -> int: ...
-    def __iter__(self) -> Iterator[Gamepad]: ...
+    def __iter__(self) -> Any:
+        """Iterates over the connected gamepads."""
+        ...
 
 class Binding:
-    """A physical input that can trigger an action."""
+    """A physical input that can trigger an action.
 
-    kind: str
-    name: str
+    Construct with the class methods: `Binding.key("space")`,
+    `Binding.mouse("left")`, `Binding.gamepad_button("south")`,
+    `Binding.gamepad_axis_positive("left_stick_x")`, ...
+    """
+
+    name: Any
+    @property
+    def kind(self) -> str: ...
     @classmethod
-    def key(cls, name: str) -> Binding: ...
+    def key(cls: type, name: str) -> Binding:
+        """A keyboard key binding (`Binding.key("space")`)."""
+        ...
     @classmethod
-    def mouse(cls, name: str) -> Binding: ...
+    def mouse(cls: type, name: str) -> Binding:
+        """A mouse button binding (`Binding.mouse("left")`)."""
+        ...
     @classmethod
-    def gamepad_button(cls, name: str) -> Binding: ...
+    def gamepad_button(cls: type, name: str) -> Binding:
+        """A gamepad button binding, any connected pad (`Binding.gamepad_button("south")`)."""
+        ...
     @classmethod
-    def gamepad_axis_positive(cls, name: str) -> Binding: ...
+    def gamepad_axis_positive(cls: type, name: str) -> Binding:
+        """A gamepad axis past +0.5 counts as pressed (e.g. analog triggers)."""
+        ...
     @classmethod
-    def gamepad_axis_negative(cls, name: str) -> Binding: ...
+    def gamepad_axis_negative(cls: type, name: str) -> Binding:
+        """A gamepad axis past -0.5 counts as pressed."""
+        ...
+    def __repr__(self) -> str: ...
 
 class AxisBinding:
-    """An analog axis source for ActionMap.axis."""
+    """An analog axis source for [`PyActionMap::axis`].
 
-    kind: str
-    name: Optional[str]
-    scale: Optional[float]
-    negative: Optional[Binding]
-    positive: Optional[Binding]
+    Construct with the class methods: `AxisBinding.gamepad_axis("left_stick_x")`,
+    `AxisBinding.key_pair("a", "d")`, `AxisBinding.button_pair(neg, pos)`.
+    """
+
+    @property
+    def kind(self) -> str: ...
+    @property
+    def name(self) -> str | None: ...
+    @property
+    def scale(self) -> float | None: ...
+    @property
+    def negative(self) -> Binding | None: ...
+    @property
+    def positive(self) -> Binding | None: ...
     @classmethod
-    def gamepad_axis(cls, name: str, scale: float = 1.0) -> AxisBinding: ...
+    def gamepad_axis(cls, name: str, scale: float = 1.0) -> AxisBinding:
+        """A gamepad axis with a scale multiplier (use -1.0 to invert)."""
+        ...
     @classmethod
-    def button_pair(cls, negative: Binding, positive: Binding) -> AxisBinding: ...
+    def button_pair(cls: type, negative: Any, positive: Any) -> AxisBinding:
+        """Two action-like bindings forming an axis: positive minus negative."""
+        ...
     @classmethod
-    def key_pair(cls, negative: str, positive: str) -> AxisBinding: ...
+    def key_pair(cls: type, negative: str, positive: str) -> AxisBinding:
+        """WASD-style: two keys forming an axis (`AxisBinding.key_pair("a", "d")`)."""
+        ...
+    def __repr__(self) -> str: ...
 
 class ActionMap:
     """Named actions and axes bound to physical controls.
 
-    Game-owned: create it before game.run(), then query it inside the
-    update callback against ctx.input. Bindings are changeable at any
-    time, so control-remapping UIs can live entirely in game code.
+    The map is game-owned: create it before `game.run()` (or store it in
+    `ctx.resources`), then query it inside the update callback against
+    `ctx.input`. Bindings are changeable at any time, so control-remapping
+    UIs can live entirely in game code.
     """
 
-    def __init__(self) -> None: ...
-    def bind(self, action: str, binding: Binding) -> None: ...
-    def bind_axis(self, name: str, axis: AxisBinding) -> None: ...
-    def rebind(self, action: str, bindings: list[Binding]) -> None: ...
-    def unbind(self, action: str) -> None: ...
-    def unbind_axis(self, name: str) -> None: ...
-    def bindings(self, action: str) -> list[Binding]: ...
-    def actions(self) -> list[str]: ...
-    def axis_names(self) -> list[str]: ...
-    def pressed(self, action: str, input: Input) -> bool: ...
-    def just_pressed(self, action: str, input: Input) -> bool: ...
-    def axis(self, name: str, input: Input) -> float: ...
-    def axis_pair(self, x: str, y: str, input: Input) -> tuple[float, float]: ...
+    def __init__(self) -> None:
+        """An empty action map."""
+        ...
+    def bind(self, action: str, binding: Any) -> Any:
+        """Binds `action` to a physical input (stacking with existing bindings)."""
+        ...
+    def bind_axis(self, name: str, axis: Any) -> Any:
+        """Binds a named analog axis (stacking with existing bindings).
+
+        Multiple bindings for one axis — a WASD pair, an arrow-key pair,
+        and a gamepad stick — are summed and clamped to -1.0..=1.0, so
+        every bound device can drive it.
+        """
+        ...
+    def unbind_axis(self, name: str) -> Any:
+        """Removes all bindings for the axis `name`."""
+        ...
+    def rebind(self, action: str, bindings: list[Any]) -> Any:
+        """Replaces an action's bindings (for control-remapping UIs)."""
+        ...
+    def unbind(self, action: str) -> Any:
+        """Removes all bindings for `action`."""
+        ...
+    def bindings(self, action: str) -> list[Binding]:
+        """The bindings for an action."""
+        ...
+    def actions(self) -> list[str]:
+        """All action names currently bound."""
+        ...
+    def axis_names(self) -> list[str]:
+        """All axis names currently bound."""
+        ...
+    def pressed(self, action: str, input: Input) -> bool:
+        """Whether any binding for `action` is active in `input`."""
+        ...
+    def just_pressed(self, action: str, input: Input) -> bool:
+        """Whether any binding for `action` became active this frame.
+
+        Gamepad bindings fall back to `pressed` (the snapshot has no pad
+        edges), matching `automata_input::ActionMap`.
+        """
+        ...
+    def axis(self, name: str, input: Input) -> float:
+        """Current value of a named axis, -1.0..=1.0 (0.0 when unbound).
+
+        All bindings stacked under `name` contribute; the sum is clamped.
+        """
+        ...
+    def axis_pair(self, x: str, y: str, input: Input) -> Vec2:
+        """Convenience: a 2D move vector from two named axes."""
+        ...
     def __len__(self) -> int: ...
     def __contains__(self, action: str) -> bool: ...
 
 class EntityView:
-    """A handle to one entity inside a SceneView."""
+    """A handle to one entity inside [`SceneView`]."""
 
     @property
     def id(self) -> int: ...
     @property
-    def name(self) -> Optional[str]: ...
+    def name(self) -> str | None: ...
     @property
-    def transform(self) -> Optional[TransformRef]: ...
+    def transform(self) -> TransformRef | None: ...
     @transform.setter
-    def transform(self, value: Transform) -> None: ...
+    def transform(self, value: Any) -> None: ...
     @property
-    def visible(self) -> bool:
-        """Whether it's drawn and seen by physics queries (its colliders
-        still block; see `solid`). Setting it shows or hides it after the
-        callback."""
+    def visible(self) -> bool: ...
     @visible.setter
     def visible(self, value: bool) -> None: ...
     @property
-    def solid(self) -> bool:
-        """Whether its collider is on: it blocks, is struck by shots and hit
-        volumes, and is seen by rays. True without a collider. Setting it
-        switches the collider after the callback."""
+    def solid(self) -> bool: ...
     @solid.setter
     def solid(self, value: bool) -> None: ...
     @property
-    def time_scale(self) -> Optional[float]:
-        """Its own pace (a share of real time, kept through the world's
-        slow motion and freezes), or None on the world's clock. Setting it
-        applies after the callback."""
+    def time_scale(self) -> float | None: ...
     @time_scale.setter
-    def time_scale(self, value: Optional[float]) -> None: ...
+    def time_scale(self, value: float | None) -> None: ...
     @property
-    def character_velocity(self) -> Optional[Vec3]: ...
+    def character_velocity(self) -> Vec3 | None: ...
     @character_velocity.setter
-    def character_velocity(self, value: Vec3) -> None: ...
+    def character_velocity(self, value: Any) -> None: ...
     @property
-    def camera_3d(self) -> Optional[Camera3D]: ...
+    def camera_3d(self) -> Camera3D | None: ...
     @camera_3d.setter
-    def camera_3d(self, value: Camera3D) -> None: ...
+    def camera_3d(self, value: Any) -> None: ...
     @property
     def attributes(self) -> Attributes: ...
     @attributes.setter
-    def attributes(self, values: dict[str, AttributeValue]) -> None: ...
+    def attributes(self, value: Any) -> None: ...
     @property
-    def script(self) -> Optional[str]: ...
+    def script(self) -> str | None: ...
     @property
-    def audio_source(self) -> Optional[AudioSource]: ...
+    def audio_source(self) -> Any | None: ...
     @property
-    def video_player(self) -> Optional[VideoPlayer]: ...
+    def video_player(self) -> Any | None: ...
     @property
-    def network_object(self) -> Optional[NetworkObject]: ...
+    def network_object(self) -> Any | None: ...
     @property
-    def net(self) -> Optional[tuple[int, int, str, bool, Optional[Vec3], bool]]:
-        """``(id, owner, authority, mine, velocity, relevant)`` in a network game."""
+    def net(self) -> tuple[int, int, bool] | None: ...
     @property
-    def animation(self) -> Optional[AnimationRef]: ...
+    def joint(self) -> Any | None: ...
     @property
-    def joint(self) -> Optional[JointRef]:
-        """The entity's joint (``angle``, ``broken``, ``motor_target``...), or None."""
-    def attach(self, to: str, bone: str = "", offset: Optional[Transform] = None) -> None: ...
-    def detach(self) -> None: ...
+    def animation(self) -> Any | None: ...
+    def attach(self, to: str, bone: str = "", offset: Any | None = None) -> None:
+        """Attaches the entity to `bone` of the entity named `to` (no bone:
+        the entity itself), sitting at `offset` (a `Transform`, default
+        none) in the bone's space: a sword picked up into a hand. Applied
+        after the callback returns; from then on it follows the bone.
+        """
+        ...
+    def detach(self) -> Any:
+        """Stops following a bone, staying where it is (applied after the
+        callback returns).
+        """
+        ...
     @property
-    def attached_to(self) -> Optional[tuple[str, str]]: ...
+    def attached_to(self) -> tuple[str, str] | None: ...
     @property
-    def nav_state(self) -> Optional[dict[str, Any]]: ...
-    def nav_edit(self, **changes: Any) -> None: ...
+    def nav_state(self) -> dict[Any, Any] | None: ...
+    def nav_edit(self, **changes: Any) -> None:
+        """Changes the nav agent (applied after the callback returns):
+        `go` sends it to a point, an entity's name, or (`None`) nowhere;
+        `speed`, `stop_distance` and `hover` change those. Arguments left out stay
+        as they are. Behaviour scripts use `entity.nav.go(...)`.
+        """
+        ...
     @property
-    def ragdoll_state(self) -> Optional[dict[str, Any]]: ...
-    def ragdoll_edit(self, **changes: Any) -> None: ...
+    def ragdoll_state(self) -> dict[Any, Any] | None: ...
     @property
-    def zone_state(self) -> Optional[dict[str, Any]]:
-        """The Force Zone as ``{"kind", "dir", "str", "fall", "on"}``, or None."""
+    def zone_state(self) -> dict[Any, Any] | None: ...
     def zone_edit(self, **changes: Any) -> None:
-        """Change the Force Zone: ``on``, ``strength``, ``direction``."""
+        """Changes the Force Zone (applied after the callback returns): `on`
+        switches it, `strength` and `direction` (2 or 3 numbers) retune it.
+        Behaviour scripts use `entity.zone.enabled = False` and the like.
+        """
+        ...
     @property
-    def motor_state(self) -> Optional[dict[str, Any]]:
-        """The Character Motor as ``{"g", "v", "w", <settings>}``, or None."""
+    def motor_state(self) -> dict[Any, Any] | None: ...
     def motor_edit(self, **changes: Any) -> None:
-        """Ask the Character Motor: ``move``, ``jump``, ``velocity``, settings."""
+        """Asks the Character Motor (applied after the callback returns):
+        `move` (x, z) walks, `jump=True` jumps, `velocity` (3 numbers) sets
+        how it moves, and any setting by name (`speed=8.0`) retunes it.
+        Behaviour scripts use `entity.motor.move(x, z)` and the like.
+        """
+        ...
     @property
-    def hit_volume_state(self) -> Optional[dict[str, Any]]:
-        """The hit volume as ``{"name", "shape", "on", "n", "own", "hits"}``,
-        or None."""
-    def hit_volume_edit(self, active: Optional[bool] = None, restart: bool = False) -> None:
-        """Switch the hit volume on or off, or start a new activation."""
+    def hit_volume_state(self) -> dict[Any, Any] | None: ...
+    def hit_volume_edit(self, active: bool | None = None, restart: bool = False) -> Any:
+        """Switches the hit volume (applied after the callback returns):
+        `active` on or off; `restart=True` starts a new activation (on, and
+        what it hit can be hit again). Behaviour scripts use
+        `entity.hit_volume.active = True` and `entity.hit_volume.restart()`.
+        """
+        ...
     @property
-    def vehicle_state(self) -> Optional[dict[str, Any]]:
-        """The Vehicle's inputs and state (``t``, ``s``, ``b``, ``speed``,
-        ``gnd``, ``wheels`` ...), or None."""
+    def vehicle_state(self) -> dict[Any, Any] | None: ...
     def vehicle_edit(self, **changes: Any) -> None:
-        """Set the Vehicle's ``throttle``, ``steer``, ``brake`` or ``controls``."""
-    def drop_through(self, seconds: float = 0.3) -> None: ...
+        """Sets the vehicle's inputs (applied after the callback returns):
+        `throttle` (-1..1), `steer` (-1..1, positive right), `brake` (0..1),
+        and `controls` to hand it to the default keys and gamepad or take
+        it back. Setting an input hands the vehicle to the script.
+        Behaviour scripts use `entity.vehicle.throttle = 1` and the like.
+        """
+        ...
+    def ragdoll_edit(self, **changes: Any) -> None:
+        """Changes the ragdoll (applied after the callback returns): `on`
+        switches it, `mass` / `stiffness` / `blend_time` retune it, `push`
+        is `(impulse, bone)` (bone `None`: the whole body) for the next
+        physics step. Behaviour scripts use `entity.ragdoll.on()` and the
+        like.
+        """
+        ...
+    def drop_through(self, seconds: float = ...) -> None:
+        """Lets the entity fall (or move) through one-way colliders for
+        `seconds` (applied after the callback returns). Behaviour scripts
+        use `entity.drop_through()`.
+        """
+        ...
     @property
-    def sprite_state(self) -> Optional[dict[str, Any]]: ...
-    def sprite_edit(self, **changes: Any) -> None: ...
-    def despawn(self) -> None: ...
+    def sprite_state(self) -> dict[Any, Any] | None: ...
+    def sprite_edit(self, **changes: Any) -> None:
+        """Changes the sprite (applied after the callback returns): `play` is
+        `(clip, restart)`, `stop`, `frame`, `flip_x`, `flip_y`, `color`,
+        `layer`, `image`, `size`. Behaviour scripts use
+        `entity.sprite.play("run")` and the like.
+        """
+        ...
+    def despawn(self) -> None:
+        """Queues the entity (and its children) for despawn after the callback."""
+        ...
+    def __repr__(self) -> str: ...
 
 class SceneView:
-    """Read access to the scene during the update callback."""
+    """Read access to the scene during the update callback.
+
+    Reads observe the world as it was at the start of the frame. Writes
+    (`spawn`, `despawn`, entity `transform` assignments) are buffered and
+    applied right after the callback returns — they are visible from the
+    next frame onward.
+    """
 
     @property
     def entity_count(self) -> int: ...
-    def find(self, name: str) -> Optional[EntityView]: ...
-    def names(self) -> list[str]: ...
-    def spawn(
-        self,
-        entity: Union[Entity, Prefab],
-        position: Optional[Vec3] = None,
-        rotation: Optional[Vec3] = None,
-        scale: Optional[Vec3] = None,
-        name: Optional[str] = None,
-        attributes: Optional[dict[str, Any]] = None,
-        owner: Optional[int] = None,
-    ) -> int:
-        """Spawns after the callback; returns a ticket into next frame's `spawned`."""
-    def replicate(self, session: NetSession) -> None:
-        """Copies the scene's Network Objects over ``session`` from next frame."""
+    def find(self, name: str) -> EntityView | None:
+        """Finds the first entity with the given name, or `None`."""
+        ...
+    def __getitem__(self, name: str) -> EntityView:
+        """`scene["name"]` — like [`find`] but raises `KeyError` when missing."""
+        ...
+    def __iter__(self) -> Any:
+        """Iterates over all entities alive at the start of the frame."""
+        ...
+    def names(self) -> list[str]:
+        """The names of all named entities at the start of the frame."""
+        ...
+    def spawn(self, entity: Any, position: Vec3 | None = None, rotation: Vec3 | None = None, scale: Vec3 | None = None, name: str | None = None, attributes: Any | None = None, owner: int | None = None) -> int:
+        """Spawns a staged entity, or every entity of a `Prefab` (applied
+        after the callback returns; look it up by name from the next frame
+        onward). `position` places the entity / the prefab's root;
+        `rotation` (Euler radians, XYZ) and `scale` set the root's, `name`
+        renames it and `attributes` (a dict) are set on it over its own.
+
+        Returns a ticket: next frame, `ctx.scene.spawned[ticket]` is the
+        id of the root entity it made.
+
+        In a network game the server's spawns of a prefab file whose first
+        entity has a `NetworkObject` appear for every player; `owner` (a
+        player id) is who simulates an `"owner"` object.
+        """
+        ...
+    def replicate(self, session: Any) -> Any:
+        """Replicates the scene's `NetworkObject`s over `session` from the next
+        frame on (the script host calls it once a game goes online).
+        """
+        ...
     @property
-    def spawned(self) -> list[int]:
-        """Root entity ids the previous frame's spawns made, by ticket."""
-    def despawn(self, id: int) -> None: ...
-    def burst(
-        self,
-        emitter: Union[str, ParticleEmitter],
-        position: Vec3,
-        direction: Optional[Vec3] = None,
-        count: Optional[int] = None,
-    ) -> None:
-        """A one-off particle effect at `position` that cleans up after itself."""
+    def spawned(self) -> list[int]: ...
+    def burst(self, emitter: Any, position: Vec3, direction: Vec3 | None = None, count: int | None = None) -> None:
+        """A one-off particle effect at `position` (applied after the
+        callback returns): `emitter` is a preset name ("sparks") or an
+        `at.ParticleEmitter`, its up axis turned to `direction`, making
+        `count` particles (default: its own `burst`, or a second of its
+        `rate`). It cleans up after
+        itself.
+        """
+        ...
     def burst_emitter(self, id: int, count: int) -> None:
-        """Extra particles from an entity's own emitter next frame."""
-    def load(self, scene: Scene) -> None: ...
-    def __getitem__(self, name: str) -> EntityView: ...
-    def __iter__(self) -> Iterator[EntityView]: ...
+        """Makes `count` extra particles from entity `id`'s own emitter next
+        frame (nothing if it has none).
+        """
+        ...
+    def despawn(self, id: int) -> None:
+        """Despawns an entity by id (applied after the callback returns)."""
+        ...
+    def load(self, scene: Scene) -> Any:
+        """Switches to another scene: every current entity goes and the staged
+        `Scene`'s entities replace them, after the callback returns. Other
+        writes to this frame's entities are dropped; entities spawned this
+        frame land in the new scene. `Game.load_scene` calls this while the
+        game is running.
+        """
+        ...
 
 class Events:
-    """Named events with arbitrary payloads, readable for two frames."""
+    """Event access during the update callback.
 
-    def send(self, name: str, payload: Any = None) -> None: ...
-    def read(self, name: str) -> list[Any]: ...
+    `read` observes events sent in earlier frames. `send` buffers the event
+    and publishes it right after the callback returns, so it is readable
+    throughout the *next* frame — exactly one frame — and then expires.
+    """
+
+    def send(self, name: str, payload: Any | None = None) -> Any:
+        """Sends a named event with an arbitrary payload (default `None`)."""
+        ...
+    def read(self, name: str) -> list[Any]:
+        """The payloads of all readable events with the given name, oldest
+        first.
+        """
+        ...
 
 class Resources:
-    """Named, game-owned storage for arbitrary Python objects."""
+    """Named, game-owned storage for arbitrary Python objects.
 
-    def set(self, name: str, value: Any) -> None: ...
-    def get(self, name: str) -> Optional[Any]: ...
-    def remove(self, name: str) -> Optional[Any]: ...
-    def clear(self) -> None: ...
-    def names(self) -> list[str]: ...
+    Resources persist across frames and are destroyed with the game. Unlike
+    the scene view, reads and writes take effect immediately.
+    """
+
+    def set(self, name: str, value: Any) -> Any:
+        """Stores a value under `name`, replacing any previous value."""
+        ...
+    def get(self, name: str) -> Any | None:
+        """The value stored under `name`, or `None`."""
+        ...
+    def remove(self, name: str) -> Any | None:
+        """Removes and returns the value stored under `name`, or `None`."""
+        ...
+    def clear(self) -> Any:
+        """Removes all resources."""
+        ...
+    def names(self) -> list[str]:
+        """The names of all stored resources."""
+        ...
     def __contains__(self, name: str) -> bool: ...
     def __len__(self) -> int: ...
 
 class FrameContext:
-    """The per-frame update context passed to the update callback."""
+    """The per-frame update context: timing, input, scene, events, resources,
+    and quit control.
 
-    time: FrameTime
-    input: Input
-    scene: SceneView
-    events: Events
-    resources: Resources
-    physics: Physics
-    physics2d: Physics2D
-    audio: Audio
-    screen: Screen
-    video: Video
-    cutscene: FrameCutscene
-    weather: FrameWeather
-    projectiles: FrameProjectiles
-    world: FrameWorld
-    run: RunControl
-    def quit(self) -> None: ...
+    Valid only inside the update callback; reads observe start-of-frame
+    state and writes are applied right after the callback returns.
+    """
+
+    time: Any
+    input: Any
+    scene: Any
+    events: Any
+    physics: Any
+    physics2d: Any
+    audio: Any
+    screen: Any
+    video: Any
+    cutscene: Any
+    weather: Any
+    projectiles: Any
+    world: Any
+    resources: Any
+    run: RunControl | None
+    def quit(self) -> Any:
+        """Requests game shutdown; the loop stops after this frame."""
+        ...
 
 class RunControl:
-    """``ctx.run``: the frame's exact clock and controls, and the levers a
-    replay pulls (games use ``ctx.replay``)."""
+    """`ctx.run`: the frame's exact clock and controls, and the levers a replay
+    pulls (see `automata.script_api.Replay`). Games use `ctx.replay`
+    instead.
+    """
 
-    @property
-    def delta_ns(self) -> int: ...
-    @property
-    def drive(self) -> tuple[float, float, float] | None: ...
-    @property
-    def skipped(self) -> bool: ...
-    @property
-    def windowed(self) -> bool: ...
-    def feed(
-        self,
-        delta_ns: int | None = None,
-        drive: tuple[float, float, float] | None = None,
-        feed_drive: bool = False,
-    ) -> None: ...
-    def skip_video(self, skip: bool | None) -> None: ...
-    def restart(self) -> None: ...
+    delta_ns: Any
+    drive: Vec3 | None
+    skipped: Any
+    windowed: Any
+    def feed(self, delta_ns: int | None = None, drive: Vec3 | None = None, feed_drive: bool = False) -> Any:
+        """Feeds the next frame: its time step in nanoseconds (None: the
+        clock's) and, with `feed_drive`, the default vehicle controls
+        (`drive` None: drive none).
+        """
+        ...
+    def skip_video(self, skip: bool | None = None) -> Any:
+        """Whether this frame skips a skippable full-screen video (instead of
+        the live input deciding); None gives it back to the input.
+        """
+        ...
+    def restart(self) -> Any:
+        """Starts the simulation over once this frame's writes are applied:
+        fresh physics worlds, no carried-over time, sounds and videos
+        stopped, `ctx.resources` emptied. Load the scene again in the same
+        frame (`ctx.scene.load`).
+        """
+        ...
 
 class AudioSource:
-    """A sound attached to an entity (Oberon's Audio Source component)."""
+    """A sound attached to an entity: what Oberon's Inspector calls an Audio
+    Source. `clip` is a sound file (`.ogg`, `.wav`, `.mp3`, `.flac`),
+    relative to the scene's folder. Behaviour scripts start it with
+    `entity.audio.play()`; `play_on_start` starts it with the scene.
+    `spatial` sources fade out with distance from the camera (silent at
+    `range` metres) and pan left/right.
 
-    def __init__(
-        self,
-        clip: str,
-        volume: float = 1.0,
-        pitch: float = 1.0,
-        looping: bool = False,
-        play_on_start: bool = False,
-        spatial: bool = False,
-        range: float = 20.0,
-    ) -> None: ...
+    ```python
+    at.Entity("Radio").add(at.Transform()).add(
+    at.AudioSource("sounds/music.ogg", looping=True, play_on_start=True))
+    ```
+    """
+
+    def __init__(self, clip: str, volume: float = 1.0, pitch: float = 1.0, looping: bool = False, play_on_start: bool = False, spatial: bool = False, range: float = 20.0) -> None:
+        """Creates an audio source."""
+        ...
     @property
     def clip(self) -> str: ...
     @property
@@ -1534,70 +1964,114 @@ class AudioSource:
     def spatial(self) -> bool: ...
     @property
     def range(self) -> float: ...
+    def __repr__(self) -> str: ...
 
 class NetSession:
-    """One machine's side of a network game (``ctx.net`` drives one per
-    game). ``update(dt)`` at the start of a frame returns events:
-    ``("connected", me)``, ``("player_joined", id, name)``,
-    ``("player_left", id, name, reason)``, ``("disconnected", reason)``,
-    ``("message", sender, name, data: bytes)``; ``flush()`` at the end
-    sends what the frame queued."""
+    """One machine's side of a network game: offline, hosting, connecting or
+    a client. Call `update(dt)` at the start of a frame (it returns what
+    happened) and `flush()` at the end (it sends what the frame queued).
 
-    def __init__(self) -> None: ...
-    def host(
-        self,
-        port: int = 7777,
-        max_players: int = 4,
-        name: str = "",
-        game: str = "",
-        version: str = "",
-        memory: bool = False,
-        dedicated: bool = False,
-        relay: str | None = None,
-    ) -> None: ...
+    Events are tuples: `("connected", me)`, `("player_joined", id, name)`,
+    `("player_left", id, name, reason)`, `("disconnected", reason)` and
+    `("message", sender, name, data)`, with `data` as bytes.
+    """
+
+    def __init__(self) -> None:
+        """An offline session."""
+        ...
+    def host(self, port: int = 7777, max_players: int = 4, name: str = "", game: str = "", version: str = "", memory: bool = False, dedicated: bool = False, relay: str | None = None) -> None:
+        """Starts hosting on UDP `port` (0 picks a free one; see `port`), or on
+        the in-process network when `memory` is true. Players must have the
+        same `game` and `version`. Failure (a port in use) arrives as a
+        `"disconnected"` event. `dedicated`: the server isn't a player (a
+        dedicated server): it isn't in `players`, gets no `"player_joined"`
+        for itself, and `max_players` counts only those who join.
+        `relay`: host through the relay at that address instead
+        (`automata-cli relay`; `port` and `memory` don't apply), which gives
+        the game a join code (`code`).
+        """
+        ...
     @property
     def code(self) -> str | None: ...
-    def join(
-        self,
-        address: str,
-        name: str = "",
-        game: str = "",
-        version: str = "",
-        relay: str | None = None,
-    ) -> None: ...
-    def search_lan(
-        self, on: bool = True, game: str = "", version: str = "", memory: bool = False
-    ) -> None: ...
+    def search_lan(self, on: bool = True, game: str = "", version: str = "", memory: bool = False) -> None:
+        """Starts (or with `on=False`, stops) looking for `game`'s servers on
+        the local network: hosts on ports 7777 to 7786, here and on the
+        LAN (`memory`: the in-process network). Each `update` advances it;
+        `lan_games` lists what it found. Hosting or joining stops it.
+        """
+        ...
     @property
     def searching_lan(self) -> bool: ...
     @property
     def lan_games(self) -> list[tuple[str, str, int, int, bool, bool, float]]: ...
     @property
     def dedicated(self) -> bool: ...
-    def host_steam(
-        self, me: int, max_players: int = 4, name: str = "", game: str = "", version: str = "",
-        dedicated: bool = False,
-    ) -> None: ...
-    def join_steam(self, me: int, host: int, name: str = "", game: str = "",
-                   version: str = "") -> None: ...
-    def steam_take(self) -> list[tuple[int, bytes]]: ...
-    def steam_deliver(self, sender: int, packet: bytes) -> None: ...
-    def steam_failed(self, user: int, reason: str = "") -> None: ...
+    def join(self, address: str, name: str = "", game: str = "", version: str = "", relay: str | None = None) -> Any:
+        """Joins the game at `address`: `"192.168.1.20:7777"`, a host name
+        (port 7777 unless given), `"memory:<port>"`, or a join code
+        (`"ABCD-12"`) on the relay at `relay` (or `"ABCD-12@relay"`).
+        """
+        ...
+    def host_steam(self, me: int, max_players: int = 4, name: str = "", game: str = "", version: str = "", dedicated: bool = False) -> None:
+        """Hosts over Steam networking as the Steam user `me` (this machine's
+        Steam ID; see `automata.steam`). Players join with `join_steam` and
+        this ID. The packets go through `steam_take`, `steam_deliver` and
+        `steam_failed`, which the game's Steam binding calls each frame.
+        """
+        ...
+    def join_steam(self, me: int, host: int, name: str = "", game: str = "", version: str = "") -> Any:
+        """Joins the game the Steam user `host` hosts over Steam, as the Steam
+        user `me`.
+        """
+        ...
+    def steam_take(self) -> list[tuple[int, bytes]]:
+        """The packets for Steam to send since the last call, as
+        `(steam_id, bytes)` (empty when no game went over Steam).
+        """
+        ...
+    def steam_deliver(self, sender: int, packet: Any) -> Any:
+        """A packet Steam received from the Steam user `sender`."""
+        ...
+    def steam_failed(self, user: int, reason: str = "") -> Any:
+        """Steam gave up on the session with the Steam user `user`, for
+        `reason`.
+        """
+        ...
     @property
     def steam_me(self) -> int | None: ...
     @property
     def steam_host(self) -> int | None: ...
-    def leave(self, quiet: bool = False) -> None: ...
-    def kick(self, player: int) -> bool: ...
-    def send(
-        self, name: str, data: bytes, to: str | int | None = None, reliable: bool = True
-    ) -> None: ...
-    def update(self, dt: float) -> list[tuple[Any, ...]]: ...
-    def flush(self) -> None: ...
-    def simulate(
-        self, latency: float = 0.0, jitter: float = 0.0, loss: float = 0.0, duplicate: float = 0.0
-    ) -> None: ...
-    def set_timeout(self, seconds_: float) -> None: ...
+    def leave(self, quiet: bool = False) -> Any:
+        """Leaves the game (a host closes it for everyone). `quiet`: without
+        the `"disconnected"` event.
+        """
+        ...
+    def kick(self, player: int) -> bool:
+        """The host drops a player; whether there was one."""
+        ...
+    def send(self, name: str, data: Any, to: Any | None = None, reliable: bool = True) -> None:
+        """Sends `data` (bytes) as message `name` to `to`: `"all"` (the
+        default, you included), `"others"`, `"server"` or a player id.
+        """
+        ...
+    def update(self, dt: float) -> list[tuple[Any, ...]]:
+        """Advances `dt` seconds, takes in what arrived, and returns the
+        events (see the class docs).
+        """
+        ...
+    def flush(self) -> Any:
+        """Sends what this frame queued."""
+        ...
+    def simulate(self, latency: float = 0.0, jitter: float = 0.0, loss: float = 0.0, duplicate: float = 0.0) -> Any:
+        """Makes what this session sends arrive late (`latency`, plus or minus
+        `jitter` seconds), get lost (`loss`, 0 to 1) or arrive twice
+        (`duplicate`), for trying a game over a bad connection. All zero
+        turns it off.
+        """
+        ...
+    def set_timeout(self, seconds_: float) -> None:
+        """How many seconds of silence drop a connection (5 by default)."""
+        ...
     @property
     def mode(self) -> str: ...
     @property
@@ -1606,41 +2080,65 @@ class NetSession:
     def players(self) -> list[tuple[int, str]]: ...
     @property
     def port(self) -> int | None: ...
-    def rtt(self, player: int | None = None) -> float: ...
+    def rtt(self, player: int | None = None) -> float:
+        """The round-trip time in seconds: to the server (a client) or to
+        `player` (the host).
+        """
+        ...
     @property
-    def bandwidth(self) -> tuple[float, float]: ...
+    def bandwidth(self) -> Vec2: ...
+    def __repr__(self) -> str: ...
 
 class NetRelay:
-    """A relay for join codes (``automata-cli relay`` in Python): hosts get a
-    code from it and players join with the code. Call ``update()`` every
-    few milliseconds. Not in the web build."""
+    """A relay for join codes (`automata-cli relay` in Python): hosts get a
+    code from it and players join with the code, with no ports opened on
+    their routers. Call `update()` often (every few milliseconds); what
+    arrives waits for it. Not in the web build, which can't run servers.
+    """
 
-    def __init__(self, port: int = 7778, memory: bool = False) -> None: ...
-    def update(self) -> list[str]: ...
+    def __init__(self, port: int = ..., memory: bool = False) -> None:
+        """A relay on UDP `port` and WebSockets on the same TCP port (`0`
+        picks a free one; see `port`), or on the in-process network
+        (`memory:<port>`) when `memory` is true.
+        """
+        ...
+    def update(self) -> list[str]:
+        """Passes on what arrived; returns what happened since the last call
+        (games opening and closing), as lines for a log.
+        """
+        ...
     @property
     def port(self) -> int: ...
     @property
     def games(self) -> int: ...
     @property
     def players(self) -> int: ...
+    def __repr__(self) -> str: ...
 
 class NetworkObject:
-    """Copied to every player in a network game (Oberon's Network
-    component): ``authority`` is ``"server"``, ``"owner"`` or
-    ``"predicted"`` (the server moves it from its owner's inputs; the
-    owner predicts it). ``range`` (metres, 0 for everywhere) only sends it
-    to players with something of theirs that close."""
+    """Marks an entity as part of the network game, copied to every player:
+    what Oberon's Inspector calls Network. `authority` is `"server"` (the
+    server simulates it: enemies, doors, the score), `"owner"` (the
+    player who owns it does: their avatar) or `"predicted"` (the server
+    moves it from its owner's inputs and the owner predicts it: a
+    competitive game's avatar, with a Character Controller). `transform`,
+    `velocity` and `animation` choose what's copied, `attributes` names
+    the attributes copied, and `max_speed` (metres per second, 0 for none)
+    stops owners moving their objects faster, or teleporting them (for
+    predicted ones, walking faster). `range` (metres, 0 for everywhere)
+    only sends it to players with something of theirs that close.
 
-    def __init__(
-        self,
-        authority: str = "server",
-        transform: bool = True,
-        velocity: bool = False,
-        animation: bool = True,
-        attributes: list[str] = ...,
-        max_speed: float = 0.0,
-        range: float = 0.0,
-    ) -> None: ...
+    Spawn owned objects on the server with
+    `ctx.scene.spawn("prefabs/player.prefab", owner=player)`.
+
+    ```python
+    at.Entity("Door").add(at.NetworkObject(attributes=["open"]))
+    ```
+    """
+
+    def __init__(self, authority: str = "server", transform: bool = True, velocity: bool = False, animation: bool = True, attributes: list[str] = [], max_speed: float = 0.0, range: float = 0.0) -> None:
+        """Creates the component."""
+        ...
     @property
     def authority(self) -> str: ...
     @property
@@ -1655,22 +2153,26 @@ class NetworkObject:
     def max_speed(self) -> float: ...
     @property
     def range(self) -> float: ...
+    def __repr__(self) -> str: ...
 
 class VideoPlayer:
-    """A video attached to an entity (Oberon's Video Player component): an
-    AV1 ``.webm``/``.mkv``/``.ivf`` full screen (``target="screen"``) or on
-    the entity's mesh (``target="mesh"``)."""
+    """A video attached to an entity: what Oberon's Inspector calls a Video
+    Player. `clip` is an AV1 video (`.webm`, `.mkv` or `.ivf`) relative to
+    the scene's folder; a `WebM`'s Vorbis sound plays with it. `target` is
+    `"screen"` (full screen, under the HUD: intros and cutscenes) or
+    `"mesh"` (on the entity's mesh: a TV, a cinema screen). Full-screen
+    videos are skipped by any key, click, tap or gamepad button while
+    `skippable`, and fit the screen by `fit`: `"contain"` (black bars),
+    `"cover"` (cropped) or `"stretch"`.
 
-    def __init__(
-        self,
-        clip: str,
-        target: str = "screen",
-        play_on_start: bool = False,
-        looping: bool = False,
-        volume: float = 1.0,
-        skippable: bool = True,
-        fit: str = "contain",
-    ) -> None: ...
+    ```python
+    at.Entity("Intro").add(at.VideoPlayer("videos/intro.webm", play_on_start=True))
+    ```
+    """
+
+    def __init__(self, clip: str, target: str = "screen", play_on_start: bool = False, looping: bool = False, volume: float = 1.0, skippable: bool = True, fit: str = "contain") -> None:
+        """Creates a video player."""
+        ...
     @property
     def clip(self) -> str: ...
     @property
@@ -1685,175 +2187,309 @@ class VideoPlayer:
     def skippable(self) -> bool: ...
     @property
     def fit(self) -> str: ...
+    def __repr__(self) -> str: ...
 
 class Video:
-    """Plays entities' Video Players (``ctx.video``)."""
+    """Plays entities' Video Players (`ctx.video`). States are from the start
+    of the frame; requests apply after it.
 
-    def play(self, entity: Union[int, EntityView]) -> None: ...
-    def pause(self, entity: Union[int, EntityView]) -> None: ...
-    def resume(self, entity: Union[int, EntityView]) -> None: ...
-    def stop(self, entity: Union[int, EntityView]) -> None: ...
-    def skip(self, entity: Union[int, EntityView]) -> None: ...
-    def seek(self, entity: Union[int, EntityView], time: float) -> None: ...
-    def state(self, entity: Union[int, EntityView]) -> Optional[Dict[str, Any]]:
-        """``playing``, ``paused``, ``finished``, ``skipped``, ``time`` and
-        ``duration``, or None if it hasn't been played."""
-    def playing(self, entity: Union[int, EntityView]) -> bool: ...
+    ```python
+    def update(ctx):
+    intro = ctx.scene.find("Intro")
+    state = ctx.video.state(intro)
+    if state and state["finished"]:
+    ...  # on to the menu
+    ```
+    """
+
+    def play(self, entity: Any) -> None:
+        """Starts (or restarts) an entity's Video Player."""
+        ...
+    def pause(self, entity: Any) -> None:
+        """Holds it at the current frame."""
+        ...
+    def resume(self, entity: Any) -> None:
+        """Carries on after a pause."""
+        ...
+    def stop(self, entity: Any) -> None:
+        """Stops it and takes it off the screen (or mesh)."""
+        ...
+    def skip(self, entity: Any) -> None:
+        """Ends it now, as if it had played to the end (`skipped` is set)."""
+        ...
+    def seek(self, entity: Any, time: float) -> None:
+        """Jumps to `time` seconds."""
+        ...
+    def state(self, entity: Any) -> dict[Any, Any] | None:
+        """Where an entity's video is: a dict with `playing`, `paused`,
+        `finished`, `skipped`, `time` and `duration`, or None if it hasn't
+        been played.
+        """
+        ...
+    def playing(self, entity: Any) -> bool:
+        """Whether an entity's video is playing."""
+        ...
     @property
-    def covering(self) -> bool:
-        """Whether a full-screen video is showing."""
+    def covering(self) -> bool: ...
 
 class Animation:
-    """Which clip an animated model plays (Oberon's Animation component)."""
+    """Which clip an animated model plays: what Oberon's Inspector calls an
+    Animation. The model is the entity's `MeshRenderer.model(...)`; `clip`
+    names one of its animations (empty: the rest pose). `play_on_start`
+    plays it as the scene starts; off, the model holds the clip's first
+    frame until a script plays something. `root_motion` lets the clip's own
+    travel across the ground move the entity (through its character
+    controller, if it has one) instead of sliding the model away from it.
+    `graph` names an animation graph (`.anim.ron`) that picks the clips
+    from parameters scripts set; then `clip` only matters if it doesn't
+    load. `clip_files` lists keyframe clips (`.clip.ron`, see `at.Clip`)
+    played next to the model's clips by their file names; they animate the
+    entity's properties, so an entity without a model can have an
+    Animation with only clip files.
 
-    def __init__(
-        self,
-        clip: str = "",
-        speed: float = 1.0,
-        looping: bool = True,
-        play_on_start: bool = True,
-        root_motion: bool = False,
-        graph: str = "",
-        foot_ik: bool = False,
-        clip_files: List[str] = ...,
-    ) -> None: ...
+    ```python
+    robot = at.Entity("Robot").add(at.Transform()).add(
+    at.MeshRenderer.model("models/robot.glb")).add(at.Animation("Idle"))
+    hero.add(at.Animation(graph="anims/robot.anim.ron"))
+    door.add(at.Animation("door_open", play_on_start=False,
+    clip_files=["anims/door_open.clip.ron"]))
+    ```
+    """
+
+    def __init__(self, clip: str = "", speed: float = 1.0, looping: bool = True, play_on_start: bool = True, root_motion: bool = False, graph: str = "", foot_ik: bool = False, clip_files: list[str] = []) -> None:
+        """Creates an animation component."""
+        ...
+    @property
+    def clip_files(self) -> list[str]: ...
+    @property
+    def foot_ik(self) -> bool: ...
+    @property
+    def graph(self) -> str: ...
+    @property
+    def root_motion(self) -> bool: ...
     @property
     def clip(self) -> str: ...
-    @property
-    def clip_files(self) -> List[str]:
-        """Keyframe clips (``.clip.ron``) played next to the model's clips,
-        by their file names."""
-    @property
-    def foot_ik(self) -> bool:
-        """Whether the feet follow the ground (slopes, stairs)."""
-    @property
-    def graph(self) -> str:
-        """The animation graph (``.anim.ron``) picking the clips; empty
-        plays ``clip``."""
     @property
     def speed(self) -> float: ...
     @property
     def looping(self) -> bool: ...
     @property
     def play_on_start(self) -> bool: ...
-    @property
-    def root_motion(self) -> bool: ...
+    def __eq__(self, other: Any) -> bool: ...
+    def __repr__(self) -> str: ...
 
 class Clip:
-    """A keyframe clip (``.clip.ron``): tracks of keys animating entity
-    properties by path, with events. See ``at.Animation(clip_files=...)``."""
+    """A keyframe clip: tracks of keys that animate an entity's properties by
+    path (`transform.position`, `mesh_visual.color`,
+    `point_light.intensity`, `attributes.hp`, …), with events. Save it in
+    `anims/` as `<name>.clip.ron` and list it in an `at.Animation`'s
+    `clip_files`; it then plays by that name like a model's clip.
 
-    def __init__(self, length: float = 0.0, looping: bool = True) -> None: ...
+    Values are numbers, `(x, y, z)` vectors (rotations in degrees),
+    `(r, g, b, a)` colours or `True`/`False` (flags step). A key's `ease`
+    is how its value travels to the next key's: `"linear"` (the default),
+    `"step"`, `"smooth"`, or a tween curve such as `"out_cubic"`.
+    `target` names another entity to animate (a child, or any entity by
+    name); empty animates the entity playing the clip.
+
+    ```python
+    door = (at.Clip(looping=False)
+    .key("transform.rotation", 0.0, (0, 0, 0), ease="out_cubic", target="Panel")
+    .key("transform.rotation", 1.0, (0, 90, 0), target="Panel")
+    .event(1.0, "opened"))
+    door.save("anims/door_open.clip.ron")
+    ```
+    """
+
+    def __init__(self, length: float = 0.0, looping: bool = True) -> None:
+        """An empty clip. `length` is in seconds (0: up to the last key or
+        event); `looping=False` makes it always play once and hold its last
+        frame.
+        """
+        ...
     @staticmethod
-    def load(path: Union[str, "os.PathLike[str]"]) -> "Clip": ...
-    def key(
-        self,
-        prop: str,
-        time: float,
-        value: Union[float, bool, Tuple[float, float, float], Tuple[float, float, float, float]],
-        ease: str = "linear",
-        target: str = "",
-    ) -> "Clip": ...
-    def event(self, time: float, name: str) -> "Clip": ...
-    def save(self, path: Union[str, "os.PathLike[str]"]) -> None: ...
-    def to_ron(self) -> str: ...
-    def sample(self, prop: str, time: float, target: str = "") -> Any: ...
-    def keys(self, prop: str, target: str = "") -> List[Tuple[float, Any, str]]: ...
-    def problems(self) -> List[str]: ...
-    @staticmethod
-    def eases() -> List[str]: ...
+    def load(path: str) -> Clip:
+        """Reads a `.clip.ron` file."""
+        ...
+    def key(self, prop: str, time: float, value: Any, ease: str = "linear", target: str = "") -> Clip:
+        """Sets a key: `prop` (a property path) is `value` at `time` seconds,
+        going on to the next key with `ease`. A key already at that time is
+        replaced. Returns the clip, so calls chain.
+        """
+        ...
+    def event(self, time: float, name: str) -> Clip:
+        """Adds an event at `time` seconds: scripts hear
+        `"<Entity>:animation:<name>"` as the playhead passes it. Returns
+        the clip.
+        """
+        ...
+    def save(self, path: str) -> None:
+        """Writes the clip to `path` (a `.clip.ron` file; folders are made).
+        It plays by the file's name without `.clip.ron`.
+        """
+        ...
+    def to_ron(self) -> str:
+        """The file's text (what `save` writes)."""
+        ...
+    def sample(self, prop: str, time: float, target: str = "") -> Any:
+        """The value of `prop` (on `target`) at `time` seconds, as the engine
+        plays it; `None` without such a track.
+        """
+        ...
+    def keys(self, prop: str, target: str = "") -> list[tuple[float, Any, str]]:
+        """The keys of `prop` (on `target`): `(time, value, ease)` tuples."""
+        ...
     @property
-    def tracks(self) -> List[Tuple[str, str]]: ...
+    def tracks(self) -> list[tuple[str, str]]: ...
     @property
-    def events(self) -> List[Tuple[float, str]]: ...
+    def events(self) -> list[tuple[float, str]]: ...
     @property
     def length(self) -> float: ...
     @property
     def looping(self) -> bool: ...
     @property
     def duration(self) -> float: ...
+    def problems(self) -> list[str]:
+        """What's wrong with it (what `automata check` would say), as
+        sentences; empty when nothing is.
+        """
+        ...
+    @staticmethod
+    def eases() -> list[str]:
+        """Every ease's name."""
+        ...
+    def __eq__(self, other: Any) -> bool: ...
+    def __repr__(self) -> str: ...
 
 class Cutscene:
-    """A cutscene file (``.cutscene.ron``): camera shots, animation, keyframe
-    clips, sounds, videos, show/hide, events, subtitles, fades, weather,
-    letterbox bars and other cutscenes on one clock, bound to scene entities by name. Played by a
-    :class:`CutscenePlayer` or ``ctx.cutscene.play(path)``. Builders return
-    the cutscene, so calls chain."""
+    """A cutscene: tracks of camera shots, animation clips, keyframes,
+    sounds, video requests, show/hide keys, events, subtitles, fades,
+    weather, letterbox bars and other cutscenes, bound to scene entities by
+    name. Save it as `<name>.cutscene.ron` and
+    play it with a `CutscenePlayer` component or
+    `ctx.cutscene.play(path)`. Oberon's Timeline edits the same files.
 
-    def __init__(self, length: float = 0.0) -> None: ...
+    Each method adds an item to its track (making the track the first
+    time) and returns the cutscene, so calls chain:
+
+    ```python
+    intro = (at.Cutscene()
+    .fade(0.0, (0, 0, 0, 1)).fade(1.0, (0, 0, 0, 0), ease="out_quad")
+    .shot(0.0, eye=(0, 2, 8), target=(0, 1, 0))
+    .shot(3.0, eye=(4, 1.6, 3), target=(0, 1.4, 0), blend=1.5, ease="in_out_sine")
+    .play(0.5, "Hero", "Wave", fade=0.3)
+    .sound(0.0, "music/theme.ogg", fade_in=1.0, keep=True)
+    .subtitle(1.0, "intro.hello", 2.5)
+    .show(2.0, "Ghost")
+    .event(4.0, "door_slam")
+    .weather(2.0, "storm", fade=6.0)
+    .letterbox(0.0, 0.0).letterbox(1.0, 1.0, ease="in_out_sine")
+    .cutscene(5.0, "cutscenes/door_opens.cutscene.ron"))
+    intro.save("cutscenes/intro.cutscene.ron")
+    ```
+    """
+
+    def __init__(self, length: float = 0.0) -> None:
+        """An empty cutscene. `length` is in seconds (0: up to its last
+        item).
+        """
+        ...
     @staticmethod
-    def load(path: Union[str, "os.PathLike[str]"]) -> "Cutscene": ...
-    def shot(
-        self,
-        time: float,
-        eye: Vec3 = (0.0, 0.0, 0.0),
-        target: Vec3 = (0.0, 0.0, -1.0),
-        fov: float = 60.0,
-        through: str = "",
-        blend: float = 0.0,
-        ease: str = "linear",
-    ) -> "Cutscene": ...
-    def play(
-        self,
-        time: float,
-        entity: str,
-        clip: str = "",
-        state: str = "",
-        layer: str = "",
-        fade: float = 0.0,
-        speed: float = 1.0,
-        looping: bool = False,
-    ) -> "Cutscene": ...
-    def keyframes(self, clip: Clip, entity: str = "", start: float = 0.0) -> "Cutscene": ...
-    def sound(
-        self,
-        time: float,
-        sound: str,
-        volume: float = 1.0,
-        pitch: float = 1.0,
-        fade_in: float = 0.0,
-        fade_out: float = 0.0,
-        duration: float = 0.0,
-        looping: bool = False,
-        keep: bool = False,
-    ) -> "Cutscene": ...
-    def video(self, time: float, entity: str, op: str = "play") -> "Cutscene": ...
-    def show(self, time: float, entity: str) -> "Cutscene": ...
-    def hide(self, time: float, entity: str) -> "Cutscene": ...
-    def event(self, time: float, name: str) -> "Cutscene": ...
-    def subtitle(self, time: float, text: str, duration: float) -> "Cutscene": ...
-    def fade(
-        self, time: float, color: Tuple[float, float, float, float], ease: str = "linear"
-    ) -> "Cutscene": ...
-    def weather(self, time: float, preset: str, fade: float = 0.0) -> "Cutscene":
-        """At ``time`` the weather starts turning to ``preset`` over
-        ``fade`` seconds."""
+    def load(path: str) -> Cutscene:
+        """Reads a `.cutscene.ron` file."""
         ...
-    def weather_at(
-        self, time: float, base: Union[str, Dict[str, Any], None] = None
-    ) -> Optional[Dict[str, Any]]:
-        """The weather the cues make at ``time``, from ``base`` (clear when
-        omitted); ``None`` without weather cues."""
+    def shot(self, time: float, eye: Vec3 = (0.0, 0.0, 0.0), target: Vec3 = (0.0, 0.0, -1.0), fov: float = 60.0, through: str = "", blend: float = 0.0, ease: str = "linear") -> Cutscene:
+        """A camera shot from `time`: from `eye` looking at `target` with a
+        `fov`° field of view, or through the entity `through` (its Camera
+        3D, or from it along its -Z axis). `blend` seconds travel from the
+        previous shot along `ease` (0 cuts).
+        """
         ...
-    def letterbox(self, time: float, amount: float, ease: str = "linear") -> "Cutscene":
-        """At ``time`` the cinema bars are ``amount`` (0 to 1) of the way in,
-        travelling to the next key along ``ease``."""
+    def play(self, time: float, entity: str, clip: str = "", state: str = "", layer: str = "", fade: float = 0.0, speed: float = 1.0, looping: bool = False) -> Cutscene:
+        """`entity` plays `clip` from `time` (or goes to its animation
+        graph's `state`, on `layer`), crossfading over `fade` seconds.
+        """
         ...
-    def cutscene(self, start: float, file: str) -> "Cutscene":
-        """Plays the cutscene in ``file`` from ``start``, on this one's clock."""
+    def keyframes(self, clip: Clip, entity: str = "", start: float = 0.0) -> Cutscene:
+        """A keyframe clip (`at.Clip`) played from `start` seconds: its tracks
+        with an empty target animate `entity`, the others name their own
+        (bone tracks don't play in cutscenes).
+        """
         ...
-    def letterbox_at(self, time: float) -> float: ...
-    def expanded(
-        self, folder: Union[str, "os.PathLike[str]", None] = None
-    ) -> Tuple["Cutscene", List[str]]:
-        """The cutscene as it plays, inner cutscenes read (relative to
-        ``folder``) and joined in, and what went wrong."""
+    def sound(self, time: float, sound: str, volume: float = 1.0, pitch: float = 1.0, fade_in: float = 0.0, fade_out: float = 0.0, duration: float = 0.0, looping: bool = False, keep: bool = False) -> Cutscene:
+        """A sound from `time` (relative to the scene's folder). `duration`
+        stops it after that many seconds (0: when it ends, or the cutscene
+        does); `keep=True` lets it carry on after the cutscene (music).
+        """
         ...
-    def save(self, path: Union[str, "os.PathLike[str]"]) -> None: ...
-    def to_ron(self) -> str: ...
-    def fade_at(self, time: float) -> Optional[Tuple[float, float, float, float]]: ...
-    def subtitle_at(self, time: float) -> Optional[str]: ...
-    def problems(self) -> List[str]: ...
+    def video(self, time: float, entity: str, op: str = "play") -> Cutscene:
+        """At `time`, `entity`'s Video Player does `op`: `"play"`, `"pause"`,
+        `"resume"` or `"stop"`.
+        """
+        ...
+    def show(self, time: float, entity: str) -> Cutscene:
+        """Shows `entity` from `time`."""
+        ...
+    def hide(self, time: float, entity: str) -> Cutscene:
+        """Hides `entity` (and what's attached under it) from `time`."""
+        ...
+    def event(self, time: float, name: str) -> Cutscene:
+        """An event at `time`: scripts hear `cutscene:<name>`."""
+        ...
+    def subtitle(self, time: float, text: str, duration: float) -> Cutscene:
+        """A subtitle from `time` for `duration` seconds: a key of the
+        project's string tables (`ctx.tr`), or the text itself.
+        """
+        ...
+    def fade(self, time: float, color: tuple[float, float, float, float], ease: str = "linear") -> Cutscene:
+        """A fade key: at `time` the screen is covered by `color` (RGBA; alpha
+        0 is clear, 1 covered), travelling to the next key along `ease`.
+        """
+        ...
+    def weather(self, time: float, preset: str, fade: float = 0.0) -> Cutscene:
+        """A weather cue: at `time` the scene's weather starts turning to
+        `preset` (`"clear"`, `"rain"`, `"storm"`, `"snow"`, `"sandstorm"`,
+        `"fog"` or `"windy"`), taking `fade` seconds.
+        """
+        ...
+    def letterbox(self, time: float, amount: float, ease: str = "linear") -> Cutscene:
+        """A letterbox key: at `time` the cinema bars are `amount` of the way
+        in (0 none, 1 a 2.39:1 picture), travelling to the next key along
+        `ease`. They're drawn under the subtitles.
+        """
+        ...
+    def cutscene(self, start: float, file: str) -> Cutscene:
+        """Another cutscene, played from `start` on this one's clock: its
+        shots, sounds, events and the rest happen as if they were this
+        one's, moved `start` seconds on; skipping lands its end too.
+        `file` is relative to the scene's folder, like a Cutscene Player's.
+        """
+        ...
+    def letterbox_at(self, time: float) -> float:
+        """How far the letterbox bars are in at `time` (0 to 1)."""
+        ...
+    def expanded(self, folder: str | None = None) -> tuple[Cutscene, list[str]]:
+        """The cutscene as it plays, with its inner cutscenes read and joined
+        in (their files relative to `folder`; the asset root when omitted),
+        and a list of what went wrong (missing files, a cutscene inside
+        itself...). Its `fade_at`, `letterbox_at`, `subtitle_at` and
+        `duration` are what a player sees.
+        """
+        ...
+    def weather_at(self, time: float, base: Any | None = None) -> dict[Any, Any] | None:
+        """The weather its cues make at `time` (a dict of weather fields),
+        starting from `base` (a preset name or fields dict; clear when
+        omitted). `None` without weather cues.
+        """
+        ...
+    def save(self, path: str) -> None:
+        """Writes the cutscene to `path` (a `.cutscene.ron` file; folders are
+        made).
+        """
+        ...
+    def to_ron(self) -> str:
+        """The file's text (what `save` writes)."""
+        ...
     @property
     def length(self) -> float: ...
     @length.setter
@@ -1861,21 +2497,38 @@ class Cutscene:
     @property
     def duration(self) -> float: ...
     @property
-    def tracks(self) -> List[Tuple[str, str]]: ...
+    def tracks(self) -> list[tuple[str, str]]: ...
     @property
-    def entities(self) -> List[str]: ...
+    def entities(self) -> list[str]: ...
+    def fade_at(self, time: float) -> tuple[float, float, float, float] | None:
+        """The fade covering the screen at `time` (RGBA), or `None`."""
+        ...
+    def subtitle_at(self, time: float) -> str | None:
+        """The subtitle showing at `time`, or `None`."""
+        ...
+    def problems(self) -> list[str]:
+        """What's wrong with it (what `automata check` would say), as
+        sentences; empty when nothing is.
+        """
+        ...
+    def __eq__(self, other: Any) -> bool: ...
+    def __repr__(self) -> str: ...
 
 class CutscenePlayer:
-    """Plays a cutscene file (Oberon's Cutscene Player component): on
-    start, or when a script calls ``ctx.cutscene.play``."""
+    """Plays a cutscene file: with the scene (`play_on_start=True`) or when a
+    script asks (`ctx.cutscene.play(file)` plays it on this entity). The
+    player can skip it (Enter, Space, a gamepad's Start or A) while
+    `skippable`; while it plays, `hold_input` keeps the input from scripts
+    and the built-in controls.
 
-    def __init__(
-        self,
-        file: str,
-        play_on_start: bool = False,
-        skippable: bool = True,
-        hold_input: bool = True,
-    ) -> None: ...
+    ```python
+    at.Entity("Intro").add(at.CutscenePlayer("cutscenes/intro.cutscene.ron", play_on_start=True))
+    ```
+    """
+
+    def __init__(self, file: str, play_on_start: bool = False, skippable: bool = True, hold_input: bool = True) -> None:
+        """Creates a cutscene player."""
+        ...
     @property
     def file(self) -> str: ...
     @property
@@ -1884,24 +2537,49 @@ class CutscenePlayer:
     def skippable(self) -> bool: ...
     @property
     def hold_input(self) -> bool: ...
+    def __repr__(self) -> str: ...
 
 class Hidden:
-    """Starts the entity hidden: not drawn and not seen by physics queries
-    until a script (``view.visible = True``) or a cutscene shows it."""
+    """Keeps an entity (and what's attached under it) out of the picture and
+    out of raycasts and other physics queries; its colliders still block.
+    Scripts show it with `entity.visible = True`, cutscenes with a
+    Visibility track.
 
-    def __init__(self) -> None: ...
+    ```python
+    at.Entity("Ghost").add(at.MeshRenderer.cube()).add(at.Hidden())
+    ```
+    """
+
+    def __init__(self) -> None:
+        """The marker."""
+        ...
+    def __repr__(self) -> str: ...
 
 class FrameCutscene:
-    """``ctx.cutscene``: the cutscene playing, and play/skip/stop requests
-    (applied after the callback)."""
+    """`ctx.cutscene` in the update callback: the cutscene playing (as of the
+    start of the frame), its fade and subtitle, recent news, and requests
+    to play, skip or stop (applied after the callback).
 
-    def play(self, path: str, skippable: bool = True, hold_input: bool = True) -> None: ...
-    def skip(self) -> None: ...
-    def stop(self) -> None: ...
+    News is `(seq, path, channel)`: `channel` is `"started"`, an event's
+    name, `"skipped"`, `"stopped"` or `"finished"`; `seq` grows, so keep the
+    last one you handled.
+    """
+
+    def play(self, path: str, skippable: bool = True, hold_input: bool = True) -> None:
+        """Plays the cutscene file `path` (stopping any playing). Raises when
+        the file is missing or isn't a cutscene.
+        """
+        ...
+    def skip(self) -> Any:
+        """Jumps the playing cutscene to its end state."""
+        ...
+    def stop(self) -> Any:
+        """Stops the playing cutscene where it is."""
+        ...
     @property
     def playing(self) -> bool: ...
     @property
-    def path(self) -> Optional[str]: ...
+    def path(self) -> str | None: ...
     @property
     def time(self) -> float: ...
     @property
@@ -1911,36 +2589,39 @@ class FrameCutscene:
     @property
     def holds_input(self) -> bool: ...
     @property
-    def fade(self) -> Optional[Tuple[float, float, float, float]]: ...
+    def fade(self) -> tuple[float, float, float, float] | None: ...
     @property
-    def subtitle(self) -> Optional[str]: ...
+    def subtitle(self) -> str | None: ...
     @property
     def letterbox(self) -> float: ...
     @property
-    def news(self) -> List[Tuple[int, str, str]]:
-        """Recent news as ``(seq, path, what)``: ``started``, an event's
-        name, ``skipped``, ``stopped``, ``finished``. Numbers grow, so
-        keep the last you handled."""
+    def news(self) -> list[tuple[int, str, str]]: ...
+    def __repr__(self) -> str: ...
 
 class FrameWeather:
-    """``ctx.weather``: the scene's weather now and where it's heading, and
-    fades to another (applied after the callback)."""
+    """`ctx.weather`: the scene's weather now (as of the start of the frame)
+    and where it's heading, and changes to it (applied after the
+    callback).
+    """
 
-    def set(
-        self, preset: "str | Weather | None" = None, fade: float = 0.0, **fields: Any
-    ) -> None:
-        """Fades to ``preset`` (``"clear"``, ``"rain"``, ``"storm"``,
-        ``"snow"``, ``"sandstorm"``, ``"fog"``, ``"windy"``, or an
-        :class:`Weather`) over ``fade`` seconds, with ``fields`` set over
-        it; no preset changes the weather it's heading to."""
-    def clear(self, fade: float = 0.0) -> None: ...
+    def set(self, preset: Any | None = None, fade: float = 0.0, **fields: Any) -> None:
+        """Fades the weather to the preset `preset` (``"clear"``, ``"rain"``,
+        ``"storm"``, ``"snow"``, ``"sandstorm"``, ``"fog"``, ``"windy"``)
+        over `fade` seconds, with any fields given as keywords set over it
+        (``ctx.weather.set("rain", fade=5, wetness=0.3)``). Without a
+        preset, the fields change the weather it's heading to.
+        `preset` may also be an `at.Weather`.
+        """
+        ...
+    def clear(self, fade: float = 0.0) -> None:
+        """Fades to clear skies over `fade` seconds."""
+        ...
     @property
-    def current(self) -> dict[str, Any]:
-        """The weather now, plus ``flash`` and ``gust``."""
+    def current(self) -> dict[Any, Any]: ...
     @property
-    def target(self) -> dict[str, Any]: ...
+    def target(self) -> dict[Any, Any]: ...
     @property
-    def preset(self) -> Optional[str]: ...
+    def preset(self) -> str | None: ...
     @property
     def fade_left(self) -> float: ...
     @property
@@ -1948,19 +2629,31 @@ class FrameWeather:
     @property
     def strikes(self) -> int: ...
     @staticmethod
-    def presets() -> list[str]: ...
+    def presets() -> list[str]:
+        """The preset names."""
+        ...
     @staticmethod
-    def fields() -> list[str]: ...
+    def fields() -> list[str]:
+        """The field names a weather has."""
+        ...
+    def __repr__(self) -> str: ...
 
 class Weather:
-    """A weather: rain, snow, dust, wetness, snow cover, wind, gusts,
-    clouds, haze (and its colour), fog banks, dimming and lightning, each
-    0 to 1. ``Weather("storm", lightning=0.2)``; immutable (``replace``
-    makes a changed copy)."""
+    """A weather: how much rain, snow, dust, wetness, snow cover, wind,
+    gusts, clouds, haze (and its colour), fog banks, dimming and lightning
+    there is, each 0 (none) to 1. Made from a preset with fields set over
+    it, or from a dict; immutable (`replace` makes a changed copy). Taken
+    wherever a weather is: `at.Environment(weather=...)`,
+    `ctx.weather.set(...)`, `Cutscene.weather_at(base=...)`.
 
-    def __init__(
-        self, preset: "str | Weather | Dict[str, Any] | None" = None, **fields: Any
-    ) -> None: ...
+    ```python
+    squall = at.Weather("storm", lightning=0.2, haze=0.3)
+    squall.rain            # 1.0
+    squall.preset          # None: it isn't exactly a preset any more
+    ctx.weather.set(squall, fade=8)
+    ```
+    """
+
     rain: float
     snow: float
     dust: float
@@ -1974,68 +2667,106 @@ class Weather:
     fog_noise: float
     dim: float
     lightning: float
+    def __init__(self, preset: Any | None = None, **fields: Any) -> None:
+        """`preset` is a preset's name, a dict of fields, another `Weather`,
+        or `None` (clear skies); keywords set fields over it.
+        """
+        ...
+    def __getattr__(self, name: str) -> Any:
+        """A field by name: `w.rain`, `w.haze_color` (an `(r, g, b)`)."""
+        ...
     @property
-    def preset(self) -> Optional[str]:
-        """The preset it is exactly, or ``None``."""
+    def preset(self) -> str | None: ...
     @property
     def is_clear(self) -> bool: ...
-    def replace(self, **fields: Any) -> "Weather": ...
-    def lerp(self, other: "Weather", t: float) -> "Weather": ...
-    def to_dict(self) -> Dict[str, Any]: ...
+    def replace(self, **fields: Any) -> Weather:
+        """A copy with the fields given as keywords changed."""
+        ...
+    def lerp(self, other: Weather, t: float) -> Weather:
+        """The weather `t` (0 to 1) of the way to `other` (straight, not
+        eased; a haze colour fades in from nothing).
+        """
+        ...
+    def to_dict(self) -> dict[Any, Any]:
+        """Its fields as a dict."""
+        ...
     @staticmethod
-    def presets() -> List[str]: ...
+    def presets() -> list[str]:
+        """The preset names."""
+        ...
     @staticmethod
-    def fields() -> List[str]: ...
+    def fields() -> list[str]:
+        """The field names."""
+        ...
+    def __repr__(self) -> str: ...
 
 class FogVolume:
-    """A box of fog, ``size`` metres across around the entity (scaled by
-    its transform), ``density`` fog per metre inside, thinning toward its
-    top by ``falloff``."""
+    """A box of fog placed in the scene (a misty hollow, steam over a pool, a
+    smoky room): `size` metres across, centred on the entity (scaled by its
+    transform), `density` fog per metre inside, lit by the scene's ambient
+    light, thinning toward its top by `falloff` (0 even, 1 gone at the top).
 
-    def __init__(
-        self,
-        size: tuple[float, float, float] = (10.0, 3.0, 10.0),
-        density: float = 0.15,
-        color: tuple[float, float, float] = (0.75, 0.78, 0.82),
-        falloff: float = 0.5,
-        enabled: bool = True,
-    ) -> None: ...
+    ```python
+    at.Entity("Hollow mist").add(at.Transform(position=(0, 1, 0))).add(
+    at.FogVolume(size=(20, 3, 20), density=0.2))
+    ```
+    """
+
+    def __init__(self, size: Vec3 = (10.0, 3.0, 10.0), density: float = 0.15, color: Vec3 = (0.75, 0.78, 0.82), falloff: float = 0.5, enabled: bool = True) -> None: ...
     @property
-    def size(self) -> tuple[float, float, float]: ...
+    def size(self) -> Vec3: ...
     @property
     def density(self) -> float: ...
     @property
-    def color(self) -> tuple[float, float, float]: ...
+    def color(self) -> Vec3: ...
     @property
     def falloff(self) -> float: ...
     @property
     def enabled(self) -> bool: ...
+    def __repr__(self) -> str: ...
 
 class Attach:
-    """Follows a bone of another entity's animated model: a sword in a
-    hand, a hat on a head. The entity's ``Transform`` is its offset in the
-    bone's space."""
+    """Follows a bone of another entity's animated model: a sword in a hand,
+    a hat on a head. The entity's `Transform` is then where it sits in the
+    bone's space; it keeps its own size.
 
-    def __init__(self, to: str, bone: str = "") -> None: ...
+    ```python
+    sword = at.Entity("Sword").add(at.Transform(rotation=...)).add(
+    at.MeshRenderer.model("models/sword.glb")).add(at.Attach("Robot", "Palm2.R"))
+    ```
+    """
+
+    def __init__(self, to: str, bone: str = "") -> None:
+        """Follows `bone` of the entity named `to` (no bone: the entity itself)."""
+        ...
     @property
     def to(self) -> str: ...
     @property
     def bone(self) -> str: ...
+    def __eq__(self, other: Any) -> bool: ...
+    def __repr__(self) -> str: ...
 
 class NavAgent:
-    """Finds its own way around the navigation mesh (Oberon's Nav Agent).
-    Scripts send it somewhere with ``entity.nav.go(target)``."""
+    """An entity that finds its own way around the navigation mesh (what
+    Oberon's Inspector calls a Nav Agent). Scripts send it somewhere with
+    `entity.nav.go(target)`; it walks the shortest way, steering round
+    corners and other agents and taking jump links. With a
+    `CharacterController` it moves through the controller (and falls);
+    otherwise it glides `hover` metres above the mesh.
 
-    def __init__(
-        self,
-        speed: float = 3.5,
-        acceleration: float = 12.0,
-        radius: float = 0.4,
-        hover: float = 0.0,
-        stop_distance: float = 0.1,
-        avoid: bool = True,
-        turn: bool = True,
-    ) -> None: ...
+    ```python
+    at.Entity("Robot").add(at.Transform()).add(at.NavAgent(speed=3.0, radius=0.4))
+    ```
+    """
+
+    def __init__(self, speed: float = 3.5, acceleration: float = 12.0, radius: float = 0.4, hover: float = 0.0, stop_distance: float = 0.1, avoid: bool = True, turn: bool = True) -> None:
+        """`speed` is the top speed (m/s), `acceleration` how quickly it gets
+        there and turns (m/s²), `radius` the room it takes among other
+        agents (m), `hover` how high a non-character floats above the
+        mesh (m), `stop_distance` how near counts as arrived (m); `avoid`
+        steers clear of other agents and `turn` faces where it's going.
+        """
+        ...
     @property
     def speed(self) -> float: ...
     @property
@@ -2050,18 +2781,25 @@ class NavAgent:
     def avoid(self) -> bool: ...
     @property
     def turn(self) -> bool: ...
+    def __eq__(self, other: Any) -> bool: ...
+    def __repr__(self) -> str: ...
 
 class Ragdoll:
-    """An animated model that can go limp (Oberon's Ragdoll). Scripts
-    switch it with ``entity.ragdoll.on()`` / ``off()``."""
+    """An animated model that can go limp (what Oberon's Inspector calls a
+    Ragdoll): physics throws its skeleton about, one capsule per big bone
+    joined at the knees, elbows, hips and so on, worked out from the
+    model. Switching it off blends back to the animation over
+    `blend_time` seconds, the entity standing where the hips came down.
 
-    def __init__(
-        self,
-        active: bool = False,
-        mass: float = 70.0,
-        stiffness: float = 0.0,
-        blend_time: float = 0.5,
-    ) -> None: ...
+    `active` starts it limp, `mass` is the whole body's (kg), `stiffness`
+    (0 to 1) how hard the joints hold the pose it had when it went limp.
+
+    ```python
+    at.Entity("Robot").add(at.MeshRenderer.model("robot.glb")).add(at.Animation("Idle")).add(at.Ragdoll(mass=80))
+    ```
+    """
+
+    def __init__(self, active: bool = False, mass: float = 70.0, stiffness: float = 0.0, blend_time: float = 0.5) -> None: ...
     @property
     def active(self) -> bool: ...
     @property
@@ -2070,19 +2808,19 @@ class Ragdoll:
     def stiffness(self) -> float: ...
     @property
     def blend_time(self) -> float: ...
+    def __eq__(self, other: Any) -> bool: ...
+    def __repr__(self) -> str: ...
 
 class SpriteClip:
-    """A named run of sprite-sheet frames ``first..=last`` played at
-    ``fps`` (``looping=False`` holds the last frame)."""
+    """A named run of sprite-sheet frames, ``first`` to ``last`` (inclusive),
+    played at ``fps``; ``looping=False`` holds the last frame.
 
-    def __init__(
-        self,
-        name: str,
-        first: int = 0,
-        last: Optional[int] = None,
-        fps: float = 10.0,
-        looping: bool = True,
-    ) -> None: ...
+    ```python
+    at.SpriteClip("run", 4, 9, fps=12)
+    ```
+    """
+
+    def __init__(self, name: str, first: int = 0, last: int | None = None, fps: float = 10.0, looping: bool = True) -> None: ...
     @property
     def name(self) -> str: ...
     @property
@@ -2093,33 +2831,37 @@ class SpriteClip:
     def fps(self) -> float: ...
     @property
     def looping(self) -> bool: ...
+    def __eq__(self, other: Any) -> bool: ...
+    def __repr__(self) -> str: ...
 
 class Sprite:
-    """A 2D image on the entity (optionally a sprite sheet of
-    ``columns x rows`` frames animated by ``clips``). Scripts play clips
-    with ``entity.sprite.play("run")``."""
+    """A 2D image on the entity: centred on its position, turned by its Z
+    rotation, ``size`` world units (times its scale). Empty ``image`` draws
+    a plain ``color`` rectangle.
 
-    def __init__(
-        self,
-        image: str = "",
-        size: tuple[float, float] = (1.0, 1.0),
-        color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0),
-        flip_x: bool = False,
-        flip_y: bool = False,
-        pixelated: bool = True,
-        layer: int = 0,
-        columns: int = 1,
-        rows: int = 1,
-        frame: int = 0,
-        clips: List[SpriteClip] = ...,
-        play: str = "",
-    ) -> None: ...
+    A sprite sheet is ``columns × rows`` equal frames (counted left to
+    right, top to bottom); ``frame`` picks one and ``clips`` animate them —
+    ``play`` names the clip that starts on its own, and behaviour scripts
+    switch with ``entity.sprite.play("run")``.
+
+    ``layer`` orders sprites (higher draws on top, then higher Z);
+    ``pixelated`` keeps pixel art crisp. Sprites draw through the scene's
+    ``Camera2D``.
+
+    ```python
+    at.Entity("Hero").add(at.Transform(position=(0, 2, 0))).add(
+    at.Sprite("art/hero.png", columns=4, rows=2, play="idle",
+    clips=[at.SpriteClip("idle", 0, 3, fps=6), at.SpriteClip("run", 4, 7, fps=12)]))
+    ```
+    """
+
+    def __init__(self, image: str = "", size: Vec2 = (1.0, 1.0), color: Any = (1.0, 1.0, 1.0, 1.0), flip_x: bool = False, flip_y: bool = False, pixelated: bool = True, layer: int = 0, columns: int = 1, rows: int = 1, frame: int = 0, clips: list[Any] = [], play: str = "") -> None: ...
     @property
     def image(self) -> str: ...
     @property
-    def size(self) -> tuple[float, float]: ...
+    def size(self) -> Vec2: ...
     @property
-    def color(self) -> tuple[float, float, float, float]: ...
+    def color(self) -> Any: ...
     @property
     def flip_x(self) -> bool: ...
     @property
@@ -2135,137 +2877,196 @@ class Sprite:
     @property
     def frame(self) -> int: ...
     @property
-    def clips(self) -> List[SpriteClip]: ...
+    def clips(self) -> list[SpriteClip]: ...
     @property
     def play(self) -> str: ...
+    def __eq__(self, other: Any) -> bool: ...
+    def __repr__(self) -> str: ...
 
 class AutoTile:
-    """16 tileset tiles from ``first`` painted as one; each cell picks its
-    tile from its neighbours (mask up 1, right 2, down 4, left 8). With
-    ``rules`` (a ``.rules.ron`` file) it's a rule tile instead."""
+    """16 tiles of a tileset painted as one: each cell picks its tile from
+    which neighbours (up, right, down, left) hold the same auto-tile. The
+    tiles follow each other from ``first``, ordered by the neighbour mask
+    ``up·1 + right·2 + down·4 + left·8``.
+
+    With ``rules`` (a ``.rules.ron`` file, see ``TileRules``) it's a rule
+    tile instead: 8-neighbour patterns, the 47-tile blob set, random
+    variants and animation.
+    """
 
     def __init__(self, name: str, first: int = 0, rules: str = "") -> None: ...
+    @property
+    def rules(self) -> str: ...
     @property
     def name(self) -> str: ...
     @property
     def first(self) -> int: ...
-    @property
-    def rules(self) -> str: ...
+    def __repr__(self) -> str: ...
 
 class TileRule:
-    """A pattern over a cell's 8 neighbours (three rows, top first; ``#``
-    same, ``.`` not, ``?`` either) and the tiles it shows."""
+    """One rule of a ``TileRules``: a ``pattern`` over a cell's 8 neighbours,
+    three rows of three, top first. ``#`` means that neighbour holds the
+    same rule tile, ``.`` that it doesn't and ``?`` either; the middle is
+    the cell itself. A matching rule shows one of ``tiles`` (tileset tiles
+    counting from 0): picked at random by ``weights`` but always the same
+    for a cell, or with ``fps`` played as an animation. ``turns`` also
+    matches the pattern turned (each quarter turn clockwise) and
+    ``mirror`` mirrored left to right; the tile is drawn turned to match.
 
-    def __init__(
-        self,
-        pattern: List[str],
-        tiles: List[int],
-        weights: List[float] = ...,
-        fps: float = 0.0,
-        turns: bool = False,
-        mirror: bool = False,
-    ) -> None: ...
+    ```python
+    at.TileRule(["?.?", "#*#", "?#?"], [1, 2, 3], weights=[6, 1, 1])
+    ```
+    """
+
+    def __init__(self, pattern: list[str], tiles: list[int], weights: list[float] = [], fps: float = 0.0, turns: bool = False, mirror: bool = False) -> None: ...
     @property
-    def pattern(self) -> List[str]: ...
+    def pattern(self) -> list[str]: ...
     @property
-    def tiles(self) -> List[int]: ...
+    def tiles(self) -> list[int]: ...
     @property
-    def weights(self) -> List[float]: ...
+    def weights(self) -> list[float]: ...
     @property
     def fps(self) -> float: ...
     @property
     def turns(self) -> bool: ...
     @property
     def mirror(self) -> bool: ...
+    def __eq__(self, other: Any) -> bool: ...
+    def __repr__(self) -> str: ...
 
 class TileRules:
-    """A rule tile's rules (a ``.rules.ron`` file); first match wins."""
+    """A rule tile's rules, saved as a ``.rules.ron`` file next to the
+    tileset and used by ``AutoTile(name, rules="ground.rules.ron")``. The
+    first rule that matches a cell's neighbours picks its tile;
+    ``fallback`` shows when none does. ``edges_join`` counts the outside of
+    the map as the same tile.
 
-    def __init__(
-        self,
-        name: str,
-        rules: List[TileRule] = ...,
-        fallback: Optional[int] = None,
-        edges_join: bool = False,
-    ) -> None: ...
+    ```python
+    at.TileRules.blob47("Ground", first=0).save("tiles/ground.rules.ron")
+    at.TileRules.animated("Water", [40, 41, 42, 43], fps=6)
+    ```
+    """
+
+    def __init__(self, name: str, rules: list[Any] = [], fallback: int | None = None, edges_join: bool = False) -> None: ...
     @staticmethod
-    def blob47(name: str, first: int = 0) -> "TileRules": ...
+    def blob47(name: str, first: int = 0) -> TileRules:
+        """The 47-tile blob set: tile ``first + i`` for the ``i``-th of
+        ``TileRules.blob47_masks()``, so every cell gets its edges and
+        inner corners.
+        """
+        ...
     @staticmethod
-    def blob47_masks() -> List[int]: ...
+    def blob47_masks() -> list[int]:
+        """The blob set's 47 neighbour masks in tile order (N 1, NE 2, E 4,
+        SE 8, S 16, SW 32, W 64, NW 128; a corner counts only with both its
+        sides).
+        """
+        ...
     @staticmethod
-    def random(name: str, tiles: List[int], weights: List[float] = ...) -> "TileRules": ...
+    def random(name: str, tiles: list[int], weights: list[float] = []) -> TileRules:
+        """One rule that picks among ``tiles`` at random by ``weights``."""
+        ...
     @staticmethod
-    def animated(name: str, tiles: List[int], fps: float = 6.0) -> "TileRules": ...
+    def animated(name: str, tiles: list[int], fps: float = 6.0) -> TileRules:
+        """One rule that plays ``tiles`` at ``fps``."""
+        ...
     @staticmethod
-    def load(path: Union[str, "os.PathLike[str]"]) -> "TileRules": ...
-    def save(self, path: Union[str, "os.PathLike[str]"]) -> None: ...
+    def load(path: str) -> TileRules:
+        """Reads a ``.rules.ron`` file."""
+        ...
+    def save(self, path: str) -> None:
+        """Writes the rules as a ``.rules.ron`` file."""
+        ...
     @property
     def name(self) -> str: ...
     @property
-    def rules(self) -> List[TileRule]: ...
+    def rules(self) -> list[TileRule]: ...
     @property
-    def fallback(self) -> Optional[int]: ...
+    def fallback(self) -> int | None: ...
     @property
     def edges_join(self) -> bool: ...
-    def tiles(self) -> List[int]: ...
-    def resolve(
-        self,
-        neighbours: List[bool],
-        at: tuple[int, int] = (0, 0),
-        time: float = 0.0,
-    ) -> Optional[tuple[int, bool, bool, bool]]: ...
+    def tiles(self) -> list[int]:
+        """Every tile the rules can show."""
+        ...
+    def resolve(self, neighbours: tuple[bool, ...], at: tuple[int, int] = (0, 0), time: float = 0.0) -> tuple[int, bool, bool, bool] | None:
+        """The tile and its turn for a cell whose ``neighbours`` (8 bools, top
+        row left to right, then left, right, then the bottom row) hold the
+        same tile: ``(tile, flip_x, flip_y, rotate)``, or None.
+        """
+        ...
+    def __eq__(self, other: Any) -> bool: ...
+    def __repr__(self) -> str: ...
 
 class Tilemap:
-    """A grid of tiles from one tileset image; cell 0 is empty, ``n`` tile
-    ``n - 1``, ``-n`` auto-tile ``n - 1``. Edits return a changed copy."""
+    """A grid of tiles cut from one ``tileset`` image (``columns × rows``
+    tiles), ``width × height`` cells of ``tile_size`` world units starting
+    at the entity's position (the bottom-left corner) and growing right and
+    up. Solid for 2D physics while ``collide`` is on.
 
-    def __init__(
-        self,
-        width: int = 16,
-        height: int = 9,
-        tileset: str = "",
-        columns: int = 1,
-        rows: int = 1,
-        tile_size: float = 1.0,
-        autotiles: List[AutoTile] = ...,
-        color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0),
-        pixelated: bool = True,
-        layer: int = 0,
-        collide: bool = True,
-        collision_layer: str = "",
-        one_way: List[int] = ...,
-    ) -> None: ...
+    A cell is 0 (empty), ``n`` (tileset tile ``n - 1``, counting left to
+    right, top to bottom) or ``-n`` (auto-tile ``n - 1``: edges and corners
+    picked from the neighbours). Edits return a changed copy:
+
+    ```python
+    level = at.Tilemap.from_rows(
+    ["..........",
+    "....##....",
+    "##########"],
+    legend={"#": -1}, tileset="art/tiles.png", columns=8, rows=4,
+    autotiles=[at.AutoTile("Ground", first=16)])
+    level = level.set(0, 2, 5)
+    ```
+    """
+
+    def __init__(self, width: int = 16, height: int = 9, tileset: str = "", columns: int = 1, rows: int = 1, tile_size: float = 1.0, autotiles: list[Any] = [], color: Any = (1.0, 1.0, 1.0, 1.0), pixelated: bool = True, layer: int = 0, collide: bool = True, collision_layer: str = "", one_way: list[int] = []) -> None: ...
     @staticmethod
-    def from_rows(
-        rows_text: List[str],
-        legend: Dict[str, int],
-        tileset: str = "",
-        columns: int = 1,
-        rows: int = 1,
-        tile_size: float = 1.0,
-        autotiles: List[AutoTile] = ...,
-        color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0),
-        pixelated: bool = True,
-        layer: int = 0,
-        collide: bool = True,
-        collision_layer: str = "",
-        one_way: List[int] = ...,
-    ) -> "Tilemap": ...
-    def get(self, x: int, y: int) -> int: ...
-    def tile_at(self, x: int, y: int) -> Optional[int]: ...
-    def set(
-        self, x: int, y: int, value: int, flip_x: bool = False, flip_y: bool = False,
-        rotate: bool = False,
-    ) -> "Tilemap": ...
-    def fill(
-        self, start: tuple[int, int], end: tuple[int, int], value: int, flip_x: bool = False,
-        flip_y: bool = False, rotate: bool = False,
-    ) -> "Tilemap": ...
-    def orientation_at(self, x: int, y: int) -> tuple[bool, bool, bool]: ...
-    def region(self, start: tuple[int, int], end: tuple[int, int]) -> list[list[int]]: ...
-    def stamp(self, at: tuple[int, int], rows: list[list[int]]) -> "Tilemap": ...
-    def resize(self, width: int, height: int) -> "Tilemap": ...
-    def cell_at(self, x: float, y: float) -> tuple[int, int]: ...
+    def from_rows(rows_text: list[str], legend: dict[str, int], tileset: str = "", columns: int = 1, rows: int = 1, tile_size: float = 1.0, autotiles: list[Any] = [], color: Any = (1.0, 1.0, 1.0, 1.0), pixelated: bool = True, layer: int = 0, collide: bool = True, collision_layer: str = "", one_way: list[int] = []) -> Tilemap:
+        """A map drawn as text, top row first; each character is looked up in
+        ``legend`` (anything missing is empty). Other keywords as for
+        ``Tilemap(...)``.
+        """
+        ...
+    def get(self, x: int, y: int) -> int:
+        """The cell at ``(x, y)`` (0 outside the map); a flipped or turned
+        tile reads as its tile (``orientation_at`` says how it's turned).
+        """
+        ...
+    def tile_at(self, x: int, y: int) -> int | None:
+        """The tileset tile cell ``(x, y)`` shows, auto-tiles worked out
+        (None when empty).
+        """
+        ...
+    def set(self, x: int, y: int, value: int, flip_x: bool = False, flip_y: bool = False, rotate: bool = False) -> Tilemap:
+        """A copy with cell ``(x, y)`` set to ``value``: a tile mirrored with
+        ``flip_x`` / ``flip_y`` and then turned a quarter turn clockwise
+        with ``rotate`` (auto-tiles aren't turned).
+        """
+        ...
+    def fill(self, start: tuple[int, int], end: tuple[int, int], value: int, flip_x: bool = False, flip_y: bool = False, rotate: bool = False) -> Tilemap:
+        """A copy with every cell from ``start`` to ``end`` (inclusive) set
+        (turned like :meth:`set`).
+        """
+        ...
+    def orientation_at(self, x: int, y: int) -> tuple[bool, bool, bool]:
+        """How cell ``(x, y)``'s tile lies: ``(flip_x, flip_y, rotate)``."""
+        ...
+    def region(self, start: tuple[int, int], end: tuple[int, int]) -> list[list[int]]:
+        """The cells from ``start`` to ``end`` (inclusive) as rows, top row
+        first, for :meth:`stamp` (turned tiles keep their bits).
+        """
+        ...
+    def stamp(self, at: tuple[int, int], rows: list[list[int]]) -> Tilemap:
+        """A copy with ``rows`` (top row first, as :meth:`region` gives them)
+        painted with their bottom-left cell at ``at``; ``0`` leaves a cell
+        as it is.
+        """
+        ...
+    def resize(self, width: int, height: int) -> Tilemap:
+        """A copy resized, keeping what's painted at the bottom-left."""
+        ...
+    def cell_at(self, x: float, y: float) -> tuple[int, int]:
+        """The cell holding the map-local point ``(x, y)``."""
+        ...
     @property
     def width(self) -> int: ...
     @property
@@ -2281,57 +3082,61 @@ class Tilemap:
     @property
     def collide(self) -> bool: ...
     @property
-    def collision_layer(self) -> str:
-        """Its collision layer (``""``: Default)."""
+    def collision_layer(self) -> str: ...
     @property
-    def one_way(self) -> List[int]:
-        """Cell values that are one-way platforms: jumped up through from
-        below, stood on from above (``entity.drop_through()`` drops off)."""
-    def with_one_way(self, values: List[int]) -> "Tilemap": ...
+    def one_way(self) -> list[int]: ...
+    def with_one_way(self, values: list[int]) -> Tilemap:
+        """A copy where these cell values are one-way platforms (``[]`` for
+        none).
+        """
+        ...
     @property
     def layer(self) -> int: ...
     @property
-    def autotiles(self) -> List[AutoTile]: ...
+    def autotiles(self) -> list[AutoTile]: ...
     @property
     def filled(self) -> int: ...
+    def __eq__(self, other: Any) -> bool: ...
+    def __repr__(self) -> str: ...
 
 class CameraFollow2D:
-    """Moves the entity's Camera2D after the entity named ``target``."""
+    """Makes the entity's ``Camera2D`` follow the entity named ``target``:
+    it eases after it (``smoothing`` seconds of lag, 0 to stick), lets it
+    move about a ``dead_zone`` (half sizes) without moving, looks at it
+    plus ``offset``, and keeps the view inside ``bounds`` (``(min_x, min_y,
+    max_x, max_y)``, assuming a 16:9 window) when given.
 
-    def __init__(
-        self,
-        target: str = "Player",
-        offset: tuple[float, float] = (0.0, 1.0),
-        smoothing: float = 0.15,
-        dead_zone: tuple[float, float] = (0.5, 0.5),
-        bounds: Optional[tuple[float, float, float, float]] = None,
-    ) -> None: ...
+    ```python
+    at.Entity("Camera").add(at.Transform()).add(at.Camera2D(half_height=6)).add(
+    at.CameraFollow2D("Player", smoothing=0.2, bounds=(0, 0, 120, 30)))
+    ```
+    """
+
+    def __init__(self, target: str = "Player", offset: Vec2 = (0.0, 1.0), smoothing: float = 0.15, dead_zone: Vec2 = (0.5, 0.5), bounds: tuple[float, float, float, float] | None = None) -> None: ...
     @property
     def target(self) -> str: ...
     @property
-    def offset(self) -> tuple[float, float]: ...
+    def offset(self) -> Vec2: ...
     @property
     def smoothing(self) -> float: ...
     @property
-    def dead_zone(self) -> tuple[float, float]: ...
+    def dead_zone(self) -> Vec2: ...
     @property
-    def bounds(self) -> Optional[tuple[float, float, float, float]]: ...
+    def bounds(self) -> tuple[float, float, float, float] | None: ...
+    def __eq__(self, other: Any) -> bool: ...
+    def __repr__(self) -> str: ...
 
 class Layer2D:
-    """A name and look for draw layer ``order``: opacity, parallax, repeat;
-    ``hidden`` and ``locked`` are for the editor."""
+    """One 2D layer of a ``Layers2D``: a name and look for draw layer
+    ``order`` (the ``layer`` of sprites and tilemaps). ``opacity`` fades
+    everything on it; ``parallax`` is how much of the camera's movement it
+    follows across and up (1 moves with the level, 0 stays on screen, a
+    far sky is about 0.2) from ``origin``; ``repeat_x`` repeats each sprite
+    and map side by side to fill the view. ``hidden`` and ``locked`` are
+    for the editor only.
+    """
 
-    def __init__(
-        self,
-        name: str,
-        order: int = 0,
-        opacity: float = 1.0,
-        parallax: tuple[float, float] = (1.0, 1.0),
-        origin: tuple[float, float] = (0.0, 0.0),
-        repeat_x: bool = False,
-        hidden: bool = False,
-        locked: bool = False,
-    ) -> None: ...
+    def __init__(self, name: str, order: int = 0, opacity: float = 1.0, parallax: Vec2 = (1.0, 1.0), origin: Vec2 = (0.0, 0.0), repeat_x: bool = False, hidden: bool = False, locked: bool = False) -> None: ...
     @property
     def name(self) -> str: ...
     @property
@@ -2339,70 +3144,86 @@ class Layer2D:
     @property
     def opacity(self) -> float: ...
     @property
-    def parallax(self) -> tuple[float, float]: ...
+    def parallax(self) -> Vec2: ...
     @property
-    def origin(self) -> tuple[float, float]: ...
+    def origin(self) -> Vec2: ...
     @property
     def repeat_x(self) -> bool: ...
     @property
     def hidden(self) -> bool: ...
     @property
     def locked(self) -> bool: ...
+    def __eq__(self, other: Any) -> bool: ...
+    def __repr__(self) -> str: ...
 
 class Layers2D:
-    """A scene's 2D layers, on one entity."""
+    """A scene's 2D layers, kept on one entity (Oberon calls it "Layers"):
 
-    def __init__(self, layers: List[Layer2D] = ...) -> None: ...
+    ```python
+    at.Entity("Layers").add(at.Layers2D([
+    at.Layer2D("Sky", order=-10, parallax=(0.2, 0.1), repeat_x=True),
+    at.Layer2D("Ground", order=0),
+    ]))
+    ```
+    """
+
+    def __init__(self, layers: list[Any] = []) -> None: ...
     @property
-    def layers(self) -> List[Layer2D]: ...
-    def get(self, name: str) -> Optional[Layer2D]: ...
+    def layers(self) -> list[Layer2D]: ...
+    def get(self, name: str) -> Layer2D | None:
+        """The layer called ``name``, or None."""
+        ...
     def __len__(self) -> int: ...
+    def __eq__(self, other: Any) -> bool: ...
+    def __repr__(self) -> str: ...
 
 class BlockFace:
-    """How one side of a block looks: its own material and texture placement."""
+    """How one side of a block looks: its own material and where its texture
+    sits. ``offset`` slides the texture in repeats; ``scale`` 2 makes it
+    twice as big.
+    """
 
-    def __init__(
-        self, material: str = "", offset: Tuple[float, float] = (0.0, 0.0), scale: float = 1.0
-    ) -> None: ...
+    def __init__(self, material: str = "", offset: Vec2 = (0.0, 0.0), scale: float = 1.0) -> None: ...
     @property
     def material(self) -> str: ...
     @property
-    def offset(self) -> Tuple[float, float]: ...
+    def offset(self) -> Vec2: ...
     @property
     def scale(self) -> float: ...
+    def __eq__(self, other: Any) -> bool: ...
+    def __repr__(self) -> str: ...
 
 class Block:
-    """A blockout shape: box, wedge (ramp), stairs, cylinder or arch.
+    """A blockout shape centred on its entity: ``"box"``, ``"wedge"`` (a ramp,
+    high at the back), ``"stairs"``, ``"cylinder"`` or ``"arch"``, ``size``
+    metres across (each shape's own default when left out).
 
-    Draws with the entity's mesh look and collides as static scenery; a
-    ``subtract=True`` block cuts its shape out of the blocks it overlaps.
-    Baked to triangles once, when the scene loads.
+    It draws with the entity's ``MeshRenderer`` colour and material (plain
+    grey without one) and collides as static scenery unless
+    ``collider=False``. A ``subtract=True`` block draws nothing: it cuts its
+    shape out of the blocks it overlaps, for doors and windows. Textures
+    are placed in the world, one repeat every ``tile`` metres, so they line
+    up across blocks; ``faces`` gives sides their own look:
+
+    ```python
+    at.Block("box", size=(6, 0.5, 6), faces={"top": at.BlockFace("grass.mat.ron")})
+    ```
+
+    Blocks are baked to triangles once, when the scene loads (or the entity
+    spawns): nothing is rebuilt while the game runs.
     """
 
-    def __init__(
-        self,
-        kind: str = "box",
-        size: Optional[Tuple[float, float, float]] = None,
-        *,
-        steps: int = 6,
-        sides: int = 16,
-        thickness: float = 0.5,
-        subtract: bool = False,
-        collider: bool = True,
-        tile: float = 1.0,
-        world_uv: bool = True,
-        faces: Optional[Dict[str, BlockFace]] = None,
-    ) -> None: ...
+    def __init__(self, kind: str = "box", size: Vec3 | None = None, *, steps: int = 6, sides: int = 16, thickness: float = 0.5, subtract: bool = False, collider: bool = True, tile: float = 1.0, world_uv: bool = True, faces: dict[str, Any] | None = None) -> None: ...
     @property
     def kind(self) -> str: ...
     @property
-    def size(self) -> Tuple[float, float, float]: ...
+    def size(self) -> Vec3: ...
     @property
-    def steps(self) -> Optional[int]: ...
+    def steps(self) -> int | None: ...
     @property
-    def sides(self) -> Optional[int]: ...
+    def sides(self) -> int | None: ...
     @property
-    def thickness(self) -> Optional[float]: ...
+    def thickness(self) -> float | None: ...
     @property
     def subtract(self) -> bool: ...
     @property
@@ -2412,31 +3233,40 @@ class Block:
     @property
     def world_uv(self) -> bool: ...
     @property
-    def faces(self) -> Dict[str, BlockFace]: ...
-    def face(self, side_name: str) -> BlockFace: ...
-    def with_face(self, side_name: str, face: BlockFace) -> "Block": ...
-    def triangle_count(self) -> int: ...
+    def faces(self) -> dict[str, BlockFace]: ...
+    def face(self, side_name: str) -> BlockFace:
+        """The look of one side ("top", "front", ...)."""
+        ...
+    def with_face(self, side_name: str, face: Any) -> Block:
+        """This block with ``face`` on ``side``."""
+        ...
+    def triangle_count(self) -> int:
+        """How many triangles the block bakes to on its own (before any cuts)."""
+        ...
+    def __eq__(self, other: Any) -> bool: ...
+    def __repr__(self) -> str: ...
 
 class PrefabBrush:
-    """What Oberon paints copies of prefabs with: a palette and placement rules.
+    """A prefab brush: what Oberon paints copies of prefabs with. Put it on
+    an entity (the group); Oberon's Paint brush then drops copies of the
+    ``palette`` prefabs onto the terrain and meshes under the cursor, each
+    a linked prefab instance attached to the group. Copies are ordinary
+    entities: scripts find them, they save with the scene, and moving the
+    group moves them all.
 
-    Copies are linked prefab instances attached to the brush's entity.
+    ``palette`` lists prefab files (relative to the scene's folder), or
+    ``(path, weight)`` pairs to pick some more often. ``density`` is copies
+    per square metre at full strength, ``spacing`` the least distance
+    between two, ``turn`` the random turn about up (degrees), ``scale`` the
+    random size range, ``align`` how much copies lean with the surface (0
+    upright, 1 along its normal), ``offset`` how far they sit above (or,
+    negative, sink into) it, and ``max_slope`` the steepest ground they
+    land on (degrees).
     """
 
-    def __init__(
-        self,
-        palette: Optional[List[Union[str, Tuple[str, float]]]] = None,
-        *,
-        density: float = 0.25,
-        spacing: float = 1.5,
-        turn: float = 360.0,
-        scale: Tuple[float, float] = (0.8, 1.2),
-        align: float = 0.0,
-        offset: float = 0.0,
-        max_slope: float = 90.0,
-    ) -> None: ...
+    def __init__(self, palette: list[Any] | None = None, *, density: float = 0.25, spacing: float = 1.5, turn: float = 360.0, scale: Vec2 = (0.8, 1.2), align: float = 0.0, offset: float = 0.0, max_slope: float = 90.0) -> None: ...
     @property
-    def palette(self) -> List[Tuple[str, float]]: ...
+    def palette(self) -> list[tuple[str, float]]: ...
     @property
     def density(self) -> float: ...
     @property
@@ -2444,48 +3274,60 @@ class PrefabBrush:
     @property
     def turn(self) -> float: ...
     @property
-    def scale(self) -> Tuple[float, float]: ...
+    def scale(self) -> Vec2: ...
     @property
     def align(self) -> float: ...
     @property
     def offset(self) -> float: ...
     @property
     def max_slope(self) -> float: ...
+    def __eq__(self, other: Any) -> bool: ...
+    def __repr__(self) -> str: ...
 
 class WorldStreamer:
-    """Streams a big world around the camera (or the entity named
-    ``focus``): a grid of cells, each its own scene file, listed in a
-    world file (``.world.ron``). Cells load in the background as the focus
-    comes near and unload behind it; terrains join at cell edges; far
-    cells show baked stand-ins (:func:`bake_world`); what the player
-    changes in a cell is kept (``ctx.world.save()`` puts it in saves)."""
+    """Streams a big world around the camera: a grid of cells, each its own
+    scene file, listed in a world file (`.world.ron`). Cells near the
+    camera (or the entity named `focus`) load in the background as it
+    comes near and unload behind it; their terrains join at the edges;
+    far cells show baked stand-ins (`at.bake_world`). What the player
+    changes in a cell (an entity moved, destroyed, hidden, or with other
+    attributes) is kept when it unloads, and in saves: a script's
+    `ctx.world.save()` puts it in `ctx.save`; a game callback's
+    `ctx.world.request_save()` hands it over the next frame. Put it on one entity of the main scene, the one
+    with the player, the camera and the sky.
+    """
 
     def __init__(self, file: str, focus: str = "") -> None: ...
     @property
     def file(self) -> str: ...
     @property
     def focus(self) -> str: ...
+    def __eq__(self, other: Any) -> bool: ...
+    def __repr__(self) -> str: ...
 
 class WorldFile:
-    """A world file (``.world.ron``): the grid of cells a big world is
-    made of. Cell ``(x, z)`` covers ``x * cell_size`` to
-    ``(x + 1) * cell_size`` along X and Z; its scene is
-    ``<folder>/<x>_<z>.cell.ron`` next to the world file, with entities
-    placed in world coordinates."""
+    """A world file (`.world.ron`): the grid of cells a big world is made of
+    and how they stream. Cell ``(x, z)`` covers ``x * cell_size`` to
+    ``(x + 1) * cell_size`` along X (and the same along Z); its scene is
+    ``<folder>/<x>_<z>.cell.ron`` next to the world file (`folder`
+    defaults to the world file's name without ``.world.ron``). Entities in
+    cells are placed in world coordinates.
 
-    def __init__(
-        self,
-        cell_size: float = 128.0,
-        cells: list[tuple[int, int]] = ...,
-        load_distance: float = 0.0,
-        unload_distance: float = 0.0,
-        far_distance: float = 1000.0,
-        spawn_budget_ms: float = 2.0,
-        folder: str = "",
-    ) -> None: ...
+    ``load_distance`` (0: 1.25 cells) is how near a cell's edge the focus
+    comes before it loads; ``unload_distance`` (0: half a cell more) when
+    it unloads; ``far_distance`` how far baked stand-ins show (0: none);
+    ``spawn_budget_ms`` how long a frame may spend placing a loaded cell's
+    entities.
+    """
+
+    def __init__(self, cell_size: float = 128.0, cells: list[tuple[int, int]] = [], load_distance: float = 0.0, unload_distance: float = 0.0, far_distance: float = 1000.0, spawn_budget_ms: float = 2.0, folder: str = "") -> None: ...
     @staticmethod
-    def load(path: str) -> WorldFile: ...
-    def save(self, path: str) -> None: ...
+    def load(path: str) -> WorldFile:
+        """Reads a world file."""
+        ...
+    def save(self, path: str) -> None:
+        """Writes it to `path` (making its folder if needed)."""
+        ...
     @property
     def cell_size(self) -> float: ...
     @property
@@ -2496,14 +3338,30 @@ class WorldFile:
     def unload_distance(self) -> float: ...
     @property
     def far_distance(self) -> float: ...
-    def cell_scene(self, world_path: str, cell: tuple[int, int]) -> str: ...
-    def far_mesh(self, world_path: str, cell: tuple[int, int]) -> str: ...
-    def cell_at(self, point: Vec3) -> tuple[int, int]: ...
-    def cell_bounds(self, cell: tuple[int, int]) -> tuple[tuple[float, float], tuple[float, float]]: ...
-    def cell_centre(self, cell: tuple[int, int]) -> Vec3: ...
+    def cell_scene(self, world_path: str, cell: tuple[int, int]) -> str:
+        """The scene file of `cell` for a world file at `world_path`
+        (relative paths stay relative).
+        """
+        ...
+    def far_mesh(self, world_path: str, cell: tuple[int, int]) -> str:
+        """The far stand-in model of `cell` for a world file at `world_path`."""
+        ...
+    def cell_at(self, point: Vec3) -> tuple[int, int]:
+        """The cell `point` is in."""
+        ...
+    def cell_bounds(self, cell: tuple[int, int]) -> tuple[Any, ...]:
+        """A cell's corners in the XZ plane: ``((min_x, min_z), (max_x, max_z))``."""
+        ...
+    def cell_centre(self, cell: tuple[int, int]) -> Vec3:
+        """The middle of a cell (at height 0)."""
+        ...
+    def __repr__(self) -> str: ...
 
 class FrameWorld:
-    """``ctx.world`` in the update callback: the big world streaming."""
+    """`ctx.world`: the big world streaming (if the scene has a World
+    Streamer): which cells are in, where they load around, and its memory
+    for saves.
+    """
 
     @property
     def active(self) -> bool: ...
@@ -2525,41 +3383,71 @@ class FrameWorld:
     def focus(self) -> Vec3: ...
     @property
     def stand_ins(self) -> int: ...
-    def focus_on(self, target: int | Vec3 | None = None) -> None:
-        """Loads cells around an entity id or a point from the next frame
-        (None: the streamer's own focus)."""
-    def request_save(self) -> None:
-        """Asks for every world's memory; :meth:`memory` has it next frame."""
-    def memory(self) -> dict[str, str] | None: ...
-    def load(self, memory: dict[str, str]) -> None: ...
-    def forget(self) -> None: ...
+    def focus_on(self, target: Any | None = None) -> None:
+        """Loads cells around `target` from the next frame: an entity id, a
+        point ``(x, y, z)``, or None for the streamer's own focus.
+        """
+        ...
+    def request_save(self) -> Any:
+        """Asks for every world's memory: :meth:`memory` has it next frame."""
+        ...
+    def memory(self) -> dict[Any, Any] | None:
+        """The memory a save asked for last frame, a dict of world file →
+        text, or None.
+        """
+        ...
+    def load(self, memory: Any) -> None:
+        """Puts back memories from :meth:`memory` (a dict of world file →
+        text), after this frame.
+        """
+        ...
+    def forget(self) -> Any:
+        """Forgets every change the player made in every world, after this
+        frame (a new game).
+        """
+        ...
+    def __repr__(self) -> str: ...
 
 class SnapPoint:
-    """Where modular kit pieces join: Oberon snaps dragged pieces' points
-    onto other pieces' points within half a metre. Points join when their
-    kinds match (ignoring case) or either is empty."""
+    """A spot on a modular kit piece where other pieces join: a doorway's
+    edge, a wall's end. Put it on an entity attached to the piece (a part
+    of its prefab). When a piece is dragged in Oberon, its snap points
+    jump onto other pieces' points within half a metre. ``kind`` says what
+    joins here; points snap when their kinds match (ignoring case) or
+    either is empty. A running game ignores snap points.
+    """
 
     def __init__(self, kind: str = "") -> None: ...
     @property
     def kind(self) -> str: ...
-    def joins(self, other: SnapPoint) -> bool: ...
+    def joins(self, other: SnapPoint) -> bool:
+        """Whether this point and ``other`` may join."""
+        ...
+    def __eq__(self, other: Any) -> bool: ...
+    def __repr__(self) -> str: ...
 
 class Navigation:
-    """The scene's navigation mesh settings and where it's baked to."""
+    """The scene's navigation mesh settings, on one entity (Oberon names it
+    "Navigation"): how the walkable floor is worked out from the static
+    colliders, and `file`, where Oberon's Bake button saved it (relative
+    to the scene). A saved mesh that no longer matches the level, or none
+    at all, is baked when the game starts.
 
-    def __init__(
-        self,
-        file: str = "",
-        agent_radius: float = 0.35,
-        agent_height: float = 1.8,
-        max_climb: float = 0.4,
-        max_slope: float = 45.0,
-        jump_distance: float = 2.5,
-        jump_height: float = 1.2,
-        drop_height: float = 3.0,
-        cell_size: float = 0.2,
-        min_area: float = 0.5,
-    ) -> None: ...
+    ```python
+    at.Entity("Navigation").add(at.Navigation(agent_radius=0.4, jump_distance=0))
+    ```
+    """
+
+    def __init__(self, file: str = "", agent_radius: float = 0.35, agent_height: float = 1.8, max_climb: float = 0.4, max_slope: float = 45.0, jump_distance: float = 2.5, jump_height: float = 1.2, drop_height: float = 3.0, cell_size: float = 0.2, min_area: float = 0.5) -> None:
+        """`agent_radius` keeps the mesh that far from walls, `agent_height`
+        is the headroom needed, `max_climb` the highest step walked up,
+        `max_slope` the steepest walkable slope (degrees),
+        `jump_distance`/`jump_height` the gaps and ledges jumped (0 for
+        none), `drop_height` the deepest drop jumped down, `cell_size`
+        the detail (smaller is finer but slower), `min_area` the smallest
+        island kept (m²).
+        """
+        ...
     @property
     def file(self) -> str: ...
     @property
@@ -2576,31 +3464,66 @@ class Navigation:
     def drop_height(self) -> float: ...
     @property
     def cell_size(self) -> float: ...
+    def __eq__(self, other: Any) -> bool: ...
+    def __repr__(self) -> str: ...
 
 class NavLink:
-    """A hand-placed shortcut for nav agents to the entity named ``to``."""
+    """A hand-placed shortcut for nav agents: from this entity to the entity
+    named `to` (a jump the bake didn't find, a ladder, a teleporter), and
+    back too when `two_way`.
 
-    def __init__(self, to: str, two_way: bool = True) -> None: ...
+    ```python
+    at.Entity("LedgeTop").add(at.Transform(position=(4, 3, 0))).add(at.NavLink("LedgeFoot"))
+    ```
+    """
+
+    def __init__(self, to: str, two_way: bool = True) -> None:
+        """Links this entity to the one named `to`."""
+        ...
     @property
     def to(self) -> str: ...
     @property
     def two_way(self) -> bool: ...
+    def __eq__(self, other: Any) -> bool: ...
+    def __repr__(self) -> str: ...
 
 class AnimationRef:
-    """A running entity's animation (``view.animation``)."""
+    """A running entity's animation (`view.animation`). Reads show the start
+    of the frame; `play`, `stop`, and setting `time` or `speed` apply after
+    the update callback returns. With an animation graph, `set`,
+    `trigger` and `play_state` steer it (applied the same way).
+    """
 
-    def play(
-        self,
-        clip: str,
-        loop: bool = True,
-        fade: float = 0.0,
-        speed: Optional[float] = None,
-        restart: bool = False,
-    ) -> None: ...
-    def stop(self, fade: float = 0.0) -> None: ...
-    def length(self, clip: Optional[str] = None) -> float: ...
+    def play(self, clip: str, loop: bool, fade: float = 0.0, speed: float | None = None, restart: bool = False) -> None:
+        """Plays `clip`, crossfading from the current pose over `fade`
+        seconds. Playing the clip that's already playing keeps it going
+        unless `restart`. `speed` (if given) sets the playback rate.
+        Raises `KeyError` when the model has no such clip.
+        """
+        ...
+    def look_at(self, target: Any | None = None, weight: float = 1.0) -> None:
+        """Turns the head to look at `target` (an entity, its name, or a point;
+        `None` stops), as far as `weight` (0 to 1). It eases in and out.
+        """
+        ...
+    def reach(self, bone: str, target: Any | None = None, weight: float = 1.0) -> None:
+        """Reaches the limb ending at `bone` (a hand, a foot) for `target` (an
+        entity, its name, or a point; `None` stops), as far as `weight`.
+        """
+        ...
     @property
-    def clip(self) -> Optional[str]: ...
+    def foot_ik(self) -> bool: ...
+    @foot_ik.setter
+    def foot_ik(self, value: bool) -> None: ...
+    @property
+    def looking(self) -> bool: ...
+    @property
+    def reaching(self) -> list[str]: ...
+    def stop(self, fade: float = 0.0) -> Any:
+        """Stops, fading back to the rest pose over `fade` seconds."""
+        ...
+    @property
+    def clip(self) -> str | None: ...
     @property
     def time(self) -> float: ...
     @time.setter
@@ -2616,340 +3539,442 @@ class AnimationRef:
     @property
     def looping(self) -> bool: ...
     @property
-    def clips(self) -> List[str]: ...
+    def clips(self) -> list[str]: ...
     @property
     def springs(self) -> bool: ...
-    def reset_springs(self) -> None: ...
+    def reset_springs(self) -> Any:
+        """Puts the spring bones back at rest, as if the entity had just
+        appeared (after moving it somewhere new, say). Big jumps are
+        noticed on their own; this is for small ones.
+        """
+        ...
     @property
     def root_motion(self) -> bool: ...
     @root_motion.setter
-    def root_motion(self, on: bool) -> None: ...
+    def root_motion(self, value: bool) -> None: ...
     @property
-    def recent_events(self) -> List[tuple[int, str, str]]: ...
-    # Animation graphs (see the Animation graphs manual).
+    def recent_events(self) -> list[tuple[int, str, str]]: ...
+    def length(self, clip: str | None = None) -> float:
+        """A clip's length in seconds (default: the current clip's). Raises
+        `KeyError` for an unknown clip.
+        """
+        ...
     @property
-    def graph(self) -> Optional[str]: ...
+    def graph(self) -> str | None: ...
     @graph.setter
-    def graph(self, path: Optional[str]) -> None: ...
-    def set(self, name: str, value: float | int | bool) -> None: ...
-    def get(self, name: str) -> float | int | bool: ...
-    def trigger(self, name: str) -> None: ...
-    def reset_trigger(self, name: str) -> None: ...
+    def graph(self, value: str | None) -> None: ...
+    def set(self, name: str, value: Any) -> None:
+        """Sets a graph parameter: a number for a float or an int, True or
+        False for a bool. Raises `KeyError` for an unknown name and
+        `TypeError` for a trigger (use `trigger`).
+        """
+        ...
+    def get(self, name: str) -> Any:
+        """A graph parameter's value at the start of the frame: a float, an
+        int, or a bool (bools and triggers).
+        """
+        ...
+    def trigger(self, name: str) -> None:
+        """Sets a trigger: the next transition that tests it fires (and clears
+        it). Raises `KeyError` for an unknown name and `TypeError` for a
+        number.
+        """
+        ...
+    def reset_trigger(self, name: str) -> None:
+        """Clears a trigger no transition has used yet."""
+        ...
     @property
-    def parameters(self) -> Dict[str, float | int | bool]: ...
+    def parameters(self) -> dict[Any, Any]: ...
     @property
-    def state(self) -> Optional[str]: ...
+    def state(self) -> str | None: ...
     @property
     def state_time(self) -> float: ...
     @property
     def in_transition(self) -> bool: ...
     @property
-    def layers(self) -> List[str]: ...
-    def layer_state(self, layer: str) -> str: ...
-    def layer_weight(self, layer: str) -> float: ...
-    def set_layer_weight(self, layer: str, weight: float) -> None: ...
-    def play_state(
-        self, state: str, layer: Optional[str] = None, fade: float = 0.0
-    ) -> None: ...
-    # Inverse kinematics (see the Attachments and IK manual).
-    def look_at(
-        self,
-        target: Optional[str | EntityView | tuple[float, float, float]] = None,
-        weight: float = 1.0,
-    ) -> None: ...
-    def reach(
-        self,
-        bone: str,
-        target: Optional[str | EntityView | tuple[float, float, float]] = None,
-        weight: float = 1.0,
-    ) -> None: ...
-    @property
-    def foot_ik(self) -> bool: ...
-    @foot_ik.setter
-    def foot_ik(self, on: bool) -> None: ...
-    @property
-    def looking(self) -> bool: ...
-    @property
-    def reaching(self) -> List[str]: ...
+    def layers(self) -> list[str]: ...
+    def layer_state(self, layer: str) -> str:
+        """The state a graph layer is in. Raises `KeyError` for an unknown
+        layer.
+        """
+        ...
+    def layer_weight(self, layer: str) -> float:
+        """How strongly a graph layer shows over the ones below, 0 to 1."""
+        ...
+    def set_layer_weight(self, layer: str, weight: float) -> None:
+        """Fades a graph layer in or out (0 hides it, 1 shows it fully)."""
+        ...
+    def play_state(self, state: str, layer: str | None = None, fade: float = 0.0) -> None:
+        """Sends a graph layer (default: the first) straight to `state`,
+        crossfading over `fade` seconds, whatever its transitions say.
+        Raises `KeyError` for an unknown layer or state.
+        """
+        ...
+    def graph_layer_rows(self) -> list[tuple[str, str, float, str | None, float, float, list[str]]]:
+        """The graph's layers as `(name, state, time, from, fade, weight,
+        states)` rows, for the script runner.
+        """
+        ...
+    def graph_param_rows(self) -> list[tuple[str, str, float]]:
+        """The graph's parameters as `(name, kind, value)` rows, for the
+        script runner.
+        """
+        ...
+    def __repr__(self) -> str: ...
 
 class Audio:
-    """Sound playback for the current frame (ctx.audio)."""
+    """Per-frame audio control, obtained via `ctx.audio`.
 
-    def play(
-        self,
-        path: str,
-        volume: float = 1.0,
-        loop_: bool = False,
-        playback_rate: float = 1.0,
-        panning: float = 0.0,
-    ) -> int: ...
-    def play_at(
-        self,
-        path: str,
-        volume: float = 1.0,
-        pitch: float = 1.0,
-        position: Optional[tuple[float, float, float]] = None,
-    ) -> None: ...
-    def play_source(self, entity: int | EntityView) -> None: ...
-    def stop_source(self, entity: int | EntityView) -> None: ...
-    def source_playing(self, entity: int | EntityView) -> bool: ...
-    def stop(self, id: int, fade_out: float = 0.0) -> None: ...
-    def stop_all(self, fade_out: float = 0.0) -> None: ...
-    def pause(self, id: int, fade: float = 0.0) -> None: ...
-    def resume(self, id: int, fade: float = 0.0) -> None: ...
-    def is_playing(self, id: int) -> bool: ...
-    def position(self, id: int) -> Optional[float]: ...
-    def seek_to(self, id: int, position: float) -> None: ...
-    def set_volume(self, id: int, volume: float, fade: float = 0.0) -> None: ...
-    def set_playback_rate(self, id: int, rate: float, fade: float = 0.0) -> None: ...
-    def set_panning(self, id: int, panning: float, fade: float = 0.0) -> None: ...
-    def set_master_volume(self, volume: float, fade: float = 0.0) -> None: ...
-    def sound_count(self) -> int: ...
-    def set_low_pass(self, cutoff_hz: Optional[float] = None, fade: float = 0.0) -> None:
-        """Muffles every sound (low-pass at ``cutoff_hz``) or lifts it (None)."""
+    All methods act on the live audio engine immediately. `play` returns a
+    sound id usable with the other methods for the rest of the sound's life.
+    """
+
+    def play_source(self, entity: Any) -> None:
+        """Starts (or restarts) an entity's `AudioSource` after this frame's
+        callback.
+        """
+        ...
+    def stop_source(self, entity: Any) -> None:
+        """Stops an entity's `AudioSource` after this frame's callback."""
+        ...
+    def source_playing(self, entity: Any) -> bool:
+        """Whether an entity's `AudioSource` was playing at the start of the
+        frame.
+        """
+        ...
+    def play_at(self, path: str, volume: float = 1.0, pitch: float = 1.0, position: Vec3 | None = None) -> Any:
+        """Plays a sound file once, resolved like `AudioSource` clips (against
+        the scene folder). With `position=(x, y, z)` it fades with distance
+        from the camera. Missing files are logged, not raised.
+        """
+        ...
+    def play(self, path: str, volume: float = 1.0, loop_: bool = False, playback_rate: float = 1.0, panning: float = 0.0) -> int:
+        """Plays a sound file and returns its id.
+
+        `volume` is a linear amplitude (`1.0` = full). `loop_` repeats the
+        whole sound. `playback_rate` scales speed and pitch (`1.0` = normal),
+        and `panning` is `-1.0` (left) to `1.0` (right).
+
+        Raises `ValueError` if the file cannot be read or decoded.
+        """
+        ...
+    def stop(self, id: int, fade_out: float = 0.0) -> Any:
+        """Stops a sound, fading out over `fade_out` seconds (default 0)."""
+        ...
+    def stop_all(self, fade_out: float = 0.0) -> Any:
+        """Stops every live sound, fading out over `fade_out` seconds (default 0)."""
+        ...
+    def pause(self, id: int, fade: float = 0.0) -> None:
+        """Pauses a sound. Raises `KeyError` for an unknown id."""
+        ...
+    def resume(self, id: int, fade: float = 0.0) -> None:
+        """Resumes a paused sound. Raises `KeyError` for an unknown id."""
+        ...
+    def is_playing(self, id: int) -> bool:
+        """Whether the sound is currently playing. `False` for an unknown id."""
+        ...
+    def position(self, id: int) -> float | None:
+        """Playback position in seconds, or `None` for an unknown id."""
+        ...
+    def seek_to(self, id: int, position: float) -> None:
+        """Seeks to `position` seconds. Raises `KeyError` for an unknown id."""
+        ...
+    def set_volume(self, id: int, volume: float, fade: float = 0.0) -> None:
+        """Sets a sound's volume (linear amplitude). Raises `KeyError` for an
+        unknown id.
+        """
+        ...
+    def set_playback_rate(self, id: int, rate: float, fade: float = 0.0) -> None:
+        """Sets a sound's playback rate. Raises `KeyError` for an unknown id."""
+        ...
+    def set_panning(self, id: int, panning: float, fade: float = 0.0) -> None:
+        """Sets a sound's stereo panning in `-1.0..=1.0`. Raises `KeyError` for
+        an unknown id.
+        """
+        ...
+    def set_master_volume(self, volume: float, fade: float = 0.0) -> Any:
+        """Sets the master volume (linear amplitude), fading over `fade` seconds."""
+        ...
+    def sound_count(self) -> int:
+        """The number of live sounds (playing or paused)."""
+        ...
+    def set_low_pass(self, cutoff_hz: float | None = None, fade: float = 0.0) -> Any:
+        """Muffles every sound through a low-pass filter at `cutoff_hz` (20 to
+        20 000), or lifts it (`None`), fading over `fade` seconds. The
+        engine muffles everything by itself while the camera is under
+        water.
+        """
         ...
     @property
-    def low_pass(self) -> Optional[float]:
-        """The low-pass cutoff (Hz) while sound is muffled, else None."""
-        ...
+    def low_pass(self) -> float | None: ...
     @property
-    def underwater(self) -> bool:
-        """True while the camera is under water (sound muffled)."""
-        ...
+    def underwater(self) -> bool: ...
 
 class Screen:
-    """Window size, HUD drawing and cursor lock (ctx.screen)."""
+    """The screen: size, HUD drawing and the cursor (`ctx.screen`)."""
 
     @property
     def size(self) -> tuple[int, int]: ...
     @property
-    def center(self) -> tuple[float, float]: ...
+    def center(self) -> Vec2: ...
     @property
     def cursor_locked(self) -> bool: ...
-    def lock_cursor(self, locked: bool = True) -> None: ...
+    def lock_cursor(self, locked: bool = True) -> Any:
+        """Locks (hides and captures) the cursor, or releases it."""
+        ...
     @property
     def graphics(self) -> str: ...
-    def set_graphics(self, quality: str) -> None: ...
-    def image(
-        self,
-        path: str,
-        x: float,
-        y: float,
-        size: Optional[tuple[float, float]] = None,
-        color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0),
-        rotation: float = 0.0,
-        scale: float = 1.0,
-        region: Optional[tuple[float, float, float, float]] = None,
-        fit: Optional[str] = None,
-        slice: Optional[tuple[float, float, float, float]] = None,
-        clip: Optional[tuple[float, float, float, float]] = None,
-        turn: Optional[tuple[float, float, float]] = None,
-    ) -> None: ...
-    def rect(
-        self,
-        x: float,
-        y: float,
-        width: float,
-        height: float,
-        color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0),
-        clip: Optional[tuple[float, float, float, float]] = None,
-        turn: Optional[tuple[float, float, float]] = None,
-    ) -> None: ...
-    def quads(
-        self,
-        x: float,
-        y: float,
-        points: list[float],
-        color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0),
-        clip: Optional[tuple[float, float, float, float]] = None,
-        turn: Optional[tuple[float, float, float]] = None,
-    ) -> None: ...
-    def text(
-        self,
-        text: str,
-        x: float,
-        y: float,
-        size: float = 24.0,
-        color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0),
-        align: str = "left",
-        shadow: Optional[tuple[float, float, float, float]] = None,
-        outline: Optional[tuple[float, float, float, float]] = None,
-        font: Optional[str] = None,
-        fallback: Optional[str] = None,
-        clip: Optional[tuple[float, float, float, float]] = None,
-        turn: Optional[tuple[float, float, float]] = None,
-    ) -> None: ...
-    def measure_text(
-        self, text: str, size: float = 24.0, font: Optional[str] = None
-    ) -> tuple[float, float]: ...
+    def set_graphics(self, quality: str) -> None:
+        """Switches the graphics quality preset; it takes effect from the next
+        frame. Accepts the names above (or an `at.GraphicsQuality`); unknown
+        names raise `ValueError`. Headless runs record it but draw nothing.
+        """
+        ...
+    def image(self, path: str, x: float, y: float, size: Vec2 | None = None, color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0), rotation: float = 0.0, scale: float = 1.0, region: tuple[float, ...] | None = None, fit: str | None = None, slice: tuple[float, ...] | None = None, clip: tuple[float, ...] | None = None, turn: tuple[float, ...] | None = None, warp: tuple[float, ...] | None = None) -> None:
+        """Draws an image file centred at `(x, y)` this frame. `size` defaults
+        to the image's own, times `scale`; relative paths resolve against
+        the scene folder. `region` is the part of the file to draw
+        (`x, y, w, h` in its pixels); `fit` how it fills `size`
+        (`"stretch"`, `"contain"`, `"cover"`, `"slice"` or `"tile"`);
+        `slice` the nine-slice borders (left, top, right, bottom, in the
+        image's pixels, drawn `scale` times as big). `clip` (`x, y, w, h`)
+        hides what's outside it; `turn` (`radians, pivot x, pivot y`) turns
+        it about a point.
+        """
+        ...
+    def rect(self, x: float, y: float, width: float, height: float, color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0), clip: tuple[float, ...] | None = None, turn: tuple[float, ...] | None = None, warp: tuple[float, ...] | None = None) -> None:
+        """Draws a solid rectangle centred at `(x, y)` this frame (`clip` and
+        `turn` as for `image`).
+        """
+        ...
+    def quads(self, x: float, y: float, points: list[float], color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0), clip: tuple[float, ...] | None = None, turn: tuple[float, ...] | None = None, warp: tuple[float, ...] | None = None) -> None:
+        """Draws solid quads this frame: `points` holds eight numbers a quad
+        (its four corners' `x, y` in order; a triangle repeats its last
+        corner), measured from `(x, y)`. `ctx.hud.line`, `circle`, `arc`,
+        `polygon` and `rounded_rect` come here (`clip` and `turn` as for
+        `image`).
+        """
+        ...
+    def shape(self, spec: str, clip: tuple[float, ...] | None = None, turn: tuple[float, ...] | None = None, warp: tuple[float, ...] | None = None) -> None:
+        """Draws a vector shape this frame: `spec` is its JSON (a rounded
+        box, ellipse, path or line with a fill or gradient, border,
+        shadow, blur and opacity; see `ctx.hud.shape`, which writes it).
+        `clip`, `turn` and `warp` as for `image`.
+        """
+        ...
+    def text(self, text: str, x: float, y: float, size: float = 24.0, color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0), align: str = "left", shadow: tuple[float, float, float, float] | None = None, outline: tuple[float, float, float, float] | None = None, font: str | None = None, fallback: str | None = None, clip: tuple[float, ...] | None = None, turn: tuple[float, ...] | None = None, warp: tuple[float, ...] | None = None) -> None:
+        """Draws `text` this frame. `size` is the line height in pixels.
+        `align` says where `x` sits on each line: `"left"` (its left edge),
+        `"center"` or `"right"`. Lines (split on `\\n`) are centred
+        vertically on `y`. `shadow` and `outline` are colours, or `None`
+        for no effect. `font` is a `.ttf` / `.otf` file relative to the
+        scene folder (`None`: the built-in font); characters it lacks are
+        drawn with `fallback` (another font file, such as the language's)
+        and then the built-in font. A file that won't load is logged once
+        and drawn with the built-in font. `clip` and `turn` as for `image`.
+        """
+        ...
+    def measure_text(self, text: str, size: float = 24.0, font: str | None = None) -> Vec2:
+        """The `(width, height)` in pixels that `text(text, ..., size, font=font)`
+        covers. Raises `ValueError` when the font file can't be read.
+        """
+        ...
+    def __repr__(self) -> str: ...
 
 class PhysicsSnapshot:
-    """A saved physics world (``ctx.physics.snapshot()``); give it to
-    ``ctx.physics.restore`` to rewind."""
+    """A saved physics world (`ctx.physics.snapshot()`): give it to
+    `ctx.physics.restore` to rewind. Taken where the frame's physics changes
+    land, so `step` is `None` until the frame ends.
+    """
 
     @property
-    def step(self) -> Optional[int]:
-        """The physics step it holds (None until the end of the frame that
-        took it)."""
-        ...
+    def step(self) -> int | None: ...
+    def __repr__(self) -> str: ...
 
 class Physics:
-    """3D physics queries for the current frame (ctx.physics)."""
+    """Per-frame 3D physics view: queries against the stepped world plus queued
+    mutations. Obtained via `ctx.physics`.
+    """
 
     @property
-    def step(self) -> int:
-        """The physics step number (a restore rewinds it)."""
-        ...
+    def step(self) -> int: ...
     def hash(self) -> str:
-        """Both worlds' fingerprint as the frame starts (16 hex digits)."""
+        """A fingerprint of both physics worlds as the frame starts, as 16 hex
+        digits: the step number and every body's pose and velocity, bit for
+        bit. The same inputs give the same hash on every platform.
+        """
         ...
     def snapshot(self) -> PhysicsSnapshot:
-        """Saves both worlds where this frame's physics changes land."""
+        """Saves both physics worlds where this frame's physics changes land
+        (after the callback, before them). Returns the snapshot at once;
+        its `step` reads `None` until the frame ends.
+        """
         ...
-    def restore(self, snapshot: PhysicsSnapshot) -> None:
-        """Rewinds both worlds to ``snapshot`` where this frame's physics
-        changes land (they then apply on top)."""
+    def restore(self, snapshot: PhysicsSnapshot) -> Any:
+        """Rewinds both physics worlds to `snapshot` where this frame's
+        physics changes land (they then apply on top). A snapshot taken
+        this same frame is taken first, so restoring it changes nothing.
+        """
         ...
-
     @property
     def nav_ready(self) -> bool: ...
-    def nav_path(
-        self,
-        start: tuple[float, float, float],
-        end: tuple[float, float, float],
-        partial: bool = False,
-    ) -> Optional[list[tuple[float, float, float, bool]]]: ...
-    def nav_nearest(
-        self, point: tuple[float, float, float], max_distance: float = 5.0
-    ) -> Optional[tuple[float, float, float]]: ...
+    def nav_path(self, start: Vec3, end: Vec3, partial: bool = False) -> list[tuple[float, float, float, bool]] | None:
+        """The shortest way over the navigation mesh from `start` to `end`:
+        the corners as `(x, y, z, link)` tuples (`link` where a jump link
+        starts), both ends included; or `None` when there's no way (or no
+        mesh). With `partial`, an unreachable `end` gives the way to the
+        nearest point that can be reached.
+        """
+        ...
+    def nav_nearest(self, point: Vec3, max_distance: float = 5.0) -> Vec3 | None:
+        """The nearest point on the navigation mesh to `point`, no further
+        than `max_distance`, or `None`.
+        """
+        ...
+    def raycast(self, origin: Vec3, direction: Vec3, max_distance: float = 1000.0, exclude: Any | None = None, layers: list[str] | None = None, at: int | None = None) -> tuple[Any, ...] | None:
+        """Casts a ray right now and returns the closest hit as `(entity,
+        point, normal, distance)`, or `None`. Tests the colliders as they
+        were at the start of the frame (after the physics step); sensors
+        are skipped. `exclude` (an entity or id) ignores the caster itself.
+        `layers` (collision layer names) only sees colliders on those layers.
+        `at` (a player id), on a network game's server, tests the network
+        objects where they were on that player's screen (lag compensation).
+        """
+        ...
+    def cast_shape(self, shape: str, size: list[float], origin: Vec3, direction: Vec3, max_distance: float = 1000.0, exclude: Any | None = None, layers: list[str] | None = None, rotation: Vec3 = (0.0, 0.0, 0.0)) -> tuple[Any, ...] | None:
+        """Sweeps a shape and returns the first collider it touches as
+        `(entity, point, normal, distance)`, or `None`. `shape` is
+        `"sphere"` (`size` = `[radius]`), `"box"` (half sizes `[x, y, z]`,
+        turned by the XYZ Euler `rotation` in radians), `"circle"` or
+        `"box2d"` (half sizes `[x, y]`, turned by `rotation`'s Z) — the last
+        two ask the 2D world. `point` is where it touches the collider,
+        `normal` that collider's surface there and `distance` how far the
+        shape moved. Sensors are skipped.
+        """
+        ...
+    def overlap(self, shape: str, size: list[float], center: Vec3, exclude: Any | None = None, layers: list[str] | None = None, rotation: Vec3 = (0.0, 0.0, 0.0)) -> list[int]:
+        """The entities (ids) whose colliders overlap a shape placed at
+        `center`, nearest first. Shapes as for [`Self::cast_shape`].
+        """
+        ...
+    def point(self, point: Vec3, exclude: Any | None = None, layers: list[str] | None = None) -> list[int]:
+        """The entities (ids) whose colliders contain `point`: the 3D ones,
+        then the 2D ones (which use its X and Y), each nearest first.
+        """
+        ...
+    @property
+    def debug(self) -> bool: ...
+    @debug.setter
+    def debug(self, value: bool) -> None: ...
+    def water_height(self, x: float, z: float) -> float | None:
+        """The height of the water surface at world `(x, z)`, waves included
+        (what floating bodies ride), or `None` where there's no water.
+        """
+        ...
+    def splash(self, position: Vec3, strength: float = 1.0) -> Any:
+        """Make a splash in the water at `position`: rings spread from it and
+        foam gathers. `strength` 1 is about a crate dropped from a couple of
+        metres (0 to 10). Shows from the next physics step.
+        """
+        ...
+    def cast_ray(self, origin: Vec3, direction: Vec3, max_distance: float = 1000.0, exclude: Any | None = None, layers: list[str] | None = None) -> int:
+        """Queue a raycast; returns a result key. The hit is readable **next
+        frame** via [`ray_result`](Self::ray_result).
 
-    def raycast(
-        self,
-        origin: tuple[float, float, float],
-        direction: tuple[float, float, float],
-        max_distance: float = 1000.0,
-        exclude: Optional[int | EntityView] = None,
-        layers: Optional[list[str]] = None,
-        at: Optional[int] = None,
-    ) -> Optional[tuple[int, tuple[float, float, float], tuple[float, float, float], float]]: ...
-    def cast_ray(
-        self,
-        origin: tuple[float, float, float],
-        direction: tuple[float, float, float],
-        max_distance: float = 1000.0,
-        exclude: Optional[int | EntityView] = None,
-        layers: Optional[list[str]] = None,
-    ) -> int: ...
-    def ray_result(
-        self, key: int
-    ) -> Optional[tuple[int, tuple[float, float, float], tuple[float, float, float], float]]: ...
-    def cast_shape(
-        self,
-        shape: str,
-        size: Sequence[float],
-        origin: Tuple[float, float, float],
-        direction: Tuple[float, float, float],
-        max_distance: float = 1000.0,
-        exclude: Optional[Entity] = None,
-        layers: Optional[List[str]] = None,
-        rotation: Tuple[float, float, float] = (0.0, 0.0, 0.0),
-    ) -> Optional[Tuple[int, Tuple[float, float, float], Tuple[float, float, float], float]]:
-        """Sweeps ``"sphere"`` ([r]), ``"box"`` (half sizes [x, y, z], XYZ
-        Euler ``rotation``), ``"circle"`` ([r]) or ``"box2d"`` ([x, y],
-        ``rotation``'s Z): ``(entity id, point, normal, distance)`` or None."""
+        `direction` need not be normalized; `layers` (collision layer names)
+        only sees colliders on those layers.
+        """
         ...
-    def overlap(
-        self,
-        shape: str,
-        size: Sequence[float],
-        center: Tuple[float, float, float],
-        exclude: Optional[Entity] = None,
-        layers: Optional[List[str]] = None,
-        rotation: Tuple[float, float, float] = (0.0, 0.0, 0.0),
-    ) -> List[int]:
-        """Entity ids whose colliders overlap the shape, nearest first."""
+    def ray_result(self, key: int) -> tuple[Any, ...] | None:
+        """The result of a raycast queued last frame: `(entity, point, normal,
+        distance)` or `None` (miss, or the key isn't from last frame).
+        """
         ...
-    def point(
-        self,
-        point: Tuple[float, float, float],
-        exclude: Optional[Entity] = None,
-        layers: Optional[List[str]] = None,
-    ) -> List[int]:
-        """Entity ids whose colliders contain the point (3D, then 2D)."""
+    def apply_impulse(self, entity: Any, impulse: Vec3) -> None:
+        """Apply an impulse to a dynamic body."""
         ...
-    debug: bool
-    """Show Colliders: draw every collider over the frame."""
-    def water_height(self, x: float, z: float) -> Optional[float]:
-        """The water surface height at world (x, z), waves included, or None."""
+    def apply_force(self, entity: Any, force: Vec3) -> None:
+        """Apply a force (cleared each step) to a dynamic body."""
         ...
-    def splash(self, position: tuple[float, float, float], strength: float = 1.0) -> None:
-        """A splash in the water at ``position`` (rings and foam), from the
-        next physics step. ``strength`` 1 is about a crate dropped from a
-        couple of metres (0 to 10)."""
+    def velocity(self, entity: Any) -> Vec3:
+        """Current linear velocity of an entity's body."""
         ...
-    def apply_impulse(
-        self, entity: int | EntityView, impulse: tuple[float, float, float]
-    ) -> None: ...
-    def apply_force(
-        self, entity: int | EntityView, force: tuple[float, float, float]
-    ) -> None: ...
-    def velocity(self, entity: int | EntityView) -> tuple[float, float, float]: ...
-    def set_velocity(
-        self, entity: int | EntityView, velocity: tuple[float, float, float]
-    ) -> None: ...
-    def grounded(self, entity: int | EntityView) -> bool: ...
-    def zone_force(self, entity: int | EntityView) -> tuple[float, float, float]:
-        """The push (m/s²) Force Zones give a character now."""
-    def launch(self, entity: int | EntityView) -> Optional[tuple[float, float, float]]:
-        """A jump pad's take-off velocity for a character this frame, or None."""
-    def ground(self, entity: int | EntityView) -> Optional[int]:
-        """The id of what a character stands on, or None."""
-    def gravity(self) -> tuple[float, float, float]: ...
-    def set_gravity(self, gravity: tuple[float, float, float]) -> None: ...
-    def body_count(self) -> int: ...
+    def set_velocity(self, entity: Any, velocity: Vec3) -> None:
+        """Set a kinematic-velocity body's velocity."""
+        ...
+    def grounded(self, entity: Any) -> bool:
+        """Whether the entity's character controller was grounded last step."""
+        ...
+    def zone_force(self, entity: Any) -> Vec3:
+        """The push (m/s²) Force Zones give a character now; `(0, 0, 0)`
+        outside them.
+        """
+        ...
+    def launch(self, entity: Any) -> Vec3 | None:
+        """The take-off velocity a jump pad gave a character this frame, or
+        `None`.
+        """
+        ...
+    def ground(self, entity: Any) -> int | None:
+        """The id of what a character stands on, or `None`."""
+        ...
+    def gravity(self) -> Vec3:
+        """World gravity."""
+        ...
+    def set_gravity(self, gravity: Vec3) -> Any:
+        """Set world gravity."""
+        ...
+    def body_count(self) -> int:
+        """Number of bodies in the 3D world."""
+        ...
 
 class Physics2D:
-    """2D physics queries for the current frame (ctx.physics2d)."""
+    """Per-frame 2D physics view. Obtained via `ctx.physics2d`."""
 
-    def apply_impulse(self, entity: int | EntityView, impulse: tuple[float, float]) -> None: ...
-    def grounded(self, entity: int | EntityView) -> bool: ...
-    def zone_force(self, entity: int | EntityView) -> tuple[float, float, float]:
-        """The push (m/s²) Force Zones give a character now."""
-    def launch(self, entity: int | EntityView) -> Optional[tuple[float, float, float]]:
-        """A jump pad's take-off velocity for a character this frame, or None."""
-    def ground(self, entity: int | EntityView) -> Optional[int]:
-        """The id of what a character stands on, or None."""
-    def body_count(self) -> int: ...
+    def apply_impulse(self, entity: Any, impulse: Vec2) -> None:
+        """Apply an impulse to a 2D dynamic body."""
+        ...
+    def grounded(self, entity: Any) -> bool:
+        """Whether the entity's 2D character controller was grounded last step."""
+        ...
+    def zone_force(self, entity: Any) -> Vec3:
+        """The push (m/s², `z` = 0) 2D Force Zones give a character now."""
+        ...
+    def launch(self, entity: Any) -> Vec3 | None:
+        """The take-off velocity a 2D jump pad gave a character this frame."""
+        ...
+    def ground(self, entity: Any) -> int | None:
+        """The id of what a 2D character stands on, or `None`."""
+        ...
+    def body_count(self) -> int:
+        """Number of bodies in the 2D world."""
+        ...
 
 class RigidBody:
-    """A physics rigid body component."""
+    """A rigid body: `RigidBody("dynamic" | "static" | "kinematic_velocity" | "kinematic_position")`.
 
-    def __init__(
-        self,
-        body_type: str = "dynamic",
-        *,
-        gravity_scale: float = 1.0,
-        linear_damping: float = 0.0,
-        angular_damping: float = 0.0,
-        enabled: bool = True,
-        lock_position: Union[str, tuple[bool, bool, bool], None] = None,
-        lock_rotation: Union[str, tuple[bool, bool, bool], None] = None,
-        fast: bool = False,
-        max_speed: float = 0.0,
-    ) -> None:
-        """``lock_position`` / ``lock_rotation``: axes it can't move along
-        or turn around (``"z"``, ``"xyz"`` or three booleans; in 2D only
-        X and Y moves and Z turns count). ``fast``: continuous collision,
-        so quick things don't pass through thin or moving things.
-        ``max_speed``: the most units per second it moves (0: no limit)."""
+    ```python
+    ball = Entity("ball").add(RigidBody.dynamic()).add(Collider3D.ball(0.5))
+    ```
+    """
+
+    def __init__(self, body_type: str = "dynamic", *, gravity_scale: float = 1.0, linear_damping: float = 0.0, angular_damping: float = 0.0, enabled: bool = True, lock_position: Any | None = None, lock_rotation: Any | None = None, fast: bool = False, max_speed: float = 0.0) -> None: ...
     @classmethod
-    def dynamic(cls) -> RigidBody: ...
+    def dynamic(cls: type) -> RigidBody:
+        """A free-moving body affected by gravity."""
+        ...
     @classmethod
-    def fixed(cls) -> RigidBody: ...
+    def fixed(cls: type) -> RigidBody:
+        """An immovable body (floors, walls)."""
+        ...
     @classmethod
-    def kinematic_velocity(cls) -> RigidBody: ...
+    def kinematic_velocity(cls: type) -> RigidBody:
+        """A kinematic body driven by velocity (moving platforms)."""
+        ...
     @classmethod
-    def kinematic_position(cls) -> RigidBody: ...
+    def kinematic_position(cls: type) -> RigidBody:
+        """A kinematic body driven by its transform."""
+        ...
     @property
     def body_type(self) -> str: ...
     @property
@@ -2962,191 +3987,259 @@ class RigidBody:
     def max_speed(self) -> float: ...
     @property
     def gravity_scale(self) -> float: ...
+    def __repr__(self) -> str: ...
 
 class Collider3D:
-    """A 3D physics collider component. Its sizes and offset are in the
-    entity's own units: it scales with the entity, like its mesh."""
+    """A 3D collider: `Collider3D.ball(r)`, `.cuboid(x, y, z)`, `.capsule(hh, r)`.
+    Sizes and the offset are in the entity's own units: it scales with the
+    entity, like its mesh.
+    """
 
     @classmethod
-    def ball(cls, radius: float) -> Collider3D: ...
+    def ball(cls: type, radius: float) -> Collider3D:
+        """A spherical collider of the given radius."""
+        ...
     @classmethod
-    def cuboid(cls, x: float, y: float, z: float) -> Collider3D: ...
+    def cuboid(cls: type, x: float, y: float, z: float) -> Collider3D:
+        """A box collider with full extents (x, y, z)."""
+        ...
     @classmethod
-    def capsule(cls, half_height: float, radius: float) -> Collider3D: ...
+    def capsule(cls: type, half_height: float, radius: float) -> Collider3D:
+        """A capsule collider (Y-aligned) with the given half-height and radius."""
+        ...
     @classmethod
-    def mesh(cls, model: Union[str, os.PathLike[str]]) -> Collider3D:
-        """A model's exact triangles, at the entity's scale (static scenery;
-        a dynamic body plays it as its convex hull). An empty path: the
-        entity's own mesh."""
+    def mesh(cls: type, model: str) -> Collider3D:
+        """A collider made of a model's exact triangles, built at the entity's
+        scale. For static scenery (no body, or a static or kinematic one);
+        on a dynamic body it plays as its convex hull. An empty path means
+        the entity's own mesh (what its `MeshRenderer` draws).
+        """
+        ...
     @classmethod
-    def convex_hull(cls, model: Union[str, os.PathLike[str]]) -> Collider3D:
-        """The convex hull of a model's vertices, at the entity's scale."""
-    def sensor(self, sensor: bool) -> Collider3D: ...
-    def density(self, density: float) -> Collider3D: ...
-    def friction(self, friction: float) -> Collider3D: ...
-    def restitution(self, restitution: float) -> Collider3D: ...
-    def offset(self, x: float, y: float, z: float) -> Collider3D: ...
+    def convex_hull(cls: type, model: str) -> Collider3D:
+        """A collider shaped like the convex hull of a model's vertices, built
+        at the entity's scale: the shape for moving bodies a box fits badly.
+        """
+        ...
+    def sensor(self, sensor: bool) -> Collider3D:
+        """A sensor detects overlaps without producing contact response."""
+        ...
+    def density(self, density: float) -> Collider3D:
+        """Set the collider's density (kg/m³)."""
+        ...
+    def friction(self, friction: float) -> Collider3D:
+        """Set the collider's friction."""
+        ...
+    def restitution(self, restitution: float) -> Collider3D:
+        """Set the collider's restitution (bounciness)."""
+        ...
+    def offset(self, x: float, y: float, z: float) -> Collider3D:
+        """Move the shape's centre away from the entity's origin (local axes,
+        world units): e.g. up by half its height for a model whose pivot is
+        at its feet.
+        """
+        ...
     def layer(self, name: str) -> Collider3D:
-        """Put it on a collision layer from ``PhysicsSettings(layers=...)``
-        (``""`` or ``"Default"`` for the default one)."""
-    def collides_with(self, layers: Optional[list[str]]) -> Collider3D:
+        """Put it on a collision layer (a name from the scene's
+        ``PhysicsSettings(layers=...)``; ``""`` or ``"Default"`` for the
+        default one).
+        """
+        ...
+    def collides_with(self, layers: list[str] | None) -> Collider3D:
         """Only collide with these layers (and only those whose layer lets
-        them); ``None`` goes back to whatever its layer collides with."""
-    def surface_speed(self, speed: tuple[float, float, float]) -> Collider3D:
-        """Carry what touches it along at ``speed`` m/s (its own axes): a conveyor."""
+        them). ``None`` goes back to whatever its layer collides with.
+        """
+        ...
+    def one_way(self, direction: list[float] | None = [0.0, 1.0, 0.0]) -> Collider3D:
+        """Make it one-way: things pass through it moving along ``direction``
+        and land on that side, like a platform you jump up through. The
+        direction turns with the entity; ``None`` makes it solid again.
+        """
+        ...
     @property
-    def conveyor_speed(self) -> tuple[float, float, float]:
-        """The surface speed (zero: none)."""
-    def one_way(self, direction: Optional[tuple[float, float, float]] = (0.0, 1.0, 0.0)) -> Collider3D:
-        """One-way: things pass through moving along ``direction`` and land
-        on that side (a platform you jump up through). Turns with the
-        entity; ``None`` makes it solid again."""
+    def one_way_direction(self) -> list[float] | None: ...
+    def surface_speed(self, speed: list[float]) -> Collider3D:
+        """Give it a surface speed (m/s, its own axes): what touches it is
+        carried along, like a conveyor belt or a treadmill. ``(0, 0, 0)``
+        stops it.
+        """
+        ...
     @property
-    def one_way_direction(self) -> Optional[list[float]]: ...
+    def conveyor_speed(self) -> Vec3: ...
+    def __repr__(self) -> str: ...
 
 class Collider2D:
-    """A 2D physics collider component. Its sizes and offset are in the
-    entity's own units: it scales with the entity, like its mesh."""
+    """A 2D collider: `Collider2D.ball(r)`, `.cuboid(x, y)`, `.capsule(hh, r)`,
+    `.polygon(points)`, `.segment(a, b)`, `.polyline(points, closed)` or
+    `.outline(image, size)` (traced from a picture's opaque pixels). It
+    scales with the entity, like its sprite.
+    """
 
     @classmethod
-    def ball(cls, radius: float) -> Collider2D: ...
+    def ball(cls: type, radius: float) -> Collider2D:
+        """A circular collider of the given radius."""
+        ...
     @classmethod
-    def cuboid(cls, x: float, y: float) -> Collider2D: ...
+    def cuboid(cls: type, x: float, y: float) -> Collider2D:
+        """A box collider with full extents (x, y)."""
+        ...
     @classmethod
-    def capsule(cls, half_height: float, radius: float) -> Collider2D: ...
+    def capsule(cls: type, half_height: float, radius: float) -> Collider2D:
+        """A capsule collider (Y-aligned) with the given half-height and radius."""
+        ...
     @classmethod
-    def polygon(cls, points: list[tuple[float, float]]) -> Collider2D:
-        """A solid polygon through ``points`` (at least 3, at most 256);
-        concave outlines are split into convex parts. ``ValueError`` for
-        too few points or points on one line."""
+    def polygon(cls: type, points: list[Vec2]) -> Collider2D:
+        """A solid polygon through ``points`` (``[(x, y), ...]``, at least 3).
+        Concave outlines work: they're split into convex parts.
+        """
+        ...
     @classmethod
-    def segment(cls, a: tuple[float, float], b: tuple[float, float]) -> Collider2D:
-        """A thin line from ``a`` to ``b`` (ground, slopes, walls)."""
+    def segment(cls: type, a: Vec2, b: Vec2) -> Collider2D:
+        """A thin line from ``a`` to ``b``, for ground, slopes and walls."""
+        ...
     @classmethod
-    def polyline(cls, points: list[tuple[float, float]], closed: bool = False) -> Collider2D:
-        """Thin lines through ``points`` (at least 2), joined back to the
-        first when ``closed``. Hollow: for things that don't fall."""
+    def polyline(cls, points: list[Vec2], closed: bool = False) -> Collider2D:
+        """Thin lines through ``points`` (at least 2), and back to the first
+        when ``closed``: hills, cave walls. Hollow, so for things that
+        don't fall.
+        """
+        ...
     @classmethod
-    def outline(
-        cls,
-        image: str,
-        size: tuple[float, float] = (1.0, 1.0),
-        *,
-        columns: int = 1,
-        rows: int = 1,
-        frame: int = 0,
-        flip_x: bool = False,
-        flip_y: bool = False,
-        alpha: float = 0.5,
-        tolerance: float = 1.0,
-    ) -> Collider2D:
-        """A polygon traced round ``image``'s opaque pixels, sized and
-        centred like a sprite of ``size``. ``OSError`` for a missing image,
-        ``ValueError`` for a frame with no opaque pixels."""
+    def outline(cls, image: str, size: Vec2 = (1.0, 1.0), *, columns: int = 1, rows: int = 1, frame: int = 0, flip_x: bool = False, flip_y: bool = False, alpha: float = 0.5, tolerance: float = 1.0) -> Collider2D:
+        """A polygon traced round the opaque pixels of ``image`` (a PNG or
+        JPEG; relative paths resolve like a sprite's), sized and centred
+        like a sprite of ``size``. ``columns``/``rows``/``frame`` pick one
+        frame of a sheet; ``alpha`` is how opaque a pixel must be (0 to 1);
+        ``tolerance`` is how many pixels the outline may cut corners by.
+        """
+        ...
     @property
-    def shape(self) -> str:
-        """``"Box"``, ``"Circle"``, ``"Capsule"``, ``"Polygon"``,
-        ``"Segment"`` or ``"Polyline"``."""
+    def shape(self) -> str: ...
     @property
-    def points(self) -> Optional[list[tuple[float, float]]]: ...
+    def points(self) -> list[Vec2] | None: ...
     @property
     def closed(self) -> bool: ...
-    def sensor(self, sensor: bool) -> Collider2D: ...
-    def density(self, density: float) -> Collider2D: ...
-    def friction(self, friction: float) -> Collider2D: ...
-    def restitution(self, restitution: float) -> Collider2D: ...
-    def offset(self, x: float, y: float) -> Collider2D: ...
+    def sensor(self, sensor: bool) -> Collider2D:
+        """A sensor detects overlaps without producing contact response."""
+        ...
+    def density(self, density: float) -> Collider2D:
+        """Set the collider's density."""
+        ...
+    def friction(self, friction: float) -> Collider2D:
+        """Set the collider's friction."""
+        ...
+    def restitution(self, restitution: float) -> Collider2D:
+        """Set the collider's restitution (bounciness)."""
+        ...
+    def offset(self, x: float, y: float) -> Collider2D:
+        """Move the shape's centre away from the entity's origin."""
+        ...
     def layer(self, name: str) -> Collider2D:
-        """Put it on a collision layer from ``PhysicsSettings(layers=...)``
-        (``""`` or ``"Default"`` for the default one)."""
-    def collides_with(self, layers: Optional[list[str]]) -> Collider2D:
+        """Put it on a collision layer (a name from the scene's
+        ``PhysicsSettings(layers=...)``; ``""`` or ``"Default"`` for the
+        default one).
+        """
+        ...
+    def collides_with(self, layers: list[str] | None) -> Collider2D:
         """Only collide with these layers (and only those whose layer lets
-        them); ``None`` goes back to whatever its layer collides with."""
-    def surface_speed(self, speed: tuple[float, float]) -> Collider2D:
-        """Carry what touches it along at ``speed`` m/s (its own axes): a conveyor."""
+        them). ``None`` goes back to whatever its layer collides with.
+        """
+        ...
+    def one_way(self, direction: list[float] | None = [0.0, 1.0]) -> Collider2D:
+        """Make it one-way: things pass through it moving along ``direction``
+        and land on that side, like a platform you jump up through. The
+        direction turns with the entity; ``None`` makes it solid again.
+        """
+        ...
     @property
-    def conveyor_speed(self) -> tuple[float, float]:
-        """The surface speed (zero: none)."""
-    def one_way(self, direction: Optional[tuple[float, float]] = (0.0, 1.0)) -> Collider2D:
-        """One-way: things pass through moving along ``direction`` and land
-        on that side (a platform you jump up through). Turns with the
-        entity; ``None`` makes it solid again."""
+    def one_way_direction(self) -> list[float] | None: ...
+    def surface_speed(self, speed: list[float]) -> Collider2D:
+        """Give it a surface speed (m/s, its own axes): what touches it is
+        carried along, like a conveyor belt. ``(0, 0)`` stops it.
+        """
+        ...
     @property
-    def one_way_direction(self) -> Optional[list[float]]: ...
+    def conveyor_speed(self) -> Vec2: ...
+    def __repr__(self) -> str: ...
 
 class CharacterController:
-    """A kinematic character controller component."""
+    """A kinematic character controller component.
 
-    def __init__(
-        self,
-        *,
-        mode: str = "normal",
-        max_slope_climb_angle: float = 0.7853982,
-        min_slope_slide_angle: float = 0.5235988,
-        autostep: Optional[float] = None,
-        snap_to_ground: Optional[float] = None,
-        offset: float = 0.05,
-        slide: bool = True,
-    ) -> None: ...
+    ```python
+    player = (
+    Entity("player")
+    .add(Transform(position=(0, 1, 0)))
+    .add(RigidBody.kinematic_position())
+    .add(Collider3D.capsule(0.5, 0.4))
+    .add(CharacterController(snap_to_ground=0.4))
+    .add(CharacterVelocity((0, 0, 0)))
+    )
+    ```
+    """
+
+    def __init__(self, *, mode: str = "normal", max_slope_climb_angle: float = ..., min_slope_slide_angle: float = ..., autostep: float | None = None, snap_to_ground: float | None = None, offset: float = 0.05, slide: bool = True) -> None: ...
+    def __repr__(self) -> str: ...
 
 class CharacterVelocity:
-    """Velocity component for a character controller."""
+    """Velocity for a character controller: `CharacterVelocity((vx, vy, vz))`.
 
-    def __init__(self, velocity: tuple[float, float, float] = (0.0, 0.0, 0.0)) -> None: ...
+    Set a new value each frame (the engine does not clear it):
+    `player.get(CharacterVelocity).velocity = (2, 0, 0)`.
+    """
+
+    def __init__(self, velocity: Vec3 = (0.0, 0.0, 0.0)) -> None: ...
     @property
-    def velocity(self) -> tuple[float, float, float]: ...
+    def velocity(self) -> Vec3: ...
     @velocity.setter
-    def velocity(self, value: tuple[float, float, float]) -> None: ...
+    def velocity(self, value: Any) -> None: ...
+    def __repr__(self) -> str: ...
 
 class JointMotor:
-    """Drives a hinge or slider: ``JointMotor(2.0)`` turns at 2 rad/s,
-    ``JointMotor(target=1.2)`` pulls to 1.2 rad and holds it."""
+    """A joint motor: `JointMotor(speed=2.0)` turns at a speed,
+    `JointMotor(target=1.2)` pulls to an angle (or slider position).
+    """
 
-    def __init__(
-        self,
-        speed: float = 0.0,
-        *,
-        target: Optional[float] = None,
-        stiffness: float = 400.0,
-        damping: float = 80.0,
-        max_force: float = 0.0,
-    ) -> None: ...
+    def __init__(self, speed: float = 0.0, *, target: float | None = None, stiffness: float = 400.0, damping: float = 80.0, max_force: float = 0.0) -> None: ...
     @property
     def speed(self) -> float: ...
     @property
-    def target(self) -> Optional[float]: ...
+    def target(self) -> float | None: ...
     @property
     def stiffness(self) -> float: ...
     @property
     def damping(self) -> float: ...
     @property
     def max_force(self) -> float: ...
+    def __eq__(self, other: Any) -> bool: ...
+    def __repr__(self) -> str: ...
 
 class CharacterMotor:
     """Walks and jumps the character on the same entity (it needs a
-    ``CharacterController``) as a player character moves, every physics
-    step. Scripts say ``entity.motor.move(x, z)`` and ``entity.motor.jump()``.
+    `CharacterController`), as a player character moves: easing up to
+    speed and back down, steering less in the air, turning to face where
+    it walks, jumping with a little forgiveness (coyote time, a jump
+    buffer) and falling under its own gravity. Every physics step, so it
+    moves the same at any frame rate.
 
-    ``CharacterMotor()`` has the ``3d`` template's feel and
-    ``CharacterMotor.platformer()`` the ``2d`` one's; any setting can be
-    given by name (``CharacterMotor(speed=8.0)``)."""
+    Its script only says what it wants: `entity.motor.move(x, z)` and
+    `entity.motor.jump()`; `entity.motor.grounded` and
+    `entity.motor.velocity` tell how it's going.
+    """
 
-    def __init__(
-        self,
-        *,
-        speed: float = 5.0,
-        acceleration: float = 40.0,
-        deceleration: float = 60.0,
-        air_control: float = 0.4,
-        turn_speed: float = 14.0,
-        jump_speed: float = 7.0,
-        gravity: float = 20.0,
-        max_fall_speed: float = 50.0,
-        coyote_time: float = 0.1,
-        jump_buffer: float = 0.12,
-    ) -> None: ...
+    def __init__(self, **settings: Any) -> None:
+        """A motor with the `3d` new-project feel; any setting can be given by
+        name: `speed`, `acceleration`, `deceleration`, `air_control` (0 to
+        1), `turn_speed` (0: never turns), `jump_speed`, `gravity`,
+        `max_fall_speed`, `coyote_time`, `jump_buffer`.
+        """
+        ...
     @classmethod
-    def platformer(cls, **settings: float) -> CharacterMotor: ...
+    def platformer(cls, **settings: Any) -> CharacterMotor:
+        """The `2d` new-project feel: a side-on platformer (quicker, higher
+        jumps, harder falls, no turning). Settings by name as for the
+        constructor.
+        """
+        ...
     @property
     def speed(self) -> float: ...
     @property
@@ -3167,78 +4260,69 @@ class CharacterMotor:
     def coyote_time(self) -> float: ...
     @property
     def jump_buffer(self) -> float: ...
+    def __eq__(self, other: Any) -> bool: ...
+    def __repr__(self) -> str: ...
 
 class ForceZone:
-    """Pushes what's inside the sensor collider on the same entity.
+    """Pushes what's inside the sensor collider on the same entity: a steady
+    push along a direction (`ForceZone.directional`: wind, a current), a
+    pull toward the centre (`ForceZone.radial`; negative strength pushes
+    away) or a launch on entering (`ForceZone.impulse`: a jump pad).
 
-    ``ForceZone.directional((1, 0, 0), 6)`` is wind; ``ForceZone.radial(-8)``
-    pushes away from the centre; ``ForceZone.impulse((0, 1, 0), 12)`` is a
-    jump pad. Physics bodies are pushed whatever they weigh; characters
-    read ``entity.zone_force`` and ``entity.launched``."""
+    The collider's layers pick what it pushes. Physics bodies are pushed
+    the same whatever they weigh; characters read `entity.zone_force` and
+    `entity.launched` in their scripts.
+    """
 
     @classmethod
-    def directional(
-        cls,
-        direction: tuple[float, ...] = (0.0, 1.0, 0.0),
-        strength: float = 10.0,
-        *,
-        falloff: str = "none",
-        enabled: bool = True,
-    ) -> ForceZone: ...
+    def directional(cls, direction: list[float] = [0.0, 1.0, 0.0], strength: float = 10.0, *, falloff: str = "none", enabled: bool = True) -> ForceZone:
+        """A steady push of `strength` m/s² along `direction` (the entity's
+        own axes): wind, a water current, an updraft.
+        """
+        ...
     @classmethod
-    def radial(
-        cls, strength: float = 10.0, *, falloff: str = "none", enabled: bool = True
-    ) -> ForceZone: ...
+    def radial(cls, strength: float = 10.0, *, falloff: str = "none", enabled: bool = True) -> ForceZone:
+        """A pull of `strength` m/s² toward the zone's centre (a gravity well);
+        a negative strength pushes away.
+        """
+        ...
     @classmethod
-    def impulse(
-        cls,
-        direction: tuple[float, ...] = (0.0, 1.0, 0.0),
-        strength: float = 10.0,
-        *,
-        falloff: str = "none",
-        enabled: bool = True,
-    ) -> ForceZone: ...
+    def impulse(cls, direction: list[float] = [0.0, 1.0, 0.0], strength: float = 10.0, *, falloff: str = "none", enabled: bool = True) -> ForceZone:
+        """A launch along `direction` at `strength` m/s, once, as something
+        enters: a jump pad. It tops speed up rather than adding to it.
+        """
+        ...
     @property
     def kind(self) -> str: ...
     @property
-    def direction(self) -> tuple[float, float, float]: ...
+    def direction(self) -> Vec3: ...
     @property
     def strength(self) -> float: ...
     @property
     def falloff(self) -> str: ...
     @property
     def enabled(self) -> bool: ...
+    def __eq__(self, other: Any) -> bool: ...
+    def __repr__(self) -> str: ...
 
 class Projectile:
-    """Makes a prefab's entity a shot the engine flies: a bullet, arrow,
-    thrown rock or ball. Not a rigid body: each physics step it sweeps
-    along its path (it can't pass through thin walls), turned by
-    ``gravity`` (1 = the scene's), slowed by ``drag``, steered by
-    ``homing`` (towards the middle of its target's collider), and ends after ``lifetime`` seconds or ``range`` metres.
-    ``on_contact`` is ``"vanish"``, ``"stop"``, ``"stick"`` or
-    ``"bounce"`` (up to ``bounces`` times, keeping ``restitution`` of its
-    speed). Fire it with ``ctx.projectiles.fire``."""
+    """How a prefab's shots fly: put it on a prefab's first entity (its model
+    or sprite), then fire the prefab with `ctx.projectiles.fire`.
 
-    def __init__(
-        self,
-        speed: float = 20.0,
-        *,
-        radius: float = 0.05,
-        gravity: float = 0.0,
-        drag: float = 0.0,
-        lifetime: float = 5.0,
-        range: float = 0.0,
-        homing: float = 0.0,
-        on_contact: str = "vanish",
-        bounces: int = 3,
-        restitution: float = 0.6,
-        align: bool = True,
-        push: float = 0.0,
-        name: str = "",
-        layer: str = "",
-        collides_with: Optional[list[str]] = None,
-        sensors: bool = False,
-    ) -> None: ...
+    Shots aren't rigid bodies: every physics step each one moves and sweeps
+    its `radius` along the move, so even a very fast one never passes
+    through a thin wall. `speed` (m/s) is the launch speed when firing
+    with a direction; `gravity` a share of the world's (0: straight, 1:
+    falls like a ball); `drag` slows it (per second); it ends after
+    `lifetime` seconds or `range` metres (0: no limit). `homing` turns it
+    towards its target by up to that many degrees a second.
+    `on_contact` is ``"vanish"``, ``"stop"``, ``"stick"`` or
+    ``"bounce"`` (up to `bounces` times, keeping `restitution` of its speed
+    into the surface). `align` turns it to face where it's going; `push`
+    nudges dynamic bodies it strikes (an impulse, N·s).
+    """
+
+    def __init__(self, speed: float = 20.0, *, radius: float = 0.05, gravity: float = 0.0, drag: float = 0.0, lifetime: float = 5.0, range: float = 0.0, homing: float = 0.0, on_contact: str = "vanish", bounces: int = 3, restitution: float = 0.6, align: bool = True, push: float = 0.0, name: str = "", layer: str = "", collides_with: list[str] | None = None, sensors: bool = False) -> None: ...
     @property
     def speed(self) -> float: ...
     @property
@@ -3268,111 +4352,87 @@ class Projectile:
     @property
     def layer(self) -> str: ...
     @property
-    def collides_with(self) -> Optional[list[str]]: ...
+    def collides_with(self) -> list[str] | None: ...
     @property
     def sensors(self) -> bool: ...
+    def __eq__(self, other: Any) -> bool: ...
+    def __repr__(self) -> str: ...
 
 class ProjectileHit:
-    """What a shot struck (entity ids; see ``ctx.projectiles.hits``)."""
+    """One thing a shot struck (`ctx.projectiles.hits`)."""
 
-    projectile: int
-    owner: Optional[int]
-    other: int
-    point: tuple[float, float, float]
-    normal: tuple[float, float, float]
-    direction: tuple[float, float, float]
-    velocity: tuple[float, float, float]
-    name: str
-    seq: int
-    outcome: str
-    """``"flying"`` (it bounced), ``"resting"``, ``"stuck"`` or ``"parked"``."""
+    projectile: Any
+    owner: int | None
+    other: Any
+    point: Any
+    normal: Any
+    direction: Any
+    velocity: Any
+    name: Any
+    seq: Any
+    outcome: Any
+    def __repr__(self) -> str: ...
 
 class FrameProjectiles:
-    """``ctx.projectiles``: fires, steers and ends shots (applied after the
-    callback) and lists what they struck."""
+    """`ctx.projectiles`: fire shots from prefabs that have a `Projectile`,
+    steer or end them, and read what they struck.
+    """
 
-    def fire(
-        self,
-        prefab: str,
-        position: tuple[float, ...],
-        velocity: Optional[tuple[float, ...]] = None,
-        direction: Optional[tuple[float, ...]] = None,
-        owner: Any = None,
-        target: Any = None,
-        rotation: Optional[tuple[float, ...]] = None,
-    ) -> None:
-        """Fires a shot of ``prefab`` (whose first entity has a
-        :class:`Projectile`) from ``position``: at ``velocity``, else
-        along ``direction`` at its speed, else the prefab's facing."""
-    def clear(self, prefab: Optional[str] = None) -> None: ...
-    def steer(
-        self,
-        shot: Any,
-        velocity: Optional[tuple[float, ...]] = None,
-        target: Any = None,
-        vanish: bool = False,
-        *,
-        stop_homing: bool = False,
-    ) -> None: ...
-    def count(self, prefab: Optional[str] = None) -> int: ...
+    def fire(self, prefab: str, position: list[float], velocity: list[float] | None = None, direction: list[float] | None = None, owner: Any | None = None, target: Any | None = None, rotation: Vec3 | None = None) -> None:
+        """Fires a shot of `prefab` (a `.prefab` file whose first entity has a
+        `Projectile`; relative to the asset folder) from `position`.
+        `velocity` (m/s) sets how it leaves, else `direction` at the
+        Projectile's speed, else the prefab's facing. `owner` (who fired
+        it) is never struck and hears its hits; `target` is what a homing
+        shot turns towards; `rotation` (Euler radians) faces it otherwise
+        than along its flight. The shot appears after this frame; finished
+        ones are reused.
+        """
+        ...
+    def clear(self, prefab: str | None = None) -> Any:
+        """Ends every shot, or only `prefab`'s."""
+        ...
+    def steer(self, shot: Any, velocity: list[float] | None = None, target: Any | None = None, vanish: bool = False, *, stop_homing: bool = False) -> None:
+        """Changes a shot in flight (`shot`: its entity): a new `velocity`, a
+        new homing `target`, `stop_homing=True`, or `vanish=True` to end
+        it.
+        """
+        ...
+    def count(self, prefab: str | None = None) -> int:
+        """How many shots are out (of `prefab`, or all) as the frame began."""
+        ...
     @property
     def counts(self) -> dict[str, int]: ...
     @property
     def hits(self) -> list[ProjectileHit]: ...
 
 class HitVolume:
-    """A shape that reports what it touches while it's active: a fist
-    mid-punch, a kick, a stomp, a hazard switched on. Not a collider.
+    """A shape that reports what it touches while it's **active**: a fist
+    mid-punch, a kick, a stomp, a hazard switched on. It isn't a
+    collider: nothing bumps into it.
 
-    Each physics step while active it sweeps from its last pose to its new
-    one and reports each entity it touches once per activation to
-    ``on_hit(entity, ctx, hit)``. ``on_event``/``off_event`` (animation
-    events), keyframe clips (``hit_volume.active``) and scripts switch it;
-    ``layer`` and ``collides_with`` pick what it can touch."""
+    While active, each physics step it sweeps from where it was to where
+    it is now (fast swings don't skip past anything) and reports each
+    entity it touches once per activation to `on_hit(entity, ctx, hit)`.
+    Animation events (`on_event`, `off_event`), keyframe clips
+    (`hit_volume.active`) and scripts (`entity.hit_volume.active`) switch
+    it. Collision layers decide what it can touch.
+    """
 
     @classmethod
-    def sphere(
-        cls,
-        radius: float = 0.3,
-        *,
-        name: str = "",
-        offset: Optional[tuple[float, ...]] = None,
-        active: bool = False,
-        on_event: str = "",
-        off_event: str = "",
-        layer: str = "",
-        collides_with: Optional[list[str]] = None,
-        sensors: bool = False,
-    ) -> HitVolume: ...
+    def sphere(cls, radius: float = 0.3, *, name: str = "", offset: list[float] | None = None, active: bool = False, on_event: str = "", off_event: str = "", layer: str = "", collides_with: list[str] | None = None, sensors: bool = False) -> HitVolume:
+        """A ball of `radius` metres."""
+        ...
     @classmethod
-    def box(
-        cls,
-        size: tuple[float, ...] = (1.0, 1.0, 1.0),
-        *,
-        name: str = "",
-        offset: Optional[tuple[float, ...]] = None,
-        active: bool = False,
-        on_event: str = "",
-        off_event: str = "",
-        layer: str = "",
-        collides_with: Optional[list[str]] = None,
-        sensors: bool = False,
-    ) -> HitVolume: ...
+    def box(cls, size: list[float] = [1.0, 1.0, 1.0], *, name: str = "", offset: list[float] | None = None, active: bool = False, on_event: str = "", off_event: str = "", layer: str = "", collides_with: list[str] | None = None, sensors: bool = False) -> HitVolume:
+        """A box of full size `size` (2 numbers for 2D, or 3)."""
+        ...
     @classmethod
-    def capsule(
-        cls,
-        half_height: float = 0.5,
-        radius: float = 0.1,
-        *,
-        name: str = "",
-        offset: Optional[tuple[float, ...]] = None,
-        active: bool = False,
-        on_event: str = "",
-        off_event: str = "",
-        layer: str = "",
-        collides_with: Optional[list[str]] = None,
-        sensors: bool = False,
-    ) -> HitVolume: ...
+    def capsule(cls, half_height: float = 0.5, radius: float = 0.1, *, name: str = "", offset: list[float] | None = None, active: bool = False, on_event: str = "", off_event: str = "", layer: str = "", collides_with: list[str] | None = None, sensors: bool = False) -> HitVolume:
+        """A capsule along the entity's Y axis (a limb, a blade): a straight
+        part of `half_height` each way with round ends of `radius`.
+        """
+        ...
     @property
     def shape(self) -> str: ...
     @property
@@ -3380,7 +4440,7 @@ class HitVolume:
     @property
     def name(self) -> str: ...
     @property
-    def offset(self) -> tuple[float, float, float]: ...
+    def offset(self) -> Vec3: ...
     @property
     def active(self) -> bool: ...
     @property
@@ -3390,32 +4450,22 @@ class HitVolume:
     @property
     def layer(self) -> str: ...
     @property
-    def collides_with(self) -> Optional[list[str]]: ...
+    def collides_with(self) -> list[str] | None: ...
     @property
     def sensors(self) -> bool: ...
+    def __eq__(self, other: Any) -> bool: ...
+    def __repr__(self) -> str: ...
 
 class Wheel:
-    """One wheel of a 3D ``Vehicle``: where its suspension hangs from (the
-    chassis' own axes, forward is -Z), radius, spring, grip, whether it
-    steers or is driven, and the ``node`` it turns (a node of the chassis'
-    model, or the name of an entity attached to the chassis)."""
+    """One wheel of a 3D `Vehicle`: where its suspension hangs from (the
+    chassis' own axes, forward is -Z), its radius, spring and grip, whether
+    it steers or is driven, and the `node` it turns: a node of the chassis'
+    model or the name of an entity attached to the chassis.
+    """
 
-    def __init__(
-        self,
-        position: tuple[float, float, float] = (0.0, 0.0, 0.0),
-        radius: float = 0.35,
-        *,
-        suspension: float = 0.3,
-        travel: float = 0.2,
-        stiffness: float = 40.0,
-        damping: float = 4.0,
-        grip: float = 2.0,
-        steers: bool = False,
-        drives: bool = True,
-        node: str = "",
-    ) -> None: ...
+    def __init__(self, position: list[float] = [0.0, 0.0, 0.0], radius: float = 0.35, *, suspension: float = 0.3, travel: float = 0.2, stiffness: float = 40.0, damping: float = 4.0, grip: float = 2.0, steers: bool = False, drives: bool = True, node: str = "") -> None: ...
     @property
-    def position(self) -> tuple[float, float, float]: ...
+    def position(self) -> Vec3: ...
     @property
     def radius(self) -> float: ...
     @property
@@ -3434,36 +4484,26 @@ class Wheel:
     def drives(self) -> bool: ...
     @property
     def node(self) -> str: ...
+    def __eq__(self, other: Any) -> bool: ...
+    def __repr__(self) -> str: ...
 
 class Vehicle:
-    """Drives the entity's dynamic body like a car: on its ``wheels`` in 3D
-    (suspension, grip, engine, brakes, steering), as a top-down car in 2D.
-    Scripts drive it with ``entity.vehicle.throttle`` / ``steer`` /
-    ``brake``; with ``controls`` on, the default keys and gamepad do until
-    then."""
+    """Drives the entity's dynamic body like a car. In 3D it rides on its
+    `wheels` (Rapier's ray-cast vehicle: suspension, grip, engine, brakes,
+    steering); in 2D it's a top-down car that needs no wheels. Scripts
+    drive it through `entity.vehicle.throttle`, `.steer` and `.brake`;
+    with `controls` on, the default keys and gamepad drive it until then.
+    """
 
-    def __init__(
-        self,
-        wheels: list[Wheel] = ...,
-        *,
-        acceleration: float = 12.0,
-        braking: float = 25.0,
-        top_speed: float = 20.0,
-        reverse_speed: float = 6.0,
-        steer_angle: float = 30.0,
-        grip: float = 30.0,
-        wheelbase: float = 2.0,
-        controls: bool = True,
-    ) -> None: ...
+    def __init__(self, wheels: list[Any] = [], *, acceleration: float = 12.0, braking: float = 25.0, top_speed: float = 20.0, reverse_speed: float = 6.0, steer_angle: float = 30.0, grip: float = 30.0, wheelbase: float = 2.0, controls: bool = True) -> None: ...
     @classmethod
-    def four_wheels(
-        cls,
-        track: float = 1.6,
-        length: float = 2.6,
-        drop: float = 0.3,
-        radius: float = 0.35,
-        **settings: Any,
-    ) -> Vehicle: ...
+    def four_wheels(cls, track: float = 1.6, length: float = 2.6, drop: float = 0.3, radius: float = 0.35, **settings: Any) -> Vehicle:
+        """Four wheels at the corners of a `track` × `length` rectangle, their
+        centres `drop` below the chassis' centre: the front pair (toward -Z)
+        steers, the rear pair drives. Their nodes are `wheel_fl`,
+        `wheel_fr`, `wheel_rl` and `wheel_rr`. Other settings as `Vehicle()`.
+        """
+        ...
     @property
     def wheels(self) -> list[Wheel]: ...
     @property
@@ -3482,67 +4522,58 @@ class Vehicle:
     def wheelbase(self) -> float: ...
     @property
     def controls(self) -> bool: ...
+    def __eq__(self, other: Any) -> bool: ...
+    def __repr__(self) -> str: ...
 
 class Joint:
-    """Holds this entity's body to another entity's (``connected``, by
-    name) or to the world.
+    """A joint holding this entity's body to another entity's (named by
+    ``connected``) or to the world. See ``docs/physics.md``.
+    """
 
-    ``Joint.hinge(axis=(0, 1, 0), connected="Frame", anchor=(-0.5, 0, 0),
-    limits=(0, 1.6))`` makes a door; ``Joint.ball(connected="Link 3",
-    anchor=(-0.25, 0, 0))`` a chain link; ``Joint.rope(3.0)`` hangs from
-    the world."""
-
-    def __init__(
-        self,
-        kind: str = "hinge",
-        *,
-        connected: Optional[str] = None,
-        anchor: tuple[float, float, float] = (0.0, 0.0, 0.0),
-        connected_anchor: Optional[tuple[float, float, float]] = None,
-        axis: tuple[float, float, float] = (0.0, 1.0, 0.0),
-        limits: Optional[tuple[float, float]] = None,
-        length: float = 0.0,
-        stiffness: float = 30.0,
-        damping: float = 2.0,
-        motor: Union[JointMotor, float, None] = None,
-        collide_connected: bool = False,
-        break_force: float = 0.0,
-        enabled: bool = True,
-    ) -> None: ...
+    def __init__(self, kind: str = "hinge", **options: Any) -> None:
+        """`Joint("hinge" | "ball" | "slider" | "fixed" | "rope" | "spring", **options)`."""
+        ...
     @classmethod
-    def hinge(cls, axis: tuple[float, float, float] = (0.0, 1.0, 0.0), **options: Any) -> Joint:
-        """Turns around ``axis`` like a door or a wheel."""
+    def hinge(cls, axis: Vec3 = (0.0, 1.0, 0.0), **options: Any) -> Joint:
+        """Turns around `axis` (in the entity's space) like a door or a wheel."""
+        ...
     @classmethod
     def ball(cls, **options: Any) -> Joint:
-        """Swivels freely around a point, like a chain link."""
+        """Swivels freely around a point, like a shoulder or a chain link."""
+        ...
     @classmethod
-    def slider(cls, axis: tuple[float, float, float] = (1.0, 0.0, 0.0), **options: Any) -> Joint:
-        """Slides along ``axis`` without turning, like a drawer."""
+    def slider(cls, axis: Vec3 = (1.0, 0.0, 0.0), **options: Any) -> Joint:
+        """Slides along `axis` without turning, like a drawer or a lift."""
+        ...
     @classmethod
     def fixed(cls, **options: Any) -> Joint:
         """Welds the two bodies together where they are."""
+        ...
     @classmethod
     def rope(cls, length: float = 0.0, **options: Any) -> Joint:
-        """At most ``length`` apart (0 = as far as they start); slack closer."""
+        """Keeps the anchors at most `length` apart (``0`` = as far as they
+        start); slack when closer.
+        """
+        ...
     @classmethod
-    def spring(
-        cls, length: float = 0.0, stiffness: float = 30.0, damping: float = 2.0, **options: Any
-    ) -> Joint:
-        """Pulls towards ``length`` apart, bouncing."""
+    def spring(cls, length: float = 0.0, stiffness: float = 30.0, damping: float = 2.0, **options: Any) -> Joint:
+        """Pulls the anchors towards `length` apart, bouncing."""
+        ...
     def replace(self, **options: Any) -> Joint:
-        """A copy with some options changed."""
+        """A copy with some options changed: `joint.replace(enabled=False)`."""
+        ...
     @property
     def kind(self) -> str: ...
     @property
-    def connected(self) -> Optional[str]: ...
+    def connected(self) -> str | None: ...
     @property
-    def anchor(self) -> tuple[float, float, float]: ...
+    def anchor(self) -> Vec3: ...
     @property
-    def connected_anchor(self) -> Optional[tuple[float, float, float]]: ...
+    def connected_anchor(self) -> Vec3 | None: ...
     @property
-    def axis(self) -> tuple[float, float, float]: ...
+    def axis(self) -> Vec3: ...
     @property
-    def limits(self) -> Optional[tuple[float, float]]: ...
+    def limits(self) -> Vec2 | None: ...
     @property
     def length(self) -> float: ...
     @property
@@ -3550,29 +4581,31 @@ class Joint:
     @property
     def damping(self) -> float: ...
     @property
-    def motor(self) -> Optional[JointMotor]: ...
+    def motor(self) -> JointMotor | None: ...
     @property
     def collide_connected(self) -> bool: ...
     @property
     def break_force(self) -> float: ...
     @property
     def enabled(self) -> bool: ...
+    def __eq__(self, other: Any) -> bool: ...
+    def __repr__(self) -> str: ...
 
 class JointRef:
-    """A running entity's joint (``view.joint``). Setting a field changes
-    the joint after the update returns."""
+    """`entity.joint` in a game's update: the entity's joint and how it's
+    holding. Setting a field changes the joint after the callback returns.
+    """
 
     @property
     def kind(self) -> str: ...
     @property
     def component(self) -> Joint: ...
     @property
-    def connected(self) -> Optional[str]: ...
+    def connected(self) -> str | None: ...
     @connected.setter
-    def connected(self, name: Optional[str]) -> None: ...
+    def connected(self, value: str | None) -> None: ...
     @property
-    def value(self) -> float:
-        """Hinge angle (radians), slider position (metres) or anchor distance."""
+    def value(self) -> float: ...
     @property
     def angle(self) -> float: ...
     @property
@@ -3580,105 +4613,160 @@ class JointRef:
     @property
     def broken(self) -> bool: ...
     @property
-    def force(self) -> float:
-        """The force it held with last step, in newtons."""
+    def force(self) -> float: ...
     @property
     def enabled(self) -> bool: ...
     @enabled.setter
-    def enabled(self, on: bool) -> None: ...
+    def enabled(self, value: bool) -> None: ...
     @property
-    def motor_speed(self) -> Optional[float]: ...
+    def motor_speed(self) -> float | None: ...
     @motor_speed.setter
-    def motor_speed(self, speed: Optional[float]) -> None: ...
+    def motor_speed(self, value: float | None) -> None: ...
     @property
-    def motor_target(self) -> Optional[float]: ...
+    def motor_target(self) -> float | None: ...
     @motor_target.setter
-    def motor_target(self, target: Optional[float]) -> None: ...
+    def motor_target(self, value: float | None) -> None: ...
     @property
-    def limits(self) -> Optional[tuple[float, float]]: ...
+    def limits(self) -> Vec2 | None: ...
     @limits.setter
-    def limits(self, limits: Optional[tuple[float, float]]) -> None: ...
+    def limits(self, value: Vec2 | None) -> None: ...
     @property
     def break_force(self) -> float: ...
     @break_force.setter
-    def break_force(self, newtons: float) -> None: ...
+    def break_force(self, value: float) -> None: ...
+    def __repr__(self) -> str: ...
 
 class Game:
-    """The application: owns the engine, the loaded scene, and the main loop."""
+    def __init__(self, title: str = "AUTOMATA", resolution: tuple[int, int] = (1280, 720), headless: bool = False, resizable: bool = True, vsync: bool = True, log_filter: str | None = None, target_fps: int | None = None, clear_color: tuple[float, float, float, float] | None = None, graphics: str | None = None, fixed_delta: float | None = None) -> None:
+        """Creates a game. With `headless=True` no window or GPU is created —
+        the loop is sleep-paced; useful for tests, CI, and tooling.
 
-    def __init__(
-        self,
-        title: str = "AUTOMATA",
-        resolution: tuple[int, int] = (1280, 720),
-        headless: bool = False,
-        resizable: bool = True,
-        vsync: bool = True,
-        log_filter: Optional[str] = None,
-        target_fps: Optional[int] = None,
-        clear_color: Optional[tuple[float, float, float, float]] = None,
-        graphics: Optional[str] = None,
-        fixed_delta: Optional[float] = None,
-    ) -> None: ...
+        `clear_color=(r, g, b, a)` sets the color the window is cleared to
+        each frame (components 0.0..=1.0); the default is a very dark blue.
+        `graphics` is a quality preset: `"low"` (no shadows), `"medium"`,
+        `"high"` (default), `"ultra"`, or `"beautiful"`. `fixed_delta` (headless only)
+        advances every frame by exactly that many seconds instead of the
+        measured time: deterministic tests, and benchmarks where a slow frame
+        mustn't trigger catch-up physics steps.
+        """
+        ...
     @property
     def state(self) -> str: ...
-    def headless_script(
-        self,
-        input: Optional[list[tuple[int, str, str, float, float]]] = None,
-        screenshots: Optional[list[tuple[int, str]]] = None,
-        size: tuple[int, int] = (1280, 720),
-    ) -> None:
-        """Scripts a headless run, before `run`: `input` is `(frame, kind,
-        what, x, y)` events (frame 1 is the first; kind "down", "up" or
-        "move"; `what` a key like "w" or a button like "mouse_left"; `x, y`
-        the cursor for "move"); `screenshots` are `(frame, path)` PNGs drawn
-        `size` pixels big on an offscreen GPU. See `captures`."""
+    def headless_script(self, input: list[Any] | None = None, screenshots: list[tuple[int, str]] | None = None, size: tuple[int, int] = (1280, 720)) -> None:
+        """Scripts a headless run, before `run`: `input` is a list of
+        `(frame, kind, what, x, y)` events (frame 1 is the first; kind
+        `"down"`, `"up"` or `"move"`; `what` a key name like `"w"` or
+        `"space"`, or a mouse button like `"mouse_left"`; `x, y` the cursor
+        for `"move"`), pressed before that frame's update as if from the
+        keyboard. `screenshots` is a list of `(frame, path)` PNGs to save,
+        drawn `size` pixels big by an offscreen renderer (the game's
+        `ctx.screen.size` then reports `size` too). See `captures` for how
+        they went: without a GPU each says so and the run goes on.
+
+        This is what `oberon run --headless --input … --screenshot …` uses.
+        """
         ...
     @property
-    def captures(self) -> list[tuple[int, str, Optional[str]]]:
-        """How `headless_script`'s screenshots went after `run`: `(frame,
-        path, error)`, `error` None when saved (else why: no GPU, say)."""
+    def captures(self) -> list[tuple[int, str, str | None]]: ...
+    def load_scene(self, scene: Scene) -> Any:
+        """Loads a staged scene into the engine, replacing the current one.
+
+        Call it before `run`. While the game is running, the Python
+        `Game.load_scene` switches scenes through `ctx.scene.load` instead
+        (applied when the frame's callback returns).
+        """
         ...
-    def load_scene(self, scene: Scene) -> None: ...
-    def run(
-        self,
-        update: Callable[[FrameContext], None],
-        max_frames: Optional[int] = None,
-    ) -> int: ...
-    def quit(self) -> None: ...
+    def run(self, update: Any, max_frames: int | None = None) -> int:
+        """Runs the main loop, calling `update(ctx)` once per frame.
+
+        The loop ends when `ctx.quit()` is called, the window is closed, or
+        `max_frames` is reached. Returns the total number of frames run.
+        Engine failures raise `automata.Error`; exceptions raised by
+        `update` stop the loop and propagate unchanged.
+
+        On the web the browser owns the loop: `run` starts the game and
+        returns 0 at once, and each animation frame runs one frame (see
+        `Game.stepping` and `Game.on_finish`).
+        """
+        ...
+    @property
+    def stepping(self) -> bool: ...
+    def on_finish(self, callback: Any) -> None:
+        """Calls `callback()` when a stepped run ends — the cleanup that would
+        follow `run` on desktop. Outside a stepped run it is called at once.
+        """
+        ...
+    def quit(self) -> Any:
+        """Requests shutdown from outside the update callback (for example from
+        a signal handler thread that marshals back onto this one).
+        """
+        ...
     def scene_to_ron(self) -> str:
-        """Serializes the live world — as it stands now — to RON text."""
+        """Serializes the live world — the scene as it currently stands, not as
+        it was staged — to RON text. A streamed world's cells stay out:
+        they come from their files, with what changed in the world's memory.
+
+        For Oberon this is the save path: physics has run, transforms have
+        moved, and the file captures the world as it is now.
+        """
         ...
     def save_scene(self, path: str) -> None:
         """Saves the live world to `path` as a RON scene file."""
         ...
 
-def bake_world(path: str, force: bool = False) -> dict[str, Any]:
-    """Bakes far stand-ins for every cell of the world file at ``path``
-    (``<x>_<z>.far.obj`` next to each cell), skipping up-to-date ones
-    unless ``force``: ``{"written", "up_to_date", "problems"}``."""
+def bake_world(path: str, force: bool = False) -> dict[Any, Any]:
+    """Bakes the far stand-ins of the world file at `path`: each cell's
+    terrain on a coarse grid and its big shapes simplified, written next
+    to the cell as ``<x>_<z>.far.obj``. Cells whose stand-in is newer than
+    the cell are skipped unless `force`. Returns a dict: ``written`` (the
+    stand-ins written), ``up_to_date`` (how many were skipped) and
+    ``problems``.
+    """
     ...
 
-def set_asset_root(path: str | None) -> None:
-    """Sets the folder relative model paths resolve against."""
+def set_asset_root(path: str | None) -> Any:
+    """Sets the folder relative model paths resolve against. `None` clears it
+    (the working directory is used).
+    """
     ...
 
 def check_shader(path: str) -> str | None:
-    """Checks a shader (``.wgsl`` or a ``.shader.ron`` graph) by the engine's
-    rules (no GPU needed): ``None`` when fine, else
-    ``"file:line:col: message"`` (a graph's names the node)."""
+    """Checks a shader file by the engine's rules (no GPU needed): ``None``
+    when it's fine, else what's wrong as ``"file:line:col: message"``.
+    ``.wgsl`` files are a post effect when they define ``fn post(``,
+    otherwise a material shader; ``.shader.ron`` graphs say which in their
+    ``kind`` (their problems name the node). Relative paths resolve like
+    model paths.
+    """
     ...
 
-def determinism_check(steps: int = 600) -> str:
-    """Runs the built-in physics determinism scene for ``steps`` fixed steps
-    and returns its fingerprint (16 hex digits): the same on every platform
-    the engine runs on."""
+def determinism_check(steps: int = ...) -> str:
+    """Runs the cross-platform physics determinism check for `steps` fixed
+    steps and returns its fingerprint as 16 hex digits. Every platform the
+    engine runs on prints the same (CI compares them).
+    """
     ...
 
 def check_video(path: str) -> str | None:
-    """Checks a video file by the engine's rules: ``None`` when it plays
-    (AV1 in WebM, MKV or IVF), else what's wrong."""
+    """Checks a video file by the engine's rules: ``None`` when it plays,
+    else what's wrong (not found, not AV1, a broken file). A sound track
+    the engine can't play isn't an error (the video runs silent); see
+    ``automata check``. Relative paths resolve like model paths.
+    """
     ...
 
 def asset_root() -> str | None:
-    """The folder relative model paths resolve against, or None."""
+    """The folder relative model paths resolve against, or `None`."""
+    ...
+
+def step_running_game() -> bool:
+    """Runs one frame of the game in a stepped run. Returns whether a game is
+    still running afterwards — `False` once it has quit (and when none
+    was).
+
+    # Errors
+
+    An exception from the game's update ends the run and is raised here,
+    as is a failure to step (`automata.Error`).
+    """
     ...
