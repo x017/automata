@@ -235,6 +235,7 @@ them (sRGB). The same numbers look darker on `ctx.ui` than on `ctx.hud`.
 | `ctx.subscribe(pattern, fn)`, `ctx.unsubscribe(...)`, `ctx.publish(channel, data)` | Channels: animation events and your own messages ([Channels](#channels)) |
 | `ctx.tween(entity, "position", to, seconds, ease="out_cubic")`, `ctx.tween_value(start, end, seconds)` | Move a value smoothly over time ([Tweens and timers](#tweens-and-timers)) |
 | `ctx.after(seconds, fn, *args)`, `ctx.every(seconds, fn, *args, times=None)` | Call a function later, or again and again ([Tweens and timers](#tweens-and-timers)) |
+| `await ctx.wait(seconds, until=None)` | Suspend an `async def` hook ([await: wait, tweens, animations](#await-wait-tweens-animations)) |
 | `ctx.ease("out_back", t)` | `t` (0 to 1) through an easing curve |
 | `ctx.save["coins"] = 12` | Values that last between runs, in save slots ([Save games](#save-games)) |
 | `ctx.settings.volume`, `.graphics`, `.bind("jump", "space")` | The player's settings, remembered automatically ([Settings](#player-settings)) |
@@ -840,6 +841,48 @@ away. They pause while their script is paused by an error, and Stop ends
 them all. Functions they call follow hot reloads like subscribers do. If
 one raises, its script pauses like any other script error.
 
+## await: wait, tweens, animations
+
+A hook written **`async def`** runs as a *task*: it starts like any hook,
+and every `await` holds it while the game goes on. Timed gameplay then
+reads top to bottom instead of piling up state timers — this door flips
+every three seconds, or the moment E is pressed:
+
+```python
+async def start(entity, ctx):
+    entity.state["open"] = False
+    delay = 1.0
+    while True:
+        await ctx.wait(delay, until=lambda: ctx.input.just_pressed("e"))
+        delay = 3.0
+        entity.state["open"] = not entity.state["open"]
+        entity.joint.motor_target = 1.4 if entity.state["open"] else 0.0
+```
+
+Three things suspend a task:
+
+| Await | Resumes |
+| --- | --- |
+| `await ctx.wait(seconds, until=None)` | After `seconds` of **the entity's own time** (its `time_scale` counts), or the moment `until()` returns true — checked every frame — whichever comes first. `wait(0)` resumes next frame. |
+| `await ctx.tween(...)` / `await ctx.tween_value(...)` | When the handle finishes or is cancelled. |
+| `await entity.animation.play("Attack", loop=False)` | When that clip stops playing (a graph waits until it stops). |
+
+The rules of the road:
+
+- An async `update` runs as one task; when its run finishes it starts
+  again — like sync update's next frame. Write `while True:` to keep it
+  going. Async `start`, `on_hit` and the other hooks run their task once.
+- **Re-read `entity.attributes` after every `await`.** Component views
+  are this frame's own; holding one across a suspension writes to a
+  stale copy.
+- A task's error pauses its script exactly like a hook's — the overlay,
+  F5. Only these three awaits may suspend; anything else a task yields
+  is an error that says so.
+- Hot reload drops the running tasks and re-runs their hooks from their
+  first line with the new code; a despawned entity takes its tasks with
+  it. Tasks tick like timers do: same frame cost, the entity's own
+  seconds, paused with a broken script.
+
 ## Time control
 
 `ctx.time.scale` sets how fast the game runs: `1` is normal, `0.2` is slow
@@ -1313,6 +1356,44 @@ can't drive the player — but its scripts keep running. Console errors
 are lines in the scrollback: they never pause a script or raise the
 error overlay. Like the inspector, the console comes from the runner,
 not from `ctx`.
+
+## The profiler
+
+**F4** toggles the script profiler: a panel in the top-right showing
+where the frame's Python time goes, per script. The header is the
+total time inside script hooks against the frame's delta; each row is
+one script file's share, its average cost per call, and how many hooks
+ran — the heaviest first, the hottest one in orange. Toggle it off and
+it stops timing entirely; toggling on starts the totals fresh.
+
+It times every hook Oberon calls — `start`, `update`, `stop`, `on_hit`
+— through the same path the engine uses, so what you see is what the
+game actually spends. The console's `prof()` returns the same rows as
+`(script, seconds, calls)`, heaviest first, for when you want the
+numbers rather than the picture. Like the inspector and the console,
+the profiler comes from the runner, not from `ctx`.
+
+## Breakpoints
+
+Mark a line with a **`# bp` comment** — or set one from the console
+with `bp("rules.py", 42)` — and when execution reaches it the game
+stops **on that line**: the inspector opens with a `BREAK` banner
+showing the file, line number, source line, and the hook's local
+variables, frozen for as long as you want to look.
+
+The line event fires *before* the line runs, so nothing past the
+breakpoint has happened yet — the locals are exactly what the line is
+about to see. **F10** continues: the hook re-runs from its start and
+carries past its own breakpoint once (one-shot hooks like `start` or
+`on_hit` are re-queued and complete on resume; `update` re-runs every
+frame anyway). The mark stays, so the next frame stops there again —
+remove it with `bp("rules.py", 42)` (toggles) or `bp("clear")`, or
+delete the comment; `bp()` lists what's set. A script's own
+`except Exception` can't swallow a breakpoint — it isn't an `Exception`.
+
+Breakpoints cost nothing when there are none: tracing is only
+registered while a mark exists. Like everything else in this section,
+they come from the runner, not from `ctx`.
 
 ## Testing scripts headless
 

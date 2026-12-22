@@ -151,6 +151,7 @@ them (sRGB). The same numbers look darker on <code>ctx.ui</code> than on <code>c
 <p>| <code>ctx.subscribe(pattern, fn)</code>, <code>ctx.unsubscribe(...)</code>, <code>ctx.publish(channel, data)</code> | Channels: animation events and your own messages (<a href="#channels">Channels</a>) |</p>
 <p>| <code>ctx.tween(entity, &quot;position&quot;, to, seconds, ease=&quot;out_cubic&quot;)</code>, <code>ctx.tween_value(start, end, seconds)</code> | Move a value smoothly over time (<a href="#tweens-and-timers">Tweens and timers</a>) |</p>
 <p>| <code>ctx.after(seconds, fn, *args)</code>, <code>ctx.every(seconds, fn, *args, times=None)</code> | Call a function later, or again and again (<a href="#tweens-and-timers">Tweens and timers</a>) |</p>
+<p>| <code>await ctx.wait(seconds, until=None)</code> | Suspend an <code>async def</code> hook (<a href="#await-wait-tweens-animations">await: wait, tweens, animations</a>) |</p>
 <p>| <code>ctx.ease(&quot;out_back&quot;, t)</code> | <code>t</code> (0 to 1) through an easing curve |</p>
 <p>| <code>ctx.save[&quot;coins&quot;] = 12</code> | Values that last between runs, in save slots (<a href="#save-games">Save games</a>) |</p>
 <p>| <code>ctx.settings.volume</code>, <code>.graphics</code>, <code>.bind(&quot;jump&quot;, &quot;space&quot;)</code> | The player's settings, remembered automatically (<a href="#player-settings">Settings</a>) |</p>
@@ -559,6 +560,32 @@ made them goes away, and a tween also stops when the entity it moves goes
 away. They pause while their script is paused by an error, and Stop ends
 them all. Functions they call follow hot reloads like subscribers do. If
 one raises, its script pauses like any other script error.</p>
+<h2 id="await-wait-tweens-animations">await: wait, tweens, animations<a class="anchor" href="#await-wait-tweens-animations" aria-label="Link to this section">#</a></h2>
+<p>A hook written <strong><code>async def</code></strong> runs as a <em>task</em>: it starts like any hook,
+and every <code>await</code> holds it while the game goes on. Timed gameplay then
+reads top to bottom instead of piling up state timers — this door flips
+every three seconds, or the moment E is pressed:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">async</span> <span class="tok-k">def</span> <span class="tok-f">start</span>(entity, ctx):
+    entity.state[<span class="tok-s">&quot;open&quot;</span>] = <span class="tok-b">False</span>
+    delay = <span class="tok-n">1.0</span>
+    <span class="tok-k">while</span> <span class="tok-b">True</span>:
+        <span class="tok-k">await</span> ctx.wait(delay, until=<span class="tok-k">lambda</span>: ctx.input.just_pressed(<span class="tok-s">&quot;e&quot;</span>))
+        delay = <span class="tok-n">3.0</span>
+        entity.state[<span class="tok-s">&quot;open&quot;</span>] = <span class="tok-k">not</span> entity.state[<span class="tok-s">&quot;open&quot;</span>]
+        entity.joint.motor_target = <span class="tok-n">1.4</span> <span class="tok-k">if</span> entity.state[<span class="tok-s">&quot;open&quot;</span>] <span class="tok-k">else</span> <span class="tok-n">0.0</span></code></pre></div>
+<p>Three things suspend a task:</p>
+<div class="table"><table><thead><tr><th>Await</th><th>Resumes</th></tr></thead><tbody><tr><td><code>await ctx.wait(seconds, until=None)</code></td><td>After <code>seconds</code> of <strong>the entity's own time</strong> (its <code>time_scale</code> counts), or the moment <code>until()</code> returns true — checked every frame — whichever comes first. <code>wait(0)</code> resumes next frame.</td></tr><tr><td><code>await ctx.tween(...)</code> / <code>await ctx.tween_value(...)</code></td><td>When the handle finishes or is cancelled.</td></tr><tr><td><code>await entity.animation.play(&quot;Attack&quot;, loop=False)</code></td><td>When that clip stops playing (a graph waits until it stops).</td></tr></tbody></table></div>
+<p>The rules of the road:</p>
+<ul><li>An async <code>update</code> runs as one task; when its run finishes it starts
+again — like sync update's next frame. Write <code>while True:</code> to keep it
+going. Async <code>start</code>, <code>on_hit</code> and the other hooks run their task once.</li><li><strong>Re-read <code>entity.attributes</code> after every <code>await</code>.</strong> Component views
+are this frame's own; holding one across a suspension writes to a
+stale copy.</li><li>A task's error pauses its script exactly like a hook's — the overlay,
+F5. Only these three awaits may suspend; anything else a task yields
+is an error that says so.</li><li>Hot reload drops the running tasks and re-runs their hooks from their
+first line with the new code; a despawned entity takes its tasks with
+it. Tasks tick like timers do: same frame cost, the entity's own
+seconds, paused with a broken script.</li></ul>
 <h2 id="time-control">Time control<a class="anchor" href="#time-control" aria-label="Link to this section">#</a></h2>
 <p><code>ctx.time.scale</code> sets how fast the game runs: <code>1</code> is normal, <code>0.2</code> is slow
 motion, <code>0</code> stops it. <code>ctx.time.freeze(seconds)</code> stops it for a moment of
@@ -855,6 +882,37 @@ can't drive the player — but its scripts keep running. Console errors
 are lines in the scrollback: they never pause a script or raise the
 error overlay. Like the inspector, the console comes from the runner,
 not from <code>ctx</code>.</p>
+<h2 id="the-profiler">The profiler<a class="anchor" href="#the-profiler" aria-label="Link to this section">#</a></h2>
+<p><strong>F4</strong> toggles the script profiler: a panel in the top-right showing
+where the frame's Python time goes, per script. The header is the
+total time inside script hooks against the frame's delta; each row is
+one script file's share, its average cost per call, and how many hooks
+ran — the heaviest first, the hottest one in orange. Toggle it off and
+it stops timing entirely; toggling on starts the totals fresh.</p>
+<p>It times every hook Oberon calls — <code>start</code>, <code>update</code>, <code>stop</code>, <code>on_hit</code>
+— through the same path the engine uses, so what you see is what the
+game actually spends. The console's <code>prof()</code> returns the same rows as
+<code>(script, seconds, calls)</code>, heaviest first, for when you want the
+numbers rather than the picture. Like the inspector and the console,
+the profiler comes from the runner, not from <code>ctx</code>.</p>
+<h2 id="breakpoints">Breakpoints<a class="anchor" href="#breakpoints" aria-label="Link to this section">#</a></h2>
+<p>Mark a line with a <strong><code># bp</code> comment</strong> — or set one from the console
+with <code>bp(&quot;rules.py&quot;, 42)</code> — and when execution reaches it the game
+stops <strong>on that line</strong>: the inspector opens with a <code>BREAK</code> banner
+showing the file, line number, source line, and the hook's local
+variables, frozen for as long as you want to look.</p>
+<p>The line event fires <em>before</em> the line runs, so nothing past the
+breakpoint has happened yet — the locals are exactly what the line is
+about to see. <strong>F10</strong> continues: the hook re-runs from its start and
+carries past its own breakpoint once (one-shot hooks like <code>start</code> or
+<code>on_hit</code> are re-queued and complete on resume; <code>update</code> re-runs every
+frame anyway). The mark stays, so the next frame stops there again —
+remove it with <code>bp(&quot;rules.py&quot;, 42)</code> (toggles) or <code>bp(&quot;clear&quot;)</code>, or
+delete the comment; <code>bp()</code> lists what's set. A script's own
+<code>except Exception</code> can't swallow a breakpoint — it isn't an <code>Exception</code>.</p>
+<p>Breakpoints cost nothing when there are none: tracing is only
+registered while a mark exists. Like everything else in this section,
+they come from the runner, not from <code>ctx</code>.</p>
 <h2 id="testing-scripts-headless">Testing scripts headless<a class="anchor" href="#testing-scripts-headless" aria-label="Link to this section">#</a></h2>
 <p><code>run_scene(..., headless=True)</code> runs frames as fast as it can, so
 <code>ctx.time.delta</code> is close to zero and timers barely move. To test gameplay
@@ -891,7 +949,7 @@ checks the answers match.)</p>
     <footer class="pager"><a class="prev" href="puck-setup.html"><small>Previous</small>Setting up Puck</a><a class="next" href="cameras.html"><small>Next</small>Cameras</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/oberon/scripting.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#types-and-completion">Types and completion</a></li><li class="l2"><a href="#attach-a-script">Attach a script</a></li><li class="l3"><a href="#which-scripts-touch-this-entity">Which scripts touch this entity?</a></li><li class="l2"><a href="#the-frame-model">The frame model</a></li><li class="l2"><a href="#entity">entity</a></li><li class="l2"><a href="#ctx">ctx</a></li><li class="l3"><a href="#fonts">Fonts</a></li><li class="l2"><a href="#game-ui">Game UI</a></li><li class="l3"><a href="#drawing-your-own-widgets">Drawing your own widgets</a></li><li class="l3"><a href="#layouts">Layouts</a></li><li class="l3"><a href="#scaling-to-any-screen">Scaling to any screen</a></li><li class="l3"><a href="#screens">Screens</a></li><li class="l3"><a href="#keyboard-and-gamepad-focus">Keyboard and gamepad focus</a></li><li class="l3"><a href="#ui-documents">UI documents</a></li><li class="l2"><a href="#keys">Keys</a></li><li class="l2"><a href="#channels">Channels</a></li><li class="l2"><a href="#tweens-and-timers">Tweens and timers</a></li><li class="l2"><a href="#time-control">Time control</a></li><li class="l2"><a href="#buffered-presses-and-held-buttons">Buffered presses and held buttons</a></li><li class="l2"><a href="#save-games">Save games</a></li><li class="l2"><a href="#player-settings">Player settings</a></li><li class="l3"><a href="#button-prompts">Button prompts</a></li><li class="l2"><a href="#languages">Languages</a></li><li class="l2"><a href="#replays">Replays</a></li><li class="l2"><a href="#hot-reload">Hot reload</a></li><li class="l2"><a href="#errors">Errors</a></li><li class="l2"><a href="#the-inspector">The inspector</a></li><li class="l2"><a href="#the-console">The console</a></li><li class="l2"><a href="#testing-scripts-headless">Testing scripts headless</a></li><li class="l2"><a href="#which-python">Which Python?</a></li><li class="l2"><a href="#same-scripts-real-engine">Same scripts, real engine</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#types-and-completion">Types and completion</a></li><li class="l2"><a href="#attach-a-script">Attach a script</a></li><li class="l3"><a href="#which-scripts-touch-this-entity">Which scripts touch this entity?</a></li><li class="l2"><a href="#the-frame-model">The frame model</a></li><li class="l2"><a href="#entity">entity</a></li><li class="l2"><a href="#ctx">ctx</a></li><li class="l3"><a href="#fonts">Fonts</a></li><li class="l2"><a href="#game-ui">Game UI</a></li><li class="l3"><a href="#drawing-your-own-widgets">Drawing your own widgets</a></li><li class="l3"><a href="#layouts">Layouts</a></li><li class="l3"><a href="#scaling-to-any-screen">Scaling to any screen</a></li><li class="l3"><a href="#screens">Screens</a></li><li class="l3"><a href="#keyboard-and-gamepad-focus">Keyboard and gamepad focus</a></li><li class="l3"><a href="#ui-documents">UI documents</a></li><li class="l2"><a href="#keys">Keys</a></li><li class="l2"><a href="#channels">Channels</a></li><li class="l2"><a href="#tweens-and-timers">Tweens and timers</a></li><li class="l2"><a href="#await-wait-tweens-animations">await: wait, tweens, animations</a></li><li class="l2"><a href="#time-control">Time control</a></li><li class="l2"><a href="#buffered-presses-and-held-buttons">Buffered presses and held buttons</a></li><li class="l2"><a href="#save-games">Save games</a></li><li class="l2"><a href="#player-settings">Player settings</a></li><li class="l3"><a href="#button-prompts">Button prompts</a></li><li class="l2"><a href="#languages">Languages</a></li><li class="l2"><a href="#replays">Replays</a></li><li class="l2"><a href="#hot-reload">Hot reload</a></li><li class="l2"><a href="#errors">Errors</a></li><li class="l2"><a href="#the-inspector">The inspector</a></li><li class="l2"><a href="#the-console">The console</a></li><li class="l2"><a href="#the-profiler">The profiler</a></li><li class="l2"><a href="#breakpoints">Breakpoints</a></li><li class="l2"><a href="#testing-scripts-headless">Testing scripts headless</a></li><li class="l2"><a href="#which-python">Which Python?</a></li><li class="l2"><a href="#same-scripts-real-engine">Same scripts, real engine</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

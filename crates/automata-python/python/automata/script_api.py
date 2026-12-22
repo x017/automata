@@ -71,8 +71,10 @@ import difflib
 import fnmatch
 import gzip
 import importlib.util
+import inspect
 import hashlib
 import json
+import linecache
 import math
 import numbers
 import os
@@ -837,12 +839,16 @@ class EntityAnimation:
         fade: float = 0.0,
         speed: float | None = None,
         restart: bool = False,
-    ) -> None:
+    ) -> _AnimWait:
         """Plays ``clip``, crossfading from the current pose over ``fade``
         seconds. Playing the clip that's already playing keeps it going
         unless ``restart``; ``speed`` (if given) sets the playback rate.
         ``loop=False`` plays it once and holds the last frame. Raises
         ``KeyError`` when the model has no such clip.
+
+        Returns a handle you can ``await`` until the clip stops playing::
+
+            await entity.animation.play("Attack", loop=False)
 
         With an animation graph, ``clip`` names a state of its first layer
         and the graph goes straight there (``play_state``)."""
@@ -850,7 +856,7 @@ class EntityAnimation:
         clip = str(clip)
         if st.get("graph"):
             self.play_state(clip, fade=fade)
-            return
+            return _AnimWait(self._e, clip)
         clips = list(st.get("clips") or ())
         if clip not in clips:
             raise KeyError(f"the model has no clip {clip!r}; it has: {', '.join(clips)}")
@@ -860,11 +866,11 @@ class EntityAnimation:
         if speed is not None:
             st["speed"] = speed
         st["loop"] = bool(loop)
-        if st.get("clip") == clip and st.get("playing") and not restart:
-            return
-        length = (st.get("lens") or [0.0] * len(clips))[clips.index(clip)]
-        st.update(clip=clip, len=length, playing=True)
-        st["time"] = length if float(st.get("speed") or 1.0) < 0 else 0.0
+        if not (st.get("clip") == clip and st.get("playing") and not restart):
+            length = (st.get("lens") or [0.0] * len(clips))[clips.index(clip)]
+            st.update(clip=clip, len=length, playing=True)
+            st["time"] = length if float(st.get("speed") or 1.0) < 0 else 0.0
+        return _AnimWait(self._e, clip)
 
     def stop(self, fade: float = 0.0) -> None:
         """Stops, fading back to the rest pose over ``fade`` seconds. An
@@ -10596,6 +10602,11 @@ class _Scheduled:
         """It finished or was cancelled."""
         return not self.active
 
+    def __await__(self):
+        """``await tween``: resumes when it finishes or is cancelled."""
+        while self.active:
+            yield None
+
     def _call(self, fn, args, during):
         """Runs a callback as its script, reporting errors like the script's."""
         script = self.script
@@ -13690,6 +13701,27 @@ class Context:
         return self._host.tween_value(start, end, duration, on_update, ease, delay, loop, yoyo,
                                       on_done)
 
+    def wait(self, seconds: float = 0.0,
+             until: Callable[[], bool] | None = None) -> _Suspend:
+        """``await ctx.wait(seconds)``: hold this hook's task for
+        ``seconds`` of the entity's own time — or, with ``until``,
+        resume the moment it returns true (checked every frame),
+        whichever comes first. ``0`` resumes next frame. Only inside a
+        hook written ``async def``::
+
+            async def start(entity, ctx):
+                while True:
+                    await ctx.wait(3.0, until=lambda: ctx.input.just_pressed("e"))
+                    entity.state["open"] = not entity.state["open"]
+        """
+        seconds = float(seconds)
+        if not math.isfinite(seconds) or seconds < 0.0:
+            raise ValueError(
+                f"ctx.wait needs a finite number of seconds from 0, not {seconds!r}")
+        if until is not None and not callable(until):
+            raise TypeError(f"ctx.wait's until needs a function to call, not {until!r}")
+        return _Suspend(seconds, until)
+
     def after(self, seconds: float, fn: Callable[..., Any], *args: Any) -> Timer:
         """Calls ``fn(*args)`` once, ``seconds`` from now::
 
@@ -15568,6 +15600,70 @@ def _mtime(path):
         return None
 
 
+class _Break(BaseException):
+    """A breakpoint hit, raised from the tracer — a ``BaseException``
+    so a script's ``except Exception`` can't swallow it."""
+
+    def __init__(self, info):
+        super().__init__(f"{info['file']}:{info['line']}")
+        self.info = info
+
+
+class _Suspend:
+    """What ``await ctx.wait(...)`` hands the task runner: sleep
+    ``seconds``, resuming early when ``until()`` says so."""
+
+    __slots__ = ("seconds", "until")
+
+    def __init__(self, seconds, until):
+        self.seconds = seconds
+        self.until = until
+
+    def __await__(self):
+        yield self  # the runner reads .seconds/.until off the value
+
+
+class _Task:
+    """A hook that returned a coroutine: pumped frame by frame until it
+    finishes, its script breaks, or its entity goes."""
+
+    __slots__ = ("coro", "script", "entity", "hook", "args",
+                 "snooze", "until", "active")
+
+    def __init__(self, coro, script, entity, hook, args):
+        self.coro = coro
+        self.script = script
+        self.entity = entity
+        self.hook = hook
+        self.args = args
+        self.snooze = 0.0
+        self.until = None
+        self.active = True
+
+
+class _AnimWait:
+    """What ``await entity.animation.play(...)`` returns: it resumes
+    when that clip stops being the playing one."""
+
+    __slots__ = ("_e", "_clip")
+
+    def __init__(self, entity, clip):
+        self._e = entity
+        self._clip = clip
+
+    def __await__(self):
+        while True:
+            st = self._e._anim_state()
+            if st is None:
+                return
+            if st.get("graph"):
+                if not st.get("playing"):
+                    return
+            elif not (st.get("clip") == self._clip and st.get("playing")):
+                return
+            yield None
+
+
 class ScriptHost:
     """Runs behaviour scripts frame by frame.
 
@@ -15582,7 +15678,10 @@ class ScriptHost:
     panel lists the scene's entities with their state
     (see :meth:`_inspect_keys`). The backquote key opens the in-game
     console, a Python REPL over the running game that takes the input
-    from the game while it's open (see :meth:`_console_keys`).
+    from the game while it's open (see :meth:`_console_keys`). A hook
+    written ``async def`` runs as a task the host pumps — ``await
+    ctx.wait(...)``, a tween handle or ``animation.play(...)`` suspends
+    it (see :meth:`Context.wait`).
     """
 
     def __init__(self, backend, input_source=None, on_error="raise", hot_reload=False,
@@ -15610,12 +15709,28 @@ class ScriptHost:
         # The in-game console (backquote): a REPL over the running game;
         # None while it's closed.
         self._console = None
+        # The script profiler (F4): per-script hook time; None while off.
+        self._prof = None
+        # Breakpoints: (file, line) marks, the current hit (None while
+        # running), resume's skip-once, one-shot hooks queued while a
+        # breakpoint holds the world, and the tracer's re-entry guard.
+        self._breaks = set()
+        self._break_files = set()
+        self._break_info = None
+        self._skip_break = None
+        self._retry = []
+        self._breaking = False
+        # Coroutine tasks (a hook that returned a coroutine): pumped
+        # like timers; _updates keys each live async update.
+        self._tasks = []
+        self._updates = {}
         #: The runner's :class:`Replays` (``ctx.replay``), once it attaches.
         self.replays = None
         self._store_override = store
         self.ctx = Context(self, input_source if input_source is not None else KeySource())
         # The console's REPL namespace: what a session defines stays.
         self._console_ns = {"ctx": self.ctx, "print": self._console_print,
+                            "prof": self._prof_rows, "bp": self._bp,
                             "__name__": "__console__"}
         if touch_controls:
             # A game's build.ron settings (game.json): "sticks", "buttons",
@@ -15719,6 +15834,12 @@ class ScriptHost:
             self.reload_changed()  # the overlay's reload, before this frame's scripts
         self._console_keys()
         self._inspect_keys()
+        self._prof_keys()
+        if self._break_info is None and self._retry:
+            retry, self._retry = self._retry, []
+            for script, fn_name, entity, args in retry:
+                if self.entities.get(entity.id) is entity:
+                    self.call(script, fn_name, entity, *args)
         self._deliver_net()
         self.ctx.net._autostart()
         self._deliver_animation_events()
@@ -15728,9 +15849,13 @@ class ScriptHost:
         self._deliver_shot_hits()
         if self._timers:
             self._tick_timers(t.delta)
+        if self._tasks:
+            self._tick_tasks(t.delta)
         started = self.started
         world_delta = t._world_delta
         for e in list(self.entities.values()):
+            if self._break_info is not None:
+                break  # paused at a breakpoint: this frame stops here
             if not e.script:
                 continue
             s = self.script(e.script)
@@ -15747,6 +15872,13 @@ class ScriptHost:
                 t.delta = self._delta_for(e)  # start may have set its pace
             self.call(s, "update", e)
         t.delta = t._world_delta
+        if self._prof is not None:
+            p = self._prof
+            p["frames"] += 1
+            p["last"] = sum(p["frame"].values())
+            for path, secs in p["frame"].items():
+                p["total"][path] = p["total"].get(path, 0.0) + secs
+            p["frame"] = {}
         self._end_time()
         return self._collect()
 
@@ -15876,11 +16008,11 @@ class ScriptHost:
         if self._real_of:
             for sid in [sid for sid in self._real_of if sid not in self.entities]:
                 self._public_of.pop(self._real_of.pop(sid), None)
-        if self._subs or self._timers:
+        if self._subs or self._timers or self._tasks:
             self._drop_orphans()
 
     def _drop_orphans(self):
-        """Ends subscriptions, timers and tweens whose entity is gone."""
+        """Ends subscriptions, timers, tweens and tasks whose entity is gone."""
         keep = []
         for s in self._subs:
             if s.owner is None or s.owner.id in self.entities:
@@ -15892,6 +16024,14 @@ class ScriptHost:
             if t.owner is not None and self.entities.get(t.owner.id) is not t.owner:
                 t.active = False
         self._timers = [t for t in self._timers if t.active]
+        keep_tasks = []
+        for task in self._tasks:
+            if self.entities.get(task.entity.id) is task.entity:
+                keep_tasks.append(task)
+            else:
+                task.active = False
+                self._retire(task)
+        self._tasks = keep_tasks
 
     # --- tweens and timers ------------------------------------------------
 
@@ -16456,6 +16596,153 @@ class ScriptHost:
         hud.text(f"> {c['line']}|", 16.0, h - 30.0, size=16.0,
                  color=(0.96, 0.96, 0.92, 1.0))
 
+    def _prof_keys(self):
+        """F4 toggles the script profiler: on, it times every hook each
+        script runs (see :meth:`call`); off, it times nothing."""
+        if not self.ctx.input.just_pressed("f4"):
+            return
+        if self._prof is None:
+            self._prof = {"frame": {}, "total": {}, "calls": {},
+                          "last": 0.0, "frames": 0}
+        else:
+            self._prof = None
+
+    def _prof_rows(self):
+        """The profiler's rows as ``(script, seconds, calls)``, heaviest
+        first — `prof()` in the console; empty while it's off."""
+        p = self._prof
+        if p is None:
+            return []
+        rows = [(path, total, p["calls"].get(path, 0))
+                for path, total in p["total"].items()]
+        rows.sort(key=lambda row: -row[1])
+        return rows
+
+    def _draw_prof(self):
+        """The profiler's panel in the top-right: the frame's script
+        time against the delta, then each script's share."""
+        p = self._prof
+        if p is None:
+            return
+        hud = self.ctx.hud
+        w, _h = hud.size
+        delta = max(self.ctx.time.delta, 1e-9)
+        rows = self._prof_rows()
+        total = sum(secs for _, secs, _ in rows) or 1e-9
+        lines = [
+            ("PROFILER   F4 close", (0.55, 0.85, 1.0, 0.95), 14.0),
+            (f"scripts {p['last'] * 1000.0:.1f}ms / {delta * 1000.0:.1f}ms "
+             f"of the frame ({p['frames']} frames)",
+             (0.75, 0.8, 0.85, 0.95), 13.0),
+        ]
+        for path, secs, calls in rows[:8]:
+            name = os.path.basename(path) or path
+            share = secs / total * 100.0
+            avg = secs / calls * 1000.0 if calls else 0.0
+            hot = share >= 40.0
+            lines.append((
+                f"{_clip(name, 22):<22} {share:3.0f}%  {avg:5.2f}ms x{calls}",
+                (1.0, 0.72, 0.4, 0.95) if hot else (0.8, 0.84, 0.88, 0.92),
+                13.0))
+        if not rows:
+            lines.append(("no script hooks ran yet",
+                          (0.6, 0.65, 0.7, 0.9), 13.0))
+        y = 14.0
+        for text, color, size in lines:
+            hud.text(text, w - 16.0, y, size=size, color=color, align="right")
+            y += size + 5.0
+
+    def _tracer(self, frame, event, arg):
+        """The breakpoint tracer: line events only inside scripts that
+        are running a hook, only for files with marks. Registered with
+        ``sys.settrace`` while any breakpoint exists, and not at all
+        otherwise — no marks, no overhead."""
+        if event == "call":
+            if self._running is None or self._breaking:
+                return None
+            if os.path.abspath(frame.f_code.co_filename) in self._break_files:
+                return self._tracer
+            return None
+        if event == "line" and not self._breaking:
+            key = (os.path.abspath(frame.f_code.co_filename), frame.f_lineno)
+            if key in self._breaks:
+                if key == self._skip_break:
+                    self._skip_break = None  # resume got past it once
+                else:
+                    self._break_hit(frame, key)
+        return self._tracer
+
+    def _break_hit(self, frame, key):
+        """Stops at a breakpoint: snapshot the line and the locals,
+        then raise out of the script (caught in :meth:`call`)."""
+        filename, lineno = key
+        self._breaking = True
+        info = {"file": filename, "line": lineno,
+                "src": linecache.getline(filename, lineno).strip(),
+                "locals": dict(frame.f_locals)}
+        raise _Break(info)
+
+    def _break_resume(self):
+        """Continuing from a breakpoint: skip it once, so the re-run
+        gets past its own line, and re-queue an aborted one-shot hook."""
+        info, self._break_info = self._break_info, None
+        if info is None:
+            return
+        self._skip_break = (info["file"], info["line"])
+        retry = info.get("retry")
+        if retry is not None:
+            self._retry.append(retry)
+
+    def _bp(self, file=None, line=None):
+        """The console's breakpoints: ``bp()`` lists them as
+        ``file:line``, ``bp("rules.py", 42)`` toggles one, and
+        ``bp("clear")`` drops them all. Scripts can also mark lines
+        with a ``# bp`` comment."""
+        if file == "clear":
+            self._breaks.clear()
+            self._break_files.clear()
+            self._skip_break = None
+            self._update_tracing()
+            return []
+        if file is None:
+            return sorted(f"{os.path.basename(f)}:{n}"
+                         for f, n in self._breaks)
+        if line is None:
+            raise ValueError(
+                "bp(file, line) — or bp() to list, bp('clear') to drop")
+        want = os.path.basename(str(file))
+        target = next((os.path.abspath(s.path)
+                       for s in self.scripts.values()
+                       if os.path.basename(s.path) == want), None)
+        if target is None:
+            raise ValueError(f"no script named {file!r} is loaded")
+        key = (target, int(line))
+        if key in self._breaks:
+            self._breaks.discard(key)
+        else:
+            self._breaks.add(key)
+        self._break_files = {f for f, _ in self._breaks}
+        self._update_tracing()
+        return self._bp()
+
+    def _scan_breaks(self, script):
+        """(Re)reads the script's ``# bp`` comment marks — called on
+        load and on reload, so editing them takes effect."""
+        abspath = os.path.abspath(script.path)
+        self._breaks = {k for k in self._breaks if k[0] != abspath}
+        try:
+            with open(script.path, encoding="utf-8") as fh:
+                for n, text in enumerate(fh, 1):
+                    if "# bp" in text:
+                        self._breaks.add((abspath, n))
+        except OSError:
+            pass
+        self._break_files = {f for f, _ in self._breaks}
+        self._update_tracing()
+
+    def _update_tracing(self):
+        sys.settrace(self._tracer if self._breaks else None)
+
     def _inspect_keys(self):
         """The runtime inspector's keys: ``F3`` opens it, pausing the
         world until ``F3`` resumes it with the game's own time scale
@@ -16469,6 +16756,7 @@ class ScriptHost:
                 self.ctx.time.scale = 0  # from the next frame
             return
         if inp.just_pressed("f3"):
+            self._break_resume()
             self.ctx.time.scale = self._inspect["prev"]
             self._inspect = None
             return
@@ -16477,6 +16765,7 @@ class ScriptHost:
             self.ctx.time.scale = 0
             self._inspect["step"] = False
         if inp.just_pressed("f10"):
+            self._break_resume()
             self.ctx.time.scale = 1
             self._inspect["step"] = True
         if inp.just_pressed("comma"):
@@ -16510,6 +16799,19 @@ class ScriptHost:
         line(f"frame {t.frame} · scale {t.scale:g} · {len(ents)} entities",
              size=14.0, color=(0.6, 0.65, 0.7, 0.95))
         y += 6.0
+        if self._break_info is not None:
+            b = self._break_info
+            line(f"BREAK {os.path.basename(b['file'])}:{b['line']}  "
+                 f"{b['src']}", size=15.0, color=(1.0, 0.62, 0.3, 1.0))
+            for k, v in list(b["locals"].items())[:6]:
+                line(f"    {k} = {_clip(v, 40)}", size=13.0,
+                     color=(0.9, 0.78, 0.55, 0.95))
+            if len(b["locals"]) > 6:
+                line(f"    … {len(b['locals'])} locals", size=13.0,
+                     color=(0.75, 0.68, 0.55, 0.9))
+            line("F10 steps on · F3 resumes", size=13.0,
+                 color=(0.7, 0.75, 0.8, 0.9))
+            y += 6.0
         line(f"ENTITIES ({len(ents)})", size=13.0,
              color=(0.5, 0.7, 0.85, 0.9))
         room = max(3, int((h - 260.0) / 19.0))
@@ -16607,6 +16909,7 @@ class ScriptHost:
         inp = self.ctx.input
         while isinstance(inp._src, _HeldInput):
             inp._src = inp._src._live
+        self._draw_prof()
         self._draw_inspector()
         self._draw_console()
         self._draw_broken()
@@ -16661,6 +16964,7 @@ class ScriptHost:
                 self._failed(exc, path, "import")
             else:
                 self._check_hooks(s)
+                self._scan_breaks(s)
         if s.broken or s.module is None:
             return None
         return s
@@ -16676,6 +16980,8 @@ class ScriptHost:
                         self.replays.reloaded = True
                     self.backend.log("info", f"Reloaded {os.path.basename(s.path)}")
                     self._check_hooks(s)
+                    self._scan_breaks(s)
+                    self._cancel_tasks(s)
                     reloaded = getattr(self.backend, "reloaded", None)
                     if reloaded is not None:
                         reloaded(s.path)
@@ -16694,20 +17000,164 @@ class ScriptHost:
                 f"{os.path.basename(script.path)}: {name}() looks like a misspelling of "
                 f"{hook}(), so nothing calls it. Oberon calls {hook}({HOOKS[hook]}).")
 
+    def _spawn(self, script, fn_name, entity, args, coro):
+        """Registers a hook's coroutine as a task to pump."""
+        task = _Task(coro, script, entity, fn_name, args)
+        self._tasks.append(task)
+        if fn_name == "update":
+            self._updates[(id(script), entity.id)] = task
+
+    def _retire(self, task):
+        if task.hook == "update":
+            self._updates.pop((id(task.script), task.entity.id), None)
+
+    def _cancel_tasks(self, script):
+        """A reloaded script's tasks are dropped and their hooks re-run
+        from their first line with the new code (an async ``update``
+        starts again by itself on the next frame)."""
+        keep = []
+        for task in self._tasks:
+            if task.script is script:
+                task.active = False
+                self._retire(task)
+                if (task.hook != "update"
+                        and self.entities.get(task.entity.id) is task.entity):
+                    self._retry.append(
+                        (script, task.hook, task.entity, task.args))
+            else:
+                keep.append(task)
+        self._tasks = keep
+
+    def _task_error(self, task, exc):
+        """A task's failure pauses its script, like a hook's."""
+        task.active = False
+        self._retire(task)
+        script = task.script
+        script.broken = True
+        self._failed(exc, script.path, f"{task.hook}({task.entity.name})")
+
+    def _tick_tasks(self, dt):
+        """Advances every coroutine task: the ones made during this
+        frame start next frame, a broken script's tasks wait with it,
+        and each sleeps in its entity's own seconds (like the timers)."""
+        if self._break_info is not None:
+            return  # paused at a breakpoint: tasks wait too
+        dt = max(0.0, float(dt))
+        for task in list(self._tasks):
+            if not task.active:
+                continue
+            script = task.script
+            if script.broken or script.module is None:
+                continue  # paused with its script until the file's fixed
+            entity = task.entity
+            if self.entities.get(entity.id) is not entity:
+                task.active = False  # gone with its entity
+                self._retire(task)
+                continue
+            outer = self._running
+            self._running = (script, entity)
+            try:
+                if task.until is not None and task.until():
+                    task.snooze = 0.0  # it said so: wake this frame
+            except BaseException as exc:  # noqa: BLE001 - user code
+                self._running = outer
+                self._task_error(task, exc)
+                continue
+            self._running = outer
+            task.snooze -= max(0.0, self._delta_for(entity))
+            sends = 0
+            while task.active and task.snooze <= 0.0 and sends < 64:
+                sends += 1
+                self._running = (script, entity)
+                try:
+                    value = task.coro.send(None)
+                except StopIteration:
+                    task.active = False
+                    self._retire(task)
+                except _Break as b:
+                    task.active = False
+                    self._retire(task)
+                    self._break_pause(b.info, script, task.hook, entity,
+                                      task.args)
+                except BaseException as exc:  # noqa: BLE001 - user code
+                    self._task_error(task, exc)
+                finally:
+                    self._running = outer
+                if not task.active or self._break_info is not None:
+                    break
+                task.until = None
+                if isinstance(value, _Suspend):
+                    task.snooze = value.seconds
+                    task.until = value.until
+                    if task.snooze <= 0.0:
+                        break  # wait(0): again next frame
+                elif value is None:
+                    break  # a poll (await tween / animation): next frame
+                else:
+                    self._task_error(task, TypeError(
+                        f"{task.hook}() yielded {value!r}; a task suspends "
+                        "only with await ctx.wait(...), await tween or "
+                        "await entity.animation.play(...)"))
+                    break
+            if self._break_info is not None:
+                break
+        dead = [t for t in self._tasks if not t.active]
+        if dead:
+            for t in dead:
+                self._retire(t)
+            self._tasks = [t for t in self._tasks if t.active]
+
+    def _break_pause(self, info, script, fn_name, entity, args):
+        """Pauses the world at a breakpoint hit, with the inspector's
+        banner and the hook to re-run when the game resumes."""
+        self._breaking = False
+        # Raising from the tracer makes CPython drop tracing; put it
+        # back so the next frame can hit again.
+        self._update_tracing()
+        info["script"] = str(script.path)
+        info["hook"] = fn_name
+        info["entity"] = getattr(entity, "name", "") or ""
+        info["retry"] = (None if fn_name == "update"
+                         else (script, fn_name, entity, args))
+        self._break_info = info
+        if self._inspect is None:
+            self._inspect = {"prev": self.ctx.time.scale, "sel": 0,
+                             "step": False}
+            self.ctx.time.scale = 0  # from the next frame
+
     def call(self, script, fn_name, entity, *args):
+        if self._break_info is not None:
+            # Paused at a breakpoint: updates wait (they run every frame
+            # anyway); a one-shot hook runs when the game resumes.
+            if fn_name != "update":
+                self._retry.append((script, fn_name, entity, args))
+            return
+        if fn_name == "update" and (id(script), entity.id) in self._updates:
+            return  # its async update is already running as a task
         fn = getattr(script.module, fn_name, None)
         if fn is None:
             return
+        prof = self._prof
+        t0 = time.perf_counter() if prof is not None else 0.0
         outer = self._running
         self._running = (script, entity)
         try:
-            fn(entity, self.ctx, *args)
+            result = fn(entity, self.ctx, *args)
+            if inspect.iscoroutine(result):
+                self._spawn(script, fn_name, entity, args, result)
+        except _Break as b:  # a breakpoint: pause the world, not the script
+            self._break_pause(b.info, script, fn_name, entity, args)
         except BaseException as exc:  # noqa: BLE001 - user code
             # One report, then the script pauses until its file changes.
             script.broken = True
             self._failed(exc, script.path, f"{fn_name}({entity.name})")
         finally:
             self._running = outer
+            if prof is not None:
+                key = str(script.path)
+                prof["frame"][key] = (prof["frame"].get(key, 0.0)
+                                     + time.perf_counter() - t0)
+                prof["calls"][key] = prof["calls"].get(key, 0) + 1
 
     def _failed(self, exc, path, during):
         if isinstance(exc, (KeyboardInterrupt, SystemExit)):

@@ -45,11 +45,11 @@ stack without copying a 600-line script.
 ## M2. The dev loop: Python debugging first-class
 
 - ✅ In-game error overlay: traceback, source line, "reload script".
-- ⬜ Breakpoints / a debugger for Play and `run_scene` (debugpy or built-in).
+- ✅ Breakpoints / a debugger for Play and `run_scene` (debugpy or built-in) (`7381e9f`).
 - ✅ Runtime inspector: pause, step a frame, entity state and script
   variables.
 - ✅ An in-game console / REPL to poke at a running game (`80514c5`).
-- ⬜ Profiling for the script side, not just Oberon's frame profiler.
+- ✅ Profiling for the script side, not just Oberon's frame profiler (`801e643`).
 
 **Done when:** a script bug is diagnosable inside the game, not by reading a
 log after it crashes.
@@ -57,11 +57,11 @@ log after it crashes.
 ## M3. Async gameplay: `await` in scripts
 
 Coroutines for "wait 0.5 s", "move over 2 s", "play this sequence", the way
-Godot's `await` works. There's no coroutine support in the bindings today.
+Godot's `await` works. Driven by the runner itself — zero Rust.
 
-- ⬜ `await ctx.wait(seconds)`, tween handles, and awaiting an animation.
-- ⬜ Script tasks that survive hot reload sanely.
-- ⬜ Examples using it instead of manual timers.
+- ✅ `await ctx.wait(seconds)`, tween handles, and awaiting an animation (`a451e10`).
+- ✅ Script tasks that survive hot reload sanely (`a451e10`).
+- ✅ Examples using it instead of manual timers (`a451e10`).
 
 **Done when:** timed gameplay reads top to bottom instead of as a pile of
 state timers.
