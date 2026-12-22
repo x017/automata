@@ -57,11 +57,11 @@ log after it crashes.
 ## M3. Async gameplay: `await` in scripts
 
 Coroutines for "wait 0.5 s", "move over 2 s", "play this sequence", the way
-Godot's `await` works. There's no coroutine support in the bindings today.
+Godot's `await` works. Driven by the runner itself — zero Rust.
 
-- ⬜ `await ctx.wait(seconds)`, tween handles, and awaiting an animation.
-- ⬜ Script tasks that survive hot reload sanely.
-- ⬜ Examples using it instead of manual timers.
+- ✅ `await ctx.wait(seconds)`, tween handles, and awaiting an animation (`a451e10`).
+- ✅ Script tasks that survive hot reload sanely (`a451e10`).
+- ✅ Examples using it instead of manual timers (`a451e10`).
 
 **Done when:** timed gameplay reads top to bottom instead of as a pile of
 state timers.
