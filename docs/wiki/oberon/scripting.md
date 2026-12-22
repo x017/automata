@@ -235,6 +235,7 @@ them (sRGB). The same numbers look darker on `ctx.ui` than on `ctx.hud`.
 | `ctx.subscribe(pattern, fn)`, `ctx.unsubscribe(...)`, `ctx.publish(channel, data)` | Channels: animation events and your own messages ([Channels](#channels)) |
 | `ctx.tween(entity, "position", to, seconds, ease="out_cubic")`, `ctx.tween_value(start, end, seconds)` | Move a value smoothly over time ([Tweens and timers](#tweens-and-timers)) |
 | `ctx.after(seconds, fn, *args)`, `ctx.every(seconds, fn, *args, times=None)` | Call a function later, or again and again ([Tweens and timers](#tweens-and-timers)) |
+| `await ctx.wait(seconds, until=None)` | Suspend an `async def` hook ([await: wait, tweens, animations](#await-wait-tweens-animations)) |
 | `ctx.ease("out_back", t)` | `t` (0 to 1) through an easing curve |
 | `ctx.save["coins"] = 12` | Values that last between runs, in save slots ([Save games](#save-games)) |
 | `ctx.settings.volume`, `.graphics`, `.bind("jump", "space")` | The player's settings, remembered automatically ([Settings](#player-settings)) |
@@ -839,6 +840,48 @@ made them goes away, and a tween also stops when the entity it moves goes
 away. They pause while their script is paused by an error, and Stop ends
 them all. Functions they call follow hot reloads like subscribers do. If
 one raises, its script pauses like any other script error.
+
+## await: wait, tweens, animations
+
+A hook written **`async def`** runs as a *task*: it starts like any hook,
+and every `await` holds it while the game goes on. Timed gameplay then
+reads top to bottom instead of piling up state timers — this door flips
+every three seconds, or the moment E is pressed:
+
+```python
+async def start(entity, ctx):
+    entity.state["open"] = False
+    delay = 1.0
+    while True:
+        await ctx.wait(delay, until=lambda: ctx.input.just_pressed("e"))
+        delay = 3.0
+        entity.state["open"] = not entity.state["open"]
+        entity.joint.motor_target = 1.4 if entity.state["open"] else 0.0
+```
+
+Three things suspend a task:
+
+| Await | Resumes |
+| --- | --- |
+| `await ctx.wait(seconds, until=None)` | After `seconds` of **the entity's own time** (its `time_scale` counts), or the moment `until()` returns true — checked every frame — whichever comes first. `wait(0)` resumes next frame. |
+| `await ctx.tween(...)` / `await ctx.tween_value(...)` | When the handle finishes or is cancelled. |
+| `await entity.animation.play("Attack", loop=False)` | When that clip stops playing (a graph waits until it stops). |
+
+The rules of the road:
+
+- An async `update` runs as one task; when its run finishes it starts
+  again — like sync update's next frame. Write `while True:` to keep it
+  going. Async `start`, `on_hit` and the other hooks run their task once.
+- **Re-read `entity.attributes` after every `await`.** Component views
+  are this frame's own; holding one across a suspension writes to a
+  stale copy.
+- A task's error pauses its script exactly like a hook's — the overlay,
+  F5. Only these three awaits may suspend; anything else a task yields
+  is an error that says so.
+- Hot reload drops the running tasks and re-runs their hooks from their
+  first line with the new code; a despawned entity takes its tasks with
+  it. Tasks tick like timers do: same frame cost, the entity's own
+  seconds, paused with a broken script.
 
 ## Time control
 

@@ -875,3 +875,173 @@ def test_console_breakpoint_without_a_comment(tmp_path):
     assert host._break_info is None
     assert host.entities[1].attributes["n"] >= 3  # kept running
     assert host._bp("clear") == []                # tracing off
+
+
+def test_async_update_waits_until_and_wait_zero(tmp_path):
+    waiter = tmp_path / "waiter.py"
+    write(waiter, ("async def update(entity, ctx):\n"
+                   "    while True:\n"
+                   "        a = entity.attributes\n"
+                   "        a['n'] = a.get('n', 0) + 1\n"
+                   "        await ctx.wait(0.05)\n"))
+    waker = tmp_path / "waker.py"
+    write(waker, ("async def start(entity, ctx):\n"
+                  "    await ctx.wait(60.0,\n"
+                  "                    until=lambda: ctx.input.just_pressed('space'))\n"
+                  "    entity.attributes['woke'] = True\n"))
+    ticker = tmp_path / "ticker.py"
+    write(ticker, ("async def update(entity, ctx):\n"
+                   "    while True:\n"
+                   "        a = entity.attributes\n"
+                   "        a['n'] = a.get('n', 0) + 1\n"
+                   "        await ctx.wait(0)  # next frame\n"))
+    keys = api.KeySource()
+    host = api.ScriptHost(Backend(), input_source=keys)
+    rec = [{"id": 1, "name": "A", "script": str(waiter), "attrs": {}},
+           {"id": 2, "name": "B", "script": str(waker), "attrs": {}},
+           {"id": 3, "name": "C", "script": str(ticker), "attrs": {}}]
+    frames = 0
+
+    def step(*held):
+        nonlocal frames
+        keys.update(list(held))
+        frames += 1
+        out = host.frame(rec, delta=0.016, frame=frames)
+        rec[0]["attrs"] = dict(host.entities[1].attributes)
+        rec[1]["attrs"] = dict(host.entities[2].attributes)
+        rec[2]["attrs"] = dict(host.entities[3].attributes)
+        return out
+
+    for _ in range(20):
+        step()
+    # The 0.05 s wait suspends: counted ~4 times in 0.32 s, not 20.
+    n = host.entities[1].attributes["n"]
+    assert 2 <= n <= 9 and n < frames
+    # wait(0) resumes every frame, starting the frame after it begins.
+    assert host.entities[3].attributes["n"] >= frames - 3
+    # until: still asleep with no key, awake the frame space is pressed.
+    assert "woke" not in host.entities[2].attributes
+    step("space")
+    assert host.entities[2].attributes["woke"] is True
+    assert host.entities[2].attributes.get("n") is None  # never an update
+
+
+def test_task_errors_pause_the_script(tmp_path):
+    raiser = tmp_path / "raiser.py"
+    write(raiser, ("async def update(entity, ctx):\n"
+                   "    while True:\n"
+                   "        await ctx.wait(0.01)\n"
+                   "        raise RuntimeError('boom')\n"))
+    junk = tmp_path / "junk.py"
+    write(junk, ("class Yield:\n"
+                 "    def __await__(self):\n"
+                 "        yield 42\n"
+                 "\n"
+                 "async def update(entity, ctx):\n"
+                 "    while True:\n"
+                 "        await Yield()\n"))
+    backend = Backend()
+    host = api.ScriptHost(backend, on_error="report")
+    rec = [{"id": 1, "name": "A", "script": str(raiser), "attrs": {}},
+           {"id": 2, "name": "B", "script": str(junk), "attrs": {}}]
+    frames = 0
+
+    def step():
+        nonlocal frames
+        frames += 1
+        return host.frame(rec, delta=0.016, frame=frames)
+
+    for _ in range(5):
+        step()
+    # The raise pauses its script like a hook's — one report, overlay up.
+    assert host._broken
+    assert any("boom" in str(r) for r in backend.errors)
+    # The junk yield is a clear error, and the other script is untouched.
+    assert any("yielded 42" in str(r) for r in backend.errors)
+    assert len(host._broken) == 2
+    assert host._tasks == []  # both tasks are done for
+
+
+def test_await_tween_and_animation(tmp_path):
+    script = tmp_path / "mover.py"
+    write(script, ("async def update(entity, ctx):\n"
+                   "    h = ctx.tween_value(0.0, 1.0, 0.05)\n"
+                   "    await h\n"
+                   "    entity.attributes['landed'] = True  # re-read: per-frame\n"
+                   "    await entity.animation.play('Attack', loop=False)\n"
+                   "    entity.attributes['ended'] = True\n"))
+    keys = api.KeySource()
+    host = api.ScriptHost(Backend(), input_source=keys)
+    anim = {"clip": "Idle", "playing": True, "time": 0.0, "len": 1.0,
+            "clips": ["Idle", "Attack"], "lens": [1.0, 0.5]}
+    rec = [{"id": 1, "name": "E", "script": str(script), "attrs": {},
+            "anim": dict(anim)}]
+    frames = 0
+
+    def step():
+        nonlocal frames
+        frames += 1
+        out = host.frame(rec, delta=0.016, frame=frames)
+        rec[0]["attrs"] = dict(host.entities[1].attributes)
+        return out
+
+    for _ in range(6):  # the tween (0.05 s) finishes
+        step()
+    assert host.entities[1].attributes.get("landed") is True
+    assert not host.entities[1].attributes.get("ended")  # the clip plays on
+    # The driver echoes the play, then reports the one-shot clip done.
+    rec[0]["anim"] = {"clip": "Attack", "playing": True, "time": 0.0,
+                      "len": 0.5, "clips": ["Idle", "Attack"],
+                      "lens": [1.0, 0.5]}
+    step()
+    rec[0]["anim"] = dict(rec[0]["anim"], playing=False)
+    step()
+    assert host.entities[1].attributes.get("ended") is True
+    # The run finished; async update starts again, like sync update's
+    # next frame (its new run is already registered).
+    assert len(host._tasks) == 1
+
+
+def test_reload_and_despawn_manage_tasks(tmp_path):
+    door = tmp_path / "door.py"
+    write(door, ("async def start(entity, ctx):\n"
+                 "    while True:\n"
+                 "        await ctx.wait(0.02)\n"
+                 "        a = entity.attributes\n"
+                 "        a['ticks'] = a.get('ticks', 0) + 1\n"))
+    keys = api.KeySource()
+    host = api.ScriptHost(Backend(), input_source=keys, hot_reload=True)
+    rec = [{"id": 1, "name": "Door", "script": str(door), "attrs": {}}]
+    frames = 0
+
+    def step():
+        nonlocal frames
+        frames += 1
+        host.frame(rec, delta=0.016, frame=frames)
+        if rec and 1 in host.entities:
+            rec[0]["attrs"] = dict(host.entities[1].attributes)
+
+    for _ in range(8):
+        step()
+    assert len(host._tasks) == 1
+    assert host.entities[1].attributes["ticks"] >= 2
+    # A reload drops the task and re-runs the hook with the new code:
+    # now it counts by tens.
+    write(door, ("async def start(entity, ctx):\n"
+                 "    while True:\n"
+                 "        await ctx.wait(0.02)\n"
+                 "        a = entity.attributes\n"
+                 "        a['ticks'] = a.get('ticks', 0) + 10\n"))
+    stat = os.stat(door)  # two writes can share an mtime tick
+    os.utime(door, ns=(stat.st_atime_ns + 1_000_000,
+                       stat.st_mtime_ns + 1_000_000))
+    before = host.entities[1].attributes["ticks"]
+    host.reload_changed()
+    for _ in range(8):
+        step()
+    ticks = host.entities[1].attributes["ticks"]
+    assert ticks >= before + 20  # the new body runs (by tens)
+    # Despawning the entity takes its task with it.
+    rec.clear()
+    step()
+    assert host._tasks == []
