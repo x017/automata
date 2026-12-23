@@ -105,8 +105,11 @@ command, and the extensions manager page.
 
 The MCP engine side exists (Track J) and Puck lives in `tools/puck`.
 
-- ⬜ A first-party MCP server in this repo, with a documented, permissioned
-  tool set.
+- ✅ A first-party MCP server in this repo, with a documented, permissioned
+  tool set. It already ships as `tools/puck` (`puck-mcp`): every tool
+  carries read-only/destructive annotations, writes are confined to the
+  project folder, the editor link keeps its token consent, and
+  `docs/wiki/oberon/puck.md` + `puck-setup.md` document the set.
 - ⬜ An in-editor assistant that can see the scene and act through the
   editor link.
 - ✅ Guidance for agents (`AGENTS.md`, see SAVANT S1).
