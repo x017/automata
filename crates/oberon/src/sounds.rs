@@ -96,6 +96,15 @@ impl ClipCache {
         }
         &self.entries[path].1
     }
+
+    /// Whether the cached summary already matches the file on disk: a
+    /// metadata check only, no decoding. Lets a caller wait for the
+    /// frame's loading budget before probing a sound for the first time.
+    #[must_use]
+    pub fn is_fresh(&self, path: &Path) -> bool {
+        let stamp = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+        self.entries.get(path).is_some_and(|(s, _)| *s == stamp)
+    }
 }
 
 #[cfg(test)]

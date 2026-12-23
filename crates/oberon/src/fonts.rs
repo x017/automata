@@ -151,6 +151,17 @@ impl FontPreviews {
         }
         self.entries.get(path).and_then(|p| p.image.as_deref())
     }
+
+    /// Whether the preview for `path` is already current: a metadata
+    /// check only, no font loading. Lets a caller wait for the frame's
+    /// loading budget before drawing a preview for the first time.
+    #[must_use]
+    pub fn is_fresh(&self, path: &Path, px: u32, color: [u8; 3]) -> bool {
+        let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+        self.entries
+            .get(path)
+            .is_some_and(|p| p.modified == modified && p.px == px && p.color == color)
+    }
 }
 
 #[cfg(test)]

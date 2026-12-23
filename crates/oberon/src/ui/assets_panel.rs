@@ -98,9 +98,11 @@ const TILE_W: f32 = 104.0;
 const PIC: f32 = 80.0;
 const TILE_H: f32 = PIC + 30.0;
 const GAP: f32 = 8.0;
-/// Thumbnails drawn per frame at most (the rest show a placeholder and
-/// fill in over the next frames).
-const THUMBS_PER_FRAME: usize = 3;
+/// The per-frame time budget for loading asset pictures — a model parse,
+/// a sound decode, a font rasterize. Opening the tab used to do all of
+/// them at once and freeze; now the visible tiles fill in over the
+/// following frames (a placeholder shows until their picture is ready).
+const LOAD_BUDGET: Duration = Duration::from_millis(4);
 
 impl Ui {
     /// Shows the Assets tab in the bottom dock (or hides the dock when it
@@ -309,7 +311,10 @@ impl Ui {
         let scale = canvas.scale();
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let px = (PIC * scale).round().max(8.0) as u32;
-        let mut budget = THUMBS_PER_FRAME;
+        // What is left of this frame's loading budget: every expensive
+        // picture (model parse, sound decode, font rasterize) spends
+        // from it, so a cold tab can never freeze the editor.
+        let deadline = Instant::now() + LOAD_BUDGET;
         let mut clicked = false;
         for (i, path) in files.iter().enumerate() {
             let (c, r) = (i % cols, i / cols);
@@ -336,8 +341,7 @@ impl Ui {
             canvas.fill_rounded(pic.x, pic.y, pic.w, pic.h, 3.0, color::field());
             match filter {
                 AssetFilter::Models => {
-                    if self.assets.thumbs.get(path, px).is_none() && budget > 0 {
-                        budget -= 1;
+                    if self.assets.thumbs.get(path, px).is_none() && Instant::now() < deadline {
                         self.assets.thumbs.draw(path, px);
                     }
                     match self.assets.thumbs.get(path, px) {
@@ -354,20 +358,32 @@ impl Ui {
                         None => {}
                     }
                 }
-                AssetFilter::Sounds => self.draw_sound_tile(canvas, path, pic),
+                AssetFilter::Sounds => self.draw_sound_tile(canvas, path, pic, deadline),
                 AssetFilter::Fonts => {
                     let ink = color::text().to_color_u8();
                     let ink = [ink.red(), ink.green(), ink.blue()];
-                    match self.assets.fonts.get(path, px, ink) {
-                        Some(rgba) => canvas.blit_rgba(pic.x, pic.y, px, px, rgba),
-                        None => {
-                            canvas.text(
-                                pic.x + 8.0,
-                                pic.y + PIC / 2.0 - 7.0,
-                                layout::SMALL_SIZE,
-                                "Can't load",
-                                color::danger(),
-                            );
+                    if !self.assets.fonts.is_fresh(path, px, ink) && Instant::now() >= deadline {
+                        // Not in the budget this frame: show a placeholder
+                        // and draw the preview on a later one.
+                        canvas.text(
+                            pic.x + 8.0,
+                            pic.y + PIC / 2.0 - 7.0,
+                            layout::SMALL_SIZE,
+                            "…",
+                            color::text_faint(),
+                        );
+                    } else {
+                        match self.assets.fonts.get(path, px, ink) {
+                            Some(rgba) => canvas.blit_rgba(pic.x, pic.y, px, px, rgba),
+                            None => {
+                                canvas.text(
+                                    pic.x + 8.0,
+                                    pic.y + PIC / 2.0 - 7.0,
+                                    layout::SMALL_SIZE,
+                                    "Can't load",
+                                    color::danger(),
+                                );
+                            }
                         }
                     }
                 }
@@ -435,8 +451,20 @@ impl Ui {
         canvas.restore_clip(prev);
     }
 
-    /// A sound tile's picture: its waveform and length.
-    fn draw_sound_tile(&mut self, canvas: &mut Canvas, path: &Path, pic: Rect) {
+    /// A sound tile's picture: its waveform and length. Probing waits for
+    /// the frame's loading budget; a sound that isn't cached yet shows a
+    /// placeholder until a later frame picks it up.
+    fn draw_sound_tile(&mut self, canvas: &mut Canvas, path: &Path, pic: Rect, deadline: Instant) {
+        if !self.clips.is_fresh(path) && Instant::now() >= deadline {
+            canvas.text(
+                pic.x + 8.0,
+                pic.y + PIC / 2.0 - 7.0,
+                layout::SMALL_SIZE,
+                "…",
+                color::text_faint(),
+            );
+            return;
+        }
         let (peaks, length) = match self.clips.get(path) {
             Ok(info) => (info.peaks.clone(), Some(info.duration)),
             Err(_) => (Vec::new(), None),
