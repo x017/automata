@@ -5,8 +5,9 @@ The examples are what people copy; if they don't type-check against the
 stub, the autocomplete surface is a lie. Runs ``basedpyright`` with the
 package on ``extraPaths`` (no install needed):
 
-    python3 scripts/check_examples_types.py            # examples/python +
-                                                        # every game's scripts/
+    python3 scripts/check_examples_types.py            # examples/python,
+                                                       # every game's scripts/,
+                                                       # examples/extensions/
     python3 scripts/check_examples_types.py --all      # tests and tooling too
     python3 scripts/check_examples_types.py PATH ...   # a subset
 
@@ -57,8 +58,9 @@ def main(argv: list[str]) -> int:
         return 2
 
     # The default scope is the code written against the stubs: the
-    # Python-API examples and the Play-mode scripts. Tests and build
-    # tooling (mocks, asset generators) are checked with --all.
+    # Python-API examples, the Play-mode scripts and the editor
+    # extensions. Tests and build tooling (mocks, asset generators)
+    # are checked with --all.
     if args.paths:
         targets = [p.resolve() for p in args.paths]
     elif args.all:
@@ -67,6 +69,7 @@ def main(argv: list[str]) -> int:
         targets = [EXAMPLES.resolve() / "python"]
         targets += sorted(p.parent.resolve()
                           for p in EXAMPLES.glob("oberon/*/scripts/*.py"))
+        targets += [EXAMPLES.resolve() / "extensions"]
     missing = [p for p in targets if not p.exists()]
     if missing:
         sys.stderr.write(f"no such path: {missing[0]}\n")
