@@ -88,11 +88,18 @@ There's no plugin API today. "Python-first" should include the editor.
 
 Design for review (no code yet): [docs/design/extensions.md](docs/design/extensions.md).
 
-- ⬜ An extension API: custom panels, menu items, tools, importers.
-- ⬜ A `oberon extensions` command and a docs page.
-- ⬜ One example extension in the repo.
+- ✅ An extension API: custom panels, menu items, tools, importers
+  (`50a7660`). All four declare; tools and importers run from the
+  terminal, menus and panels light up with the editor host.
+- ⬜ A `oberon extensions` command and a docs page. Docs page done
+  (`181ef9a`); the command lands with the editor host.
+- ✅ One example extension in the repo (`50a7660`):
+  `examples/extensions/level_tools.py`.
 
 **Done when:** a user can add a tool to Oberon without touching Rust.
+✅ `python -m automata.ext run …` — no Rust in sight. Editor host
+follow-up: draw the declared menus/panels, the `oberon extensions`
+command, and the extensions manager page.
 
 ## M6. AI-native
 
