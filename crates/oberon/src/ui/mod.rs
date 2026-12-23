@@ -30,8 +30,8 @@ use crate::view::{self, Gizmo, GizmoMode, Projector};
 mod anim_canvas;
 pub mod anim_editor;
 mod anim_panels;
-mod assistant;
 pub mod assets_panel;
+mod assistant;
 pub mod attributes;
 mod block;
 pub mod bone_posing;
@@ -1895,7 +1895,7 @@ impl Ui {
             }
             EditTarget::AssistantInput => {
                 // Blur commits the draft; only Enter or Send starts a turn.
-                self.assistant.input = edit.buffer.clone();
+                self.assistant.input.clone_from(&edit.buffer);
                 None
             }
             EditTarget::Import(which) => {

@@ -367,8 +367,8 @@ mod tests {
     #[test]
     fn split_args_pieces_on_whitespace() {
         assert_eq!(split_args("  -p --json  "), ["-p", "--json"]);
-        assert!(split_args("").is_empty());
-        assert!(split_args("   \t ").is_empty());
+        assert_eq!(split_args(""), [] as [std::string::String; 0]);
+        assert_eq!(split_args("   \t "), [] as [std::string::String; 0]);
     }
 
     #[test]
@@ -403,7 +403,11 @@ mod tests {
         ui.prefs.assistant_enabled = false;
         ui.assistant_turn("hi");
         assert!(!ui.assistant.running);
-        assert!(ui.assistant.log.iter().any(|l| l.kind == Kind::Note && l.text.contains("off")));
+        assert!(ui
+            .assistant
+            .log
+            .iter()
+            .any(|l| l.kind == Kind::Note && l.text.contains("off")));
     }
 
     #[test]
