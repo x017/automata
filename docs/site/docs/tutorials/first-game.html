@@ -81,6 +81,72 @@ jump height and the rest are settings, not code. Open <code>level.ron</code>, fi
                 speed: <span class="tok-n">7.0</span>,</code></pre></div>
 <p>Run <code>oberon run</code> again: the player is quicker. (In Oberon, select the
 Player and change <strong>Speed</strong> in the Inspector.)</p>
+<p>The walking lives in <code>scripts/player.py</code>, which says where to go and
+moves the camera. An entity can exist without a motor, so ask before
+driving one — replace the whole file:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-s">&quot;&quot;&quot;player: walks and jumps (WASD or arrows, Space).
+
+Oberon calls `start` once and `update` every frame for each entity this
+script is attached to; `oberon run` and exported games do the same. Type
+`ctx.` or `entity.` for everything you can use, with docs.
+
+The player&#x27;s Character Motor does the walking and jumping: select the
+Player and its settings are in the Inspector (speed, acceleration, air
+control, turn speed, jump speed, gravity, coyote time, jump buffer). Try
+changing them. This script only says where to go, and moves the camera.
+&quot;&quot;&quot;</span>
+
+<span class="tok-k">from</span> __future__ <span class="tok-k">import</span> annotations
+
+<span class="tok-k">import</span> math
+<span class="tok-k">from</span> typing <span class="tok-k">import</span> TYPE_CHECKING
+
+<span class="tok-k">if</span> TYPE_CHECKING:  <span class="tok-c"># types for your editor; nothing is imported when it runs</span>
+    <span class="tok-k">from</span> automata.script_api <span class="tok-k">import</span> Camera, Context, Entity
+
+CAMERA_OFFSET = (<span class="tok-n">0.0</span>, <span class="tok-n">3.0</span>, <span class="tok-n">8.0</span>)  <span class="tok-c"># where it sits, from the player</span>
+CAMERA_SMOOTH = <span class="tok-n">6.0</span>  <span class="tok-c"># how quickly it catches up (0: stuck to the player)</span>
+CAMERA_AIM_SMOOTH = <span class="tok-n">10.0</span>  <span class="tok-c"># how quickly it turns to look (0: always on it)</span>
+CAMERA_LOOK_AHEAD = <span class="tok-n">0.25</span>  <span class="tok-c"># seconds of walking it looks ahead of the player</span>
+
+
+<span class="tok-k">def</span> <span class="tok-f">start</span>(entity: Entity, ctx: Context) -&gt; <span class="tok-b">None</span>:
+    entity.state[<span class="tok-s">&quot;camera_placed&quot;</span>] = <span class="tok-b">False</span>
+    <span class="tok-b">print</span>(<span class="tok-s">f&quot;{entity.name} ready&quot;</span>)
+
+
+<span class="tok-k">def</span> <span class="tok-f">update</span>(entity: Entity, ctx: Context) -&gt; <span class="tok-b">None</span>:
+    keys = ctx.input
+    x = keys.axis(<span class="tok-s">&quot;a&quot;</span>, <span class="tok-s">&quot;d&quot;</span>) + keys.axis(<span class="tok-s">&quot;arrow_left&quot;</span>, <span class="tok-s">&quot;arrow_right&quot;</span>)
+    z = keys.axis(<span class="tok-s">&quot;w&quot;</span>, <span class="tok-s">&quot;s&quot;</span>) + keys.axis(<span class="tok-s">&quot;arrow_up&quot;</span>, <span class="tok-s">&quot;arrow_down&quot;</span>)
+    motor = entity.motor
+    <span class="tok-k">if</span> motor <span class="tok-k">is</span> <span class="tok-k">not</span> <span class="tok-b">None</span>:
+        motor.move(x, z)  <span class="tok-c"># forward is -z</span>
+        <span class="tok-k">if</span> keys.just_pressed(<span class="tok-s">&quot;space&quot;</span>):
+            motor.jump()
+
+    camera = ctx.camera
+    <span class="tok-k">if</span> camera <span class="tok-k">is</span> <span class="tok-k">not</span> <span class="tok-b">None</span>:
+        follow(camera, entity, ctx.time.delta)
+
+
+<span class="tok-k">def</span> <span class="tok-f">follow</span>(camera: Camera, entity: Entity, dt: <span class="tok-b">float</span>) -&gt; <span class="tok-b">None</span>:
+    <span class="tok-s">&quot;&quot;&quot;Trails the player and looks a little ahead of where it walks.&quot;&quot;&quot;</span>
+    p = entity.transform.position
+    motor = entity.motor
+    v = motor.velocity <span class="tok-k">if</span> motor <span class="tok-k">is</span> <span class="tok-k">not</span> <span class="tok-b">None</span> <span class="tok-k">else</span> (<span class="tok-n">0.0</span>, <span class="tok-n">0.0</span>, <span class="tok-n">0.0</span>)
+    goal = (p[<span class="tok-n">0</span>] + CAMERA_OFFSET[<span class="tok-n">0</span>], p[<span class="tok-n">1</span>] + CAMERA_OFFSET[<span class="tok-n">1</span>], p[<span class="tok-n">2</span>] + CAMERA_OFFSET[<span class="tok-n">2</span>])
+    look = (p[<span class="tok-n">0</span>] + v[<span class="tok-n">0</span>] * CAMERA_LOOK_AHEAD, p[<span class="tok-n">1</span>] + <span class="tok-n">0.6</span>, p[<span class="tok-n">2</span>] + v[<span class="tok-n">2</span>] * CAMERA_LOOK_AHEAD)
+    <span class="tok-k">if</span> <span class="tok-k">not</span> entity.state[<span class="tok-s">&quot;camera_placed&quot;</span>]:  <span class="tok-c"># the first frame starts in place</span>
+        entity.state[<span class="tok-s">&quot;camera_placed&quot;</span>] = <span class="tok-b">True</span>
+        camera.position = goal
+        camera.look_at(look)
+        <span class="tok-k">return</span>
+    k = <span class="tok-n">1.0</span> - math.exp(-CAMERA_SMOOTH * dt) <span class="tok-k">if</span> CAMERA_SMOOTH &gt; <span class="tok-n">0.0</span> <span class="tok-k">else</span> <span class="tok-n">1.0</span>
+    c = camera.position
+    camera.position = (c[<span class="tok-n">0</span>] + (goal[<span class="tok-n">0</span>] - c[<span class="tok-n">0</span>]) * k, c[<span class="tok-n">1</span>] + (goal[<span class="tok-n">1</span>] - c[<span class="tok-n">1</span>]) * k,
+                       c[<span class="tok-n">2</span>] + (goal[<span class="tok-n">2</span>] - c[<span class="tok-n">2</span>]) * k)
+    camera.look_at(look, smooth=CAMERA_AIM_SMOOTH)</code></pre></div>
 <h2 id="3-a-gem-6-min">3. A gem (6 min)<a class="anchor" href="#3-a-gem-6-min" aria-label="Link to this section">#</a></h2>
 <p>A gem is a small spinning cube that disappears when the player touches
 it. There will be five of them, so make one <em>prefab</em>, a saved entity you

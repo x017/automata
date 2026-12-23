@@ -33,9 +33,11 @@ def update(entity: Entity, ctx: Context) -> None:
     keys = ctx.input
     x = keys.axis("a", "d") + keys.axis("arrow_left", "arrow_right")
     z = keys.axis("w", "s") + keys.axis("arrow_up", "arrow_down")
-    entity.motor.move(x, z)  # forward is -z
-    if keys.just_pressed("space"):
-        entity.motor.jump()
+    motor = entity.motor
+    if motor is not None:
+        motor.move(x, z)  # forward is -z
+        if keys.just_pressed("space"):
+            motor.jump()
 
     camera = ctx.camera
     if camera is not None:
@@ -45,7 +47,8 @@ def update(entity: Entity, ctx: Context) -> None:
 def follow(camera: Camera, entity: Entity, dt: float) -> None:
     """Trails the player and looks a little ahead of where it walks."""
     p = entity.transform.position
-    v = entity.motor.velocity
+    motor = entity.motor
+    v = motor.velocity if motor is not None else (0.0, 0.0, 0.0)
     goal = (p[0] + CAMERA_OFFSET[0], p[1] + CAMERA_OFFSET[1], p[2] + CAMERA_OFFSET[2])
     look = (p[0] + v[0] * CAMERA_LOOK_AHEAD, p[1] + 0.6, p[2] + v[2] * CAMERA_LOOK_AHEAD)
     if not entity.state["camera_placed"]:  # the first frame starts in place

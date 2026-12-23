@@ -70,13 +70,17 @@ state timers.
 
 Hand-maintained `_core.pyi` and API docs drift from the Rust bindings.
 
-- ⬜ Generate `_core.pyi` (and the API-reference entries) from the PyO3
-  signatures.
-- ⬜ Type-check the examples with the generated stubs.
-- ⬜ CI fails when a bound API has no stub.
+- ✅ Generate `_core.pyi` (and the API-reference entries) from the PyO3
+  signatures (`0658281`).
+- ✅ Type-check the examples with the generated stubs (`3b99731`).
+- ✅ CI fails when a bound API has no stub (`0658281`).
 
 **Done when:** autocomplete is trustworthy and a PyO3 change can't silently
-leave Python behind.
+leave Python behind. ✅ The stub and the api-reference index regenerate
+from `crates/automata-python/src` (`scripts/gen_core_stub.py --check`),
+`test_stub_surface.py` runs in the Python-bindings job and fails on any
+registration/stub mismatch, and `scripts/check_examples_types.py` reports
+0 errors over `examples/python` and every game's `scripts/`.
 
 ## M5. Scriptable editor: Oberon extensions in Python
 

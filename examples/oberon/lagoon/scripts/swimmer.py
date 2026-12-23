@@ -72,6 +72,7 @@ def update(entity, ctx):
     swimming = depth is not None and depth > FLOAT - 0.15
     vy = s["vy"]
     if swimming:
+        assert depth is not None  # swimming means it was measured
         speed = float(a.get("swim_speed", 2.2))
         up = active and keys.pressed("space")
         down = active and (keys.pressed("c") or keys.pressed("ctrl"))

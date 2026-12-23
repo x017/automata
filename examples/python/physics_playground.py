@@ -37,7 +37,7 @@ game = at.Game(
     target_fps=60,
     clear_color=(0.55, 0.78, 0.95, 1.0),  # sky blue
 )
-game.headless_flag = HEADLESS  # consulted by the attract-mode check below
+HEADLESS_FLAG = HEADLESS  # consulted by the attract-mode check below
 
 game.load_scene(
     at.Scene()
@@ -96,7 +96,7 @@ def tick(ctx):
 
     dx = controls.axis("move_x", ctx.input)
     jumping = controls.just_pressed("jump", ctx.input)
-    if game.headless_flag and dx == 0.0 and not jumping:
+    if HEADLESS_FLAG and dx == 0.0 and not jumping:
         dx = state_autopilot(ctx)  # attract mode for headless runs
 
     grounded = ctx.physics.grounded(player)

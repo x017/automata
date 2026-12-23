@@ -185,6 +185,13 @@ jobs:
         if: failure()
         run: python3 .github/scripts/annotate_log.py python_tests
 
+      # The examples must type-check against the generated _core.pyi:
+      # autocomplete is only trustworthy if the code people copy passes.
+      - name: Example type-check (generated stubs)
+        run: |
+          pip install basedpyright
+          python3 scripts/check_examples_types.py
+
       # "Works in Play, broken in the build": the new-project players walk
       # the same in Oberon's Play and under run_scene (what exported games
       # run) at 60 and 144 fps. Needs this job's engine, so it can't skip.

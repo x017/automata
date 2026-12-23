@@ -32,6 +32,11 @@ def play(frames, jump_frames=(), probe=None, fps=None):
     class Probe(cb.CookbookPlatformer):
         headless = True
         target_fps = fps
+        # Probes below attach these after a run; declared so type checkers
+        # see them too (the values are always set before the asserts).
+        y: float = 0.0
+        shake_seen: float = 0.0
+        count: int = 0
 
         def on_start(self):
             super().on_start()

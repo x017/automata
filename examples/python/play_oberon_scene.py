@@ -108,7 +108,7 @@ class OberonScene(at.Game):
         self.focus = tuple(f + (g - f) * blend for f, g in zip(self.focus, goal))
         fx, fy, fz = self.focus
         eye = (fx + CAMERA_DISTANCE * sy, fy + CAMERA_HEIGHT, fz + CAMERA_DISTANCE * cy)
-        view = at.Camera3D(position=eye, target=self.focus)
+        view = at.Camera3D(position=eye, target=(fx, fy, fz))
         if cameras:
             for camera in cameras:
                 camera.camera_3d = view
