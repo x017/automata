@@ -77,6 +77,13 @@ pub struct Prefs {
     pub ai_link_port: u16,
     /// The token tools must give (made the first time the link starts).
     pub ai_link_token: String,
+    /// The in-editor assistant (M6): whether the Assistant tab may
+    /// spawn the configured command.
+    pub assistant_enabled: bool,
+    /// The agent command to spawn for a turn (empty = not set).
+    pub assistant_command: String,
+    /// Arguments for that command, split on whitespace.
+    pub assistant_args: String,
 }
 
 impl Default for Prefs {
@@ -104,6 +111,9 @@ impl Default for Prefs {
             ai_link: false,
             ai_link_port: crate::editor_link::DEFAULT_PORT,
             ai_link_token: String::new(),
+            assistant_enabled: true,
+            assistant_command: String::new(),
+            assistant_args: String::new(),
         }
     }
 }

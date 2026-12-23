@@ -236,6 +236,7 @@ impl Ui {
             SettingsPage::Python,
             SettingsPage::Files,
             SettingsPage::AiLink,
+            SettingsPage::Assistant,
         ] {
             items.push(PaletteItem {
                 label: format!("Settings: {}", settings_title(page)),

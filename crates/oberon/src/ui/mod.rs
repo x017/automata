@@ -30,6 +30,7 @@ use crate::view::{self, Gizmo, GizmoMode, Projector};
 mod anim_canvas;
 pub mod anim_editor;
 mod anim_panels;
+mod assistant;
 pub mod assets_panel;
 pub mod attributes;
 mod block;
@@ -211,6 +212,9 @@ pub enum BottomTab {
     Animation,
     /// The cutscene editor: shots, clips, sounds and cues on tracks.
     Timeline,
+    /// The in-editor assistant (M6): spawn the configured agent
+    /// command for a message and stream what it says back.
+    Assistant,
 }
 
 /// The editor's panel rectangles for a window of a given logical size.
@@ -1108,6 +1112,8 @@ enum EditTarget {
     Import(springs::ImportField),
     /// The Assets browser's filter.
     AssetQuery,
+    /// The message field in the Assistant panel.
+    AssistantInput,
     /// A Files panel row being renamed in place.
     FileRename,
     /// A UI editor property.
@@ -1331,6 +1337,9 @@ pub struct Ui {
     pub panels: PanelSizes,
     /// Active bottom-dock tab.
     pub bottom_tab: BottomTab,
+    /// The in-editor assistant (M6): message log, input, and the live
+    /// turn (spawned command + streaming readers).
+    assistant: assistant::State,
     /// Active right-dock tab.
     pub right_tab: RightTab,
     /// Frame statistics for the Graphics panel (set by the app).
@@ -1518,6 +1527,7 @@ impl Ui {
             build_cfg: None,
             panels: PanelSizes::default(),
             bottom_tab: BottomTab::Console,
+            assistant: assistant::State::default(),
             right_tab: RightTab::Inspector,
             stats: FrameStats::default(),
             profiler: profiler::Profiler::default(),
@@ -1716,6 +1726,14 @@ impl Ui {
     pub fn edit_key(&mut self, key: EditKey) -> Option<Intent> {
         let edit = self.edit.as_mut()?;
         let dialog_field = edit.target == EditTarget::DialogName;
+        // Enter in the Assistant's message field sends the turn; the
+        // other fields commit on Enter with no side effect.
+        if matches!(key, EditKey::Enter) && edit.target == EditTarget::AssistantInput {
+            let message = std::mem::take(&mut edit.buffer);
+            self.edit = None;
+            self.assistant_turn(&message);
+            return None;
+        }
         match key {
             EditKey::Backspace if dialog_field && edit.buffer.is_empty() => {
                 self.file_dialog_key(file_browser::NavKey::Parent);
@@ -1873,6 +1891,11 @@ impl Ui {
             EditTarget::Setting(which) => self.commit_setting(which, &edit.buffer),
             EditTarget::AssetQuery => {
                 self.assets.query = edit.buffer.trim().to_string();
+                None
+            }
+            EditTarget::AssistantInput => {
+                // Blur commits the draft; only Enter or Send starts a turn.
+                self.assistant.input = edit.buffer.clone();
                 None
             }
             EditTarget::Import(which) => {
@@ -7373,6 +7396,7 @@ impl Ui {
         );
         match self.bottom_tab {
             BottomTab::Console => self.console_body(canvas, body),
+            BottomTab::Assistant => self.assistant_body(canvas, body),
             BottomTab::Assets => self.assets_body(canvas, doc, body),
             BottomTab::Profiler => self.profiler_body(canvas, body),
             BottomTab::Animation => self.key_sheet(canvas, doc, body),
@@ -7428,6 +7452,7 @@ impl Ui {
                     "Timeline".to_string()
                 },
             ),
+            (BottomTab::Assistant, "Assistant".to_string()),
         ] {
             let tw = canvas.measure_text(layout::TITLE_SIZE, &label) + 22.0;
             let r = Rect::new(x, rect.y, tw, layout::TITLEBAR_H);
