@@ -86,6 +86,8 @@ registration/stub mismatch, and `scripts/check_examples_types.py` reports
 
 There's no plugin API today. "Python-first" should include the editor.
 
+Design for review (no code yet): [docs/design/extensions.md](docs/design/extensions.md).
+
 - ⬜ An extension API: custom panels, menu items, tools, importers.
 - ⬜ A `oberon extensions` command and a docs page.
 - ⬜ One example extension in the repo.
