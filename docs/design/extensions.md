@@ -144,12 +144,36 @@ is enabled.
 | Slice | Contents | Rust? | Verifiable here? |
 |---|---|---|---|
 | **A** | `automata.ext` (declarations, link client, runner CLI), docs page `oberon/extensions.md`, one example extension, tests with a fake link server | no | yes — pytest, basedpyright, full local loop |
-| **B** | Editor UI host (menus/panels/toolbars), `ui.*` link methods, `oberon extensions` command, enable/consent UI, example gains a panel, docs update | yes (`crates/oberon`) | CI only |
-| **C** | Long-lived runner lifecycle: file-watch reload (the `bridge.py` `reloaded` pattern), enable-per-project config, extension-excluded exports | mostly | split |
+| **B** | Editor UI host (menus/panels/toolbars), `ui.*` link methods, `oberon extensions` command, enable/consent UI, **extensions manager page** (list/enable/disable/run), example gains a panel, docs update | yes (`crates/oberon`) | CI only |
+| **C** | Long-lived runner lifecycle: file-watch reload (the `bridge.py` `reloaded` pattern), **"Edit tool" → Oberon's code editor**, enable-per-project config, extension-excluded exports | mostly | split |
 
 Slice A alone already satisfies "add a *tool* without touching Rust" for
 tools and importers; B completes the MAGNUS bullets (panels, menu items,
 the `oberon extensions` command). C is polish.
+
+## UI for loading and editing tools
+
+Three surfaces, each slotted into the slices above — this is the
+"loading and editing" UI requested for review:
+
+1. **Loading — an extensions manager.** A page listing every extension
+   found in `extensions/`: name, what it declares, an enable/disable
+   toggle, load errors inline, and a Run button per tool. The slice-B CLI
+   (`oberon extensions list/enable/disable/status`) reads and writes the
+   *same* state, so the page and the terminal never disagree. Slice A
+   ships the terminal version (`automata.ext list` / `run --ask`) so the
+   manager has something to manage from day one.
+2. **Editing the code — jump to source.** Right-click a tool → *Edit*
+   opens its `extensions/*.py` in Oberon's built-in code editor, and
+   file-watch reload (the `bridge.py` `reloaded` pattern) applies the
+   save to the running host without restarting anything. *Slice C.*
+3. **Editing the settings — generated forms.** A tool's parameters come
+   from its Python signature (`density: float = 0.1`), so the host can
+   draw the form itself: click the tool → a dialog with a slider labeled
+   "density" → Run. Slice A ships the cheap version (`run --ask` prompts
+   for each parameter, pure Python); slice B renders the same schema as
+   in-editor widgets. No extra API either way — **the signature is the
+   schema**.
 
 ## Performance and DX — the trade-off, stated plainly
 
@@ -195,7 +219,11 @@ the `oberon extensions` command). C is polish.
 5. **Module name:** `automata.ext` (short) vs `automata.oberon_ext`
    (unambiguous). Proposal: `automata.ext` — the host is named by the
    `ctx`, not the import.
-6. **Example extension:** candidates — a CSV/TSV level importer, a
+6. **Manager placement:** the extensions manager page — a Settings page
+   (next to the consent switch), or a bottom-dock tab next to Files and
+   Assets? Proposal: **bottom dock** — it is browsable content, not a
+   preference.
+7. **Example extension:** candidates — a CSV/TSV level importer, a
    "scatter instances over selection" tool, or a selection-stats panel.
    Which one best proves the API in slice A (importer?) and B (panel)?
 
