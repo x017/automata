@@ -67,6 +67,7 @@ NAV: list[tuple[str, list[tuple[str, str]]]] = [
         ("wiki/oberon/command-line.md", "The oberon command"),
         ("wiki/oberon/tools-and-json.md", "Tools, JSON & headless runs"),
         ("wiki/oberon/editor-link.md", "The editor link"),
+        ("wiki/oberon/extensions.md", "Extensions"),
         ("wiki/oberon/puck.md", "AI assistants (Puck)"),
         ("wiki/oberon/puck-setup.md", "Setting up Puck"),
         ("wiki/oberon/scripting.md", "Scripting"),
