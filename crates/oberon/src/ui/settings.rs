@@ -530,6 +530,7 @@ impl Ui {
             self.prefs_dirty = true;
         }
         *y += ROW;
+        let command = self.prefs.assistant_command.clone();
         self.setting_text(
             canvas,
             body,
@@ -537,10 +538,11 @@ impl Ui {
             "Command",
             "The agent to run, in the project folder (empty = ask first).",
             SettingText::AssistantCommand,
-            &self.prefs.assistant_command,
+            &command,
             "claude",
         );
         *y += ROW + 22.0;
+        let args = self.prefs.assistant_args.clone();
         self.setting_text(
             canvas,
             body,
@@ -548,7 +550,7 @@ impl Ui {
             "Arguments",
             "Split on whitespace; your message goes to its stdin.",
             SettingText::AssistantArgs,
-            &self.prefs.assistant_args,
+            &args,
             "-p",
         );
         *y += ROW + 22.0;

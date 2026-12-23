@@ -165,7 +165,14 @@ impl Ui {
                 log.w,
             );
         }
-        for (i, line) in self.assistant.log.iter().skip(start).take(end - start).enumerate() {
+        for (i, line) in self
+            .assistant
+            .log
+            .iter()
+            .skip(start)
+            .take(end - start)
+            .enumerate()
+        {
             let y = log.y + 4.0 + i as f32 * LINE_H;
             let (text, c) = match line.kind {
                 Kind::Mine => (format!("› {}", line.text), color::accent_soft()),
@@ -176,16 +183,30 @@ impl Ui {
         }
 
         // The message field: click to edit, Enter (or Send) to turn.
-        let editing = self.edit.as_ref().is_some_and(|e| e.target == EditTarget::AssistantInput);
+        let editing = self
+            .edit
+            .as_ref()
+            .is_some_and(|e| e.target == EditTarget::AssistantInput);
         let field = Rect::new(rect.x + PAD, input_y, rect.w - 2.0 * PAD - 64.0, INPUT_H);
-        canvas.fill_rounded(field.x, field.y, field.w, field.h, layout::RADIUS, color::field());
+        canvas.fill_rounded(
+            field.x,
+            field.y,
+            field.w,
+            field.h,
+            layout::RADIUS,
+            color::field(),
+        );
         canvas.stroke_rounded(
             field.x,
             field.y,
             field.w,
             field.h,
             layout::RADIUS,
-            if editing { color::accent() } else { color::border() },
+            if editing {
+                color::accent()
+            } else {
+                color::border()
+            },
             1.0,
         );
         let text_y = field.y + (field.h - layout::FONT_SIZE) / 2.0 - 1.0;
@@ -224,11 +245,18 @@ impl Ui {
         // Send: one turn at a time.
         let send = Rect::new(rect.x + rect.w - PAD - 56.0, input_y, 56.0, INPUT_H);
         let draft = self.assistant_draft();
-        let can = !self.assistant.running
-            && !draft.trim().is_empty()
-            && self.prefs.assistant_enabled;
-        let label = if self.assistant.running { "…" } else { "Send" };
-        let style = if can { ButtonStyle::Accent } else { ButtonStyle::Disabled };
+        let can =
+            !self.assistant.running && !draft.trim().is_empty() && self.prefs.assistant_enabled;
+        let label = if self.assistant.running {
+            "…"
+        } else {
+            "Send"
+        };
+        let style = if can {
+            ButtonStyle::Accent
+        } else {
+            ButtonStyle::Disabled
+        };
         if self.button(canvas, send, label, style) && can {
             self.edit = None;
             self.assistant.input.clear();
@@ -257,16 +285,21 @@ impl Ui {
             return;
         }
         if self.assistant.running {
-            self.assistant.push(Kind::Note, "still running — wait for the answer".into());
+            self.assistant
+                .push(Kind::Note, "still running — wait for the answer".into());
             return;
         }
         if !self.prefs.assistant_enabled {
-            self.assistant.push(Kind::Note, "the assistant is off (Settings ▸ Assistant)".into());
+            self.assistant.push(
+                Kind::Note,
+                "the assistant is off (Settings ▸ Assistant)".into(),
+            );
             return;
         }
         let command = self.prefs.assistant_command.trim().to_string();
         if command.is_empty() {
-            self.assistant.push(Kind::Note, "no command set — Settings ▸ Assistant".into());
+            self.assistant
+                .push(Kind::Note, "no command set — Settings ▸ Assistant".into());
             return;
         }
         self.assistant.push(Kind::Mine, message.clone());
@@ -280,7 +313,8 @@ impl Ui {
         let mut child = match cmd.spawn() {
             Ok(child) => child,
             Err(err) => {
-                self.assistant.push(Kind::Note, format!("can't start `{command}`: {err}"));
+                self.assistant
+                    .push(Kind::Note, format!("can't start `{command}`: {err}"));
                 return;
             }
         };

@@ -903,6 +903,7 @@ fn settings_title(page: SettingsPage) -> &'static str {
         SettingsPage::Files => "Files",
         SettingsPage::Build => "Build",
         SettingsPage::AiLink => "AI Link",
+        SettingsPage::Assistant => "Assistant",
     }
 }
 
