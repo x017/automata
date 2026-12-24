@@ -636,7 +636,10 @@ impl Ui {
             let tx = tx.clone();
             thread::spawn(move || {
                 for line in BufReader::new(out).lines().map_while(Result::ok) {
-                    let line = Msg::Line { text: line, err: false };
+                    let line = Msg::Line {
+                        text: line,
+                        err: false,
+                    };
                     if tx.send(line).is_err() {
                         break;
                     }
@@ -647,7 +650,10 @@ impl Ui {
             let tx = tx.clone();
             thread::spawn(move || {
                 for line in BufReader::new(err).lines().map_while(Result::ok) {
-                    let line = Msg::Line { text: line, err: true };
+                    let line = Msg::Line {
+                        text: line,
+                        err: true,
+                    };
                     if tx.send(line).is_err() {
                         break;
                     }
@@ -873,12 +879,18 @@ fn tie_session(
 /// wherever it sits in the banner, so the turn can file the id for
 /// the next one and keep the line out of the log.
 fn codex_session_id(line: &str) -> Option<String> {
-    let idx = line.find("session id:").or_else(|| line.find("session_id:"))?;
+    let idx = line
+        .find("session id:")
+        .or_else(|| line.find("session_id:"))?;
     let after = &line[idx + "session id:".len()..];
     let id = after.split_whitespace().next()?;
-    let shaped = (32..=40).contains(&id.len())
-        && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-');
-    shaped.then(|| id.to_string())
+    let shaped =
+        (32..=40).contains(&id.len()) && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-');
+    if shaped {
+        Some(id.to_string())
+    } else {
+        None
+    }
 }
 
 /// The argv that continues the agent's conversation (slice C), and
@@ -934,7 +946,9 @@ fn resume_argv(
 fn new_session_id() -> String {
     let seed = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0x5EED_u64, |d| u64::try_from(d.as_nanos()).unwrap_or(0x5EED));
+        .map_or(0x5EED_u64, |d| {
+            u64::try_from(d.as_nanos()).unwrap_or(0x5EED)
+        });
     let mut state = seed ^ u64::from(std::process::id()).rotate_left(31);
     let a = xorshift(&mut state);
     let b = xorshift(&mut state);
@@ -1229,7 +1243,10 @@ mod tests {
         // Attach flags ride in front of `resume` (they sit after the
         // prompt token in the preset's argv).
         let mut wired = split_args("exec --skip-git-repo-check -");
-        wired.extend(["-c".to_string(), "mcp_servers.puck.tool_timeout_sec=600".to_string()]);
+        wired.extend([
+            "-c".to_string(),
+            "mcp_servers.puck.tool_timeout_sec=600".to_string(),
+        ]);
         assert!(resume_argv("codex", &mut session, &mut wired, "hi").is_some());
         assert_eq!(
             wired,
@@ -1309,7 +1326,7 @@ mod tests {
         session = Some("abc".to_string());
         tie_session(&mut key, &mut session, "codex", &root);
         assert!(session.is_none(), "another CLI: dropped");
-        assert_eq!(key.map(|(c, _)| c.as_str()), Some("codex"));
+        assert_eq!(key.as_ref().map(|(c, _)| c.as_str()), Some("codex"));
     }
 
     #[test]
