@@ -13,6 +13,7 @@
 
 use std::collections::VecDeque;
 use std::ffi::OsStr;
+use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -441,10 +442,10 @@ fn scene_preamble(doc: &Document, playing: bool) -> String {
     if doc.dirty() {
         head.push_str(" · unsaved");
     }
-    head.push_str(&format!(" · {} entities", doc.entities.len()));
+    let _ = write!(head, " · {} entities", doc.entities.len());
     let selected = doc.selection();
     if !selected.is_empty() {
-        head.push_str(&format!(" · {} selected", selected.len()));
+        let _ = write!(head, " · {} selected", selected.len());
     }
     let mut out = vec![head];
     if !selected.is_empty() {
@@ -465,7 +466,7 @@ fn scene_preamble(doc: &Document, playing: bool) -> String {
         let mut line = format!("  #{} {}", e.id, e.name());
         let comps = crate::editor_link::components(&e.data);
         if !comps.is_empty() {
-            line.push_str(&format!(" [{}]", comps.join(", ")));
+            let _ = write!(line, " [{}]", comps.join(", "));
         }
         if doc.is_selected(e.id) {
             line.push_str(" (selected)");
@@ -691,7 +692,7 @@ mod tests {
     #[test]
     fn no_scene_means_no_preamble() {
         let doc = Document::new();
-        assert!(scene_preamble(&doc, false).is_empty());
+        assert_eq!(scene_preamble(&doc, false), "");
     }
 
     #[test]
@@ -722,6 +723,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let tool = dir.join("fake-claude");
         std::fs::write(&tool, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
         let path = dir.as_os_str();
         assert!(find_on_path_in("fake-claude", path).is_some());
         std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o644)).unwrap();
