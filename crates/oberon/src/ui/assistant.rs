@@ -510,9 +510,8 @@ fn attach_argv(cli: &str, puck: &str, base: &[String]) -> Option<Vec<String>> {
     let list = quoted_list(&server);
     match cli {
         "claude" => {
-            let json = format!(
-                r#"{{"mcpServers":{{"puck":{{"command":"{puck}","args":[{list}]}}}}}}"#
-            );
+            let json =
+                format!(r#"{{"mcpServers":{{"puck":{{"command":"{puck}","args":[{list}]}}}}}}"#);
             Some(vec!["--mcp-config".to_string(), json])
         }
         "codex" => Some(vec![

@@ -625,7 +625,7 @@ impl Ui {
             }
             None => self.log(
                 super::LogLevel::Warn,
-                "no agent CLI on the PATH (looked for claude, codex)".into(),
+                "no agent CLI on the PATH (looked for claude, codex)",
             ),
         }
     }
