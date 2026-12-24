@@ -111,11 +111,13 @@ The MCP engine side exists (Track J) and Puck lives in `tools/puck`.
   project folder, the editor link keeps its token consent, and
   `docs/wiki/oberon/puck.md` + `puck-setup.md` document the set.
 - ✅ An in-editor assistant that can see the scene and act through the
-  editor link. The Assistant tab (M6, slices A+B; design in
+  editor link. The Assistant tab (M6, slices A–C; design in
   `docs/design/assistant.md`): Settings ▸ Assistant hosts the user's
   agent CLI, every turn carries a depth-2 scene preamble on stdin,
-  Puck attaches as the agent's MCP server, and edits through the link
-  come back as a note ("3 edits — Ctrl+Z"). Documented in
+  Puck attaches as the agent's MCP server, edits through the link
+  come back as a note ("3 edits — Ctrl+Z"), turns resume one
+  conversation (claude `--resume`, codex `exec resume`), a running
+  turn stops on demand, and the log finds/copies. Documented in
   `docs/wiki/oberon/assistant.md`.
 - ✅ Guidance for agents (`AGENTS.md`, see SAVANT S1).
 

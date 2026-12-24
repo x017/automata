@@ -79,7 +79,17 @@ attach on, no command, no arguments). The values live in your
 <code>prefs.ron</code> like every other preference.</p>
 <p>A turn is one-shot: Send starts the command, the panel streams its
 output until the command exits, and only then does Send work again.
-While a turn runs the button reads <code>…</code>.</p>
+While a turn runs the same button reads <strong>Stop</strong> — press it to kill
+the command and the panel notes <code>stopped</code>.</p>
+<p>Turns stay in one conversation. The first Send tells Claude Code to
+run under a session id of ours (<code>--session-id</code>) and every later turn
+resumes it (<code>--resume</code>); Codex hands its <code>session id:</code> back on the
+stderr header and the next turn continues with
+<code>codex exec … resume &lt;id&gt; &lt;text&gt;</code>. The id lives with the panel, so
+the thread survives closing and reopening the tab, and it is dropped
+when the command or the project folder changes — or when a run
+fails, since a failed run may have left nothing to resume. Any other
+CLI runs one-shot, exactly as before.</p>
 <h2 id="what-the-agent-can-do-today">What the agent can do today<a class="anchor" href="#what-the-agent-can-do-today" aria-label="Link to this section">#</a></h2>
 <p>Every turn starts with a <strong>scene preamble</strong> Oberon builds from the
 open document — scene name, entity count, the selection, and the
@@ -92,8 +102,16 @@ agent the project, scene, script, run and test tools plus the
 <code>editor_*</code> tools that drive the open editor. When tools change the
 scene through the link, the panel notes it when the turn ends:
 <code>2 edits — Ctrl+Z</code>.</p>
-<p>What's left from the design: session resume across panel open/close
-and a Stop button are slice C.</p>
+<h2 id="stopping-finding-copying">Stopping, finding, copying<a class="anchor" href="#stopping-finding-copying" aria-label="Link to this section">#</a></h2>
+<p>The toolbar above the log holds <strong>Find</strong> and <strong>Copy</strong>:</p>
+<ul><li><strong>Find</strong> opens a filter field. The log then shows only the lines
+containing what you type (case-insensitive), with a <code>3 of 17</code>
+count next to the field; press <strong>Find</strong> again — or clear the
+field — to bring the whole log back.</li><li><strong>Copy</strong> puts the lines currently shown — everything, or just the
+filtered ones — on the system clipboard, and the button says
+<code>Copied</code> for a moment.</li></ul>
+<p>The message field keeps your draft, and the log keeps the latest
+500 lines; scroll with the wheel.</p>
 <h2 id="safety">Safety<a class="anchor" href="#safety" aria-label="Link to this section">#</a></h2>
 <ul><li><strong>Nothing runs until you press Send or Enter</strong> — there is no
 background agent and no silent action.</li><li><strong>One turn at a time.</strong> A second Send while the command runs is a
@@ -112,7 +130,7 @@ Codex; other CLIs need the wiring from
 <a href="puck-setup.html">Setting up Puck</a> in their own config.</li><li><strong>The reply arrives all at once at the end</strong> — some CLIs buffer
 stdout when they are not attached to a terminal. One-shot modes
 (like <code>claude -p</code>) print when they finish; that is expected.</li><li><strong>The turn seems stuck</strong> — the command has not exited yet; the
-panel streams lines as they come. Slice C adds a Stop button.</li></ul>
+panel streams lines as they come. Press <strong>Stop</strong> to kill it.</li></ul>
 <h2 id="see-also">See also<a class="anchor" href="#see-also" aria-label="Link to this section">#</a></h2>
 <ul><li><a href="puck.html">AI assistants (Puck)</a> — the MCP server that gets
 attached, and its <code>editor_*</code> tools.</li><li><a href="puck-setup.html">Setting up Puck</a> — the same wiring by hand for
@@ -123,7 +141,7 @@ agents to call.</li></ul>
     <footer class="pager"><a class="prev" href="puck-setup.html"><small>Previous</small>Setting up Puck</a><a class="next" href="scripting.html"><small>Next</small>Scripting</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/oberon/assistant.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#quick-start">Quick start</a></li><li class="l2"><a href="#settings--assistant">Settings ▸ Assistant</a></li><li class="l2"><a href="#what-the-agent-can-do-today">What the agent can do today</a></li><li class="l2"><a href="#safety">Safety</a></li><li class="l2"><a href="#troubleshooting">Troubleshooting</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#quick-start">Quick start</a></li><li class="l2"><a href="#settings--assistant">Settings ▸ Assistant</a></li><li class="l2"><a href="#what-the-agent-can-do-today">What the agent can do today</a></li><li class="l2"><a href="#stopping-finding-copying">Stopping, finding, copying</a></li><li class="l2"><a href="#safety">Safety</a></li><li class="l2"><a href="#troubleshooting">Troubleshooting</a></li><li class="l2"><a href="#see-also">See also</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

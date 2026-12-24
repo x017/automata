@@ -1114,6 +1114,8 @@ enum EditTarget {
     AssetQuery,
     /// The message field in the Assistant panel.
     AssistantInput,
+    /// The Assistant panel's Find field.
+    AssistantSearch,
     /// A Files panel row being renamed in place.
     FileRename,
     /// A UI editor property.
@@ -1896,6 +1898,10 @@ impl Ui {
             EditTarget::AssistantInput => {
                 // Blur commits the draft; only Enter or Send starts a turn.
                 self.assistant.input.clone_from(&edit.buffer);
+                None
+            }
+            EditTarget::AssistantSearch => {
+                self.assistant.search = edit.buffer.trim().to_string();
                 None
             }
             EditTarget::Import(which) => {
