@@ -2,19 +2,25 @@
 //! field, and one spawned run of the configured agent command per turn.
 //!
 //! Send (or Enter) starts a turn: the command runs in the project folder
-//! with the message written to its stdin, and its stdout/stderr stream
-//! back into the log. Reader threads push lines over an mpsc channel
-//! that `State::drain` empties once per frame, so the UI never blocks
-//! on the child. No keys are stored here — the command's own login is
-//! used (slice B attaches Puck so the agent can act on the scene).
+//! with the scene preamble and the message written to its stdin, and its
+//! stdout/stderr stream back into the log. Reader threads push lines
+//! over an mpsc channel that `State::drain` empties once per frame, so
+//! the UI never blocks on the child. When Puck is on the PATH it is
+//! attached as the agent's MCP server (slice B), scene edits made
+//! through the AI link are counted and noted when the turn ends, and no
+//! keys are stored here — the command's own login is what the agent
+//! uses.
 
 use std::collections::VecDeque;
+use std::ffi::OsStr;
 use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 
-use super::{ButtonStyle, CursorHint, EditTarget, Rect, TextEdit, Ui};
+use super::{ButtonStyle, CursorHint, EditTarget, PlayState, Rect, TextEdit, Ui};
 use crate::canvas::Canvas;
+use crate::doc::Document;
 use crate::theme::{color, layout};
 
 /// Height of one log row.
@@ -25,6 +31,15 @@ const MAX_LINES: usize = 500;
 const INPUT_H: f32 = 28.0;
 /// Gap around the panel's contents.
 const PAD: f32 = 8.0;
+/// The scene preamble never grows past this many lines.
+const PREAMBLE_LINES: usize = 40;
+
+/// The CLIs the settings page has one-click presets for: label, the
+/// command to run, and its arguments (the message goes to stdin).
+pub(super) const PRESETS: [(&str, &str, &str); 2] = [
+    ("claude", "claude", "-p"),
+    ("codex", "codex", "exec --skip-git-repo-check -"),
+];
 
 /// What a log row is: the command's output, the message that started
 /// the turn, or a note from the panel itself.
@@ -64,6 +79,11 @@ pub(super) struct State {
     pub log: VecDeque<LogLine>,
     /// The draft message (kept when the field loses focus).
     pub input: String,
+    /// The scene summary the next turn starts with (rebuilt every
+    /// frame from the open document).
+    preamble: String,
+    /// Scene edits made through the AI link since the turn started.
+    link_edits: u32,
     /// Rows scrolled up from the tail (0 = following it).
     scroll: f32,
     /// The receiver of the live turn's reader threads.
@@ -82,8 +102,8 @@ impl State {
     }
 
     /// Takes everything the reader threads have produced since the last
-    /// frame; a finished child ends the turn (and a dirty exit is a
-    /// note).
+    /// frame; a finished child ends the turn (a dirty exit and any
+    /// edits that landed are notes).
     fn drain(&mut self) {
         let mut lines = Vec::new();
         let mut done = None;
@@ -112,6 +132,11 @@ impl State {
         if let Some(code) = done {
             self.running = false;
             self.rx = None;
+            let edits = std::mem::take(&mut self.link_edits);
+            if edits > 0 {
+                let s = if edits == 1 { "" } else { "s" };
+                self.push(Kind::Note, format!("{edits} edit{s} — Ctrl+Z to undo"));
+            }
             if code != Some(0) {
                 let why = match code {
                     Some(status) => format!("the command exited with {status}"),
@@ -126,7 +151,8 @@ impl State {
 impl Ui {
     /// The bottom dock's Assistant tab: the log, then the message field
     /// and Send.
-    pub(super) fn assistant_body(&mut self, canvas: &mut Canvas, rect: Rect) {
+    pub(super) fn assistant_body(&mut self, canvas: &mut Canvas, doc: &Document, rect: Rect) {
+        self.assistant.preamble = scene_preamble(doc, self.play != PlayState::Editing);
         self.assistant.drain();
 
         // The log fills everything above the input row.
@@ -276,9 +302,16 @@ impl Ui {
         }
     }
 
-    /// Runs one turn: writes `message` to the command's stdin and
-    /// streams its output into the log. One turn at a time; a missing
-    /// command or a failed spawn is a note, never a crash.
+    /// One more scene change made through the AI link; the panel notes
+    /// the total when the turn ends (called from `present::link`).
+    pub fn assistant_link_edit(&mut self) {
+        self.assistant.link_edits = self.assistant.link_edits.saturating_add(1);
+    }
+
+    /// Runs one turn: writes the scene preamble and `message` to the
+    /// command's stdin and streams its output into the log. One turn at
+    /// a time; a missing command or a failed spawn is a note, never a
+    /// crash.
     pub(super) fn assistant_turn(&mut self, message: &str) {
         let message = message.trim().to_string();
         if message.is_empty() {
@@ -303,13 +336,49 @@ impl Ui {
             return;
         }
         self.assistant.push(Kind::Mine, message.clone());
+        self.assistant.link_edits = 0;
+
+        // What the agent receives: the scene preamble, then the message.
+        let mut text = String::new();
+        if !self.assistant.preamble.is_empty() {
+            text.push_str(&self.assistant.preamble);
+            text.push_str("\n\n");
+        }
+        text.push_str(&message);
+
+        let mut argv = split_args(&self.prefs.assistant_args);
+        let cli = cli_of(&command);
+        if self.prefs.assistant_attach {
+            match puck_launch() {
+                Some((puck, base)) => {
+                    if let Some(extra) = attach_argv(&cli, &puck, &base) {
+                        argv.extend(extra);
+                    } else {
+                        let why = format!(
+                            "no Puck preset for `{cli}` — attach it by hand (see Setting up Puck)"
+                        );
+                        self.assistant.push(Kind::Note, why);
+                    }
+                }
+                None => {
+                    let why = "Puck isn't on the PATH — starting without it (pip install puck-mcp)";
+                    self.assistant.push(Kind::Note, why.into());
+                }
+            }
+        }
 
         let mut cmd = std::process::Command::new(&command);
-        cmd.args(split_args(&self.prefs.assistant_args))
+        cmd.args(argv)
             .current_dir(&self.project_root)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped());
+        // Puck finds this editor (and a Claude Code run waits for MCP
+        // servers) without any setup in the project.
+        if let Ok(exe) = std::env::current_exe() {
+            cmd.env("PUCK_OBERON", exe);
+        }
+        cmd.env("MCP_TOOL_TIMEOUT", "600000");
         let mut child = match cmd.spawn() {
             Ok(child) => child,
             Err(err) => {
@@ -319,9 +388,9 @@ impl Ui {
             }
         };
         if let Some(mut stdin) = child.stdin.take() {
-            // The message is one line; the child sees EOF when we let
-            // go of the handle.
-            let _ = writeln!(stdin, "{message}");
+            // The turn is one block of text; the child sees EOF when we
+            // let go of the handle.
+            let _ = writeln!(stdin, "{text}");
         }
         let (tx, rx) = mpsc::channel();
         if let Some(out) = child.stdout.take() {
@@ -351,6 +420,167 @@ impl Ui {
         self.assistant.rx = Some(rx);
         self.assistant.running = true;
     }
+}
+
+/// The compact scene summary every turn starts with: one header line,
+/// the selection, then the entities — never more than
+/// [`PREAMBLE_LINES`] lines, so the agent sees what's on screen without
+/// a wall of text. No scene open means no preamble.
+fn scene_preamble(doc: &Document, playing: bool) -> String {
+    let Some(path) = &doc.path else {
+        return String::new();
+    };
+    let name = path.file_name().map_or_else(
+        || path.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    );
+    let mut head = format!("scene: {name}");
+    if playing {
+        head.push_str(" · playing");
+    }
+    if doc.dirty() {
+        head.push_str(" · unsaved");
+    }
+    head.push_str(&format!(" · {} entities", doc.entities.len()));
+    let selected = doc.selection();
+    if !selected.is_empty() {
+        head.push_str(&format!(" · {} selected", selected.len()));
+    }
+    let mut out = vec![head];
+    if !selected.is_empty() {
+        let names: Vec<String> = selected
+            .iter()
+            .map(|&id| match doc.index_of(id) {
+                Some(i) => format!("#{} {}", doc.entities[i].id, doc.entities[i].name()),
+                None => format!("#{id}"),
+            })
+            .collect();
+        out.push(format!("selected: {}", names.join(", ")));
+    }
+    let total = doc.entities.len();
+    // One line stays free for the "+N more" note when it truncates.
+    let room = PREAMBLE_LINES.saturating_sub(out.len() + 1);
+    let show = total.min(room);
+    for e in doc.entities.iter().take(show) {
+        let mut line = format!("  #{} {}", e.id, e.name());
+        let comps = crate::editor_link::components(&e.data);
+        if !comps.is_empty() {
+            line.push_str(&format!(" [{}]", comps.join(", ")));
+        }
+        if doc.is_selected(e.id) {
+            line.push_str(" (selected)");
+        }
+        out.push(line);
+    }
+    if total > show {
+        out.push(format!("  … +{} more", total - show));
+    }
+    out.join("\n")
+}
+
+/// The CLI part of the configured command, lower-cased: `/usr/bin/claude`
+/// and `Claude.exe` both come out as `claude`.
+fn cli_of(command: &str) -> String {
+    let name = Path::new(command)
+        .file_name()
+        .map_or_else(|| command.to_string(), |n| n.to_string_lossy().into_owned());
+    let base = name.strip_suffix(".exe").unwrap_or(&name);
+    base.to_lowercase()
+}
+
+/// How to start Puck here: `puck-mcp` when it's on the PATH, else
+/// `uvx puck-mcp` (the same ladder `puck-mcp --client-config` uses).
+/// Nothing found means the turn runs without Puck.
+fn puck_launch() -> Option<(String, Vec<String>)> {
+    if find_on_path("puck-mcp").is_some() {
+        return Some(("puck-mcp".into(), Vec::new()));
+    }
+    if find_on_path("uvx").is_some() {
+        return Some(("uvx".into(), vec!["puck-mcp".into()]));
+    }
+    None
+}
+
+/// The extra argv that attaches Puck for the CLIs with a documented
+/// command-line way to take MCP servers (see `puck-setup.md`). `puck`
+/// is the program, `base` how to start it before `--project`.
+fn attach_argv(cli: &str, puck: &str, base: &[String]) -> Option<Vec<String>> {
+    let mut server = base.to_vec();
+    server.extend(["--project".to_string(), ".".to_string()]);
+    let list = quoted_list(&server);
+    match cli {
+        "claude" => {
+            let json = format!(
+                r#"{{"mcpServers":{{"puck":{{"command":"{puck}","args":[{list}]}}}}}}"#
+            );
+            Some(vec!["--mcp-config".to_string(), json])
+        }
+        "codex" => Some(vec![
+            "-c".to_string(),
+            format!("mcp_servers.puck.command=\"{puck}\""),
+            "-c".to_string(),
+            format!("mcp_servers.puck.args=[{list}]"),
+            "-c".to_string(),
+            "mcp_servers.puck.default_tools_approval_mode=\"approve\"".to_string(),
+            "-c".to_string(),
+            "mcp_servers.puck.startup_timeout_sec=30".to_string(),
+            "-c".to_string(),
+            "mcp_servers.puck.tool_timeout_sec=600".to_string(),
+        ]),
+        _ => None,
+    }
+}
+
+/// `"a", "b"` — the list body both the MCP JSON and the TOML override
+/// want (the words come from our own presets, never from the user's
+/// free text, so they need no escaping).
+fn quoted_list(items: &[String]) -> String {
+    items
+        .iter()
+        .map(|a| format!("\"{a}\""))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// Looks `cmd` up on this machine's PATH.
+pub(super) fn find_on_path(cmd: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    find_on_path_in(cmd, &path)
+}
+
+/// [`find_on_path`] with the PATH handed in, so tests can point it at a
+/// folder they made.
+fn find_on_path_in(cmd: &str, path: &OsStr) -> Option<PathBuf> {
+    #[cfg(windows)]
+    let names = [
+        format!("{cmd}.exe"),
+        format!("{cmd}.cmd"),
+        format!("{cmd}.bat"),
+        cmd.to_string(),
+    ];
+    #[cfg(not(windows))]
+    let names = [cmd.to_string()];
+    for dir in std::env::split_paths(path) {
+        for name in &names {
+            let full = dir.join(name);
+            if is_executable(&full) {
+                return Some(full);
+            }
+        }
+    }
+    None
+}
+
+#[cfg(unix)]
+fn is_executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    path.metadata()
+        .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(windows)]
+fn is_executable(path: &Path) -> bool {
+    path.metadata().is_ok_and(|m| m.is_file())
 }
 
 /// Splits the settings Arguments string into the command's argv
@@ -411,12 +641,104 @@ mod tests {
     }
 
     #[test]
+    fn edits_that_landed_are_noted_when_the_turn_ends() {
+        let (tx, rx) = mpsc::channel();
+        tx.send(Msg::Done(Some(0))).unwrap();
+        let mut state = State {
+            rx: Some(rx),
+            running: true,
+            link_edits: 3,
+            ..State::default()
+        };
+        state.drain();
+        assert!(!state.running);
+        assert_eq!(state.link_edits, 0);
+        assert!(state
+            .log
+            .iter()
+            .any(|l| l.kind == Kind::Note && l.text.contains("3 edits")));
+        assert!(state.log.iter().any(|l| l.text.contains("Ctrl+Z")));
+    }
+
+    #[test]
+    fn the_preamble_summarises_the_scene() {
+        let mut doc = Document::new();
+        doc.path = Some(PathBuf::from("levels/one.ron"));
+        doc.add_entity_named("Player");
+        doc.add_entity_named("Sun");
+        let player = doc.entities[0].id;
+        doc.selected = Some(player);
+        let text = scene_preamble(&doc, false);
+        assert!(text.starts_with("scene: one.ron"), "{text}");
+        assert!(text.contains("2 entities"), "{text}");
+        assert!(text.contains("selected: #"), "{text}");
+        assert!(text.contains("Player"), "{text}");
+        assert!(text.lines().count() <= PREAMBLE_LINES, "{text}");
+    }
+
+    #[test]
+    fn the_preamble_caps_at_forty_lines() {
+        let mut doc = Document::new();
+        doc.path = Some(PathBuf::from("level.ron"));
+        for i in 0..60 {
+            doc.add_entity_named(&format!("E{i}"));
+        }
+        let text = scene_preamble(&doc, false);
+        let lines = text.lines().count();
+        assert!(lines <= PREAMBLE_LINES, "{lines} lines:\n{text}");
+        assert!(text.contains("more"), "{text}");
+    }
+
+    #[test]
+    fn no_scene_means_no_preamble() {
+        let doc = Document::new();
+        assert!(scene_preamble(&doc, false).is_empty());
+    }
+
+    #[test]
+    fn attach_is_built_for_the_known_clis() {
+        let claude = attach_argv("claude", "puck-mcp", &[]).expect("claude attaches");
+        assert_eq!(claude[0], "--mcp-config");
+        assert!(claude[1].contains("\"puck\""), "{}", claude[1]);
+        assert!(claude[1].contains("--project"), "{}", claude[1]);
+        let codex = attach_argv("codex", "uvx", &["puck-mcp".to_string()]).expect("codex attaches");
+        assert!(codex.iter().any(|a| a.as_str() == "-c"));
+        assert!(codex.iter().any(|a| a.contains("approval_mode")));
+        assert!(codex.iter().any(|a| a.contains("uvx")));
+        assert!(attach_argv("my-agent", "puck-mcp", &[]).is_none());
+    }
+
+    #[test]
+    fn cli_names_come_off_paths_and_exe_suffixes() {
+        assert_eq!(cli_of("/usr/local/bin/claude"), "claude");
+        assert_eq!(cli_of("Claude.exe"), "claude");
+        assert_eq!(cli_of("codex"), "codex");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn path_search_finds_only_executables() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("automata-path-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let tool = dir.join("fake-claude");
+        std::fs::write(&tool, "#!/bin/sh\n").unwrap();
+        let path = dir.as_os_str();
+        assert!(find_on_path_in("fake-claude", path).is_some());
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(find_on_path_in("fake-claude", path).is_none());
+        assert!(find_on_path_in("missing-tool", path).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     #[cfg(unix)]
     fn a_turn_streams_the_answer_back() {
         let mut ui = Ui::new();
         ui.prefs.assistant_enabled = true;
         ui.prefs.assistant_command = "cat".into();
         ui.prefs.assistant_args = String::new();
+        ui.prefs.assistant_attach = false;
         ui.project_root = std::env::temp_dir();
         ui.assistant_turn("ping");
         assert!(ui.assistant.running, "cat should have spawned");

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The Assistant · AUTOMATA docs</title>
-<meta name="description" content="The Assistant tab (bottom dock, next to the Console) is a chat panel that runs your agent command for you. Each message you Send spawns the command once, in the project folder, writes the message…">
+<meta name="description" content="The Assistant tab (bottom dock, next to the Console) is a chat panel that runs your agent command for you. Each message you Send spawns the command once, in the project folder, writes the scene…">
 <meta name="theme-color" content="#0a0a09">
 <link rel="preload" href="../../fonts/Doto-900.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../../fonts/DepartureMono-Regular.woff2" as="font" type="font/woff2" crossorigin>
@@ -46,58 +46,77 @@
 <h1>The Assistant</h1>
 <p>The <strong>Assistant</strong> tab (bottom dock, next to the Console) is a chat
 panel that runs <em>your</em> agent command for you. Each message you Send
-spawns the command once, in the project folder, writes the message to
-its stdin and streams whatever it prints back into the panel. Oberon
-stores no keys — the command's own login is what the agent uses.</p>
-<div class="codeblock"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>you: &quot;sketch a jump pad&quot;
+spawns the command once, in the project folder, writes the scene
+preamble and the message to its stdin, and streams whatever it prints
+back into the panel. Oberon stores no keys — the command's own login
+is what the agent uses — and Puck comes attached as the agent's MCP
+server, so the agent can read and change the scene through the
+<a href="editor-link.html">editor link</a>.</p>
+<div class="codeblock"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>you: &quot;make the cube spin&quot;
         │  (Send / Enter)
         ▼
-claude -p   ◀── cwd = your project folder, message on stdin
-        │
+preamble: scene level.ron · 12 entities · 1 selected     ┐
+             + your message                              │  stdin
+claude -p   ◀── cwd = your project folder, Puck attached │
+        │                                                ┘
         ├── stdout ──┐
         └── stderr ──┤  reader threads → the log, drawn every frame
                     ▼
-[the panel shows the reply, line by line; Send enables again on exit]</code></pre></div>
+[the reply, line by line; when it ends: &quot;2 edits — Ctrl+Z&quot;]</code></pre></div>
 <h2 id="quick-start">Quick start<a class="anchor" href="#quick-start" aria-label="Link to this section">#</a></h2>
-<ol><li>Open <strong>Settings ▸ Assistant</strong> and set <strong>Command</strong> to the agent you
-use (for example <code>claude</code>) and <strong>Arguments</strong> to its one-shot flag
-(for example <code>-p</code>). Leave <strong>Enabled</strong> on.</li><li>Optionally turn on <strong>Settings ▸ AI Link</strong> and set up
-<a href="puck-setup.html">Puck</a> so the agent can reach the editor — see
+<ol><li>Open <strong>Settings ▸ Assistant</strong>. The <strong>Presets</strong> row fills Command
+and Arguments for a known CLI (<code>claude</code> or <code>codex</code>), and <strong>Detect</strong>
+takes the first one it finds on the PATH. Leave <strong>Enabled</strong> and
+<strong>Attach Puck</strong> on.</li><li>Optionally turn on <strong>Settings ▸ AI Link</strong> so the agent's
+<code>editor_*</code> tools can reach the open editor — see
 <a href="#what-the-agent-can-do-today">what it can do</a> below.</li><li>Click the <strong>Assistant</strong> tab at the right end of the bottom dock,
 type a message, press <strong>Enter</strong> (or <strong>Send</strong>).</li></ol>
 <p>The log keeps the latest 500 lines; scroll with the wheel.</p>
 <h2 id="settings--assistant">Settings ▸ Assistant<a class="anchor" href="#settings--assistant" aria-label="Link to this section">#</a></h2>
-<div class="table"><table><thead><tr><th>Setting</th><th>What it does</th></tr></thead><tbody><tr><td><strong>Enabled</strong></td><td>The panel's master switch. Off means Send refuses politely.</td></tr><tr><td><strong>Command</strong></td><td>The program to run. Empty means the panel asks you first. Its working folder is always the project folder.</td></tr><tr><td><strong>Arguments</strong></td><td>Split on whitespace (no quote handling), passed to the command as-is. Your message goes to stdin, one line.</td></tr></tbody></table></div>
-<p><strong>Reset this page</strong> puts all three back to their defaults (enabled, no
-command, no arguments). The values live in your <code>prefs.ron</code> like every
-other preference.</p>
+<div class="table"><table><thead><tr><th>Setting</th><th>What it does</th></tr></thead><tbody><tr><td><strong>Enabled</strong></td><td>The panel's master switch. Off means Send refuses politely.</td></tr><tr><td><strong>Attach Puck</strong></td><td>Spawn the agent with <a href="puck.html">Puck</a> as its MCP server, wired for this run only — nothing is written to the project or to the CLI's own config. Needs <code>puck-mcp</code> (or <code>uvx</code>) on the PATH; when it isn't there, the panel says so and the turn runs without it.</td></tr><tr><td><strong>Command</strong></td><td>The program to run. Empty means the panel asks you first. Its working folder is always the project folder.</td></tr><tr><td><strong>Arguments</strong></td><td>Split on whitespace (no quote handling), passed to the command as-is. Your message goes to stdin, one line, after the preamble.</td></tr><tr><td><strong>Presets</strong></td><td><code>claude</code> → <code>claude -p</code>; <code>codex</code> → <code>codex exec --skip-git-repo-check -</code>. <strong>Detect</strong> fills the first preset whose command is on the PATH.</td></tr></tbody></table></div>
+<p><strong>Reset this page</strong> puts everything back to its defaults (enabled,
+attach on, no command, no arguments). The values live in your
+<code>prefs.ron</code> like every other preference.</p>
 <p>A turn is one-shot: Send starts the command, the panel streams its
 output until the command exits, and only then does Send work again.
 While a turn runs the button reads <code>…</code>.</p>
 <h2 id="what-the-agent-can-do-today">What the agent can do today<a class="anchor" href="#what-the-agent-can-do-today" aria-label="Link to this section">#</a></h2>
-<p>Slice A gives the agent exactly what its own tools allow: the message
-you send and whatever the command does by itself. To let it work on
-your scene, run it with the <a href="editor-link.html">editor link</a> on and
-<a href="puck.html">Puck</a> configured — then its <code>editor_*</code> tools can read the
-scene, change files and press Play, with every change landing as a
-normal undo step. Oberon does not (yet) inject the scene into the
-message itself; that preamble, per-CLI presets and a visible "edits
-landed" note are slice B, and session resume and Stop are slice C.</p>
+<p>Every turn starts with a <strong>scene preamble</strong> Oberon builds from the
+open document — scene name, entity count, the selection, and the
+entity list (capped at 40 lines) — so the answer starts from what's
+on screen, not a guess. With <strong>Attach Puck</strong> on, the spawned command
+gets Puck as an MCP server for that run (Claude Code via
+<code>--mcp-config</code>, Codex via <code>-c mcp_servers…</code> overrides, the same wiring
+<a href="puck-setup.html">Setting up Puck</a> documents by hand), which gives the
+agent the project, scene, script, run and test tools plus the
+<code>editor_*</code> tools that drive the open editor. When tools change the
+scene through the link, the panel notes it when the turn ends:
+<code>2 edits — Ctrl+Z</code>.</p>
+<p>What's left from the design: session resume across panel open/close
+and a Stop button are slice C.</p>
 <h2 id="safety">Safety<a class="anchor" href="#safety" aria-label="Link to this section">#</a></h2>
 <ul><li><strong>Nothing runs until you press Send or Enter</strong> — there is no
 background agent and no silent action.</li><li><strong>One turn at a time.</strong> A second Send while the command runs is a
 note, not a second process.</li><li><strong>No keys in Oberon.</strong> The command authenticates itself; the panel
-never sees or stores a token.</li><li>A failed spawn or a non-zero exit shows up as a note in the log
+never sees or stores a token.</li><li><strong>Puck attaches for the run only.</strong> No <code>.mcp.json</code> or CLI config is
+written; turn <strong>Attach Puck</strong> off and the agent runs with just its
+own tools. Scene changes still go through the token-gated
+<a href="editor-link.html">editor link</a> and land as normal undo steps.</li><li>A failed spawn or a non-zero exit shows up as a note in the log
 (<code>can&#x27;t start …</code>, <code>the command exited with …</code>), never as a crash.</li></ul>
 <h2 id="troubleshooting">Troubleshooting<a class="anchor" href="#troubleshooting" aria-label="Link to this section">#</a></h2>
-<ul><li><strong>"no command set"</strong> — fill in Settings ▸ Assistant.</li><li><strong>"can't start <code>claude</code>: …"</strong> — the command is not on the PATH
-Oberon sees, or the spelling is off.</li><li><strong>The reply arrives all at once at the end</strong> — some CLIs buffer
+<ul><li><strong>"no command set"</strong> — fill in Settings ▸ Assistant, or press a
+preset / Detect.</li><li><strong>"can't start <code>claude</code>: …"</strong> — the command is not on the PATH
+Oberon sees, or the spelling is off.</li><li><strong>"Puck isn't on the PATH"</strong> — <code>pip install puck-mcp</code> (or install
+<code>uvx</code>); the turn still runs, without the agent's tools.</li><li><strong>"no Puck preset for …"</strong> — Attach Puck knows Claude Code and
+Codex; other CLIs need the wiring from
+<a href="puck-setup.html">Setting up Puck</a> in their own config.</li><li><strong>The reply arrives all at once at the end</strong> — some CLIs buffer
 stdout when they are not attached to a terminal. One-shot modes
 (like <code>claude -p</code>) print when they finish; that is expected.</li><li><strong>The turn seems stuck</strong> — the command has not exited yet; the
 panel streams lines as they come. Slice C adds a Stop button.</li></ul>
 <h2 id="see-also">See also<a class="anchor" href="#see-also" aria-label="Link to this section">#</a></h2>
-<ul><li><a href="puck.html">AI assistants (Puck)</a> — the MCP server the agent attaches
-to, and its <code>editor_*</code> tools.</li><li><a href="puck-setup.html">Setting up Puck</a> — the one-liner per agent CLI.</li><li><a href="editor-link.html">The editor link</a> — how tools reach the open
+<ul><li><a href="puck.html">AI assistants (Puck)</a> — the MCP server that gets
+attached, and its <code>editor_*</code> tools.</li><li><a href="puck-setup.html">Setting up Puck</a> — the same wiring by hand for
+every agent CLI.</li><li><a href="editor-link.html">The editor link</a> — how tools reach the open
 editor, with consent.</li><li><a href="extensions.html">Extensions</a> — adding your own tools for scripts and
 agents to call.</li></ul>
     </article>

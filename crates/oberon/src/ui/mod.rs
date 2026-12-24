@@ -7396,7 +7396,7 @@ impl Ui {
         );
         match self.bottom_tab {
             BottomTab::Console => self.console_body(canvas, body),
-            BottomTab::Assistant => self.assistant_body(canvas, body),
+            BottomTab::Assistant => self.assistant_body(canvas, doc, body),
             BottomTab::Assets => self.assets_body(canvas, doc, body),
             BottomTab::Profiler => self.profiler_body(canvas, body),
             BottomTab::Animation => self.key_sheet(canvas, doc, body),
