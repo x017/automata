@@ -22,16 +22,19 @@ pub enum SettingsPage {
     Build,
     /// The editor link for AI tools.
     AiLink,
+    /// The in-editor assistant: which command the Assistant tab runs.
+    Assistant,
 }
 
 impl SettingsPage {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::Appearance,
         Self::Editor,
         Self::Python,
         Self::Files,
         Self::Build,
         Self::AiLink,
+        Self::Assistant,
     ];
 
     fn title(self) -> &'static str {
@@ -42,6 +45,7 @@ impl SettingsPage {
             Self::Files => "Files",
             Self::Build => "Build",
             Self::AiLink => "AI Link",
+            Self::Assistant => "Assistant",
         }
     }
 
@@ -53,6 +57,7 @@ impl SettingsPage {
             Self::Files => "Autosave and recently opened scenes.",
             Self::Build => "Export this project as a game for Windows, Linux, macOS, Android and the web. Saved to build.ron in the project folder.",
             Self::AiLink => "Lets AI assistants (through an MCP server) and scripts on this computer read and edit the open scene, press Play and see the view.",
+            Self::Assistant => "The Assistant tab's agent: which command to run, and whether the panel may run it at all.",
         }
     }
 }
@@ -90,6 +95,10 @@ pub enum SettingText {
     BuildSteamSdk,
     /// The editor link's port.
     LinkPort,
+    /// The assistant's command to spawn.
+    AssistantCommand,
+    /// The assistant command's arguments.
+    AssistantArgs,
 }
 
 const ROW: f32 = 52.0;
@@ -142,6 +151,22 @@ impl Ui {
                             text.trim()
                         ),
                     ),
+                }
+                return None;
+            }
+            SettingText::AssistantCommand => {
+                let new = text.trim().to_string();
+                if self.prefs.assistant_command != new {
+                    self.prefs.assistant_command = new;
+                    self.prefs_dirty = true;
+                }
+                return None;
+            }
+            SettingText::AssistantArgs => {
+                let new = text.trim().to_string();
+                if self.prefs.assistant_args != new {
+                    self.prefs.assistant_args = new;
+                    self.prefs_dirty = true;
                 }
                 return None;
             }
@@ -274,6 +299,7 @@ impl Ui {
             SettingsPage::Files => self.page_files(canvas, body, &mut y),
             SettingsPage::Build => self.page_build(canvas, body, &mut y),
             SettingsPage::AiLink => self.page_ai_link(canvas, body, &mut y),
+            SettingsPage::Assistant => self.page_assistant(canvas, body, &mut y),
         }
 
         // Footer.
@@ -326,6 +352,11 @@ impl Ui {
             SettingsPage::AiLink => {
                 self.prefs.ai_link = d.ai_link;
                 self.prefs.ai_link_port = d.ai_link_port;
+            }
+            SettingsPage::Assistant => {
+                self.prefs.assistant_enabled = d.assistant_enabled;
+                self.prefs.assistant_command = d.assistant_command;
+                self.prefs.assistant_args = d.assistant_args;
             }
             SettingsPage::Build => {
                 let cfg = self.build_settings();
@@ -481,6 +512,59 @@ impl Ui {
             "Safety",
             "Web pages are refused. Changes are normal undo steps, and the scene can't be edited while it plays.",
         );
+    }
+
+    /// The Assistant page (M6): the on switch, the command to spawn and
+    /// its arguments. Nothing here stores a key — the command's own
+    /// login is what the agent uses.
+    fn page_assistant(&mut self, canvas: &mut Canvas, body: Rect, y: &mut f32) {
+        if self.setting_toggle(
+            canvas,
+            body,
+            *y,
+            "Enabled",
+            "Let the Assistant tab run the command below.",
+            self.prefs.assistant_enabled,
+        ) {
+            self.prefs.assistant_enabled = !self.prefs.assistant_enabled;
+            self.prefs_dirty = true;
+        }
+        *y += ROW;
+        let command = self.prefs.assistant_command.clone();
+        self.setting_text(
+            canvas,
+            body,
+            *y,
+            "Command",
+            "The agent to run, in the project folder (empty = ask first).",
+            SettingText::AssistantCommand,
+            &command,
+            "claude",
+        );
+        *y += ROW + 22.0;
+        let args = self.prefs.assistant_args.clone();
+        self.setting_text(
+            canvas,
+            body,
+            *y,
+            "Arguments",
+            "Split on whitespace; your message goes to its stdin.",
+            SettingText::AssistantArgs,
+            &args,
+            "-p",
+        );
+        *y += ROW + 22.0;
+        self.setting_info(
+            canvas,
+            body,
+            *y,
+            "How it works",
+            "Send in the Assistant tab spawns the command once, writes \
+             your message to it, and streams its output back into the \
+             panel. Oberon stores no keys here — the command's own \
+             login is used.",
+        );
+        *y += ROW + 22.0;
     }
 
     fn page_editor(&mut self, canvas: &mut Canvas, body: Rect, y: &mut f32) {
@@ -784,7 +868,11 @@ impl Ui {
                 cfg.steam.app_id = value.and_then(|v| v.parse().ok()).unwrap_or(0);
             }
             SettingText::BuildSteamSdk => cfg.steam.sdk = value.unwrap_or_default(),
-            SettingText::Python | SettingText::LanguageServer | SettingText::LinkPort => return,
+            SettingText::Python
+            | SettingText::LanguageServer
+            | SettingText::LinkPort
+            | SettingText::AssistantCommand
+            | SettingText::AssistantArgs => return,
         }
         self.save_build_settings();
     }
