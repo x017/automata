@@ -1,6 +1,7 @@
 # The In-Editor Assistant — Design Document
 
-**Status:** proposal for review · **No code yet**
+**Status:** shipped — slice A (PR #12) and slice B on main; slice C
+(session resume, stop, polish) still to come
 
 MAGNUS M6, second bullet: *"An in-editor assistant that can see the
 scene and act through the editor link."* Puck already gives external

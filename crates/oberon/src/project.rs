@@ -84,6 +84,9 @@ pub struct Prefs {
     pub assistant_command: String,
     /// Arguments for that command, split on whitespace.
     pub assistant_args: String,
+    /// Spawn the agent with Puck attached as its MCP server (M6
+    /// slice B).
+    pub assistant_attach: bool,
 }
 
 impl Default for Prefs {
@@ -114,6 +117,7 @@ impl Default for Prefs {
             assistant_enabled: true,
             assistant_command: String::new(),
             assistant_args: String::new(),
+            assistant_attach: true,
         }
     }
 }

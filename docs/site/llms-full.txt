@@ -5652,29 +5652,35 @@ Source: https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/as
 
 The **Assistant** tab (bottom dock, next to the Console) is a chat
 panel that runs *your* agent command for you. Each message you Send
-spawns the command once, in the project folder, writes the message to
-its stdin and streams whatever it prints back into the panel. Oberon
-stores no keys — the command's own login is what the agent uses.
+spawns the command once, in the project folder, writes the scene
+preamble and the message to its stdin, and streams whatever it prints
+back into the panel. Oberon stores no keys — the command's own login
+is what the agent uses — and Puck comes attached as the agent's MCP
+server, so the agent can read and change the scene through the
+[editor link](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/editor-link.md).
 
 ```text
-you: "sketch a jump pad"
+you: "make the cube spin"
         │  (Send / Enter)
         ▼
-claude -p   ◀── cwd = your project folder, message on stdin
-        │
+preamble: scene level.ron · 12 entities · 1 selected     ┐
+             + your message                              │  stdin
+claude -p   ◀── cwd = your project folder, Puck attached │
+        │                                                ┘
         ├── stdout ──┐
         └── stderr ──┤  reader threads → the log, drawn every frame
                     ▼
-[the panel shows the reply, line by line; Send enables again on exit]
+[the reply, line by line; when it ends: "2 edits — Ctrl+Z"]
 ```
 
 ## Quick start
 
-1. Open **Settings ▸ Assistant** and set **Command** to the agent you
-   use (for example `claude`) and **Arguments** to its one-shot flag
-   (for example `-p`). Leave **Enabled** on.
-2. Optionally turn on **Settings ▸ AI Link** and set up
-   [Puck](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/puck-setup.md) so the agent can reach the editor — see
+1. Open **Settings ▸ Assistant**. The **Presets** row fills Command
+   and Arguments for a known CLI (`claude` or `codex`), and **Detect**
+   takes the first one it finds on the PATH. Leave **Enabled** and
+   **Attach Puck** on.
+2. Optionally turn on **Settings ▸ AI Link** so the agent's
+   `editor_*` tools can reach the open editor — see
    [what it can do](#what-the-agent-can-do-today) below.
 3. Click the **Assistant** tab at the right end of the bottom dock,
    type a message, press **Enter** (or **Send**).
@@ -5686,12 +5692,14 @@ The log keeps the latest 500 lines; scroll with the wheel.
 | Setting | What it does |
 | --- | --- |
 | **Enabled** | The panel's master switch. Off means Send refuses politely. |
+| **Attach Puck** | Spawn the agent with [Puck](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/puck.md) as its MCP server, wired for this run only — nothing is written to the project or to the CLI's own config. Needs `puck-mcp` (or `uvx`) on the PATH; when it isn't there, the panel says so and the turn runs without it. |
 | **Command** | The program to run. Empty means the panel asks you first. Its working folder is always the project folder. |
-| **Arguments** | Split on whitespace (no quote handling), passed to the command as-is. Your message goes to stdin, one line. |
+| **Arguments** | Split on whitespace (no quote handling), passed to the command as-is. Your message goes to stdin, one line, after the preamble. |
+| **Presets** | `claude` → `claude -p`; `codex` → `codex exec --skip-git-repo-check -`. **Detect** fills the first preset whose command is on the PATH. |
 
-**Reset this page** puts all three back to their defaults (enabled, no
-command, no arguments). The values live in your `prefs.ron` like every
-other preference.
+**Reset this page** puts everything back to its defaults (enabled,
+attach on, no command, no arguments). The values live in your
+`prefs.ron` like every other preference.
 
 A turn is one-shot: Send starts the command, the panel streams its
 output until the command exits, and only then does Send work again.
@@ -5699,14 +5707,20 @@ While a turn runs the button reads `…`.
 
 ## What the agent can do today
 
-Slice A gives the agent exactly what its own tools allow: the message
-you send and whatever the command does by itself. To let it work on
-your scene, run it with the [editor link](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/editor-link.md) on and
-[Puck](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/puck.md) configured — then its `editor_*` tools can read the
-scene, change files and press Play, with every change landing as a
-normal undo step. Oberon does not (yet) inject the scene into the
-message itself; that preamble, per-CLI presets and a visible "edits
-landed" note are slice B, and session resume and Stop are slice C.
+Every turn starts with a **scene preamble** Oberon builds from the
+open document — scene name, entity count, the selection, and the
+entity list (capped at 40 lines) — so the answer starts from what's
+on screen, not a guess. With **Attach Puck** on, the spawned command
+gets Puck as an MCP server for that run (Claude Code via
+`--mcp-config`, Codex via `-c mcp_servers…` overrides, the same wiring
+[Setting up Puck](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/puck-setup.md) documents by hand), which gives the
+agent the project, scene, script, run and test tools plus the
+`editor_*` tools that drive the open editor. When tools change the
+scene through the link, the panel notes it when the turn ends:
+`2 edits — Ctrl+Z`.
+
+What's left from the design: session resume across panel open/close
+and a Stop button are slice C.
 
 ## Safety
 
@@ -5716,14 +5730,24 @@ landed" note are slice B, and session resume and Stop are slice C.
   note, not a second process.
 - **No keys in Oberon.** The command authenticates itself; the panel
   never sees or stores a token.
+- **Puck attaches for the run only.** No `.mcp.json` or CLI config is
+  written; turn **Attach Puck** off and the agent runs with just its
+  own tools. Scene changes still go through the token-gated
+  [editor link](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/editor-link.md) and land as normal undo steps.
 - A failed spawn or a non-zero exit shows up as a note in the log
   (`can't start …`, `the command exited with …`), never as a crash.
 
 ## Troubleshooting
 
-- **"no command set"** — fill in Settings ▸ Assistant.
+- **"no command set"** — fill in Settings ▸ Assistant, or press a
+  preset / Detect.
 - **"can't start `claude`: …"** — the command is not on the PATH
   Oberon sees, or the spelling is off.
+- **"Puck isn't on the PATH"** — `pip install puck-mcp` (or install
+  `uvx`); the turn still runs, without the agent's tools.
+- **"no Puck preset for …"** — Attach Puck knows Claude Code and
+  Codex; other CLIs need the wiring from
+  [Setting up Puck](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/puck-setup.md) in their own config.
 - **The reply arrives all at once at the end** — some CLIs buffer
   stdout when they are not attached to a terminal. One-shot modes
   (like `claude -p`) print when they finish; that is expected.
@@ -5732,9 +5756,10 @@ landed" note are slice B, and session resume and Stop are slice C.
 
 ## See also
 
-- [AI assistants (Puck)](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/puck.md) — the MCP server the agent attaches
-  to, and its `editor_*` tools.
-- [Setting up Puck](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/puck-setup.md) — the one-liner per agent CLI.
+- [AI assistants (Puck)](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/puck.md) — the MCP server that gets
+  attached, and its `editor_*` tools.
+- [Setting up Puck](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/puck-setup.md) — the same wiring by hand for
+  every agent CLI.
 - [The editor link](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/editor-link.md) — how tools reach the open
   editor, with consent.
 - [Extensions](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/extensions.md) — adding your own tools for scripts and

@@ -357,6 +357,7 @@ impl Ui {
                 self.prefs.assistant_enabled = d.assistant_enabled;
                 self.prefs.assistant_command = d.assistant_command;
                 self.prefs.assistant_args = d.assistant_args;
+                self.prefs.assistant_attach = d.assistant_attach;
             }
             SettingsPage::Build => {
                 let cfg = self.build_settings();
@@ -530,6 +531,18 @@ impl Ui {
             self.prefs_dirty = true;
         }
         *y += ROW;
+        if self.setting_toggle(
+            canvas,
+            body,
+            *y,
+            "Attach Puck",
+            "Spawn the agent with Puck as its MCP server (puck-mcp or uvx on the PATH).",
+            self.prefs.assistant_attach,
+        ) {
+            self.prefs.assistant_attach = !self.prefs.assistant_attach;
+            self.prefs_dirty = true;
+        }
+        *y += ROW;
         let command = self.prefs.assistant_command.clone();
         self.setting_text(
             canvas,
@@ -554,17 +567,67 @@ impl Ui {
             "-p",
         );
         *y += ROW + 22.0;
+        // One click fills Command and Arguments for a known CLI.
+        Self::setting_label(
+            canvas,
+            body,
+            *y,
+            "Presets",
+            "Fill Command and Arguments; Detect takes the first one on the PATH.",
+            240.0,
+        );
+        let mut bx = body.x + body.w - 222.0;
+        for (label, command, args) in super::assistant::PRESETS {
+            let r = Rect::new(bx, *y + 2.0, 70.0, 26.0);
+            if self.button(canvas, r, label, ButtonStyle::Normal) {
+                self.prefs.assistant_command = command.to_string();
+                self.prefs.assistant_args = args.to_string();
+                self.prefs_dirty = true;
+            }
+            bx += 76.0;
+        }
+        let r = Rect::new(bx, *y + 2.0, 70.0, 26.0);
+        if self.button(canvas, r, "Detect", ButtonStyle::Normal) {
+            self.assistant_detect_preset();
+        }
+        *y += ROW + 22.0;
         self.setting_info(
             canvas,
             body,
             *y,
             "How it works",
-            "Send in the Assistant tab spawns the command once, writes \
-             your message to it, and streams its output back into the \
-             panel. Oberon stores no keys here — the command's own \
-             login is used.",
+            "Send spawns the command once: scene preamble + your message on stdin, \
+             output streamed back.",
         );
         *y += ROW + 22.0;
+        self.setting_info(
+            canvas,
+            body,
+            *y,
+            "Trust",
+            "No keys are stored — the command's own login. Edits through the AI \
+             link are noted at the end.",
+        );
+        *y += ROW + 22.0;
+    }
+
+    /// Fills Command and Arguments from the first preset CLI on the
+    /// PATH; nothing found is a console warning.
+    fn assistant_detect_preset(&mut self) {
+        let found = super::assistant::PRESETS
+            .iter()
+            .find(|(cmd, _, _)| super::assistant::find_on_path(cmd).is_some());
+        match found {
+            Some((_, command, args)) => {
+                self.prefs.assistant_command = command.to_string();
+                self.prefs.assistant_args = args.to_string();
+                self.prefs_dirty = true;
+            }
+            None => self.log(
+                super::LogLevel::Warn,
+                "no agent CLI on the PATH (looked for claude, codex)",
+            ),
+        }
     }
 
     fn page_editor(&mut self, canvas: &mut Canvas, body: Rect, y: &mut f32) {
@@ -1562,6 +1625,30 @@ mod tests {
         assert!(
             bottom + 8.0 <= divider,
             "the Build page ends at {bottom}, too close to the footer at {divider}"
+        );
+    }
+
+    #[test]
+    fn the_assistant_page_fits_above_the_footer() {
+        let mut c = Canvas::new(1600, 950);
+        let doc = Document::starter();
+        let mut ui = Ui::new();
+        ui.open_settings_page(SettingsPage::Assistant);
+        ui.frame(&mut c, &doc, Pointer::default(), None);
+        let r = ui.dialog_rect(1600.0, 950.0).unwrap();
+        let body = Rect::new(
+            r.x + 190.0 + 24.0,
+            r.y + 54.0 + 18.0,
+            r.w - 190.0 - 48.0,
+            0.0,
+        );
+        let mut y = body.y + 54.0;
+        ui.page_assistant(&mut c, body, &mut y);
+        // `y` is just past the last info row of the page.
+        let divider = r.y + r.h - 46.0 - 10.0;
+        assert!(
+            y + 8.0 <= divider,
+            "the Assistant page ends at {y}, too close to the footer at {divider}"
         );
     }
 

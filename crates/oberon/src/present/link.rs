@@ -11,6 +11,23 @@ use crate::ui::{Intent, LogLevel, PlayState};
 
 type Answer = Result<Json, LinkError>;
 
+/// The link methods that change the scene: an Assistant turn notes the
+/// total of these when it ends ("3 edits — Ctrl+Z"). Undo/redo, saves
+/// and everything that only reads don't count.
+const LINK_EDITS: [&str; 11] = [
+    "entity.edit",
+    "entity.create",
+    "entity.duplicate",
+    "entity.delete",
+    "component.add",
+    "component.remove",
+    "tiles.paint",
+    "tiles.move",
+    "terrain.sculpt",
+    "prefab.instantiate",
+    "prefab.make",
+];
+
 /// The largest picture `view.picture` renders, per side.
 const MAX_PICTURE: u32 = 4096;
 
@@ -35,6 +52,9 @@ impl EditorApp {
         }
         for call in polled.calls {
             let answer = self.link_call(&call);
+            if answer.is_ok() && LINK_EDITS.contains(&call.method.as_str()) {
+                self.ui.assistant_link_edit();
+            }
             self.link.reply(&call, answer.as_ref());
         }
         self.ui.ai_link = self.link.state();
@@ -666,6 +686,15 @@ mod tests {
 
     fn ok(app: &mut EditorApp, method: &str, params: &str) -> Json {
         ask(app, method, params).unwrap_or_else(|e| panic!("{method}: {}", e.message))
+    }
+
+    #[test]
+    fn only_forward_edits_count_towards_the_note() {
+        assert!(LINK_EDITS.contains(&"entity.edit"));
+        assert!(LINK_EDITS.contains(&"prefab.make"));
+        assert!(!LINK_EDITS.contains(&"edit.undo"));
+        assert!(!LINK_EDITS.contains(&"scene.save"));
+        assert!(!LINK_EDITS.contains(&"entity.inspect"));
     }
 
     fn int(j: &Json, key: &str) -> i64 {
