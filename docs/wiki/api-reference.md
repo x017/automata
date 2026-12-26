@@ -24,6 +24,7 @@ at.Game(
     clear_color=None,                   # (r, g, b, a) window background
     graphics=None,                      # at.GraphicsQuality.HIGH etc.
     fixed_delta=None,                   # headless: every frame advances exactly this many seconds
+    save_dir=None,                      # where ctx.save/ctx.settings live; None = the user-data folder named after title
 )
 ```
 
@@ -39,8 +40,12 @@ at.Game(
 | `on_event(name)` | decorator | registers a handler for events named `name` |
 | `headless_script(input=None, screenshots=None, size=(1280, 720))` | method | before `run`, headless only: `input` is `(frame, "down"\|"up"\|"move", key, x, y)` events (frames from 1), `screenshots` are `(frame, path)` PNGs drawn offscreen at `size` |
 | `captures` | property | after `run`: `(frame, path, error)` for each screenshot; `error` is `None` when saved, else why (`"no GPU for screenshots"`) |
+| `save` | property | the game's save slot — the same object frames get as `ctx.save`; set `save.version` and `@save.on_migrate(n)` in `on_start` |
+| `settings` | property | the player's settings, the same object frames get as `ctx.settings` |
 
 OOP subclass hooks: `on_start()`, `on_update(ctx)`, `on_<event>(payload)`.
+The `ctx` an update callback gets also carries `ctx.save` and `ctx.settings`
+([Save games](oberon/scripting.md#save-games)).
 Class attributes mirror every constructor option; kwargs win over them.
 
 ## Scene & Entity (staging)

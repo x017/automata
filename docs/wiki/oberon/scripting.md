@@ -995,7 +995,30 @@ def update(entity, ctx):
   without opening the game. A slot written by a *newer* build is refused
   with an error that says which versions it found and reads, and its file is
   left untouched — a save the engine can't read is never overwritten. A slot
-  from before versions existed is read as version 1.
+  from before versions existed is read as version 1. The file also records
+  the engine's own envelope version, so a change on the engine's side of the
+  wrapper reaches old slots whatever number your game is at.
+- **Changing what you keep.** When a game renames or reshapes what it saves,
+  it says how to read the old slots. In a script-per-entity game the place
+  is the top of `start` — before anything reads `ctx.save`:
+
+  ```python
+  def start(entity, ctx):
+      ctx.save.version = 2        # what this build writes
+
+      @ctx.save.on_migrate(1)     # how to read a version 1 slot
+      def from_v1(data):
+          data["best_run"] = data.pop("best", 0)
+          return data
+  ```
+
+  A migration gets the slot's dict and returns it, one per version, and they
+  run in order when an older slot is read (the engine's own steps first, then
+  yours). The slot is written back at its new version once, at the end of the
+  frame — `saved_at` is kept and the Console says what moved. A version with
+  no step is an error that names it, not a guess, so a game never reads half
+  a save. Coin Run's `rules.py` does exactly this
+  ([tutorial](../tutorials/coin-collector.md)).
 - **Where the files go.** Each slot is `saves/<slot>.json` in the save
   folder:
 
@@ -1003,6 +1026,7 @@ def update(entity, ctx):
   |---|---|
   | Oberon's Play | `<project>/.oberon/save` (delete it to start fresh) |
   | `run_scene(...)` | `.oberon/save` next to the scene. Headless runs keep nothing unless you pass `save_dir=` |
+  | `at.Game.run(...)` | `Game(save_dir=...)` if you pass one, else the user-data folder named after `title`; `ctx.save` and `ctx.settings` work in the update callback |
   | An exported game | A folder named after the game (`game.json`'s `name`) in the player's user-data folder: `%APPDATA%` on Windows, `~/Library/Application Support` on macOS, `$XDG_DATA_HOME` or `~/.local/share` on Linux |
 
   Setting the `AUTOMATA_SAVE_DIR` environment variable overrides all of

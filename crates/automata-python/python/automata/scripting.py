@@ -1164,6 +1164,9 @@ def run_scene(
 
     game_options.setdefault("title", f"{os.path.basename(path)} — AUTOMATA")
     game = Game(**game_options)
+    # Scripts get ctx.save from SceneScripts below; the loop's own slot would
+    # be a second writer, and its frames would stop being the engine's own.
+    game._own_save = False
     game.load_scene(scene)
     base = os.path.abspath(base_dir) if base_dir else os.path.dirname(os.path.abspath(path))
     if save_dir is None:

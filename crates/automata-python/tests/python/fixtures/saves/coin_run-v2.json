@@ -1,0 +1,12 @@
+{
+ "_note": "The same run at version 2: 'best' became 'best_run'. A migration must land here exactly.",
+ "data": {
+  "best_run": 7,
+  "coins_ever": 41
+ },
+ "format": 1,
+ "engine": 1,
+ "playtime": 312.5,
+ "saved_at": 1766000000.0,
+ "version": 2
+}
