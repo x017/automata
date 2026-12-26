@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Save Slots — Design Document · AUTOMATA docs</title>
+<meta name="description" content="Status: proposal — M7, first item; nothing built yet">
+<meta name="theme-color" content="#0a0a09">
+<link rel="preload" href="../../fonts/Doto-900.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../../fonts/DepartureMono-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../../site.css">
+<link rel="stylesheet" href="../_static/docs.css">
+<script>window.DOCS_ROOT = "../";</script>
+<script defer src="../_static/search-index.js"></script>
+<script defer src="../../dither.js"></script>
+<script defer src="../_static/docs.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar">
+  <button class="menu" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="sidebar">
+    <svg viewBox="0 0 7 7" shape-rendering="crispEdges" aria-hidden="true"><path d="M0 1h7v1H0zM0 3h7v1H0zM0 5h7v1H0z" fill="currentColor"/></svg>
+  </button>
+  <a class="brand" href="../../index.html" aria-label="AUTOMATA home">
+    <span class="glider" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>AUTOMATA
+  </a>
+  <a class="brand crumb-link" href="../index.html"><span class="crumb">Docs</span></a>
+  <div class="search" role="search">
+    <svg viewBox="0 0 7 7" shape-rendering="crispEdges" aria-hidden="true"><path d="M1 0h3v1H1zM0 1h1v3H0zM4 1h1v3H4zM1 4h3v1H1zM5 5h1v1H5zM6 6h1v1H6z" fill="currentColor"/></svg>
+    <input id="search" type="search" placeholder="Search docs" autocomplete="off" spellcheck="false" aria-label="Search docs" aria-controls="results" aria-autocomplete="list">
+    <kbd>/</kbd>
+    <ul id="results" role="listbox" hidden></ul>
+  </div>
+  <nav class="topnav" aria-label="Site">
+    <a href="../tutorials/index.html">Tutorials</a>
+    <a href="../api-reference.html">API</a>
+    <a href="../oberon/installing.html">Install</a>
+    <a class="gh" href="https://github.com/x017/automata" rel="noopener">GitHub</a>
+  </nav>
+</header>
+<div class="layout">
+  <nav class="sidebar" id="sidebar" aria-label="Documentation"><div class="nav-group"><h2><span class="n">01</span> Start</h2><ul><li><a href="../index.html">Overview</a></li><li><a href="../getting-started.html">Getting started</a></li><li><a href="../tutorials/first-game.html">Your first game in 30 minutes</a></li><li><a href="../tutorials/index.html">All tutorials</a></li></ul></div><div class="nav-group"><h2><span class="n">02</span> Tutorials</h2><ul><li><a href="../tutorials/first-scene.html">Your first scene</a></li><li><a href="../tutorials/coin-collector.html">Coin collector</a></li><li><a href="../tutorials/third-person-camera.html">Third-person camera</a></li><li><a href="../tutorials/camera-rail.html">Camera rail &amp; intro shot</a></li><li><a href="../tutorials/lighting-and-mood.html">Lighting &amp; mood</a></li><li><a href="../tutorials/oberon-to-python.html">From Oberon to Python</a></li><li><a href="../tutorials/fps.html">A first-person shooter</a></li><li><a href="../tutorials/platformer.html">A 2D platformer</a></li><li><a href="../zero-to-hero.html">Zero to hero (Python)</a></li></ul></div><div class="nav-group"><h2><span class="n">03</span> Oberon</h2><ul><li><a href="../oberon/index.html">Introduction</a></li><li><a href="../oberon/interface.html">The interface</a></li><li><a href="../oberon/installing.html">Installing Oberon</a></li><li><a href="../oberon/command-line.html">The oberon command</a></li><li><a href="../oberon/tools-and-json.html">Tools, JSON &amp; headless runs</a></li><li><a href="../oberon/editor-link.html">The editor link</a></li><li><a href="../oberon/extensions.html">Extensions</a></li><li><a href="../oberon/puck.html">AI assistants (Puck)</a></li><li><a href="../oberon/puck-setup.html">Setting up Puck</a></li><li><a href="../oberon/assistant.html">The Assistant</a></li><li><a href="../oberon/scripting.html">Scripting</a></li><li><a href="../oberon/cameras.html">Cameras</a></li><li><a href="../oberon/graphics.html">Graphics</a></li><li><a href="../oberon/code-editor.html">The code editor</a></li><li><a href="../oberon/ui-editor.html">The UI editor</a></li><li><a href="../oberon/studio.html">Oberon Studio</a></li><li><a href="../oberon/ui-format.html">The UI format</a></li><li><a href="../oberon/materials.html">Materials</a></li><li><a href="../oberon/shaders.html">Custom shaders</a></li><li><a href="../oberon/models.html">Models</a></li><li><a href="../oberon/animation-graphs.html">Animation graphs</a></li><li><a href="../oberon/keyframe-clips.html">Keyframe clips</a></li><li><a href="../oberon/cutscenes.html">Cutscenes</a></li><li><a href="../oberon/attachments-and-ik.html">Attachments &amp; IK</a></li><li><a href="../oberon/ragdolls.html">Ragdolls</a></li><li><a href="../oberon/navigation.html">Navigation</a></li><li><a href="../oberon/ai.html">AI</a></li><li><a href="../oberon/2d.html">2D games</a></li><li><a href="../oberon/blockout.html">Blockout</a></li><li><a href="../oberon/modular-snapping.html">Modular snapping</a></li><li><a href="../oberon/terrain.html">Terrain</a></li><li><a href="../oberon/foliage.html">Grass &amp; foliage</a></li><li><a href="../oberon/prefab-brush.html">Prefab brush</a></li><li><a href="../oberon/audio.html">Audio</a></li><li><a href="../oberon/video.html">Video</a></li><li><a href="../oberon/prefabs-and-attributes.html">Prefabs &amp; attributes</a></li><li><a href="../oberon/multiplayer.html">Multiplayer</a></li><li><a href="../oberon/editor-workflow.html">Editor workflow</a></li><li><a href="../oberon/exporting.html">Exporting your game</a></li><li><a href="../oberon/steam.html">Steam</a></li><li><a href="../oberon/shortcuts.html">Keyboard shortcuts</a></li></ul></div><div class="nav-group"><h2><span class="n">04</span> Python guides</h2><ul><li><a href="../guides/game-loop.html">The game loop</a></li><li><a href="../guides/scenes-and-entities.html">Scenes &amp; entities</a></li><li><a href="../guides/rendering-and-lights.html">Rendering &amp; lights</a></li><li><a href="../guides/grass-and-foliage.html">Grass &amp; foliage</a></li><li><a href="../guides/cameras.html">Cameras</a></li><li><a href="../guides/input.html">Input</a></li><li><a href="../guides/touch-controls.html">Touch controls</a></li><li><a href="../guides/physics.html">Physics</a></li><li><a href="../guides/events-and-resources.html">Events &amp; resources</a></li><li><a href="../guides/oop-style.html">OOP style</a></li><li><a href="../guides/scene-files.html">Scene files</a></li><li><a href="../guides/world-streaming.html">Big worlds</a></li><li><a href="../guides/bigger-games.html">Bigger games</a></li><li><a href="../guides/gameplay.html">Gameplay blocks</a></li><li><a href="../guides/project-structure.html">Project structure</a></li><li><a href="../guides/testing.html">Testing</a></li><li><a href="../guides/performance.html">Performance</a></li></ul></div><div class="nav-group"><h2><span class="n">05</span> Reference</h2><ul><li><a href="../api-reference.html">API reference</a></li><li><a href="../cookbook.html">Cookbook</a></li></ul></div><div class="nav-group"><h2><span class="n">06</span> Engine</h2><ul><li><a href="architecture.html">Architecture</a></li><li><a href="development.html">Development</a></li><li><a href="contributor-map.html">Contributor map</a></li><li><a href="api.html">API design</a></li><li><a href="oberon-design.html">Oberon design</a></li><li><a href="saves-design.html" aria-current="page">Saves design</a></li></ul></div></nav>
+  <main id="content" class="article">
+    <p class="label crumbs"><span class="n">06</span> Engine</p>
+    <article class="prose">
+<h1>Save Slots — Design Document</h1>
+<p><strong>Status:</strong> proposal — M7, first item; nothing built yet</p>
+<p>MAGNUS M7, first bullet: <em>"Save-slot versioning and migration."</em> Slots
+themselves shipped long ago (ROADMAP C3, ✅): <code>ctx.save</code> is a JSON dict
+with named slots, atomic writes, settings beside it. What is missing is
+the part that makes a save outlive the build that wrote it, and that is
+the whole of this document.</p>
+<p>The repo already has three answerable precedents, and a save should
+follow them rather than invent a fourth:</p>
+<ul><li><strong>Scene files</strong> carry <code>SCENE_FILE_VERSION</code> (<code>automata-core/src/scene_file.rs</code>),
+refuse anything newer, and migrate older files on load — version 1's
+collider offsets are divided by the entity's scale, so a 0.1.1 project
+still collides the way it did.</li><li><strong>UI documents</strong> carry <code>UI_FORMAT_VERSION</code> (<code>script_api.py</code>) and refuse a
+newer file with the file, the version it found and the newest it reads.</li><li><strong>Replays</strong> carry <code>REPLAY_FORMAT</code> and refuse a mismatch the same way.</li></ul>
+<p>Saves — the one file a player keeps for years, across engine updates and
+game patches — carry <code>&quot;format&quot;: 1</code> and nothing reads it.</p>
+<hr>
+<h2 id="ground-truth-what-already-exists">Ground truth (what already exists)<a class="anchor" href="#ground-truth-what-already-exists" aria-label="Link to this section">#</a></h2>
+<ul><li><strong>The dict.</strong> <code>SaveData</code> (<code>script_api.py</code>) is <code>ctx.save</code>: JSON values
+only (<code>_plain</code> rejects the rest by name), written at the end of any
+frame that touched it, nested edits included, through <code>SaveStore.write</code>
+— <code>tmp</code> file then <code>os.replace</code>, so a crash leaves the old save or the
+new one, never half of each.</li><li><strong>The envelope.</strong> <code>{&quot;format&quot;: 1, &quot;saved_at&quot;: &lt;f64&gt;, &quot;data&quot;: {…}}</code>,
+<code>_SAVE_FORMAT = 1</code>. On read, <code>_load</code> takes <code>raw[&quot;data&quot;]</code> and never looks
+at <code>format</code>.</li><li><strong>The slots.</strong> <code>saves/&lt;slot&gt;.json</code> under the save dir: <code>.oberon/save</code>
+in Oberon and under <code>run_scene</code>, the game's user-data folder in an
+export, <code>$AUTOMATA_SAVE_DIR</code> over all of them, and nothing in headless
+runs. <code>use</code>, <code>slots</code>, <code>exists</code>, <code>delete</code>, <code>clear</code>; <code>SaveSlot</code> reports
+<code>name</code>, <code>saved_at</code>, <code>keys</code>.</li><li><strong>The settings.</strong> A sibling <code>settings.json</code> with the same <code>format</code>
+field, engine-owned: <code>volume</code>, <code>graphics</code>, <code>bind</code>/<code>rebind</code>. Applied on
+the first frame.</li><li><strong>Level state already rides inside a slot.</strong> <code>ctx.world.save(key=&quot;world&quot;)</code>
+puts a streaming world's <code>WorldMemory</code> into <code>ctx.save[key]</code>, so a save
+that restores a slot restores which doors were opened, which trees were
+felled. It arrives as plain RON text inside a JSON string.</li><li><strong>Failures are survivable today.</strong> A file that won't parse is moved to
+<code>&lt;slot&gt;.json.broken</code> with a warning and the game starts fresh; nothing
+is destroyed, but nothing is recovered either.</li></ul>
+<h2 id="what-goes-wrong-without-a-version">What goes wrong without a version<a class="anchor" href="#what-goes-wrong-without-a-version" aria-label="Link to this section">#</a></h2>
+<ol><li><strong>A patch renames a key.</strong> <code>coins</code> becomes <code>credits</code>, and
+<code>ctx.save.get(&quot;coins&quot;, 0)</code> hands every returning player zero. The game
+can sniff old keys by hand, and every game writes that differently —
+or doesn't, and loses the progress.</li><li><strong>A save travels backwards.</strong> A player on a newer build has a slot the
+older build loads without complaint, because nothing compares
+versions. Half the fields are absent and the game invents defaults.</li><li><strong>No Save/Load screen is possible.</strong> <code>SaveSlot(&#x27;1&#x27;, 1789…, 4)</code> is
+everything the UI knows: no playtime, no scene, no picture. The
+first thing a commercial game needs is the thing the slot can't say.</li></ol>
+<h2 id="decisions">Decisions<a class="anchor" href="#decisions" aria-label="Link to this section">#</a></h2>
+<h3 id="1-version-the-envelope-and-read-the-old-ones-as-version-1">1. Version the envelope, and read the old ones as version 1<a class="anchor" href="#1-version-the-envelope-and-read-the-old-ones-as-version-1" aria-label="Link to this section">#</a></h3>
+<div class="codeblock" data-lang="json"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>{&quot;format&quot;: 1, &quot;version&quot;: 3, &quot;saved_at&quot;: 1766…, &quot;playtime&quot;: 4213.5,
+ &quot;scene&quot;: &quot;levels/dungeon.scene.ron&quot;, &quot;data&quot;: {&quot;credits&quot;: 120}}</code></pre></div>
+<p>A file with no <code>version</code> is version 1 — that is exactly what is on
+players' disks today, so the migration path starts before the feature
+does.</p>
+<h3 id="2-refuse-what-this-build-cannot-know">2. Refuse what this build cannot know<a class="anchor" href="#2-refuse-what-this-build-cannot-know" aria-label="Link to this section">#</a></h3>
+<p>Loading a slot whose version is newer than the game declares fails with
+the house error, worded like the UI format's: <em>"slot 1 is a version 4
+save; this build reads up to version 3 (update the game)"</em>. Loading
+forward silently is how a save gets half-written into a newer shape.</p>
+<h3 id="3-the-game-owns-its-payloads-migrations">3. The game owns its payload's migrations<a class="anchor" href="#3-the-game-owns-its-payloads-migrations" aria-label="Link to this section">#</a></h3>
+<p>The game declares how far its own format has come and how to bring the
+old ones forward:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>ctx.save.version = <span class="tok-n">3</span>
+
+<span class="tok-d">@ctx.save.on_migrate</span>(<span class="tok-n">1</span>)
+<span class="tok-k">def</span> <span class="tok-f">from_v1</span>(data):
+    data[<span class="tok-s">&quot;credits&quot;</span>] = data.pop(<span class="tok-s">&quot;coins&quot;</span>, <span class="tok-n">0</span>)
+    <span class="tok-k">return</span> data
+
+<span class="tok-d">@ctx.save.on_migrate</span>(<span class="tok-n">2</span>)
+<span class="tok-k">def</span> <span class="tok-f">from_v2</span>(data):
+    data[<span class="tok-s">&quot;credits&quot;</span>] = <span class="tok-b">int</span>(data[<span class="tok-s">&quot;credits&quot;</span>] * <span class="tok-n">100</span>)   <span class="tok-c"># pennies now</span>
+    <span class="tok-k">return</span> data</code></pre></div>
+<p>On load the engine runs every step from the file's version up to
+<code>ctx.save.version</code> in ascending order, each handed the dict and returning
+it, rewrites the slot once when the last one succeeds, and logs
+<code>&quot;slot 1 moved from version 1 to 3&quot;</code>. If a step raises, the file stays
+untouched, the error is logged with the step's version, and the slot
+starts empty — a save we cannot read is never overwritten by guesses.</p>
+<h3 id="4-the-engine-owns-the-envelopes-migrations">4. The engine owns the envelope's migrations<a class="anchor" href="#4-the-engine-owns-the-envelopes-migrations" aria-label="Link to this section">#</a></h3>
+<p>Changes to the wrapper rather than the payload (a thumbnail moving to a
+sidecar, <code>saved_at</code> moving out of <code>data</code>) are the engine's business, so
+they live in a fixed table in <code>script_api.py</code>, run before the game's
+steps, and are tested against checked-in fixture files — one per version,
+each a real file from an old build, not a dict built in the test.</p>
+<h3 id="5-slots-say-what-a-saveload-screen-needs">5. Slots say what a Save/Load screen needs<a class="anchor" href="#5-slots-say-what-a-saveload-screen-needs" aria-label="Link to this section">#</a></h3>
+<p>The engine adds <code>playtime</code> (accumulated frame deltas, so it is
+reproducible in tests), <code>scene</code> (the scene file's name), and a thumbnail
+beside the slot (<code>&lt;slot&gt;.png</code>, written when a renderer exists — Oberon's
+Play mode and exports; headless runs write none and the screen shows a
+placeholder). <code>SaveSlot</code> grows <code>playtime</code>, <code>scene</code> and <code>thumbnail</code>
+fields; the existing three stay, so no caller breaks.</p>
+<h3 id="6-one-backup-and-only-one">6. One backup, and only one<a class="anchor" href="#6-one-backup-and-only-one" aria-label="Link to this section">#</a></h3>
+<p>Before a slot is replaced, its current file is copied to
+<code>&lt;slot&gt;.json.bak</code>. Loading falls back to the backup when the main file
+won't parse, and says so. This turns today's "moved aside, start fresh"
+into "the last good save still works".</p>
+<h3 id="7-settings-get-the-same-envelope-with-engine-only-migrations">7. Settings get the same envelope, with engine-only migrations<a class="anchor" href="#7-settings-get-the-same-envelope-with-engine-only-migrations" aria-label="Link to this section">#</a></h3>
+<p><code>settings.json</code> carries a <code>version</code> too. Its migrations are fixed in
+<code>script_api.py</code> because the engine owns every key, so a renamed preset or
+binding spelling heals without the game's help.</p>
+<h2 id="slicing">Slicing<a class="anchor" href="#slicing" aria-label="Link to this section">#</a></h2>
+<div class="table"><table><thead><tr><th>Slice</th><th>Contents</th><th>Rust?</th><th>Verifiable here?</th></tr></thead><tbody><tr><td><strong>A</strong></td><td>Envelope <code>version</code>, refuse-newer, the engine's migration table, <code>.bak</code> write + fallback, <code>playtime</code>/<code>scene</code> in the envelope and <code>SaveSlot</code>, tests for all of it</td><td>no (Python)</td><td>CI only</td></tr><tr><td><strong>B</strong></td><td>Game-facing migrations: <code>ctx.save.version</code>, <code>on_migrate</code>, run-once-then-rewrite, the log line, fixture saves per version, and Coin Run migrated for real (<code>best</code> → <code>best_run</code>)</td><td>no</td><td>CI only</td></tr><tr><td><strong>C</strong></td><td>Thumbnails written beside the slot, Oberon's Save/Load page (slot list with playtime and picture, delete, overwrite confirm), <code>docs/wiki</code> pages and the site rebuild</td><td>yes (<code>crates/oberon</code>)</td><td>CI only</td></tr></tbody></table></div>
+<p>Slice A alone fixes losses 1 and 2 for engine-shaped changes and makes
+the slots listable; B gives games the same power; C is the screen that
+uses them.</p>
+<p><strong>Note for implementers:</strong> <code>tools/puck/tests/data/automata/script_api.py</code>
+is a copy of the engine's script API and <code>keys.rs</code> <code>include_str!</code>s the
+original for its keyboard table — touching <code>script_api.py</code> means
+refreshing the copy in the same PR.</p>
+<h2 id="non-goals">Non-goals<a class="anchor" href="#non-goals" aria-label="Link to this section">#</a></h2>
+<ul><li><strong>No automatic world or entity snapshot.</strong> What a save holds stays the
+game's business; <code>ctx.save</code> is data and <code>ctx.world.save</code> is the one
+engine-provided shortcut. Inventing a second, engine-shaped save would
+fight the first.</li><li><strong>No cloud-sync work.</strong> Steam Auto-Cloud already points at <code>saves/</code>.</li><li><strong>No compression, encryption or binary format.</strong> JSON stays: it is
+diffable, hand-inspectable and the format players' files already use.</li><li><strong>No downward migration.</strong> An older build refuses a newer save, by
+design, and says so.</li><li><strong>No <code>at.Game</code> saves here.</strong> The object-oriented loop still has no
+<code>ctx.save</code> at all (ROADMAP C3 notes it); that gap is separate from
+versioning and is not folded in silently.</li></ul>
+<h2 id="open-questions">Open questions<a class="anchor" href="#open-questions" aria-label="Link to this section">#</a></h2>
+<ol><li><strong><code>at.Game</code> parity.</strong> Do games on the OO loop get <code>ctx.save</code> in slice
+B, or does that stay its own item? It is the difference between "saves
+are versioned" and "every game can save".</li><li><strong>Player-facing slot names.</strong> Is <code>&quot;1&quot;</code>/<code>&quot;auto&quot;</code> enough for M7, or do
+slots need a typed label and a reorder?</li><li><strong>Thumbnail cadence.</strong> Written on every flush (a readback per save) or
+only when the game asks with <code>ctx.save.thumbnail()</code>?</li></ol>
+    </article>
+    <footer class="pager"><a class="prev" href="oberon-design.html"><small>Previous</small>Oberon design</a></footer>
+    <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/design/saves.md" rel="noopener">Edit this page on GitHub</a></p>
+  </main>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#ground-truth-what-already-exists">Ground truth (what already exists)</a></li><li class="l2"><a href="#what-goes-wrong-without-a-version">What goes wrong without a version</a></li><li class="l2"><a href="#decisions">Decisions</a></li><li class="l3"><a href="#1-version-the-envelope-and-read-the-old-ones-as-version-1">1. Version the envelope, and read the old ones as version 1</a></li><li class="l3"><a href="#2-refuse-what-this-build-cannot-know">2. Refuse what this build cannot know</a></li><li class="l3"><a href="#3-the-game-owns-its-payloads-migrations">3. The game owns its payload's migrations</a></li><li class="l3"><a href="#4-the-engine-owns-the-envelopes-migrations">4. The engine owns the envelope's migrations</a></li><li class="l3"><a href="#5-slots-say-what-a-saveload-screen-needs">5. Slots say what a Save/Load screen needs</a></li><li class="l3"><a href="#6-one-backup-and-only-one">6. One backup, and only one</a></li><li class="l3"><a href="#7-settings-get-the-same-envelope-with-engine-only-migrations">7. Settings get the same envelope, with engine-only migrations</a></li><li class="l2"><a href="#slicing">Slicing</a></li><li class="l2"><a href="#non-goals">Non-goals</a></li><li class="l2"><a href="#open-questions">Open questions</a></li></ul></nav></aside>
+</div>
+</body>
+</html>

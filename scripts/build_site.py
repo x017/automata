@@ -132,6 +132,7 @@ NAV: list[tuple[str, list[tuple[str, str]]]] = [
         ("contributor-map.md", "Contributor map"),
         ("api.md", "API design"),
         ("design/oberon.md", "Oberon design"),
+        ("design/saves.md", "Saves design"),
     ]),
 ]
 

@@ -126,7 +126,7 @@ tools this repo ships.
 
 ## M7. Shipping conveniences
 
-- ⬜ Save-slot versioning and migration.
+- ⬜ Save-slot versioning and migration (design in `docs/design/saves.md`).
 - ⬜ Localization for game text (UI and dialogue).
 - ⬜ An accessibility pass: subtitles, colorblind-safe UI, remappable
   everything.
