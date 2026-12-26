@@ -517,6 +517,9 @@ class Game(_core.Game):
         game._save = None
         game._settings = None
         game._save_error = None
+        # `run_scene` keeps saves through its script host (`SceneScripts`) and
+        # turns this off: one slot, one writer, and frames stay the engine's.
+        game._own_save = True
         return game
 
     def __init__(self, **_options: Any) -> None:
@@ -642,15 +645,18 @@ class Game(_core.Game):
         """
         fn = self._resolve_update(update)
         handlers = self._all_event_handlers()
-        save, settings = self.save, self.settings  # before on_start: it may migrate
+        # Before on_start: that is where a game declares its save version.
+        save, settings = (self.save, self.settings) if self._own_save else (None, None)
         if not self._started:
             self._started = True
             self.on_start()
 
         def tick(ctx: FrameContext) -> None:
             self._frame_scene = ctx.scene
-            save._tick(ctx.time.delta)
-            frame = _SavedFrame(ctx, save, settings)
+            frame: Any = ctx
+            if save is not None:
+                save._tick(ctx.time.delta)
+                frame = _SavedFrame(ctx, save, settings)
             # Steam's events before the frame, its batched sends after
             # (only once `automata.steam.init` connected).
             steam = _steam._CLIENT
@@ -668,7 +674,8 @@ class Game(_core.Game):
                 self._frame_scene = None
                 if steam is not None:
                     steam._flush()
-                self._persist(save, settings)
+                if save is not None:
+                    self._persist(save, settings)
 
         return super().run(tick, max_frames)
 
