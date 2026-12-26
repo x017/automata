@@ -719,18 +719,9 @@ mod tests {
         std::fs::write(path, wav).unwrap();
     }
 
-fn engine() -> AudioEngine {
-    let (manager, filter) = AudioEngine::silent_manager(44_100);
-    AudioEngine {
-        manager: Manager::Silent(manager),
-        sounds: HashMap::new(),
-        next_id: 1,
-        sample_rate: 44_100,
-        cache: HashMap::new(),
-        filter,
-        low_pass: None,
+    fn engine() -> AudioEngine {
+        AudioEngine::with_sample_rate(44_100)
     }
-}
 
     #[test]
     fn play_assigns_incrementing_ids() {
