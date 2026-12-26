@@ -27,6 +27,11 @@ crates/automata-python/python/automata/_core*.pyd
 /dist
 /android/engine/Cargo.lock
 
+# Coin Run's exports (README.md "Try Coin Run"): built where you want
+# them, never committed.
+/game.zip
+/game.apk
+
 # Web (web/README.md): the web crate's lockfile (CI resolves it from
 # crates.io), and the page CI and the exporter put together.
 /web/engine/Cargo.lock
