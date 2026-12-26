@@ -515,7 +515,10 @@ impl Ui {
         }
         self.assistant.stop_requested = true;
         if let Some(child) = &self.assistant.child {
-            let _ = child.lock().unwrap_or_else(|e| e.into_inner()).kill();
+            let _ = child
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .kill();
         }
     }
 
@@ -667,7 +670,9 @@ impl Ui {
         thread::spawn(move || {
             let code = loop {
                 let status = {
-                    let mut guard = child.lock().unwrap_or_else(|e| e.into_inner());
+                    let mut guard = child
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     guard.try_wait()
                 };
                 match status {
@@ -928,9 +933,7 @@ fn resume_argv(
             // The preset's trailing `-` (the stdin prompt) moves out;
             // attach flags stay in front of the word `resume`, as the
             // codex docs ask, and the turn rides as the last argument.
-            let Some(prompt) = argv.iter().rposition(|a| a.as_str() == "-") else {
-                return None;
-            };
+            let prompt = argv.iter().rposition(|a| a.as_str() == "-")?;
             argv.remove(prompt);
             argv.extend(["resume".to_string(), id.clone(), text.to_string()]);
             Some(text.to_string())
