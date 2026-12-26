@@ -41,6 +41,15 @@ for i, line in enumerate(lines):
             shown_binary = binary
         extra = 6 if "panicked at" in line else 1
         failures.extend(lines[i : i + extra])
+        if "panicked at" not in line:
+            # A compiler error names the file and line one or two lines down
+            # (`  --> crates/foo/src/bar.rs:71:9`). Without it an annotation
+            # says what broke but not where, and the log itself is out of
+            # reach from the sandbox.
+            for ahead in lines[i + 1 : i + 4]:
+                if ahead.lstrip().startswith("-->"):
+                    failures.append(ahead.strip())
+                    break
 if failures:
     summary = "\n".join(failures)[:4000]
     print(f"::notice title={name}.log failures::{enc(summary)}")
