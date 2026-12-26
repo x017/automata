@@ -3,6 +3,7 @@ player settings (standard library only, like the rest of script_api)."""
 
 import json
 import os
+import pathlib
 
 import pytest
 
@@ -243,14 +244,14 @@ def _coins_to_pennies(data):
     return data
 
 
-def test_an_old_slot_is_migrated_and_rewritten_once(tmp_path, monkeypatch):
-    monkeypatch.setattr(api, "_SAVE_VERSION", 2)
-    monkeypatch.setattr(api, "_SAVE_MIGRATIONS", {1: _coins_to_pennies})
+def test_an_old_slot_is_migrated_and_rewritten_once(tmp_path):
     path = tmp_path / "saves" / "saves" / "default.json"
     path.parent.mkdir(parents=True)
     path.write_text(json.dumps({"format": 1, "version": 1, "playtime": 2.0,
                                 "data": {"coins": 4}}))
     host, _, recs = _host(tmp_path)
+    host.ctx.save.on_migrate(1)(_coins_to_pennies)
+    host.ctx.save.version = 2
     assert host.ctx.save["pennies"] == 400
     _frame(host, recs)
     data = json.loads(path.read_text())
@@ -281,6 +282,209 @@ def test_settings_from_a_newer_build_are_read_but_not_overwritten(tmp_path):
     data = json.loads(path.read_text())
     assert data["version"] == api._SAVE_VERSION + 1 and data["volume"] == 0.25
     assert any("version" in message for _, message in host.backend.logs)
+
+
+def _fixture(name):
+    return pathlib.Path(__file__).parent / "fixtures" / "saves" / name
+
+
+def test_a_game_declares_its_version_and_slots_are_written_at_it(tmp_path):
+    host, _, recs = _host(tmp_path)
+    host.ctx.save.version = 3
+    host.ctx.save["k"] = 1
+    _frame(host, recs)
+    data = json.loads((tmp_path / "saves" / "saves" / "default.json").read_text())
+    assert data["version"] == 3
+    assert host.ctx.save.version == 3
+
+
+def test_a_games_migrations_run_in_order_and_the_slot_is_written_once(tmp_path):
+    path = tmp_path / "saves" / "saves" / "default.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"format": 1, "version": 1, "playtime": 1.0,
+                                "data": {"coins": 4}}))
+    host, _, recs = _host(tmp_path)
+    save = host.ctx.save
+    order = []
+
+    @save.on_migrate(1)
+    def from_v1(data):
+        order.append(1)
+        data["credits"] = data.pop("coins") * 100
+        return data
+
+    @save.on_migrate(2)
+    def from_v2(data):
+        order.append(2)
+        data["credits"] += 1
+        return data
+
+    save.version = 3
+
+    assert save["credits"] == 401
+    _frame(host, recs)
+    assert order == [1, 2]
+    data = json.loads(path.read_text())
+    assert data["version"] == 3 and data["data"] == {"credits": 401}
+    moved = [m for _, m in host.backend.logs if "moved from version 1 to 3" in m]
+    assert len(moved) == 1
+
+
+def test_a_step_that_returns_something_else_says_so_and_keeps_the_file(tmp_path):
+    path = tmp_path / "saves" / "saves" / "default.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"format": 1, "version": 1, "data": {"coins": 4}}))
+    host, _, recs = _host(tmp_path)
+
+    @host.ctx.save.on_migrate(1)
+    def broken(data):
+        return ["not", "a", "dict"]
+
+    host.ctx.save.version = 2
+    with pytest.raises(api.SaveError, match="not a dict"):
+        host.ctx.save["coins"]
+    assert json.loads(path.read_text())["version"] == 1  # untouched
+
+
+def test_a_version_no_step_covers_is_refused_not_guessed(tmp_path):
+    path = tmp_path / "saves" / "saves" / "default.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"format": 1, "version": 1, "data": {"coins": 4}}))
+    host, _, recs = _host(tmp_path)
+    host.ctx.save.version = 3  # neither 1 -> 2 nor 2 -> 3 is registered
+    with pytest.raises(api.SaveError, match="no migration"):
+        host.ctx.save["coins"]
+
+
+def test_a_game_reading_down_a_newer_slot_is_refused(tmp_path):
+    path = tmp_path / "saves" / "saves" / "default.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"format": 1, "version": 5, "data": {"coins": 4}}))
+    host, _, _ = _host(tmp_path)
+    host.ctx.save.version = 2
+    with pytest.raises(api.SaveError, match="update the game"):
+        host.ctx.save["coins"]
+
+
+def test_the_envelopes_step_runs_before_the_games_and_only_once(tmp_path, monkeypatch):
+    order = []
+
+    def envelope_step(data):
+        order.append("envelope")
+        return data
+
+    monkeypatch.setattr(api, "_SAVE_VERSION", 2)
+    monkeypatch.setattr(api, "_SAVE_MIGRATIONS", {1: envelope_step})
+    path = tmp_path / "saves" / "saves" / "default.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"format": 1, "version": 1, "data": {"coins": 4}}))
+    host, _, recs = _host(tmp_path)
+
+    @host.ctx.save.on_migrate(1)
+    def game_step(data):
+        order.append("game")
+        data["credits"] = data.pop("coins")
+        return data
+
+    host.ctx.save.version = 2
+    assert host.ctx.save["credits"] == 4
+    # The envelope's own step is the engine's (fixed table), the payload's is
+    # the game's, and neither runs twice.
+    assert order == ["envelope", "game"]
+
+
+def test_the_envelope_counts_its_own_versions_apart_from_the_games(tmp_path, monkeypatch):
+    def envelope_step(data):
+        data.setdefault("envelope", 0)
+        return data
+
+    monkeypatch.setattr(api, "_SAVE_VERSION", 2)
+    monkeypatch.setattr(api, "_SAVE_MIGRATIONS", {1: envelope_step})
+    path = tmp_path / "saves" / "saves" / "default.json"
+    path.parent.mkdir(parents=True)
+    # A game at version 5, saved before the engine's envelope reached 2: the
+    # engine's step still has to run, though the number is already above it.
+    path.write_text(json.dumps({"format": 1, "version": 5, "data": {"coins": 4}}))
+    host, _, recs = _host(tmp_path)
+    host.ctx.save.version = 5
+
+    assert host.ctx.save["coins"] == 4
+    _frame(host, recs)
+    written = json.loads(path.read_text())
+    assert written["engine"] == 2 and written["version"] == 5
+    moved = [m for _, m in host.backend.logs if "envelope moved from version 1 to 2" in m]
+    assert len(moved) == 1
+
+
+def test_a_slot_from_a_newer_engine_build_is_refused(tmp_path):
+    path = tmp_path / "saves" / "saves" / "default.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"format": 1, "engine": 9, "version": 1, "data": {}}))
+    host, _, _ = _host(tmp_path)
+    with pytest.raises(api.SaveError, match="newer build"):
+        host.ctx.save["coins"]
+
+
+def test_a_version_one_slot_migrates_to_the_checked_in_version_two_one(tmp_path):
+    """The pair of real slots a migration has to carry: Coin Run's save before
+    and after ``best`` became ``best_run`` (fixtures/saves/coin_run-v{1,2})."""
+    saves = tmp_path / "saves" / "saves"
+    saves.mkdir(parents=True)
+    (saves / "default.json").write_text(_fixture("coin_run-v1.json").read_text())
+    host, _, recs = _host(tmp_path)
+
+    @host.ctx.save.on_migrate(1)
+    def from_v1(data):
+        data["best_run"] = data.pop("best", 0)
+        return data
+
+    host.ctx.save.version = 2
+    assert host.ctx.save["best_run"] == 7
+
+    _frame(host, recs)
+    migrated = json.loads((saves / "default.json").read_text())
+    expected = json.loads(_fixture("coin_run-v2.json").read_text())
+    assert migrated["version"] == expected["version"] == 2
+    assert migrated["data"] == expected["data"]
+    # The playtime carries over the migration; the frame that rewrote the
+    # slot adds its own delta on top of it.
+    assert migrated["playtime"] >= expected["playtime"]
+
+
+def test_an_at_game_gets_ctx_save_and_settings(tmp_path):
+    import automata as at
+
+    seen = {}
+
+    class Game(at.Game):
+        headless = True
+
+        def on_start(self):
+            self.save.version = 2
+
+            @self.save.on_migrate(1)
+            def from_v1(data):
+                data["credits"] = data.pop("coins", 0) * 100
+                return data
+
+            self.settings.volume = 0.3
+
+        def on_update(self, ctx):
+            seen["credits"] = ctx.save.get("credits", 0)
+            seen["volume"] = ctx.settings.volume
+            ctx.save["runs"] = ctx.save.get("runs", 0) + 1
+            ctx.quit()
+
+    folder = tmp_path / "userdata"  # slots live in <save_dir>/saves
+    slots = folder / "saves"
+    slots.mkdir(parents=True)
+    (slots / "default.json").write_text(json.dumps({"format": 1, "version": 1,
+                                                    "data": {"coins": 2}}))
+    Game(save_dir=str(folder)).run()
+    assert seen == {"credits": 200, "volume": 0.3}
+    data = json.loads((slots / "default.json").read_text())
+    assert data["version"] == 2 and data["data"] == {"credits": 200, "runs": 1}
+    assert json.loads((folder / "settings.json").read_text())["volume"] == 0.3
 
 
 def test_volume_and_graphics_apply_and_persist(tmp_path):

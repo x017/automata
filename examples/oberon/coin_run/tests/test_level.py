@@ -127,8 +127,37 @@ def test_the_best_run_is_remembered(tmp_path):
     for _ in range(2):
         at.run_scene(str(tmp_path / "level.ron"), headless=True, max_frames=20,
                      save_dir=str(saves))
-    data = json.loads((saves / "saves" / "default.json").read_text())["data"]
-    assert data == {"best": 1, "coins_ever": 2}
+    slot = json.loads((saves / "saves" / "default.json").read_text())
+    assert slot["version"] == 2  # what rules.py declares
+    assert slot["data"] == {"best_run": 1, "coins_ever": 2}
+
+
+def test_a_save_from_before_the_rename_is_carried_over(tmp_path):
+    """The first release kept the best run as ``best``: reading one of those
+    slots migrates it (rules.py's ``on_migrate``) instead of losing it."""
+    import json
+    import shutil
+
+    shutil.copytree(os.path.join(GAME, "scripts"), tmp_path / "scripts")
+    original = list(build_level.COINS)
+    build_level.COINS[0] = (0, 1.0, 0)  # a coin right where the player starts
+    try:
+        build_level.build().save(str(tmp_path / "level.ron"))
+    finally:
+        build_level.COINS[:] = original
+    saves = tmp_path / "saves" / "saves"
+    saves.mkdir(parents=True)
+    (saves / "default.json").write_text(json.dumps({
+        "format": 1, "version": 1, "playtime": 60.0,
+        "data": {"best": 9, "coins_ever": 20}}))
+
+    at.run_scene(str(tmp_path / "level.ron"), headless=True, max_frames=20,
+                 save_dir=str(tmp_path / "saves"))
+
+    slot = json.loads((saves / "default.json").read_text())
+    assert slot["version"] == 2
+    assert slot["data"]["best_run"] == 9  # carried over, not reset
+    assert slot["data"]["coins_ever"] == 21  # 20, plus the coin collected
 
 
 # --------------------------------------------------------------------------

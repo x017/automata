@@ -63,6 +63,7 @@ Subclassing (OOP) style:
 levels as classes (see docs/api.md and examples/python/oop_platformer.py).
 """
 
+import sys
 from typing import Any, Callable, Dict, List, Optional, Tuple, TypeVar, Union, cast
 
 # `__new__` returns the class being constructed; without this every
@@ -479,6 +480,11 @@ class Game(_core.Game):
     clear_color: Optional[Tuple[float, float, float, float]] = None
     graphics: Optional[GraphicsQuality] = None
     fixed_delta: Optional[float] = None
+    #: The player's user-data folder: ``ctx.save``'s slots go in
+    #: ``<save_dir>/saves`` and ``ctx.settings`` in ``<save_dir>/settings.json``.
+    #: ``None`` (the default) uses the folder named after ``title``, where an
+    #: exported game puts them. Tests pass a ``tmp_path``.
+    save_dir: Optional[str] = None
 
     _CONFIG_KEYS = (
         "title",
@@ -494,6 +500,7 @@ class Game(_core.Game):
     )
 
     def __new__(cls: type[_GameT], **kwargs: Any) -> _GameT:
+        save_dir = kwargs.pop("save_dir", None)
         config: Dict[str, Any] = {}
         for key in cls._CONFIG_KEYS:
             value = kwargs.pop(key, getattr(cls, key, None))
@@ -504,7 +511,13 @@ class Game(_core.Game):
         if kwargs and cls is Game:
             unknown = ", ".join(sorted(kwargs))
             raise TypeError(f"unknown Game options: {unknown}")
-        return cast(_GameT, super().__new__(cls, **config))
+        game = cast(_GameT, super().__new__(cls, **config))
+        # Not an engine option: it is where this class keeps ctx.save.
+        game._save_dir = save_dir if save_dir is not None else getattr(cls, "save_dir", None)
+        game._save = None
+        game._settings = None
+        game._save_error = None
+        return game
 
     def __init__(self, **_options: Any) -> None:
         # Construction happened in __new__; the options arrive here too and
@@ -513,6 +526,43 @@ class Game(_core.Game):
         self._event_handlers: Dict[str, List[EventFn]] = {}
         self._started = False
         self._frame_scene: Optional[SceneView] = None
+
+    @property
+    def save(self) -> Any:
+        """The game's save slot — the same object frames get as ``ctx.save``.
+
+        Set ``self.save.version`` and register ``@self.save.on_migrate(1)`` in
+        `on_start`, before the first frame reads a slot; the engine's own
+        envelope migrations run first either way.
+        """
+        self._open_store()
+        return self._save
+
+    @property
+    def settings(self) -> Any:
+        """The player's settings (``ctx.settings``), kept beside the slots."""
+        self._open_store()
+        return self._settings
+
+    def _open_store(self) -> None:
+        """Builds the save slot and settings once, where `save_dir` says."""
+        if self._save is not None:
+            return
+        from . import script_api as api  # here: script_api imports this module
+
+        folder = self._save_dir
+        if folder is None:
+            folder = api.user_data_dir(self.title or "AUTOMATA game")
+
+        def log(level: str, message: str) -> None:
+            print(f"automata: {level}: {message}", file=sys.stderr)
+
+        store = api._Store(folder, log)
+        preset = getattr(self.graphics, "value", self.graphics) or "high"
+        self._save = api.SaveData(store)
+        # `Settings` asks this for the engine's current preset; the engine
+        # applies what `graphics` configured, so that name is the answer.
+        self._settings = api.Settings(store, lambda: preset)
 
     def load_scene(self, scene: "_core.Scene") -> None:
         """Replaces the world with the entities of `scene`.
@@ -592,12 +642,15 @@ class Game(_core.Game):
         """
         fn = self._resolve_update(update)
         handlers = self._all_event_handlers()
+        save, settings = self.save, self.settings  # before on_start: it may migrate
         if not self._started:
             self._started = True
             self.on_start()
 
         def tick(ctx: FrameContext) -> None:
             self._frame_scene = ctx.scene
+            save._tick(ctx.time.delta)
+            frame = _SavedFrame(ctx, save, settings)
             # Steam's events before the frame, its batched sends after
             # (only once `automata.steam.init` connected).
             steam = _steam._CLIENT
@@ -606,7 +659,7 @@ class Game(_core.Game):
             if steam is not None:
                 steam._frame()
             try:
-                fn(ctx)
+                fn(frame)
                 for name, callbacks in handlers.items():
                     for payload in ctx.events.read(name):
                         for callback in callbacks:
@@ -615,8 +668,41 @@ class Game(_core.Game):
                 self._frame_scene = None
                 if steam is not None:
                     steam._flush()
+                self._persist(save, settings)
 
         return super().run(tick, max_frames)
+
+    def _persist(self, save: Any, settings: Any) -> None:
+        """Writes changed saves and settings; a failure is logged once per
+        distinct error, never raised into the frame (see `run`)."""
+        try:
+            save._flush()
+            settings._flush()
+            self._save_error = None
+        except OSError as exc:
+            message = f"couldn't save to {self._save_dir}: {exc}"
+            if message != self._save_error:
+                self._save_error = message
+                print(f"automata: warn: {message}", file=sys.stderr)
+
+
+class _SavedFrame:
+    """What an `at.Game` update callback receives: the engine's frame context
+    with the game's `save` and `settings` attached — the same objects
+    behaviour scripts get as ``ctx.save`` and ``ctx.settings``."""
+
+    __slots__ = ("_frame", "save", "settings")
+
+    def __init__(self, frame: FrameContext, save: Any, settings: Any) -> None:
+        self._frame = frame
+        self.save = save
+        self.settings = settings
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._frame, name)
+
+    def __repr__(self) -> str:
+        return f"FrameContext({self._frame!r}, save={self.save!r})"
 
 
 from . import steam as _steam  # noqa: E402
