@@ -23067,12 +23067,23 @@ into "the last good save still works".
 `script_api.py` because the engine owns every key, so a renamed preset or
 binding spelling heals without the game's help.
 
+### 8. One `SaveData` for both loops, so versioning happens once
+
+`at.Game`'s frames are handed a different context: the pyo3 `FrameContext`
+(`crates/automata-python/src/context.rs`), which carries `resources` but no
+`save` — that is why the object-oriented loop cannot save today. Slice B
+gives it one that *is* `script_api.SaveData` (built over the same save
+store), not a second implementation: a slot written by an `at.Game` game
+and one written by a script-per-entity game are then byte-identical, both
+envelopes get the same `version` and refusal rules, and the migration chain
+has exactly one home. `ctx.settings` follows for the same reason.
+
 ## Slicing
 
 | Slice | Contents | Rust? | Verifiable here? |
 |---|---|---|---|
 | **A** | Envelope `version`, refuse-newer, the engine's migration table, `.bak` write + fallback, `playtime`/`scene` in the envelope and `SaveSlot`, tests for all of it | no (Python) | CI only |
-| **B** | Game-facing migrations: `ctx.save.version`, `on_migrate`, run-once-then-rewrite, the log line, fixture saves per version, and Coin Run migrated for real (`best` → `best_run`) | no | CI only |
+| **B** | Game-facing migrations: `ctx.save.version`, `on_migrate`, run-once-then-rewrite, the log line, fixture saves per version, and Coin Run migrated for real (`best` → `best_run`) — plus `ctx.save` on the object-oriented `at.Game` loop, so versioning reaches every game and not only script-per-entity ones | no | CI only |
 | **C** | Thumbnails written beside the slot, Oberon's Save/Load page (slot list with playtime and picture, delete, overwrite confirm), `docs/wiki` pages and the site rebuild | yes (`crates/oberon`) | CI only |
 
 Slice A alone fixes losses 1 and 2 for engine-shaped changes and makes
@@ -23095,16 +23106,14 @@ refreshing the copy in the same PR.
   diffable, hand-inspectable and the format players' files already use.
 - **No downward migration.** An older build refuses a newer save, by
   design, and says so.
-- **No `at.Game` saves here.** The object-oriented loop still has no
-  `ctx.save` at all (ROADMAP C3 notes it); that gap is separate from
-  versioning and is not folded in silently.
 
 ## Open questions
 
-1. **`at.Game` parity.** Do games on the OO loop get `ctx.save` in slice
-   B, or does that stay its own item? It is the difference between "saves
-   are versioned" and "every game can save".
-2. **Player-facing slot names.** Is `"1"`/`"auto"` enough for M7, or do
+1. **Player-facing slot names.** Is `"1"`/`"auto"` enough for M7, or do
    slots need a typed label and a reorder?
-3. **Thumbnail cadence.** Written on every flush (a readback per save) or
+2. **Thumbnail cadence.** Written on every flush (a readback per save) or
    only when the game asks with `ctx.save.thumbnail()`?
+
+*Settled:* `at.Game` parity (the OO loop has no `ctx.save` at all today)
+ships in slice B rather than as a separate item — "saves are versioned"
+should not quietly mean "for script-per-entity games only".

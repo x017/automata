@@ -142,8 +142,17 @@ into "the last good save still works".</p>
 <p><code>settings.json</code> carries a <code>version</code> too. Its migrations are fixed in
 <code>script_api.py</code> because the engine owns every key, so a renamed preset or
 binding spelling heals without the game's help.</p>
+<h3 id="8-one-savedata-for-both-loops-so-versioning-happens-once">8. One <code>SaveData</code> for both loops, so versioning happens once<a class="anchor" href="#8-one-savedata-for-both-loops-so-versioning-happens-once" aria-label="Link to this section">#</a></h3>
+<p><code>at.Game</code>'s frames are handed a different context: the pyo3 <code>FrameContext</code>
+(<code>crates/automata-python/src/context.rs</code>), which carries <code>resources</code> but no
+<code>save</code> — that is why the object-oriented loop cannot save today. Slice B
+gives it one that <em>is</em> <code>script_api.SaveData</code> (built over the same save
+store), not a second implementation: a slot written by an <code>at.Game</code> game
+and one written by a script-per-entity game are then byte-identical, both
+envelopes get the same <code>version</code> and refusal rules, and the migration chain
+has exactly one home. <code>ctx.settings</code> follows for the same reason.</p>
 <h2 id="slicing">Slicing<a class="anchor" href="#slicing" aria-label="Link to this section">#</a></h2>
-<div class="table"><table><thead><tr><th>Slice</th><th>Contents</th><th>Rust?</th><th>Verifiable here?</th></tr></thead><tbody><tr><td><strong>A</strong></td><td>Envelope <code>version</code>, refuse-newer, the engine's migration table, <code>.bak</code> write + fallback, <code>playtime</code>/<code>scene</code> in the envelope and <code>SaveSlot</code>, tests for all of it</td><td>no (Python)</td><td>CI only</td></tr><tr><td><strong>B</strong></td><td>Game-facing migrations: <code>ctx.save.version</code>, <code>on_migrate</code>, run-once-then-rewrite, the log line, fixture saves per version, and Coin Run migrated for real (<code>best</code> → <code>best_run</code>)</td><td>no</td><td>CI only</td></tr><tr><td><strong>C</strong></td><td>Thumbnails written beside the slot, Oberon's Save/Load page (slot list with playtime and picture, delete, overwrite confirm), <code>docs/wiki</code> pages and the site rebuild</td><td>yes (<code>crates/oberon</code>)</td><td>CI only</td></tr></tbody></table></div>
+<div class="table"><table><thead><tr><th>Slice</th><th>Contents</th><th>Rust?</th><th>Verifiable here?</th></tr></thead><tbody><tr><td><strong>A</strong></td><td>Envelope <code>version</code>, refuse-newer, the engine's migration table, <code>.bak</code> write + fallback, <code>playtime</code>/<code>scene</code> in the envelope and <code>SaveSlot</code>, tests for all of it</td><td>no (Python)</td><td>CI only</td></tr><tr><td><strong>B</strong></td><td>Game-facing migrations: <code>ctx.save.version</code>, <code>on_migrate</code>, run-once-then-rewrite, the log line, fixture saves per version, and Coin Run migrated for real (<code>best</code> → <code>best_run</code>) — plus <code>ctx.save</code> on the object-oriented <code>at.Game</code> loop, so versioning reaches every game and not only script-per-entity ones</td><td>no</td><td>CI only</td></tr><tr><td><strong>C</strong></td><td>Thumbnails written beside the slot, Oberon's Save/Load page (slot list with playtime and picture, delete, overwrite confirm), <code>docs/wiki</code> pages and the site rebuild</td><td>yes (<code>crates/oberon</code>)</td><td>CI only</td></tr></tbody></table></div>
 <p>Slice A alone fixes losses 1 and 2 for engine-shaped changes and makes
 the slots listable; B gives games the same power; C is the screen that
 uses them.</p>
@@ -157,20 +166,19 @@ game's business; <code>ctx.save</code> is data and <code>ctx.world.save</code> i
 engine-provided shortcut. Inventing a second, engine-shaped save would
 fight the first.</li><li><strong>No cloud-sync work.</strong> Steam Auto-Cloud already points at <code>saves/</code>.</li><li><strong>No compression, encryption or binary format.</strong> JSON stays: it is
 diffable, hand-inspectable and the format players' files already use.</li><li><strong>No downward migration.</strong> An older build refuses a newer save, by
-design, and says so.</li><li><strong>No <code>at.Game</code> saves here.</strong> The object-oriented loop still has no
-<code>ctx.save</code> at all (ROADMAP C3 notes it); that gap is separate from
-versioning and is not folded in silently.</li></ul>
+design, and says so.</li></ul>
 <h2 id="open-questions">Open questions<a class="anchor" href="#open-questions" aria-label="Link to this section">#</a></h2>
-<ol><li><strong><code>at.Game</code> parity.</strong> Do games on the OO loop get <code>ctx.save</code> in slice
-B, or does that stay its own item? It is the difference between "saves
-are versioned" and "every game can save".</li><li><strong>Player-facing slot names.</strong> Is <code>&quot;1&quot;</code>/<code>&quot;auto&quot;</code> enough for M7, or do
+<ol><li><strong>Player-facing slot names.</strong> Is <code>&quot;1&quot;</code>/<code>&quot;auto&quot;</code> enough for M7, or do
 slots need a typed label and a reorder?</li><li><strong>Thumbnail cadence.</strong> Written on every flush (a readback per save) or
 only when the game asks with <code>ctx.save.thumbnail()</code>?</li></ol>
+<p><em>Settled:</em> <code>at.Game</code> parity (the OO loop has no <code>ctx.save</code> at all today)
+ships in slice B rather than as a separate item — "saves are versioned"
+should not quietly mean "for script-per-entity games only".</p>
     </article>
     <footer class="pager"><a class="prev" href="oberon-design.html"><small>Previous</small>Oberon design</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/design/saves.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#ground-truth-what-already-exists">Ground truth (what already exists)</a></li><li class="l2"><a href="#what-goes-wrong-without-a-version">What goes wrong without a version</a></li><li class="l2"><a href="#decisions">Decisions</a></li><li class="l3"><a href="#1-version-the-envelope-and-read-the-old-ones-as-version-1">1. Version the envelope, and read the old ones as version 1</a></li><li class="l3"><a href="#2-refuse-what-this-build-cannot-know">2. Refuse what this build cannot know</a></li><li class="l3"><a href="#3-the-game-owns-its-payloads-migrations">3. The game owns its payload's migrations</a></li><li class="l3"><a href="#4-the-engine-owns-the-envelopes-migrations">4. The engine owns the envelope's migrations</a></li><li class="l3"><a href="#5-slots-say-what-a-saveload-screen-needs">5. Slots say what a Save/Load screen needs</a></li><li class="l3"><a href="#6-one-backup-and-only-one">6. One backup, and only one</a></li><li class="l3"><a href="#7-settings-get-the-same-envelope-with-engine-only-migrations">7. Settings get the same envelope, with engine-only migrations</a></li><li class="l2"><a href="#slicing">Slicing</a></li><li class="l2"><a href="#non-goals">Non-goals</a></li><li class="l2"><a href="#open-questions">Open questions</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#ground-truth-what-already-exists">Ground truth (what already exists)</a></li><li class="l2"><a href="#what-goes-wrong-without-a-version">What goes wrong without a version</a></li><li class="l2"><a href="#decisions">Decisions</a></li><li class="l3"><a href="#1-version-the-envelope-and-read-the-old-ones-as-version-1">1. Version the envelope, and read the old ones as version 1</a></li><li class="l3"><a href="#2-refuse-what-this-build-cannot-know">2. Refuse what this build cannot know</a></li><li class="l3"><a href="#3-the-game-owns-its-payloads-migrations">3. The game owns its payload's migrations</a></li><li class="l3"><a href="#4-the-engine-owns-the-envelopes-migrations">4. The engine owns the envelope's migrations</a></li><li class="l3"><a href="#5-slots-say-what-a-saveload-screen-needs">5. Slots say what a Save/Load screen needs</a></li><li class="l3"><a href="#6-one-backup-and-only-one">6. One backup, and only one</a></li><li class="l3"><a href="#7-settings-get-the-same-envelope-with-engine-only-migrations">7. Settings get the same envelope, with engine-only migrations</a></li><li class="l3"><a href="#8-one-savedata-for-both-loops-so-versioning-happens-once">8. One SaveData for both loops, so versioning happens once</a></li><li class="l2"><a href="#slicing">Slicing</a></li><li class="l2"><a href="#non-goals">Non-goals</a></li><li class="l2"><a href="#open-questions">Open questions</a></li></ul></nav></aside>
 </div>
 </body>
 </html>
