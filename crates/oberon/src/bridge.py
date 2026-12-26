@@ -926,6 +926,9 @@ class Runner:
             internal_files=[__file__],
             save_dir=self.save_dir,
             store=store,
+            # The scene's file, so a slot can say where it was written. Oberon
+            # sets OBERON_SCENE once its Save/Load page needs to list slots.
+            scene=os.environ.get("OBERON_SCENE"),
         )
         # build.ron's touch controls, which Oberon passes in.
         touch = os.environ.get("OBERON_TOUCH_CONTROLS")

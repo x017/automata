@@ -935,6 +935,7 @@ class SceneScripts:
         self._touch = touch_controls
         root = api.project_root(self.base)
         rel = os.path.relpath(self.scene_path, root) if self.scene_path else "scene"
+        self.scene_rel = rel
         self.replays = api.Replays(self.backend, _runner_name(), self.base, rel,
                                    folder=replay_dir, save_dir=save_dir, windowed=windowed)
         self._frame = 0
@@ -945,7 +946,8 @@ class SceneScripts:
         """A fresh script host for a run (over, for `playback`)."""
         store = self.replays.new_run(playback)
         host = api.ScriptHost(self.backend, self.backend.keys, on_error="raise",
-                              save_dir=self._save_dir, touch_controls=self._touch, store=store)
+                              save_dir=self._save_dir, touch_controls=self._touch, store=store,
+                              scene=self.scene_rel)
         self.replays.attach(host)
         self._frame = 0
         self._elapsed_ns = 0

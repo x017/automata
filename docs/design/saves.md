@@ -154,18 +154,19 @@ has exactly one home. `ctx.settings` follows for the same reason.
 
 | Slice | Contents | Rust? | Verifiable here? |
 |---|---|---|---|
-| **A** | Envelope `version`, refuse-newer, the engine's migration table, `.bak` write + fallback, `playtime`/`scene` in the envelope and `SaveSlot`, tests for all of it | no (Python) | CI only |
+| **A** | Envelope `version`, refuse-newer, the engine's migration table, `.bak` write + fallback, `playtime`/`scene` in the envelope and `SaveSlot`, the same version and refusal for `settings.json`, tests for all of it | no (Python) | CI only |
 | **B** | Game-facing migrations: `ctx.save.version`, `on_migrate`, run-once-then-rewrite, the log line, fixture saves per version, and Coin Run migrated for real (`best` → `best_run`) — plus `ctx.save` on the object-oriented `at.Game` loop, so versioning reaches every game and not only script-per-entity ones | no | CI only |
-| **C** | Thumbnails written beside the slot, Oberon's Save/Load page (slot list with playtime and picture, delete, overwrite confirm), `docs/wiki` pages and the site rebuild | yes (`crates/oberon`) | CI only |
+| **C** | Thumbnails written beside the slot, Oberon's Save/Load page (slot list with playtime and picture, delete, overwrite confirm) and the `OBERON_SCENE` the bridge already reads, `docs/wiki` pages and the site rebuild | yes (`crates/oberon`) | CI only |
 
 Slice A alone fixes losses 1 and 2 for engine-shaped changes and makes
 the slots listable; B gives games the same power; C is the screen that
 uses them.
 
 **Note for implementers:** `tools/puck/tests/data/automata/script_api.py`
-is a copy of the engine's script API and `keys.rs` `include_str!`s the
-original for its keyboard table — touching `script_api.py` means
-refreshing the copy in the same PR.
+is a hand-written stub (52 lines of signatures) for Puck's tests, not a
+copy, so it needs nothing from a save change; `keys.rs` `include_str!`s the
+real module for its keyboard table, and the page under `docs/site` is
+rebuilt with `scripts/build_site.py`.
 
 ## Non-goals
 
