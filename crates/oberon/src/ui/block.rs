@@ -78,7 +78,7 @@ pub(super) fn along_axis(origin: Vec3, axis: Vec3, ray_o: Vec3, ray_d: Vec3) -> 
     let (a, b, c) = (axis.dot(axis), axis.dot(ray_d), ray_d.dot(ray_d));
     let (d, e) = (axis.dot(w), ray_d.dot(w));
     let den = a * c - b * b;
-    (den.abs() > 1e-6).then(|| (b * e - c * d) / den)
+    (den.abs() > 1e-6).then_some((b * e - c * d) / den)
 }
 
 /// Draws a block's face handles: small squares in the axis colours, the
