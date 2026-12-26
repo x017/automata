@@ -5703,7 +5703,18 @@ attach on, no command, no arguments). The values live in your
 
 A turn is one-shot: Send starts the command, the panel streams its
 output until the command exits, and only then does Send work again.
-While a turn runs the button reads `…`.
+While a turn runs the same button reads **Stop** — press it to kill
+the command and the panel notes `stopped`.
+
+Turns stay in one conversation. The first Send tells Claude Code to
+run under a session id of ours (`--session-id`) and every later turn
+resumes it (`--resume`); Codex hands its `session id:` back on the
+stderr header and the next turn continues with
+`codex exec … resume <id> <text>`. The id lives with the panel, so
+the thread survives closing and reopening the tab, and it is dropped
+when the command or the project folder changes — or when a run
+fails, since a failed run may have left nothing to resume. Any other
+CLI runs one-shot, exactly as before.
 
 ## What the agent can do today
 
@@ -5719,8 +5730,20 @@ agent the project, scene, script, run and test tools plus the
 scene through the link, the panel notes it when the turn ends:
 `2 edits — Ctrl+Z`.
 
-What's left from the design: session resume across panel open/close
-and a Stop button are slice C.
+## Stopping, finding, copying
+
+The toolbar above the log holds **Find** and **Copy**:
+
+- **Find** opens a filter field. The log then shows only the lines
+  containing what you type (case-insensitive), with a `3 of 17`
+  count next to the field; press **Find** again — or clear the
+  field — to bring the whole log back.
+- **Copy** puts the lines currently shown — everything, or just the
+  filtered ones — on the system clipboard, and the button says
+  `Copied` for a moment.
+
+The message field keeps your draft, and the log keeps the latest
+500 lines; scroll with the wheel.
 
 ## Safety
 
@@ -5752,7 +5775,7 @@ and a Stop button are slice C.
   stdout when they are not attached to a terminal. One-shot modes
   (like `claude -p`) print when they finish; that is expected.
 - **The turn seems stuck** — the command has not exited yet; the
-  panel streams lines as they come. Slice C adds a Stop button.
+  panel streams lines as they come. Press **Stop** to kill it.
 
 ## See also
 

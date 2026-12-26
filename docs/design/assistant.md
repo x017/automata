@@ -1,7 +1,6 @@
 # The In-Editor Assistant — Design Document
 
-**Status:** shipped — slice A (PR #12) and slice B on main; slice C
-(session resume, stop, polish) still to come
+**Status:** shipped — slices A (PR #12), B (PR #13) and C on main
 
 MAGNUS M6, second bullet: *"An in-editor assistant that can see the
 scene and act through the editor link."* Puck already gives external
@@ -114,7 +113,10 @@ review.
 3. **Turn model:** one-shot per message (`-p`-style, simple, robust)
    vs keeping a long-lived interactive process (richer, but every CLI
    has its own stdin dialect). Proposal: **one-shot turns with the
-   CLI's resume flag**, revisit in slice C.
+   CLI's resume flag**, revisit in slice C. *Resolved in slice C:
+   one-shot turns chained with the resume flags — claude
+   `--session-id`/`--resume`, codex `exec resume` — no long-lived
+   process.*
 4. **How much scene in the preamble:** selection + counts only, or a
    depth-limited tree? Proposal: **counts + selection + depth-2 tree,
    capped at ~40 lines.**
