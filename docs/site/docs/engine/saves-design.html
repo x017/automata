@@ -152,14 +152,15 @@ and one written by a script-per-entity game are then byte-identical, both
 envelopes get the same <code>version</code> and refusal rules, and the migration chain
 has exactly one home. <code>ctx.settings</code> follows for the same reason.</p>
 <h2 id="slicing">Slicing<a class="anchor" href="#slicing" aria-label="Link to this section">#</a></h2>
-<div class="table"><table><thead><tr><th>Slice</th><th>Contents</th><th>Rust?</th><th>Verifiable here?</th></tr></thead><tbody><tr><td><strong>A</strong></td><td>Envelope <code>version</code>, refuse-newer, the engine's migration table, <code>.bak</code> write + fallback, <code>playtime</code>/<code>scene</code> in the envelope and <code>SaveSlot</code>, tests for all of it</td><td>no (Python)</td><td>CI only</td></tr><tr><td><strong>B</strong></td><td>Game-facing migrations: <code>ctx.save.version</code>, <code>on_migrate</code>, run-once-then-rewrite, the log line, fixture saves per version, and Coin Run migrated for real (<code>best</code> → <code>best_run</code>) — plus <code>ctx.save</code> on the object-oriented <code>at.Game</code> loop, so versioning reaches every game and not only script-per-entity ones</td><td>no</td><td>CI only</td></tr><tr><td><strong>C</strong></td><td>Thumbnails written beside the slot, Oberon's Save/Load page (slot list with playtime and picture, delete, overwrite confirm), <code>docs/wiki</code> pages and the site rebuild</td><td>yes (<code>crates/oberon</code>)</td><td>CI only</td></tr></tbody></table></div>
+<div class="table"><table><thead><tr><th>Slice</th><th>Contents</th><th>Rust?</th><th>Verifiable here?</th></tr></thead><tbody><tr><td><strong>A</strong></td><td>Envelope <code>version</code>, refuse-newer, the engine's migration table, <code>.bak</code> write + fallback, <code>playtime</code>/<code>scene</code> in the envelope and <code>SaveSlot</code>, the same version and refusal for <code>settings.json</code>, tests for all of it</td><td>no (Python)</td><td>CI only</td></tr><tr><td><strong>B</strong></td><td>Game-facing migrations: <code>ctx.save.version</code>, <code>on_migrate</code>, run-once-then-rewrite, the log line, fixture saves per version, and Coin Run migrated for real (<code>best</code> → <code>best_run</code>) — plus <code>ctx.save</code> on the object-oriented <code>at.Game</code> loop, so versioning reaches every game and not only script-per-entity ones</td><td>no</td><td>CI only</td></tr><tr><td><strong>C</strong></td><td>Thumbnails written beside the slot, Oberon's Save/Load page (slot list with playtime and picture, delete, overwrite confirm) and the <code>OBERON_SCENE</code> the bridge already reads, <code>docs/wiki</code> pages and the site rebuild</td><td>yes (<code>crates/oberon</code>)</td><td>CI only</td></tr></tbody></table></div>
 <p>Slice A alone fixes losses 1 and 2 for engine-shaped changes and makes
 the slots listable; B gives games the same power; C is the screen that
 uses them.</p>
 <p><strong>Note for implementers:</strong> <code>tools/puck/tests/data/automata/script_api.py</code>
-is a copy of the engine's script API and <code>keys.rs</code> <code>include_str!</code>s the
-original for its keyboard table — touching <code>script_api.py</code> means
-refreshing the copy in the same PR.</p>
+is a hand-written stub (52 lines of signatures) for Puck's tests, not a
+copy, so it needs nothing from a save change; <code>keys.rs</code> <code>include_str!</code>s the
+real module for its keyboard table, and the page under <code>docs/site</code> is
+rebuilt with <code>scripts/build_site.py</code>.</p>
 <h2 id="non-goals">Non-goals<a class="anchor" href="#non-goals" aria-label="Link to this section">#</a></h2>
 <ul><li><strong>No automatic world or entity snapshot.</strong> What a save holds stays the
 game's business; <code>ctx.save</code> is data and <code>ctx.world.save</code> is the one

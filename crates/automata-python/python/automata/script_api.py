@@ -80,6 +80,7 @@ import numbers
 import os
 import random
 import re
+import shutil
 import sys
 import time
 import traceback
@@ -10945,6 +10946,15 @@ MOUSE_BINDINGS = {"mouse_left": "left", "mouse_right": "right", "mouse_middle": 
 GRAPHICS_PRESETS = ("low", "medium", "high", "ultra", "beautiful")
 
 _SAVE_FORMAT = 1
+#: The save version this build writes, and the newest it reads. A slot from a
+#: newer build is refused outright (:class:`SaveError`) rather than read with
+#: half its fields missing. An envelope change bumps this and adds the step
+#: below that upgrades the version before it.
+_SAVE_VERSION = 1
+#: Envelope migrations, keyed by the version they upgrade *from*: each takes a
+#: slot's ``data`` dict and returns it in the next version. The payload (game)
+#: migrations come later and run on top of these.
+_SAVE_MIGRATIONS: dict = {}
 
 
 def _steam_running():
@@ -11058,7 +11068,8 @@ class _Store:
 
     def __init__(self, folder, log):
         self.folder = folder
-        self._log = log
+        #: The game's log: the store reports unreadable files through it.
+        self.log = log
 
     def path(self, rel):
         return None if self.folder is None else os.path.join(self.folder, rel)
@@ -11077,7 +11088,7 @@ class _Store:
                 where = f"; kept it as {os.path.basename(broken)}"
             except OSError:
                 where = ""
-            self._log("warn", f"couldn't read {path} ({exc}); starting fresh{where}")
+            self.log("warn", f"couldn't read {path} ({exc}); starting fresh{where}")
             return None
 
     def write(self, rel, data):
@@ -11118,20 +11129,32 @@ def _slot_name(slot):
     return name
 
 
+class SaveError(ValueError):
+    """A save slot this build cannot read as it stands: written in a newer
+    save version than this build knows, or older with no migration that
+    reaches the current one. The file is left untouched — a save we cannot
+    read is never overwritten by guesses."""
+
+
 class SaveSlot:
     """One save slot as ``ctx.save.slots()`` lists it: ``name``,
-    ``saved_at`` (seconds since 1970, as ``time.time()``) and ``keys``
-    (how many values it holds)."""
+    ``saved_at`` (seconds since 1970, as ``time.time()``), ``keys``
+    (how many values it holds), ``playtime`` (seconds played in it, None
+    in a file written before playtime was kept) and ``scene`` (the scene
+    file it was written in, or None)."""
 
-    __slots__ = ("name", "saved_at", "keys")
+    __slots__ = ("name", "saved_at", "keys", "playtime", "scene")
 
-    def __init__(self, name, saved_at, keys):
+    def __init__(self, name, saved_at, keys, playtime=None, scene=None):
         self.name = name
         self.saved_at = saved_at
         self.keys = keys
+        self.playtime = playtime
+        self.scene = scene
 
     def __repr__(self):
-        return f"SaveSlot({self.name!r}, saved_at={self.saved_at!r}, keys={self.keys})"
+        return (f"SaveSlot({self.name!r}, saved_at={self.saved_at!r}, keys={self.keys}, "
+                f"playtime={self.playtime!r}, scene={self.scene!r})")
 
 
 class SaveData:
@@ -11146,27 +11169,92 @@ class SaveData:
     end of the frame, nested ones too (``ctx.save["items"].append(...)``).
     Slots: ``use("2")`` switches, ``slots()`` lists them, ``delete(slot)``
     removes one and ``clear()`` empties the current one.
+
+    Every slot carries the save ``version`` this build writes, the
+    ``playtime`` it has seen and the ``scene`` it was written in. A slot from
+    a newer build is refused (:class:`SaveError`) instead of being read with
+    half its fields missing, and the file a save replaced is kept beside it as
+    ``<slot>.json.bak``, so an unreadable slot falls back instead of starting
+    empty.
     """
 
-    def __init__(self, store):
+    def __init__(self, store, scene=None):
         self._store = store
         self._slot = "default"
+        self._scene = scene
         self._data = None
         self._written = None  # the JSON last written (or read)
         self._touched = False
         self._saved_at = None
+        self._version = _SAVE_VERSION
+        self._playtime = 0.0  # the slot's playtime as it was read
+        self._played = 0.0  # seconds played since, not written yet
+        self._own_file = True  # the slot's own file read fine last time
 
     def _rel(self, slot=None):
         return os.path.join("saves", f"{slot or self._slot}.json")
 
+    def _envelope(self, raw):
+        """The slot's ``(data, version, saved_at, playtime, migrated)``,
+        brought to this build's version, or None when there is no slot. Falls
+        back to the ``.bak`` beside it, and refuses a slot from a newer
+        build."""
+        if not isinstance(raw, dict):
+            raw = self._store.read(self._rel() + ".bak")
+            if not isinstance(raw, dict):
+                return None
+            self._store.log("warn", f"slot {self._slot!r} was unreadable; recovered it from "
+                                    f"{os.path.basename(self._rel())}.bak")
+        version = raw.get("version", 1)
+        if isinstance(version, bool) or not isinstance(version, int) or version < 1:
+            self._store.log("warn", f"slot {self._slot!r} says version {version!r}; "
+                                    f"reading it as 1")
+            version = 1
+        if version > _SAVE_VERSION:
+            raise SaveError(f"slot {self._slot!r} is a version {version} save; this build reads "
+                            f"up to version {_SAVE_VERSION} (update the game)")
+        data = raw.get("data")
+        data = dict(data) if isinstance(data, dict) else {}
+        start = version
+        while version < _SAVE_VERSION:
+            step = _SAVE_MIGRATIONS.get(version)
+            if step is None:
+                raise SaveError(f"slot {self._slot!r} is a version {version} save, and there is "
+                                f"no migration from it to version {_SAVE_VERSION}")
+            data = step(data) or {}
+            version += 1
+        if start < version:
+            self._store.log("info", f"slot {self._slot!r} moved from version {start} to {version}")
+        playtime = raw.get("playtime")
+        keeps_time = isinstance(playtime, (int, float)) and not isinstance(playtime, bool)
+        saved_at = raw.get("saved_at")
+        return data, version, saved_at, float(playtime) if keeps_time else 0.0, start < version
+
     def _load(self):
         if self._data is None:
             raw = self._store.read(self._rel())
-            data = raw.get("data") if isinstance(raw, dict) else None
-            self._data = data if isinstance(data, dict) else {}
-            self._saved_at = raw.get("saved_at") if isinstance(raw, dict) else None
-            self._written = json.dumps(self._data, sort_keys=True)
+            self._own_file = isinstance(raw, dict)
+            opened = self._envelope(raw)
+            data, version, saved_at, playtime, migrated = opened or (
+                {}, _SAVE_VERSION, None, 0.0, False)
+            self._data, self._version, self._saved_at = data, version, saved_at
+            self._playtime = playtime
+            # A migrated slot is written back at this build's version at the end
+            # of the frame, even though its contents read the same.
+            self._touched = self._touched or migrated
+            self._written = None if migrated else json.dumps(self._data, sort_keys=True)
         return self._data
+
+    def _keep_backup(self):
+        """Keeps the file about to be replaced as ``<slot>.json.bak``, one
+        save deep: that is what a half-written or corrupt slot costs."""
+        path = self._store.path(self._rel())
+        if path is None or not os.path.isfile(path):
+            return
+        try:
+            shutil.copyfile(path, path + ".bak")
+        except OSError as exc:  # a backup is a courtesy, not a requirement
+            self._store.log("warn", f"couldn't back up {path} ({exc})")
 
     def _flush(self):
         """Writes the slot if anything in it changed."""
@@ -11175,10 +11263,23 @@ class SaveData:
         text = json.dumps(self._data, sort_keys=True)
         if text != self._written:
             saved_at = time.time()
-            self._store.write(self._rel(), {"format": _SAVE_FORMAT, "saved_at": saved_at,
-                                            "data": self._data})
+            playtime = round(self._playtime + self._played, 3)
+            if self._own_file:
+                self._keep_backup()
+            self._store.write(self._rel(), {"format": _SAVE_FORMAT, "version": _SAVE_VERSION,
+                                            "saved_at": saved_at, "playtime": playtime,
+                                            "scene": self._scene, "data": self._data})
             self._written, self._saved_at = text, saved_at
+            self._version = _SAVE_VERSION
+            self._playtime, self._played = playtime, 0.0
+            self._own_file = True  # what we just wrote is there to back up next time
         self._touched = False
+
+    def _tick(self, delta):
+        """Adds a frame's ``delta`` seconds to the slot's playtime. The host
+        calls it once a frame; it never reaches the disk on its own."""
+        if delta > 0:
+            self._played += float(delta)
 
     # --- the dict --------------------------------------------------------
 
@@ -11261,6 +11362,17 @@ class SaveData:
         return self._saved_at
 
     @property
+    def playtime(self) -> float:
+        """Seconds played in this slot, this run's included."""
+        self._load()
+        return round(self._playtime + self._played, 3)
+
+    @property
+    def version(self) -> int:
+        """The save version this build writes, and the newest it reads."""
+        return _SAVE_VERSION
+
+    @property
     def path(self) -> str | None:
         """The current slot's file (None when saves are kept in memory)."""
         return self._store.path(self._rel())
@@ -11273,6 +11385,7 @@ class SaveData:
             return
         self._flush()
         self._slot, self._data, self._written, self._saved_at = name, None, None, None
+        self._version, self._playtime, self._played, self._own_file = _SAVE_VERSION, 0.0, 0.0, True
 
     def exists(self, slot: str | int | None = None) -> bool:
         """Whether ``slot`` (default: the current one) has been saved."""
@@ -11288,11 +11401,16 @@ class SaveData:
         names = self._store.names("saves", ".json")
         for name in names:
             if name == self._slot and self._data is not None:
-                out.append(SaveSlot(name, self._saved_at, len(self._data)))
+                out.append(SaveSlot(name, self._saved_at, len(self._data), self.playtime,
+                                    self._scene))
                 continue
             raw = self._store.read(self._rel(name))
             if isinstance(raw, dict) and isinstance(raw.get("data"), dict):
-                out.append(SaveSlot(name, raw.get("saved_at"), len(raw["data"])))
+                time = raw.get("playtime")
+                scene = raw.get("scene")
+                out.append(SaveSlot(name, raw.get("saved_at"), len(raw["data"]),
+                                    time if isinstance(time, (int, float)) else None,
+                                    scene if isinstance(scene, str) else None))
         if self._slot not in names and self._data:
             out.append(SaveSlot(self._slot, self._saved_at, len(self._data)))
         return out
@@ -11672,6 +11790,7 @@ class Settings:
         self._dirty = False
         self._apply = {}
         self._initial_graphics = None
+        self._from_newer = False  # settings.json came from a newer build
 
     def _load(self):
         if not self._loaded:
@@ -11679,6 +11798,14 @@ class Settings:
             self._initial_graphics = self._current_graphics()
             raw = self._store.read("settings.json")
             raw = raw if isinstance(raw, dict) else {}
+            version = raw.get("version", 1)
+            newer = isinstance(version, int) and not isinstance(version, bool)
+            if newer and version > _SAVE_VERSION:
+                # A newer build's settings: read what this one understands, and
+                # write nothing back, so its file survives an older run.
+                self._from_newer = True
+                self._store.log("warn", f"settings.json is a version {version} file; this build "
+                                        f"reads up to {_SAVE_VERSION} and keeps its own settings")
             v = raw.get("volume")
             if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v):
                 self._volume = min(max(float(v), 0.0), 1.0)
@@ -11703,9 +11830,10 @@ class Settings:
         return self
 
     def _flush(self):
-        if not self._dirty:
+        if not self._dirty or self._from_newer:
             return
-        data: dict[str, Any] = {"format": _SAVE_FORMAT, "values": self._values,
+        data: dict[str, Any] = {"format": _SAVE_FORMAT, "version": _SAVE_VERSION,
+                "values": self._values,
                 "keys": {a: list(ks) for a, ks in self._rebound.items()}}
         if self._volume is not None:
             data["volume"] = self._volume
@@ -13540,7 +13668,7 @@ class Context:
         #: play back the same rolls.
         self.random = random.Random()
         #: The current save slot (see :class:`SaveData`).
-        self.save = SaveData(store)
+        self.save = SaveData(store, getattr(host, "scene", None))
         #: The player's settings (see :class:`Settings`).
         self.settings = Settings(store, host.backend.graphics)
         #: Text in the player's language from ``lang/*.csv`` (see :class:`Strings`).
@@ -15686,10 +15814,13 @@ class ScriptHost:
 
     def __init__(self, backend, input_source=None, on_error="raise", hot_reload=False,
                  module_prefix="automata_script_", internal_files=(), save_dir=None,
-                 touch_controls=None, store=None):
+                 touch_controls=None, store=None, scene=None):
         self.backend = backend
         #: Where ``ctx.save`` and ``ctx.settings`` live (None: in memory).
         self.save_dir = None if save_dir is None else os.path.abspath(save_dir)
+        #: The scene file this run is playing (None when the driver has no
+        #: name for it): written into save slots so a slot list can say where.
+        self.scene = scene
         self._save_error = None
         self.on_error = on_error
         self.hot_reload = hot_reload
@@ -15811,6 +15942,7 @@ class ScriptHost:
         t = self.ctx.time
         t.elapsed, t.frame = float(elapsed), int(frame)
         self._begin_time(delta)
+        self.ctx.save._tick(t.delta)
         self.ctx.physics._new_frame()
         if screen:
             self.ctx.hud._pixels = (int(screen[0]), int(screen[1]))

@@ -973,20 +973,29 @@ def update(entity, ctx):
   reaches the file.
 - **Writing** happens at the end of the frame, and only if something
   changed. Use `ctx.save.flush()` to write now. Writes are atomic (a temp
-  file, then a rename), so a crash can't leave half a save. A file that
-  won't parse is renamed to `….broken`, a warning goes to the Console, and
-  the slot starts empty.
+  file, then a rename), so a crash can't leave half a save. Every save keeps
+  the file it replaces beside it as `<slot>.json.bak`, so a slot that won't
+  parse falls back to the save before it; only when that fails too is the
+  file renamed to `….broken` (with a warning in the Console) and the slot
+  started empty.
 - **Slots.** Everything goes to the slot named `"default"` until you switch:
 
   | | |
   |---|---|
   | `ctx.save.use(2)` / `use("hard mode")` | Switch slots (the old one is written first). A new slot starts empty |
   | `ctx.save.slot` | The current slot's name |
-  | `ctx.save.slots()` | Saved slots: each has `name`, `saved_at` (`time.time()` seconds) and `keys` (how many values). Use them for a load screen |
+  | `ctx.save.slots()` | Saved slots: each has `name`, `saved_at` (`time.time()` seconds), `keys` (how many values), `playtime` (seconds played in it) and `scene` (the scene file it was written in). Use them for a load screen |
   | `ctx.save.exists(slot=None)`, `ctx.save.saved_at` | Whether a slot was saved; when the current one was |
   | `ctx.save.delete(slot=None)`, `ctx.save.clear()` | Delete a slot's file; empty the current slot |
   | `get`, `setdefault`, `pop`, `update`, `keys`, `items`, `in`, `len`, `del` | The usual dict methods |
 
+- **Versions.** A slot records the save version this build writes
+  (`ctx.save.version`), the `playtime` it has seen (`ctx.save.playtime`) and
+  the `scene` it was written in, so a load screen can say what a slot is
+  without opening the game. A slot written by a *newer* build is refused
+  with an error that says which versions it found and reads, and its file is
+  left untouched — a save the engine can't read is never overwritten. A slot
+  from before versions existed is read as version 1.
 - **Where the files go.** Each slot is `saves/<slot>.json` in the save
   folder:
 

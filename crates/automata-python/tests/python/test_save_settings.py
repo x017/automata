@@ -21,13 +21,14 @@ class _Backend(api.Backend):
         return self.gfx
 
 
-def _host(tmp_path, save_dir="saves", source="", gfx="high", keys=None):
+def _host(tmp_path, save_dir="saves", source="", gfx="high", keys=None, scene=None):
     script = tmp_path / "s.py"
     script.write_text(source or "def update(entity, ctx):\n    pass\n")
     backend = _Backend(gfx)
     keys = keys if keys is not None else api.KeySource()
     host = api.ScriptHost(backend, keys,
-                          save_dir=None if save_dir is None else tmp_path / save_dir)
+                          save_dir=None if save_dir is None else tmp_path / save_dir,
+                          scene=scene)
     rec = {"id": 1, "name": "Player", "script": str(script), "p": [0, 0, 0], "r": [0, 0, 0],
            "s": [1, 1, 1], "attrs": {}}
     return host, keys, [rec]
@@ -177,6 +178,109 @@ def test_stop_writes_what_is_left(tmp_path):
 
 
 # --- settings ---------------------------------------------------------------
+
+
+def test_a_slot_carries_its_version_playtime_and_scene(tmp_path):
+    host, _, recs = _host(tmp_path, scene="levels/dungeon.scene.ron")
+    _frame(host, recs, 2)
+    host.ctx.save["coins"] = 3
+    _frame(host, recs)
+    data = json.loads((tmp_path / "saves" / "saves" / "default.json").read_text())
+    assert data["version"] == api._SAVE_VERSION
+    assert data["scene"] == "levels/dungeon.scene.ron"
+    assert data["playtime"] == pytest.approx(3 / 60, abs=1e-3)
+    assert data["data"] == {"coins": 3}
+    # A new run reads the time back rather than starting the clock over.
+    host2, _, _ = _host(tmp_path, scene="levels/dungeon.scene.ron")
+    assert host2.ctx.save.playtime == pytest.approx(3 / 60, abs=1e-3)
+
+
+def test_a_slot_from_a_newer_build_is_refused(tmp_path):
+    path = tmp_path / "saves" / "saves" / "default.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"format": 1, "version": api._SAVE_VERSION + 1,
+                                "data": {"coins": 4}}))
+    host, _, recs = _host(tmp_path)
+    with pytest.raises(api.SaveError, match="update the game"):
+        host.ctx.save["coins"]
+    _frame(host, recs)
+    # Left exactly as it was: a save we cannot read is never overwritten.
+    assert json.loads(path.read_text())["version"] == api._SAVE_VERSION + 1
+
+
+def test_a_slot_written_before_versions_existed_reads_as_version_one(tmp_path):
+    path = tmp_path / "saves" / "saves" / "default.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"format": 1, "saved_at": 5.0, "data": {"coins": 4}}))
+    host, _, recs = _host(tmp_path)
+    assert host.ctx.save["coins"] == 4
+    assert host.ctx.save.playtime == 0.0  # nothing kept a playtime then
+    # Reading it leaves the file alone; the next real save carries a version.
+    _frame(host, recs)
+    assert "version" not in json.loads(path.read_text())
+    host.ctx.save["coins"] = 5
+    _frame(host, recs)
+    data = json.loads(path.read_text())
+    assert data["version"] == api._SAVE_VERSION and data["data"] == {"coins": 5}
+
+
+def test_the_previous_save_is_kept_and_is_the_fallback(tmp_path):
+    host, _, recs = _host(tmp_path)
+    host.ctx.save["coins"] = 1
+    _frame(host, recs)
+    host.ctx.save["coins"] = 2
+    _frame(host, recs)
+    bak = tmp_path / "saves" / "saves" / "default.json.bak"
+    assert json.loads(bak.read_text())["data"] == {"coins": 1}
+    (tmp_path / "saves" / "saves" / "default.json").write_text("{ not json")
+    host2, _, _ = _host(tmp_path)
+    assert host2.ctx.save["coins"] == 1  # one save back, not nothing
+    assert any("recovered" in message for _, message in host2.backend.logs)
+
+
+def _coins_to_pennies(data):
+    data["pennies"] = data.pop("coins", 0) * 100
+    return data
+
+
+def test_an_old_slot_is_migrated_and_rewritten_once(tmp_path, monkeypatch):
+    monkeypatch.setattr(api, "_SAVE_VERSION", 2)
+    monkeypatch.setattr(api, "_SAVE_MIGRATIONS", {1: _coins_to_pennies})
+    path = tmp_path / "saves" / "saves" / "default.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"format": 1, "version": 1, "playtime": 2.0,
+                                "data": {"coins": 4}}))
+    host, _, recs = _host(tmp_path)
+    assert host.ctx.save["pennies"] == 400
+    _frame(host, recs)
+    data = json.loads(path.read_text())
+    assert data["version"] == 2 and data["data"] == {"pennies": 400}
+    assert data["playtime"] >= 2.0  # the slot's time survives the migration
+    moved = [m for _, m in host.backend.logs if "moved from version 1 to 2" in m]
+    assert len(moved) == 1
+
+
+def test_slots_report_playtime_and_scene(tmp_path):
+    host, _, recs = _host(tmp_path, scene="levels/a.scene.ron")
+    host.ctx.save["k"] = 1
+    _frame(host, recs)
+    slot = host.ctx.save.slots()[0]
+    assert slot.scene == "levels/a.scene.ron"
+    assert slot.playtime == pytest.approx(1 / 60, abs=1e-3)
+
+
+def test_settings_from_a_newer_build_are_read_but_not_overwritten(tmp_path):
+    path = tmp_path / "saves" / "settings.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"format": 1, "version": api._SAVE_VERSION + 1,
+                                "values": {}, "volume": 0.25}))
+    host, _, recs = _host(tmp_path)
+    assert host.ctx.settings.volume == 0.25  # what it understands still applies
+    host.ctx.settings.volume = 0.5
+    _frame(host, recs)
+    data = json.loads(path.read_text())
+    assert data["version"] == api._SAVE_VERSION + 1 and data["volume"] == 0.25
+    assert any("version" in message for _, message in host.backend.logs)
 
 
 def test_volume_and_graphics_apply_and_persist(tmp_path):
