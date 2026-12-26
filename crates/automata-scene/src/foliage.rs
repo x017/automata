@@ -113,11 +113,11 @@ impl Cell {
     /// too steep to grow on.
     fn height_at(&self, x: f32, z: f32) -> Option<f32> {
         let n = self.normal;
-        if n.y >= STEEPEST {
-            Some(self.point.y - (n.x * (x - self.point.x) + n.z * (z - self.point.z)) / n.y)
-        } else {
-            None
+        if n.y < STEEPEST {
+            return None;
         }
+        let plane = n.x * (x - self.point.x) + n.z * (z - self.point.z);
+        Some(self.point.y - plane / n.y)
     }
 }
 
