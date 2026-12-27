@@ -170,6 +170,8 @@ pub enum UiAction {
     ShowFiles,
     /// Open the Settings dialog.
     Settings,
+    /// Open the Save/Load page (the project's slots).
+    Saves,
     /// Open the project's UI in Oberon Studio (the separate UI designer).
     OpenStudio,
     /// Open the command palette.
@@ -516,6 +518,7 @@ impl Ui {
                     }
                 }
                 items.push(MenuItem::separator());
+                items.push(MenuItem::ui("Save/Load…", "", UiAction::Saves, true));
                 items.push(MenuItem::intent("Quit", "Ctrl+Q", Intent::Quit, true));
                 items
             }
@@ -1201,6 +1204,7 @@ impl Ui {
                 self.open_settings_page(super::settings::SettingsPage::Build);
             }
             UiAction::Settings => self.open_settings(),
+            UiAction::Saves => self.open_saves(),
             UiAction::OpenStudio => {
                 // The scene's project (Studio finds it from the scene file).
                 let target = doc

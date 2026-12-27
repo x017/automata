@@ -60,6 +60,7 @@ pub mod profiler;
 pub mod project_panel;
 mod projectile_ui;
 pub mod replay_bar;
+pub mod saves;
 pub mod scale;
 pub mod script_links;
 pub mod settings;

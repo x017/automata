@@ -685,7 +685,10 @@ beside it: <code>saves/&lt;slot&gt;.png</code>, 320×180, what the player was lo
 when it saved. <code>SaveSlot.thumbnail</code> says where it is, so a load screen
 can show it. Headless runs have no frame to draw, so they write none —
 and a slot they rewrite loses an old picture rather than keeping one
-that shows a different moment. Deleting a slot deletes its picture.</p></li><li><p><strong>Where the files go.</strong> Each slot is <code>saves/&lt;slot&gt;.json</code> in the save
+that shows a different moment. Deleting a slot deletes its picture.</p></li><li><p><strong>The page.</strong> The editor's File ▸ Save/Load… lists every slot this project
+wrote — picture, name, playtime, scene and when — and deletes one (with
+its picture) after a yes. It reads <code>&lt;project&gt;/.oberon/save/saves/</code>, the
+same folder a script's <code>ctx.save</code> writes, so it works with Play stopped.</p></li><li><p><strong>Where the files go.</strong> Each slot is <code>saves/&lt;slot&gt;.json</code> in the save
 folder:</p>
 <div class="table"><table><thead><tr><th>Running in</th><th>Save folder</th></tr></thead><tbody><tr><td>Oberon's Play</td><td><code>&lt;project&gt;/.oberon/save</code> (delete it to start fresh)</td></tr><tr><td><code>run_scene(...)</code></td><td><code>.oberon/save</code> next to the scene. Headless runs keep nothing unless you pass <code>save_dir=</code></td></tr><tr><td><code>at.Game.run(...)</code></td><td><code>Game(save_dir=...)</code> if you pass one, else the user-data folder named after <code>title</code>; <code>ctx.save</code> and <code>ctx.settings</code> work in the update callback</td></tr><tr><td>An exported game</td><td>A folder named after the game (<code>game.json</code>'s <code>name</code>) in the player's user-data folder: <code>%APPDATA%</code> on Windows, <code>~/Library/Application Support</code> on macOS, <code>$XDG_DATA_HOME</code> or <code>~/.local/share</code> on Linux</td></tr></tbody></table></div>
 <p>Setting the <code>AUTOMATA_SAVE_DIR</code> environment variable overrides all of

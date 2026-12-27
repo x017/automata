@@ -6845,6 +6845,10 @@ def update(entity, ctx):
   can show it. Headless runs have no frame to draw, so they write none —
   and a slot they rewrite loses an old picture rather than keeping one
   that shows a different moment. Deleting a slot deletes its picture.
+- **The page.** The editor's File ▸ Save/Load… lists every slot this project
+  wrote — picture, name, playtime, scene and when — and deletes one (with
+  its picture) after a yes. It reads `<project>/.oberon/save/saves/`, the
+  same folder a script's `ctx.save` writes, so it works with Play stopped.
 - **Where the files go.** Each slot is `saves/<slot>.json` in the save
   folder:
 
