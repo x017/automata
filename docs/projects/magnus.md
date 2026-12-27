@@ -130,7 +130,9 @@ tools this repo ships.
   slices A and B merged (envelope + `.bak` + migration table; the game's
   `version` and `on_migrate`), C in progress (a picture beside each slot,
   then Oberon's Save/Load page).
-- ⬜ Localization for game text (UI and dialogue).
+- 🔨 Localization for game text (UI and dialogue): the table, `ctx.tr` and
+  the UI-document lookup exist; the design for what is missing (dialogue,
+  the Strings page, live switching) is in `docs/design/localization.md`.
 - ⬜ An accessibility pass: subtitles, colorblind-safe UI, remappable
   everything.
 - ⬜ Steam packaging (iOS export is deferred for now).

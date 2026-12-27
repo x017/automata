@@ -133,6 +133,7 @@ NAV: list[tuple[str, list[tuple[str, str]]]] = [
         ("api.md", "API design"),
         ("design/oberon.md", "Oberon design"),
         ("design/saves.md", "Saves design"),
+        ("design/localization.md", "Localization design"),
     ]),
     ("Projects", [
         ("projects/README.md", "The three plans"),
