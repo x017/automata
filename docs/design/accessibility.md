@@ -34,9 +34,9 @@ already, and the slices that close the rest.
 2. **Contrast was the author's guess** (slice B fixed this). Nothing
    measured whether a UI document's text reads against what's behind it, and
    WCAG's 4.5:1 / 3:1 floors were advice in nobody's hands.
-3. **A rebinding screen had no guard.** `rebind("jump", "w")` silently stole
-   `w` from `walk`: the classic rebinding bug, and the one an accessibility
-   pass is expected to catch.
+3. **A rebinding screen had no guard** (slice C fixed this).
+   `rebind("jump", "w")` silently stole `w` from `walk`: the classic
+   rebinding bug, and the one an accessibility pass is expected to catch.
 
 ## Slices
 
@@ -44,7 +44,7 @@ already, and the slices that close the rest.
 | --- | --- | --- | --- |
 | **A** ✅ | Subtitles for any game: `ctx.subtitles.say(text, seconds=None, speaker=None)` — a key is translated when drawn, lines queue, `clear`/`showing`/`pending`; `subtitle_seconds(text)` reads at 15 characters a second and never under 1.5 s; drawn at the bottom over a band whose alpha and text size the player sets (`ctx.settings.subtitle_background`, `subtitle_size`, both saved); `ctx.hud.measure(text, size)` so anything can size a panel to its text; a cutscene's own subtitle keeps the screen while it plays | `automata-python`, docs | CI |
 | **B** ✅ | Contrast that can be checked: `oberon ui check` warns about the pairs it can see — the theme's `text` on `panel`/`button`, `text_dim` on `panel`, `on_accent` on `accent`, and a label's own colour on the panel behind it — under WCAG's floor (4.5:1, or 3:1 from 24 units up), naming the ratio. A translucent panel is judged by its worst case (over black and over white), and text over the game world is left alone: the scene decides. `luminance`, `contrast` and `contrast_floor` are public, so an editor can draw the same verdict | `crates/oberon` | CI |
-| **C** | Controls that can't be broken: `ctx.settings.conflicts()` names the keys two actions share (and `rebind` says which action it took a key from), so a rebinding screen can refuse or warn; the accessibility page carries the rebinding recipe | `automata-python`, docs | CI |
+| **C** ✅ | Controls that can't be broken: `ctx.settings.conflicts()` names the keys two actions share (`{"space": ("crouch", "jump")}`), and `conflicts("jump")` narrows it to the ones that would be taken from it; `rebind` warns once in the Console when it steals a key, so a clash can't be silent; the accessibility page carries the "that's jump too" recipe | `automata-python`, docs | CI |
 
 Then M7 item 4: Steam packaging.
 

@@ -1099,6 +1099,7 @@ def update(entity, ctx):
 | `bind(action, *keys)` | Default keys: [key names](#ctx), gamepad buttons (`"pad_south"`) or `"mouse_left"`/`"mouse_right"`/`"mouse_middle"`. Binding again replaces the defaults |
 | `rebind(action, *keys)` | The player's keys, saved. With no keys, the action has none |
 | `keys(action)`, `bindings()` | One action's keys now, or every action's |
+| `conflicts(action=None)` | The keys two actions share (`{"space": ("crouch", "jump")}`), so a rebinding screen can say "that's jump too". `rebind` warns in the Console when it takes one |
 | `reset_keys(action=None)` | Back to the defaults (one action or all) |
 
 A misspelt key (`"spce"`) raises an error that suggests the right one. An

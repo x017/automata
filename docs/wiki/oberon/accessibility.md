@@ -73,6 +73,21 @@ if waiting:
 
 - `ctx.settings.keys("jump")` is what the action has now, `ctx.settings.bindings()`
   every action's keys, and `ctx.settings.reset_keys()` puts them all back.
+- `ctx.settings.conflicts()` is the keys two actions share
+  (`{"space": ("crouch", "jump")}`), and `conflicts("jump")` only its own.
+  Use it before saving a new key — on-screen "that's jump too" is better
+  than a jump that also crouches:
+
+```python
+key = ctx.input.any_just_pressed()
+if key and ctx.settings.conflicts("jump").get(key):
+    ctx.hud.text(f"{key} is taken", x, y)   # or swap them
+elif key:
+    ctx.settings.rebind("jump", key)
+```
+
+`rebind` itself warns once in the Console when it takes a key another action
+has, so a clash isn't silent even without a screen of your own.
 - `ctx.input.prompt("jump")` is what to show for it on the player's device:
   `"Space"`, `"A"` on an Xbox pad, `"×"` on a PlayStation pad, and it follows
   a rebinding ([controls](scripting.md#player-settings)).
