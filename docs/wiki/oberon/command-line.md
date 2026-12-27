@@ -26,7 +26,7 @@ lists them all.
 | `oberon run [SCENE] [--headless] [--frames N]` | Plays a scene without the editor. With `--input moves.json --report out.json --screenshot out.png` it plays scripted input and writes what happened (see [Tools, JSON & headless runs](tools-and-json.md)). |
 | `oberon test [ARGS…] [--json]` | Runs `tests/` with pytest. Extra arguments go to pytest. `--json` prints the results as JSON. |
 | `oberon check [PROJECT] [--lang CODE]` | Says what a build would need — the start scene, scripts, models, sounds, fonts and string tables — without building. `--lang ja` checks one language: its `@font`, and the keys it has no text for (see [Localization](localization.md#checking-one-language)). |
-| `oberon export [--target linux\|windows\|macos\|android\|web\|server\|all]` | Builds the game. `oberon export check`, `init`, `serve`, `stage`, `keygen` and `templates` work the same as [`automata-cli`](exporting.md); without a project they use the one the current folder is in. |
+| `oberon export [--target linux\|windows\|macos\|android\|web\|server\|all]` | Builds the game. `oberon export check`, `init`, `serve`, `stage`, `steampipe` (the scripts that upload a build to Steam, see [Uploading a build](steam.md#uploading-a-build-oberon-export-steampipe)), `keygen` and `templates` work the same as [`automata-cli`](exporting.md); without a project they use the one the current folder is in. |
 | `oberon bench SCENE [--frames N] [--out stats.json]` | Times a scene in headless Play (see [Performance](../guides/performance.md)). |
 | `oberon python [ARGS…]` | Runs the project's own Python. |
 | `oberon pip [ARGS…]` | Installs packages into the project's Python. |

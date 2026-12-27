@@ -90,6 +90,41 @@ library.</p>
 executable directly, Steam takes over: it starts the game the proper way
 (overlay, ownership check) and the first copy quits. Leave it off while
 testing, or the game won't start outside Steam.</p>
+<h2 id="uploading-a-build-oberon-export-steampipe">Uploading a build: <code>oberon export steampipe</code><a class="anchor" href="#uploading-a-build-oberon-export-steampipe" aria-label="Link to this section">#</a></h2>
+<p>Steam installs a game from a <strong>depot</strong>, and Steampipe uploads one with a
+pair of build scripts. Oberon writes both:</p>
+<ol><li><p><strong>The depot's number</strong>, from the app's Steamworks page (<em>SteamPipe ▸
+Depots</em>) — a game with three platforms has three depots, one per
+platform. Put it in <code>build.ron</code> beside the app id, and a branch if
+uploads shouldn't go live on the default one:</p>
+<div class="codeblock" data-lang="ron"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>steam: (
+    app_id: <span class="tok-n">480</span>,
+    depot_id: <span class="tok-n">481</span>,
+    branch: <span class="tok-s">&quot;&quot;</span>,        <span class="tok-c">// &quot;beta&quot; sets that branch live instead</span>
+    sdk: <span class="tok-s">&quot;~/sdk/steamworks&quot;</span>,
+    restart: <span class="tok-k">true</span>,
+),</code></pre></div></li></ol>
+<ol start="2"><li><p><strong>Stage the build</strong>, which is what gets uploaded:</p>
+<div class="codeblock" data-lang="console"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>oberon export --target linux
+oberon export stage            # build/game: the folder, nothing else</code></pre></div></li></ol>
+<ol start="3"><li><p><strong>Write the scripts and upload:</strong></p>
+<div class="codeblock" data-lang="console"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>oberon export steampipe                 # steam/app_build_480.vdf, steam/depot_build_481.vdf
+steamcmd +login &lt;your account&gt; +run_app_build steam/app_build_480.vdf +quit</code></pre></div>
+<p><code>steampipe</code> says the <code>steamcmd</code> line when it's done. <code>--preview</code> makes
+steamcmd report what it <em>would</em> upload without uploading it; <code>--depot N</code>,
+<code>--branch B</code>, <code>--content DIR</code> and <code>--out DIR</code> override what <code>build.ron</code>
+and the build output say.</p></li></ol>
+<p>The scripts upload the staged folder and nothing else: saves, logs and
+crash pictures are excluded (<code>FileExclusion</code>), and the SDK, <code>.oberon/</code> and
+version-control folders never reach a build in the first place. Read the
+files before the first upload — they're two pages of Valve's VDF, and
+<code>ContentRoot</code>/<code>BuildOutput</code> are absolute paths, so keep them where they are
+or regenerate them after moving the project.</p>
+<p><strong>Before you press release,</strong> on the Steamworks side: a store page and build
+in the app's <em>SteamPipe ▸ Builds</em>, the release branch set live, a package
+with the release keys, and Steam Cloud configured (<a href="#steam-cloud">below</a>).
+Valve's own checklist — <em>Getting started ▸ Steamworks onboarding</em> — is the
+authority on all of it.</p>
 <h2 id="achievements">Achievements<a class="anchor" href="#achievements" aria-label="Link to this section">#</a></h2>
 <p>Create achievements in Steamworks (<em>Stats &amp; Achievements ▸ Achievements</em>)
 and publish them. Use their <strong>API names</strong> in scripts:</p>
@@ -180,7 +215,7 @@ the same object anywhere in the program.</p>
     <footer class="pager"><a class="prev" href="exporting.html"><small>Previous</small>Exporting your game</a><a class="next" href="shortcuts.html"><small>Next</small>Keyboard shortcuts</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/oberon/steam.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#set-up">Set up</a></li><li class="l2"><a href="#achievements">Achievements</a></li><li class="l2"><a href="#stats">Stats</a></li><li class="l2"><a href="#the-overlay">The overlay</a></li><li class="l2"><a href="#steam-cloud">Steam Cloud</a></li><li class="l2"><a href="#controllers-and-steam-deck">Controllers and Steam Deck</a></li><li class="l2"><a href="#more">More</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#set-up">Set up</a></li><li class="l2"><a href="#uploading-a-build-oberon-export-steampipe">Uploading a build: oberon export steampipe</a></li><li class="l2"><a href="#achievements">Achievements</a></li><li class="l2"><a href="#stats">Stats</a></li><li class="l2"><a href="#the-overlay">The overlay</a></li><li class="l2"><a href="#steam-cloud">Steam Cloud</a></li><li class="l2"><a href="#controllers-and-steam-deck">Controllers and Steam Deck</a></li><li class="l2"><a href="#more">More</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

@@ -4477,7 +4477,7 @@ lists them all.
 | `oberon run [SCENE] [--headless] [--frames N]` | Plays a scene without the editor. With `--input moves.json --report out.json --screenshot out.png` it plays scripted input and writes what happened (see [Tools, JSON & headless runs](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/tools-and-json.md)). |
 | `oberon test [ARGS…] [--json]` | Runs `tests/` with pytest. Extra arguments go to pytest. `--json` prints the results as JSON. |
 | `oberon check [PROJECT] [--lang CODE]` | Says what a build would need — the start scene, scripts, models, sounds, fonts and string tables — without building. `--lang ja` checks one language: its `@font`, and the keys it has no text for (see [Localization](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/localization.md#checking-one-language)). |
-| `oberon export [--target linux\|windows\|macos\|android\|web\|server\|all]` | Builds the game. `oberon export check`, `init`, `serve`, `stage`, `keygen` and `templates` work the same as [`automata-cli`](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/exporting.md); without a project they use the one the current folder is in. |
+| `oberon export [--target linux\|windows\|macos\|android\|web\|server\|all]` | Builds the game. `oberon export check`, `init`, `serve`, `stage`, `steampipe` (the scripts that upload a build to Steam, see [Uploading a build](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/steam.md#uploading-a-build-oberon-export-steampipe)), `keygen` and `templates` work the same as [`automata-cli`](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/exporting.md); without a project they use the one the current folder is in. |
 | `oberon bench SCENE [--frames N] [--out stats.json]` | Times a scene in headless Play (see [Performance](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/performance.md)). |
 | `oberon python [ARGS…]` | Runs the project's own Python. |
 | `oberon pip [ARGS…]` | Installs packages into the project's Python. |
@@ -15198,6 +15198,58 @@ executable directly, Steam takes over: it starts the game the proper way
 (overlay, ownership check) and the first copy quits. Leave it off while
 testing, or the game won't start outside Steam.
 
+## Uploading a build: `oberon export steampipe`
+
+Steam installs a game from a **depot**, and Steampipe uploads one with a
+pair of build scripts. Oberon writes both:
+
+1. **The depot's number**, from the app's Steamworks page (*SteamPipe ▸
+   Depots*) — a game with three platforms has three depots, one per
+   platform. Put it in `build.ron` beside the app id, and a branch if
+   uploads shouldn't go live on the default one:
+
+   ```ron
+   steam: (
+       app_id: 480,
+       depot_id: 481,
+       branch: "",        // "beta" sets that branch live instead
+       sdk: "~/sdk/steamworks",
+       restart: true,
+   ),
+   ```
+
+2. **Stage the build**, which is what gets uploaded:
+
+   ```console
+   oberon export --target linux
+   oberon export stage            # build/game: the folder, nothing else
+   ```
+
+3. **Write the scripts and upload:**
+
+   ```console
+   oberon export steampipe                 # steam/app_build_480.vdf, steam/depot_build_481.vdf
+   steamcmd +login <your account> +run_app_build steam/app_build_480.vdf +quit
+   ```
+
+   `steampipe` says the `steamcmd` line when it's done. `--preview` makes
+   steamcmd report what it *would* upload without uploading it; `--depot N`,
+   `--branch B`, `--content DIR` and `--out DIR` override what `build.ron`
+   and the build output say.
+
+The scripts upload the staged folder and nothing else: saves, logs and
+crash pictures are excluded (`FileExclusion`), and the SDK, `.oberon/` and
+version-control folders never reach a build in the first place. Read the
+files before the first upload — they're two pages of Valve's VDF, and
+`ContentRoot`/`BuildOutput` are absolute paths, so keep them where they are
+or regenerate them after moving the project.
+
+**Before you press release,** on the Steamworks side: a store page and build
+in the app's *SteamPipe ▸ Builds*, the release branch set live, a package
+with the release keys, and Steam Cloud configured ([below](#steam-cloud)).
+Valve's own checklist — *Getting started ▸ Steamworks onboarding* — is the
+authority on all of it.
+
 ## Achievements
 
 Create achievements in Steamworks (*Stats & Achievements ▸ Achievements*)
@@ -24029,7 +24081,14 @@ tools this repo ships.
   contrast against WCAG, and `ctx.settings.conflicts` so a rebinding screen
   can't silently steal a key — with the wiki's Accessibility page for
   makers (`docs/design/accessibility.md`).
-- ⬜ Steam packaging (iOS export is deferred for now).
+- 🔨 Steam packaging (iOS export is deferred for now): the game already
+  ships Valve's `steam_api` and `ctx.steam`, and `oberon export steampipe`
+  now writes the two SteamPipe scripts that upload a staged build (depot
+  id and branch in `build.ron`, `--preview` to dry-run) with the wiki's
+  upload-and-release checklist; what's left is the rest of the
+  platform chores — a signed Windows installer and a macOS notarised app
+  are exported already, so this item is about the Steam page's own
+  paperwork, not code.
 
 **Done when:** someone can ship a real commercial game without leaving the
 engine for basic platform chores.
