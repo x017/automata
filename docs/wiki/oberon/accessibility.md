@@ -91,9 +91,13 @@ enemy. Say it twice:
   distinguishes dark red from light red), so the pair survives being turned
   grey.
 - WCAG's floor is **4.5:1** contrast for body text and **3:1** for large
-  text (24 px and up, or 19 px bold). On the HUD, `ctx.hud.text(...,
-  outline=True)` or a panel behind the text (`ctx.hud.measure` gives its
-  size) is what keeps text readable over a bright or busy scene.
+  text (24 px and up, or 19 px bold). In a UI document `oberon ui check`
+  measures it — the theme's text on its panels, buttons and accent, and a
+  label's own colour on the panel behind it — and names the ratio, so it's a
+  fix in the editor rather than in the players' eyes. On the HUD,
+  `ctx.hud.text(..., outline=True)` or a panel behind the text
+  (`ctx.hud.measure` gives its size) keeps text readable over a bright or
+  busy scene.
 
 ## What's not here
 
