@@ -128,7 +128,8 @@ pub fn summary(table: &automata_core::StringTable, dirty: bool) -> String {
     if missing.is_empty() {
         out.push_str(" — everything is translated");
     } else {
-        out.push_str(&format!(" — untranslated: {}", missing.join(", ")));
+        out.push_str(" — untranslated: ");
+        out.push_str(&missing.join(", "));
     }
     if dirty {
         out.push_str(" — unsaved");

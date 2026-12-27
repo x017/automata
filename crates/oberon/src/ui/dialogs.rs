@@ -307,8 +307,7 @@ impl Ui {
         self.clip = (0.0, f32::INFINITY);
         match dialog {
             Dialog::Settings(page) => self.draw_settings(canvas, r, page),
-            Dialog::Saves(_) => {}
-            Dialog::Strings(_) => {}
+            Dialog::Saves(_) | Dialog::Strings(_) => {}
             Dialog::Message { title, lines } => {
                 canvas.text(r.x + 18.0, r.y + 16.0, 15.0, title, color::accent_soft());
                 let mut y = r.y + 46.0;
@@ -553,10 +552,10 @@ impl Ui {
         self.draw_strings_body(canvas, r, &mut page);
         self.p = saved_p;
         self.clip = saved_clip;
-        if !page.close {
-            self.dialog = Some(Dialog::Strings(page));
-        } else {
+        if page.close {
             self.edit = None;
+        } else {
+            self.dialog = Some(Dialog::Strings(page));
         }
     }
 
