@@ -176,9 +176,7 @@ impl File {
 #[must_use]
 pub fn cell_text(text: &str) -> String {
     let escaped = text.replace("\r\n", "\n").replace('\n', "\\n");
-    let quotes = escaped.contains(',')
-        || escaped.contains('"')
-        || escaped.trim() != escaped;
+    let quotes = escaped.contains(',') || escaped.contains('"') || escaped.trim() != escaped;
     if quotes {
         format!("\"{}\"", escaped.replace('"', "\"\""))
     } else {
@@ -374,9 +372,10 @@ impl StringsDoc {
     /// Puts `text` in the column of the `@label` row (adding that row, at the
     /// end of the file, when it has none).
     fn name_language(file: &mut File, label: &str, column: usize, text: &str) {
-        let at = file.rows.iter().position(|r| {
-            r.kind == Kind::Special && r.label.as_deref() == Some(label)
-        });
+        let at = file
+            .rows
+            .iter()
+            .position(|r| r.kind == Kind::Special && r.label.as_deref() == Some(label));
         let at = match at {
             Some(i) => i,
             None if file.header.is_some() => {
@@ -406,8 +405,7 @@ impl StringsDoc {
                 continue;
             }
             let name = file.name.clone();
-            std::fs::write(&file.path, file.text())
-                .map_err(|e| format!("{name}: {e}"))?;
+            std::fs::write(&file.path, file.text()).map_err(|e| format!("{name}: {e}"))?;
             file.dirty = false;
             written.push(name);
         }
@@ -451,10 +449,7 @@ impl StringsDoc {
             rows.push(Row {
                 kind,
                 label: label_of(cells, kind),
-                cells: cells
-                    .iter()
-                    .map(|c| c.replace("\\n", "\n"))
-                    .collect(),
+                cells: cells.iter().map(|c| c.replace("\\n", "\n")).collect(),
                 span: start..end,
                 edited: false,
             });
@@ -464,7 +459,13 @@ impl StringsDoc {
             .position(|r| r.kind != Kind::Blank && r.kind != Kind::Comment);
         let languages = header
             .and_then(|i| rows.get(i))
-            .map(|r| r.cells.iter().skip(1).map(|c| c.trim().to_string()).collect())
+            .map(|r| {
+                r.cells
+                    .iter()
+                    .skip(1)
+                    .map(|c| c.trim().to_string())
+                    .collect()
+            })
             .unwrap_or_default();
         if let Some(i) = header {
             rows[i].kind = Kind::Header;
@@ -702,20 +703,27 @@ mod tests {
             "untouched",
             &[("a.csv", "key,en\nk,A\n"), ("b.csv", "key,en\nm,M\n")],
         );
-        let before = std::fs::metadata(dir.join("lang/b.csv")).unwrap().modified().unwrap();
+        let before = std::fs::metadata(dir.join("lang/b.csv"))
+            .unwrap()
+            .modified()
+            .unwrap();
         let mut doc = StringsDoc::load(&dir);
         assert!(doc.set_text("k", "en", "A2"));
         let written = doc.save().unwrap();
         assert_eq!(written, ["lang/a.csv"]);
         assert_eq!(doc.file_text("lang/b.csv").unwrap(), "key,en\nm,M\n");
-        let after = std::fs::metadata(dir.join("lang/b.csv")).unwrap().modified().unwrap();
+        let after = std::fs::metadata(dir.join("lang/b.csv"))
+            .unwrap()
+            .modified()
+            .unwrap();
         assert_eq!(before, after);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn a_project_without_tables_holds_nothing_and_takes_nothing() {
-        let dir = std::env::temp_dir().join(format!("automata-strings-none-{}", std::process::id()));
+        let name = format!("automata-strings-none-{}", std::process::id());
+        let dir = std::env::temp_dir().join(name);
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let mut doc = StringsDoc::load(&dir);
