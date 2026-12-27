@@ -141,9 +141,9 @@ impl Ui {
     pub fn open_strings(&mut self, base: &Path) {
         self.menu = None;
         self.picker = None;
-        self.dialog = Some(super::dialogs::Dialog::Strings(Box::new(
-            StringsPage::new(base),
-        )));
+        self.dialog = Some(super::dialogs::Dialog::Strings(Box::new(StringsPage::new(
+            base,
+        ))));
     }
 
     /// The open page, for the commits below.
@@ -175,7 +175,9 @@ impl Ui {
             page.asking = None;
             page.note = Some(format!("Added {key}."));
         } else {
-            page.note = Some(format!("Can't add {key:?}: already there, or no table yet."));
+            page.note = Some(format!(
+                "Can't add {key:?}: already there, or no table yet."
+            ));
         }
     }
 
@@ -192,12 +194,19 @@ impl Ui {
                 "Added {code}: its name and font are the @name and @font cells."
             ));
         } else {
-            page.note = Some(format!("Can't add {code:?}: already there, or no table yet."));
+            page.note = Some(format!(
+                "Can't add {code:?}: already there, or no table yet."
+            ));
         }
     }
 
     /// Draws the page's body inside a dialog rectangle.
-    pub(super) fn draw_strings_body(&mut self, canvas: &mut Canvas, r: Rect, page: &mut StringsPage) {
+    pub(super) fn draw_strings_body(
+        &mut self,
+        canvas: &mut Canvas,
+        r: Rect,
+        page: &mut StringsPage,
+    ) {
         canvas.text(r.x + PAD, r.y + 16.0, 15.0, "Strings", color::accent_soft());
         let folder = format!("{}/lang", page.doc.dir().display());
         canvas.text_clipped(
@@ -257,8 +266,8 @@ impl Ui {
         let visible = (bottom - top - ROW).max(0.0);
         let content = rows.len() as f32 * ROW;
         let over_grid = Rect::new(x0, top + ROW, grid_w, visible).contains(self.p.x, self.p.y);
-        if over_grid && self.scroll != 0.0 {
-            page.scroll -= self.scroll * ROW * 2.0;
+        if over_grid && self.p.scroll != 0.0 {
+            page.scroll -= self.p.scroll * ROW * 2.0;
         }
         page.scroll = page.scroll.clamp(0.0, (content - visible).max(0.0));
 
@@ -318,7 +327,7 @@ impl Ui {
                         color::text_faint(),
                         rect.w - 10.0,
                     ),
-                }
+                };
                 if self.hot(rect) && self.p.pressed {
                     // A cell halfway typed is kept before another is begun.
                     if self
@@ -355,13 +364,7 @@ impl Ui {
                 Ask::Key => ("New key", EditTarget::StringNewKey),
                 Ask::Language => ("New language", EditTarget::StringNewLanguage),
             };
-            canvas.text(
-                r.x + PAD,
-                y + 8.0,
-                layout::FONT_SIZE,
-                label,
-                color::text(),
-            );
+            canvas.text(r.x + PAD, y + 8.0, layout::FONT_SIZE, label, color::text());
             let field = Rect::new(r.x + PAD + 130.0, y, 260.0, 26.0);
             canvas.fill_rounded(field.x, field.y, field.w, field.h, 3.0, color::field());
             if self.edit.as_ref().is_some_and(|e| e.target == target) {
@@ -420,7 +423,12 @@ impl Ui {
             page.note = None;
         }
         bx += 138.0;
-        if self.button(canvas, Rect::new(bx, by, 92.0, 28.0), "Save", ButtonStyle::Accent) {
+        if self.button(
+            canvas,
+            Rect::new(bx, by, 92.0, 28.0),
+            "Save",
+            ButtonStyle::Accent,
+        ) {
             match page.doc.save() {
                 Ok(written) if written.is_empty() => {
                     page.note = Some("Nothing to save.".to_string());
