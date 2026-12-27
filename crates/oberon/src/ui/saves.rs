@@ -140,7 +140,7 @@ impl SavesPage {
             if let Some(picture) = &slot.picture {
                 let _ = std::fs::remove_file(picture);
             }
-            self.note = Some(format!("Deleted \\"{name}\\"."));
+            self.note = Some(format!("Deleted \"{name}\"."));
         }
         self.refresh();
     }
