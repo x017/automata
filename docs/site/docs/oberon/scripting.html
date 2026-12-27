@@ -787,6 +787,15 @@ tables are read from the working folder, which is the project's), so a game
 loop can translate its HUD the same way — and <code>ctx.cutscene.subtitle</code> comes
 back in the player's language when the line is a key, the way the engine's
 own overlay draws it for behaviour scripts.</p>
+<p><strong>Editing the table in Oberon.</strong> <strong>File ▸ Strings…</strong> shows the tables as a
+grid: a row per key, a column per language, and <code>@name</code> / <code>@font</code> on top so a
+language's name and its font are edited like any other cell. Click a cell and
+type — <code>Enter</code> commits, <code>Tab</code> moves to the next cell, <code>Esc</code> leaves it as it
+was — and an empty one reads <em>untranslated</em>. <strong>Add key</strong> and <strong>Add language</strong>
+grow the table, <strong>Save</strong> writes it back. The file stays the file: only the
+rows someone edited are rewritten, so comments, blank lines, quoting and the
+line endings are exactly as the translator left them, and the diff is the
+edit.</p>
 <p><strong>Choosing the language.</strong> <code>ctx.settings.language</code> starts as the
 computer's language when a table has it. <code>es-MX</code> finds <code>es</code>, and <code>pt</code>
 finds <code>pt-BR</code>. Otherwise it's the first column. Setting it switches every

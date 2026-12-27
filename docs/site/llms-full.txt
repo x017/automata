@@ -7032,6 +7032,16 @@ loop can translate its HUD the same way — and `ctx.cutscene.subtitle` comes
 back in the player's language when the line is a key, the way the engine's
 own overlay draws it for behaviour scripts.
 
+**Editing the table in Oberon.** **File ▸ Strings…** shows the tables as a
+grid: a row per key, a column per language, and `@name` / `@font` on top so a
+language's name and its font are edited like any other cell. Click a cell and
+type — `Enter` commits, `Tab` moves to the next cell, `Esc` leaves it as it
+was — and an empty one reads *untranslated*. **Add key** and **Add language**
+grow the table, **Save** writes it back. The file stays the file: only the
+rows someone edited are rewritten, so comments, blank lines, quoting and the
+line endings are exactly as the translator left them, and the diff is the
+edit.
+
 **Choosing the language.** `ctx.settings.language` starts as the
 computer's language when a table has it. `es-MX` finds `es`, and `pt`
 finds `pt-BR`. Otherwise it's the first column. Setting it switches every
@@ -23261,9 +23271,10 @@ help a designer *write* those tables, or translate the lines a cutscene says.
 
 ## The gap
 
-1. **Nobody can author a table without leaving the editor.** Adding a
-   language today means editing a CSV by hand and remembering the `@name`
-   and `@font` rows, then running `oberon check` to find what is untranslated.
+1. **Nobody could author a table without leaving the editor** (slices B1 and
+   B2 fixed this): adding a language meant editing a CSV by hand, remembering
+   the `@name` and `@font` rows, and running `oberon check` to find what was
+   untranslated.
 2. **`at.Game` games got the key, not the text** (slice A2 fixed this). The
    overlay that resolves a subtitle lives on `ScriptHost`, which
    behaviour-script games and Play have; an `at.Game` game draws its own HUD,
@@ -23278,7 +23289,7 @@ help a designer *write* those tables, or translate the lines a cutscene says.
 | **A** ✅ | Dialogue, the editor's side: the cutscene preview draws the line the player would read — the key resolved through `lang/*.csv` in the language being previewed, the line as written when it isn't a key (`timeline_sheet::subtitle_text`, tested) | `crates/oberon` | CI |
 | **A2** ✅ | Dialogue, the `at.Game` side: the frame callback gets `ctx.tr` (the tables read from the working folder) and `ctx.cutscene.subtitle` already in the player's language (`script_api.game_strings`, `TranslatedCutscene`, tested) | `automata-python` | CI |
 | **B1** ✅ | The table as something to edit: every file's lines and line endings kept, a cell written, a key or a language added, and only the rows someone touched rewritten — so a save's diff is the edit (`oberon::strings_doc`, tested) | `crates/oberon` | CI |
-| **B2** | Oberon's **Strings** page: the languages and the keys, untranslated cells marked, add a key or a language, type into a cell, save | `crates/oberon` | CI |
+| **B2** ✅ | Oberon's **Strings** page (File ▸ Strings…): a row per key and a column per language, `@name`/`@font` edited like cells, untranslated cells said so, add a key or a language, type into a cell and save | `crates/oberon` | CI |
 | **C** | Polish: a language change re-translates what is on screen, `oberon check --lang CODE` for one language at a time, and the wiki page (there is none — `ctx.tr` is documented only inside `scripting.md`) | all three | CI |
 
 ## Rules
@@ -23676,9 +23687,10 @@ tools this repo ships.
 - 🔨 Localization for game text (UI and dialogue): the table, `ctx.tr` and
   the UI-document lookup exist; slices A and A2 (the editor's cutscene
   preview draws a key's text; `at.Game` games get `ctx.tr` and translated
-  subtitles) landed, and the table itself is now something to edit
-  (`strings_doc`); what remains — the Strings page, live switching,
-  `oberon check --lang` — is in `docs/design/localization.md`.
+  subtitles) and B (the table as something to edit, `strings_doc`, and the
+  Strings page that edits it) landed; what remains — live switching,
+  `oberon check --lang`, a wiki page for `ctx.tr` — is in
+  `docs/design/localization.md`.
 - ⬜ An accessibility pass: subtitles, colorblind-safe UI, remappable
   everything.
 - ⬜ Steam packaging (iOS export is deferred for now).
