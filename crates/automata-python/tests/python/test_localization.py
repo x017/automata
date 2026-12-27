@@ -250,3 +250,47 @@ def test_the_system_language_comes_from_the_environment(monkeypatch):
     monkeypatch.setenv("LANGUAGE", "")
     monkeypatch.setenv("LC_ALL", "C")
     assert api._system_language() == "de-AT"
+
+
+class _Language:
+    """A stand-in for `ctx.settings`, which is all `game_strings` asks."""
+
+    def __init__(self, language):
+        self.language = language
+
+
+class _Cutscene:
+    """A stand-in for the frame's cutscene: a subtitle and something else."""
+
+    def __init__(self, subtitle, time=1.5):
+        self.subtitle = subtitle
+        self.time = time
+
+
+def test_an_at_game_reads_the_tables_from_the_working_folder(tmp_path, monkeypatch):
+    _project(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    tr = api.game_strings(_Language("ja"))
+    assert tr("menu.play") == "プレイ"
+    assert tr.languages == ("en", "es", "ja")
+
+
+def test_a_games_cutscene_subtitle_is_read_in_the_players_language(tmp_path, monkeypatch):
+    _project(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    tr = api.game_strings(_Language("ja"))
+    # A key: the text the player reads, as the engine's overlay draws it.
+    shown = api.TranslatedCutscene(_Cutscene("menu.play"), tr)
+    assert shown.subtitle == "プレイ"
+    # Everything else is the cutscene's.
+    assert shown.time == 1.5
+    # A line that is not a key stays as written; so does a cutscene with none.
+    plain = "The curtain rises."
+    assert api.TranslatedCutscene(_Cutscene(plain), tr).subtitle == plain
+    assert api.TranslatedCutscene(_Cutscene(None), tr).subtitle is None
+
+
+def test_a_games_cutscene_without_tables_shows_the_line_as_written(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)  # no lang/ at all
+    tr = api.game_strings(_Language("ja"))
+    assert api.TranslatedCutscene(_Cutscene("menu.play"), tr).subtitle == "menu.play"

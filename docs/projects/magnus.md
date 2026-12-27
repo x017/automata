@@ -126,11 +126,15 @@ tools this repo ships.
 
 ## M7. Shipping conveniences
 
-- 🔨 Save-slot versioning and migration (design in `docs/design/saves.md`):
-  slices A and B merged (envelope + `.bak` + migration table; the game's
-  `version` and `on_migrate`), C in progress (a picture beside each slot,
-  then Oberon's Save/Load page).
-- ⬜ Localization for game text (UI and dialogue).
+- ✅ Save-slot versioning and migration (design in `docs/design/saves.md`):
+  the `engine` envelope with a payload `version` and a migration table, the
+  game's `ctx.save.version` and `on_migrate`, a picture beside each slot, and
+  Oberon's Save/Load page (slices A, B and C).
+- 🔨 Localization for game text (UI and dialogue): the table, `ctx.tr` and
+  the UI-document lookup exist; slices A and A2 (the editor's cutscene
+  preview draws a key's text; `at.Game` games get `ctx.tr` and translated
+  subtitles) landed, and what remains — the Strings page, live switching,
+  `oberon check --lang` — is in `docs/design/localization.md`.
 - ⬜ An accessibility pass: subtitles, colorblind-safe UI, remappable
   everything.
 - ⬜ Steam packaging (iOS export is deferred for now).

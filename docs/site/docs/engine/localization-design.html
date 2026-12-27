@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Localization — Design Document · AUTOMATA docs</title>
+<meta name="description" content="Status: proposal — M7&#x27;s second bullet; the table and ctx.tr exist, the authoring and the dialogue do not.">
+<meta name="theme-color" content="#0a0a09">
+<link rel="preload" href="../../fonts/Doto-900.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../../fonts/DepartureMono-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../../site.css">
+<link rel="stylesheet" href="../_static/docs.css">
+<script>window.DOCS_ROOT = "../";</script>
+<script defer src="../_static/search-index.js"></script>
+<script defer src="../../dither.js"></script>
+<script defer src="../_static/docs.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar">
+  <button class="menu" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="sidebar">
+    <svg viewBox="0 0 7 7" shape-rendering="crispEdges" aria-hidden="true"><path d="M0 1h7v1H0zM0 3h7v1H0zM0 5h7v1H0z" fill="currentColor"/></svg>
+  </button>
+  <a class="brand" href="../../index.html" aria-label="AUTOMATA home">
+    <span class="glider" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>AUTOMATA
+  </a>
+  <a class="brand crumb-link" href="../index.html"><span class="crumb">Docs</span></a>
+  <div class="search" role="search">
+    <svg viewBox="0 0 7 7" shape-rendering="crispEdges" aria-hidden="true"><path d="M1 0h3v1H1zM0 1h1v3H0zM4 1h1v3H4zM1 4h3v1H1zM5 5h1v1H5zM6 6h1v1H6z" fill="currentColor"/></svg>
+    <input id="search" type="search" placeholder="Search docs" autocomplete="off" spellcheck="false" aria-label="Search docs" aria-controls="results" aria-autocomplete="list">
+    <kbd>/</kbd>
+    <ul id="results" role="listbox" hidden></ul>
+  </div>
+  <nav class="topnav" aria-label="Site">
+    <a href="../tutorials/index.html">Tutorials</a>
+    <a href="../api-reference.html">API</a>
+    <a href="../oberon/installing.html">Install</a>
+    <a class="gh" href="https://github.com/x017/automata" rel="noopener">GitHub</a>
+  </nav>
+</header>
+<div class="layout">
+  <nav class="sidebar" id="sidebar" aria-label="Documentation"><div class="nav-group"><h2><span class="n">01</span> Start</h2><ul><li><a href="../index.html">Overview</a></li><li><a href="../getting-started.html">Getting started</a></li><li><a href="../tutorials/first-game.html">Your first game in 30 minutes</a></li><li><a href="../tutorials/index.html">All tutorials</a></li></ul></div><div class="nav-group"><h2><span class="n">02</span> Tutorials</h2><ul><li><a href="../tutorials/first-scene.html">Your first scene</a></li><li><a href="../tutorials/coin-collector.html">Coin collector</a></li><li><a href="../tutorials/third-person-camera.html">Third-person camera</a></li><li><a href="../tutorials/camera-rail.html">Camera rail &amp; intro shot</a></li><li><a href="../tutorials/lighting-and-mood.html">Lighting &amp; mood</a></li><li><a href="../tutorials/oberon-to-python.html">From Oberon to Python</a></li><li><a href="../tutorials/fps.html">A first-person shooter</a></li><li><a href="../tutorials/platformer.html">A 2D platformer</a></li><li><a href="../zero-to-hero.html">Zero to hero (Python)</a></li></ul></div><div class="nav-group"><h2><span class="n">03</span> Oberon</h2><ul><li><a href="../oberon/index.html">Introduction</a></li><li><a href="../oberon/interface.html">The interface</a></li><li><a href="../oberon/installing.html">Installing Oberon</a></li><li><a href="../oberon/command-line.html">The oberon command</a></li><li><a href="../oberon/tools-and-json.html">Tools, JSON &amp; headless runs</a></li><li><a href="../oberon/editor-link.html">The editor link</a></li><li><a href="../oberon/extensions.html">Extensions</a></li><li><a href="../oberon/puck.html">AI assistants (Puck)</a></li><li><a href="../oberon/puck-setup.html">Setting up Puck</a></li><li><a href="../oberon/assistant.html">The Assistant</a></li><li><a href="../oberon/scripting.html">Scripting</a></li><li><a href="../oberon/cameras.html">Cameras</a></li><li><a href="../oberon/graphics.html">Graphics</a></li><li><a href="../oberon/code-editor.html">The code editor</a></li><li><a href="../oberon/ui-editor.html">The UI editor</a></li><li><a href="../oberon/studio.html">Oberon Studio</a></li><li><a href="../oberon/ui-format.html">The UI format</a></li><li><a href="../oberon/materials.html">Materials</a></li><li><a href="../oberon/shaders.html">Custom shaders</a></li><li><a href="../oberon/models.html">Models</a></li><li><a href="../oberon/animation-graphs.html">Animation graphs</a></li><li><a href="../oberon/keyframe-clips.html">Keyframe clips</a></li><li><a href="../oberon/cutscenes.html">Cutscenes</a></li><li><a href="../oberon/attachments-and-ik.html">Attachments &amp; IK</a></li><li><a href="../oberon/ragdolls.html">Ragdolls</a></li><li><a href="../oberon/navigation.html">Navigation</a></li><li><a href="../oberon/ai.html">AI</a></li><li><a href="../oberon/2d.html">2D games</a></li><li><a href="../oberon/blockout.html">Blockout</a></li><li><a href="../oberon/modular-snapping.html">Modular snapping</a></li><li><a href="../oberon/terrain.html">Terrain</a></li><li><a href="../oberon/foliage.html">Grass &amp; foliage</a></li><li><a href="../oberon/prefab-brush.html">Prefab brush</a></li><li><a href="../oberon/audio.html">Audio</a></li><li><a href="../oberon/video.html">Video</a></li><li><a href="../oberon/prefabs-and-attributes.html">Prefabs &amp; attributes</a></li><li><a href="../oberon/multiplayer.html">Multiplayer</a></li><li><a href="../oberon/editor-workflow.html">Editor workflow</a></li><li><a href="../oberon/exporting.html">Exporting your game</a></li><li><a href="../oberon/steam.html">Steam</a></li><li><a href="../oberon/shortcuts.html">Keyboard shortcuts</a></li></ul></div><div class="nav-group"><h2><span class="n">04</span> Python guides</h2><ul><li><a href="../guides/game-loop.html">The game loop</a></li><li><a href="../guides/scenes-and-entities.html">Scenes &amp; entities</a></li><li><a href="../guides/rendering-and-lights.html">Rendering &amp; lights</a></li><li><a href="../guides/grass-and-foliage.html">Grass &amp; foliage</a></li><li><a href="../guides/cameras.html">Cameras</a></li><li><a href="../guides/input.html">Input</a></li><li><a href="../guides/touch-controls.html">Touch controls</a></li><li><a href="../guides/physics.html">Physics</a></li><li><a href="../guides/events-and-resources.html">Events &amp; resources</a></li><li><a href="../guides/oop-style.html">OOP style</a></li><li><a href="../guides/scene-files.html">Scene files</a></li><li><a href="../guides/world-streaming.html">Big worlds</a></li><li><a href="../guides/bigger-games.html">Bigger games</a></li><li><a href="../guides/gameplay.html">Gameplay blocks</a></li><li><a href="../guides/project-structure.html">Project structure</a></li><li><a href="../guides/testing.html">Testing</a></li><li><a href="../guides/performance.html">Performance</a></li></ul></div><div class="nav-group"><h2><span class="n">05</span> Reference</h2><ul><li><a href="../api-reference.html">API reference</a></li><li><a href="../cookbook.html">Cookbook</a></li></ul></div><div class="nav-group"><h2><span class="n">06</span> Engine</h2><ul><li><a href="architecture.html">Architecture</a></li><li><a href="development.html">Development</a></li><li><a href="contributor-map.html">Contributor map</a></li><li><a href="api.html">API design</a></li><li><a href="oberon-design.html">Oberon design</a></li><li><a href="saves-design.html">Saves design</a></li><li><a href="localization-design.html" aria-current="page">Localization design</a></li></ul></div><div class="nav-group"><h2><span class="n">07</span> Projects</h2><ul><li><a href="../projects/index.html">The three plans</a></li><li><a href="../projects/savant.html">Savant: cleanup</a></li><li><a href="../projects/magnus.html">Magnus: additions</a></li><li><a href="../projects/orion.html">Orion: teaching</a></li></ul></div></nav>
+  <main id="content" class="article">
+    <p class="label crumbs"><span class="n">06</span> Engine</p>
+    <article class="prose">
+<h1>Localization — Design Document</h1>
+<p><strong>Status:</strong> proposal — M7's second bullet; the table and <code>ctx.tr</code> exist, the
+authoring and the dialogue do not.</p>
+<p>MAGNUS M7, second bullet: <em>"Localization for game text (UI and dialogue)."</em>
+The engine can already show text in a player's language; what it cannot do is
+help a designer <em>write</em> those tables, or translate the lines a cutscene says.</p>
+<h2 id="what-exists">What exists<a class="anchor" href="#what-exists" aria-label="Link to this section">#</a></h2>
+<ul><li><strong>The table.</strong> <code>lang/*.csv</code>, first row the language codes (<code>key,en,es,ja</code>),
+<code>@name</code> and <code>@font</code> rows per language, read into
+<code>automata_core::StringTable</code> (<code>crates/automata-core/src/strings.rs</code>) with
+<code>{name}</code> substitution, missing-key warnings and <code>untranslated()</code>.</li><li><strong>From a script.</strong> <code>ctx.tr(&quot;hud.coins&quot;, count=n)</code>, <code>ctx.tr.font()</code>,
+<code>ctx.tr.languages</code> — text, the language's font, the list. The language is
+<code>ctx.settings.language</code>.</li><li><strong>From a UI document.</strong> A text string that is a key of the table is shown
+translated, both in a running game (the Python side of <code>ctx.ui</code>) and in
+Oberon's UI editor preview (<code>uidoc::translate</code>, used by <code>ui_editor.rs</code>).</li><li><strong>Cutscene subtitles.</strong> A <code>Line.text</code> may be a key, and the overlay that
+draws bars, fade and subtitle (<code>ScriptHost._draw_cutscene</code>) resolves it
+through <code>ctx.tr</code> — in a behaviour-script game and in Play. The editor's
+cutscene preview did <strong>not</strong>: it drew the key (fixed in slice A).</li><li><strong>Checked in CI.</strong> <code>oberon check</code> reports keys with no text in a language
+and fonts that aren't there (<code>lang/*.csv @font (ko): font … not found</code>).</li><li><strong>Fonts and scripts.</strong> Per-language font rows, fallback chains, and the
+missing-glyph warnings that say which character a font couldn't draw.</li></ul>
+<h2 id="the-gap">The gap<a class="anchor" href="#the-gap" aria-label="Link to this section">#</a></h2>
+<ol><li><strong>Nobody can author a table without leaving the editor.</strong> Adding a
+language today means editing a CSV by hand and remembering the <code>@name</code>
+and <code>@font</code> rows, then running <code>oberon check</code> to find what is untranslated.</li><li><strong><code>at.Game</code> games got the key, not the text</strong> (slice A2 fixed this). The
+overlay that resolves a subtitle lives on <code>ScriptHost</code>, which
+behaviour-script games and Play have; an <code>at.Game</code> game draws its own HUD,
+and its frame had no <code>tr</code> either, so the key was all there was.</li><li><strong>The editor's cutscene preview drew the key</strong> (slice A fixed this).</li><li><strong>A language change needs a restart</strong> to reach UI documents already shown.</li></ol>
+<h2 id="slices">Slices<a class="anchor" href="#slices" aria-label="Link to this section">#</a></h2>
+<div class="table"><table><thead><tr><th>Slice</th><th>What</th><th>Touches</th><th>Verify</th></tr></thead><tbody><tr><td><strong>A</strong> ✅</td><td>Dialogue, the editor's side: the cutscene preview draws the line the player would read — the key resolved through <code>lang/*.csv</code> in the language being previewed, the line as written when it isn't a key (<code>timeline_sheet::subtitle_text</code>, tested)</td><td><code>crates/oberon</code></td><td>CI</td></tr><tr><td><strong>A2</strong> ✅</td><td>Dialogue, the <code>at.Game</code> side: the frame callback gets <code>ctx.tr</code> (the tables read from the working folder) and <code>ctx.cutscene.subtitle</code> already in the player's language (<code>script_api.game_strings</code>, <code>TranslatedCutscene</code>, tested)</td><td><code>automata-python</code></td><td>CI</td></tr><tr><td><strong>B</strong></td><td>Oberon's <strong>Strings</strong> page: the languages, the keys, which are untranslated, add a key or a language, edit a cell, and save back to <code>lang/*.csv</code> without touching the file's shape</td><td><code>crates/oberon</code></td><td>CI</td></tr><tr><td><strong>C</strong></td><td>Polish: a language change re-translates what is on screen, <code>oberon check --lang CODE</code> for one language at a time, and the wiki page (there is none — <code>ctx.tr</code> is documented only inside <code>scripting.md</code>)</td><td>all three</td><td>CI</td></tr></tbody></table></div>
+<h2 id="rules">Rules<a class="anchor" href="#rules" aria-label="Link to this section">#</a></h2>
+<ol><li><strong>Keys stay the author's, text stays the translator's.</strong> A line that is
+not a key is shown as written; the engine never invents a key.</li><li><strong>Missing text degrades loudly, once.</strong> The key (with a warning), like
+<code>ctx.tr</code> today; the same rule for a dialogue line.</li><li><strong>The CSV stays the source of truth.</strong> No second database; the page edits
+the file and the file diffs.</li><li><strong>Fonts come with languages.</strong> A language added in the page records its
+<code>@font</code> (the table already supports it), because a font that cannot draw
+the text is a broken translation.</li></ol>
+<p><strong>Done when:</strong> a designer adds a language, translates the menus, the HUD and
+a cutscene without opening a text editor, and plays the game in all of them.</p>
+<h2 id="non-goals">Non-goals<a class="anchor" href="#non-goals" aria-label="Link to this section">#</a></h2>
+<ul><li><strong>No machine translation.</strong> The page edits what a translator wrote.</li><li><strong>No plural rules or per-language grammar templates.</strong> <code>{name}</code> substitution
+is the whole vocabulary; a game that needs more can use <code>ctx.tr</code> directly.</li><li><strong>No translation of the editor itself.</strong> This is game text, as the bullet
+says. Oberon's own UI language is a separate question.</li></ul>
+    </article>
+    <footer class="pager"><a class="prev" href="saves-design.html"><small>Previous</small>Saves design</a><a class="next" href="../projects/index.html"><small>Next</small>The three plans</a></footer>
+    <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/design/localization.md" rel="noopener">Edit this page on GitHub</a></p>
+  </main>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#what-exists">What exists</a></li><li class="l2"><a href="#the-gap">The gap</a></li><li class="l2"><a href="#slices">Slices</a></li><li class="l2"><a href="#rules">Rules</a></li><li class="l2"><a href="#non-goals">Non-goals</a></li></ul></nav></aside>
+</div>
+</body>
+</html>

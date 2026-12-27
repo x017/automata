@@ -1206,6 +1206,12 @@ Each warning shows once. `ctx.tr` also has:
 | `ctx.tr.has("menu.play")`, `"menu.play" in ctx.tr` | Whether a table has the key |
 | `ctx.tr.keys("menu.")` | The keys, sorted, optionally only those starting with a prefix |
 
+In an `at.Game`, the update callback's `ctx.tr` is the same object (the
+tables are read from the working folder, which is the project's), so a game
+loop can translate its HUD the same way — and `ctx.cutscene.subtitle` comes
+back in the player's language when the line is a key, the way the engine's
+own overlay draws it for behaviour scripts.
+
 **Choosing the language.** `ctx.settings.language` starts as the
 computer's language when a table has it. `es-MX` finds `es`, and `pt`
 finds `pt-BR`. Otherwise it's the first column. Setting it switches every

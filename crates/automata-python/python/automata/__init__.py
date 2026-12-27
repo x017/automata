@@ -530,6 +530,7 @@ class Game(_core.Game):
         self._started = False
         self._frame_scene: Optional[SceneView] = None
         self._frame_ctx: Any = None  # the frame running, for its picture
+        self._frame_tr: Any = None  # ctx.tr, built on the first frame
 
     @property
     def save(self) -> Any:
@@ -669,7 +670,7 @@ class Game(_core.Game):
             frame: Any = ctx
             if save is not None:
                 save._tick(ctx.time.delta)
-                frame = _SavedFrame(ctx, save, settings)
+                frame = _SavedFrame(ctx, save, settings, self._texts())
             # Steam's events before the frame, its batched sends after
             # (only once `automata.steam.init` connected).
             steam = _steam._CLIENT
@@ -693,6 +694,16 @@ class Game(_core.Game):
 
         return super().run(tick, max_frames)
 
+    def _texts(self) -> Any:
+        """The frame's ``ctx.tr``: the project's ``lang/*.csv`` tables, read
+        from the working folder (there is no script host in an `at.Game` to
+        read them), in the player's language."""
+        if self._frame_tr is None:
+            from . import script_api as api  # here: script_api imports this module
+
+            self._frame_tr = api.game_strings(self.settings)
+        return self._frame_tr
+
     def _persist(self, save: Any, settings: Any) -> None:
         """Writes changed saves and settings; a failure is logged once per
         distinct error, never raised into the frame (see `run`)."""
@@ -709,15 +720,23 @@ class Game(_core.Game):
 
 class _SavedFrame:
     """What an `at.Game` update callback receives: the engine's frame context
-    with the game's `save` and `settings` attached — the same objects
-    behaviour scripts get as ``ctx.save`` and ``ctx.settings``."""
+    with the game's `save`, `settings` and `tr` attached — the same objects
+    behaviour scripts get as ``ctx.save``, ``ctx.settings`` and ``ctx.tr`` —
+    and with ``ctx.cutscene.subtitle`` in the player's language."""
 
-    __slots__ = ("_frame", "save", "settings")
+    __slots__ = ("_frame", "save", "settings", "tr")
 
-    def __init__(self, frame: FrameContext, save: Any, settings: Any) -> None:
+    def __init__(self, frame: FrameContext, save: Any, settings: Any, tr: Any) -> None:
         self._frame = frame
         self.save = save
         self.settings = settings
+        self.tr = tr
+
+    @property
+    def cutscene(self) -> Any:
+        """The frame's cutscene, its subtitle read in the player's language
+        (see `automata.script_api.TranslatedCutscene`)."""
+        return api.TranslatedCutscene(self._frame.cutscene, self.tr)
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._frame, name)
@@ -750,5 +769,6 @@ def build_label() -> str:
 
 # Replays (ctx.replay): what's refused, a build's fingerprint, a file's summary.
 from .script_api import ReplayError, build_hash, replay_info  # noqa: E402
+from . import script_api as api  # noqa: E402
 
 __all__ += ["ReplayError", "build_hash", "replay_info"]

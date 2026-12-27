@@ -219,8 +219,12 @@ its events, then `cutscene:finished`. A skipped one sends
 In a game written with `at.Game` instead of behaviour scripts, `ctx.cutscene`
 works the same way, with the fade (`ctx.cutscene.fade`), the subtitle
 (`ctx.cutscene.subtitle`), the bars (`ctx.cutscene.letterbox`) and recent news (`ctx.cutscene.news`, as
-`(seq, path, what)`). The engine draws the bars, the fade and the subtitle as written (string-table keys
-are translated only for behaviour scripts). See
+`(seq, path, what)`). A subtitle that is a string-table key is translated
+whichever way the game is written: the engine's overlay resolves it for
+behaviour scripts (and in Play), and `ctx.cutscene.subtitle` already comes
+back in the player's language in an `at.Game`. Oberon's cutscene preview
+resolves a key too, in the language the UI preview is set to, so the editor
+shows the line as the player would read it. See
 the [API reference](../api-reference.md#cutscenes-ctxcutscene).
 
 ## Write one in Python
