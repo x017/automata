@@ -1063,6 +1063,9 @@ pub struct FrameReply {
     pub hud: Vec<HudItem>,
     /// A cursor lock request.
     pub lock: Option<bool>,
+    /// Save slots' pictures: PNGs to draw once this frame is painted
+    /// (`ctx.save`, through `Backend.save_picture`).
+    pub pictures: Vec<PathBuf>,
     /// Splashes in the water (`ctx.water.splash`): position and strength.
     pub splashes: Vec<([f32; 3], f32)>,
     /// One-off particle effects (`ctx.particles.burst`).
@@ -3295,6 +3298,10 @@ pub fn parse_msg(line: &str) -> Option<BridgeMsg> {
                     Some(Json::Bool(b)) => Some(*b),
                     _ => None,
                 },
+                pictures: list("pictures")
+                    .iter()
+                    .filter_map(|p| p.as_str().map(PathBuf::from))
+                    .collect(),
                 #[allow(clippy::cast_possible_truncation)]
                 script_ms: v.get("ms").and_then(Json::as_f64).map(|ms| ms as f32),
                 settings: parse_settings(v.get("settings")),
