@@ -8,7 +8,7 @@
 //! automata-cli relay [--port 7778]
 //! automata-cli init [PROJECT] [--scene level.ron | --main main.py] [--package ID]
 //! automata-cli keygen FILE [--name NAME]
-//! automata-cli check [PROJECT] [--json]
+//! automata-cli check [PROJECT] [--lang CODE] [--json]
 //! automata-cli schema [COMPONENT] [--list]
 //! automata-cli world bake WORLD.world.ron [--force]
 //! automata-cli --version [--json]
@@ -37,7 +37,7 @@ usage:
   automata-cli init [PROJECT] [--scene SCENE.ron | --main MAIN.py] [--name NAME]
                     [--package com.you.game] [--bundle-id com.you.game]
   automata-cli keygen FILE [--name \"Your Name\"]
-  automata-cli check [PROJECT] [--json]
+  automata-cli check [PROJECT] [--lang CODE] [--json]
   automata-cli schema [COMPONENT] [--list]
   automata-cli world bake WORLD.world.ron [--force]
   automata-cli --version [--json]
@@ -268,11 +268,11 @@ pub fn run(args: impl IntoIterator<Item = String>, program: &str) -> Result<(), 
     Ok(())
 }
 
-/// `check [PROJECT] [--json]`.
+/// `check [PROJECT] [--lang CODE] [--json]`.
 fn check(args: &Args, json: bool) -> Result<(), String> {
     let project = absolute(&project(args, 1));
     let cfg = BuildConfig::for_project(&project, None);
-    let problems = crate::validate(&project, &cfg);
+    let problems = crate::validate_language(&project, &cfg, args.flag("lang"));
     let ok = !problems.iter().any(|m| m.level == Level::Error);
     if json {
         println!("{}", check_json(&project, &cfg, &problems).to_json());

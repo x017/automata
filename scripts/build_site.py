@@ -72,6 +72,7 @@ NAV: list[tuple[str, list[tuple[str, str]]]] = [
         ("wiki/oberon/puck-setup.md", "Setting up Puck"),
         ("wiki/oberon/assistant.md", "The Assistant"),
         ("wiki/oberon/scripting.md", "Scripting"),
+        ("wiki/oberon/localization.md", "Localization"),
         ("wiki/oberon/cameras.md", "Cameras"),
         ("wiki/oberon/graphics.md", "Graphics"),
         ("wiki/oberon/code-editor.md", "The code editor"),

@@ -33,6 +33,10 @@ usage:
                                  (--headless --frames N --input --report
                                  --screenshot for tools and CI)
   oberon test [ARGS…] [--json]   run the project's tests/ headless
+  oberon check [PROJECT] [--lang CODE] [--json]
+                                 what the build needs, before building: the
+                                 scene, scripts, fonts and string tables
+                                 (--lang: one language's)
   oberon export [--target linux|windows|macos|android|all]
                                  build the game (also: export check|init|templates)
   oberon bench SCENE [--frames N] [--out stats.json]
@@ -81,6 +85,18 @@ usage: oberon open [SCENE|FOLDER]
 Opens the editor. A scene file opens as is; a project folder opens its main
 scene (pyproject.toml's [tool.oberon] scene, else level.ron, else its only
 scene). With nothing, the editor starts with a fresh scene."
+        }
+        "check" => {
+            "\
+usage: oberon check [PROJECT] [--lang CODE] [--json]
+
+Says what the build would need: the start scene loads, every script, model,
+material, sound and font it names ships, and the string tables are readable.
+Nothing is built.
+
+--lang CODE checks one language: its @font, and the keys it has no text for
+(`oberon check --lang ja`). A code the tables don't have is an error. --json
+prints the same as one object."
         }
         "new" => {
             "\
@@ -518,6 +534,22 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
                 out.push(calls.to_string());
             }
             Ok(Command::Scene(out))
+        }
+        "check" => {
+            let (pos, flags) = split(rest, &["lang"], &["json"])?;
+            at_most(&pos, 1, "check")?;
+            let mut out = vec!["check".to_string()];
+            if let Some(path) = pos.first() {
+                out.push(path.clone());
+            }
+            if let Some(code) = flag(&flags, "lang") {
+                out.push("--lang".to_string());
+                out.push(code.to_string());
+            }
+            if flag(&flags, "json").is_some() {
+                out.push("--json".to_string());
+            }
+            Ok(Command::Export(out))
         }
         "export" => Ok(Command::Export(rest.to_vec())),
         "python" => Ok(Command::Python(rest.to_vec())),
@@ -1724,6 +1756,20 @@ mod tests {
                 })
             },
             "tool options imply --headless"
+        );
+        // `oberon check` goes through the export command, flags and all.
+        assert_eq!(
+            parse(&args("check --lang ja --json")).unwrap(),
+            Command::Export(vec![
+                "check".into(),
+                "--lang".into(),
+                "ja".into(),
+                "--json".into()
+            ])
+        );
+        assert_eq!(
+            parse(&args("check mygame")).unwrap(),
+            Command::Export(vec!["check".into(), "mygame".into()])
         );
         assert_eq!(
             parse(&args("setup --upgrade")).unwrap(),
