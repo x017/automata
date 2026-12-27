@@ -11916,6 +11916,66 @@ class Strings:
                 f"keys={len(self._entries)})")
 
 
+class _StdoutBackend:
+    """What `Strings` asks of a backend, for a game that has no script host:
+    the project folder (the working one, as `Backend.base_dir` defaults to,
+    which is the scene's in Oberon) and a warning on stderr."""
+
+    def __init__(self, base=None):
+        self._base = os.getcwd() if base is None else str(base)
+
+    def base_dir(self):
+        return self._base
+
+    def log(self, level, message):
+        print(f"automata: {level}: {message}", file=sys.stderr)
+
+
+class _HostlessHost:
+    """The host `Strings` expects of a script host, for `at.Game`, which has
+    none: only the backend's folder and log are ever asked for."""
+
+    def __init__(self, base=None):
+        self.backend = _StdoutBackend(base)
+
+
+def game_strings(settings, base=None):
+    """`ctx.tr` for an `at.Game`: the tables under ``lang/`` in ``base`` (the
+    working folder by default), text in ``settings.language`` — the same
+    tables and the same language the scripts of the same project read."""
+    return Strings(_HostlessHost(base), settings)
+
+
+class TranslatedCutscene:
+    """`ctx.cutscene` for an `at.Game`: the frame's cutscene, except that
+    ``subtitle`` is the text the player reads. A line that is a key of
+    ``lang/*.csv`` comes back in the player's language, as the engine's own
+    overlay draws it for behaviour scripts (a line that is not a key, or a
+    table without it, comes back as written). Everything else — ``playing``,
+    ``time``, ``fade``, ``news``, ``skip()`` — is the cutscene's."""
+
+    __slots__ = ("_cutscene", "_tr")
+
+    def __init__(self, cutscene, tr):
+        self._cutscene = cutscene
+        self._tr = tr
+
+    def __getattr__(self, name):
+        return getattr(self._cutscene, name)
+
+    @property
+    def subtitle(self):
+        """The subtitle showing, in the player's language when it is a key:
+        ``ctx.hud.text(ctx.cutscene.subtitle, ...)``."""
+        line = self._cutscene.subtitle
+        if line is None or not self._tr.has(line):
+            return line
+        return self._tr(line)
+
+    def __repr__(self):
+        return f"TranslatedCutscene({self._cutscene!r})"
+
+
 class Settings:
     """``ctx.settings``: the player's settings, kept between runs and
     shared by every save slot.

@@ -124,9 +124,10 @@ tools this repo ships.</p>
 the <code>engine</code> envelope with a payload <code>version</code> and a migration table, the
 game's <code>ctx.save.version</code> and <code>on_migrate</code>, a picture beside each slot, and
 Oberon's Save/Load page (slices A, B and C).</li><li>🔨 Localization for game text (UI and dialogue): the table, <code>ctx.tr</code> and
-the UI-document lookup exist; slice A (the editor's cutscene preview draws
-a key's text) landed, and the remaining gaps — <code>at.Game</code> subtitles, the
-Strings page, live switching — are in <code>docs/design/localization.md</code>.</li><li>⬜ An accessibility pass: subtitles, colorblind-safe UI, remappable
+the UI-document lookup exist; slices A and A2 (the editor's cutscene
+preview draws a key's text; <code>at.Game</code> games get <code>ctx.tr</code> and translated
+subtitles) landed, and what remains — the Strings page, live switching,
+<code>oberon check --lang</code> — is in <code>docs/design/localization.md</code>.</li><li>⬜ An accessibility pass: subtitles, colorblind-safe UI, remappable
 everything.</li><li>⬜ Steam packaging (iOS export is deferred for now).</li></ul>
 <p><strong>Done when:</strong> someone can ship a real commercial game without leaving the
 engine for basic platform chores.</p>

@@ -7026,6 +7026,12 @@ Each warning shows once. `ctx.tr` also has:
 | `ctx.tr.has("menu.play")`, `"menu.play" in ctx.tr` | Whether a table has the key |
 | `ctx.tr.keys("menu.")` | The keys, sorted, optionally only those starting with a prefix |
 
+In an `at.Game`, the update callback's `ctx.tr` is the same object (the
+tables are read from the working folder, which is the project's), so a game
+loop can translate its HUD the same way — and `ctx.cutscene.subtitle` comes
+back in the player's language when the line is a key, the way the engine's
+own overlay draws it for behaviour scripts.
+
 **Choosing the language.** `ctx.settings.language` starts as the
 computer's language when a table has it. `es-MX` finds `es`, and `pt`
 finds `pt-BR`. Otherwise it's the first column. Setting it switches every
@@ -11033,11 +11039,12 @@ its events, then `cutscene:finished`. A skipped one sends
 In a game written with `at.Game` instead of behaviour scripts, `ctx.cutscene`
 works the same way, with the fade (`ctx.cutscene.fade`), the subtitle
 (`ctx.cutscene.subtitle`), the bars (`ctx.cutscene.letterbox`) and recent news (`ctx.cutscene.news`, as
-`(seq, path, what)`). The engine draws the bars, the fade and the subtitle as written; string-table
-keys in a subtitle are translated for behaviour scripts (and in Play), but an
-`at.Game` game gets `ctx.cutscene.subtitle` as written — its frame context has
-no `tr` yet. Oberon's cutscene preview does resolve a key, in the language the
-UI preview is set to, so the editor shows the line as the player would read it. See
+`(seq, path, what)`). A subtitle that is a string-table key is translated
+whichever way the game is written: the engine's overlay resolves it for
+behaviour scripts (and in Play), and `ctx.cutscene.subtitle` already comes
+back in the player's language in an `at.Game`. Oberon's cutscene preview
+resolves a key too, in the language the UI preview is set to, so the editor
+shows the line as the player would read it. See
 the [API reference](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/api-reference.md#cutscenes-ctxcutscene).
 
 ## Write one in Python
@@ -23257,11 +23264,10 @@ help a designer *write* those tables, or translate the lines a cutscene says.
 1. **Nobody can author a table without leaving the editor.** Adding a
    language today means editing a CSV by hand and remembering the `@name`
    and `@font` rows, then running `oberon check` to find what is untranslated.
-2. **`at.Game` games get the key, not the text.** The overlay that resolves a
-   subtitle lives on `ScriptHost`, which behaviour-script games and Play have;
-   an `at.Game` game draws its own HUD, so `ctx.cutscene.subtitle` hands it the
-   key (the wiki says so plainly). A game can `ctx.tr` it by hand, but it
-   should not have to.
+2. **`at.Game` games got the key, not the text** (slice A2 fixed this). The
+   overlay that resolves a subtitle lives on `ScriptHost`, which
+   behaviour-script games and Play have; an `at.Game` game draws its own HUD,
+   and its frame had no `tr` either, so the key was all there was.
 3. **The editor's cutscene preview drew the key** (slice A fixed this).
 4. **A language change needs a restart** to reach UI documents already shown.
 
@@ -23270,7 +23276,7 @@ help a designer *write* those tables, or translate the lines a cutscene says.
 | Slice | What | Touches | Verify |
 | --- | --- | --- | --- |
 | **A** ✅ | Dialogue, the editor's side: the cutscene preview draws the line the player would read — the key resolved through `lang/*.csv` in the language being previewed, the line as written when it isn't a key (`timeline_sheet::subtitle_text`, tested) | `crates/oberon` | CI |
-| **A2** | Dialogue, the `at.Game` side: `ctx.cutscene.subtitle` resolves a key for the OO loop too, so a game that draws its own subtitles reads the translation | `automata-python` | CI |
+| **A2** ✅ | Dialogue, the `at.Game` side: the frame callback gets `ctx.tr` (the tables read from the working folder) and `ctx.cutscene.subtitle` already in the player's language (`script_api.game_strings`, `TranslatedCutscene`, tested) | `automata-python` | CI |
 | **B** | Oberon's **Strings** page: the languages, the keys, which are untranslated, add a key or a language, edit a cell, and save back to `lang/*.csv` without touching the file's shape | `crates/oberon` | CI |
 | **C** | Polish: a language change re-translates what is on screen, `oberon check --lang CODE` for one language at a time, and the wiki page (there is none — `ctx.tr` is documented only inside `scripting.md`) | all three | CI |
 
@@ -23667,9 +23673,10 @@ tools this repo ships.
   game's `ctx.save.version` and `on_migrate`, a picture beside each slot, and
   Oberon's Save/Load page (slices A, B and C).
 - 🔨 Localization for game text (UI and dialogue): the table, `ctx.tr` and
-  the UI-document lookup exist; slice A (the editor's cutscene preview draws
-  a key's text) landed, and the remaining gaps — `at.Game` subtitles, the
-  Strings page, live switching — are in `docs/design/localization.md`.
+  the UI-document lookup exist; slices A and A2 (the editor's cutscene
+  preview draws a key's text; `at.Game` games get `ctx.tr` and translated
+  subtitles) landed, and what remains — the Strings page, live switching,
+  `oberon check --lang` — is in `docs/design/localization.md`.
 - ⬜ An accessibility pass: subtitles, colorblind-safe UI, remappable
   everything.
 - ⬜ Steam packaging (iOS export is deferred for now).

@@ -131,9 +131,10 @@ tools this repo ships.
   game's `ctx.save.version` and `on_migrate`, a picture beside each slot, and
   Oberon's Save/Load page (slices A, B and C).
 - 🔨 Localization for game text (UI and dialogue): the table, `ctx.tr` and
-  the UI-document lookup exist; slice A (the editor's cutscene preview draws
-  a key's text) landed, and the remaining gaps — `at.Game` subtitles, the
-  Strings page, live switching — are in `docs/design/localization.md`.
+  the UI-document lookup exist; slices A and A2 (the editor's cutscene
+  preview draws a key's text; `at.Game` games get `ctx.tr` and translated
+  subtitles) landed, and what remains — the Strings page, live switching,
+  `oberon check --lang` — is in `docs/design/localization.md`.
 - ⬜ An accessibility pass: subtitles, colorblind-safe UI, remappable
   everything.
 - ⬜ Steam packaging (iOS export is deferred for now).

@@ -33,11 +33,10 @@ help a designer *write* those tables, or translate the lines a cutscene says.
 1. **Nobody can author a table without leaving the editor.** Adding a
    language today means editing a CSV by hand and remembering the `@name`
    and `@font` rows, then running `oberon check` to find what is untranslated.
-2. **`at.Game` games get the key, not the text.** The overlay that resolves a
-   subtitle lives on `ScriptHost`, which behaviour-script games and Play have;
-   an `at.Game` game draws its own HUD, so `ctx.cutscene.subtitle` hands it the
-   key (the wiki says so plainly). A game can `ctx.tr` it by hand, but it
-   should not have to.
+2. **`at.Game` games got the key, not the text** (slice A2 fixed this). The
+   overlay that resolves a subtitle lives on `ScriptHost`, which
+   behaviour-script games and Play have; an `at.Game` game draws its own HUD,
+   and its frame had no `tr` either, so the key was all there was.
 3. **The editor's cutscene preview drew the key** (slice A fixed this).
 4. **A language change needs a restart** to reach UI documents already shown.
 
@@ -46,7 +45,7 @@ help a designer *write* those tables, or translate the lines a cutscene says.
 | Slice | What | Touches | Verify |
 | --- | --- | --- | --- |
 | **A** ✅ | Dialogue, the editor's side: the cutscene preview draws the line the player would read — the key resolved through `lang/*.csv` in the language being previewed, the line as written when it isn't a key (`timeline_sheet::subtitle_text`, tested) | `crates/oberon` | CI |
-| **A2** | Dialogue, the `at.Game` side: `ctx.cutscene.subtitle` resolves a key for the OO loop too, so a game that draws its own subtitles reads the translation | `automata-python` | CI |
+| **A2** ✅ | Dialogue, the `at.Game` side: the frame callback gets `ctx.tr` (the tables read from the working folder) and `ctx.cutscene.subtitle` already in the player's language (`script_api.game_strings`, `TranslatedCutscene`, tested) | `automata-python` | CI |
 | **B** | Oberon's **Strings** page: the languages, the keys, which are untranslated, add a key or a language, edit a cell, and save back to `lang/*.csv` without touching the file's shape | `crates/oberon` | CI |
 | **C** | Polish: a language change re-translates what is on screen, `oberon check --lang CODE` for one language at a time, and the wiki page (there is none — `ctx.tr` is documented only inside `scripting.md`) | all three | CI |
 
