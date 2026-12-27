@@ -436,7 +436,7 @@ impl StringsDoc {
         } else {
             body.split('\n').map(str::to_string).collect()
         };
-        if ends_newline && lines.last().is_some_and(|l| l.is_empty()) {
+        if ends_newline && lines.last().is_some_and(String::is_empty) {
             lines.pop();
         }
         let parsed = parse_csv(body);
