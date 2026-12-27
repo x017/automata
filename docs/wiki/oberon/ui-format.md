@@ -392,6 +392,11 @@ document from loading:
 - tracks whose widget doesn't exist, unknown properties or eases, and keys
   out of time order;
 - colours outside 0 to 1;
+- text that won't read on what's behind it: the theme's text on its panels,
+  buttons and accent, and a label's own colour on the panel behind it, under
+  WCAG's 4.5:1 (or 3:1 for text 24 units and up). Text over the game world
+  isn't judged — the scene decides what it sits on, so give it a panel or an
+  outline;
 - images and fonts missing from the project;
 - a `show_animation` that doesn't exist;
 - a `.ui.json` hidden by a `.ui.ron` of the same name;

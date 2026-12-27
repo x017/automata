@@ -106,9 +106,13 @@ enemy. Say it twice:</p>
 <ul><li>Add a shape or a word: an icon on the ally, a label on the danger.</li><li>Pick colours that differ in <strong>lightness</strong> as well as hue (a deuteranope
 distinguishes dark red from light red), so the pair survives being turned
 grey.</li><li>WCAG's floor is <strong>4.5:1</strong> contrast for body text and <strong>3:1</strong> for large
-text (24 px and up, or 19 px bold). On the HUD, `ctx.hud.text(...,
-outline=True)<code>or a panel behind the text (</code>ctx.hud.measure` gives its
-size) is what keeps text readable over a bright or busy scene.</li></ul>
+text (24 px and up, or 19 px bold). In a UI document <code>oberon ui check</code>
+measures it — the theme's text on its panels, buttons and accent, and a
+label's own colour on the panel behind it — and names the ratio, so it's a
+fix in the editor rather than in the players' eyes. On the HUD,
+<code>ctx.hud.text(..., outline=True)</code> or a panel behind the text
+(<code>ctx.hud.measure</code> gives its size) keeps text readable over a bright or
+busy scene.</li></ul>
 <h2 id="whats-not-here">What's not here<a class="anchor" href="#whats-not-here" aria-label="Link to this section">#</a></h2>
 <p>Screen-reader and OS accessibility APIs, a colour-blind filter over the
 renderer, and one-handed or hold-free modes. The pieces above are what a game
