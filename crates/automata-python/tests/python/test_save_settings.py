@@ -12,10 +12,10 @@ from automata import script_api as api
 
 
 class _Backend(api.Backend):
-    def __init__(self, gfx="high", picture=None):
+    def __init__(self, gfx="high", picture=False):
         self.logs = []
         self.gfx = gfx
-        self.picture = picture  # what thumbnail() hands back, if anything
+        self.picture = picture  # whether this driver draws a picture at all
 
     def log(self, level, message):
         self.logs.append((level, message))
@@ -23,20 +23,21 @@ class _Backend(api.Backend):
     def graphics(self):
         return self.gfx
 
-    def thumbnail(self, size):
-        return None if self.picture is None else self.picture(size)
+    def save_picture(self, path, size):
+        """A driver that can draw writes the picture itself (tests: a solid
+        one, the way a renderer would hand its readback over)."""
+        if not self.picture:
+            return False
+        width, height = size
+        pixels = bytes([40, 80, 120, 255]) * (width * height)
+        api.write_png(path, pixels, size)
+        return True
 
 
 class _NoPicture(_Backend):
     """A driver that can't draw a frame at all (headless, tools)."""
 
-    thumbnail = None
-
-
-def _picture(size):
-    """A solid ``size`` picture, the way a renderer would hand one over."""
-    width, height = size
-    return bytes([40, 80, 120, 255]) * (width * height), size
+    save_picture = None
 
 
 def _host(tmp_path, save_dir="saves", source="", gfx="high", keys=None, scene=None,
@@ -506,7 +507,7 @@ def test_an_at_game_gets_ctx_save_and_settings(tmp_path):
 
 
 def test_a_slot_written_with_a_frame_gets_a_picture_beside_it(tmp_path):
-    host, _, recs = _host(tmp_path, backend=_Backend(picture=_picture))
+    host, _, recs = _host(tmp_path, backend=_Backend(picture=True))
     host.ctx.save["coins"] = 1
     _frame(host, recs)
 
@@ -520,7 +521,7 @@ def test_a_slot_written_with_a_frame_gets_a_picture_beside_it(tmp_path):
 
 
 def test_a_driver_without_a_frame_leaves_no_picture_and_clears_an_old_one(tmp_path):
-    host, _, recs = _host(tmp_path, backend=_Backend(picture=_picture))
+    host, _, recs = _host(tmp_path, backend=_Backend(picture=True))
     host.ctx.save["coins"] = 1
     _frame(host, recs)
     picture = tmp_path / "saves" / "saves" / "default.png"
@@ -537,7 +538,7 @@ def test_a_driver_without_a_frame_leaves_no_picture_and_clears_an_old_one(tmp_pa
 
 
 def test_deleting_a_slot_deletes_its_picture_too(tmp_path):
-    host, _, recs = _host(tmp_path, backend=_Backend(picture=_picture))
+    host, _, recs = _host(tmp_path, backend=_Backend(picture=True))
     host.ctx.save.use(2)
     host.ctx.save["coins"] = 1
     _frame(host, recs)
@@ -549,11 +550,15 @@ def test_deleting_a_slot_deletes_its_picture_too(tmp_path):
     assert not (saves / "2.png").exists()
 
 
-def test_a_picture_that_fails_costs_the_save_nothing(tmp_path):
-    def broken(size):
+class _BrokenPicture(_Backend):
+    """A driver whose renderer gives up inside the save."""
+
+    def save_picture(self, path, size):
         raise RuntimeError("no GPU today")
 
-    host, _, recs = _host(tmp_path, backend=_Backend(picture=broken))
+
+def test_a_picture_that_fails_costs_the_save_nothing(tmp_path):
+    host, _, recs = _host(tmp_path, backend=_BrokenPicture())
     host.ctx.save["coins"] = 3
     _frame(host, recs)
 

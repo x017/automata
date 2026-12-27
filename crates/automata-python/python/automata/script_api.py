@@ -11080,6 +11080,22 @@ def _png(rgba, size):
             + chunk(b"IEND", b""))
 
 
+def write_png(path, pixels, size):
+    """Writes tightly packed RGBA8 ``pixels`` to ``path`` as a PNG, making
+    folders: a temp file and a rename, so a reader sees all of it or none.
+
+    This is what a driver with a frame in hand (a renderer's readback, a
+    CPU rasterizer) uses to fill in :meth:`Backend.save_picture`."""
+    folder = os.path.dirname(path)
+    if folder:
+        os.makedirs(folder, exist_ok=True)
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "wb") as f:
+        f.write(_png(pixels, size))
+    os.replace(tmp, path)
+    _stored(path)
+
+
 def _stored(path):
     for hook in list(store_hooks):
         try:
@@ -11251,26 +11267,27 @@ class SaveData:
         return os.path.join("saves", f"{slot or self._slot}.png")
 
     def _write_thumbnail(self):
-        """Puts a picture beside the slot when the driver has one to give.
+        """Asks the driver to put a picture beside the slot.
 
-        With none to be had (headless, a test, a driver that can't draw),
-        an old picture goes: it showed a different moment, and a stale one
-        is worse than an empty frame the screen can fill in."""
+        The driver writes it because the driver owns the renderer: an
+        engine hands it to the frame it is drawing, a CPU rasterizer draws
+        it on the spot, and a headless run says it has none. An old
+        picture goes when this one can't be had: it showed a different
+        moment, and a stale one is worse than an empty frame the screen
+        can fill in."""
         rel = self._thumb_rel()
-        if self._thumbnail is None:
+        path = self._store.path(rel)
+        if path is None:
+            return  # nothing is kept on disk, so neither is a picture
+        drew = False
+        if self._thumbnail is not None:
+            try:
+                drew = bool(self._thumbnail(path, THUMBNAIL_SIZE))
+            except Exception as exc:  # noqa: BLE001 - a picture mustn't cost a save
+                self._store.log("warn", f"couldn't take the picture for slot "
+                                        f"{self._slot!r} ({exc})")
+        if not drew:
             self._store.remove(rel)
-            return
-        try:
-            shot = self._thumbnail(THUMBNAIL_SIZE)
-        except Exception as exc:  # noqa: BLE001 - a picture mustn't cost a save
-            self._store.log("warn", f"couldn't take the picture for slot "
-                                    f"{self._slot!r} ({exc})")
-            shot = None
-        if shot is None:
-            self._store.remove(rel)
-            return
-        pixels, size = shot
-        self._store.write_bytes(rel, _png(pixels, size))
 
     def _migrate(self, data, version, target, steps):
         """Carries ``data`` from ``version`` up to ``target`` through ``steps``
@@ -13811,7 +13828,7 @@ class Context:
         self.random = random.Random()
         #: The current save slot (see :class:`SaveData`).
         self.save = SaveData(store, getattr(host, "scene", None),
-                             getattr(host.backend, "thumbnail", None))
+                             getattr(host.backend, "save_picture", None))
         #: The player's settings (see :class:`Settings`).
         self.settings = Settings(store, host.backend.graphics)
         #: Text in the player's language from ``lang/*.csv`` (see :class:`Strings`).
@@ -15624,12 +15641,12 @@ class Backend:
         """The graphics preset the game runs at (``"high"``...), or None."""
         return None
 
-    def thumbnail(self, size):
-        """A save slot's picture, or None when this driver can't draw one
-        (headless runs, tests): ``(rgba_pixels, (width, height))``, tightly
-        packed 8-bit RGBA, of the frame being saved. ``size`` is
-        :data:`THUMBNAIL_SIZE` unless a caller says otherwise."""
-        return None
+    def save_picture(self, path, size):
+        """Writes a picture of the frame being saved to ``path`` (a PNG of
+        ``size``), and returns True; False when this driver can't draw one
+        (headless runs, tests). :func:`write_png` does the encoding, so a
+        driver only has to bring the pixels."""
+        return False
 
     def log(self, level, message):
         print(message)
