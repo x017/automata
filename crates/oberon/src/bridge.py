@@ -626,6 +626,7 @@ class BridgeBackend(api.Backend):
         self.emits = []
         self.gfx = None  # Play's graphics preset ("high"), from each frame
         self.spawned = []  # what became of the last reply's spawns
+        self.pictures = []  # save slots' pictures, sent back with the reply
         self.net = None  # the network session's news ({"state", "events"}), from Oberon
         self.layer_names = []  # the scene's collision layers, Default first (or none)
         self.layer_of = {}  # entity id -> layer bit, for colliders not on Default
@@ -653,6 +654,13 @@ class BridgeBackend(api.Backend):
         self.clock_ops = []  # ctx.time's changes, sent back with the reply
         self.bodies = None  # {"gravity", "n", "n2"}: the physics worlds, from each frame
         self.body_ops = []  # ctx.physics' pushes and gravity, sent back with the reply
+
+    def save_picture(self, path, size):
+        """A save slot's picture: Oberon draws this play frame small once the
+        frame is done (it owns the renderer), so the file lands a moment
+        after the save."""
+        self.pictures.append(path)
+        return True
 
     def networking(self):
         return True  # Oberon runs the session; requests go back in the reply
@@ -927,7 +935,7 @@ class Runner:
             save_dir=self.save_dir,
             store=store,
             # The scene's file, so a slot can say where it was written. Oberon
-            # sets OBERON_SCENE once its Save/Load page needs to list slots.
+            # (Oberon sets OBERON_SCENE when it starts Play.)
             scene=os.environ.get("OBERON_SCENE"),
         )
         # build.ron's touch controls, which Oberon passes in.
@@ -1161,6 +1169,9 @@ class Runner:
             reply["hud"] = out.hud
         if out.lock is not None:
             reply["lock"] = out.lock
+        if self.backend.pictures:
+            reply["pictures"] = self.backend.pictures
+            self.backend.pictures = []
         if out.settings:
             reply["settings"] = out.settings
         if self.backend.cut_ops:

@@ -303,6 +303,30 @@ struct RecordBefore {
     dirty: bool,
 }
 
+/// How big a save slot's picture is: 16:9, the size the save layer asks for
+/// (`automata.script_api.THUMBNAIL_SIZE`). Drawn on the CPU path so it works
+/// with or without a GPU, once the play frame it belongs to is painted.
+const PICTURE: (u32, u32) = (320, 180);
+
+/// Writes a save slot's picture (`saves/<slot>.png`), making its folder.
+fn write_save_picture(path: &std::path::Path, pixels: &[u8], size: (u32, u32)) {
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        if let Err(e) = std::fs::create_dir_all(dir) {
+            tracing::warn!(dir = %dir.display(), "no save picture folder: {e}");
+            return;
+        }
+    }
+    if let Err(e) = image::save_buffer(
+        path,
+        pixels,
+        size.0,
+        size.1,
+        image::ExtendedColorType::Rgba8,
+    ) {
+        tracing::warn!(path = %path.display(), "no save picture: {e}");
+    }
+}
+
 /// The running editor: document, UI state, and the window/GPU once resumed.
 struct EditorApp {
     doc: Document,
@@ -314,6 +338,9 @@ struct EditorApp {
     input: Input,
     /// The running simulation while in play mode.
     play: Option<PlaySession>,
+    /// Save slots' pictures to draw once this frame is painted (PNG paths,
+    /// from `ctx.save` through the bridge).
+    save_pictures: Vec<PathBuf>,
     /// The Python script runner while playing a scene with scripts.
     bridge: Option<ScriptBridge>,
     /// The extra players' windows (Play with 2 to 4 players).
@@ -410,6 +437,7 @@ impl EditorApp {
             renderer: None,
             input: Input::default(),
             play: None,
+            save_pictures: Vec::new(),
             bridge: None,
             extra_players: None,
             lsp: None,
@@ -2919,15 +2947,18 @@ impl EditorApp {
         let runtime = self.ui.project_root.join(".oberon");
         let cwd = self.doc.base_dir();
         self.bridge_slow_warned = false;
-        let env = self.ui.players.host_env();
+        // The scene Play is running, by the name the player saves under:
+        // `ctx.save.slots()` says which scene a slot came from.
+        let scene = self
+            .doc
+            .path
+            .clone()
+            .unwrap_or_else(|| cwd.join("untitled.ron"));
+        let mut env = self.ui.players.host_env();
+        env.push(("OBERON_SCENE".to_string(), scene.display().to_string()));
         match ScriptBridge::start_with_env(&python, &runtime, &cwd, &env) {
             Ok(mut b) => {
                 // Replays name the scene and carry it as edited.
-                let scene = self
-                    .doc
-                    .path
-                    .clone()
-                    .unwrap_or_else(|| cwd.join("untitled.ron"));
                 b.set_scene(&scene, &crate::play::doc_fingerprint(&self.doc));
                 self.bridge = Some(b);
                 self.ui.log(
@@ -3125,6 +3156,7 @@ impl EditorApp {
                     play.apply_frame(&reply);
                     lock = play.lock_request.take();
                     warnings = std::mem::take(&mut play.net.warnings);
+                    self.save_pictures.extend(reply.pictures.iter().cloned());
                 }
                 // The simulation steps with the answer's values (a
                 // replay's while one plays).
@@ -4419,6 +4451,21 @@ impl EditorApp {
                 }
             }
         };
+
+        // Save slots' pictures: the play view, drawn small once the frame
+        // is done (the save layer asked for it; Oberon owns the renderer).
+        if !self.save_pictures.is_empty() {
+            let pictures = std::mem::take(&mut self.save_pictures);
+            let cam = self.ui.camera;
+            if let Some(session) = self.play.as_mut() {
+                for path in pictures {
+                    let (pixels, w, h) = self
+                        .viewport
+                        .render_play(None, session, cam, PICTURE.0, PICTURE.1);
+                    write_save_picture(&path, pixels, (w, h));
+                }
+            }
+        }
 
         self.ui.stats.meshes = self.viewport.mesh_count();
         // Per-frame transient input is consumed.

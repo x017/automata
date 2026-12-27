@@ -25,6 +25,8 @@ pub enum Dialog {
     ConfirmDelete(PathBuf),
     /// The Settings dialog.
     Settings(super::settings::SettingsPage),
+    /// The Save/Load page: the project's slots, with their pictures.
+    Saves(Box<super::saves::SavesPage>),
     /// Read-only text (shortcuts, about).
     Message {
         /// Title line.
@@ -261,6 +263,7 @@ impl Ui {
             Dialog::Unsaved { .. } => (440.0, 150.0),
             Dialog::ConfirmDelete(_) => (480.0, 160.0),
             Dialog::Settings(_) => (820.0, 840.0),
+            Dialog::Saves(_) => (780.0, 620.0),
             Dialog::Message { lines, .. } => (640.0, 90.0 + lines.len() as f32 * 19.0),
             Dialog::DuplicateAlong(_) => (420.0, 412.0),
         };
@@ -275,6 +278,12 @@ impl Ui {
         let Some(r) = self.dialog_rect(w, h) else {
             return;
         };
+        // The Save/Load page keeps its state (pictures, the delete being
+        // confirmed), so it is drawn in place rather than off a clone.
+        if matches!(self.dialog, Some(Dialog::Saves(_))) {
+            self.draw_saves_dialog(canvas, r, w, h);
+            return;
+        }
         let Some(dialog) = self.dialog.clone() else {
             return;
         };
@@ -290,6 +299,7 @@ impl Ui {
         self.clip = (0.0, f32::INFINITY);
         match dialog {
             Dialog::Settings(page) => self.draw_settings(canvas, r, page),
+            Dialog::Saves(_) => {}
             Dialog::Message { title, lines } => {
                 canvas.text(r.x + 18.0, r.y + 16.0, 15.0, title, color::accent_soft());
                 let mut y = r.y + 46.0;
@@ -488,6 +498,30 @@ impl Ui {
         ) {
             self.dialog = None;
             self.out.push(d.intent());
+        }
+    }
+
+    /// Draws the Save/Load page, keeping it (it owns what it read).
+    fn draw_saves_dialog(&mut self, canvas: &mut Canvas, r: Rect, w: f32, h: f32) {
+        let Some(Dialog::Saves(page)) = self.dialog.take() else {
+            return;
+        };
+        let mut page = page;
+        canvas.fill_rect(0.0, 0.0, w, h, tiny_skia::Color::from_rgba8(0, 0, 0, 110));
+        canvas.fill_rounded(r.x + 4.0, r.y + 6.0, r.w, r.h, 10.0, color::shadow());
+        canvas.fill_rounded(r.x, r.y, r.w, r.h, 10.0, color::surface());
+        canvas.stroke_rounded(r.x, r.y, r.w, r.h, 10.0, color::border(), 1.0);
+        // Dialog widgets read the raw pointer (everything else is masked).
+        let raw = self.raw;
+        let saved_p = self.p;
+        self.p = raw;
+        let saved_clip = self.clip;
+        self.clip = (0.0, f32::INFINITY);
+        self.draw_saves_body(canvas, r, &mut page);
+        self.p = saved_p;
+        self.clip = saved_clip;
+        if !page.close {
+            self.dialog = Some(Dialog::Saves(page));
         }
     }
 

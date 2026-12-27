@@ -134,6 +134,12 @@ NAV: list[tuple[str, list[tuple[str, str]]]] = [
         ("design/oberon.md", "Oberon design"),
         ("design/saves.md", "Saves design"),
     ]),
+    ("Projects", [
+        ("projects/README.md", "The three plans"),
+        ("projects/savant.md", "Savant: cleanup"),
+        ("projects/magnus.md", "Magnus: additions"),
+        ("projects/orion.md", "Orion: teaching"),
+    ]),
 ]
 
 
@@ -143,6 +149,8 @@ def output_path(source: str) -> str:
         rel = source[len("wiki/"):]
     elif source.startswith("design/"):
         rel = "engine/" + source[len("design/"):].replace(".md", "-design.md")
+    elif source.startswith("projects/"):
+        rel = source
     else:
         rel = "engine/" + source
     rel = re.sub(r"(^|/)README\.md$", r"\1index.md", rel)

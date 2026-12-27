@@ -107,6 +107,10 @@ pub struct WorldState {
     /// The big world streaming in cells, if the scene has a World
     /// Streamer (see [`WorldState::step_streaming`]).
     streaming: crate::world_stream::Streaming,
+    /// Save slots' pictures asked for this frame, drawn by the windowed
+    /// runtime after the frame they belong to
+    /// (see [`WorldState::take_pictures`]).
+    pictures: Vec<std::path::PathBuf>,
 }
 
 /// What a replay feeds the next frame in place of the measured clock and
@@ -155,6 +159,18 @@ impl WorldState {
     /// Locks (hides and captures) or releases the cursor.
     pub fn set_cursor_locked(&mut self, locked: bool) {
         self.cursor_locked = locked;
+    }
+
+    /// Asks for a picture of this frame at `path` (a PNG), written once the
+    /// frame it belongs to is drawn: a save slot's thumbnail. The windowed
+    /// runtime draws it; a headless run never asks.
+    pub fn save_picture(&mut self, path: std::path::PathBuf) {
+        self.pictures.push(path);
+    }
+
+    /// The pictures asked for since the last call, for the runtime to draw.
+    pub fn take_pictures(&mut self) -> Vec<std::path::PathBuf> {
+        std::mem::take(&mut self.pictures)
     }
 
     /// The graphics quality preset in use (starts as

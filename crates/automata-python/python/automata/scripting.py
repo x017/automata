@@ -345,10 +345,22 @@ class _EngineBackend(api.Backend):
         self._prefabs: Dict[str, Any] = {}  # loaded prefab files, by path
         self._tickets: List[Any] = []  # (stand-in id, engine spawn ticket)
         self._shot_n = 0  # projectile hits handed to the script host so far
+        #: Whether the run draws frames (a headless run has none to picture).
+        self.pictures = False
         self._net: Optional[api.NetDriver] = None  # made on first use
 
     def base_dir(self) -> str:
         return self.base
+
+    def save_picture(self, path: str, size: Any) -> bool:
+        """A save slot's picture: this frame, drawn small once the frame is
+        rendered. The file lands a moment after the save; `slots()` sees it
+        from the next frame on."""
+        screen = getattr(self.ctx, "screen", None)
+        if not self.pictures or screen is None:
+            return False
+        screen.save_picture(path)
+        return True
 
     # --- frames -----------------------------------------------------------
 
@@ -929,6 +941,8 @@ class SceneScripts:
                  touch_controls: Optional[dict] = None, scene: Optional[str] = None,
                  replay_dir: Optional[str] = None, windowed: Optional[bool] = None) -> None:
         self.backend = _EngineBackend(base_dir)
+        # Only a run with a window draws frames to picture.
+        self.backend.pictures = bool(windowed)
         self.base = os.path.abspath(base_dir)
         self.scene_path = None if scene is None else os.path.abspath(scene)
         self._save_dir = save_dir

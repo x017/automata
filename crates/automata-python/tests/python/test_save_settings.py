@@ -4,6 +4,7 @@ player settings (standard library only, like the rest of script_api)."""
 import json
 import os
 import pathlib
+import struct
 
 import pytest
 
@@ -11,9 +12,10 @@ from automata import script_api as api
 
 
 class _Backend(api.Backend):
-    def __init__(self, gfx="high"):
+    def __init__(self, gfx="high", picture=False):
         self.logs = []
         self.gfx = gfx
+        self.picture = picture  # whether this driver draws a picture at all
 
     def log(self, level, message):
         self.logs.append((level, message))
@@ -21,11 +23,28 @@ class _Backend(api.Backend):
     def graphics(self):
         return self.gfx
 
+    def save_picture(self, path, size):
+        """A driver that can draw writes the picture itself (tests: a solid
+        one, the way a renderer would hand its readback over)."""
+        if not self.picture:
+            return False
+        width, height = size
+        pixels = bytes([40, 80, 120, 255]) * (width * height)
+        api.write_png(path, pixels, size)
+        return True
 
-def _host(tmp_path, save_dir="saves", source="", gfx="high", keys=None, scene=None):
+
+class _NoPicture(_Backend):
+    """A driver that can't draw a frame at all (headless, tools)."""
+
+    save_picture = None
+
+
+def _host(tmp_path, save_dir="saves", source="", gfx="high", keys=None, scene=None,
+          backend=None):
     script = tmp_path / "s.py"
     script.write_text(source or "def update(entity, ctx):\n    pass\n")
-    backend = _Backend(gfx)
+    backend = backend if backend is not None else _Backend(gfx)
     keys = keys if keys is not None else api.KeySource()
     host = api.ScriptHost(backend, keys,
                           save_dir=None if save_dir is None else tmp_path / save_dir,
@@ -485,6 +504,94 @@ def test_an_at_game_gets_ctx_save_and_settings(tmp_path):
     data = json.loads((slots / "default.json").read_text())
     assert data["version"] == 2 and data["data"] == {"credits": 200, "runs": 1}
     assert json.loads((folder / "settings.json").read_text())["volume"] == 0.3
+
+
+def test_the_engine_driver_pictures_frames_only_when_it_has_a_window():
+    from automata import scripting
+
+    class _Screen:
+        def __init__(self):
+            self.pictures = []
+
+        def save_picture(self, path):
+            self.pictures.append(path)
+
+    class _Ctx:
+        def __init__(self):
+            self.screen = _Screen()
+
+    backend = scripting._EngineBackend(".")
+    backend.ctx = _Ctx()
+    # Headless: no frame is drawn, so the slot keeps no picture.
+    assert backend.save_picture("/tmp/slot.png", api.THUMBNAIL_SIZE) is False
+    assert backend.ctx.screen.pictures == []
+    # Windowed: the request goes to the frame, which the runtime draws small.
+    backend.pictures = True
+    assert backend.save_picture("/tmp/slot.png", api.THUMBNAIL_SIZE) is True
+    assert backend.ctx.screen.pictures == ["/tmp/slot.png"]
+
+
+def test_a_slot_written_with_a_frame_gets_a_picture_beside_it(tmp_path):
+    host, _, recs = _host(tmp_path, backend=_Backend(picture=True))
+    host.ctx.save["coins"] = 1
+    _frame(host, recs)
+
+    path = tmp_path / "saves" / "saves" / "default.png"
+    blob = path.read_bytes()
+    assert blob.startswith(b"\x89PNG\r\n\x1a\n")
+    width, height = struct.unpack(">II", blob[16:24])
+    assert (width, height) == api.THUMBNAIL_SIZE
+    slot = host.ctx.save.slots()[0]
+    assert slot.thumbnail == str(path)
+
+
+def test_a_driver_without_a_frame_leaves_no_picture_and_clears_an_old_one(tmp_path):
+    host, _, recs = _host(tmp_path, backend=_Backend(picture=True))
+    host.ctx.save["coins"] = 1
+    _frame(host, recs)
+    picture = tmp_path / "saves" / "saves" / "default.png"
+    assert picture.exists()
+
+    # The same slot, saved by a headless run: the picture goes, the save stays.
+    host2, _, recs2 = _host(tmp_path, backend=_NoPicture())
+    host2.ctx.save["coins"] = 2
+    _frame(host2, recs2)
+    assert not picture.exists()
+    assert host2.ctx.save.slots()[0].thumbnail is None
+    assert json.loads((tmp_path / "saves" / "saves" / "default.json").read_text())[
+        "data"] == {"coins": 2}
+
+
+def test_deleting_a_slot_deletes_its_picture_too(tmp_path):
+    host, _, recs = _host(tmp_path, backend=_Backend(picture=True))
+    host.ctx.save.use(2)
+    host.ctx.save["coins"] = 1
+    _frame(host, recs)
+    saves = tmp_path / "saves" / "saves"
+    assert (saves / "2.json").exists() and (saves / "2.png").exists()
+
+    host.ctx.save.delete(2)
+    assert not (saves / "2.json").exists()
+    assert not (saves / "2.png").exists()
+
+
+class _BrokenPicture(_Backend):
+    """A driver whose renderer gives up inside the save."""
+
+    def save_picture(self, path, size):
+        raise RuntimeError("no GPU today")
+
+
+def test_a_picture_that_fails_costs_the_save_nothing(tmp_path):
+    host, _, recs = _host(tmp_path, backend=_BrokenPicture())
+    host.ctx.save["coins"] = 3
+    _frame(host, recs)
+
+    saves = tmp_path / "saves" / "saves"
+    assert json.loads((saves / "default.json").read_text())["data"] == {"coins": 3}
+    assert not (saves / "default.png").exists()
+    warned = [m for level, m in host.backend.logs if level == "warn" and "picture" in m]
+    assert len(warned) == 1 and "no GPU today" in warned[0]
 
 
 def test_volume_and_graphics_apply_and_persist(tmp_path):

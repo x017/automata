@@ -165,6 +165,8 @@ pub struct ScreenFrame {
     pub lock: Option<bool>,
     /// A graphics quality change requested this frame.
     pub graphics: Option<automata_renderer::GraphicsQuality>,
+    /// PNGs of this frame asked for, written once the frame is drawn.
+    pub pictures: Vec<PathBuf>,
 }
 
 /// Shared between the view and the game loop.
@@ -266,6 +268,14 @@ impl PyScreen {
     #[pyo3(signature = (locked=true))]
     fn lock_cursor(&self, locked: bool) {
         self.queue.borrow_mut().lock = Some(locked);
+    }
+
+    /// Asks for a picture of this frame, saved to `path` once the frame is
+    /// drawn: what a save slot keeps beside it (`SaveSlot.thumbnail`). The
+    /// save layer calls this; a game does not have to.
+    fn save_picture(&self, path: &str) {
+        let path = self.resolve(path);
+        self.queue.borrow_mut().pictures.push(path);
     }
 
     /// The graphics quality preset in use: `"low"`, `"medium"`, `"high"`,

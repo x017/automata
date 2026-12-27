@@ -529,6 +529,7 @@ class Game(_core.Game):
         self._event_handlers: Dict[str, List[EventFn]] = {}
         self._started = False
         self._frame_scene: Optional[SceneView] = None
+        self._frame_ctx: Any = None  # the frame running, for its picture
 
     @property
     def save(self) -> Any:
@@ -562,10 +563,21 @@ class Game(_core.Game):
 
         store = api._Store(folder, log)
         preset = getattr(self.graphics, "value", self.graphics) or "high"
-        self._save = api.SaveData(store)
+        self._save = api.SaveData(store, None, self._save_picture)
         # `Settings` asks this for the engine's current preset; the engine
         # applies what `graphics` configured, so that name is the answer.
         self._settings = api.Settings(store, lambda: preset)
+
+    def _save_picture(self, path: str, size: Any) -> bool:
+        """A slot's picture: the frame being drawn, rendered small once the
+        frame ends (see `automata._core.Screen.save_picture`). Headless runs
+        have no frame to draw, so they leave the slot without one."""
+        ctx = self._frame_ctx
+        screen = getattr(ctx, "screen", None)
+        if screen is None or self.headless:
+            return False
+        screen.save_picture(path)
+        return True
 
     def load_scene(self, scene: "_core.Scene") -> None:
         """Replaces the world with the entities of `scene`.
@@ -653,6 +665,7 @@ class Game(_core.Game):
 
         def tick(ctx: FrameContext) -> None:
             self._frame_scene = ctx.scene
+            self._frame_ctx = ctx
             frame: Any = ctx
             if save is not None:
                 save._tick(ctx.time.delta)
@@ -672,6 +685,7 @@ class Game(_core.Game):
                             callback(payload)
             finally:
                 self._frame_scene = None
+                self._frame_ctx = None
                 if steam is not None:
                     steam._flush()
                 if save is not None:

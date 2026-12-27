@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MAGNUS · AUTOMATA docs</title>
+<meta name="description" content="The plan for what to add to the engine: the capability roadmap that sits next to SAVANT (which is about making what exists cleaner, faster and easier to maintain and use).">
+<meta name="theme-color" content="#0a0a09">
+<link rel="preload" href="../../fonts/Doto-900.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../../fonts/DepartureMono-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../../site.css">
+<link rel="stylesheet" href="../_static/docs.css">
+<script>window.DOCS_ROOT = "../";</script>
+<script defer src="../_static/search-index.js"></script>
+<script defer src="../../dither.js"></script>
+<script defer src="../_static/docs.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar">
+  <button class="menu" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="sidebar">
+    <svg viewBox="0 0 7 7" shape-rendering="crispEdges" aria-hidden="true"><path d="M0 1h7v1H0zM0 3h7v1H0zM0 5h7v1H0z" fill="currentColor"/></svg>
+  </button>
+  <a class="brand" href="../../index.html" aria-label="AUTOMATA home">
+    <span class="glider" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>AUTOMATA
+  </a>
+  <a class="brand crumb-link" href="../index.html"><span class="crumb">Docs</span></a>
+  <div class="search" role="search">
+    <svg viewBox="0 0 7 7" shape-rendering="crispEdges" aria-hidden="true"><path d="M1 0h3v1H1zM0 1h1v3H0zM4 1h1v3H4zM1 4h3v1H1zM5 5h1v1H5zM6 6h1v1H6z" fill="currentColor"/></svg>
+    <input id="search" type="search" placeholder="Search docs" autocomplete="off" spellcheck="false" aria-label="Search docs" aria-controls="results" aria-autocomplete="list">
+    <kbd>/</kbd>
+    <ul id="results" role="listbox" hidden></ul>
+  </div>
+  <nav class="topnav" aria-label="Site">
+    <a href="../tutorials/index.html">Tutorials</a>
+    <a href="../api-reference.html">API</a>
+    <a href="../oberon/installing.html">Install</a>
+    <a class="gh" href="https://github.com/x017/automata" rel="noopener">GitHub</a>
+  </nav>
+</header>
+<div class="layout">
+  <nav class="sidebar" id="sidebar" aria-label="Documentation"><div class="nav-group"><h2><span class="n">01</span> Start</h2><ul><li><a href="../index.html">Overview</a></li><li><a href="../getting-started.html">Getting started</a></li><li><a href="../tutorials/first-game.html">Your first game in 30 minutes</a></li><li><a href="../tutorials/index.html">All tutorials</a></li></ul></div><div class="nav-group"><h2><span class="n">02</span> Tutorials</h2><ul><li><a href="../tutorials/first-scene.html">Your first scene</a></li><li><a href="../tutorials/coin-collector.html">Coin collector</a></li><li><a href="../tutorials/third-person-camera.html">Third-person camera</a></li><li><a href="../tutorials/camera-rail.html">Camera rail &amp; intro shot</a></li><li><a href="../tutorials/lighting-and-mood.html">Lighting &amp; mood</a></li><li><a href="../tutorials/oberon-to-python.html">From Oberon to Python</a></li><li><a href="../tutorials/fps.html">A first-person shooter</a></li><li><a href="../tutorials/platformer.html">A 2D platformer</a></li><li><a href="../zero-to-hero.html">Zero to hero (Python)</a></li></ul></div><div class="nav-group"><h2><span class="n">03</span> Oberon</h2><ul><li><a href="../oberon/index.html">Introduction</a></li><li><a href="../oberon/interface.html">The interface</a></li><li><a href="../oberon/installing.html">Installing Oberon</a></li><li><a href="../oberon/command-line.html">The oberon command</a></li><li><a href="../oberon/tools-and-json.html">Tools, JSON &amp; headless runs</a></li><li><a href="../oberon/editor-link.html">The editor link</a></li><li><a href="../oberon/extensions.html">Extensions</a></li><li><a href="../oberon/puck.html">AI assistants (Puck)</a></li><li><a href="../oberon/puck-setup.html">Setting up Puck</a></li><li><a href="../oberon/assistant.html">The Assistant</a></li><li><a href="../oberon/scripting.html">Scripting</a></li><li><a href="../oberon/cameras.html">Cameras</a></li><li><a href="../oberon/graphics.html">Graphics</a></li><li><a href="../oberon/code-editor.html">The code editor</a></li><li><a href="../oberon/ui-editor.html">The UI editor</a></li><li><a href="../oberon/studio.html">Oberon Studio</a></li><li><a href="../oberon/ui-format.html">The UI format</a></li><li><a href="../oberon/materials.html">Materials</a></li><li><a href="../oberon/shaders.html">Custom shaders</a></li><li><a href="../oberon/models.html">Models</a></li><li><a href="../oberon/animation-graphs.html">Animation graphs</a></li><li><a href="../oberon/keyframe-clips.html">Keyframe clips</a></li><li><a href="../oberon/cutscenes.html">Cutscenes</a></li><li><a href="../oberon/attachments-and-ik.html">Attachments &amp; IK</a></li><li><a href="../oberon/ragdolls.html">Ragdolls</a></li><li><a href="../oberon/navigation.html">Navigation</a></li><li><a href="../oberon/ai.html">AI</a></li><li><a href="../oberon/2d.html">2D games</a></li><li><a href="../oberon/blockout.html">Blockout</a></li><li><a href="../oberon/modular-snapping.html">Modular snapping</a></li><li><a href="../oberon/terrain.html">Terrain</a></li><li><a href="../oberon/foliage.html">Grass &amp; foliage</a></li><li><a href="../oberon/prefab-brush.html">Prefab brush</a></li><li><a href="../oberon/audio.html">Audio</a></li><li><a href="../oberon/video.html">Video</a></li><li><a href="../oberon/prefabs-and-attributes.html">Prefabs &amp; attributes</a></li><li><a href="../oberon/multiplayer.html">Multiplayer</a></li><li><a href="../oberon/editor-workflow.html">Editor workflow</a></li><li><a href="../oberon/exporting.html">Exporting your game</a></li><li><a href="../oberon/steam.html">Steam</a></li><li><a href="../oberon/shortcuts.html">Keyboard shortcuts</a></li></ul></div><div class="nav-group"><h2><span class="n">04</span> Python guides</h2><ul><li><a href="../guides/game-loop.html">The game loop</a></li><li><a href="../guides/scenes-and-entities.html">Scenes &amp; entities</a></li><li><a href="../guides/rendering-and-lights.html">Rendering &amp; lights</a></li><li><a href="../guides/grass-and-foliage.html">Grass &amp; foliage</a></li><li><a href="../guides/cameras.html">Cameras</a></li><li><a href="../guides/input.html">Input</a></li><li><a href="../guides/touch-controls.html">Touch controls</a></li><li><a href="../guides/physics.html">Physics</a></li><li><a href="../guides/events-and-resources.html">Events &amp; resources</a></li><li><a href="../guides/oop-style.html">OOP style</a></li><li><a href="../guides/scene-files.html">Scene files</a></li><li><a href="../guides/world-streaming.html">Big worlds</a></li><li><a href="../guides/bigger-games.html">Bigger games</a></li><li><a href="../guides/gameplay.html">Gameplay blocks</a></li><li><a href="../guides/project-structure.html">Project structure</a></li><li><a href="../guides/testing.html">Testing</a></li><li><a href="../guides/performance.html">Performance</a></li></ul></div><div class="nav-group"><h2><span class="n">05</span> Reference</h2><ul><li><a href="../api-reference.html">API reference</a></li><li><a href="../cookbook.html">Cookbook</a></li></ul></div><div class="nav-group"><h2><span class="n">06</span> Engine</h2><ul><li><a href="../engine/architecture.html">Architecture</a></li><li><a href="../engine/development.html">Development</a></li><li><a href="../engine/contributor-map.html">Contributor map</a></li><li><a href="../engine/api.html">API design</a></li><li><a href="../engine/oberon-design.html">Oberon design</a></li><li><a href="../engine/saves-design.html">Saves design</a></li></ul></div><div class="nav-group"><h2><span class="n">07</span> Projects</h2><ul><li><a href="index.html">The three plans</a></li><li><a href="savant.html">Savant: cleanup</a></li><li><a href="magnus.html" aria-current="page">Magnus: additions</a></li><li><a href="orion.html">Orion: teaching</a></li></ul></div></nav>
+  <main id="content" class="article">
+    <p class="label crumbs"><span class="n">07</span> Projects</p>
+    <article class="prose">
+<h1>MAGNUS</h1>
+<p>The plan for <strong>what to add to the engine</strong>: the capability roadmap that sits
+next to <a href="savant.html">SAVANT</a> (which is about making what exists cleaner,
+faster and easier to maintain and use).</p>
+<p>The guiding idea: AUTOMATA's identity is <em>Python gameplay on a native
+engine, with everything as diffable text, scriptable headless</em>. Additions
+should deepen that, not widen the feature list toward engines that already
+have more renderer tricks.</p>
+<h2 id="principles">Principles<a class="anchor" href="#principles" aria-label="Link to this section">#</a></h2>
+<ol><li><strong>Deepen the identity, don't chase feature parity.</strong> A new renderer
+effect is table stakes; a better Python workflow is a moat.</li><li><strong>Every addition ships whole:</strong> the engine code, the Python API, the
+editor row/menu, an example, a test, and docs.</li><li><strong>Fill the roadmap before inventing.</strong> L1 is the one open phase.</li><li><strong>"Make games easy" is a feature.</strong> Higher-level helpers count as much
+as engine systems.</li></ol>
+<h2 id="status">Status<a class="anchor" href="#status" aria-label="Link to this section">#</a></h2>
+<p>⬜ not started · 🔨 in progress · ✅ done</p>
+<hr>
+<h2 id="m1-gameplay-building-blocks-the-open-l1-phase">M1. Gameplay building blocks (the open L1 phase)<a class="anchor" href="#m1-gameplay-building-blocks-the-open-l1-phase" aria-label="Link to this section">#</a></h2>
+<p>High-level, Python-native helpers on top of the raw API: a state machine,
+behavior trees, inventory, dialogue, quests, spawners, camera rigs, a
+game-state stack. Every action game in <code>examples/</code> hand-rolls these.</p>
+<ul><li>✅ A small <code>automata.gameplay</code> module (pure Python, tested).</li><li>✅ Machine Requiem refactored onto one of them as the proof.</li><li>✅ Wiki chapter for each block.</li></ul>
+<p>Deferred past done-when: inventory, dialogue, quests, spawners and
+camera rigs — no example needs them yet; each ships with its chapter
+when one does.</p>
+<p><strong>Done when:</strong> a new game can get a wave system, a boss pattern and a menu
+stack without copying a 600-line script.</p>
+<h2 id="m2-the-dev-loop-python-debugging-first-class">M2. The dev loop: Python debugging first-class<a class="anchor" href="#m2-the-dev-loop-python-debugging-first-class" aria-label="Link to this section">#</a></h2>
+<ul><li>✅ In-game error overlay: traceback, source line, "reload script".</li><li>✅ Breakpoints / a debugger for Play and <code>run_scene</code> (debugpy or built-in) (<code>7381e9f</code>).</li><li>✅ Runtime inspector: pause, step a frame, entity state and script
+variables.</li><li>✅ An in-game console / REPL to poke at a running game (<code>80514c5</code>).</li><li>✅ Profiling for the script side, not just Oberon's frame profiler (<code>801e643</code>).</li></ul>
+<p><strong>Done when:</strong> a script bug is diagnosable inside the game, not by reading a
+log after it crashes.</p>
+<h2 id="m3-async-gameplay-await-in-scripts">M3. Async gameplay: <code>await</code> in scripts<a class="anchor" href="#m3-async-gameplay-await-in-scripts" aria-label="Link to this section">#</a></h2>
+<p>Coroutines for "wait 0.5 s", "move over 2 s", "play this sequence", the way
+Godot's <code>await</code> works. Driven by the runner itself — zero Rust.</p>
+<ul><li>✅ <code>await ctx.wait(seconds)</code>, tween handles, and awaiting an animation (<code>a451e10</code>).</li><li>✅ Script tasks that survive hot reload sanely (<code>a451e10</code>).</li><li>✅ Examples using it instead of manual timers (<code>a451e10</code>).</li></ul>
+<p><strong>Done when:</strong> timed gameplay reads top to bottom instead of as a pile of
+state timers.</p>
+<h2 id="m4-a-generated-python-surface">M4. A generated Python surface<a class="anchor" href="#m4-a-generated-python-surface" aria-label="Link to this section">#</a></h2>
+<p>Hand-maintained <code>_core.pyi</code> and API docs drift from the Rust bindings.</p>
+<ul><li>✅ Generate <code>_core.pyi</code> (and the API-reference entries) from the PyO3
+signatures (<code>0658281</code>).</li><li>✅ Type-check the examples with the generated stubs (<code>3b99731</code>).</li><li>✅ CI fails when a bound API has no stub (<code>0658281</code>).</li></ul>
+<p><strong>Done when:</strong> autocomplete is trustworthy and a PyO3 change can't silently
+leave Python behind. ✅ The stub and the api-reference index regenerate
+from <code>crates/automata-python/src</code> (<code>scripts/gen_core_stub.py --check</code>),
+<code>test_stub_surface.py</code> runs in the Python-bindings job and fails on any
+registration/stub mismatch, and <code>scripts/check_examples_types.py</code> reports
+0 errors over <code>examples/python</code> and every game's <code>scripts/</code>.</p>
+<h2 id="m5-scriptable-editor-oberon-extensions-in-python">M5. Scriptable editor: Oberon extensions in Python<a class="anchor" href="#m5-scriptable-editor-oberon-extensions-in-python" aria-label="Link to this section">#</a></h2>
+<p>There's no plugin API today. "Python-first" should include the editor.</p>
+<p>Design for review (no code yet): <a href="https://github.com/x017/automata/blob/main/docs/design/extensions.md" rel="noopener">docs/design/extensions.md</a>.</p>
+<ul><li>✅ An extension API: custom panels, menu items, tools, importers
+(<code>50a7660</code>). All four declare; tools and importers run from the
+terminal, menus and panels light up with the editor host.</li><li>⬜ A <code>oberon extensions</code> command and a docs page. Docs page done
+(<code>181ef9a</code>); the command lands with the editor host.</li><li>✅ One example extension in the repo (<code>50a7660</code>):
+<code>examples/extensions/level_tools.py</code>.</li></ul>
+<p><strong>Done when:</strong> a user can add a tool to Oberon without touching Rust.
+✅ <code>python -m automata.ext run …</code> — no Rust in sight. Editor host
+follow-up: draw the declared menus/panels, the <code>oberon extensions</code>
+command, and the extensions manager page.</p>
+<h2 id="m6-ai-native">M6. AI-native<a class="anchor" href="#m6-ai-native" aria-label="Link to this section">#</a></h2>
+<p>The MCP engine side exists (Track J) and Puck lives in <code>tools/puck</code>.</p>
+<ul><li>✅ A first-party MCP server in this repo, with a documented, permissioned
+tool set. It already ships as <code>tools/puck</code> (<code>puck-mcp</code>): every tool
+carries read-only/destructive annotations, writes are confined to the
+project folder, the editor link keeps its token consent, and
+<code>docs/wiki/oberon/puck.md</code> + <code>puck-setup.md</code> document the set.</li><li>✅ An in-editor assistant that can see the scene and act through the
+editor link. The Assistant tab (M6, slices A–C; design in
+<code>docs/design/assistant.md</code>): Settings ▸ Assistant hosts the user's
+agent CLI, every turn carries a depth-2 scene preamble on stdin,
+Puck attaches as the agent's MCP server, edits through the link
+come back as a note ("3 edits — Ctrl+Z"), turns resume one
+conversation (claude <code>--resume</code>, codex <code>exec resume</code>), a running
+turn stops on demand, and the log finds/copies. Documented in
+<code>docs/wiki/oberon/assistant.md</code>.</li><li>✅ Guidance for agents (<code>AGENTS.md</code>, see SAVANT S1).</li></ul>
+<p><strong>Done when:</strong> an agent can build and test a small game end to end with the
+tools this repo ships.</p>
+<h2 id="m7-shipping-conveniences">M7. Shipping conveniences<a class="anchor" href="#m7-shipping-conveniences" aria-label="Link to this section">#</a></h2>
+<ul><li>🔨 Save-slot versioning and migration (design in <code>docs/design/saves.md</code>):
+slices A and B merged (envelope + <code>.bak</code> + migration table; the game's
+<code>version</code> and <code>on_migrate</code>), C in progress (a picture beside each slot,
+then Oberon's Save/Load page).</li><li>⬜ Localization for game text (UI and dialogue).</li><li>⬜ An accessibility pass: subtitles, colorblind-safe UI, remappable
+everything.</li><li>⬜ Steam packaging (iOS export is deferred for now).</li></ul>
+<p><strong>Done when:</strong> someone can ship a real commercial game without leaving the
+engine for basic platform chores.</p>
+<hr>
+<p>The tracks below are additions to the engine itself (Rust crates), as
+opposed to the workflow ones above. Each still ships whole: engine code,
+Python API, editor, example, test and docs.</p>
+<h2 id="m8-rendering-depth">M8. Rendering depth<a class="anchor" href="#m8-rendering-depth" aria-label="Link to this section">#</a></h2>
+<p>What's absent today: no temporal pass, no clustered lighting, no indirect
+light, no occlusion culling, no compressed textures.</p>
+<ul><li>⬜ Temporal AA and upscaling (FSR-style): the biggest look-per-cost win,
+especially on mobile and web.</li><li>⬜ Clustered / forward+ lighting for many lights.</li><li>⬜ Global illumination: light probes plus screen-space GI.</li><li>⬜ Occlusion culling (frustum culling exists).</li><li>⬜ Texture compression (KTX2/Basis) and mesh compression for shipping.</li><li>⬜ A render graph: passes declared and reordered in one place instead of
+hand-sequenced.</li><li>⬜ GPU timing queries per pass, shown in the profiler.</li></ul>
+<p><strong>Done when:</strong> the same scene scales from mobile to desktop without
+hand-retuning the look, and every pass's cost is visible.</p>
+<h2 id="m9-physics-depth">M9. Physics depth<a class="anchor" href="#m9-physics-depth" aria-label="Link to this section">#</a></h2>
+<ul><li>⬜ Soft bodies and cloth (spring bones exist for animation; there's no
+cloth simulation).</li><li>⬜ Convex decomposition for mesh colliders, and fracture/destruction.</li><li>⬜ Solver tuning and CCD for fast dynamic bodies.</li><li>⬜ Debug draw for every collider and joint shape.</li></ul>
+<p><strong>Done when:</strong> cloth and breakable props don't need custom scripts.</p>
+<h2 id="m10-animation-depth">M10. Animation depth<a class="anchor" href="#m10-animation-depth" aria-label="Link to this section">#</a></h2>
+<ul><li>⬜ Blend trees / blend spaces, animation layers and additive clips (the
+graph editor exists; blending is the missing half).</li><li>⬜ Morph targets / facial animation.</li><li>⬜ Animation compression for large casts.</li><li>⬜ Motion matching as the later, data-driven layer.</li></ul>
+<p><strong>Done when:</strong> locomotion and actions blend without a hand-written state
+machine per character.</p>
+<h2 id="m11-audio-depth">M11. Audio depth<a class="anchor" href="#m11-audio-depth" aria-label="Link to this section">#</a></h2>
+<ul><li>⬜ Mixer buses and effects (reverb, EQ, compressor), ducking.</li><li>⬜ Better spatialization and occlusion.</li><li>⬜ Streamed and adaptive music.</li></ul>
+<p><strong>Done when:</strong> a shipped game can mix dialogue, music and effects properly.</p>
+<h2 id="m12-assets-and-runtime">M12. Assets and runtime<a class="anchor" href="#m12-assets-and-runtime" aria-label="Link to this section">#</a></h2>
+<ul><li>⬜ Async asset loading and background import (world cells stream already;
+the rest doesn't).</li><li>⬜ Full hot reload for every asset type.</li><li>⬜ A shipping package format (binary scene/blob archive) and a
+compression pipeline.</li><li>⬜ Scene/ECS save and load snapshots.</li><li>⬜ Crash reports (minidumps) and a startup log for support.</li></ul>
+<p><strong>Done when:</strong> a big project loads incrementally and a shipped build is
+compact.</p>
+<h2 id="m13-2d">M13. 2D<a class="anchor" href="#m13-2d" aria-label="Link to this section">#</a></h2>
+<ul><li>⬜ 2D lighting and shadows (tilemaps, sprites and layers exist; the light
+pass doesn't).</li><li>⬜ Sprite normal maps.</li><li>⬜ A pixel-perfect camera.</li></ul>
+<p><strong>Done when:</strong> a 2D game can be atmospheric without faking lights with
+sprite images.</p>
+<h2 id="m14-core-and-performance">M14. Core and performance<a class="anchor" href="#m14-core-and-performance" aria-label="Link to this section">#</a></h2>
+<ul><li>⬜ A job system so scene systems run in parallel.</li><li>⬜ Parallel render command encoding.</li><li>⬜ Allocator tuning (mimalloc) and arenas in hot paths.</li><li>⬜ Free-threaded Python / subinterpreters for scripts when PyO3 supports
+them.</li><li>⬜ Per-subsystem benchmarks with a baseline (SAVANT S4).</li></ul>
+<p><strong>Done when:</strong> a frame profile shows the main thread is no longer the
+ceiling.</p>
+<h2 id="m15-graphics-backends-and-platforms">M15. Graphics backends and platforms<a class="anchor" href="#m15-graphics-backends-and-platforms" aria-label="Link to this section">#</a></h2>
+<ul><li>⬜ A WebGPU backend for the web player (it's WebGL2 today).</li><li>⬜ Steam Deck verification and Linux ARM64 builds.</li><li>⬜ Console backends only if the project ever wants them.</li></ul>
+<p><strong>Done when:</strong> the web player runs on the modern backend rather than the
+legacy subset.</p>
+<hr>
+<h2 id="later--moonshots">Later / moonshots<a class="anchor" href="#later--moonshots" aria-label="Link to this section">#</a></h2>
+<p>Ideas worth keeping on the shelf, to pick up when the tracks above are done:</p>
+<ul><li>Virtual geometry / meshlets, bindless textures, GPU-driven rendering.</li><li>Lightmap baking and HDR display output with proper color management.</li><li>Volumetric clouds, an upgraded ocean simulation, procedural world
+generation.</li><li>Async compute and WASM threads.</li><li>Mobile GPU tuning and local co-op input.</li><li>Time-travel debugging on top of replays.</li></ul>
+<h2 id="not-now">Not now<a class="anchor" href="#not-now" aria-label="Link to this section">#</a></h2>
+<ul><li><strong>iOS export</strong> (deferred by request).</li><li><strong>Networking depth</strong> (rollback, prediction, interest management,
+matchmaking): deferred by request, though it's the biggest action-game
+differentiator when it's time.</li><li>Chasing parity for its own sake: an effect no example uses and no player
+asks for.</li></ul>
+<h2 id="order">Order<a class="anchor" href="#order" aria-label="Link to this section">#</a></h2>
+<p>M1 first (it closes the roadmap and makes games easier immediately), then
+M2 and M3 (the everyday dev loop), M4 (cheap, prevents drift), M5 and M6
+(community and AI), with M7 as the commercial-readiness pass.</p>
+<p>Engine-side, measure first (M14's benchmarks), then M8 (scaling the look)
+and M12 (shipping size and loading) since they touch every platform, then
+M11 (audio polish), M9 and M10 (depth), M13 for the 2D audience, and M15 as
+platform needs arise.</p>
+    </article>
+    <footer class="pager"><a class="prev" href="savant.html"><small>Previous</small>Savant: cleanup</a><a class="next" href="orion.html"><small>Next</small>Orion: teaching</a></footer>
+    <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/projects/magnus.md" rel="noopener">Edit this page on GitHub</a></p>
+  </main>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#principles">Principles</a></li><li class="l2"><a href="#status">Status</a></li><li class="l2"><a href="#m1-gameplay-building-blocks-the-open-l1-phase">M1. Gameplay building blocks (the open L1 phase)</a></li><li class="l2"><a href="#m2-the-dev-loop-python-debugging-first-class">M2. The dev loop: Python debugging first-class</a></li><li class="l2"><a href="#m3-async-gameplay-await-in-scripts">M3. Async gameplay: await in scripts</a></li><li class="l2"><a href="#m4-a-generated-python-surface">M4. A generated Python surface</a></li><li class="l2"><a href="#m5-scriptable-editor-oberon-extensions-in-python">M5. Scriptable editor: Oberon extensions in Python</a></li><li class="l2"><a href="#m6-ai-native">M6. AI-native</a></li><li class="l2"><a href="#m7-shipping-conveniences">M7. Shipping conveniences</a></li><li class="l2"><a href="#m8-rendering-depth">M8. Rendering depth</a></li><li class="l2"><a href="#m9-physics-depth">M9. Physics depth</a></li><li class="l2"><a href="#m10-animation-depth">M10. Animation depth</a></li><li class="l2"><a href="#m11-audio-depth">M11. Audio depth</a></li><li class="l2"><a href="#m12-assets-and-runtime">M12. Assets and runtime</a></li><li class="l2"><a href="#m13-2d">M13. 2D</a></li><li class="l2"><a href="#m14-core-and-performance">M14. Core and performance</a></li><li class="l2"><a href="#m15-graphics-backends-and-platforms">M15. Graphics backends and platforms</a></li><li class="l2"><a href="#later--moonshots">Later / moonshots</a></li><li class="l2"><a href="#not-now">Not now</a></li><li class="l2"><a href="#order">Order</a></li></ul></nav></aside>
+</div>
+</body>
+</html>

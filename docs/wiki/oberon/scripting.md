@@ -984,7 +984,7 @@ def update(entity, ctx):
   |---|---|
   | `ctx.save.use(2)` / `use("hard mode")` | Switch slots (the old one is written first). A new slot starts empty |
   | `ctx.save.slot` | The current slot's name |
-  | `ctx.save.slots()` | Saved slots: each has `name`, `saved_at` (`time.time()` seconds), `keys` (how many values), `playtime` (seconds played in it) and `scene` (the scene file it was written in). Use them for a load screen |
+  | `ctx.save.slots()` | Saved slots: each has `name`, `saved_at` (`time.time()` seconds), `keys` (how many values), `playtime` (seconds played in it), `scene` (the scene file it was written in) and `thumbnail` (the picture's path, if it has one). Use them for a load screen |
   | `ctx.save.exists(slot=None)`, `ctx.save.saved_at` | Whether a slot was saved; when the current one was |
   | `ctx.save.delete(slot=None)`, `ctx.save.clear()` | Delete a slot's file; empty the current slot |
   | `get`, `setdefault`, `pop`, `update`, `keys`, `items`, `in`, `len`, `del` | The usual dict methods |
@@ -1019,6 +1019,16 @@ def update(entity, ctx):
   no step is an error that names it, not a guess, so a game never reads half
   a save. Coin Run's `rules.py` does exactly this
   ([tutorial](../tutorials/coin-collector.md)).
+- **Pictures.** A slot written while a frame is being drawn gets a picture
+  beside it: `saves/<slot>.png`, 320×180, what the player was looking at
+  when it saved. `SaveSlot.thumbnail` says where it is, so a load screen
+  can show it. Headless runs have no frame to draw, so they write none —
+  and a slot they rewrite loses an old picture rather than keeping one
+  that shows a different moment. Deleting a slot deletes its picture.
+- **The page.** The editor's File ▸ Save/Load… lists every slot this project
+  wrote — picture, name, playtime, scene and when — and deletes one (with
+  its picture) after a yes. It reads `<project>/.oberon/save/saves/`, the
+  same folder a script's `ctx.save` writes, so it works with Play stopped.
 - **Where the files go.** Each slot is `saves/<slot>.json` in the save
   folder:
 

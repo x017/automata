@@ -20,6 +20,7 @@ pub mod headless;
 pub mod keyed;
 pub mod logging;
 pub mod net;
+mod picture;
 pub mod platform;
 pub mod prefab;
 pub mod projectiles;
