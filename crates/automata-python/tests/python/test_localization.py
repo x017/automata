@@ -294,3 +294,22 @@ def test_a_games_cutscene_without_tables_shows_the_line_as_written(tmp_path, mon
     monkeypatch.chdir(tmp_path)  # no lang/ at all
     tr = api.game_strings(_Language("ja"))
     assert api.TranslatedCutscene(_Cutscene("menu.play"), tr).subtitle == "menu.play"
+
+
+def test_changing_the_language_changes_what_is_drawn(tmp_path):
+    """No restart: the document is drawn again each frame, and its text is
+    read through ctx.tr when it is drawn."""
+    _project(tmp_path, TABLE + "menu.title,Menu,Menú,メニュー\n")
+    (tmp_path / "ui").mkdir()
+    (tmp_path / "ui" / "menu.ui.ron").write_text(UI_DOC, encoding="utf-8")
+    host, backend = _host(tmp_path, system="en-US")
+    host.ctx.settings.language = "en"
+    first = host.frame([], delta=1 / 60, elapsed=0.0, frame=1, screen=(1280, 720))
+    texts = [i["text"] for i in first.hud if i["k"] == "text"]
+    assert "Play" in texts and "Quit, now" in texts and "Menu" in texts
+    host.ctx.settings.language = "ja"
+    second = host.frame([], delta=1 / 60, elapsed=1 / 60, frame=2, screen=(1280, 720))
+    texts = [i["text"] for i in second.hud if i["k"] == "text"]
+    assert "プレイ" in texts and "終了" in texts and "メニュー" in texts
+    assert "Play" not in texts and "Quit, now" not in texts
+    assert _warnings(backend) == []

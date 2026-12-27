@@ -39,7 +39,13 @@ help a designer *write* those tables, or translate the lines a cutscene says.
    behaviour-script games and Play have; an `at.Game` game draws its own HUD,
    and its frame had no `tr` either, so the key was all there was.
 3. **The editor's cutscene preview drew the key** (slice A fixed this).
-4. **A language change needs a restart** to reach UI documents already shown.
+4. **A language change needs a restart — or so it was believed** (slice C
+   showed it doesn't). A UI document's text is resolved through
+   `Ui._doc_text` every frame it is drawn, and `Hud.text` attaches the
+   language's font as the fallback on the same pass, so assigning
+   `ctx.settings.language` mid-session changes the next frame. Nothing had
+   tested it; slice C added that test (`test_changing_the_language_changes_
+   what_is_drawn`) rather than a new mechanism.
 
 ## Slices
 
@@ -49,7 +55,7 @@ help a designer *write* those tables, or translate the lines a cutscene says.
 | **A2** ✅ | Dialogue, the `at.Game` side: the frame callback gets `ctx.tr` (the tables read from the working folder) and `ctx.cutscene.subtitle` already in the player's language (`script_api.game_strings`, `TranslatedCutscene`, tested) | `automata-python` | CI |
 | **B1** ✅ | The table as something to edit: every file's lines and line endings kept, a cell written, a key or a language added, and only the rows someone touched rewritten — so a save's diff is the edit (`oberon::strings_doc`, tested) | `crates/oberon` | CI |
 | **B2** ✅ | Oberon's **Strings** page (File ▸ Strings…): a row per key and a column per language, `@name`/`@font` edited like cells, untranslated cells said so, add a key or a language, type into a cell and save | `crates/oberon` | CI |
-| **C** | Polish: a language change re-translates what is on screen, `oberon check --lang CODE` for one language at a time, and the wiki page (there is none — `ctx.tr` is documented only inside `scripting.md`) | all three | CI |
+| **C** ✅ | Polish: the live switch proven (a test that assigns `ctx.settings.language` between frames and reads the next frame's HUD in the new language and font), `oberon check --lang CODE` (a language's `@font` and its missing keys, and a code the tables lack is an error), and `ctx.tr`'s own wiki page (`docs/wiki/oberon/localization.md`) | `automata-python`, `automata-cli`, `crates/oberon`, docs | CI |
 
 ## Rules
 

@@ -168,7 +168,7 @@ seconds from the start, and entities are named.
 | `Video` | `entity`, `cues`: `time`, `op` | `Play`, `Pause`, `Resume` or `Stop` the entity's [Video Player](video.md). |
 | `Visibility` | `entity`, `keys`: `time`, `visible` | Shows or hides the entity. |
 | `Events` | `events`: `time`, `name` | Scripts hear `cutscene:<name>`. `started`, `skipped`, `stopped` and `finished` are taken (`automata check` says so). |
-| `Subtitles` | `lines`: `time`, `duration`, `text` | Text at the bottom of the screen. Text that's a key of the game's [string tables](scripting.md#languages) shows in the player's language. |
+| `Subtitles` | `lines`: `time`, `duration`, `text` | Text at the bottom of the screen. Text that's a key of the game's [string tables](localization.md) shows in the player's language. |
 | `Fade` | `keys`: `time`, `color`, `ease` | A colour over the whole screen, blending between keys. The alpha is the cover: `(0, 0, 0, 1)` is black. |
 | `Weather` | `cues`: `time`, `preset`, `fade` | Turns the Environment's [weather](../guides/rendering-and-lights.md#weather-in-cutscenes) to the preset (`clear`, `rain`, `storm`, `snow`, `sandstorm`, `fog`, `windy`) over `fade` seconds. Skipping lands on the last cue's weather. |
 | `Letterbox` | `keys`: `time`, `amount`, `ease` | Cinema bars, `amount` of the way in (0 to 1; at 1 the picture is 2.39:1), blending between keys. Before the first key there are none. Only the first Letterbox track counts. |

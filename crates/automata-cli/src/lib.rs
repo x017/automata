@@ -877,6 +877,18 @@ fn tag(out: &mut [Message], from: usize, file: &str, entity: Option<&str>) {
 /// (only the project folder ships), and a start point is set.
 #[must_use]
 pub fn validate(project: &Path, cfg: &BuildConfig) -> Vec<Message> {
+    validate_language(project, cfg, None)
+}
+
+/// [`validate`] for one language (`--lang ja`): only that language's font and
+/// missing texts are reported, and a code the tables don't have is an error.
+/// `None` checks every language.
+#[must_use]
+pub fn validate_language(
+    project: &Path,
+    cfg: &BuildConfig,
+    language: Option<&str>,
+) -> Vec<Message> {
     let mut out = Vec::new();
     if cfg.name.trim().is_empty() {
         out.push(Message::error("The game has no name (build.ron: name)."));
@@ -934,7 +946,7 @@ pub fn validate(project: &Path, cfg: &BuildConfig) -> Vec<Message> {
         _ => project.to_path_buf(),
     };
     check_fonts(project, &base, &Skip::new(project, cfg), &mut out);
-    check_strings(project, &base, &Skip::new(project, cfg), &mut out);
+    check_strings(project, &base, &Skip::new(project, cfg), language, &mut out);
     check_projectile_prefabs(project, &Skip::new(project, cfg), &mut out);
     if cfg.targets.is_empty() {
         out.push(Message::error("No target platforms selected."));
@@ -1180,10 +1192,30 @@ fn check_font(
 /// Checks the string tables (`lang/*.csv`): they ship, their language
 /// fonts are fonts that ship, and mistakes in them are warned about, with
 /// the keys a language lacks (those show in the first language).
-fn check_strings(project: &Path, base: &Path, skip: &Skip, out: &mut Vec<Message>) {
+fn check_strings(
+    project: &Path,
+    base: &Path,
+    skip: &Skip,
+    language: Option<&str>,
+    out: &mut Vec<Message>,
+) {
     let table = automata_core::StringTable::load(base);
+    // `--lang ja`: the row of the table that language heads, if it has one.
+    let only = language.map(|code| (code, table.language_index(code)));
+    let wanted = only.and_then(|(_, at)| at);
     if table.files.is_empty() {
+        if let Some((code, _)) = only {
+            out.push(Message::error(format!(
+                "--lang {code}: the project has no string tables (lang/*.csv)"
+            )));
+        }
         return;
+    }
+    if let Some((code, None)) = only {
+        out.push(Message::error(format!(
+            "--lang {code}: lang/*.csv has no {code} column (it has {})",
+            table.languages.join(", ")
+        )));
     }
     for file in &table.files {
         let rel = std::fs::canonicalize(base.join(file))
@@ -1205,12 +1237,18 @@ fn check_strings(project: &Path, base: &Path, skip: &Skip, out: &mut Vec<Message
     }
     let mut seen = std::collections::HashSet::new();
     for (i, font) in table.fonts.iter().enumerate() {
+        if wanted.is_some_and(|at| at != i) {
+            continue;
+        }
         if !font.is_empty() && seen.insert(font.clone()) {
             let who = format!("lang/*.csv @font ({})", table.languages[i]);
             check_font(project, &[base.to_path_buf()], skip, &who, font, out);
         }
     }
     for (language, keys) in table.untranslated() {
+        if wanted.is_some_and(|at| table.language_index(&language) != Some(at)) {
+            continue;
+        }
         let shown: Vec<&str> = keys.iter().take(4).map(String::as_str).collect();
         let more = if keys.len() > shown.len() {
             ", …"
@@ -6160,6 +6198,27 @@ mod tests {
             )
         );
         assert!(found[3].1.starts_with("lang/*.csv: 2 keys without ko text"));
+        // One language at a time: its font and its missing texts, nothing of
+        // the others'.
+        let one = |code: &str| -> Vec<(Level, String)> {
+            validate_language(&dir, &cfg, Some(code))
+                .into_iter()
+                .filter(|m| m.text.contains("lang/"))
+                .map(|m| (m.level, m.text))
+                .collect()
+        };
+        let has = |messages: &[(Level, String)], level: Level, text: &str| -> bool {
+            messages
+                .iter()
+                .any(|(l, t)| *l == level && t.contains(text))
+        };
+        let ja = one("ja");
+        assert!(has(&ja, Level::Warning, "1 key without ja text"), "{ja:#?}");
+        assert!(!ja.iter().any(|(_, text)| text.contains("ko")), "{ja:#?}");
+        // A code the tables don't have is an error, not silence.
+        let fr = one("fr");
+        let missing = "--lang fr: lang/*.csv has no fr column";
+        assert!(has(&fr, Level::Error, missing), "{fr:#?}");
         // Excluding the tables is an error: the game would show keys.
         let excluded = BuildConfig {
             exclude: vec!["lang/".into()],

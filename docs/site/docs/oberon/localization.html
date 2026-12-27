@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Localization · AUTOMATA docs</title>
+<meta name="description" content="A game that can be played in more than one language keeps its words out of its code: the text lives in string tables, and the code asks for it by key.">
+<meta name="theme-color" content="#0a0a09">
+<link rel="preload" href="../../fonts/Doto-900.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../../fonts/DepartureMono-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../../site.css">
+<link rel="stylesheet" href="../_static/docs.css">
+<script>window.DOCS_ROOT = "../";</script>
+<script defer src="../_static/search-index.js"></script>
+<script defer src="../../dither.js"></script>
+<script defer src="../_static/docs.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar">
+  <button class="menu" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="sidebar">
+    <svg viewBox="0 0 7 7" shape-rendering="crispEdges" aria-hidden="true"><path d="M0 1h7v1H0zM0 3h7v1H0zM0 5h7v1H0z" fill="currentColor"/></svg>
+  </button>
+  <a class="brand" href="../../index.html" aria-label="AUTOMATA home">
+    <span class="glider" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>AUTOMATA
+  </a>
+  <a class="brand crumb-link" href="../index.html"><span class="crumb">Docs</span></a>
+  <div class="search" role="search">
+    <svg viewBox="0 0 7 7" shape-rendering="crispEdges" aria-hidden="true"><path d="M1 0h3v1H1zM0 1h1v3H0zM4 1h1v3H4zM1 4h3v1H1zM5 5h1v1H5zM6 6h1v1H6z" fill="currentColor"/></svg>
+    <input id="search" type="search" placeholder="Search docs" autocomplete="off" spellcheck="false" aria-label="Search docs" aria-controls="results" aria-autocomplete="list">
+    <kbd>/</kbd>
+    <ul id="results" role="listbox" hidden></ul>
+  </div>
+  <nav class="topnav" aria-label="Site">
+    <a href="../tutorials/index.html">Tutorials</a>
+    <a href="../api-reference.html">API</a>
+    <a href="../oberon/installing.html">Install</a>
+    <a class="gh" href="https://github.com/x017/automata" rel="noopener">GitHub</a>
+  </nav>
+</header>
+<div class="layout">
+  <nav class="sidebar" id="sidebar" aria-label="Documentation"><div class="nav-group"><h2><span class="n">01</span> Start</h2><ul><li><a href="../index.html">Overview</a></li><li><a href="../getting-started.html">Getting started</a></li><li><a href="../tutorials/first-game.html">Your first game in 30 minutes</a></li><li><a href="../tutorials/index.html">All tutorials</a></li></ul></div><div class="nav-group"><h2><span class="n">02</span> Tutorials</h2><ul><li><a href="../tutorials/first-scene.html">Your first scene</a></li><li><a href="../tutorials/coin-collector.html">Coin collector</a></li><li><a href="../tutorials/third-person-camera.html">Third-person camera</a></li><li><a href="../tutorials/camera-rail.html">Camera rail &amp; intro shot</a></li><li><a href="../tutorials/lighting-and-mood.html">Lighting &amp; mood</a></li><li><a href="../tutorials/oberon-to-python.html">From Oberon to Python</a></li><li><a href="../tutorials/fps.html">A first-person shooter</a></li><li><a href="../tutorials/platformer.html">A 2D platformer</a></li><li><a href="../zero-to-hero.html">Zero to hero (Python)</a></li></ul></div><div class="nav-group"><h2><span class="n">03</span> Oberon</h2><ul><li><a href="index.html">Introduction</a></li><li><a href="interface.html">The interface</a></li><li><a href="installing.html">Installing Oberon</a></li><li><a href="command-line.html">The oberon command</a></li><li><a href="tools-and-json.html">Tools, JSON &amp; headless runs</a></li><li><a href="editor-link.html">The editor link</a></li><li><a href="extensions.html">Extensions</a></li><li><a href="puck.html">AI assistants (Puck)</a></li><li><a href="puck-setup.html">Setting up Puck</a></li><li><a href="assistant.html">The Assistant</a></li><li><a href="scripting.html">Scripting</a></li><li><a href="localization.html" aria-current="page">Localization</a></li><li><a href="cameras.html">Cameras</a></li><li><a href="graphics.html">Graphics</a></li><li><a href="code-editor.html">The code editor</a></li><li><a href="ui-editor.html">The UI editor</a></li><li><a href="studio.html">Oberon Studio</a></li><li><a href="ui-format.html">The UI format</a></li><li><a href="materials.html">Materials</a></li><li><a href="shaders.html">Custom shaders</a></li><li><a href="models.html">Models</a></li><li><a href="animation-graphs.html">Animation graphs</a></li><li><a href="keyframe-clips.html">Keyframe clips</a></li><li><a href="cutscenes.html">Cutscenes</a></li><li><a href="attachments-and-ik.html">Attachments &amp; IK</a></li><li><a href="ragdolls.html">Ragdolls</a></li><li><a href="navigation.html">Navigation</a></li><li><a href="ai.html">AI</a></li><li><a href="2d.html">2D games</a></li><li><a href="blockout.html">Blockout</a></li><li><a href="modular-snapping.html">Modular snapping</a></li><li><a href="terrain.html">Terrain</a></li><li><a href="foliage.html">Grass &amp; foliage</a></li><li><a href="prefab-brush.html">Prefab brush</a></li><li><a href="audio.html">Audio</a></li><li><a href="video.html">Video</a></li><li><a href="prefabs-and-attributes.html">Prefabs &amp; attributes</a></li><li><a href="multiplayer.html">Multiplayer</a></li><li><a href="editor-workflow.html">Editor workflow</a></li><li><a href="exporting.html">Exporting your game</a></li><li><a href="steam.html">Steam</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li></ul></div><div class="nav-group"><h2><span class="n">04</span> Python guides</h2><ul><li><a href="../guides/game-loop.html">The game loop</a></li><li><a href="../guides/scenes-and-entities.html">Scenes &amp; entities</a></li><li><a href="../guides/rendering-and-lights.html">Rendering &amp; lights</a></li><li><a href="../guides/grass-and-foliage.html">Grass &amp; foliage</a></li><li><a href="../guides/cameras.html">Cameras</a></li><li><a href="../guides/input.html">Input</a></li><li><a href="../guides/touch-controls.html">Touch controls</a></li><li><a href="../guides/physics.html">Physics</a></li><li><a href="../guides/events-and-resources.html">Events &amp; resources</a></li><li><a href="../guides/oop-style.html">OOP style</a></li><li><a href="../guides/scene-files.html">Scene files</a></li><li><a href="../guides/world-streaming.html">Big worlds</a></li><li><a href="../guides/bigger-games.html">Bigger games</a></li><li><a href="../guides/gameplay.html">Gameplay blocks</a></li><li><a href="../guides/project-structure.html">Project structure</a></li><li><a href="../guides/testing.html">Testing</a></li><li><a href="../guides/performance.html">Performance</a></li></ul></div><div class="nav-group"><h2><span class="n">05</span> Reference</h2><ul><li><a href="../api-reference.html">API reference</a></li><li><a href="../cookbook.html">Cookbook</a></li></ul></div><div class="nav-group"><h2><span class="n">06</span> Engine</h2><ul><li><a href="../engine/architecture.html">Architecture</a></li><li><a href="../engine/development.html">Development</a></li><li><a href="../engine/contributor-map.html">Contributor map</a></li><li><a href="../engine/api.html">API design</a></li><li><a href="../engine/oberon-design.html">Oberon design</a></li><li><a href="../engine/saves-design.html">Saves design</a></li><li><a href="../engine/localization-design.html">Localization design</a></li></ul></div><div class="nav-group"><h2><span class="n">07</span> Projects</h2><ul><li><a href="../projects/index.html">The three plans</a></li><li><a href="../projects/savant.html">Savant: cleanup</a></li><li><a href="../projects/magnus.html">Magnus: additions</a></li><li><a href="../projects/orion.html">Orion: teaching</a></li></ul></div></nav>
+  <main id="content" class="article">
+    <p class="label crumbs"><span class="n">03</span> Oberon</p>
+    <article class="prose">
+<h1>Localization</h1>
+<p>A game that can be played in more than one language keeps its words out of
+its code: the text lives in <strong>string tables</strong>, and the code asks for it by
+<strong>key</strong>.</p>
+<p><img src="../../../assets/ui/shape_signal_ja.jpg" alt="Shape Signal's title in Japanese: シェイプ・シグナル in amber over the tagline, プレイ, 音量, キーのヒントを表示 and the 言語: 日本語 button" loading="lazy" decoding="async"></p>
+<h2 id="the-table">The table<a class="anchor" href="#the-table" aria-label="Link to this section">#</a></h2>
+<p>A string table is a CSV file in the <code>lang/</code> folder next to your scene. The
+first column is a key; each other column is a language:</p>
+<div class="codeblock"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>key,en,es,ja
+@name,English,Español,日本語
+@font,,,fonts/MPLUSRounded1c-Medium.ttf
+# menus
+menu.play,Play,Jugar,プレイ
+hud.coins,Coins: {count},Monedas: {count},コイン: {count}
+&quot;menu.quit&quot;,&quot;Quit, now&quot;,Salir,終了</code></pre></div>
+<p>Save it as UTF-8, from a spreadsheet app or a text editor.</p>
+<ul><li>The header names the languages with codes like <code>en</code>, <code>es</code>, <code>pt-BR</code> or
+<code>zh-Hans</code>. The first one is the default.</li><li><code>@name</code> gives each language's name in itself, for a language menu.</li><li><code>@font</code> gives a language a font for the characters your fonts lack (see
+<a href="#fonts-per-language">Fonts per language</a>).</li><li>Rows starting with <code>#</code>, and blank rows, are skipped. A cell with a comma
+or a line break goes in "double quotes", and <code>\n</code> also makes a line
+break.</li><li>Every <code>lang/*.csv</code> file is read, in name order, so a big game can be
+split into <code>menus.csv</code>, <code>dialogue.csv</code> and so on. They needn't have the
+same columns.</li></ul>
+<h2 id="asking-for-the-text">Asking for the text<a class="anchor" href="#asking-for-the-text" aria-label="Link to this section">#</a></h2>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>ctx.ui.button(ctx.tr(<span class="tok-s">&quot;menu.play&quot;</span>), x, y)              <span class="tok-c"># &quot;Play&quot;, &quot;Jugar&quot;, &quot;プレイ&quot;</span>
+ctx.hud.text(ctx.tr(<span class="tok-s">&quot;hud.coins&quot;</span>, count=coins), <span class="tok-n">16</span>, <span class="tok-n">16</span>)</code></pre></div>
+<p><strong><code>ctx.tr(key, language=None, **values)</code></strong> gives the key's text in the
+player's language. <code>{name}</code> placeholders are filled from the keyword
+arguments, with Python's format rules (<code>{score:,}</code>, <code>{time:.1f}</code>).
+Nothing in a table stops the game:</p>
+<div class="table"><table><thead><tr><th>What went wrong</th><th>What you see</th></tr></thead><tbody><tr><td>The language's cell is empty</td><td>The first language's text, and a Console warning naming the file and line (<code>lang/strings.csv:5: hud.coins has no ja text; using en</code>)</td></tr><tr><td>The key isn't in any table</td><td>The key itself on screen, and a warning that suggests a close one — a missing translation is visible rather than silent</td></tr><tr><td>A placeholder wasn't given</td><td>It's left as written (<code>Coins: {count}</code>), with a warning</td></tr><tr><td>A duplicate key, an odd <code>@</code> row, too many cells</td><td>A warning with the file and line; the first entry wins</td></tr></tbody></table></div>
+<p>Each warning shows once. <code>ctx.tr</code> also has:</p>
+<div class="table"><table><thead><tr><th></th><th></th></tr></thead><tbody><tr><td><code>ctx.tr.languages</code></td><td>The language codes, in column order: <code>(&quot;en&quot;, &quot;es&quot;, &quot;ja&quot;)</code></td></tr><tr><td><code>ctx.tr.language</code></td><td>The language text comes in now (the same as <code>ctx.settings.language</code>)</td></tr><tr><td><code>ctx.tr.name(&quot;es&quot;)</code></td><td><code>&quot;Español&quot;</code> (from <code>@name</code>; the code when there's none). No argument: the current language</td></tr><tr><td><code>ctx.tr.font(&quot;ja&quot;)</code></td><td>The language's <code>@font</code>, or <code>None</code></td></tr><tr><td><code>ctx.tr.has(&quot;menu.play&quot;)</code>, <code>&quot;menu.play&quot; in ctx.tr</code></td><td>Whether a table has the key</td></tr><tr><td><code>ctx.tr.keys(&quot;menu.&quot;)</code></td><td>The keys, sorted, optionally only those starting with a prefix</td></tr></tbody></table></div>
+<p><code>ctx.tr</code> is on the frame in both a behaviour script and an <code>at.Game</code>: the
+update callback's <code>ctx.tr</code> is the same object (the tables are read from the
+working folder, which is the project's), so a game loop translates its HUD
+the same way — and <code>ctx.cutscene.subtitle</code> comes back in the player's
+language when the line is a key, the way the engine's own overlay draws it
+for behaviour scripts.</p>
+<h2 id="choosing-the-language">Choosing the language<a class="anchor" href="#choosing-the-language" aria-label="Link to this section">#</a></h2>
+<p><code>ctx.settings.language</code> starts as the computer's language when a table has
+it. <code>es-MX</code> finds <code>es</code>, and <code>pt</code> finds <code>pt-BR</code>. Otherwise it's the first
+column. Setting it switches every text at once and is saved with the other
+settings. A language the tables don't have raises <code>ValueError</code>, listing the
+ones they do. A language button can step through them:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">if</span> ctx.ui.button(ctx.tr(<span class="tok-s">&quot;menu.language&quot;</span>, name=ctx.tr.name()), x, y):
+    langs = ctx.tr.languages
+    ctx.settings.language = langs[(langs.index(ctx.tr.language) + <span class="tok-n">1</span>) % <span class="tok-b">len</span>(langs)]</code></pre></div>
+<p>Nothing needs restarting: text is read through the tables every frame it is
+drawn, so the frame after that assignment is in the new language, font and
+all. Edited tables reload while the game plays too, which is how a
+translator can work beside a running game.</p>
+<h2 id="ui-documents-translate-themselves">UI documents translate themselves<a class="anchor" href="#ui-documents-translate-themselves" aria-label="Link to this section">#</a></h2>
+<p>When a label's, button's, toggle's or progress bar's text, or a panel's
+title, is a key of the tables, the player sees that key's text. Write
+<code>menu.play</code> as the Play button's text in the <a href="ui-editor.html">UI editor</a>;
+<code>screen.get()</code> still gives the key. Text a script sets with <code>screen.set()</code>
+is translated the same way, so <code>set(&quot;verdict&quot;, &quot;hud.miss&quot;)</code> works, and so
+does <code>set(&quot;score&quot;, ctx.tr(&quot;hud.score&quot;, score=s))</code>.</p>
+<h2 id="editing-the-table-in-oberon">Editing the table in Oberon<a class="anchor" href="#editing-the-table-in-oberon" aria-label="Link to this section">#</a></h2>
+<p><strong>File ▸ Strings…</strong> shows the tables as a grid: a row per key, a column per
+language, and <code>@name</code> / <code>@font</code> on top so a language's name and its font
+are edited like any other cell. Click a cell and type — <code>Enter</code> commits,
+<code>Tab</code> moves to the next cell, <code>Esc</code> leaves it as it was — and an empty one
+reads <em>untranslated</em>. <strong>Add key</strong> and <strong>Add language</strong> grow the table,
+<strong>Save</strong> writes it back. The file stays the file: only the rows someone
+edited are rewritten, so comments, blank lines, quoting and the line
+endings are exactly as the translator left them, and the diff is the edit.</p>
+<p><code>ctx.tr(&quot;</code> completes keys with their text in the first language, and the UI
+editor's <strong>Text</strong> menu shows a document in any language, or as keys.</p>
+<h2 id="checking-one-language">Checking one language<a class="anchor" href="#checking-one-language" aria-label="Link to this section">#</a></h2>
+<p><code>oberon check --lang ja</code> says what a build would need for Japanese: whether
+its <code>@font</code> is there and will ship, and which keys it has no text for. A
+code the tables don't have is an error, so <code>--lang sp</code> doesn't quietly pass.</p>
+<div class="codeblock" data-lang="console"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-p">$ </span>oberon check --lang ja
+<span class="tok-o">warning: lang/*.csv: 2 keys without ja text (menu.quit, hud.tips); they show in en</span></code></pre></div>
+<p>Without <code>--lang</code> it reports every language. Either way, <strong>Export</strong> ships
+<code>lang/</code>, stops with an error if a language's <code>@font</code> is missing, isn't a
+font, or won't ship, or if <code>lang/</code> is excluded from the build, and lists the
+keys each language lacks.</p>
+<h2 id="fonts-per-language">Fonts per language<a class="anchor" href="#fonts-per-language" aria-label="Link to this section">#</a></h2>
+<p>Text in a language with an <code>@font</code> is drawn with your font first and the
+language's font for the characters your font lacks. The pixel title above is
+Press Start 2P in English and Spanish, and its kana come from M+ Rounded in
+Japanese.</p>
+<p>Fonts for Chinese, Japanese and Korean are large (3–20 MB). For a game with
+a fixed script, a subset with only the characters you use keeps it small;
+Shape Signal's is 113 KB. fontTools' <code>pyftsubset</code> makes one:</p>
+<div class="codeblock" data-lang="console"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>pyftsubset MPLUSRounded1c-Medium.ttf --text-file=lang/strings.csv --output-file=fonts/JP.ttf</code></pre></div>
+<p>Full-width characters count as twice as wide when layouts estimate text
+size, so Japanese labels get the room they need.</p>
+<h2 id="right-to-left-languages">Right-to-left languages<a class="anchor" href="#right-to-left-languages" aria-label="Link to this section">#</a></h2>
+<p>Persian, Arabic, Urdu and Hebrew need nothing special in the table: write
+the text in reading order, as you'd type it. The renderer takes care of the
+rest:</p>
+<ul><li><strong>Joining:</strong> Persian and Arabic letters take their joined forms from
+their neighbours, including پ چ ژ گ ک ی, and لا becomes one ligature.
+The half-space (ZWNJ, U+200C) breaks a join, as in «می‌روم».</li><li><strong>Ordering:</strong> a line whose first letter is right-to-left reads right to
+left. Numbers (<code>120</code>, <code>۴۵</code>, <code>1,250</code>, <code>80%</code>) and Latin words inside it
+keep their own order, and brackets are mirrored.</li><li><strong>Alignment:</strong> in a left-aligned label of several lines, right-to-left
+lines line up on its right edge.</li></ul>
+<p>This uses the presentation-form characters most Persian and Arabic fonts
+have. Vazirmatn, which Shape Signal uses, does. When you cut a font down,
+keep U+FB50–U+FDFF and U+FE70–U+FEFF:</p>
+<div class="codeblock" data-lang="console"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>pyftsubset Vazirmatn.ttf --unicodes=&quot;U+0020-007E,U+0600-06FF,U+200C-200F,U+FB50-FDFF,U+FE70-FEFF&quot; --output-file=fonts/FA.ttf</code></pre></div>
+<p>Not yet: diacritics placed by a font's positioning rules (they're drawn at
+the font's default spot, which suits Persian's occasional marks), scripts
+that need full shaping (Devanagari, Bengali, Thai), and mirrored layouts
+(widgets keep their places; set a label's <code>align=&quot;right&quot;</code> for
+right-to-left text).</p>
+<p><img src="../../../assets/ui/shape_signal_fa.jpg" alt="Shape Signal's title in Persian: سیگنال شکل in amber over the tagline, the بازی button, صدا with the volume slider, the hints toggle and the زبان: فارسی button" loading="lazy" decoding="async"></p>
+<h2 id="the-two-rules">The two rules<a class="anchor" href="#the-two-rules" aria-label="Link to this section">#</a></h2>
+<p><strong>Keys are the author's; text is the translator's.</strong> Code and documents
+name keys, and a translator needs only the CSV. <strong>The CSV stays the source
+of truth</strong> — the editor edits those files, it doesn't hold a copy. A
+language carries its font, so <code>ja</code> is a translation and the font that can
+draw it.</p>
+<p>Not here, and not planned: machine translation, plural rules, and
+translating the editor's own interface.</p>
+    </article>
+    <footer class="pager"><a class="prev" href="scripting.html"><small>Previous</small>Scripting</a><a class="next" href="cameras.html"><small>Next</small>Cameras</a></footer>
+    <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/oberon/localization.md" rel="noopener">Edit this page on GitHub</a></p>
+  </main>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#the-table">The table</a></li><li class="l2"><a href="#asking-for-the-text">Asking for the text</a></li><li class="l2"><a href="#choosing-the-language">Choosing the language</a></li><li class="l2"><a href="#ui-documents-translate-themselves">UI documents translate themselves</a></li><li class="l2"><a href="#editing-the-table-in-oberon">Editing the table in Oberon</a></li><li class="l2"><a href="#checking-one-language">Checking one language</a></li><li class="l2"><a href="#fonts-per-language">Fonts per language</a></li><li class="l2"><a href="#right-to-left-languages">Right-to-left languages</a></li><li class="l2"><a href="#the-two-rules">The two rules</a></li></ul></nav></aside>
+</div>
+</body>
+</html>

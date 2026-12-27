@@ -79,7 +79,7 @@ a fresh one (`score_2`), since scripts need names to be unique.
 Like [`ctx.ui.design_size`](scripting.md#scaling-to-any-screen), it scales
 to fit any window.
 
-**Text** appears when the project has [string tables](scripting.md#languages)
+**Text** appears when the project has [string tables](localization.md)
 (`lang/*.csv`). Text that's a key of the tables, like `title.play`, is
 shown on the canvas in the language you pick, or as the keys themselves.
 That way you can check that a long German or a Japanese label still fits.
