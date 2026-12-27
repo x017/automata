@@ -1212,6 +1212,16 @@ loop can translate its HUD the same way — and `ctx.cutscene.subtitle` comes
 back in the player's language when the line is a key, the way the engine's
 own overlay draws it for behaviour scripts.
 
+**Editing the table in Oberon.** **File ▸ Strings…** shows the tables as a
+grid: a row per key, a column per language, and `@name` / `@font` on top so a
+language's name and its font are edited like any other cell. Click a cell and
+type — `Enter` commits, `Tab` moves to the next cell, `Esc` leaves it as it
+was — and an empty one reads *untranslated*. **Add key** and **Add language**
+grow the table, **Save** writes it back. The file stays the file: only the
+rows someone edited are rewritten, so comments, blank lines, quoting and the
+line endings are exactly as the translator left them, and the diff is the
+edit.
+
 **Choosing the language.** `ctx.settings.language` starts as the
 computer's language when a table has it. `es-MX` finds `es`, and `pt`
 finds `pt-BR`. Otherwise it's the first column. Setting it switches every

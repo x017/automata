@@ -71,6 +71,7 @@ pub mod shape2d;
 mod snapping_ui;
 pub mod springs;
 pub mod sprite2d;
+pub mod strings_page;
 pub mod tile_tools;
 pub mod timeline;
 mod timeline_sheet;
@@ -1146,6 +1147,12 @@ enum EditTarget {
     HitText(crate::fields_hit::HitText),
     /// A Projectile's name.
     ProjectileName,
+    /// A cell of the Strings page (the key and language are the page's).
+    StringCell,
+    /// The Strings page's new key field.
+    StringNewKey,
+    /// The Strings page's new language field.
+    StringNewLanguage,
 }
 
 #[derive(Debug, Clone)]
@@ -1892,6 +1899,18 @@ impl Ui {
                 None
             }
             EditTarget::Setting(which) => self.commit_setting(which, &edit.buffer),
+            EditTarget::StringCell => {
+                self.commit_string_cell(&edit.buffer);
+                None
+            }
+            EditTarget::StringNewKey => {
+                self.commit_string_key(&edit.buffer);
+                None
+            }
+            EditTarget::StringNewLanguage => {
+                self.commit_string_language(&edit.buffer);
+                None
+            }
             EditTarget::AssetQuery => {
                 self.assets.query = edit.buffer.trim().to_string();
                 None

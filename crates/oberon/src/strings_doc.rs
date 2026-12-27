@@ -290,6 +290,66 @@ impl StringsDoc {
         true
     }
 
+    /// The text of the `@name` (or `@font`) row in `language`, when the file
+    /// that has the language's column has that row and a cell in it.
+    #[must_use]
+    pub fn named(&self, label: &str, language: &str) -> Option<String> {
+        let want = normalize_language(language);
+        for file in &self.files {
+            let Some(column) = file
+                .languages
+                .iter()
+                .position(|code| !code.is_empty() && normalize_language(code) == want)
+            else {
+                continue;
+            };
+            let Some(row) = file
+                .rows
+                .iter()
+                .find(|r| r.kind == Kind::Special && r.label.as_deref() == Some(label))
+            else {
+                continue;
+            };
+            return row
+                .cells
+                .get(column + 1)
+                .cloned()
+                .filter(|text| !text.is_empty());
+        }
+        None
+    }
+
+    /// Writes the `@name` or `@font` row's cell for `language`, adding the
+    /// row to the end of the file when it has none. False for any other
+    /// label, or when no file has the language's column.
+    #[must_use]
+    pub fn set_named(&mut self, label: &str, language: &str, text: &str) -> bool {
+        if label != "@name" && label != "@font" {
+            return false;
+        }
+        let want = normalize_language(language);
+        let mut hit: Option<(usize, usize)> = None;
+        for (i, file) in self.files.iter().enumerate() {
+            if file.header.is_none() {
+                continue;
+            }
+            if let Some(column) = file
+                .languages
+                .iter()
+                .position(|code| !code.is_empty() && normalize_language(code) == want)
+            {
+                hit = Some((i, column));
+                break;
+            }
+        }
+        let Some((i, column)) = hit else {
+            return false;
+        };
+        Self::name_language(&mut self.files[i], label, column, text);
+        self.files[i].dirty = true;
+        true
+    }
+
     /// Adds `key` to the first file that has a header, with an empty cell per
     /// language the file has. False when the key is taken, or no file can
     /// hold it.
@@ -678,6 +738,42 @@ mod tests {
         // The cells it added are the ones the page can fill in.
         assert!(doc.set_text("menu.quit", "ja", "終了"));
         assert_eq!(doc.table().get("menu.quit", "ja"), Some("終了"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_language_can_be_named_and_given_its_font() {
+        let dir = project("named", &[("a.csv", "key,en\nmenu.play,Play\n")]);
+        let mut doc = StringsDoc::load(&dir);
+        // A language added without a name or a font gets neither row.
+        assert!(doc.add_language("ja", "", ""));
+        assert_eq!(
+            doc.file_text("lang/a.csv").unwrap(),
+            "key,en,ja\nmenu.play,Play,\n"
+        );
+        assert_eq!(doc.named("@name", "ja"), None);
+        // The page fills them in, and the rows appear.
+        assert!(doc.set_named("@name", "ja", "日本語"));
+        assert!(doc.set_named("@font", "ja", "fonts/JP.ttf"));
+        assert_eq!(
+            doc.file_text("lang/a.csv").unwrap(),
+            "key,en,ja\nmenu.play,Play,\n@name,,日本語\n@font,,fonts/JP.ttf\n"
+        );
+        let table = doc.table();
+        assert_eq!(table.name("ja"), "日本語");
+        assert_eq!(table.font("ja"), Some("fonts/JP.ttf"));
+        assert_eq!(doc.named("@name", "ja").as_deref(), Some("日本語"));
+        assert_eq!(doc.named("@name", "fr"), None);
+        assert!(!doc.set_named("@colour", "ja", "x"));
+        assert!(!doc.set_named("@name", "fr", "x"));
+        // A second edit changes the cell, not the file's shape.
+        assert!(doc.set_named("@name", "ja", "日本語 (ja)"));
+        assert_eq!(doc.named("@name", "ja").as_deref(), Some("日本語 (ja)"));
+        doc.save().unwrap();
+        assert_eq!(
+            StringsDoc::load(&dir).file_text("lang/a.csv").unwrap(),
+            doc.file_text("lang/a.csv").unwrap()
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

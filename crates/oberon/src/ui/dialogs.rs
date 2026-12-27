@@ -27,6 +27,8 @@ pub enum Dialog {
     Settings(super::settings::SettingsPage),
     /// The Save/Load page: the project's slots, with their pictures.
     Saves(Box<super::saves::SavesPage>),
+    /// The Strings page: the project's `lang/*.csv`, edited in a grid.
+    Strings(Box<super::strings_page::StringsPage>),
     /// Read-only text (shortcuts, about).
     Message {
         /// Title line.
@@ -264,6 +266,7 @@ impl Ui {
             Dialog::ConfirmDelete(_) => (480.0, 160.0),
             Dialog::Settings(_) => (820.0, 840.0),
             Dialog::Saves(_) => (780.0, 620.0),
+            Dialog::Strings(_) => (860.0, 640.0),
             Dialog::Message { lines, .. } => (640.0, 90.0 + lines.len() as f32 * 19.0),
             Dialog::DuplicateAlong(_) => (420.0, 412.0),
         };
@@ -284,6 +287,11 @@ impl Ui {
             self.draw_saves_dialog(canvas, r, w, h);
             return;
         }
+        // The Strings page edits a document, so it keeps its own state too.
+        if matches!(self.dialog, Some(Dialog::Strings(_))) {
+            self.draw_strings_dialog(canvas, r, w, h);
+            return;
+        }
         let Some(dialog) = self.dialog.clone() else {
             return;
         };
@@ -300,6 +308,7 @@ impl Ui {
         match dialog {
             Dialog::Settings(page) => self.draw_settings(canvas, r, page),
             Dialog::Saves(_) => {}
+            Dialog::Strings(_) => {}
             Dialog::Message { title, lines } => {
                 canvas.text(r.x + 18.0, r.y + 16.0, 15.0, title, color::accent_soft());
                 let mut y = r.y + 46.0;
@@ -522,6 +531,32 @@ impl Ui {
         self.clip = saved_clip;
         if !page.close {
             self.dialog = Some(Dialog::Saves(page));
+        }
+    }
+
+    /// Draws the Strings page, keeping it (it owns the tables it edits).
+    fn draw_strings_dialog(&mut self, canvas: &mut Canvas, r: Rect, w: f32, h: f32) {
+        let Some(Dialog::Strings(page)) = self.dialog.take() else {
+            return;
+        };
+        let mut page = page;
+        canvas.fill_rect(0.0, 0.0, w, h, tiny_skia::Color::from_rgba8(0, 0, 0, 110));
+        canvas.fill_rounded(r.x + 4.0, r.y + 6.0, r.w, r.h, 10.0, color::shadow());
+        canvas.fill_rounded(r.x, r.y, r.w, r.h, 10.0, color::surface());
+        canvas.stroke_rounded(r.x, r.y, r.w, r.h, 10.0, color::border(), 1.0);
+        // Dialog widgets read the raw pointer (everything else is masked).
+        let raw = self.raw;
+        let saved_p = self.p;
+        self.p = raw;
+        let saved_clip = self.clip;
+        self.clip = (0.0, f32::INFINITY);
+        self.draw_strings_body(canvas, r, &mut page);
+        self.p = saved_p;
+        self.clip = saved_clip;
+        if !page.close {
+            self.dialog = Some(Dialog::Strings(page));
+        } else {
+            self.edit = None;
         }
     }
 

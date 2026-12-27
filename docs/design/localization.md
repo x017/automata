@@ -30,9 +30,10 @@ help a designer *write* those tables, or translate the lines a cutscene says.
 
 ## The gap
 
-1. **Nobody can author a table without leaving the editor.** Adding a
-   language today means editing a CSV by hand and remembering the `@name`
-   and `@font` rows, then running `oberon check` to find what is untranslated.
+1. **Nobody could author a table without leaving the editor** (slices B1 and
+   B2 fixed this): adding a language meant editing a CSV by hand, remembering
+   the `@name` and `@font` rows, and running `oberon check` to find what was
+   untranslated.
 2. **`at.Game` games got the key, not the text** (slice A2 fixed this). The
    overlay that resolves a subtitle lives on `ScriptHost`, which
    behaviour-script games and Play have; an `at.Game` game draws its own HUD,
@@ -47,7 +48,7 @@ help a designer *write* those tables, or translate the lines a cutscene says.
 | **A** ✅ | Dialogue, the editor's side: the cutscene preview draws the line the player would read — the key resolved through `lang/*.csv` in the language being previewed, the line as written when it isn't a key (`timeline_sheet::subtitle_text`, tested) | `crates/oberon` | CI |
 | **A2** ✅ | Dialogue, the `at.Game` side: the frame callback gets `ctx.tr` (the tables read from the working folder) and `ctx.cutscene.subtitle` already in the player's language (`script_api.game_strings`, `TranslatedCutscene`, tested) | `automata-python` | CI |
 | **B1** ✅ | The table as something to edit: every file's lines and line endings kept, a cell written, a key or a language added, and only the rows someone touched rewritten — so a save's diff is the edit (`oberon::strings_doc`, tested) | `crates/oberon` | CI |
-| **B2** | Oberon's **Strings** page: the languages and the keys, untranslated cells marked, add a key or a language, type into a cell, save | `crates/oberon` | CI |
+| **B2** ✅ | Oberon's **Strings** page (File ▸ Strings…): a row per key and a column per language, `@name`/`@font` edited like cells, untranslated cells said so, add a key or a language, type into a cell and save | `crates/oberon` | CI |
 | **C** | Polish: a language change re-translates what is on screen, `oberon check --lang CODE` for one language at a time, and the wiki page (there is none — `ctx.tr` is documented only inside `scripting.md`) | all three | CI |
 
 ## Rules

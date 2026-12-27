@@ -172,6 +172,8 @@ pub enum UiAction {
     Settings,
     /// Open the Save/Load page (the project's slots).
     Saves,
+    /// Open the Strings page (the project's `lang/*.csv`).
+    Strings,
     /// Open the project's UI in Oberon Studio (the separate UI designer).
     OpenStudio,
     /// Open the command palette.
@@ -519,6 +521,7 @@ impl Ui {
                 }
                 items.push(MenuItem::separator());
                 items.push(MenuItem::ui("Save/Load…", "", UiAction::Saves, true));
+                items.push(MenuItem::ui("Strings…", "", UiAction::Strings, true));
                 items.push(MenuItem::intent("Quit", "Ctrl+Q", Intent::Quit, true));
                 items
             }
@@ -1205,6 +1208,7 @@ impl Ui {
             }
             UiAction::Settings => self.open_settings(),
             UiAction::Saves => self.open_saves(),
+            UiAction::Strings => self.open_strings(&doc.base_dir()),
             UiAction::OpenStudio => {
                 // The scene's project (Studio finds it from the scene file).
                 let target = doc
