@@ -94,7 +94,18 @@ you wait for a key, and you save it.</p>
         ctx.settings.rebind(waiting, key) <span class="tok-c"># saved, and `prompt` follows it</span>
         waiting = <span class="tok-b">None</span></code></pre></div>
 <ul><li><code>ctx.settings.keys(&quot;jump&quot;)</code> is what the action has now, <code>ctx.settings.bindings()</code>
-every action's keys, and <code>ctx.settings.reset_keys()</code> puts them all back.</li><li><code>ctx.input.prompt(&quot;jump&quot;)</code> is what to show for it on the player's device:
+every action's keys, and <code>ctx.settings.reset_keys()</code> puts them all back.</li><li><code>ctx.settings.conflicts()</code> is the keys two actions share
+(<code>{&quot;space&quot;: (&quot;crouch&quot;, &quot;jump&quot;)}</code>), and <code>conflicts(&quot;jump&quot;)</code> only its own.
+Use it before saving a new key — on-screen "that's jump too" is better
+than a jump that also crouches:</li></ul>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>key = ctx.input.any_just_pressed()
+<span class="tok-k">if</span> key <span class="tok-k">and</span> ctx.settings.conflicts(<span class="tok-s">&quot;jump&quot;</span>).get(key):
+    ctx.hud.text(<span class="tok-s">f&quot;{key} is taken&quot;</span>, x, y)   <span class="tok-c"># or swap them</span>
+<span class="tok-k">elif</span> key:
+    ctx.settings.rebind(<span class="tok-s">&quot;jump&quot;</span>, key)</code></pre></div>
+<p><code>rebind</code> itself warns once in the Console when it takes a key another action
+has, so a clash isn't silent even without a screen of your own.</p>
+<ul><li><code>ctx.input.prompt(&quot;jump&quot;)</code> is what to show for it on the player's device:
 <code>&quot;Space&quot;</code>, <code>&quot;A&quot;</code> on an Xbox pad, <code>&quot;×&quot;</code> on a PlayStation pad, and it follows
 a rebinding (<a href="scripting.html#player-settings">controls</a>).</li><li>Bind a gamepad button as well as a key (<code>&quot;pad_south&quot;</code>, <code>&quot;pad_l2&quot;</code>…) so a
 player on a controller isn't left out, and check the device with

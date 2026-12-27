@@ -130,11 +130,12 @@ key's text, <code>at.Game</code> games getting <code>ctx.tr</code> and translate
 <code>oberon check --lang CODE</code> for one language at a time, and a page for it
 in the wiki (<code>docs/wiki/oberon/localization.md</code>). A language change
 re-renders on the next frame; a test holds that (`docs/design/
-localization.md`).</li><li>🔨 An accessibility pass: subtitles, colorblind-safe UI, remappable
-everything. Slices A and B landed (subtitles for any game with their
-reading speed and the player's size and band, <code>ctx.hud.measure</code>, and
-<code>oberon ui check</code> measuring text contrast against WCAG); keybinding
-conflicts are next, in <code>docs/design/accessibility.md</code>.</li><li>⬜ Steam packaging (iOS export is deferred for now).</li></ul>
+localization.md`).</li><li>✅ An accessibility pass (subtitles, colourblind-safe UI, remappable
+everything): <code>ctx.subtitles</code> with reading-speed pacing and the player's
+own size and band, <code>ctx.hud.measure</code>, <code>oberon ui check</code> measuring text
+contrast against WCAG, and <code>ctx.settings.conflicts</code> so a rebinding screen
+can't silently steal a key — with the wiki's Accessibility page for
+makers (<code>docs/design/accessibility.md</code>).</li><li>⬜ Steam packaging (iOS export is deferred for now).</li></ul>
 <p><strong>Done when:</strong> someone can ship a real commercial game without leaving the
 engine for basic platform chores.</p>
 <hr>

@@ -700,6 +700,30 @@ def test_rebinding_wins_over_defaults_and_persists(tmp_path):
         host2.ctx.settings.rebind("jump", "spce")
 
 
+def test_conflicts_names_the_keys_two_actions_share(tmp_path):
+    backend = _Backend()
+    host, _, _ = _host(tmp_path, backend=backend)
+    settings = host.ctx.settings
+    settings.bind("jump", "space", "w")
+    settings.bind("crouch", "space")
+    settings.bind("fire", "mouse_left")
+    assert settings.conflicts() == {"space": ("crouch", "jump")}
+    assert settings.conflicts("jump") == {"space": ("crouch", "jump")}
+    assert settings.conflicts("crouch") == {"space": ("crouch", "jump")}
+    assert settings.conflicts("fire") == {}
+    assert [m for lvl, m in backend.logs if lvl == "warn"] == []  # defaults: the author's
+    # A rebinding that steals a key says so, with the key and both actions.
+    settings.rebind("crouch", "w")
+    warnings = [m for lvl, m in backend.logs if lvl == "warn"]
+    assert len(warnings) == 1 and warnings[0].startswith("crouch and jump both use 'w'"), warnings
+    assert settings.conflicts() == {"w": ("crouch", "jump")}
+    # A rebinding screen can look before it saves: "that's jump too".
+    assert settings.conflicts("crouch") == {"w": ("crouch", "jump")}
+    # Back to the defaults: the clash is the pair of defaults again.
+    settings.reset_keys("crouch")
+    assert settings.conflicts() == {"space": ("crouch", "jump")}
+
+
 def test_any_just_pressed_finds_the_new_key(tmp_path):
     host, keys, _ = _host(tmp_path)
     inp = host.ctx.input

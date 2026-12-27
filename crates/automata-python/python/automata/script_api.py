@@ -12401,9 +12401,16 @@ class Settings:
 
     def rebind(self, action: str, *keys: str) -> None:
         """Changes ``action``'s keys for good (saved). With no keys the
-        action has none until :meth:`reset_keys`."""
+        action has none until :meth:`reset_keys`. A key another action has
+        too is warned about once (`ctx.settings.conflicts` says which) — a
+        rebinding screen can refuse it instead."""
         self._load()._rebound[action] = tuple(self._check_keys(action, keys))
         self._dirty = True
+        for key, names in self.conflicts(action).items():
+            others = ", ".join(name for name in names if name != action)
+            self._store.log("warn", f"{action} and {others} both use {key!r}: "
+                                    "both actions fire on it (rebind one, or "
+                                    "check ctx.settings.conflicts())")
 
     def keys(self, action: str) -> tuple[str, ...]:
         """``action``'s keys now: the player's, else the defaults."""
@@ -12416,6 +12423,32 @@ class Settings:
         """Every action's keys, by action name."""
         self._load()
         return {a: self.keys(a) for a in sorted({*self._defaults, *self._rebound})}
+
+    def conflicts(self, action: str | None = None) -> dict[str, tuple[str, ...]]:
+        """The keys two actions share, sorted, by key — so a rebinding
+        screen can say "that's jump too", or refuse it::
+
+            if ctx.settings.conflicts("jump").get(key):
+                ...
+            for key, actions in ctx.settings.conflicts().items():
+                print(key, "is", " and ".join(actions))
+
+        ``{"space": ("crouch", "jump")}``. With ``action``, only the keys it
+        has that another action has too."""
+        by_key: dict[str, list[str]] = {}
+        for name, keys in self.bindings().items():
+            for key in keys:
+                names = by_key.setdefault(key, [])
+                if name not in names:
+                    names.append(name)
+        out = {}
+        for key, names in by_key.items():
+            if len(names) < 2:
+                continue
+            if action is not None and action not in names:
+                continue
+            out[key] = tuple(sorted(names))
+        return dict(sorted(out.items()))
 
     def is_action(self, name: str) -> bool:
         """Whether ``name`` is a bound action."""
