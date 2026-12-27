@@ -46,7 +46,8 @@ help a designer *write* those tables, or translate the lines a cutscene says.
 | --- | --- | --- | --- |
 | **A** ✅ | Dialogue, the editor's side: the cutscene preview draws the line the player would read — the key resolved through `lang/*.csv` in the language being previewed, the line as written when it isn't a key (`timeline_sheet::subtitle_text`, tested) | `crates/oberon` | CI |
 | **A2** ✅ | Dialogue, the `at.Game` side: the frame callback gets `ctx.tr` (the tables read from the working folder) and `ctx.cutscene.subtitle` already in the player's language (`script_api.game_strings`, `TranslatedCutscene`, tested) | `automata-python` | CI |
-| **B** | Oberon's **Strings** page: the languages, the keys, which are untranslated, add a key or a language, edit a cell, and save back to `lang/*.csv` without touching the file's shape | `crates/oberon` | CI |
+| **B1** ✅ | The table as something to edit: every file's lines and line endings kept, a cell written, a key or a language added, and only the rows someone touched rewritten — so a save's diff is the edit (`oberon::strings_doc`, tested) | `crates/oberon` | CI |
+| **B2** | Oberon's **Strings** page: the languages and the keys, untranslated cells marked, add a key or a language, type into a cell, save | `crates/oberon` | CI |
 | **C** | Polish: a language change re-translates what is on screen, `oberon check --lang CODE` for one language at a time, and the wiki page (there is none — `ctx.tr` is documented only inside `scripting.md`) | all three | CI |
 
 ## Rules

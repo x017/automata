@@ -133,7 +133,8 @@ tools this repo ships.
 - 🔨 Localization for game text (UI and dialogue): the table, `ctx.tr` and
   the UI-document lookup exist; slices A and A2 (the editor's cutscene
   preview draws a key's text; `at.Game` games get `ctx.tr` and translated
-  subtitles) landed, and what remains — the Strings page, live switching,
+  subtitles) landed, and the table itself is now something to edit
+  (`strings_doc`); what remains — the Strings page, live switching,
   `oberon check --lang` — is in `docs/design/localization.md`.
 - ⬜ An accessibility pass: subtitles, colorblind-safe UI, remappable
   everything.
