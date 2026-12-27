@@ -172,7 +172,8 @@ frame like the script host does.
 |---|---|---|---|
 | **A** | Envelope `version`, refuse-newer, the engine's migration table, `.bak` write + fallback, `playtime`/`scene` in the envelope and `SaveSlot`, the same version and refusal for `settings.json`, tests for all of it | no (Python) | CI only |
 | **B** | Game-facing migrations: `ctx.save.version`, `on_migrate`, run-once-then-rewrite, the log line, fixture saves per version (`tests/python/fixtures/saves/coin_run-v{1,2}.json`), Coin Run migrated for real (`best` → `best_run`, in `rules.py`, its test and the tutorial's blocks) — plus `ctx.save`/`ctx.settings` on the object-oriented `at.Game` loop, so versioning reaches every game and not only script-per-entity ones | no | CI only |
-| **C** | Thumbnails written beside the slot, Oberon's Save/Load page (slot list with playtime and picture, delete, overwrite confirm) and the `OBERON_SCENE` the bridge already reads, `docs/wiki` pages and the site rebuild | yes (`crates/oberon`) | CI only |
+| **C1** | The save layer's half of the pictures: `THUMBNAIL_SIZE`, a `Backend.thumbnail(size)` hook, `<slot>.png` written on every real flush (and a stale one removed when the driver can't draw), `SaveSlot.thumbnail`, delete taking the picture with the slot, `docs/wiki` and the site | no (Python) | CI only |
+| **C2** | The drawing half: the engine's windowed loop reads its frame back at thumbnail size and hands it to the save layer (Play and exports get pictures; headless already can), then Oberon's Save/Load page — slot list with picture, playtime, scene, delete, overwrite confirm, names — and the `OBERON_SCENE` the bridge already reads | yes (`crates/oberon`, `crates/automata-core`) | CI only |
 
 Slice A alone fixes losses 1 and 2 for engine-shaped changes and makes
 the slots listable; B gives games the same power; C is the screen that
@@ -196,12 +197,15 @@ rebuilt with `scripts/build_site.py`.
 - **No downward migration.** An older build refuses a newer save, by
   design, and says so.
 
-## Open questions
+## Open questions (settled)
 
-1. **Player-facing slot names.** Is `"1"`/`"auto"` enough for M7, or do
-   slots need a typed label and a reorder?
-2. **Thumbnail cadence.** Written on every flush (a readback per save) or
-   only when the game asks with `ctx.save.thumbnail()`?
+1. **Player-facing slot names.** *Settled: any name the game chooses.*
+   `ctx.save.use("hard mode")` already works; the Save/Load page shows the
+   name a game gave a slot, and `"default"`, `"1"`, `"2"`, `"auto"` are
+   just names a game can use, not a separate scheme.
+2. **Thumbnail cadence.** *Settled: every flush.* A slot's picture is
+   written whenever the slot is actually written (nothing changed, no
+   readback), so a game gets pictures without writing for them.
 
 *Settled:* `at.Game` parity (the OO loop has no `ctx.save` at all today)
 ships in slice B rather than as a separate item — "saves are versioned"

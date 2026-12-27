@@ -81,11 +81,13 @@ import os
 import random
 import re
 import shutil
+import struct
 import sys
 import time
 import traceback
 import types
 import unicodedata
+import zlib
 from typing import TYPE_CHECKING, Any, Callable, Iterable
 
 #: An (x, y, z) triple.
@@ -11055,6 +11057,29 @@ WEB_DATA_DIR = "/data"
 store_hooks = []
 
 
+#: How big a save slot's picture is: 16:9, and drawn straight at this size
+#: by whoever can (so nothing here has to scale a frame down).
+THUMBNAIL_SIZE = (320, 180)
+
+
+def _png(rgba, size):
+    """Tightly packed RGBA8 ``rgba`` as PNG bytes (8 bits a channel, no
+    palette): what a slot's picture is written as."""
+    width, height = size
+    stride = width * 4
+
+    def chunk(tag, body):
+        return (struct.pack(">I", len(body)) + tag + body
+                + struct.pack(">I", zlib.crc32(tag + body) & 0xFFFFFFFF))
+
+    rows = b"".join(b"\x00" + bytes(rgba[y * stride:(y + 1) * stride])
+                    for y in range(height))
+    return (b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows, 6))
+            + chunk(b"IEND", b""))
+
+
 def _stored(path):
     for hook in list(store_hooks):
         try:
@@ -11104,6 +11129,19 @@ class _Store:
         os.replace(tmp, path)
         _stored(path)
 
+    def write_bytes(self, rel, data):
+        """Writes ``data`` (bytes) to ``rel`` the way :meth:`write` does:
+        a temp file, then a rename, so a reader sees all of it or none."""
+        path = self.path(rel)
+        if path is None:
+            return
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = f"{path}.{os.getpid()}.tmp"
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, path)
+        _stored(path)
+
     def remove(self, rel):
         path = self.path(rel)
         if path is not None and os.path.isfile(path):
@@ -11141,17 +11179,19 @@ class SaveSlot:
     """One save slot as ``ctx.save.slots()`` lists it: ``name``,
     ``saved_at`` (seconds since 1970, as ``time.time()``), ``keys``
     (how many values it holds), ``playtime`` (seconds played in it, None
-    in a file written before playtime was kept) and ``scene`` (the scene
-    file it was written in, or None)."""
+    in a file written before playtime was kept), ``scene`` (the scene
+    file it was written in, or None) and ``thumbnail`` (the PNG beside the
+    slot, or None when there's no picture)."""
 
-    __slots__ = ("name", "saved_at", "keys", "playtime", "scene")
+    __slots__ = ("name", "saved_at", "keys", "playtime", "scene", "thumbnail")
 
-    def __init__(self, name, saved_at, keys, playtime=None, scene=None):
+    def __init__(self, name, saved_at, keys, playtime=None, scene=None, thumbnail=None):
         self.name = name
         self.saved_at = saved_at
         self.keys = keys
         self.playtime = playtime
         self.scene = scene
+        self.thumbnail = thumbnail
 
     def __repr__(self):
         return (f"SaveSlot({self.name!r}, saved_at={self.saved_at!r}, keys={self.keys}, "
@@ -11181,12 +11221,18 @@ class SaveData:
     A game that renames or reshapes what it keeps raises :attr:`version` and
     registers how to bring the old slots forward with :meth:`on_migrate`; the
     engine's own envelope steps run before the game's.
+
+    A slot that a driver with a frame to draw is writing gets a picture
+    beside it, ``saves/<slot>.png``: :attr:`THUMBNAIL_SIZE`, taken at the
+    end of the frame that saved. Headless runs have none, and neither has
+    a slot written before the pictures existed.
     """
 
-    def __init__(self, store, scene=None):
+    def __init__(self, store, scene=None, thumbnail=None):
         self._store = store
         self._slot = "default"
         self._scene = scene
+        self._thumbnail = thumbnail  # the driver's picture taker, or None
         self._data = None
         self._written = None  # the JSON last written (or read)
         self._touched = False
@@ -11200,6 +11246,31 @@ class SaveData:
 
     def _rel(self, slot=None):
         return os.path.join("saves", f"{slot or self._slot}.json")
+
+    def _thumb_rel(self, slot=None):
+        return os.path.join("saves", f"{slot or self._slot}.png")
+
+    def _write_thumbnail(self):
+        """Puts a picture beside the slot when the driver has one to give.
+
+        With none to be had (headless, a test, a driver that can't draw),
+        an old picture goes: it showed a different moment, and a stale one
+        is worse than an empty frame the screen can fill in."""
+        rel = self._thumb_rel()
+        if self._thumbnail is None:
+            self._store.remove(rel)
+            return
+        try:
+            shot = self._thumbnail(THUMBNAIL_SIZE)
+        except Exception as exc:  # noqa: BLE001 - a picture mustn't cost a save
+            self._store.log("warn", f"couldn't take the picture for slot "
+                                    f"{self._slot!r} ({exc})")
+            shot = None
+        if shot is None:
+            self._store.remove(rel)
+            return
+        pixels, size = shot
+        self._store.write_bytes(rel, _png(pixels, size))
 
     def _migrate(self, data, version, target, steps):
         """Carries ``data`` from ``version`` up to ``target`` through ``steps``
@@ -11305,6 +11376,7 @@ class SaveData:
                                             "scene": self._scene, "data": self._data})
             self._written, self._saved_at = text, saved_at
             self._version = self.version
+            self._write_thumbnail()
             self._playtime, self._played = playtime, 0.0
             self._own_file = True  # what we just wrote is there to back up next time
         self._touched = False
@@ -11466,9 +11538,11 @@ class SaveData:
         out = []
         names = self._store.names("saves", ".json")
         for name in names:
+            picture = self._store.path(self._thumb_rel(name))
+            picture = picture if picture and os.path.isfile(picture) else None
             if name == self._slot and self._data is not None:
                 out.append(SaveSlot(name, self._saved_at, len(self._data), self.playtime,
-                                    self._scene))
+                                    self._scene, picture))
                 continue
             raw = self._store.read(self._rel(name))
             if isinstance(raw, dict) and isinstance(raw.get("data"), dict):
@@ -11476,7 +11550,8 @@ class SaveData:
                 scene = raw.get("scene")
                 out.append(SaveSlot(name, raw.get("saved_at"), len(raw["data"]),
                                     time if isinstance(time, (int, float)) else None,
-                                    scene if isinstance(scene, str) else None))
+                                    scene if isinstance(scene, str) else None,
+                                    picture))
         if self._slot not in names and self._data:
             out.append(SaveSlot(self._slot, self._saved_at, len(self._data)))
         return out
@@ -11486,6 +11561,7 @@ class SaveData:
         empty)."""
         name = self._slot if slot is None else _slot_name(slot)
         self._store.remove(self._rel(name))
+        self._store.remove(self._thumb_rel(name))
         if name == self._slot:
             self._data, self._touched, self._saved_at = {}, False, None
             self._written = json.dumps({})
@@ -13734,7 +13810,8 @@ class Context:
         #: play back the same rolls.
         self.random = random.Random()
         #: The current save slot (see :class:`SaveData`).
-        self.save = SaveData(store, getattr(host, "scene", None))
+        self.save = SaveData(store, getattr(host, "scene", None),
+                             getattr(host.backend, "thumbnail", None))
         #: The player's settings (see :class:`Settings`).
         self.settings = Settings(store, host.backend.graphics)
         #: Text in the player's language from ``lang/*.csv`` (see :class:`Strings`).
@@ -15545,6 +15622,13 @@ class Backend:
 
     def graphics(self):
         """The graphics preset the game runs at (``"high"``...), or None."""
+        return None
+
+    def thumbnail(self, size):
+        """A save slot's picture, or None when this driver can't draw one
+        (headless runs, tests): ``(rgba_pixels, (width, height))``, tightly
+        packed 8-bit RGBA, of the frame being saved. ``size`` is
+        :data:`THUMBNAIL_SIZE` unless a caller says otherwise."""
         return None
 
     def log(self, level, message):
