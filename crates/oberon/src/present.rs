@@ -2947,15 +2947,21 @@ impl EditorApp {
         let runtime = self.ui.project_root.join(".oberon");
         let cwd = self.doc.base_dir();
         self.bridge_slow_warned = false;
-        let env = self.ui.players.host_env();
+        // The scene Play is running, by the name the player saves under:
+        // `ctx.save.slots()` says which scene a slot came from.
+        let scene = self
+            .doc
+            .path
+            .clone()
+            .unwrap_or_else(|| cwd.join("untitled.ron"));
+        let mut env = self.ui.players.host_env();
+        env.push((
+            "OBERON_SCENE".to_string(),
+            scene.display().to_string(),
+        ));
         match ScriptBridge::start_with_env(&python, &runtime, &cwd, &env) {
             Ok(mut b) => {
                 // Replays name the scene and carry it as edited.
-                let scene = self
-                    .doc
-                    .path
-                    .clone()
-                    .unwrap_or_else(|| cwd.join("untitled.ron"));
                 b.set_scene(&scene, &crate::play::doc_fingerprint(&self.doc));
                 self.bridge = Some(b);
                 self.ui.log(
