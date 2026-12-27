@@ -174,7 +174,10 @@ a moment.</p>
 put it in <code>ctx.save</code>. It works like a dict that's written to disk at the
 end of the frame. In Oberon it lives in your project's <code>.oberon/save</code>
 folder. In an exported game it lives in the player's own user-data
-folder. Here's <code>scripts/rules.py</code> with it:</p>
+folder. Here's <code>scripts/rules.py</code> with it. Saves outlive patches, so the
+slot carries a version and the script says how to read the old ones: an
+early build of this game kept the best run as <code>best</code> (that's what the
+<code>on_migrate</code> step is for), and a save from then still loads.</p>
 <div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-s">&quot;&quot;&quot;rules: keeps score, announces the win, and remembers the best run.
 Attach to an empty entity.
 
@@ -182,6 +185,9 @@ The best score and the coins found over every run live in ``ctx.save``, so
 they&#x27;re still there next time (in Oberon: ``.oberon/save``; in an exported
 game: the player&#x27;s user-data folder). F2 cycles the graphics preset, which
 ``ctx.settings`` remembers too.
+
+The slot is at version 2: the first release kept the best run as ``best``,
+and a save from back then is carried over when it&#x27;s read.
 &quot;&quot;&quot;</span>
 
 PRESETS = [<span class="tok-s">&quot;low&quot;</span>, <span class="tok-s">&quot;medium&quot;</span>, <span class="tok-s">&quot;high&quot;</span>, <span class="tok-s">&quot;ultra&quot;</span>, <span class="tok-s">&quot;beautiful&quot;</span>]
@@ -192,10 +198,17 @@ PRESETS = [<span class="tok-s">&quot;low&quot;</span>, <span class="tok-s">&quot
 
 
 <span class="tok-k">def</span> <span class="tok-f">start</span>(entity, ctx):
+    ctx.save.version = <span class="tok-n">2</span>  <span class="tok-c"># what this build writes</span>
+
+    <span class="tok-d">@ctx.save.on_migrate</span>(<span class="tok-n">1</span>)
+    <span class="tok-k">def</span> <span class="tok-f">from_v1</span>(data):
+        data[<span class="tok-s">&quot;best_run&quot;</span>] = data.pop(<span class="tok-s">&quot;best&quot;</span>, <span class="tok-n">0</span>)
+        <span class="tok-k">return</span> data
+
     entity.state[<span class="tok-s">&quot;score&quot;</span>] = <span class="tok-n">0</span>
     <span class="tok-b">print</span>(<span class="tok-s">f&quot;Collect {len(coins(ctx))} coins! WASD to move, Space to jump, Q/E to turn.&quot;</span>)
-    <span class="tok-k">if</span> <span class="tok-s">&quot;best&quot;</span> <span class="tok-k">in</span> ctx.save:
-        <span class="tok-b">print</span>(<span class="tok-s">f&quot;Welcome back! Best run: {ctx.save[&#x27;best&#x27;]}, &quot;</span>
+    <span class="tok-k">if</span> <span class="tok-s">&quot;best_run&quot;</span> <span class="tok-k">in</span> ctx.save:
+        <span class="tok-b">print</span>(<span class="tok-s">f&quot;Welcome back! Best run: {ctx.save[&#x27;best_run&#x27;]}, &quot;</span>
               <span class="tok-s">f&quot;coins found so far: {ctx.save.get(&#x27;coins_ever&#x27;, 0)}.&quot;</span>)
 
 
@@ -207,8 +220,8 @@ PRESETS = [<span class="tok-s">&quot;low&quot;</span>, <span class="tok-s">&quot
         entity.state[<span class="tok-s">&quot;score&quot;</span>] = score
         entity.attributes[<span class="tok-s">&quot;score&quot;</span>] = score
         <span class="tok-b">print</span>(<span class="tok-s">f&quot;Score: {score}&quot;</span>)
-        <span class="tok-k">if</span> score &gt; ctx.save.get(<span class="tok-s">&quot;best&quot;</span>, <span class="tok-n">0</span>):
-            ctx.save[<span class="tok-s">&quot;best&quot;</span>] = score
+        <span class="tok-k">if</span> score &gt; ctx.save.get(<span class="tok-s">&quot;best_run&quot;</span>, <span class="tok-n">0</span>):
+            ctx.save[<span class="tok-s">&quot;best_run&quot;</span>] = score
         <span class="tok-k">if</span> all_coins <span class="tok-k">and</span> <span class="tok-b">all</span>(c.attributes.get(<span class="tok-s">&quot;collected&quot;</span>) <span class="tok-k">for</span> c <span class="tok-k">in</span> all_coins):
             <span class="tok-b">print</span>(<span class="tok-s">&quot;You found every coin!&quot;</span>)
 
@@ -217,7 +230,8 @@ PRESETS = [<span class="tok-s">&quot;low&quot;</span>, <span class="tok-s">&quot
         ctx.settings.graphics = preset
         <span class="tok-b">print</span>(<span class="tok-s">f&quot;Graphics: {preset}&quot;</span>)
 
-    ctx.hud.text(<span class="tok-s">f&quot;Coins {score}   Best {max(score, ctx.save.get(&#x27;best&#x27;, 0))}&quot;</span>, <span class="tok-n">16</span>, <span class="tok-n">16</span>, size=<span class="tok-n">22</span>)</code></pre></div>
+    best = <span class="tok-b">max</span>(score, ctx.save.get(<span class="tok-s">&quot;best_run&quot;</span>, <span class="tok-n">0</span>))
+    ctx.hud.text(<span class="tok-s">f&quot;Coins {score}   Best {best}&quot;</span>, <span class="tok-n">16</span>, <span class="tok-n">16</span>, size=<span class="tok-n">22</span>)</code></pre></div>
 <p>Play twice. The second time, the Console says "Welcome back!" and the
 HUD shows your best. Press <strong>F2</strong> to cycle the graphics preset.
 <code>ctx.settings</code> remembers it, along with the volume and any rebound keys,
@@ -243,6 +257,9 @@ they&#x27;re still there next time (in Oberon: ``.oberon/save``; in an exported
 game: the player&#x27;s user-data folder). F2 cycles the graphics preset, which
 ``ctx.settings`` remembers too.
 
+The slot is at version 2: the first release kept the best run as ``best``,
+and a save from back then is carried over when it&#x27;s read.
+
 On a touch screen (a phone) the controls are on the screen: a stick for the
 player&#x27;s actions (player.py), a stick that turns the camera (Q / E) and a
 Jump button. They show only there; on a computer the keyboard plays.
@@ -265,6 +282,13 @@ TOUCH_CONTROLS = {
 
 
 <span class="tok-k">def</span> <span class="tok-f">start</span>(entity, ctx):
+    ctx.save.version = <span class="tok-n">2</span>  <span class="tok-c"># what this build writes</span>
+
+    <span class="tok-d">@ctx.save.on_migrate</span>(<span class="tok-n">1</span>)
+    <span class="tok-k">def</span> <span class="tok-f">from_v1</span>(data):
+        data[<span class="tok-s">&quot;best_run&quot;</span>] = data.pop(<span class="tok-s">&quot;best&quot;</span>, <span class="tok-n">0</span>)
+        <span class="tok-k">return</span> data
+
     entity.state[<span class="tok-s">&quot;score&quot;</span>] = <span class="tok-n">0</span>
     touch = ctx.input.touch_controls
     touch.<span class="tok-b">set</span>(**TOUCH_CONTROLS)
@@ -273,8 +297,8 @@ TOUCH_CONTROLS = {
     <span class="tok-k">else</span>:
         how = <span class="tok-s">&quot;WASD to move, Space to jump, Q/E to turn.&quot;</span>
     <span class="tok-b">print</span>(<span class="tok-s">f&quot;Collect {len(coins(ctx))} coins! {how}&quot;</span>)
-    <span class="tok-k">if</span> <span class="tok-s">&quot;best&quot;</span> <span class="tok-k">in</span> ctx.save:
-        <span class="tok-b">print</span>(<span class="tok-s">f&quot;Welcome back! Best run: {ctx.save[&#x27;best&#x27;]}, &quot;</span>
+    <span class="tok-k">if</span> <span class="tok-s">&quot;best_run&quot;</span> <span class="tok-k">in</span> ctx.save:
+        <span class="tok-b">print</span>(<span class="tok-s">f&quot;Welcome back! Best run: {ctx.save[&#x27;best_run&#x27;]}, &quot;</span>
               <span class="tok-s">f&quot;coins found so far: {ctx.save.get(&#x27;coins_ever&#x27;, 0)}.&quot;</span>)
 
 
@@ -286,8 +310,8 @@ TOUCH_CONTROLS = {
         entity.state[<span class="tok-s">&quot;score&quot;</span>] = score
         entity.attributes[<span class="tok-s">&quot;score&quot;</span>] = score
         <span class="tok-b">print</span>(<span class="tok-s">f&quot;Score: {score}&quot;</span>)
-        <span class="tok-k">if</span> score &gt; ctx.save.get(<span class="tok-s">&quot;best&quot;</span>, <span class="tok-n">0</span>):
-            ctx.save[<span class="tok-s">&quot;best&quot;</span>] = score
+        <span class="tok-k">if</span> score &gt; ctx.save.get(<span class="tok-s">&quot;best_run&quot;</span>, <span class="tok-n">0</span>):
+            ctx.save[<span class="tok-s">&quot;best_run&quot;</span>] = score
         <span class="tok-k">if</span> all_coins <span class="tok-k">and</span> <span class="tok-b">all</span>(c.attributes.get(<span class="tok-s">&quot;collected&quot;</span>) <span class="tok-k">for</span> c <span class="tok-k">in</span> all_coins):
             <span class="tok-b">print</span>(<span class="tok-s">&quot;You found every coin!&quot;</span>)
 
@@ -296,7 +320,8 @@ TOUCH_CONTROLS = {
         ctx.settings.graphics = preset
         <span class="tok-b">print</span>(<span class="tok-s">f&quot;Graphics: {preset}&quot;</span>)
 
-    ctx.hud.text(<span class="tok-s">f&quot;Coins {score}   Best {max(score, ctx.save.get(&#x27;best&#x27;, 0))}&quot;</span>, <span class="tok-n">16</span>, <span class="tok-n">16</span>, size=<span class="tok-n">22</span>)</code></pre></div>
+    best = <span class="tok-b">max</span>(score, ctx.save.get(<span class="tok-s">&quot;best_run&quot;</span>, <span class="tok-n">0</span>))
+    ctx.hud.text(<span class="tok-s">f&quot;Coins {score}   Best {best}&quot;</span>, <span class="tok-n">16</span>, <span class="tok-n">16</span>, size=<span class="tok-n">22</span>)</code></pre></div>
 <p>An exported game can set its controls in <code>build.ron</code> instead (Build
 Settings → Touch controls). See
 <a href="../guides/touch-controls.html">Touch controls</a>.</p>

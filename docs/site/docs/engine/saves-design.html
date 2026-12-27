@@ -151,8 +151,22 @@ store), not a second implementation: a slot written by an <code>at.Game</code> g
 and one written by a script-per-entity game are then byte-identical, both
 envelopes get the same <code>version</code> and refusal rules, and the migration chain
 has exactly one home. <code>ctx.settings</code> follows for the same reason.</p>
+<p><em>As built (envelope vs payload):</em> decisions 3 and 4 only both hold if the
+two series are counted apart, so a slot writes <code>&quot;engine&quot;: _SAVE_VERSION</code>
+beside <code>&quot;version&quot;</code>. The engine's fixed table migrates the envelope from
+that number up to <code>_SAVE_VERSION</code> and runs first — so an envelope change
+still reaches a slot a game has stamped with a higher number, and no step
+is ever applied twice. The payload runs after, from the slot's <code>version</code>
+to the game's declared one, using only the game's steps.</p>
+<p><em>As built (<code>at.Game</code>):</em> no Rust change was needed — <code>FrameContext</code>'s fields
+are <code>#[pyo3(get)]</code>, but <code>Game.run</code> builds the <code>tick(ctx)</code> it passes to Rust
+in Python, so the callback gets a thin wrapper (<code>_SavedFrame</code>) that
+delegates everything and adds <code>save</code> and <code>settings</code>. The slot is built once,
+before <code>on_start</code> (where a game sets <code>self.save.version</code> and registers its
+migrations), ticked with <code>ctx.time.delta</code>, and written at the end of the
+frame like the script host does.</p>
 <h2 id="slicing">Slicing<a class="anchor" href="#slicing" aria-label="Link to this section">#</a></h2>
-<div class="table"><table><thead><tr><th>Slice</th><th>Contents</th><th>Rust?</th><th>Verifiable here?</th></tr></thead><tbody><tr><td><strong>A</strong></td><td>Envelope <code>version</code>, refuse-newer, the engine's migration table, <code>.bak</code> write + fallback, <code>playtime</code>/<code>scene</code> in the envelope and <code>SaveSlot</code>, the same version and refusal for <code>settings.json</code>, tests for all of it</td><td>no (Python)</td><td>CI only</td></tr><tr><td><strong>B</strong></td><td>Game-facing migrations: <code>ctx.save.version</code>, <code>on_migrate</code>, run-once-then-rewrite, the log line, fixture saves per version, and Coin Run migrated for real (<code>best</code> → <code>best_run</code>) — plus <code>ctx.save</code> on the object-oriented <code>at.Game</code> loop, so versioning reaches every game and not only script-per-entity ones</td><td>no</td><td>CI only</td></tr><tr><td><strong>C</strong></td><td>Thumbnails written beside the slot, Oberon's Save/Load page (slot list with playtime and picture, delete, overwrite confirm) and the <code>OBERON_SCENE</code> the bridge already reads, <code>docs/wiki</code> pages and the site rebuild</td><td>yes (<code>crates/oberon</code>)</td><td>CI only</td></tr></tbody></table></div>
+<div class="table"><table><thead><tr><th>Slice</th><th>Contents</th><th>Rust?</th><th>Verifiable here?</th></tr></thead><tbody><tr><td><strong>A</strong></td><td>Envelope <code>version</code>, refuse-newer, the engine's migration table, <code>.bak</code> write + fallback, <code>playtime</code>/<code>scene</code> in the envelope and <code>SaveSlot</code>, the same version and refusal for <code>settings.json</code>, tests for all of it</td><td>no (Python)</td><td>CI only</td></tr><tr><td><strong>B</strong></td><td>Game-facing migrations: <code>ctx.save.version</code>, <code>on_migrate</code>, run-once-then-rewrite, the log line, fixture saves per version (<code>tests/python/fixtures/saves/coin_run-v{1,2}.json</code>), Coin Run migrated for real (<code>best</code> → <code>best_run</code>, in <code>rules.py</code>, its test and the tutorial's blocks) — plus <code>ctx.save</code>/<code>ctx.settings</code> on the object-oriented <code>at.Game</code> loop, so versioning reaches every game and not only script-per-entity ones</td><td>no</td><td>CI only</td></tr><tr><td><strong>C</strong></td><td>Thumbnails written beside the slot, Oberon's Save/Load page (slot list with playtime and picture, delete, overwrite confirm) and the <code>OBERON_SCENE</code> the bridge already reads, <code>docs/wiki</code> pages and the site rebuild</td><td>yes (<code>crates/oberon</code>)</td><td>CI only</td></tr></tbody></table></div>
 <p>Slice A alone fixes losses 1 and 2 for engine-shaped changes and makes
 the slots listable; B gives games the same power; C is the screen that
 uses them.</p>

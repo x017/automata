@@ -150,12 +150,28 @@ and one written by a script-per-entity game are then byte-identical, both
 envelopes get the same `version` and refusal rules, and the migration chain
 has exactly one home. `ctx.settings` follows for the same reason.
 
+*As built (envelope vs payload):* decisions 3 and 4 only both hold if the
+two series are counted apart, so a slot writes `"engine": _SAVE_VERSION`
+beside `"version"`. The engine's fixed table migrates the envelope from
+that number up to `_SAVE_VERSION` and runs first — so an envelope change
+still reaches a slot a game has stamped with a higher number, and no step
+is ever applied twice. The payload runs after, from the slot's `version`
+to the game's declared one, using only the game's steps.
+
+*As built (`at.Game`):* no Rust change was needed — `FrameContext`'s fields
+are `#[pyo3(get)]`, but `Game.run` builds the `tick(ctx)` it passes to Rust
+in Python, so the callback gets a thin wrapper (`_SavedFrame`) that
+delegates everything and adds `save` and `settings`. The slot is built once,
+before `on_start` (where a game sets `self.save.version` and registers its
+migrations), ticked with `ctx.time.delta`, and written at the end of the
+frame like the script host does.
+
 ## Slicing
 
 | Slice | Contents | Rust? | Verifiable here? |
 |---|---|---|---|
 | **A** | Envelope `version`, refuse-newer, the engine's migration table, `.bak` write + fallback, `playtime`/`scene` in the envelope and `SaveSlot`, the same version and refusal for `settings.json`, tests for all of it | no (Python) | CI only |
-| **B** | Game-facing migrations: `ctx.save.version`, `on_migrate`, run-once-then-rewrite, the log line, fixture saves per version, and Coin Run migrated for real (`best` → `best_run`) — plus `ctx.save` on the object-oriented `at.Game` loop, so versioning reaches every game and not only script-per-entity ones | no | CI only |
+| **B** | Game-facing migrations: `ctx.save.version`, `on_migrate`, run-once-then-rewrite, the log line, fixture saves per version (`tests/python/fixtures/saves/coin_run-v{1,2}.json`), Coin Run migrated for real (`best` → `best_run`, in `rules.py`, its test and the tutorial's blocks) — plus `ctx.save`/`ctx.settings` on the object-oriented `at.Game` loop, so versioning reaches every game and not only script-per-entity ones | no | CI only |
 | **C** | Thumbnails written beside the slot, Oberon's Save/Load page (slot list with playtime and picture, delete, overwrite confirm) and the `OBERON_SCENE` the bridge already reads, `docs/wiki` pages and the site rebuild | yes (`crates/oberon`) | CI only |
 
 Slice A alone fixes losses 1 and 2 for engine-shaped changes and makes

@@ -1112,7 +1112,10 @@ Scores reset every time you press Play. To keep something between runs,
 put it in `ctx.save`. It works like a dict that's written to disk at the
 end of the frame. In Oberon it lives in your project's `.oberon/save`
 folder. In an exported game it lives in the player's own user-data
-folder. Here's `scripts/rules.py` with it:
+folder. Here's `scripts/rules.py` with it. Saves outlive patches, so the
+slot carries a version and the script says how to read the old ones: an
+early build of this game kept the best run as `best` (that's what the
+`on_migrate` step is for), and a save from then still loads.
 
 ```python
 """rules: keeps score, announces the win, and remembers the best run.
@@ -1122,6 +1125,9 @@ The best score and the coins found over every run live in ``ctx.save``, so
 they're still there next time (in Oberon: ``.oberon/save``; in an exported
 game: the player's user-data folder). F2 cycles the graphics preset, which
 ``ctx.settings`` remembers too.
+
+The slot is at version 2: the first release kept the best run as ``best``,
+and a save from back then is carried over when it's read.
 """
 
 PRESETS = ["low", "medium", "high", "ultra", "beautiful"]
@@ -1132,10 +1138,17 @@ def coins(ctx):
 
 
 def start(entity, ctx):
+    ctx.save.version = 2  # what this build writes
+
+    @ctx.save.on_migrate(1)
+    def from_v1(data):
+        data["best_run"] = data.pop("best", 0)
+        return data
+
     entity.state["score"] = 0
     print(f"Collect {len(coins(ctx))} coins! WASD to move, Space to jump, Q/E to turn.")
-    if "best" in ctx.save:
-        print(f"Welcome back! Best run: {ctx.save['best']}, "
+    if "best_run" in ctx.save:
+        print(f"Welcome back! Best run: {ctx.save['best_run']}, "
               f"coins found so far: {ctx.save.get('coins_ever', 0)}.")
 
 
@@ -1147,8 +1160,8 @@ def update(entity, ctx):
         entity.state["score"] = score
         entity.attributes["score"] = score
         print(f"Score: {score}")
-        if score > ctx.save.get("best", 0):
-            ctx.save["best"] = score
+        if score > ctx.save.get("best_run", 0):
+            ctx.save["best_run"] = score
         if all_coins and all(c.attributes.get("collected") for c in all_coins):
             print("You found every coin!")
 
@@ -1157,7 +1170,8 @@ def update(entity, ctx):
         ctx.settings.graphics = preset
         print(f"Graphics: {preset}")
 
-    ctx.hud.text(f"Coins {score}   Best {max(score, ctx.save.get('best', 0))}", 16, 16, size=22)
+    best = max(score, ctx.save.get("best_run", 0))
+    ctx.hud.text(f"Coins {score}   Best {best}", 16, 16, size=22)
 ```
 
 Play twice. The second time, the Console says "Welcome back!" and the
@@ -1193,6 +1207,9 @@ they're still there next time (in Oberon: ``.oberon/save``; in an exported
 game: the player's user-data folder). F2 cycles the graphics preset, which
 ``ctx.settings`` remembers too.
 
+The slot is at version 2: the first release kept the best run as ``best``,
+and a save from back then is carried over when it's read.
+
 On a touch screen (a phone) the controls are on the screen: a stick for the
 player's actions (player.py), a stick that turns the camera (Q / E) and a
 Jump button. They show only there; on a computer the keyboard plays.
@@ -1215,6 +1232,13 @@ TOUCH_CONTROLS = {
 
 
 def start(entity, ctx):
+    ctx.save.version = 2  # what this build writes
+
+    @ctx.save.on_migrate(1)
+    def from_v1(data):
+        data["best_run"] = data.pop("best", 0)
+        return data
+
     entity.state["score"] = 0
     touch = ctx.input.touch_controls
     touch.set(**TOUCH_CONTROLS)
@@ -1223,8 +1247,8 @@ def start(entity, ctx):
     else:
         how = "WASD to move, Space to jump, Q/E to turn."
     print(f"Collect {len(coins(ctx))} coins! {how}")
-    if "best" in ctx.save:
-        print(f"Welcome back! Best run: {ctx.save['best']}, "
+    if "best_run" in ctx.save:
+        print(f"Welcome back! Best run: {ctx.save['best_run']}, "
               f"coins found so far: {ctx.save.get('coins_ever', 0)}.")
 
 
@@ -1236,8 +1260,8 @@ def update(entity, ctx):
         entity.state["score"] = score
         entity.attributes["score"] = score
         print(f"Score: {score}")
-        if score > ctx.save.get("best", 0):
-            ctx.save["best"] = score
+        if score > ctx.save.get("best_run", 0):
+            ctx.save["best_run"] = score
         if all_coins and all(c.attributes.get("collected") for c in all_coins):
             print("You found every coin!")
 
@@ -1246,7 +1270,8 @@ def update(entity, ctx):
         ctx.settings.graphics = preset
         print(f"Graphics: {preset}")
 
-    ctx.hud.text(f"Coins {score}   Best {max(score, ctx.save.get('best', 0))}", 16, 16, size=22)
+    best = max(score, ctx.save.get("best_run", 0))
+    ctx.hud.text(f"Coins {score}   Best {best}", 16, 16, size=22)
 ```
 
 An exported game can set its controls in `build.ron` instead (Build
@@ -6790,7 +6815,30 @@ def update(entity, ctx):
   without opening the game. A slot written by a *newer* build is refused
   with an error that says which versions it found and reads, and its file is
   left untouched — a save the engine can't read is never overwritten. A slot
-  from before versions existed is read as version 1.
+  from before versions existed is read as version 1. The file also records
+  the engine's own envelope version, so a change on the engine's side of the
+  wrapper reaches old slots whatever number your game is at.
+- **Changing what you keep.** When a game renames or reshapes what it saves,
+  it says how to read the old slots. In a script-per-entity game the place
+  is the top of `start` — before anything reads `ctx.save`:
+
+  ```python
+  def start(entity, ctx):
+      ctx.save.version = 2        # what this build writes
+
+      @ctx.save.on_migrate(1)     # how to read a version 1 slot
+      def from_v1(data):
+          data["best_run"] = data.pop("best", 0)
+          return data
+  ```
+
+  A migration gets the slot's dict and returns it, one per version, and they
+  run in order when an older slot is read (the engine's own steps first, then
+  yours). The slot is written back at its new version once, at the end of the
+  frame — `saved_at` is kept and the Console says what moved. A version with
+  no step is an error that names it, not a guess, so a game never reads half
+  a save. Coin Run's `rules.py` does exactly this
+  ([tutorial](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/tutorials/coin-collector.md)).
 - **Where the files go.** Each slot is `saves/<slot>.json` in the save
   folder:
 
@@ -6798,6 +6846,7 @@ def update(entity, ctx):
   |---|---|
   | Oberon's Play | `<project>/.oberon/save` (delete it to start fresh) |
   | `run_scene(...)` | `.oberon/save` next to the scene. Headless runs keep nothing unless you pass `save_dir=` |
+  | `at.Game.run(...)` | `Game(save_dir=...)` if you pass one, else the user-data folder named after `title`; `ctx.save` and `ctx.settings` work in the update callback |
   | An exported game | A folder named after the game (`game.json`'s `name`) in the player's user-data folder: `%APPDATA%` on Windows, `~/Library/Application Support` on macOS, `$XDG_DATA_HOME` or `~/.local/share` on Linux |
 
   Setting the `AUTOMATA_SAVE_DIR` environment variable overrides all of
@@ -19819,6 +19868,7 @@ at.Game(
     clear_color=None,                   # (r, g, b, a) window background
     graphics=None,                      # at.GraphicsQuality.HIGH etc.
     fixed_delta=None,                   # headless: every frame advances exactly this many seconds
+    save_dir=None,                      # where ctx.save/ctx.settings live; None = the user-data folder named after title
 )
 ```
 
@@ -19834,8 +19884,12 @@ at.Game(
 | `on_event(name)` | decorator | registers a handler for events named `name` |
 | `headless_script(input=None, screenshots=None, size=(1280, 720))` | method | before `run`, headless only: `input` is `(frame, "down"\|"up"\|"move", key, x, y)` events (frames from 1), `screenshots` are `(frame, path)` PNGs drawn offscreen at `size` |
 | `captures` | property | after `run`: `(frame, path, error)` for each screenshot; `error` is `None` when saved, else why (`"no GPU for screenshots"`) |
+| `save` | property | the game's save slot — the same object frames get as `ctx.save`; set `save.version` and `@save.on_migrate(n)` in `on_start` |
+| `settings` | property | the player's settings, the same object frames get as `ctx.settings` |
 
 OOP subclass hooks: `on_start()`, `on_update(ctx)`, `on_<event>(payload)`.
+The `ctx` an update callback gets also carries `ctx.save` and `ctx.settings`
+([Save games](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/scripting.md#save-games)).
 Class attributes mirror every constructor option; kwargs win over them.
 
 ## Scene & Entity (staging)
@@ -23087,12 +23141,28 @@ and one written by a script-per-entity game are then byte-identical, both
 envelopes get the same `version` and refusal rules, and the migration chain
 has exactly one home. `ctx.settings` follows for the same reason.
 
+*As built (envelope vs payload):* decisions 3 and 4 only both hold if the
+two series are counted apart, so a slot writes `"engine": _SAVE_VERSION`
+beside `"version"`. The engine's fixed table migrates the envelope from
+that number up to `_SAVE_VERSION` and runs first — so an envelope change
+still reaches a slot a game has stamped with a higher number, and no step
+is ever applied twice. The payload runs after, from the slot's `version`
+to the game's declared one, using only the game's steps.
+
+*As built (`at.Game`):* no Rust change was needed — `FrameContext`'s fields
+are `#[pyo3(get)]`, but `Game.run` builds the `tick(ctx)` it passes to Rust
+in Python, so the callback gets a thin wrapper (`_SavedFrame`) that
+delegates everything and adds `save` and `settings`. The slot is built once,
+before `on_start` (where a game sets `self.save.version` and registers its
+migrations), ticked with `ctx.time.delta`, and written at the end of the
+frame like the script host does.
+
 ## Slicing
 
 | Slice | Contents | Rust? | Verifiable here? |
 |---|---|---|---|
 | **A** | Envelope `version`, refuse-newer, the engine's migration table, `.bak` write + fallback, `playtime`/`scene` in the envelope and `SaveSlot`, the same version and refusal for `settings.json`, tests for all of it | no (Python) | CI only |
-| **B** | Game-facing migrations: `ctx.save.version`, `on_migrate`, run-once-then-rewrite, the log line, fixture saves per version, and Coin Run migrated for real (`best` → `best_run`) — plus `ctx.save` on the object-oriented `at.Game` loop, so versioning reaches every game and not only script-per-entity ones | no | CI only |
+| **B** | Game-facing migrations: `ctx.save.version`, `on_migrate`, run-once-then-rewrite, the log line, fixture saves per version (`tests/python/fixtures/saves/coin_run-v{1,2}.json`), Coin Run migrated for real (`best` → `best_run`, in `rules.py`, its test and the tutorial's blocks) — plus `ctx.save`/`ctx.settings` on the object-oriented `at.Game` loop, so versioning reaches every game and not only script-per-entity ones | no | CI only |
 | **C** | Thumbnails written beside the slot, Oberon's Save/Load page (slot list with playtime and picture, delete, overwrite confirm) and the `OBERON_SCENE` the bridge already reads, `docs/wiki` pages and the site rebuild | yes (`crates/oberon`) | CI only |
 
 Slice A alone fixes losses 1 and 2 for engine-shaped changes and makes

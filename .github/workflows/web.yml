@@ -6,9 +6,8 @@ name: Web
 # frames must advance, the cube must be on screen. Reports the download
 # size and the start-up time. Then the web export template is packed and
 # Coin Run built from it as users build (`automata-cli build --target
-# web`; its game.zip must be the one at the top of the repo) and served
-# with `automata-cli serve`: it must load, play, and keep its settings and
-# saves in IndexedDB across a reload. The template is then published to
+# web`) and served with `automata-cli serve`: it must load, play, and keep
+# its settings and saves in IndexedDB across a reload. The template is then published to
 # the `export-templates` release, where `automata-cli templates download`
 # and Oberon find it. Net Lobby is built for the web the same way, and a
 # browser playing it joins the game hosted natively, over a WebSocket
@@ -22,8 +21,6 @@ on:
       - "web/**"
       - "crates/**"
       - "Cargo.toml"
-      - "game.zip"
-      - "scripts/game_zip.sh"
       - "examples/oberon/coin_run/**"
       - "examples/oberon/net_lobby/**"
       - "tests/determinism/**"
@@ -75,8 +72,6 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           python3 android/ci/report.py "web: clippy log" --log clippy.log --lines 300
-      - name: game.zip matches Coin Run
-        run: scripts/game_zip.sh --check
 
   player:
     name: Pyodide wheel and browser smoke test
@@ -178,10 +173,6 @@ jobs:
             ls -la "$RUNNER_TEMP/coin_run/build/web" "$RUNNER_TEMP/coin_run/build/web/Coin Run"
           } > template.log 2>&1 || s=1
           cat template.log
-          if [ $s = 0 ] && ! cmp "$RUNNER_TEMP/coin_run/build/web/Coin Run/game.zip" game.zip; then
-            echo "the web build's game.zip differs from game.zip at the top of the repo" | tee -a template.log
-            s=1
-          fi
           python3 android/ci/report.py "web: template" --log template.log --lines 300 \
             --conclusion $([ $s = 0 ] && echo neutral || echo failure)
           if [ $s != 0 ]; then

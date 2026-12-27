@@ -10951,9 +10951,10 @@ _SAVE_FORMAT = 1
 #: half its fields missing. An envelope change bumps this and adds the step
 #: below that upgrades the version before it.
 _SAVE_VERSION = 1
-#: Envelope migrations, keyed by the version they upgrade *from*: each takes a
-#: slot's ``data`` dict and returns it in the next version. The payload (game)
-#: migrations come later and run on top of these.
+#: Envelope migrations, keyed by the engine version they upgrade *from*: each
+#: takes a slot's ``data`` dict and returns it in the next version. They run
+#: first, and only the engine writes here; a game's own payload has its own
+#: series (``ctx.save.version`` / ``on_migrate``) and runs after these.
 _SAVE_MIGRATIONS: dict = {}
 
 
@@ -11176,6 +11177,10 @@ class SaveData:
     half its fields missing, and the file a save replaced is kept beside it as
     ``<slot>.json.bak``, so an unreadable slot falls back instead of starting
     empty.
+
+    A game that renames or reshapes what it keeps raises :attr:`version` and
+    registers how to bring the old slots forward with :meth:`on_migrate`; the
+    engine's own envelope steps run before the game's.
     """
 
     def __init__(self, store, scene=None):
@@ -11187,12 +11192,29 @@ class SaveData:
         self._touched = False
         self._saved_at = None
         self._version = _SAVE_VERSION
+        self._game_version = None  # what the game says its own data is at
+        self._migrations = {}  # version -> the game's step out of it
         self._playtime = 0.0  # the slot's playtime as it was read
         self._played = 0.0  # seconds played since, not written yet
         self._own_file = True  # the slot's own file read fine last time
 
     def _rel(self, slot=None):
         return os.path.join("saves", f"{slot or self._slot}.json")
+
+    def _migrate(self, data, version, target, steps):
+        """Carries ``data`` from ``version`` up to ``target`` through ``steps``
+        (a version -> function dict), and returns ``(data, version)``."""
+        while version < target:
+            step = steps.get(version)
+            if step is None:
+                raise SaveError(f"slot {self._slot!r} is a version {version} save, and there is "
+                                f"no migration from it to version {version + 1}")
+            data = step(data)
+            if not isinstance(data, dict):
+                raise SaveError(f"the migration from save version {version} returned "
+                                f"{type(data).__name__}, not a dict")
+            version += 1
+        return data, version
 
     def _envelope(self, raw):
         """The slot's ``(data, version, saved_at, playtime, migrated)``,
@@ -11210,25 +11232,36 @@ class SaveData:
             self._store.log("warn", f"slot {self._slot!r} says version {version!r}; "
                                     f"reading it as 1")
             version = 1
-        if version > _SAVE_VERSION:
+        target = self.version
+        if version > target:
             raise SaveError(f"slot {self._slot!r} is a version {version} save; this build reads "
-                            f"up to version {_SAVE_VERSION} (update the game)")
+                            f"up to version {target} (update the game)")
+        engine = raw.get("engine", 1)  # the envelope's own version, counted apart
+        if isinstance(engine, bool) or not isinstance(engine, int) or engine < 1:
+            engine = 1
+        if engine > _SAVE_VERSION:
+            raise SaveError(f"slot {self._slot!r} was written by a newer build (envelope version "
+                            f"{engine}); this build reads up to {_SAVE_VERSION} (update the game)")
         data = raw.get("data")
         data = dict(data) if isinstance(data, dict) else {}
-        start = version
-        while version < _SAVE_VERSION:
-            step = _SAVE_MIGRATIONS.get(version)
-            if step is None:
-                raise SaveError(f"slot {self._slot!r} is a version {version} save, and there is "
-                                f"no migration from it to version {_SAVE_VERSION}")
-            data = step(data) or {}
-            version += 1
-        if start < version:
-            self._store.log("info", f"slot {self._slot!r} moved from version {start} to {version}")
+        payload = version  # where the game's own data started
+        # The envelope counts its own versions, so its steps still apply to a
+        # slot a game has stamped with a higher number; it comes first.
+        if engine < _SAVE_VERSION:
+            data, _ = self._migrate(data, engine, _SAVE_VERSION, _SAVE_MIGRATIONS)
+            self._store.log("info", f"slot {self._slot!r} envelope moved from version "
+                                    f"{engine} to {_SAVE_VERSION}")
+        # The game owns its payload's versions; the engine's table is for the
+        # envelope above, so no step is applied twice.
+        data, version = self._migrate(data, version, target, self._migrations)
+        if payload < version:
+            self._store.log("info", f"slot {self._slot!r} moved from version {payload} to "
+                                    f"{version}")
         playtime = raw.get("playtime")
         keeps_time = isinstance(playtime, (int, float)) and not isinstance(playtime, bool)
         saved_at = raw.get("saved_at")
-        return data, version, saved_at, float(playtime) if keeps_time else 0.0, start < version
+        migrated = engine < _SAVE_VERSION or payload < version
+        return data, version, saved_at, float(playtime) if keeps_time else 0.0, migrated
 
     def _load(self):
         if self._data is None:
@@ -11266,11 +11299,12 @@ class SaveData:
             playtime = round(self._playtime + self._played, 3)
             if self._own_file:
                 self._keep_backup()
-            self._store.write(self._rel(), {"format": _SAVE_FORMAT, "version": _SAVE_VERSION,
+            self._store.write(self._rel(), {"format": _SAVE_FORMAT, "engine": _SAVE_VERSION,
+                                            "version": self.version,
                                             "saved_at": saved_at, "playtime": playtime,
                                             "scene": self._scene, "data": self._data})
             self._written, self._saved_at = text, saved_at
-            self._version = _SAVE_VERSION
+            self._version = self.version
             self._playtime, self._played = playtime, 0.0
             self._own_file = True  # what we just wrote is there to back up next time
         self._touched = False
@@ -11369,8 +11403,40 @@ class SaveData:
 
     @property
     def version(self) -> int:
-        """The save version this build writes, and the newest it reads."""
-        return _SAVE_VERSION
+        """The save version this build writes, and the newest it reads.
+
+        A game whose own data has grown sets it (``ctx.save.version = 3``) and
+        registers how to bring the old ones forward with :meth:`on_migrate`;
+        the engine's envelope steps run first, then the game's."""
+        declared = self._game_version or 1
+        return max(_SAVE_VERSION, declared)
+
+    @version.setter
+    def version(self, value: int) -> None:
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise ValueError(f"a save version is a whole number from 1, not {value!r}")
+        self._game_version = value
+
+    def on_migrate(self, version: int):
+        """Registers the step that brings a version ``version`` slot to
+        ``version + 1``::
+
+            @ctx.save.on_migrate(1)
+            def from_v1(data):
+                data["credits"] = data.pop("coins", 0)
+                return data
+
+        Steps run in order on load (the engine's own first), each handed the
+        dict and returning it, and the slot is written back at
+        :attr:`version` once they all succeed."""
+        if isinstance(version, bool) or not isinstance(version, int) or version < 1:
+            raise ValueError(f"a save version is a whole number from 1, not {version!r}")
+
+        def register(step):
+            self._migrations[version] = step
+            return step
+
+        return register
 
     @property
     def path(self) -> str | None:

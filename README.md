@@ -144,18 +144,27 @@ cargo run -p automata-core -- --headless   # no display required
 
 ## Try Coin Run
 
-Two builds of the example game Coin Run (`examples/oberon/coin_run`) sit at
-the top of the repo:
+Coin Run (`examples/oberon/coin_run`) is the example game the tests and the
+workflows play. Nothing is committed for it at the top of the repo: build
+the platform you want, straight from the project —
 
-- **`game.apk`**: install it on an Android phone (arm64) or emulator
-  (x86_64). It's signed with CI's debug key, for testing; the Android
-  workflow commits it after the APK passed its emulator test.
-- **`game.zip`**: the exported game folder the web player runs
-  (`automata-cli stage --zip`), exactly what `automata-cli build --target
-  web` puts in a web build. Build it for your browser with `automata-cli
-  build examples/oberon/coin_run --target web` and play it with
-  `automata-cli serve examples/oberon/coin_run`, or package it with
-  `web/ci/package.sh game.zip` (see [`web/README.md`](web/README.md)).
+```console
+# Desktop (Oberon's Play, or a script-only run)
+cargo run -p oberon -- open examples/oberon/coin_run
+
+# Android: an APK for a phone (arm64) or emulator (x86_64), debug-signed
+automata-cli build examples/oberon/coin_run --target android
+
+# Web: the exported game and the player that runs it, then serve it
+automata-cli build examples/oberon/coin_run --target web
+automata-cli serve examples/oberon/coin_run
+```
+
+`web/ci/package.sh` puts a game and the player together without the CLI
+(see [`web/README.md`](web/README.md)). An export is one command too:
+`automata-cli stage examples/oberon/coin_run --out build/stage --zip
+build/game.zip`, which is what a web build holds. The Android and web
+workflows build and play Coin Run on every push, so it stays working.
 
 Run any example from source, too:
 
@@ -202,8 +211,6 @@ automata/
 │   └── python/             # Runnable Python examples (headless-capable)
 ├── scripts/                # build.py (one-shot build) and env helpers
 ├── web/                    # The engine in the browser (Pyodide, WebGL2)
-├── game.zip                # Coin Run, exported for the web player
-├── game.apk                # Coin Run for Android, built and emulator-tested by CI
 └── tests/                  # Cross-crate integration tests
 ```
 

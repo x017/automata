@@ -6,6 +6,9 @@ they're still there next time (in Oberon: ``.oberon/save``; in an exported
 game: the player's user-data folder). F2 cycles the graphics preset, which
 ``ctx.settings`` remembers too.
 
+The slot is at version 2: the first release kept the best run as ``best``,
+and a save from back then is carried over when it's read.
+
 On a touch screen (a phone) the controls are on the screen: a stick for the
 player's actions (player.py), a stick that turns the camera (Q / E) and a
 Jump button. They show only there; on a computer the keyboard plays.
@@ -28,6 +31,13 @@ TOUCH_CONTROLS = {
 
 
 def start(entity, ctx):
+    ctx.save.version = 2  # what this build writes
+
+    @ctx.save.on_migrate(1)
+    def from_v1(data):
+        data["best_run"] = data.pop("best", 0)
+        return data
+
     entity.state["score"] = 0
     touch = ctx.input.touch_controls
     touch.set(**TOUCH_CONTROLS)
@@ -36,8 +46,8 @@ def start(entity, ctx):
     else:
         how = "WASD to move, Space to jump, Q/E to turn."
     print(f"Collect {len(coins(ctx))} coins! {how}")
-    if "best" in ctx.save:
-        print(f"Welcome back! Best run: {ctx.save['best']}, "
+    if "best_run" in ctx.save:
+        print(f"Welcome back! Best run: {ctx.save['best_run']}, "
               f"coins found so far: {ctx.save.get('coins_ever', 0)}.")
 
 
@@ -49,8 +59,8 @@ def update(entity, ctx):
         entity.state["score"] = score
         entity.attributes["score"] = score
         print(f"Score: {score}")
-        if score > ctx.save.get("best", 0):
-            ctx.save["best"] = score
+        if score > ctx.save.get("best_run", 0):
+            ctx.save["best_run"] = score
         if all_coins and all(c.attributes.get("collected") for c in all_coins):
             print("You found every coin!")
 
@@ -59,4 +69,5 @@ def update(entity, ctx):
         ctx.settings.graphics = preset
         print(f"Graphics: {preset}")
 
-    ctx.hud.text(f"Coins {score}   Best {max(score, ctx.save.get('best', 0))}", 16, 16, size=22)
+    best = max(score, ctx.save.get("best_run", 0))
+    ctx.hud.text(f"Coins {score}   Best {best}", 16, 16, size=22)

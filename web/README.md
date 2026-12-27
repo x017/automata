@@ -12,7 +12,8 @@ lifecycle) is in: keys, mouse and pointer lock, the wheel, touch, gamepads,
 resizing, hidden tabs, full screen, and sound through an AudioWorklet, all
 driven in CI with fake input. Phase 3 (real games) is in: the player runs
 an exported game from `game.zip`, keeps saves and settings in IndexedDB,
-and CI plays Coin Run (`game.zip` at the top of the repo). Phase 4 (the
+and CI plays Coin Run (built from `examples/oberon/coin_run` on every
+push). Phase 4 (the
 exporter) is in: a published web export template, `automata-cli build
 --target web`, `automata-cli serve`, and Oberon's **Build ▸ Build for Web**
 and **Play in Browser** (below). Phase 5 is in: a trimmed, precompiled
@@ -157,10 +158,9 @@ Touch controls show by themselves on a touch screen: the page sets
 `AUTOMATA_TOUCH_CONTROLS=1` when the main pointer is coarse (phones and
 tablets), or as `?touch=1` / `?touch=0` in the URL says.
 
-`game.zip` at the top of the repo is Coin Run exported this way
-(`scripts/game_zip.sh` rebuilds it; CI fails when it no longer matches
-`examples/oberon/coin_run`), next to `game.apk`, the same game for
-Android as built and emulator-tested by the Android workflow.
+`examples/oberon/coin_run` is exported this way, with nothing committed:
+the Web workflow builds and plays it on every push, and the Android
+workflow builds and emulator-tests the same game for Android.
 
 ## Sound
 
@@ -333,8 +333,7 @@ console) and `web: screenshot`. `INPUT=0` skips the input checks.
 
 Then it packs the web export template (`template.sh`, `automata-cli
 templates pack`), installs it, builds Coin Run with `automata-cli build
---target web` (its `game.zip` must be byte for byte the one at the top of
-the repo), serves the build with `automata-cli serve` and plays it (`coin_run.mjs`,
+--target web`, serves the build with `automata-cli serve` and plays it (`coin_run.mjs`,
 the browser twin of the Android emulator test): it must start with
 keyboard controls, F2 must change the graphics preset, the setting must
 reach IndexedDB, and at the low preset (SwiftShader draws on the CPU),

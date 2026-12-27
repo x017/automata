@@ -662,9 +662,27 @@ the <code>scene</code> it was written in, so a load screen can say what a slot i
 without opening the game. A slot written by a <em>newer</em> build is refused
 with an error that says which versions it found and reads, and its file is
 left untouched — a save the engine can't read is never overwritten. A slot
-from before versions existed is read as version 1.</p></li><li><p><strong>Where the files go.</strong> Each slot is <code>saves/&lt;slot&gt;.json</code> in the save
+from before versions existed is read as version 1. The file also records
+the engine's own envelope version, so a change on the engine's side of the
+wrapper reaches old slots whatever number your game is at.</p></li><li><p><strong>Changing what you keep.</strong> When a game renames or reshapes what it saves,
+it says how to read the old slots. In a script-per-entity game the place
+is the top of <code>start</code> — before anything reads <code>ctx.save</code>:</p>
+<div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">def</span> <span class="tok-f">start</span>(entity, ctx):
+    ctx.save.version = <span class="tok-n">2</span>        <span class="tok-c"># what this build writes</span>
+
+    <span class="tok-d">@ctx.save.on_migrate</span>(<span class="tok-n">1</span>)     <span class="tok-c"># how to read a version 1 slot</span>
+    <span class="tok-k">def</span> <span class="tok-f">from_v1</span>(data):
+        data[<span class="tok-s">&quot;best_run&quot;</span>] = data.pop(<span class="tok-s">&quot;best&quot;</span>, <span class="tok-n">0</span>)
+        <span class="tok-k">return</span> data</code></pre></div>
+<p>A migration gets the slot's dict and returns it, one per version, and they
+run in order when an older slot is read (the engine's own steps first, then
+yours). The slot is written back at its new version once, at the end of the
+frame — <code>saved_at</code> is kept and the Console says what moved. A version with
+no step is an error that names it, not a guess, so a game never reads half
+a save. Coin Run's <code>rules.py</code> does exactly this
+(<a href="../tutorials/coin-collector.html">tutorial</a>).</p></li><li><p><strong>Where the files go.</strong> Each slot is <code>saves/&lt;slot&gt;.json</code> in the save
 folder:</p>
-<div class="table"><table><thead><tr><th>Running in</th><th>Save folder</th></tr></thead><tbody><tr><td>Oberon's Play</td><td><code>&lt;project&gt;/.oberon/save</code> (delete it to start fresh)</td></tr><tr><td><code>run_scene(...)</code></td><td><code>.oberon/save</code> next to the scene. Headless runs keep nothing unless you pass <code>save_dir=</code></td></tr><tr><td>An exported game</td><td>A folder named after the game (<code>game.json</code>'s <code>name</code>) in the player's user-data folder: <code>%APPDATA%</code> on Windows, <code>~/Library/Application Support</code> on macOS, <code>$XDG_DATA_HOME</code> or <code>~/.local/share</code> on Linux</td></tr></tbody></table></div>
+<div class="table"><table><thead><tr><th>Running in</th><th>Save folder</th></tr></thead><tbody><tr><td>Oberon's Play</td><td><code>&lt;project&gt;/.oberon/save</code> (delete it to start fresh)</td></tr><tr><td><code>run_scene(...)</code></td><td><code>.oberon/save</code> next to the scene. Headless runs keep nothing unless you pass <code>save_dir=</code></td></tr><tr><td><code>at.Game.run(...)</code></td><td><code>Game(save_dir=...)</code> if you pass one, else the user-data folder named after <code>title</code>; <code>ctx.save</code> and <code>ctx.settings</code> work in the update callback</td></tr><tr><td>An exported game</td><td>A folder named after the game (<code>game.json</code>'s <code>name</code>) in the player's user-data folder: <code>%APPDATA%</code> on Windows, <code>~/Library/Application Support</code> on macOS, <code>$XDG_DATA_HOME</code> or <code>~/.local/share</code> on Linux</td></tr></tbody></table></div>
 <p>Setting the <code>AUTOMATA_SAVE_DIR</code> environment variable overrides all of
 them. <code>.oberon/</code> is never exported, so your test saves don't ship.</p></li><li><p><strong>Steam Cloud</strong> can sync the <code>saves/</code> folder between a player's
 computers with no code (<a href="steam.html#steam-cloud">Steam Cloud</a>).</p></li></ul>
