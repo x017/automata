@@ -42,6 +42,8 @@ usage:
   automata-cli world bake WORLD.world.ron [--force]
   automata-cli --version [--json]
   automata-cli stage [PROJECT] [--out DIR] [--zip FILE]
+  automata-cli steampipe [PROJECT] [--depot N] [--branch B] [--content DIR]
+                         [--out DIR] [--preview]
   automata-cli templates path|list
   automata-cli templates download [--target linux|windows|macos|android|web|all]
   automata-cli templates install ARCHIVE --target linux|windows|macos|android|web
@@ -255,6 +257,7 @@ pub fn run(args: impl IntoIterator<Item = String>, program: &str) -> Result<(), 
                 println!("zipped it ({n} files) to {}", zip.display());
             }
         }
+        "steampipe" => steampipe(&args)?,
         "schema" => schema(&args)?,
         "world" => world(&args)?,
         "version" => version(json),
@@ -555,6 +558,47 @@ fn relay(args: &Args) -> Result<(), String> {
     );
     let stop = std::sync::atomic::AtomicBool::new(false);
     relay.run(&stop, &mut |line| println!("{line}"));
+    Ok(())
+}
+
+/// `steampipe [PROJECT] [--depot N] [--branch B] [--content DIR] [--out DIR]
+/// [--preview]`: the two SteamPipe build scripts that upload a staged
+/// build, written beside the project.
+fn steampipe(args: &Args) -> Result<(), String> {
+    let project = absolute(&project(args, 1));
+    let cfg = BuildConfig::for_project(&project, None);
+    let mut steam = cfg.steam.clone();
+    if let Some(depot) = args.flag("depot") {
+        steam.depot_id = depot
+            .trim()
+            .parse()
+            .map_err(|_| format!("--depot takes the depot's number, not {depot:?}"))?;
+    }
+    if let Some(branch) = args.flag("branch") {
+        steam.branch = branch.trim().to_string();
+    }
+    let content = args.flag("content").map_or_else(
+        || project.join(&cfg.output).join("game"),
+        |dir| std::path::absolute(dir).unwrap_or_else(|_| PathBuf::from(dir)),
+    );
+    let out = args.flag("out").map_or_else(
+        || project.join("steam"),
+        |dir| std::path::absolute(dir).unwrap_or_else(|_| PathBuf::from(dir)),
+    );
+    let (app, depot) = crate::steam::steampipe(
+        &steam,
+        &cfg.name,
+        &cfg.version,
+        &content,
+        &out,
+        args.flag("preview").is_some(),
+    )?;
+    println!("app build:   {}", app.display());
+    println!("depot build: {}", depot.display());
+    println!(
+        "upload with: steamcmd +login <your account> +run_app_build {} +quit",
+        app.display()
+    );
     Ok(())
 }
 

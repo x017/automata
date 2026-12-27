@@ -67,6 +67,58 @@ executable directly, Steam takes over: it starts the game the proper way
 (overlay, ownership check) and the first copy quits. Leave it off while
 testing, or the game won't start outside Steam.
 
+## Uploading a build: `oberon export steampipe`
+
+Steam installs a game from a **depot**, and Steampipe uploads one with a
+pair of build scripts. Oberon writes both:
+
+1. **The depot's number**, from the app's Steamworks page (*SteamPipe ▸
+   Depots*) — a game with three platforms has three depots, one per
+   platform. Put it in `build.ron` beside the app id, and a branch if
+   uploads shouldn't go live on the default one:
+
+   ```ron
+   steam: (
+       app_id: 480,
+       depot_id: 481,
+       branch: "",        // "beta" sets that branch live instead
+       sdk: "~/sdk/steamworks",
+       restart: true,
+   ),
+   ```
+
+2. **Stage the build**, which is what gets uploaded:
+
+   ```console
+   oberon export --target linux
+   oberon export stage            # build/game: the folder, nothing else
+   ```
+
+3. **Write the scripts and upload:**
+
+   ```console
+   oberon export steampipe                 # steam/app_build_480.vdf, steam/depot_build_481.vdf
+   steamcmd +login <your account> +run_app_build steam/app_build_480.vdf +quit
+   ```
+
+   `steampipe` says the `steamcmd` line when it's done. `--preview` makes
+   steamcmd report what it *would* upload without uploading it; `--depot N`,
+   `--branch B`, `--content DIR` and `--out DIR` override what `build.ron`
+   and the build output say.
+
+The scripts upload the staged folder and nothing else: saves, logs and
+crash pictures are excluded (`FileExclusion`), and the SDK, `.oberon/` and
+version-control folders never reach a build in the first place. Read the
+files before the first upload — they're two pages of Valve's VDF, and
+`ContentRoot`/`BuildOutput` are absolute paths, so keep them where they are
+or regenerate them after moving the project.
+
+**Before you press release,** on the Steamworks side: a store page and build
+in the app's *SteamPipe ▸ Builds*, the release branch set live, a package
+with the release keys, and Steam Cloud configured ([below](#steam-cloud)).
+Valve's own checklist — *Getting started ▸ Steamworks onboarding* — is the
+authority on all of it.
+
 ## Achievements
 
 Create achievements in Steamworks (*Stats & Achievements ▸ Achievements*)

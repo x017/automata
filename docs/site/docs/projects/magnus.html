@@ -135,7 +135,14 @@ everything): <code>ctx.subtitles</code> with reading-speed pacing and the player
 own size and band, <code>ctx.hud.measure</code>, <code>oberon ui check</code> measuring text
 contrast against WCAG, and <code>ctx.settings.conflicts</code> so a rebinding screen
 can't silently steal a key — with the wiki's Accessibility page for
-makers (<code>docs/design/accessibility.md</code>).</li><li>⬜ Steam packaging (iOS export is deferred for now).</li></ul>
+makers (<code>docs/design/accessibility.md</code>).</li><li>🔨 Steam packaging (iOS export is deferred for now): the game already
+ships Valve's <code>steam_api</code> and <code>ctx.steam</code>, and <code>oberon export steampipe</code>
+now writes the two SteamPipe scripts that upload a staged build (depot
+id and branch in <code>build.ron</code>, <code>--preview</code> to dry-run) with the wiki's
+upload-and-release checklist; what's left is the rest of the
+platform chores — a signed Windows installer and a macOS notarised app
+are exported already, so this item is about the Steam page's own
+paperwork, not code.</li></ul>
 <p><strong>Done when:</strong> someone can ship a real commercial game without leaving the
 engine for basic platform chores.</p>
 <hr>

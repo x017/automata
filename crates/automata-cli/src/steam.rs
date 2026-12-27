@@ -33,6 +33,14 @@ pub struct SteamConfig {
     /// quits). On for release builds; off while testing, so the build
     /// runs on its own (Steam must still be running).
     pub restart: bool,
+    /// The SteamPipe depot the game's files go into, from the app's
+    /// Steamworks page (*SteamPipe ▸ Depots*). 0: not set, so
+    /// `export steampipe` says so instead of writing an upload script
+    /// that would fail.
+    pub depot_id: u32,
+    /// The branch an upload sets live (`"beta"`, `"internal"`). Empty: the
+    /// default branch.
+    pub branch: String,
 }
 
 impl SteamConfig {
@@ -134,6 +142,13 @@ impl SteamConfig {
                 without.join(" and ")
             )));
         }
+        if self.depot_id == 0 {
+            out.push(Message::warn(format!(
+                "steam: app {} has no depot id, so `export steampipe` can't write the upload \
+                 scripts (build.ron: steam.depot_id)",
+                self.app_id
+            )));
+        }
     }
 }
 
@@ -204,6 +219,98 @@ pub fn ship(
     Ok(())
 }
 
+/// The two SteamPipe build scripts for a staged build, written into `out`:
+/// `(app_build_<app>.vdf, depot_build_<depot>.vdf)`.
+///
+/// `content` is the folder to upload (a `stage`d build), `version` and the
+/// target name the upload, and `preview` makes steamcmd report what it
+/// would do without uploading.
+///
+/// # Errors
+///
+/// When the app or depot id is 0 (there's nothing to upload to), or the
+/// content folder isn't one.
+pub fn steampipe(
+    cfg: &SteamConfig,
+    name: &str,
+    version: &str,
+    content: &Path,
+    out: &Path,
+    preview: bool,
+) -> Result<(PathBuf, PathBuf), String> {
+    if cfg.app_id == 0 {
+        return Err(
+            "Steam: no app id, so there's nothing to upload to (build.ron: steam.app_id)".into(),
+        );
+    }
+    if cfg.depot_id == 0 {
+        return Err(format!(
+            "Steam: the app {} has no depot id, so the upload scripts would point nowhere \
+             (build.ron: steam.depot_id, from the app's Steamworks page)",
+            cfg.app_id
+        ));
+    }
+    if !content.is_dir() {
+        return Err(format!(
+            "{} isn't a folder: stage a build first (`oberon export stage`) or pass --content",
+            content.display()
+        ));
+    }
+    let root = absolute(content);
+    let output = std::path::absolute(out).unwrap_or_else(|_| out.to_path_buf());
+    std::fs::create_dir_all(&output).map_err(|e| format!("{}: {e}", output.display()))?;
+    let output_text = crate::archive::slash_path(&output);
+    let depot_file = format!("depot_build_{}.vdf", cfg.depot_id);
+    let description = format!("{name} {version}").trim().to_string();
+    let mut app = String::from("\"AppBuild\"\n{\n");
+    for (key, value) in [
+        ("AppID", cfg.app_id.to_string()),
+        ("Desc", description),
+        ("ContentRoot", root.clone()),
+        ("BuildOutput", format!("{output_text}/output")),
+        (
+            "Preview",
+            if preview { "1".to_string() } else { "0".to_string() },
+        ),
+    ] {
+        app.push_str(&format!("\t\"{key}\"\t\t{vdf(&value)}\n"));
+    }
+    if !cfg.branch.is_empty() {
+        app.push_str(&format!("\t\"SetLive\"\t\t{}\"\n", vdf(&cfg.branch)));
+    }
+    app.push_str(&format!(
+        "\t\"Depots\"\n\t{{\n\t\t\"{}\"\t\t\"{depot_file}\"\n\t}}\n}}\n",
+        cfg.depot_id
+    ));
+    let mut depot = String::from("\"DepotBuildConfig\"\n{\n");
+    depot.push_str(&format!("\t\"DepotID\"\t\t{}\n", cfg.depot_id));
+    depot.push_str(&format!("\t\"ContentRoot\"\t\t{}\n", vdf(&root)));
+    depot.push_str(
+        "\t\"FileMapping\"\n\t{\n\t\t\"LocalPath\"\t\t\"*\"\n\t\t\"DepotPath\"\t\t\".\"\n\t\t\"recursive\"\t\t\"1\"\n\t}\n",
+    );
+    // Saves, logs and pictures stay the player's, not the depot's.
+    for exclusion in ["saves/*", "*.log", "crash-*.png"] {
+        depot.push_str(&format!("\t\"FileExclusion\"\t\"{exclusion}\"\n"));
+    }
+    depot.push_str("}\n");
+    let app_file = output.join(format!("app_build_{}.vdf", cfg.app_id));
+    let depot_path = output.join(&depot_file);
+    std::fs::write(&app_file, app).map_err(|e| format!("{}: {e}", app_file.display()))?;
+    std::fs::write(&depot_path, depot).map_err(|e| format!("{}: {e}", depot_path.display()))?;
+    Ok((app_file, depot_path))
+}
+
+/// A VDF value: quoted, with backslashes and quotes escaped.
+fn vdf(value: &str) -> String {
+    format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// `path` as SteamPipe wants it: absolute, with forward slashes.
+fn absolute(path: &Path) -> String {
+    let full = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    crate::archive::slash_path(&full)
+}
+
 fn file_name(rel: &str) -> &str {
     rel.rsplit('/').next().unwrap_or(rel)
 }
@@ -248,6 +355,79 @@ mod tests {
     }
 
     #[test]
+    fn steampipe_writes_both_scripts() {
+        let dir = scratch("pipe");
+        let content = dir.join("build/game");
+        std::fs::create_dir_all(&content).unwrap();
+        let out = dir.join("steam");
+        let cfg = SteamConfig {
+            app_id: 480,
+            depot_id: 481,
+            branch: "beta".into(),
+            ..SteamConfig::default()
+        };
+        let (app, depot) = steampipe(&cfg, "Coin Run", "1.0", &content, &out, false).unwrap();
+        assert_eq!(app, out.join("app_build_480.vdf"));
+        assert_eq!(depot, out.join("depot_build_481.vdf"));
+        let text = std::fs::read_to_string(&app).unwrap();
+        assert!(text.starts_with("\"AppBuild\"\n{\n"), "{text}");
+        assert!(text.contains("\"AppID\"\t\t\"480\""), "{text}");
+        assert!(text.contains("\"Desc\"\t\t\"Coin Run 1.0\""), "{text}");
+        assert!(text.contains("\"SetLive\"\t\t\"beta\""), "{text}");
+        assert!(text.contains("\"Preview\"\t\t\"0\""), "{text}");
+        assert!(text.contains("\"481\"\t\t\"depot_build_481.vdf\""), "{text}");
+        // Absolute, with forward slashes, so steamcmd reads it anywhere.
+        let root = absolute(&content);
+        assert!(!root.contains('\\'), "{root}");
+        assert!(text.contains(&format!("\"ContentRoot\"\t\t\"{root}\"")), "{text}");
+        let output = format!("\"BuildOutput\"\t\t\"{}/output\"", absolute(&out));
+        assert!(text.contains(&output), "{text}");
+        let text = std::fs::read_to_string(&depot).unwrap();
+        assert!(text.starts_with("\"DepotBuildConfig\"\n{\n"), "{text}");
+        assert!(text.contains("\"DepotID\"\t\t481"), "{text}");
+        assert!(text.contains("\"LocalPath\"\t\t\"*\""), "{text}");
+        assert!(text.contains("\"recursive\"\t\t\"1\""), "{text}");
+        assert!(text.contains("\"FileExclusion\"\t\"saves/*\""), "{text}");
+        assert!(text.contains("\"FileExclusion\"\t\"*.log\""), "{text}");
+        // A quote in a name can't break the file.
+        let (app, _) = steampipe(&cfg, "Say \"hi\"", "1", &content, &out, false).unwrap();
+        let text = std::fs::read_to_string(app).unwrap();
+        assert!(text.contains("\"Desc\"\t\t\"Say \\\"hi\\\" 1\""), "{text}");
+    }
+
+    #[test]
+    fn steampipe_says_what_is_missing() {
+        let dir = scratch("pipe-missing");
+        let content = dir.join("game");
+        let out = dir.join("steam");
+        let cfg = SteamConfig {
+            app_id: 480,
+            depot_id: 481,
+            ..SteamConfig::default()
+        };
+        let err = steampipe(&cfg, "G", "1", &content, &out, false).unwrap_err();
+        assert!(err.contains("isn't a folder"), "{err}");
+        std::fs::create_dir_all(&content).unwrap();
+        let no_app = SteamConfig {
+            depot_id: 481,
+            ..SteamConfig::default()
+        };
+        let err = steampipe(&no_app, "G", "1", &content, &out, false).unwrap_err();
+        assert!(err.contains("no app id"), "{err}");
+        let no_depot = SteamConfig {
+            app_id: 480,
+            ..SteamConfig::default()
+        };
+        let err = steampipe(&no_depot, "G", "1", &content, &out, false).unwrap_err();
+        assert!(err.contains("no depot id"), "{err}");
+        // The default branch sets nothing live; --preview says so in the file.
+        let (app, _) = steampipe(&cfg, "G", "1", &content, &out, true).unwrap();
+        let text = std::fs::read_to_string(app).unwrap();
+        assert!(!text.contains("SetLive"), "{text}");
+        assert!(text.contains("\"Preview\"\t\t\"1\""), "{text}");
+    }
+
+    #[test]
     fn off_by_default_and_in_game_json_when_on() {
         let cfg = SteamConfig::default();
         assert!(!cfg.enabled());
@@ -268,6 +448,7 @@ mod tests {
             app_id: 480,
             sdk: "sdk".into(),
             restart: false,
+            ..SteamConfig::default()
         };
         let lib = |t| cfg.library(&dir, t).unwrap().unwrap();
         assert!(lib(Target::Linux).ends_with("linux64/libsteam_api.so"));
