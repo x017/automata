@@ -210,7 +210,13 @@ impl Ui {
 
     /// Draws the page's body inside a dialog rectangle.
     pub(super) fn draw_saves_body(&mut self, canvas: &mut Canvas, r: Rect, page: &mut SavesPage) {
-        canvas.text(r.x + 18.0, r.y + 16.0, 15.0, "Save slots", color::accent_soft());
+        canvas.text(
+            r.x + 18.0,
+            r.y + 16.0,
+            15.0,
+            "Save slots",
+            color::accent_soft(),
+        );
         let folder = page.folder.display().to_string();
         canvas.text_clipped(
             r.x + 18.0,
@@ -304,7 +310,14 @@ impl Ui {
                 PICTURE.0 - 16.0,
             );
         }
-        canvas.text_clipped(x, y, 15.0, &slot.name, color::accent_soft(), text_w + PICTURE.0);
+        canvas.text_clipped(
+            x,
+            y,
+            15.0,
+            &slot.name,
+            color::accent_soft(),
+            text_w + PICTURE.0,
+        );
         let scene = match slot.scene.as_deref() {
             None => "scene unknown".to_string(),
             Some(scene) => Path::new(scene)
