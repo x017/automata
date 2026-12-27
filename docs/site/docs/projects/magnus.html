@@ -126,7 +126,8 @@ game's <code>ctx.save.version</code> and <code>on_migrate</code>, a picture besi
 Oberon's Save/Load page (slices A, B and C).</li><li>🔨 Localization for game text (UI and dialogue): the table, <code>ctx.tr</code> and
 the UI-document lookup exist; slices A and A2 (the editor's cutscene
 preview draws a key's text; <code>at.Game</code> games get <code>ctx.tr</code> and translated
-subtitles) landed, and what remains — the Strings page, live switching,
+subtitles) landed, and the table itself is now something to edit
+(<code>strings_doc</code>); what remains — the Strings page, live switching,
 <code>oberon check --lang</code> — is in <code>docs/design/localization.md</code>.</li><li>⬜ An accessibility pass: subtitles, colorblind-safe UI, remappable
 everything.</li><li>⬜ Steam packaging (iOS export is deferred for now).</li></ul>
 <p><strong>Done when:</strong> someone can ship a real commercial game without leaving the

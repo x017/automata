@@ -78,6 +78,7 @@ pub mod replay;
 pub mod script_search;
 pub mod selfcmd;
 pub mod sounds;
+pub mod strings_doc;
 pub mod text;
 pub mod theme;
 pub mod thumbs;
