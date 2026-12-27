@@ -6208,9 +6208,7 @@ mod tests {
                 .collect()
         };
         let has = |messages: &[(Level, String)], level: Level, text: &str| -> bool {
-            messages
-                .iter()
-                .any(|(l, t)| *l == level && t.contains(text))
+            messages.iter().any(|(l, t)| *l == level && t.contains(text))
         };
         let ja = one("ja");
         assert!(has(&ja, Level::Warning, "1 key without ja text"), "{ja:#?}");
