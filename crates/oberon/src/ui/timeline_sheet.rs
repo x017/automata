@@ -1711,7 +1711,10 @@ mod subtitle_tests {
     #[test]
     fn a_line_is_a_key_when_the_table_has_it() {
         let table = table();
-        assert_eq!(subtitle_text(&table, Some("ja"), "intro.hello"), "こんにちは");
+        assert_eq!(
+            subtitle_text(&table, Some("ja"), "intro.hello"),
+            "こんにちは"
+        );
         assert_eq!(subtitle_text(&table, Some("en"), "intro.hello"), "Hello");
         // A key with nothing in this language reads in the default one.
         assert_eq!(subtitle_text(&table, Some("ja"), "intro.bye"), "Bye");
