@@ -128,6 +128,7 @@ The full text of every page below is in [llms-full.txt](llms-full.txt).
 - [API Reference](https://raw.githubusercontent.com/x017/automata/main/docs/api.md): The decorator and procedural styles keep working unchanged; constructor keyword arguments override class attributes. See examples/python/oop_platformer.py for a complete game.
 - [Oberon — Design Document](https://raw.githubusercontent.com/x017/automata/main/docs/design/oberon.md): Oberon is the visual editor for AUTOMATA: a standalone desktop application in the style of Unity's editor — viewport, hierarchy, inspector, play controls — for building scenes, placing entities,…
 - [Save Slots — Design Document](https://raw.githubusercontent.com/x017/automata/main/docs/design/saves.md): Status: M7, first item — slice A (envelope, .bak, migration table) and slice B (game-facing version/on_migrate, envelopes counted apart) are merged; slice C (a picture beside each slot, the…
+- [Localization — Design Document](https://raw.githubusercontent.com/x017/automata/main/docs/design/localization.md): Status: proposal — M7's second bullet; the table and ctx.tr exist, the authoring and the dialogue do not.
 
 ## Projects
 
