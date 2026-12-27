@@ -73,6 +73,7 @@ NAV: list[tuple[str, list[tuple[str, str]]]] = [
         ("wiki/oberon/assistant.md", "The Assistant"),
         ("wiki/oberon/scripting.md", "Scripting"),
         ("wiki/oberon/localization.md", "Localization"),
+        ("wiki/oberon/accessibility.md", "Accessibility"),
         ("wiki/oberon/cameras.md", "Cameras"),
         ("wiki/oberon/graphics.md", "Graphics"),
         ("wiki/oberon/code-editor.md", "The code editor"),
@@ -135,6 +136,7 @@ NAV: list[tuple[str, list[tuple[str, str]]]] = [
         ("design/oberon.md", "Oberon design"),
         ("design/saves.md", "Saves design"),
         ("design/localization.md", "Localization design"),
+        ("design/accessibility.md", "Accessibility design"),
     ]),
     ("Projects", [
         ("projects/README.md", "The three plans"),

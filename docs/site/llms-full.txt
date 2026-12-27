@@ -6036,6 +6036,7 @@ for `entity` and `ctx`.
 | `with ctx.hud.warp(width, height, corners):` | What's drawn inside is bent as a flat picture in 3D looks: the box from `(0, 0)` to `(width, height)` lands on the four `corners` (top-left, top-right, bottom-right, bottom-left). With `ctx.camera.to_screen` it puts a sign on a wall; UI documents [placed in the world](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/ui-editor.md#in-the-world-and-over-entities) do it for you |
 | `ctx.hud.text("100%", x, y, size=24, color=(1,1,1,1), align="left", shadow=None, outline=None, font=None)` | Draw text this frame, in the built-in font or a [font file](#fonts) (see below) |
 | `ctx.hud.size`, `ctx.hud.center` | The game view's size in HUD units, and its centre |
+| `ctx.hud.measure(text, size=24)` | About how big `text` draws at `size` in HUD units: `(width, height)`, for a panel behind a label |
 | `ctx.hud.scale` | Screen pixels per HUD unit: the player's `ctx.settings.ui_scale` (see [scaling](#scaling-to-any-screen)). Assign a number to fix it (`1` draws in raw pixels), or `None` to follow the setting again |
 | `ctx.hud.pixel_size`, `ctx.hud.mouse_position` | The game view in pixels whatever the scale, and the cursor in HUD units (or `None`) |
 
@@ -6876,6 +6877,8 @@ game starts:
 | `ctx.settings.volume = 0.5` | Master volume, 0 to 1 (1 by default) |
 | `ctx.settings.graphics = "low"` | Graphics preset: `"low"`, `"medium"`, `"high"`, `"ultra"` or `"beautiful"`. Until the player picks one, it reads as the preset the game is running at |
 | `ctx.settings.ui_scale = 1.25` | How big `ctx.ui` and `ctx.hud` draw, 0.5 to 3 (1 by default; Ctrl+= / Ctrl+- / Ctrl+0 in game). See [scaling](#scaling-to-any-screen) |
+| `ctx.settings.subtitle_size = 1.5` | How big `ctx.subtitles` draws, 0.75 to 2.5 (1 by default) |
+| `ctx.settings.subtitle_background = 0.8` | How dark the band behind a subtitle is: 0 none, 1 black (0.55 by default) |
 | `ctx.settings.language = "ja"` | The language `ctx.tr` gives text in. Until the player picks one, it's the computer's language if the string tables have it, else their first. See [Localization](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/localization.md) |
 | `ctx.settings["sensitivity"] = 0.4` | Any other setting, with the same JSON rules as `ctx.save` |
 | `ctx.settings.reset()` | Everything back to the game's defaults |
@@ -6966,6 +6969,39 @@ soon as they type or click.
 Labels go by **position**. `pad_south` is the bottom face button, so on a
 Switch pad it's labelled B. Keys get short names: `Space`, `W`, `↑`,
 `Left click`, `Num 7`. The built-in font has every symbol here.
+
+## Subtitles
+
+`ctx.subtitles` shows what is spoken, for a game with voice acting and for
+one whose dialogue isn't a cutscene:
+
+```python
+ctx.subtitles.say("voice.greet")                         # a key: translated
+ctx.subtitles.say("The door is locked.", speaker="Mara") # as written
+```
+
+The engine draws the line — large, centred near the bottom, over a dark band
+so it reads against any scene — and leaves it up for at least as long as it
+takes to read: about 15 characters a second, never less than a second and a
+half. `say` while a line is showing queues the next one; `clear` takes both
+down; `ctx.subtitles.showing` is the text on screen now and
+`.pending` how many wait behind it. A line that is a key is translated when
+it is drawn, so it follows a language change mid-line, and a cutscene's own
+subtitle is left alone while it plays.
+
+The player decides how big it draws and how dark its band is
+(`ctx.settings.subtitle_size`, `ctx.settings.subtitle_background`, above).
+A game that draws its own subtitles can pace them the same way:
+
+```python
+from automata.script_api import subtitle_seconds
+
+line = ctx.tr("voice.greet")          # how long to leave it up
+ctx.hud.text(line, x, y, 28)
+```
+
+See [Accessibility](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/accessibility.md) for the rest of what makes a game
+playable by more people.
 
 ## Languages
 
@@ -7392,6 +7428,114 @@ draw it.
 
 Not here, and not planned: machine translation, plural rules, and
 translating the editor's own interface.
+
+
+---
+
+Source: https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/accessibility.md
+
+# Accessibility
+
+A game more people can play is a game more people buy. Oberon does the parts
+a player shouldn't have to ask a mod for: text that can be made bigger,
+subtitles that appear by themselves, and controls the player can remake.
+
+## Text that can be made bigger
+
+Two settings scale everything a player reads, and both are saved:
+
+- `ctx.settings.ui_scale` (0.5 to 3) — how big `ctx.ui` and `ctx.hud` draw.
+  The player changes it in game with **Ctrl+=**, **Ctrl+-** and **Ctrl+0**
+  ([scaling](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/scripting.md#scaling-to-any-screen)), and `ctx.ui` lays widgets
+  out in the scaled space, so a menu made of panels and labels grows with
+  it rather than overlapping itself.
+- `ctx.settings.subtitle_size` (0.75 to 2.5) — how big subtitles draw.
+
+Build a menu with `ctx.ui` panels, labels and buttons rather than hand-placed
+`ctx.hud` lines, and the first one comes free. Anything drawn with
+`ctx.hud.text` at a fixed size grows with the HUD scale too — but its
+positions don't, so a HUD that must survive 3× is laid out from
+`ctx.hud.size` and `ctx.hud.measure`, not from constants.
+
+## Subtitles
+
+`ctx.subtitles` shows what is spoken:
+
+```python
+ctx.subtitles.say("voice.greet")                        # a key: translated
+ctx.subtitles.say("The door is locked.", speaker="Mara")
+```
+
+The engine draws it over a dark band, at a size the player sets, and leaves
+it up for at least as long as it takes to read: about 15 characters a second,
+never less than a second and a half. It follows the language
+([Localization](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/localization.md)), and while a cutscene's own subtitle is up
+that one wins. A game that draws its own subtitles can pace them with
+`subtitle_seconds()`.
+
+**Sound design that doesn't need subtitles** still matters: never make a
+game's only warning an audio cue. If the player must know something, show it
+— and give the same information a second way (a shape, a word, a colour
+change) when it's urgent.
+
+## Controls the player can remake
+
+Name your controls as actions, give them default keys, and never check a key
+directly:
+
+```python
+def start(entity, ctx):
+    ctx.settings.bind("jump", "space")
+    ctx.settings.bind("fire", "mouse_left", "f")
+    ctx.settings.bind("interact", "e", "pad_south")
+
+def update(entity, ctx):
+    if ctx.input.just_pressed("jump"):
+        ...
+```
+
+Then build a rebinding screen: the player presses a button for an action,
+you wait for a key, and you save it.
+
+```python
+if ctx.ui.button(f"Jump: {ctx.input.prompt('jump')}", x, y):
+    waiting = "jump"                      # show "press a key"
+if waiting:
+    key = ctx.input.any_just_pressed()    # a key, "mouse_left", "pad_south"
+    if key:
+        ctx.settings.rebind(waiting, key) # saved, and `prompt` follows it
+        waiting = None
+```
+
+- `ctx.settings.keys("jump")` is what the action has now, `ctx.settings.bindings()`
+  every action's keys, and `ctx.settings.reset_keys()` puts them all back.
+- `ctx.input.prompt("jump")` is what to show for it on the player's device:
+  `"Space"`, `"A"` on an Xbox pad, `"×"` on a PlayStation pad, and it follows
+  a rebinding ([controls](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/scripting.md#player-settings)).
+- Bind a gamepad button as well as a key (`"pad_south"`, `"pad_l2"`…) so a
+  player on a controller isn't left out, and check the device with
+  `ctx.input.device` to switch prompts' wording.
+
+## Colour that says something on its own
+
+Colour can be decoration; it can't be the only signal. A red enemy and a
+green ally are one setting in a graphics menu away from being the same
+enemy. Say it twice:
+
+- Add a shape or a word: an icon on the ally, a label on the danger.
+- Pick colours that differ in **lightness** as well as hue (a deuteranope
+  distinguishes dark red from light red), so the pair survives being turned
+  grey.
+- WCAG's floor is **4.5:1** contrast for body text and **3:1** for large
+  text (24 px and up, or 19 px bold). On the HUD, `ctx.hud.text(...,
+  outline=True)` or a panel behind the text (`ctx.hud.measure` gives its
+  size) is what keeps text readable over a bright or busy scene.
+
+## What's not here
+
+Screen-reader and OS accessibility APIs, a colour-blind filter over the
+renderer, and one-handed or hold-free modes. The pieces above are what a game
+needs before those matter.
 
 
 ---
@@ -23391,6 +23535,95 @@ a cutscene without opening a text editor, and plays the game in all of them.
 
 ---
 
+Source: https://raw.githubusercontent.com/x017/automata/main/docs/design/accessibility.md
+
+# Accessibility
+
+M7's third item: *an accessibility pass — subtitles, colourblind-safe UI,
+remappable everything.* This is what that means concretely, what exists
+already, and the slices that close the rest.
+
+## What exists today
+
+- **Text scale.** `ctx.settings.ui_scale` (0.5 to 3, saved, and on Ctrl+= /
+  Ctrl+- / Ctrl+0 in game) scales `ctx.ui` and `ctx.hud`. `ctx.ui` lays out
+  in the scaled space, so a panel/label menu grows without overlapping. A
+  hand-placed `ctx.hud` HUD scales its glyphs but not its positions.
+- **Remapping.** Actions, not keys: `ctx.settings.bind("jump", "space")`
+  for defaults, `rebind` for the player's choice (saved in `settings.json`
+  beside the volume), `keys`/`bindings`/`reset_keys` to read and reset,
+  `ctx.input.any_just_pressed()` for a "press a key" screen,
+  `ctx.input.prompt("jump")` for the label to show on the player's device
+  (`"Space"`, `"A"`, `"×"`), `ctx.input.device` and `controller` for which
+  device and pad family. Gamepad buttons are bindings like any other
+  (`pad_south`, `pad_l2`…).
+- **Language.** Text, subtitles and UI documents follow
+  `ctx.settings.language` at run time (`docs/design/localization.md`), and a
+  language carries its own font — which is also how a game supports a script
+  the default font can't draw.
+- **Outline text.** `ctx.hud.text(..., outline=True)` draws a dark rim, so a
+  label stays readable on any background.
+
+## The gap
+
+1. **Subtitles were a cutscene feature.** `ScriptHost._draw_cutscene` drew a
+   playing cutscene's subtitle (resolved through `ctx.tr`); a game with voice
+   acting and no cutscene had no way to show what was said, and no pacing
+   rule — a line was up for exactly as long as its author typed.
+2. **Contrast was the author's guess.** Nothing measured whether a UI
+   document's text reads against what's behind it, and WCAG's 4.5:1 / 3:1
+   floors were advice in nobody's hands.
+3. **A rebinding screen had no guard.** `rebind("jump", "w")` silently stole
+   `w` from `walk`: the classic rebinding bug, and the one an accessibility
+   pass is expected to catch.
+
+## Slices
+
+| Slice | What | Touches | Verify |
+| --- | --- | --- | --- |
+| **A** ✅ | Subtitles for any game: `ctx.subtitles.say(text, seconds=None, speaker=None)` — a key is translated when drawn, lines queue, `clear`/`showing`/`pending`; `subtitle_seconds(text)` reads at 15 characters a second and never under 1.5 s; drawn at the bottom over a band whose alpha and text size the player sets (`ctx.settings.subtitle_background`, `subtitle_size`, both saved); `ctx.hud.measure(text, size)` so anything can size a panel to its text; a cutscene's own subtitle keeps the screen while it plays | `automata-python`, docs | CI |
+| **B** | Contrast that can be checked: `oberon ui check` reports every text/background pair in a UI document that sits under WCAG's floor (4.5:1 for body text, 3:1 for 24 px and up), with the ratio and the colours, so a designer fixes it in the editor rather than in the players' eyes | `crates/oberon`, `automata-core`? | CI |
+| **C** | Controls that can't be broken: `ctx.settings.conflicts()` names the keys two actions share (and `rebind` says which action it took a key from), so a rebinding screen can refuse or warn; the accessibility page carries the rebinding recipe | `automata-python`, docs | CI |
+
+Then M7 item 4: Steam packaging.
+
+## Rules
+
+1. **Accessible by default, not by option.** Subtitles are on when a game
+   says its lines, the band is dark enough to read by default, and the
+   reading-speed floor applies even when the author passed a shorter
+   `seconds`. The player turns things *up*, not on.
+2. **Never colour alone.** A colour may decorate; it must not be the only
+   carrier of meaning, so every check and every recipe pairs colour with a
+   word, a shape or a lightness difference.
+3. **Nothing that a player must do needs a new device.** A rebindable action
+   binds to keyboard, mouse and pad, and `prompt` says the right thing on the
+   device in hand.
+4. **The player's choice wins and is remembered.** Text size, subtitle size,
+   band and bindings live in `settings.json` (shared by every save slot, and
+   never in a save slot, so a language or a keybinding isn't undone by
+   loading an old save).
+
+## Non-goals
+
+Screen-reader and platform accessibility APIs (they need per-platform work
+that belongs with the platform packaging, not here), a colour-blind filter
+over the renderer (a post-process, and a different feature: it changes the
+game's own light), and one-handed or hold-free input modes. Subtitles in an
+`at.Game` are drawn by the game — it owns its HUD and has no end-of-frame
+hook to draw from, so it uses `ctx.tr` + `subtitle_seconds` and the
+[Accessibility](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/accessibility.md) page says so.
+
+## Done when
+
+A game can be made bigger for a player who needs it, tells them what is said
+without being asked, lets them redo every control without breaking another,
+and an author can find out — from `oberon ui check` — that their UI text
+doesn't read.
+
+
+---
+
 Source: https://raw.githubusercontent.com/x017/automata/main/docs/projects/README.md
 
 # Projects
@@ -23765,8 +23998,10 @@ tools this repo ships.
   in the wiki (`docs/wiki/oberon/localization.md`). A language change
   re-renders on the next frame; a test holds that (`docs/design/
   localization.md`).
-- ⬜ An accessibility pass: subtitles, colorblind-safe UI, remappable
-  everything.
+- 🔨 An accessibility pass: subtitles, colorblind-safe UI, remappable
+  everything. Slice A landed (subtitles for any game, their reading speed,
+  the player's size and band, `ctx.hud.measure`); contrast checking and
+  keybinding conflicts are next, in `docs/design/accessibility.md`.
 - ⬜ Steam packaging (iOS export is deferred for now).
 
 **Done when:** someone can ship a real commercial game without leaving the

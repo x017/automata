@@ -138,8 +138,10 @@ tools this repo ships.
   in the wiki (`docs/wiki/oberon/localization.md`). A language change
   re-renders on the next frame; a test holds that (`docs/design/
   localization.md`).
-- ⬜ An accessibility pass: subtitles, colorblind-safe UI, remappable
-  everything.
+- 🔨 An accessibility pass: subtitles, colorblind-safe UI, remappable
+  everything. Slice A landed (subtitles for any game, their reading speed,
+  the player's size and band, `ctx.hud.measure`); contrast checking and
+  keybinding conflicts are next, in `docs/design/accessibility.md`.
 - ⬜ Steam packaging (iOS export is deferred for now).
 
 **Done when:** someone can ship a real commercial game without leaving the

@@ -215,6 +215,7 @@ for `entity` and `ctx`.
 | `with ctx.hud.warp(width, height, corners):` | What's drawn inside is bent as a flat picture in 3D looks: the box from `(0, 0)` to `(width, height)` lands on the four `corners` (top-left, top-right, bottom-right, bottom-left). With `ctx.camera.to_screen` it puts a sign on a wall; UI documents [placed in the world](ui-editor.md#in-the-world-and-over-entities) do it for you |
 | `ctx.hud.text("100%", x, y, size=24, color=(1,1,1,1), align="left", shadow=None, outline=None, font=None)` | Draw text this frame, in the built-in font or a [font file](#fonts) (see below) |
 | `ctx.hud.size`, `ctx.hud.center` | The game view's size in HUD units, and its centre |
+| `ctx.hud.measure(text, size=24)` | About how big `text` draws at `size` in HUD units: `(width, height)`, for a panel behind a label |
 | `ctx.hud.scale` | Screen pixels per HUD unit: the player's `ctx.settings.ui_scale` (see [scaling](#scaling-to-any-screen)). Assign a number to fix it (`1` draws in raw pixels), or `None` to follow the setting again |
 | `ctx.hud.pixel_size`, `ctx.hud.mouse_position` | The game view in pixels whatever the scale, and the cursor in HUD units (or `None`) |
 
@@ -1055,6 +1056,8 @@ game starts:
 | `ctx.settings.volume = 0.5` | Master volume, 0 to 1 (1 by default) |
 | `ctx.settings.graphics = "low"` | Graphics preset: `"low"`, `"medium"`, `"high"`, `"ultra"` or `"beautiful"`. Until the player picks one, it reads as the preset the game is running at |
 | `ctx.settings.ui_scale = 1.25` | How big `ctx.ui` and `ctx.hud` draw, 0.5 to 3 (1 by default; Ctrl+= / Ctrl+- / Ctrl+0 in game). See [scaling](#scaling-to-any-screen) |
+| `ctx.settings.subtitle_size = 1.5` | How big `ctx.subtitles` draws, 0.75 to 2.5 (1 by default) |
+| `ctx.settings.subtitle_background = 0.8` | How dark the band behind a subtitle is: 0 none, 1 black (0.55 by default) |
 | `ctx.settings.language = "ja"` | The language `ctx.tr` gives text in. Until the player picks one, it's the computer's language if the string tables have it, else their first. See [Localization](localization.md) |
 | `ctx.settings["sensitivity"] = 0.4` | Any other setting, with the same JSON rules as `ctx.save` |
 | `ctx.settings.reset()` | Everything back to the game's defaults |
@@ -1145,6 +1148,39 @@ soon as they type or click.
 Labels go by **position**. `pad_south` is the bottom face button, so on a
 Switch pad it's labelled B. Keys get short names: `Space`, `W`, `↑`,
 `Left click`, `Num 7`. The built-in font has every symbol here.
+
+## Subtitles
+
+`ctx.subtitles` shows what is spoken, for a game with voice acting and for
+one whose dialogue isn't a cutscene:
+
+```python
+ctx.subtitles.say("voice.greet")                         # a key: translated
+ctx.subtitles.say("The door is locked.", speaker="Mara") # as written
+```
+
+The engine draws the line — large, centred near the bottom, over a dark band
+so it reads against any scene — and leaves it up for at least as long as it
+takes to read: about 15 characters a second, never less than a second and a
+half. `say` while a line is showing queues the next one; `clear` takes both
+down; `ctx.subtitles.showing` is the text on screen now and
+`.pending` how many wait behind it. A line that is a key is translated when
+it is drawn, so it follows a language change mid-line, and a cutscene's own
+subtitle is left alone while it plays.
+
+The player decides how big it draws and how dark its band is
+(`ctx.settings.subtitle_size`, `ctx.settings.subtitle_background`, above).
+A game that draws its own subtitles can pace them the same way:
+
+```python
+from automata.script_api import subtitle_seconds
+
+line = ctx.tr("voice.greet")          # how long to leave it up
+ctx.hud.text(line, x, y, 28)
+```
+
+See [Accessibility](accessibility.md) for the rest of what makes a game
+playable by more people.
 
 ## Languages
 
