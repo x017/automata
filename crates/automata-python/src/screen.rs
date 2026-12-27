@@ -273,10 +273,9 @@ impl PyScreen {
     /// Asks for a picture of this frame, saved to `path` once the frame is
     /// drawn: what a save slot keeps beside it (`SaveSlot.thumbnail`). The
     /// save layer calls this; a game does not have to.
-    fn save_picture(&self, path: &str) -> PyResult<()> {
+    fn save_picture(&self, path: &str) {
         let path = self.resolve(path);
         self.queue.borrow_mut().pictures.push(path);
-        Ok(())
     }
 
     /// The graphics quality preset in use: `"low"`, `"medium"`, `"high"`,

@@ -2949,16 +2949,9 @@ impl EditorApp {
         self.bridge_slow_warned = false;
         // The scene Play is running, by the name the player saves under:
         // `ctx.save.slots()` says which scene a slot came from.
-        let scene = self
-            .doc
-            .path
-            .clone()
-            .unwrap_or_else(|| cwd.join("untitled.ron"));
+        let scene = self.doc.path.clone().unwrap_or_else(|| cwd.join("untitled.ron"));
         let mut env = self.ui.players.host_env();
-        env.push((
-            "OBERON_SCENE".to_string(),
-            scene.display().to_string(),
-        ));
+        env.push(("OBERON_SCENE".to_string(), scene.display().to_string()));
         match ScriptBridge::start_with_env(&python, &runtime, &cwd, &env) {
             Ok(mut b) => {
                 // Replays name the scene and carry it as edited.
@@ -4463,8 +4456,7 @@ impl EditorApp {
             if let Some(session) = self.play.as_mut() {
                 for path in pictures {
                     let (pixels, w, h) =
-                        self.viewport
-                            .render_play(None, session, cam, PICTURE.0, PICTURE.1);
+                        self.viewport.render_play(None, session, cam, PICTURE.0, PICTURE.1);
                     write_save_picture(&path, pixels, (w, h));
                 }
             }
