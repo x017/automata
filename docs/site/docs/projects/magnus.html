@@ -120,12 +120,13 @@ turn stops on demand, and the log finds/copies. Documented in
 <p><strong>Done when:</strong> an agent can build and test a small game end to end with the
 tools this repo ships.</p>
 <h2 id="m7-shipping-conveniences">M7. Shipping conveniences<a class="anchor" href="#m7-shipping-conveniences" aria-label="Link to this section">#</a></h2>
-<ul><li>🔨 Save-slot versioning and migration (design in <code>docs/design/saves.md</code>):
-slices A and B merged (envelope + <code>.bak</code> + migration table; the game's
-<code>version</code> and <code>on_migrate</code>), C in progress (a picture beside each slot,
-then Oberon's Save/Load page).</li><li>🔨 Localization for game text (UI and dialogue): the table, <code>ctx.tr</code> and
-the UI-document lookup exist; the design for what is missing (dialogue,
-the Strings page, live switching) is in <code>docs/design/localization.md</code>.</li><li>⬜ An accessibility pass: subtitles, colorblind-safe UI, remappable
+<ul><li>✅ Save-slot versioning and migration (design in <code>docs/design/saves.md</code>):
+the <code>engine</code> envelope with a payload <code>version</code> and a migration table, the
+game's <code>ctx.save.version</code> and <code>on_migrate</code>, a picture beside each slot, and
+Oberon's Save/Load page (slices A, B and C).</li><li>🔨 Localization for game text (UI and dialogue): the table, <code>ctx.tr</code> and
+the UI-document lookup exist; slice A (the editor's cutscene preview draws
+a key's text) landed, and the remaining gaps — <code>at.Game</code> subtitles, the
+Strings page, live switching — are in <code>docs/design/localization.md</code>.</li><li>⬜ An accessibility pass: subtitles, colorblind-safe UI, remappable
 everything.</li><li>⬜ Steam packaging (iOS export is deferred for now).</li></ul>
 <p><strong>Done when:</strong> someone can ship a real commercial game without leaving the
 engine for basic platform chores.</p>

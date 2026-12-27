@@ -1646,7 +1646,11 @@ impl Ui {
                 Color::from_rgba8(c(fade[0]), c(fade[1]), c(fade[2]), c(fade[3])),
             );
         }
-        if let Some(text) = subtitle.filter(|t| !t.trim().is_empty()) {
+        if let Some(line) = subtitle.filter(|t| !t.trim().is_empty()) {
+            // A line may be a key of `lang/*.csv`: the player reads the
+            // player's language, so the preview reads the one it shows.
+            let language = self.preview_language();
+            let text = subtitle_text(&self.strings.table, language.as_deref(), &line);
             // As the game draws it: centred, near the bottom.
             let size = (rect.h / 22.0).max(14.0);
             let tw = canvas.measure_text(size, &text);
@@ -1673,6 +1677,49 @@ impl Ui {
             &label,
             color::camera_icon(),
         );
+    }
+}
+
+/// A cutscene line as it is drawn: the table's text for `language` when the
+/// line is one of its keys (`StringTable::get` falls back to the default
+/// language, so a half-translated line still reads), else the line itself.
+#[must_use]
+pub(crate) fn subtitle_text(
+    table: &automata_core::StringTable,
+    language: Option<&str>,
+    line: &str,
+) -> String {
+    let Some(language) = language else {
+        return line.to_string();
+    };
+    table.get(line, language).unwrap_or(line).to_string()
+}
+
+#[cfg(test)]
+mod subtitle_tests {
+    use super::subtitle_text;
+
+    fn table() -> automata_core::StringTable {
+        let mut table = automata_core::StringTable::default();
+        table.add_file(
+            "lang/strings.csv",
+            "key,en,ja\nintro.hello,Hello,こんにちは\nintro.bye,Bye,\n",
+        );
+        table
+    }
+
+    #[test]
+    fn a_line_is_a_key_when_the_table_has_it() {
+        let table = table();
+        assert_eq!(subtitle_text(&table, Some("ja"), "intro.hello"), "こんにちは");
+        assert_eq!(subtitle_text(&table, Some("en"), "intro.hello"), "Hello");
+        // A key with nothing in this language reads in the default one.
+        assert_eq!(subtitle_text(&table, Some("ja"), "intro.bye"), "Bye");
+        // Not a key: the line as written.
+        let line = "The curtain rises.";
+        assert_eq!(subtitle_text(&table, Some("ja"), line), line);
+        // Previewing no language at all looks nothing up.
+        assert_eq!(subtitle_text(&table, None, "intro.hello"), "intro.hello");
     }
 }
 

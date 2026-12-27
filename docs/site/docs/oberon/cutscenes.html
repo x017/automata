@@ -178,8 +178,11 @@ its events, then <code>cutscene:finished</code>. A skipped one sends
 <p>In a game written with <code>at.Game</code> instead of behaviour scripts, <code>ctx.cutscene</code>
 works the same way, with the fade (<code>ctx.cutscene.fade</code>), the subtitle
 (<code>ctx.cutscene.subtitle</code>), the bars (<code>ctx.cutscene.letterbox</code>) and recent news (<code>ctx.cutscene.news</code>, as
-<code>(seq, path, what)</code>). The engine draws the bars, the fade and the subtitle as written (string-table keys
-are translated only for behaviour scripts). See
+<code>(seq, path, what)</code>). The engine draws the bars, the fade and the subtitle as written; string-table
+keys in a subtitle are translated for behaviour scripts (and in Play), but an
+<code>at.Game</code> game gets <code>ctx.cutscene.subtitle</code> as written — its frame context has
+no <code>tr</code> yet. Oberon's cutscene preview does resolve a key, in the language the
+UI preview is set to, so the editor shows the line as the player would read it. See
 the <a href="../api-reference.html#cutscenes-ctxcutscene">API reference</a>.</p>
 <h2 id="write-one-in-python">Write one in Python<a class="anchor" href="#write-one-in-python" aria-label="Link to this section">#</a></h2>
 <p><code>at.Cutscene</code> builds a file. Each call returns the cutscene, so calls

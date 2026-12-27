@@ -2056,12 +2056,7 @@ impl Ui {
     /// The language the canvas shows string-table keys in, or `None` for
     /// the keys as written (also when the project has no string tables).
     fn ui_preview_language(&self) -> Option<String> {
-        let languages = &self.strings.table.languages;
-        match self.uied.language.as_deref() {
-            Some("") => None,
-            Some(l) if self.strings.table.language_index(l).is_some() => Some(l.to_string()),
-            _ => languages.first().cloned(),
-        }
+        super::preview_language(self.uied.language.as_deref(), &self.strings.table)
     }
 
     /// The canvas: the preview screen with the document drawn on it; click

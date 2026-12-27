@@ -8299,7 +8299,29 @@ pub struct ProjectStrings {
     fonts: Vec<std::path::PathBuf>,
 }
 
+/// The language the editor shows string-table text in: the choice when the
+/// table has it, else the table's first language (its default). `None` for
+/// the text as written — the choice is `Some("")`, or there are no tables.
+#[must_use]
+pub(crate) fn preview_language(
+    choice: Option<&str>,
+    table: &automata_core::StringTable,
+) -> Option<String> {
+    match choice {
+        Some("") => None,
+        Some(language) if table.language_index(language).is_some() => Some(language.to_string()),
+        _ => table.languages.first().cloned(),
+    }
+}
+
 impl Ui {
+    /// The language the editor previews game text in, for a cutscene's
+    /// subtitle (see [`preview_language`]).
+    #[must_use]
+    pub(crate) fn preview_language(&self) -> Option<String> {
+        preview_language(self.uied.language.as_deref(), &self.strings.table)
+    }
+
     /// Re-reads the string tables when a second has passed (or the scene
     /// folder changed), and hands their language fonts to the canvas so
     /// the editor can show every language's text.
