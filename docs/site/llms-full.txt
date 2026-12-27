@@ -22997,7 +22997,9 @@ Source: https://raw.githubusercontent.com/x017/automata/main/docs/design/saves.m
 
 # Save Slots — Design Document
 
-**Status:** proposal — M7, first item; nothing built yet
+**Status:** M7, first item — slice A (envelope, `.bak`, migration table) and slice B
+(game-facing `version`/`on_migrate`, envelopes counted apart) are merged;
+slice C (a picture beside each slot, the Save/Load page) is in progress
 
 MAGNUS M7, first bullet: *"Save-slot versioning and migration."* Slots
 themselves shipped long ago (ROADMAP C3, ✅): `ctx.save` is a JSON dict
@@ -23207,3 +23209,720 @@ rebuilt with `scripts/build_site.py`.
 *Settled:* `at.Game` parity (the OO loop has no `ctx.save` at all today)
 ships in slice B rather than as a separate item — "saves are versioned"
 should not quietly mean "for script-per-entity games only".
+
+
+---
+
+Source: https://raw.githubusercontent.com/x017/automata/main/docs/projects/README.md
+
+# Projects
+
+The work is organised by three standing plans. Each one is both a roadmap and
+a working label: commits that belong to one say so (`Savant/S3: split the
+renderer's frame`, `Magnus/M7: a picture beside the save slot`, `Orion/O2: …`).
+
+| Plan | The question it answers | State |
+| --- | --- | --- |
+| [Savant](https://raw.githubusercontent.com/x017/automata/main/docs/projects/savant.md) | How do we keep what exists legible, fast and maintainable? | in progress |
+| [Magnus](https://raw.githubusercontent.com/x017/automata/main/docs/projects/magnus.md) | What do we add, so shipping a commercial game needs no other tool? | in progress (M7) |
+| [Orion](https://raw.githubusercontent.com/x017/automata/main/docs/projects/orion.md) | Can someone who has never shipped a game build one here, and enjoy it? | planned, after M7 |
+
+They are ordered by dependency, not by importance:
+
+1. **Savant** keeps the house in order — one blessed path, conventions written
+   down, tests that hold them.
+2. **Magnus** adds what is missing, deep rather than wide: Python gameplay on a
+   native engine, everything as diffable text, runnable headless.
+3. **Orion** teaches it: the first hour, in the order a game is built, without
+   hiding the engine underneath.
+
+A feature is not done because the code runs; it is done because somebody can
+find it, understand it and use it. Orion is where that sentence gets the same
+kind of checklist the other two have.
+
+
+---
+
+Source: https://raw.githubusercontent.com/x017/automata/main/docs/projects/savant.md
+
+# SAVANT
+
+A plan for making AUTOMATA **cleaner and more usable**: for the people who
+play and build with it, for the people who contribute, and for the agents
+that help maintain it.
+
+*Savant* is both this roadmap and the working label for the changes made
+under it. Commits that belong to a track say so (`Savant/S3: split the
+renderer's ...`).
+
+What to *add* to the engine (as opposed to cleaning up what exists) is the
+companion plan, [MAGNUS](https://raw.githubusercontent.com/x017/automata/main/docs/projects/magnus.md).
+
+## Principles
+
+1. **Legible over clever.** A stranger (or a fresh AI session) should find
+   where something lives without reading the whole tree.
+2. **One blessed path per task.** One way to set up, one way to test, one
+   way to add a scripting API. Alternatives are documented as alternatives.
+3. **Conventions live outside heads.** Written once in a doc, enforced by
+   a test or a lint where possible.
+4. **Measure before optimizing.** A change to speed keeps its before/after.
+5. **Small, reversible steps.** Each item ships on its own and keeps the
+   suites green.
+
+## Status
+
+⬜ not started · 🔨 in progress · ✅ done
+
+---
+
+## S1. Legibility: say what this is and where things are
+
+- ✅ A README pitch (what it is, who it's for, why it) and a feature
+  maturity table.
+- ✅ `CONTRIBUTING.md`: setup, test, the shape of a change, review.
+- ✅ A **contributor map**: Python API vs PyO3 bridge vs engine crate vs
+  editor; "where do I change the hit volume API?" answered in one page
+  (`docs/contributor-map.md`, with the nine-step hit-volume walk-through
+  as the worked example).
+- ⬜ "Add a scripting API" how-to (the Rust + `.pyi` + `script_api.py`
+  path, so the two sides don't drift).
+- ✅ `AGENTS.md`: how an AI agent should work here (layering, the
+  Python↔Rust boundary, test commands, do-not-touch areas). The audience is
+  vibe coders; `llms.txt` teaches agents to *read* the docs, this teaches
+  them to *work* in the repo.
+- ⬜ Refresh `docs/architecture.md` against the code.
+
+**Done when:** a new contributor can go from clone to a green test run and
+a merged-shaped change using the docs alone.
+
+## S2. Setup and tooling
+
+- ✅ `scripts/install-dev.sh`: `oberon`, `automata-cli` and `automata` on
+  PATH, an Oberon desktop entry, and a managed `.venv`.
+- ✅ `automata` dev command: `venv info|shell|update|...`, `python`, `pip`,
+  `build`, `test`, `check`, `doctor`.
+- ⬜ A version-skew guard: the running Python module and the checkout
+  disagreeing is reported, not silent.
+- ✅ One documented, minimal test command for each suite (Rust, Python,
+  example games) — the table in `CONTRIBUTING.md`.
+
+**Done when:** `git clone && scripts/install-dev.sh && automata test` is
+the whole story.
+
+## S3. Maintainability: keep the tree navigable
+
+- ⬜ Split the god-files, one at a time, no behaviour change:
+  `automata-renderer/src/renderer.rs` (7k), `oberon/src/play.rs`,
+  `oberon/src/doc.rs`, `automata-cli/src/lib.rs`.
+- ⬜ One error convention: where typed errors (`thiserror`) belong and
+  where a `String`/`PyErr` boundary is right, then align crate by crate.
+- ⬜ A drift guard for the Rust↔Python surface (conformance tests that
+  fail when a bound API isn't in `_core.pyi` / `script_api.py`).
+- ⬜ A module-size budget (soft, reported) so new monoliths are noticed.
+
+**Done when:** no file needs a map to navigate, and a PyO3 change can't
+silently leave Python behind.
+
+## S4. Performance: know the numbers, fix the obvious
+
+- ⬜ A benchmark harness (headless frame timings per example, startup,
+  memory) with a checked-in baseline.
+- ⬜ Fix known naive paths: `Scene::despawn_recursive` (O(n²)), script-host
+  passes that walk every entity, per-frame allocations in hot loops.
+- ⬜ Regression checks in CI against the baseline.
+- ⬜ Keep `docs/wiki/guides/performance.md` in step with the numbers.
+
+**Done when:** a performance change shows before/after, and CI notices a
+10% regression.
+
+## S5. Public launch: earn trust
+
+- ⬜ Issue and PR templates, labels, and a curated good-first-issue list.
+- ⬜ A stability policy: what's frozen at 0.x, how deprecations work.
+- ⬜ FAQ: license, platforms actually tested, support expectations, and
+  the project's origin in its own words.
+- ⬜ Platform matrix (what runs where, what CI proves).
+- ⬜ Showcase of the example games; a roadmap page that matches reality.
+- ⬜ The trust files: `CODE_OF_CONDUCT.md`, `SECURITY.md` (private
+  disclosure), and `GOVERNANCE.md` / `MAINTAINERS.md`.
+
+**Done when:** a stranger can answer "what is it, can I trust it, will it
+run, who fixes it" from the repo alone.
+
+## S6. Integration: main stays the trunk
+
+A long-lived branch is the most expensive maintainability habit there is:
+it hides the real state from newcomers (they see `main`), makes every
+merge bigger, and turns "done" into "done somewhere". This branch alone is
+366 commits ahead of `origin/main`; that is a backlog, not a workspace.
+
+- ⬜ Merge finished work to `main` in small batches (weekly at most):
+  green CI is the only gate.
+- ⬜ Unfinished work behind feature flags or in short-lived branches, not
+  in a month-long one.
+- ⬜ Branch protection on `main`: required checks, no direct pushes.
+- ⬜ A release cadence: tag from `main`, changelog written per release.
+- ⬜ Rebase or merge `main` into working branches daily.
+
+**Done when:** `main` is what people run, and no branch is older than a
+week.
+
+## S7. Learn: the 0-to-100 tutorial
+
+A guided path that takes someone from "I installed it" to "I shipped a
+game", with a runnable example per chapter. The tone: build something
+small, then make it beautiful.
+
+The curriculum, in order:
+
+1. **Install and look around**: Oberon, a new project, the viewport.
+2. **The scene**: entities, transforms, primitives, materials, lights.
+3. **Prefabs and attributes**: one machine, many instances.
+4. **Your first script**: `start` / `update`, input, state, a moving cube.
+5. **Physics**: colliders, a character controller, a jump.
+6. **Combat**: hit volumes, a blade, projectiles from a prefab.
+7. **Animation**: clips, events, a state machine, root motion.
+8. **A custom particle system**: the worked example below.
+9. **UI**: a HUD in Oberon Studio, world panels, focus and screens.
+10. **Sound and music**.
+11. **Waves, score and a boss**: the structure of a small action game
+    (`examples/oberon/machine_requiem` is the reference).
+12. **Saves and settings**.
+13. **Debugging and performance**: the profiler habits, headless runs.
+14. **Ship it**: export to desktop, web and Android.
+
+The custom particle example (chapter 8) walks through: the preset vs a
+`.particles` file, every field (lifetime, size, colour over life, speed,
+gravity, spread, rate, burst), emitting from a script with
+`ctx.particles.burst`, attaching an emitter to an entity, and tuning a
+signature effect (a sword trail, a summoning ring) until it looks right.
+
+- ⬜ Each chapter: a wiki page, a runnable `examples/` project, and a test
+  that runs it headless.
+- ⬜ One "finished game" tutorial that ties the chapters together.
+
+**Done when:** someone who has never used AUTOMATA can follow the path and
+end with a game they built and exported.
+
+## S8. Hygiene and robustness
+
+- ⬜ **Repo weight.** `.git` is over 8 GB (a 4 GiB pack from committed
+  binaries: `game.apk`, regenerated docs, models) - a public-clone blocker.
+  Going forward: `.gitattributes` / LFS for binaries and a check that CI
+  artifacts aren't committed. Before launch: documented shallow clone, and
+  a one-time history cleanup (git-filter-repo) with the maintainer's sign-off.
+- ⬜ **Parser robustness.** Fuzz or property tests for the user-supplied
+  formats (RON scenes, UI JSON, prefabs, glTF), and an error story that
+  names the file, line and field.
+- ⬜ **Supply chain.** `cargo-deny` (licenses, bans, advisories) and
+  `cargo-audit` in CI, plus a dependency-review policy.
+- ⬜ **Save compatibility.** A versioning and migration policy for save
+  files and settings.
+- ⬜ **Accessibility and i18n.** A note on what's supported (the renderer
+  does bidi; fonts and UI scaling exist) and what isn't yet.
+- ⬜ **Platform parity.** macOS editor download (currently source only).
+
+**Done when:** a stranger can clone quickly, feed the engine a broken file
+safely, and know what's supported where.
+
+---
+
+## First cut
+
+S1 and S2 are mostly done. The order I'd take: **S1's contributor map +
+`CONTRIBUTING.md`**, then **S6 (get `main` current)**, then the first
+tutorial chapters of **S7**, then S3 splits and S4 measurements, with S8's
+repo-weight and parser work before any public launch, and S5 as the launch
+checklist.
+
+A note on perfectionism, since it's the reason `main` is four weeks behind:
+every track above has a *done-when* line on purpose. The job is not to make
+each thing perfect before it ships; it's to define what done means, ship it,
+and let the next iteration raise the bar. Polish in the open beats polish
+in a branch nobody can see.
+
+
+---
+
+Source: https://raw.githubusercontent.com/x017/automata/main/docs/projects/magnus.md
+
+# MAGNUS
+
+The plan for **what to add to the engine**: the capability roadmap that sits
+next to [SAVANT](https://raw.githubusercontent.com/x017/automata/main/docs/projects/savant.md) (which is about making what exists cleaner,
+faster and easier to maintain and use).
+
+The guiding idea: AUTOMATA's identity is *Python gameplay on a native
+engine, with everything as diffable text, scriptable headless*. Additions
+should deepen that, not widen the feature list toward engines that already
+have more renderer tricks.
+
+## Principles
+
+1. **Deepen the identity, don't chase feature parity.** A new renderer
+   effect is table stakes; a better Python workflow is a moat.
+2. **Every addition ships whole:** the engine code, the Python API, the
+   editor row/menu, an example, a test, and docs.
+3. **Fill the roadmap before inventing.** L1 is the one open phase.
+4. **"Make games easy" is a feature.** Higher-level helpers count as much
+   as engine systems.
+
+## Status
+
+⬜ not started · 🔨 in progress · ✅ done
+
+---
+
+## M1. Gameplay building blocks (the open L1 phase)
+
+High-level, Python-native helpers on top of the raw API: a state machine,
+behavior trees, inventory, dialogue, quests, spawners, camera rigs, a
+game-state stack. Every action game in `examples/` hand-rolls these.
+
+- ✅ A small `automata.gameplay` module (pure Python, tested).
+- ✅ Machine Requiem refactored onto one of them as the proof.
+- ✅ Wiki chapter for each block.
+
+Deferred past done-when: inventory, dialogue, quests, spawners and
+camera rigs — no example needs them yet; each ships with its chapter
+when one does.
+
+**Done when:** a new game can get a wave system, a boss pattern and a menu
+stack without copying a 600-line script.
+
+## M2. The dev loop: Python debugging first-class
+
+- ✅ In-game error overlay: traceback, source line, "reload script".
+- ✅ Breakpoints / a debugger for Play and `run_scene` (debugpy or built-in) (`7381e9f`).
+- ✅ Runtime inspector: pause, step a frame, entity state and script
+  variables.
+- ✅ An in-game console / REPL to poke at a running game (`80514c5`).
+- ✅ Profiling for the script side, not just Oberon's frame profiler (`801e643`).
+
+**Done when:** a script bug is diagnosable inside the game, not by reading a
+log after it crashes.
+
+## M3. Async gameplay: `await` in scripts
+
+Coroutines for "wait 0.5 s", "move over 2 s", "play this sequence", the way
+Godot's `await` works. Driven by the runner itself — zero Rust.
+
+- ✅ `await ctx.wait(seconds)`, tween handles, and awaiting an animation (`a451e10`).
+- ✅ Script tasks that survive hot reload sanely (`a451e10`).
+- ✅ Examples using it instead of manual timers (`a451e10`).
+
+**Done when:** timed gameplay reads top to bottom instead of as a pile of
+state timers.
+
+## M4. A generated Python surface
+
+Hand-maintained `_core.pyi` and API docs drift from the Rust bindings.
+
+- ✅ Generate `_core.pyi` (and the API-reference entries) from the PyO3
+  signatures (`0658281`).
+- ✅ Type-check the examples with the generated stubs (`3b99731`).
+- ✅ CI fails when a bound API has no stub (`0658281`).
+
+**Done when:** autocomplete is trustworthy and a PyO3 change can't silently
+leave Python behind. ✅ The stub and the api-reference index regenerate
+from `crates/automata-python/src` (`scripts/gen_core_stub.py --check`),
+`test_stub_surface.py` runs in the Python-bindings job and fails on any
+registration/stub mismatch, and `scripts/check_examples_types.py` reports
+0 errors over `examples/python` and every game's `scripts/`.
+
+## M5. Scriptable editor: Oberon extensions in Python
+
+There's no plugin API today. "Python-first" should include the editor.
+
+Design for review (no code yet): [docs/design/extensions.md](https://raw.githubusercontent.com/x017/automata/main/docs/design/extensions.md).
+
+- ✅ An extension API: custom panels, menu items, tools, importers
+  (`50a7660`). All four declare; tools and importers run from the
+  terminal, menus and panels light up with the editor host.
+- ⬜ A `oberon extensions` command and a docs page. Docs page done
+  (`181ef9a`); the command lands with the editor host.
+- ✅ One example extension in the repo (`50a7660`):
+  `examples/extensions/level_tools.py`.
+
+**Done when:** a user can add a tool to Oberon without touching Rust.
+✅ `python -m automata.ext run …` — no Rust in sight. Editor host
+follow-up: draw the declared menus/panels, the `oberon extensions`
+command, and the extensions manager page.
+
+## M6. AI-native
+
+The MCP engine side exists (Track J) and Puck lives in `tools/puck`.
+
+- ✅ A first-party MCP server in this repo, with a documented, permissioned
+  tool set. It already ships as `tools/puck` (`puck-mcp`): every tool
+  carries read-only/destructive annotations, writes are confined to the
+  project folder, the editor link keeps its token consent, and
+  `docs/wiki/oberon/puck.md` + `puck-setup.md` document the set.
+- ✅ An in-editor assistant that can see the scene and act through the
+  editor link. The Assistant tab (M6, slices A–C; design in
+  `docs/design/assistant.md`): Settings ▸ Assistant hosts the user's
+  agent CLI, every turn carries a depth-2 scene preamble on stdin,
+  Puck attaches as the agent's MCP server, edits through the link
+  come back as a note ("3 edits — Ctrl+Z"), turns resume one
+  conversation (claude `--resume`, codex `exec resume`), a running
+  turn stops on demand, and the log finds/copies. Documented in
+  `docs/wiki/oberon/assistant.md`.
+- ✅ Guidance for agents (`AGENTS.md`, see SAVANT S1).
+
+**Done when:** an agent can build and test a small game end to end with the
+tools this repo ships.
+
+## M7. Shipping conveniences
+
+- 🔨 Save-slot versioning and migration (design in `docs/design/saves.md`):
+  slices A and B merged (envelope + `.bak` + migration table; the game's
+  `version` and `on_migrate`), C in progress (a picture beside each slot,
+  then Oberon's Save/Load page).
+- ⬜ Localization for game text (UI and dialogue).
+- ⬜ An accessibility pass: subtitles, colorblind-safe UI, remappable
+  everything.
+- ⬜ Steam packaging (iOS export is deferred for now).
+
+**Done when:** someone can ship a real commercial game without leaving the
+engine for basic platform chores.
+
+---
+
+The tracks below are additions to the engine itself (Rust crates), as
+opposed to the workflow ones above. Each still ships whole: engine code,
+Python API, editor, example, test and docs.
+
+## M8. Rendering depth
+
+What's absent today: no temporal pass, no clustered lighting, no indirect
+light, no occlusion culling, no compressed textures.
+
+- ⬜ Temporal AA and upscaling (FSR-style): the biggest look-per-cost win,
+  especially on mobile and web.
+- ⬜ Clustered / forward+ lighting for many lights.
+- ⬜ Global illumination: light probes plus screen-space GI.
+- ⬜ Occlusion culling (frustum culling exists).
+- ⬜ Texture compression (KTX2/Basis) and mesh compression for shipping.
+- ⬜ A render graph: passes declared and reordered in one place instead of
+  hand-sequenced.
+- ⬜ GPU timing queries per pass, shown in the profiler.
+
+**Done when:** the same scene scales from mobile to desktop without
+hand-retuning the look, and every pass's cost is visible.
+
+## M9. Physics depth
+
+- ⬜ Soft bodies and cloth (spring bones exist for animation; there's no
+  cloth simulation).
+- ⬜ Convex decomposition for mesh colliders, and fracture/destruction.
+- ⬜ Solver tuning and CCD for fast dynamic bodies.
+- ⬜ Debug draw for every collider and joint shape.
+
+**Done when:** cloth and breakable props don't need custom scripts.
+
+## M10. Animation depth
+
+- ⬜ Blend trees / blend spaces, animation layers and additive clips (the
+  graph editor exists; blending is the missing half).
+- ⬜ Morph targets / facial animation.
+- ⬜ Animation compression for large casts.
+- ⬜ Motion matching as the later, data-driven layer.
+
+**Done when:** locomotion and actions blend without a hand-written state
+machine per character.
+
+## M11. Audio depth
+
+- ⬜ Mixer buses and effects (reverb, EQ, compressor), ducking.
+- ⬜ Better spatialization and occlusion.
+- ⬜ Streamed and adaptive music.
+
+**Done when:** a shipped game can mix dialogue, music and effects properly.
+
+## M12. Assets and runtime
+
+- ⬜ Async asset loading and background import (world cells stream already;
+  the rest doesn't).
+- ⬜ Full hot reload for every asset type.
+- ⬜ A shipping package format (binary scene/blob archive) and a
+  compression pipeline.
+- ⬜ Scene/ECS save and load snapshots.
+- ⬜ Crash reports (minidumps) and a startup log for support.
+
+**Done when:** a big project loads incrementally and a shipped build is
+compact.
+
+## M13. 2D
+
+- ⬜ 2D lighting and shadows (tilemaps, sprites and layers exist; the light
+  pass doesn't).
+- ⬜ Sprite normal maps.
+- ⬜ A pixel-perfect camera.
+
+**Done when:** a 2D game can be atmospheric without faking lights with
+sprite images.
+
+## M14. Core and performance
+
+- ⬜ A job system so scene systems run in parallel.
+- ⬜ Parallel render command encoding.
+- ⬜ Allocator tuning (mimalloc) and arenas in hot paths.
+- ⬜ Free-threaded Python / subinterpreters for scripts when PyO3 supports
+  them.
+- ⬜ Per-subsystem benchmarks with a baseline (SAVANT S4).
+
+**Done when:** a frame profile shows the main thread is no longer the
+ceiling.
+
+## M15. Graphics backends and platforms
+
+- ⬜ A WebGPU backend for the web player (it's WebGL2 today).
+- ⬜ Steam Deck verification and Linux ARM64 builds.
+- ⬜ Console backends only if the project ever wants them.
+
+**Done when:** the web player runs on the modern backend rather than the
+legacy subset.
+
+---
+
+## Later / moonshots
+
+Ideas worth keeping on the shelf, to pick up when the tracks above are done:
+
+- Virtual geometry / meshlets, bindless textures, GPU-driven rendering.
+- Lightmap baking and HDR display output with proper color management.
+- Volumetric clouds, an upgraded ocean simulation, procedural world
+  generation.
+- Async compute and WASM threads.
+- Mobile GPU tuning and local co-op input.
+- Time-travel debugging on top of replays.
+
+## Not now
+
+- **iOS export** (deferred by request).
+- **Networking depth** (rollback, prediction, interest management,
+  matchmaking): deferred by request, though it's the biggest action-game
+  differentiator when it's time.
+- Chasing parity for its own sake: an effect no example uses and no player
+  asks for.
+
+## Order
+
+M1 first (it closes the roadmap and makes games easier immediately), then
+M2 and M3 (the everyday dev loop), M4 (cheap, prevents drift), M5 and M6
+(community and AI), with M7 as the commercial-readiness pass.
+
+Engine-side, measure first (M14's benchmarks), then M8 (scaling the look)
+and M12 (shipping size and loading) since they touch every platform, then
+M11 (audio polish), M9 and M10 (depth), M13 for the 2D audience, and M15 as
+platform needs arise.
+
+
+---
+
+Source: https://raw.githubusercontent.com/x017/automata/main/docs/projects/orion.md
+
+# ORION
+
+The plan for making AUTOMATA **teachable**: the first hour for someone who has
+never shipped a game, and every step after it. The third of the three plans —
+[Savant](https://raw.githubusercontent.com/x017/automata/main/docs/projects/savant.md) keeps what exists clean, [Magnus](https://raw.githubusercontent.com/x017/automata/main/docs/projects/magnus.md) adds what is
+missing, Orion makes the whole of it learnable.
+
+*Orion* is both this roadmap and the working label for the changes made under
+it (`Orion/O2: ...`).
+
+## Why this exists
+
+A question from the maintainer while Magnus M7 was in progress: *"can we make
+the Python API more beginner friendly? I'm a beginner in gamedev too."*
+
+The honest answer the repo gave back is not "the API is hard". Everything a
+beginner needs is already there, and more of it than most engines ship: 40
+example projects, a 268-line cookbook with a tested capstone, a 1,005-line
+twelve-module masterclass, six tutorials, and a new-project template that
+already reads like a person wrote it (`entity.motor.move(x, z)`, camera
+constants with a sentence each, and the motor's settings waiting in the
+Inspector).
+
+The gap is different, and it is measurable:
+
+| What a beginner meets | Measured |
+| --- | --- |
+| `ctx` namespaces on frame one | ~24 (`physics`, `physics2d`, `nav`, `ai`, `gameplay`, `net`, `weather`, `world`, `projectiles`, `cutscene`, `replay`, …) |
+| The scripting reference | 1,487 lines |
+| Ways to use `at.Game`, documented in the entry point | three (subclass hooks, decorator, procedural) |
+| The first masterclass module | 3D and components: `at.Entity("cube").add(at.MeshRenderer.cube(...))` |
+| The first answer to "how do I draw a rectangle?" | none under three lines |
+| Example projects | 40, none marked *start here* |
+| Tutorials | six, 290–434 lines each, no reading order |
+
+So: the API is not too hard, it is **too wide**, and the **first hour is 3D
+and component-shaped** while most first games are 2D and rectangles. A
+beginner does not need a smaller engine; they need one door, in the order a
+game is actually built.
+
+## Principles
+
+1. **One front door, and it is 2D.** The first thing you run draws a
+   rectangle and moves it. The ECS, the 3D pipeline and the renderer are what
+   you grow into, not what you must understand first.
+2. **Teach in the order a game is built** — move, collide, score, die,
+   restart, save — not in the order the engine is organised (physics, audio,
+   nav, net).
+3. **The easy layer is a façade, not a fork.** Every easy call names the real
+   API it wraps (`self.rect` → `ctx.hud.rect`), so the exit to the full engine
+   is one line, and it is signposted.
+4. **Words a beginner can guess.** `self.keys.held("a")`, `self.rect(...)`,
+   `self.score`, `self.sound(...)`.
+5. **Everything is runnable.** A snippet in the docs is a test; a tutorial
+   step is a headless run. The masterclass already proves this is cheap.
+6. **Errors teach.** An error names the fix, not just the mistake — the
+   `ctx has no 'tiem'; did you mean 'time'?` work (Magnus slice B) is the
+   pattern; "no motor on this entity" is the next one.
+7. **Nothing is removed to achieve any of this.** The same engine ships a
+   Pong in 40 lines and a 3D platformer with shadows and a headless test
+   suite.
+
+## Status
+
+⬜ not started · 🔨 in progress · ✅ done
+
+---
+
+## O1. A front door
+
+- ⬜ A **start here** page: one page, one path, ten minutes to a moving
+  rectangle, and a "what next" that is one link.
+- ⬜ Demote the rest on purpose: the masterclass, the six tutorials and the 40
+  examples are labelled *after your first game*, on the page and in the
+  sidebar.
+- ⬜ A **40-line complete game** (Pong, 2D) as the second step — the first
+  thing a beginner can show someone.
+- ⬜ Site navigation reordered: Start here, then the beginner six, then the
+  reference, then the engine.
+
+**Done when:** someone who has never shipped a game makes something move in
+ten minutes and knows exactly where to go next, without opening the reference.
+
+## O2. `at.simple` — the 2D, Pygame-shaped layer
+
+Pure Python over the real API (no Rust, no second engine), so it ships fast
+and cannot drift from the engine underneath.
+
+- ⬜ `SimpleGame`: `start()`, `update(dt)`, `draw()`, `finish()`, `restart()`;
+  800×600 by default; Esc quits; `dt` in seconds.
+- ⬜ `self.keys` (`held`, `pressed`, `released`, `axis`, `mouse`), `self.time`,
+  `self.random`.
+- ⬜ Drawing: `rect`, `circle`, `line`, `text`, `image`, `sprite`, with one
+  colour vocabulary (name, `#hex`, RGBA) and sizes in pixels.
+- ⬜ `self.after(seconds, fn)`, `self.every(seconds, fn)`, `self.score`,
+  `self.persist` (a dict that survives a restart), `self.pause()`.
+- ⬜ `self.sound(...)`, `self.music(...)`.
+- ⬜ A `Sprite` helper: image, x, y, speed, `collides(other)`.
+- ⬜ Every method's docstring names the real API it wraps, and the docs show
+  the wrapped call beside each one.
+- ⬜ Headless tests, plus Pong, Snake and a 2D platformer at ≤120 lines each
+  in `examples/python/simple/`.
+
+**Done when:** three complete games fit in 120 lines each and none of them
+mentions `ctx`.
+
+## O3. Recipes for the beginner six
+
+The cookbook exists (268 lines) but it is written for someone who already has
+a platformer and wants the next thing.
+
+- ⬜ The beginner six get their own section, before the platformer-shaped
+  recipes: **move, collide, collect, show text, restart on death, remember a
+  best**.
+- ⬜ Every recipe ≤15 lines, runnable, and tested where headless allows.
+- ⬜ Recipes are linkable from an error message (`see recipe: jump`).
+- ⬜ One line at the top of each: the `at.simple` version and the full-API
+  version, so the reader sees the whole ladder at once.
+
+**Done when:** "how do I …" for the beginner six is answered by a snippet,
+not by a search through 1,487 lines.
+
+## O4. Templates that start playable
+
+- ⬜ `oberon new --template pong|platformer|topdown|twin-stick`, each ≤120
+  lines, on `at.simple`, commented the way `PLAYER_3D` already is.
+- ⬜ `oberon new` asks one question ("what kind of game?") instead of showing
+  a settings wall; the settings stay, one level down.
+- ⬜ The 3D template stays as the *advanced* one, not the default.
+
+**Done when:** a new project is playable before the user reads anything.
+
+## O5. Errors that teach
+
+- ⬜ Extend Magnus slice B's "did you mean" work to missing pieces:
+  `entity.motor` on an entity without one says *"select Player → Add →
+  Character Motor"*, not `AttributeError`.
+- ⬜ `at.help("jump")` in the console: one sentence, one snippet, one link.
+- ⬜ The five most common first-hour mistakes each get an error that names the
+  fix, and a test per message.
+
+**Done when:** those five mistakes explain themselves, and none of them
+requires a search.
+
+## O6. Narrow the wide surface
+
+The 24 namespaces are right for the engine and wrong for the first hour. The
+fix is presentation, not removal.
+
+- ⬜ `ctx.` completions ordered by level, the beginner six first.
+- ⬜ Each namespace's docstring opens with one plain sentence and states its
+  level ("start here" / "after your first game" / "when you need it").
+- ⬜ A test that the real surface is unchanged — this track may only reorder
+  and reword.
+
+**Done when:** a beginner's `ctx.` list reads as six lines, not twenty-four,
+and nothing has been taken away.
+
+## O7. Measure it
+
+- ⬜ A written, timed first hour: fresh checkout → playable thing →
+  `oberon build` → a file to send a friend.
+- ⬜ Watch one real beginner (someone who has not shipped a game) do O1, and
+  fix where they stop.
+- ⬜ The numbers go in this doc, the way Savant's before/after do.
+
+**Done when:** the measured first hour is under 30 minutes, has no dead ends,
+and one beginner has finished it unaided.
+
+---
+
+## Non-goals
+
+- **Not a second engine.** `at.simple` is Python over `ctx`; the engine keeps
+  one behaviour and one test suite.
+- **Not hiding the real API.** Nothing is removed from `ctx`, the ECS, the 3D
+  pipeline or the reference. Levels are ordering and wording.
+- **Not a fourth tutorial.** The material exists — masterclass, cookbook, six
+  tutorials, 40 examples. Orion orders it and adds the missing door; it does
+  not write another 1,000 lines nobody finishes.
+- **Not dumbing down.** The same build ships a 40-line Pong and a 3D
+  platformer with shadows and a headless suite. Orion is about the road
+  between them.
+
+## Order
+
+O1, O2 and O3 are one story — door, layer, recipes — and ship in that order,
+because the page needs something to teach. O4 and O5 follow in either order.
+O6 rides along with whatever interface pass is open. O7 runs alongside and
+again afterwards.
+
+Orion starts **after Magnus M7 closes**: saves, localization and accessibility
+are exactly the things the beginner tutorials will teach, so they should be
+finished before anyone is taught them. Slices of O1 (a "start here" page that
+only reorders what exists) can land earlier if a beginner is stuck before
+then.
+
+## Origin
+
+A maintainer's question, kept here because the answer is the plan: *"can we
+make the Python API more beginner friendly? I'm a beginner in gamedev too."*
+The engine's answer was that it is not too hard — it is too wide, and it
+starts in 3D when most first games are 2D. Orion is the fix for both.

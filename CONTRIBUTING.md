@@ -4,8 +4,9 @@ AUTOMATA is a 2D & 3D game engine with a Rust core and Python gameplay
 scripting. This page is the blessed path from a clone to a merged change:
 setup, tests, the shape of a change, review. Where code lives is the
 [contributor map](docs/contributor-map.md); what to build next is in
-[`ROADMAP.md`](ROADMAP.md), [`MAGNUS.md`](MAGNUS.md) and
-[`SAVANT.md`](SAVANT.md).
+[`ROADMAP.md`](ROADMAP.md) and the three standing plans in
+[`docs/projects/`](docs/projects/README.md): [`savant.md`](docs/projects/savant.md),
+[`magnus.md`](docs/projects/magnus.md) and [`orion.md`](docs/projects/orion.md).
 
 ## Setup
 

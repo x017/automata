@@ -1,6 +1,8 @@
 # Save Slots — Design Document
 
-**Status:** proposal — M7, first item; nothing built yet
+**Status:** M7, first item — slice A (envelope, `.bak`, migration table) and slice B
+(game-facing `version`/`on_migrate`, envelopes counted apart) are merged;
+slice C (a picture beside each slot, the Save/Load page) is in progress
 
 MAGNUS M7, first bullet: *"Save-slot versioning and migration."* Slots
 themselves shipped long ago (ROADMAP C3, ✅): `ctx.save` is a JSON dict

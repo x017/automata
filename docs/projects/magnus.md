@@ -1,7 +1,7 @@
 # MAGNUS
 
 The plan for **what to add to the engine**: the capability roadmap that sits
-next to [SAVANT](SAVANT.md) (which is about making what exists cleaner,
+next to [SAVANT](savant.md) (which is about making what exists cleaner,
 faster and easier to maintain and use).
 
 The guiding idea: AUTOMATA's identity is *Python gameplay on a native
@@ -86,7 +86,7 @@ registration/stub mismatch, and `scripts/check_examples_types.py` reports
 
 There's no plugin API today. "Python-first" should include the editor.
 
-Design for review (no code yet): [docs/design/extensions.md](docs/design/extensions.md).
+Design for review (no code yet): [docs/design/extensions.md](../design/extensions.md).
 
 - ✅ An extension API: custom panels, menu items, tools, importers
   (`50a7660`). All four declare; tools and importers run from the
@@ -126,7 +126,10 @@ tools this repo ships.
 
 ## M7. Shipping conveniences
 
-- ⬜ Save-slot versioning and migration (design in `docs/design/saves.md`).
+- 🔨 Save-slot versioning and migration (design in `docs/design/saves.md`):
+  slices A and B merged (envelope + `.bak` + migration table; the game's
+  `version` and `on_migrate`), C in progress (a picture beside each slot,
+  then Oberon's Save/Load page).
 - ⬜ Localization for game text (UI and dialogue).
 - ⬜ An accessibility pass: subtitles, colorblind-safe UI, remappable
   everything.

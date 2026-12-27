@@ -9,7 +9,7 @@ under it. Commits that belong to a track say so (`Savant/S3: split the
 renderer's ...`).
 
 What to *add* to the engine (as opposed to cleaning up what exists) is the
-companion plan, [MAGNUS](MAGNUS.md).
+companion plan, [MAGNUS](magnus.md).
 
 ## Principles
 

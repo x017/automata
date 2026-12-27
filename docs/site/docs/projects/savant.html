@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SAVANT · AUTOMATA docs</title>
+<meta name="description" content="A plan for making AUTOMATA cleaner and more usable: for the people who play and build with it, for the people who contribute, and for the agents that help maintain it.">
+<meta name="theme-color" content="#0a0a09">
+<link rel="preload" href="../../fonts/Doto-900.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../../fonts/DepartureMono-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../../site.css">
+<link rel="stylesheet" href="../_static/docs.css">
+<script>window.DOCS_ROOT = "../";</script>
+<script defer src="../_static/search-index.js"></script>
+<script defer src="../../dither.js"></script>
+<script defer src="../_static/docs.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar">
+  <button class="menu" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="sidebar">
+    <svg viewBox="0 0 7 7" shape-rendering="crispEdges" aria-hidden="true"><path d="M0 1h7v1H0zM0 3h7v1H0zM0 5h7v1H0z" fill="currentColor"/></svg>
+  </button>
+  <a class="brand" href="../../index.html" aria-label="AUTOMATA home">
+    <span class="glider" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>AUTOMATA
+  </a>
+  <a class="brand crumb-link" href="../index.html"><span class="crumb">Docs</span></a>
+  <div class="search" role="search">
+    <svg viewBox="0 0 7 7" shape-rendering="crispEdges" aria-hidden="true"><path d="M1 0h3v1H1zM0 1h1v3H0zM4 1h1v3H4zM1 4h3v1H1zM5 5h1v1H5zM6 6h1v1H6z" fill="currentColor"/></svg>
+    <input id="search" type="search" placeholder="Search docs" autocomplete="off" spellcheck="false" aria-label="Search docs" aria-controls="results" aria-autocomplete="list">
+    <kbd>/</kbd>
+    <ul id="results" role="listbox" hidden></ul>
+  </div>
+  <nav class="topnav" aria-label="Site">
+    <a href="../tutorials/index.html">Tutorials</a>
+    <a href="../api-reference.html">API</a>
+    <a href="../oberon/installing.html">Install</a>
+    <a class="gh" href="https://github.com/x017/automata" rel="noopener">GitHub</a>
+  </nav>
+</header>
+<div class="layout">
+  <nav class="sidebar" id="sidebar" aria-label="Documentation"><div class="nav-group"><h2><span class="n">01</span> Start</h2><ul><li><a href="../index.html">Overview</a></li><li><a href="../getting-started.html">Getting started</a></li><li><a href="../tutorials/first-game.html">Your first game in 30 minutes</a></li><li><a href="../tutorials/index.html">All tutorials</a></li></ul></div><div class="nav-group"><h2><span class="n">02</span> Tutorials</h2><ul><li><a href="../tutorials/first-scene.html">Your first scene</a></li><li><a href="../tutorials/coin-collector.html">Coin collector</a></li><li><a href="../tutorials/third-person-camera.html">Third-person camera</a></li><li><a href="../tutorials/camera-rail.html">Camera rail &amp; intro shot</a></li><li><a href="../tutorials/lighting-and-mood.html">Lighting &amp; mood</a></li><li><a href="../tutorials/oberon-to-python.html">From Oberon to Python</a></li><li><a href="../tutorials/fps.html">A first-person shooter</a></li><li><a href="../tutorials/platformer.html">A 2D platformer</a></li><li><a href="../zero-to-hero.html">Zero to hero (Python)</a></li></ul></div><div class="nav-group"><h2><span class="n">03</span> Oberon</h2><ul><li><a href="../oberon/index.html">Introduction</a></li><li><a href="../oberon/interface.html">The interface</a></li><li><a href="../oberon/installing.html">Installing Oberon</a></li><li><a href="../oberon/command-line.html">The oberon command</a></li><li><a href="../oberon/tools-and-json.html">Tools, JSON &amp; headless runs</a></li><li><a href="../oberon/editor-link.html">The editor link</a></li><li><a href="../oberon/extensions.html">Extensions</a></li><li><a href="../oberon/puck.html">AI assistants (Puck)</a></li><li><a href="../oberon/puck-setup.html">Setting up Puck</a></li><li><a href="../oberon/assistant.html">The Assistant</a></li><li><a href="../oberon/scripting.html">Scripting</a></li><li><a href="../oberon/cameras.html">Cameras</a></li><li><a href="../oberon/graphics.html">Graphics</a></li><li><a href="../oberon/code-editor.html">The code editor</a></li><li><a href="../oberon/ui-editor.html">The UI editor</a></li><li><a href="../oberon/studio.html">Oberon Studio</a></li><li><a href="../oberon/ui-format.html">The UI format</a></li><li><a href="../oberon/materials.html">Materials</a></li><li><a href="../oberon/shaders.html">Custom shaders</a></li><li><a href="../oberon/models.html">Models</a></li><li><a href="../oberon/animation-graphs.html">Animation graphs</a></li><li><a href="../oberon/keyframe-clips.html">Keyframe clips</a></li><li><a href="../oberon/cutscenes.html">Cutscenes</a></li><li><a href="../oberon/attachments-and-ik.html">Attachments &amp; IK</a></li><li><a href="../oberon/ragdolls.html">Ragdolls</a></li><li><a href="../oberon/navigation.html">Navigation</a></li><li><a href="../oberon/ai.html">AI</a></li><li><a href="../oberon/2d.html">2D games</a></li><li><a href="../oberon/blockout.html">Blockout</a></li><li><a href="../oberon/modular-snapping.html">Modular snapping</a></li><li><a href="../oberon/terrain.html">Terrain</a></li><li><a href="../oberon/foliage.html">Grass &amp; foliage</a></li><li><a href="../oberon/prefab-brush.html">Prefab brush</a></li><li><a href="../oberon/audio.html">Audio</a></li><li><a href="../oberon/video.html">Video</a></li><li><a href="../oberon/prefabs-and-attributes.html">Prefabs &amp; attributes</a></li><li><a href="../oberon/multiplayer.html">Multiplayer</a></li><li><a href="../oberon/editor-workflow.html">Editor workflow</a></li><li><a href="../oberon/exporting.html">Exporting your game</a></li><li><a href="../oberon/steam.html">Steam</a></li><li><a href="../oberon/shortcuts.html">Keyboard shortcuts</a></li></ul></div><div class="nav-group"><h2><span class="n">04</span> Python guides</h2><ul><li><a href="../guides/game-loop.html">The game loop</a></li><li><a href="../guides/scenes-and-entities.html">Scenes &amp; entities</a></li><li><a href="../guides/rendering-and-lights.html">Rendering &amp; lights</a></li><li><a href="../guides/grass-and-foliage.html">Grass &amp; foliage</a></li><li><a href="../guides/cameras.html">Cameras</a></li><li><a href="../guides/input.html">Input</a></li><li><a href="../guides/touch-controls.html">Touch controls</a></li><li><a href="../guides/physics.html">Physics</a></li><li><a href="../guides/events-and-resources.html">Events &amp; resources</a></li><li><a href="../guides/oop-style.html">OOP style</a></li><li><a href="../guides/scene-files.html">Scene files</a></li><li><a href="../guides/world-streaming.html">Big worlds</a></li><li><a href="../guides/bigger-games.html">Bigger games</a></li><li><a href="../guides/gameplay.html">Gameplay blocks</a></li><li><a href="../guides/project-structure.html">Project structure</a></li><li><a href="../guides/testing.html">Testing</a></li><li><a href="../guides/performance.html">Performance</a></li></ul></div><div class="nav-group"><h2><span class="n">05</span> Reference</h2><ul><li><a href="../api-reference.html">API reference</a></li><li><a href="../cookbook.html">Cookbook</a></li></ul></div><div class="nav-group"><h2><span class="n">06</span> Engine</h2><ul><li><a href="../engine/architecture.html">Architecture</a></li><li><a href="../engine/development.html">Development</a></li><li><a href="../engine/contributor-map.html">Contributor map</a></li><li><a href="../engine/api.html">API design</a></li><li><a href="../engine/oberon-design.html">Oberon design</a></li><li><a href="../engine/saves-design.html">Saves design</a></li></ul></div><div class="nav-group"><h2><span class="n">07</span> Projects</h2><ul><li><a href="index.html">The three plans</a></li><li><a href="savant.html" aria-current="page">Savant: cleanup</a></li><li><a href="magnus.html">Magnus: additions</a></li><li><a href="orion.html">Orion: teaching</a></li></ul></div></nav>
+  <main id="content" class="article">
+    <p class="label crumbs"><span class="n">07</span> Projects</p>
+    <article class="prose">
+<h1>SAVANT</h1>
+<p>A plan for making AUTOMATA <strong>cleaner and more usable</strong>: for the people who
+play and build with it, for the people who contribute, and for the agents
+that help maintain it.</p>
+<p><em>Savant</em> is both this roadmap and the working label for the changes made
+under it. Commits that belong to a track say so (`Savant/S3: split the
+renderer's ...`).</p>
+<p>What to <em>add</em> to the engine (as opposed to cleaning up what exists) is the
+companion plan, <a href="magnus.html">MAGNUS</a>.</p>
+<h2 id="principles">Principles<a class="anchor" href="#principles" aria-label="Link to this section">#</a></h2>
+<ol><li><strong>Legible over clever.</strong> A stranger (or a fresh AI session) should find
+where something lives without reading the whole tree.</li><li><strong>One blessed path per task.</strong> One way to set up, one way to test, one
+way to add a scripting API. Alternatives are documented as alternatives.</li><li><strong>Conventions live outside heads.</strong> Written once in a doc, enforced by
+a test or a lint where possible.</li><li><strong>Measure before optimizing.</strong> A change to speed keeps its before/after.</li><li><strong>Small, reversible steps.</strong> Each item ships on its own and keeps the
+suites green.</li></ol>
+<h2 id="status">Status<a class="anchor" href="#status" aria-label="Link to this section">#</a></h2>
+<p>⬜ not started · 🔨 in progress · ✅ done</p>
+<hr>
+<h2 id="s1-legibility-say-what-this-is-and-where-things-are">S1. Legibility: say what this is and where things are<a class="anchor" href="#s1-legibility-say-what-this-is-and-where-things-are" aria-label="Link to this section">#</a></h2>
+<ul><li>✅ A README pitch (what it is, who it's for, why it) and a feature
+maturity table.</li><li>✅ <code>CONTRIBUTING.md</code>: setup, test, the shape of a change, review.</li><li>✅ A <strong>contributor map</strong>: Python API vs PyO3 bridge vs engine crate vs
+editor; "where do I change the hit volume API?" answered in one page
+(<code>docs/contributor-map.md</code>, with the nine-step hit-volume walk-through
+as the worked example).</li><li>⬜ "Add a scripting API" how-to (the Rust + <code>.pyi</code> + <code>script_api.py</code>
+path, so the two sides don't drift).</li><li>✅ <code>AGENTS.md</code>: how an AI agent should work here (layering, the
+Python↔Rust boundary, test commands, do-not-touch areas). The audience is
+vibe coders; <code>llms.txt</code> teaches agents to <em>read</em> the docs, this teaches
+them to <em>work</em> in the repo.</li><li>⬜ Refresh <code>docs/architecture.md</code> against the code.</li></ul>
+<p><strong>Done when:</strong> a new contributor can go from clone to a green test run and
+a merged-shaped change using the docs alone.</p>
+<h2 id="s2-setup-and-tooling">S2. Setup and tooling<a class="anchor" href="#s2-setup-and-tooling" aria-label="Link to this section">#</a></h2>
+<ul><li>✅ <code>scripts/install-dev.sh</code>: <code>oberon</code>, <code>automata-cli</code> and <code>automata</code> on
+PATH, an Oberon desktop entry, and a managed <code>.venv</code>.</li><li>✅ <code>automata</code> dev command: <code>venv info|shell|update|...</code>, <code>python</code>, <code>pip</code>,
+<code>build</code>, <code>test</code>, <code>check</code>, <code>doctor</code>.</li><li>⬜ A version-skew guard: the running Python module and the checkout
+disagreeing is reported, not silent.</li><li>✅ One documented, minimal test command for each suite (Rust, Python,
+example games) — the table in <code>CONTRIBUTING.md</code>.</li></ul>
+<p><strong>Done when:</strong> <code>git clone &amp;&amp; scripts/install-dev.sh &amp;&amp; automata test</code> is
+the whole story.</p>
+<h2 id="s3-maintainability-keep-the-tree-navigable">S3. Maintainability: keep the tree navigable<a class="anchor" href="#s3-maintainability-keep-the-tree-navigable" aria-label="Link to this section">#</a></h2>
+<ul><li>⬜ Split the god-files, one at a time, no behaviour change:
+<code>automata-renderer/src/renderer.rs</code> (7k), <code>oberon/src/play.rs</code>,
+<code>oberon/src/doc.rs</code>, <code>automata-cli/src/lib.rs</code>.</li><li>⬜ One error convention: where typed errors (<code>thiserror</code>) belong and
+where a <code>String</code>/<code>PyErr</code> boundary is right, then align crate by crate.</li><li>⬜ A drift guard for the Rust↔Python surface (conformance tests that
+fail when a bound API isn't in <code>_core.pyi</code> / <code>script_api.py</code>).</li><li>⬜ A module-size budget (soft, reported) so new monoliths are noticed.</li></ul>
+<p><strong>Done when:</strong> no file needs a map to navigate, and a PyO3 change can't
+silently leave Python behind.</p>
+<h2 id="s4-performance-know-the-numbers-fix-the-obvious">S4. Performance: know the numbers, fix the obvious<a class="anchor" href="#s4-performance-know-the-numbers-fix-the-obvious" aria-label="Link to this section">#</a></h2>
+<ul><li>⬜ A benchmark harness (headless frame timings per example, startup,
+memory) with a checked-in baseline.</li><li>⬜ Fix known naive paths: <code>Scene::despawn_recursive</code> (O(n²)), script-host
+passes that walk every entity, per-frame allocations in hot loops.</li><li>⬜ Regression checks in CI against the baseline.</li><li>⬜ Keep <code>docs/wiki/guides/performance.md</code> in step with the numbers.</li></ul>
+<p><strong>Done when:</strong> a performance change shows before/after, and CI notices a
+10% regression.</p>
+<h2 id="s5-public-launch-earn-trust">S5. Public launch: earn trust<a class="anchor" href="#s5-public-launch-earn-trust" aria-label="Link to this section">#</a></h2>
+<ul><li>⬜ Issue and PR templates, labels, and a curated good-first-issue list.</li><li>⬜ A stability policy: what's frozen at 0.x, how deprecations work.</li><li>⬜ FAQ: license, platforms actually tested, support expectations, and
+the project's origin in its own words.</li><li>⬜ Platform matrix (what runs where, what CI proves).</li><li>⬜ Showcase of the example games; a roadmap page that matches reality.</li><li>⬜ The trust files: <code>CODE_OF_CONDUCT.md</code>, <code>SECURITY.md</code> (private
+disclosure), and <code>GOVERNANCE.md</code> / <code>MAINTAINERS.md</code>.</li></ul>
+<p><strong>Done when:</strong> a stranger can answer "what is it, can I trust it, will it
+run, who fixes it" from the repo alone.</p>
+<h2 id="s6-integration-main-stays-the-trunk">S6. Integration: main stays the trunk<a class="anchor" href="#s6-integration-main-stays-the-trunk" aria-label="Link to this section">#</a></h2>
+<p>A long-lived branch is the most expensive maintainability habit there is:
+it hides the real state from newcomers (they see <code>main</code>), makes every
+merge bigger, and turns "done" into "done somewhere". This branch alone is
+366 commits ahead of <code>origin/main</code>; that is a backlog, not a workspace.</p>
+<ul><li>⬜ Merge finished work to <code>main</code> in small batches (weekly at most):
+green CI is the only gate.</li><li>⬜ Unfinished work behind feature flags or in short-lived branches, not
+in a month-long one.</li><li>⬜ Branch protection on <code>main</code>: required checks, no direct pushes.</li><li>⬜ A release cadence: tag from <code>main</code>, changelog written per release.</li><li>⬜ Rebase or merge <code>main</code> into working branches daily.</li></ul>
+<p><strong>Done when:</strong> <code>main</code> is what people run, and no branch is older than a
+week.</p>
+<h2 id="s7-learn-the-0-to-100-tutorial">S7. Learn: the 0-to-100 tutorial<a class="anchor" href="#s7-learn-the-0-to-100-tutorial" aria-label="Link to this section">#</a></h2>
+<p>A guided path that takes someone from "I installed it" to "I shipped a
+game", with a runnable example per chapter. The tone: build something
+small, then make it beautiful.</p>
+<p>The curriculum, in order:</p>
+<ol><li><strong>Install and look around</strong>: Oberon, a new project, the viewport.</li><li><strong>The scene</strong>: entities, transforms, primitives, materials, lights.</li><li><strong>Prefabs and attributes</strong>: one machine, many instances.</li><li><strong>Your first script</strong>: <code>start</code> / <code>update</code>, input, state, a moving cube.</li><li><strong>Physics</strong>: colliders, a character controller, a jump.</li><li><strong>Combat</strong>: hit volumes, a blade, projectiles from a prefab.</li><li><strong>Animation</strong>: clips, events, a state machine, root motion.</li><li><strong>A custom particle system</strong>: the worked example below.</li><li><strong>UI</strong>: a HUD in Oberon Studio, world panels, focus and screens.</li><li><strong>Sound and music</strong>.</li><li><strong>Waves, score and a boss</strong>: the structure of a small action game
+(<code>examples/oberon/machine_requiem</code> is the reference).</li><li><strong>Saves and settings</strong>.</li><li><strong>Debugging and performance</strong>: the profiler habits, headless runs.</li><li><strong>Ship it</strong>: export to desktop, web and Android.</li></ol>
+<p>The custom particle example (chapter 8) walks through: the preset vs a
+<code>.particles</code> file, every field (lifetime, size, colour over life, speed,
+gravity, spread, rate, burst), emitting from a script with
+<code>ctx.particles.burst</code>, attaching an emitter to an entity, and tuning a
+signature effect (a sword trail, a summoning ring) until it looks right.</p>
+<ul><li>⬜ Each chapter: a wiki page, a runnable <code>examples/</code> project, and a test
+that runs it headless.</li><li>⬜ One "finished game" tutorial that ties the chapters together.</li></ul>
+<p><strong>Done when:</strong> someone who has never used AUTOMATA can follow the path and
+end with a game they built and exported.</p>
+<h2 id="s8-hygiene-and-robustness">S8. Hygiene and robustness<a class="anchor" href="#s8-hygiene-and-robustness" aria-label="Link to this section">#</a></h2>
+<ul><li>⬜ <strong>Repo weight.</strong> <code>.git</code> is over 8 GB (a 4 GiB pack from committed
+binaries: <code>game.apk</code>, regenerated docs, models) - a public-clone blocker.
+Going forward: <code>.gitattributes</code> / LFS for binaries and a check that CI
+artifacts aren't committed. Before launch: documented shallow clone, and
+a one-time history cleanup (git-filter-repo) with the maintainer's sign-off.</li><li>⬜ <strong>Parser robustness.</strong> Fuzz or property tests for the user-supplied
+formats (RON scenes, UI JSON, prefabs, glTF), and an error story that
+names the file, line and field.</li><li>⬜ <strong>Supply chain.</strong> <code>cargo-deny</code> (licenses, bans, advisories) and
+<code>cargo-audit</code> in CI, plus a dependency-review policy.</li><li>⬜ <strong>Save compatibility.</strong> A versioning and migration policy for save
+files and settings.</li><li>⬜ <strong>Accessibility and i18n.</strong> A note on what's supported (the renderer
+does bidi; fonts and UI scaling exist) and what isn't yet.</li><li>⬜ <strong>Platform parity.</strong> macOS editor download (currently source only).</li></ul>
+<p><strong>Done when:</strong> a stranger can clone quickly, feed the engine a broken file
+safely, and know what's supported where.</p>
+<hr>
+<h2 id="first-cut">First cut<a class="anchor" href="#first-cut" aria-label="Link to this section">#</a></h2>
+<p>S1 and S2 are mostly done. The order I'd take: <strong>S1's contributor map +
+<code>CONTRIBUTING.md</code></strong>, then <strong>S6 (get <code>main</code> current)</strong>, then the first
+tutorial chapters of <strong>S7</strong>, then S3 splits and S4 measurements, with S8's
+repo-weight and parser work before any public launch, and S5 as the launch
+checklist.</p>
+<p>A note on perfectionism, since it's the reason <code>main</code> is four weeks behind:
+every track above has a <em>done-when</em> line on purpose. The job is not to make
+each thing perfect before it ships; it's to define what done means, ship it,
+and let the next iteration raise the bar. Polish in the open beats polish
+in a branch nobody can see.</p>
+    </article>
+    <footer class="pager"><a class="prev" href="index.html"><small>Previous</small>The three plans</a><a class="next" href="magnus.html"><small>Next</small>Magnus: additions</a></footer>
+    <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/projects/savant.md" rel="noopener">Edit this page on GitHub</a></p>
+  </main>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#principles">Principles</a></li><li class="l2"><a href="#status">Status</a></li><li class="l2"><a href="#s1-legibility-say-what-this-is-and-where-things-are">S1. Legibility: say what this is and where things are</a></li><li class="l2"><a href="#s2-setup-and-tooling">S2. Setup and tooling</a></li><li class="l2"><a href="#s3-maintainability-keep-the-tree-navigable">S3. Maintainability: keep the tree navigable</a></li><li class="l2"><a href="#s4-performance-know-the-numbers-fix-the-obvious">S4. Performance: know the numbers, fix the obvious</a></li><li class="l2"><a href="#s5-public-launch-earn-trust">S5. Public launch: earn trust</a></li><li class="l2"><a href="#s6-integration-main-stays-the-trunk">S6. Integration: main stays the trunk</a></li><li class="l2"><a href="#s7-learn-the-0-to-100-tutorial">S7. Learn: the 0-to-100 tutorial</a></li><li class="l2"><a href="#s8-hygiene-and-robustness">S8. Hygiene and robustness</a></li><li class="l2"><a href="#first-cut">First cut</a></li></ul></nav></aside>
+</div>
+</body>
+</html>
