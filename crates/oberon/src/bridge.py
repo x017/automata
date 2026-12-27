@@ -655,7 +655,7 @@ class BridgeBackend(api.Backend):
         self.bodies = None  # {"gravity", "n", "n2"}: the physics worlds, from each frame
         self.body_ops = []  # ctx.physics' pushes and gravity, sent back with the reply
 
-    def save_picture(self, path: str, size: Any) -> bool:
+    def save_picture(self, path, size):
         """A save slot's picture: Oberon draws this play frame small once the
         frame is done (it owns the renderer), so the file lands a moment
         after the save."""
