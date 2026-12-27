@@ -650,6 +650,13 @@ fn run_python_frame(
     if let Some(quality) = frame.graphics {
         ctx.world_state_mut().set_graphics_quality(quality);
     }
+    if !frame.pictures.is_empty() {
+        let pictures = std::mem::take(&mut frame.pictures);
+        let world = ctx.world_state_mut();
+        for path in pictures {
+            world.save_picture(path);
+        }
+    }
     if !frame.items.is_empty() {
         let sprites = ctx
             .renderer()

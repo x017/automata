@@ -506,6 +506,31 @@ def test_an_at_game_gets_ctx_save_and_settings(tmp_path):
     assert json.loads((folder / "settings.json").read_text())["volume"] == 0.3
 
 
+def test_the_engine_driver_pictures_frames_only_when_it_has_a_window():
+    from automata import scripting
+
+    class _Screen:
+        def __init__(self):
+            self.pictures = []
+
+        def save_picture(self, path):
+            self.pictures.append(path)
+
+    class _Ctx:
+        def __init__(self):
+            self.screen = _Screen()
+
+    backend = scripting._EngineBackend(".")
+    backend.ctx = _Ctx()
+    # Headless: no frame is drawn, so the slot keeps no picture.
+    assert backend.save_picture("/tmp/slot.png", api.THUMBNAIL_SIZE) is False
+    assert backend.ctx.screen.pictures == []
+    # Windowed: the request goes to the frame, which the runtime draws small.
+    backend.pictures = True
+    assert backend.save_picture("/tmp/slot.png", api.THUMBNAIL_SIZE) is True
+    assert backend.ctx.screen.pictures == ["/tmp/slot.png"]
+
+
 def test_a_slot_written_with_a_frame_gets_a_picture_beside_it(tmp_path):
     host, _, recs = _host(tmp_path, backend=_Backend(picture=True))
     host.ctx.save["coins"] = 1

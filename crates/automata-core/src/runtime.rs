@@ -331,6 +331,10 @@ impl<F: FnMut(&mut AppContext<'_>)> Host for Runtime<'_, F> {
     fn render(&mut self) -> Result<()> {
         if let Some(renderer) = &mut self.state.renderer {
             renderer.render(&self.state.draw)?;
+            // Save slots' pictures: the frame that saved, drawn small on the
+            // same renderer before the list is cleared.
+            let pictures = self.world.take_pictures();
+            crate::picture::write_all(renderer, &self.state.draw, &pictures);
             self.state.draw.clear();
         }
         Ok(())

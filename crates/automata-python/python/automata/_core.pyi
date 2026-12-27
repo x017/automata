@@ -3722,6 +3722,14 @@ class Screen:
     def lock_cursor(self, locked: bool = True) -> Any:
         """Locks (hides and captures) the cursor, or releases it."""
         ...
+
+    def save_picture(self, path: str) -> None:
+        """Asks for a picture of this frame, saved to `path` once it is drawn.
+
+        This is what a save slot keeps beside it (`SaveSlot.thumbnail`); the
+        save layer calls it, so a game does not have to.
+        """
+        ...
     @property
     def graphics(self) -> str: ...
     def set_graphics(self, quality: str) -> None:
