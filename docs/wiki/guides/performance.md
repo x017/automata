@@ -193,11 +193,25 @@ python scripts/bench.py compare     # measure, compare, exit 1 on a regression
 
 The numbers are compared after **dividing the machine out**: each side
 carries its `calibration`, so a runner twice as slow expects timings twice
-as large. Memory isn't divided (it doesn't follow CPU speed). A metric
-counted as more than **10%** slower fails — with half a millisecond (5 MB
-for memory) of slack, since a 2 ms metric can't be watched to the last
-microsecond — and a suspected regression is measured once more before it
-counts, because CI machines have busy neighbours.
+as large. Memory isn't divided (it doesn't follow CPU speed).
+
+The gate is **10%**, with more slack where the calibration can't model the
+metric — it is a loop of pure Python, and not everything is:
+
+| Class | Gate | Why |
+|---|---|---|
+| `frame.scripts.*` | 10% | scripts and the syncing around them: the same kind of work as the calibration |
+| `frame.level.*`, `frame.example.*` | 15% | nine in ten entities are still crates, and the examples are whole games: more of the frame is fixed engine cost |
+| `frame.physics.*` | 20% | the physics step is Rust, which follows the CPU differently from a Python loop |
+| `startup.*` | 25% | process start and imports are the loader's work, hardly the CPU's |
+| `memory.*` | 10% | never divided by the calibration |
+
+Under each of those there is also half a millisecond (5 MB for memory) of
+slack, so a 2 ms metric isn't watched to the last microsecond, and a
+suspected regression is measured once more before it counts, because CI
+machines have busy neighbours. Two runner CPUs that differ by 40% in the
+calibration loop land within these gates; that is why they are what they
+are.
 
 A change that makes one of these slower on purpose (a nicer default, a
 safer path) has to say so by recording the new numbers in the same commit:

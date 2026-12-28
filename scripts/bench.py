@@ -67,6 +67,20 @@ PARTS = ("memory", "frames", "examples", "startup")
 FRAMES = 90
 WARMUP = 30
 TOLERANCE = 0.10
+# How much of each metric this machine's Python loop actually models. The
+# calibration is steady-state Python; the physics step is Rust, start-up is
+# mostly the loader, and a level is nine tenths crates that cost the engine
+# the same on any CPU. Rather than pretend one factor covers all of them,
+# each class gets the slack its model deserves — the 10% gate is where the
+# model holds.
+SLACK = (
+    ("frame.scripts.", 1.0),
+    ("frame.level.", 1.5),
+    ("frame.physics.", 2.0),
+    ("frame.example.", 1.5),
+    ("startup.", 2.5),
+    ("memory.", 1.0),
+)
 # Below this a difference is noise, not a regression: ms for timings, MB
 # for memory, which doesn't follow the machine's speed at all.
 FLOOR_MS = 0.5
@@ -295,6 +309,14 @@ def comparable(baseline):
     return True
 
 
+def slack(name, tolerance):
+    """The tolerance for ``name``: its class's multiplier of the base."""
+    for prefix, times in SLACK:
+        if name.startswith(prefix):
+            return tolerance * times
+    return tolerance
+
+
 def compare(baseline, measured, tolerance=TOLERANCE):
     """``[(name, expected, actual, ratio, verdict)]``, machine divided out."""
     base_cal = baseline.get("calibration_ms") or 0.0
@@ -309,8 +331,9 @@ def compare(baseline, measured, tolerance=TOLERANCE):
             continue
         ratio = actual / expected if expected > 0 else 1.0
         floor = FLOOR_MB if is_memory(name) else FLOOR_MS
-        slower = ratio > 1 + tolerance and actual - expected > floor
-        faster = ratio < 1 - tolerance and expected - actual > floor
+        allowed = slack(name, tolerance)
+        slower = ratio > 1 + allowed and actual - expected > floor
+        faster = ratio < 1 - allowed and expected - actual > floor
         verdict = "fail" if slower else "faster" if faster else "ok"
         rows.append((name, expected, actual, ratio, verdict))
     for name in measured["metrics"]:

@@ -155,11 +155,16 @@ this and compares:</p>
 <div class="codeblock" data-lang="sh"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>python scripts/bench.py compare     # measure, compare, exit 1 on a regression</code></pre></div>
 <p>The numbers are compared after <strong>dividing the machine out</strong>: each side
 carries its <code>calibration</code>, so a runner twice as slow expects timings twice
-as large. Memory isn't divided (it doesn't follow CPU speed). A metric
-counted as more than <strong>10%</strong> slower fails — with half a millisecond (5 MB
-for memory) of slack, since a 2 ms metric can't be watched to the last
-microsecond — and a suspected regression is measured once more before it
-counts, because CI machines have busy neighbours.</p>
+as large. Memory isn't divided (it doesn't follow CPU speed).</p>
+<p>The gate is <strong>10%</strong>, with more slack where the calibration can't model the
+metric — it is a loop of pure Python, and not everything is:</p>
+<div class="table"><table><thead><tr><th>Class</th><th>Gate</th><th>Why</th></tr></thead><tbody><tr><td><code>frame.scripts.*</code></td><td>10%</td><td>scripts and the syncing around them: the same kind of work as the calibration</td></tr><tr><td><code>frame.level.*</code>, <code>frame.example.*</code></td><td>15%</td><td>nine in ten entities are still crates, and the examples are whole games: more of the frame is fixed engine cost</td></tr><tr><td><code>frame.physics.*</code></td><td>20%</td><td>the physics step is Rust, which follows the CPU differently from a Python loop</td></tr><tr><td><code>startup.*</code></td><td>25%</td><td>process start and imports are the loader's work, hardly the CPU's</td></tr><tr><td><code>memory.*</code></td><td>10%</td><td>never divided by the calibration</td></tr></tbody></table></div>
+<p>Under each of those there is also half a millisecond (5 MB for memory) of
+slack, so a 2 ms metric isn't watched to the last microsecond, and a
+suspected regression is measured once more before it counts, because CI
+machines have busy neighbours. Two runner CPUs that differ by 40% in the
+calibration loop land within these gates; that is why they are what they
+are.</p>
 <p>A change that makes one of these slower on purpose (a nicer default, a
 safer path) has to say so by recording the new numbers in the same commit:</p>
 <div class="codeblock" data-lang="sh"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>python scripts/bench.py record      # measure on this machine and rewrite the baseline</code></pre></div>
