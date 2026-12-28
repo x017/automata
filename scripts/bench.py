@@ -78,15 +78,17 @@ FLOOR_MS = 0.5
 FLOOR_MB = 5.0
 # Per class: is it divided by the calibration at all, how much slack does
 # the model deserve, what counts as noise, and what is it measured in. The
-# calibration is steady-state Python; the physics step is Rust, start-up is
-# mostly the loader, and a level is nine tenths crates that cost the engine
-# the same on any CPU. Rather than pretend one factor covers all of them,
-# each class gets what its model deserves — 10% is where the model holds.
+# calibration is a tight Python loop, the most interpreter-bound thing there
+# is, while a frame mixes that work with C and Rust: across three runner CPUs
+# the same code came out 0.86 to 1.19 times the calibrated expectation for
+# the scripts scenes and 0.73 to 1.19 for physics. The slack is what that
+# measured spread needs. 10% stays where the numbers are machine-independent
+# (memory, the module count) and for a machine you recorded yourself.
 CLASSES = (
     # prefix, scaled?, slack ×, floor, unit
-    ("frame.scripts.", True, 1.0, FLOOR_MS, "ms"),
+    ("frame.scripts.", True, 1.5, FLOOR_MS, "ms"),
     ("frame.level.", True, 1.5, FLOOR_MS, "ms"),
-    ("frame.physics.", True, 2.0, FLOOR_MS, "ms"),
+    ("frame.physics.", True, 3.0, FLOOR_MS, "ms"),
     ("frame.example.", True, 1.5, FLOOR_MS, "ms"),
     ("memory.", False, 1.0, FLOOR_MB, "MB"),
     ("startup.modules", False, 0.10, 3.0, "modules"),

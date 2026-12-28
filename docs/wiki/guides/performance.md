@@ -201,9 +201,9 @@ metric — it is a loop of pure Python, and not everything is:
 
 | Class | Gate | Why |
 |---|---|---|
-| `frame.scripts.*` | 10% | scripts and the syncing around them: the same kind of work as the calibration |
+| `frame.scripts.*` | 15% | scripts and the syncing around them: the closest to the calibration's own work, but a frame also holds C and Rust |
 | `frame.level.*`, `frame.example.*` | 15% | nine in ten entities are still crates, and the examples are whole games: more of the frame is fixed engine cost |
-| `frame.physics.*` | 20% | the physics step is Rust, which follows the CPU differently from a Python loop |
+| `frame.physics.*` | 30% | the physics step is Rust, which follows the CPU least like a Python loop |
 | `startup.import`, `startup.first_frame` | only fails at **double** | interpreter start is the loader's work: two runner CPUs with the same OS and Python time it 44 ms and 65 ms on the same code |
 | `startup.modules` | 10% | a count, so the same on every machine: a heavy new import is caught however fast the runner is |
 | `memory.*` | 10% | never divided by the calibration |
@@ -214,9 +214,15 @@ watched to the last microsecond, and a suspected regression is measured
 once more before it counts, because CI machines have busy neighbours.
 
 The gates are what they are because of what was measured, not copied from a
-blog: two runner CPUs that differ by 83% in the calibration loop differ by
-4% in the scripts scene, 11% in physics and 50% in start-up, which is
-exactly the order of the slack above.
+blog. Three runner CPUs differed by up to 83% in the calibration loop, by
+14% in the scripts scenes, by 19% in physics and by 50% in start-up on the
+same code — the calibration loop is the most interpreter-bound work there
+is, and a frame is not. That is why the slack follows the class.
+
+**On your own machine the gate is tighter than CI's**, and worth more:
+`record` a baseline there, and a run-to-run difference of 5% means what it
+says — no runner CPU lottery, no division to do. CI's numbers are for
+noticing that a change cost something, not for comparing hardware.
 
 A change that makes one of these slower on purpose (a nicer default, a
 safer path) has to say so by recording the new numbers in the same commit:

@@ -158,15 +158,20 @@ carries its <code>calibration</code>, so a runner twice as slow expects timings 
 as large. Memory isn't divided (it doesn't follow CPU speed).</p>
 <p>The gate is <strong>10%</strong>, with more slack where the calibration can't model the
 metric — it is a loop of pure Python, and not everything is:</p>
-<div class="table"><table><thead><tr><th>Class</th><th>Gate</th><th>Why</th></tr></thead><tbody><tr><td><code>frame.scripts.*</code></td><td>10%</td><td>scripts and the syncing around them: the same kind of work as the calibration</td></tr><tr><td><code>frame.level.*</code>, <code>frame.example.*</code></td><td>15%</td><td>nine in ten entities are still crates, and the examples are whole games: more of the frame is fixed engine cost</td></tr><tr><td><code>frame.physics.*</code></td><td>20%</td><td>the physics step is Rust, which follows the CPU differently from a Python loop</td></tr><tr><td><code>startup.import</code>, <code>startup.first_frame</code></td><td>only fails at <strong>double</strong></td><td>interpreter start is the loader's work: two runner CPUs with the same OS and Python time it 44 ms and 65 ms on the same code</td></tr><tr><td><code>startup.modules</code></td><td>10%</td><td>a count, so the same on every machine: a heavy new import is caught however fast the runner is</td></tr><tr><td><code>memory.*</code></td><td>10%</td><td>never divided by the calibration</td></tr></tbody></table></div>
+<div class="table"><table><thead><tr><th>Class</th><th>Gate</th><th>Why</th></tr></thead><tbody><tr><td><code>frame.scripts.*</code></td><td>15%</td><td>scripts and the syncing around them: the closest to the calibration's own work, but a frame also holds C and Rust</td></tr><tr><td><code>frame.level.*</code>, <code>frame.example.*</code></td><td>15%</td><td>nine in ten entities are still crates, and the examples are whole games: more of the frame is fixed engine cost</td></tr><tr><td><code>frame.physics.*</code></td><td>30%</td><td>the physics step is Rust, which follows the CPU least like a Python loop</td></tr><tr><td><code>startup.import</code>, <code>startup.first_frame</code></td><td>only fails at <strong>double</strong></td><td>interpreter start is the loader's work: two runner CPUs with the same OS and Python time it 44 ms and 65 ms on the same code</td></tr><tr><td><code>startup.modules</code></td><td>10%</td><td>a count, so the same on every machine: a heavy new import is caught however fast the runner is</td></tr><tr><td><code>memory.*</code></td><td>10%</td><td>never divided by the calibration</td></tr></tbody></table></div>
 <p>Under each of those there is also half a millisecond (5 MB for memory,
 three modules for the module count) of slack, so a 2 ms metric isn't
 watched to the last microsecond, and a suspected regression is measured
 once more before it counts, because CI machines have busy neighbours.</p>
 <p>The gates are what they are because of what was measured, not copied from a
-blog: two runner CPUs that differ by 83% in the calibration loop differ by
-4% in the scripts scene, 11% in physics and 50% in start-up, which is
-exactly the order of the slack above.</p>
+blog. Three runner CPUs differed by up to 83% in the calibration loop, by
+14% in the scripts scenes, by 19% in physics and by 50% in start-up on the
+same code — the calibration loop is the most interpreter-bound work there
+is, and a frame is not. That is why the slack follows the class.</p>
+<p><strong>On your own machine the gate is tighter than CI's</strong>, and worth more:
+<code>record</code> a baseline there, and a run-to-run difference of 5% means what it
+says — no runner CPU lottery, no division to do. CI's numbers are for
+noticing that a change cost something, not for comparing hardware.</p>
 <p>A change that makes one of these slower on purpose (a nicer default, a
 safer path) has to say so by recording the new numbers in the same commit:</p>
 <div class="codeblock" data-lang="sh"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>python scripts/bench.py record      # measure on this machine and rewrite the baseline</code></pre></div>
