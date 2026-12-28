@@ -4556,7 +4556,10 @@ mod tests {
             renderer.render_offscreen(&draw, &target);
             seen.push(center_pixel(&read_pixels(&renderer, &target, size), size)[0]);
         }
-        assert!(seen.iter().all(|red| *red > 100), "a resolved frame: {seen:?}");
+        assert!(
+            seen.iter().all(|red| *red > 100),
+            "a resolved frame: {seen:?}"
+        );
         assert!(
             seen.windows(2).all(|pair| pair[0].abs_diff(pair[1]) <= 3),
             "the image holds: {seen:?}"
