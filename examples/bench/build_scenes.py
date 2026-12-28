@@ -11,6 +11,9 @@ Three kinds of scene, each at every size:
 * ``level-N``: what most games look like: N entities, nine in ten of them
   crates that stand still (a collider, no script) and one in ten a
   scripted walker among them.
+* ``static-N``: one scripted cube among N-1 crates. Nothing moves, so the
+  row is what the engine costs per entity per frame with no gameplay work
+  on top: the scene view, the transform pass and the physics sync.
 
 Every scripted entity runs ``bench.py`` and casts a ray at a ground
 collider each frame. Each project folder holds the scene (``bench.ron``), the script and
@@ -27,7 +30,7 @@ import automata as at
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SIZES = (100, 1000, 5000)
-KINDS = ("scripts", "physics", "level")
+KINDS = ("scripts", "physics", "level", "static")
 SPACING = 2.0
 
 BUILD_RON = """// Export settings for the benchmark scene (examples/bench/run.py).
@@ -46,7 +49,8 @@ BuildConfig(
 
 
 def build(kind, count):
-    """The scene for ``kind`` ("scripts", "physics" or "level") with ``count`` entities."""
+    """The scene for ``kind`` ("scripts", "physics", "level" or "static")
+    with ``count`` entities."""
     scene = at.Scene()
     side = math.ceil(math.sqrt(count))
     extent = side * SPACING
@@ -72,6 +76,14 @@ def build(kind, count):
         x = (col - side / 2) * SPACING
         z = (row - side / 2) * SPACING
         entity = at.Entity(f"Unit {i}")
+        if kind == "static" and i:
+            # Everything but the first entity stands still and runs nothing.
+            crate = at.Entity(f"Crate {i}")
+            crate.add(at.Transform(position=(x, 0.4, z)))
+            crate.add(at.MeshRenderer.cube(0.8, (0.6, 0.45, 0.3, 1.0)))
+            crate.add(at.Collider3D.cuboid(0.8, 0.8, 0.8))
+            scene.add(crate)
+            continue
         if kind == "level" and i % 10:
             # A crate: it stands still and runs nothing.
             entity = at.Entity(f"Crate {i}")

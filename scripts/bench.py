@@ -63,7 +63,7 @@ BENCH = os.path.join(ROOT, "examples", "bench")
 BASELINE = os.path.join(ROOT, "benchmarks", "baseline.json")
 sys.path.insert(0, BENCH)
 
-KINDS = ("scripts", "physics", "level")
+KINDS = ("scripts", "physics", "level", "static")
 SIZES = (100, 1000)
 # The four examples CI already runs headless (they need no window and no
 # input), so they double as a check that a real game still starts.
@@ -88,6 +88,7 @@ CLASSES = (
     # prefix, scaled?, slack ×, floor, unit
     ("frame.scripts.", True, 1.5, FLOOR_MS, "ms"),
     ("frame.level.", True, 1.5, FLOOR_MS, "ms"),
+    ("frame.static.", True, 1.5, FLOOR_MS, "ms"),
     ("frame.physics.", True, 3.0, FLOOR_MS, "ms"),
     ("frame.example.", True, 1.5, FLOOR_MS, "ms"),
     ("memory.", False, 1.0, FLOOR_MB, "MB"),
