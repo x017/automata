@@ -22,6 +22,8 @@
   "frame.physics.1000": 22.112798500018016,
   "frame.scripts.100": 0.9283200000140823,
   "frame.scripts.1000": 8.497078000004876,
+  "frame.static.100": 0.338,
+  "frame.static.1000": 2.383,
   "memory.peak_frame": 61.171875,
   "startup.first_frame": 51.26399899995704,
   "startup.import": 44.23257700000249,
