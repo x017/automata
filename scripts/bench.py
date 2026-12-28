@@ -367,6 +367,12 @@ def publish(text, title):
     if summary:
         with open(summary, "a", encoding="utf-8") as f:
             f.write(f"## {title}\n\n{text}\n")
+    # On GitHub the table also becomes annotations on the run, so the numbers
+    # can be read back from the API (the logs and the artifacts can't be).
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        for line in text.splitlines():
+            if line.strip() and not line.startswith("|---"):
+                print(f"::notice title={title}::{line}")
 
 
 def write_json(path, data):
