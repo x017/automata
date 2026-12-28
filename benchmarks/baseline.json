@@ -1,0 +1,36 @@
+{
+ "calibration_loops": 4000000,
+ "calibration_ms": 288.0353399999649,
+ "calibration_rounds": 7,
+ "date": "2026-12-28",
+ "format": "automata-bench",
+ "machine": {
+  "cores": 4,
+  "cpu": "AMD EPYC 7763 64-Core Processor",
+  "date": "2026-12-28",
+  "os": "Linux 7.0.0-1024-azure",
+  "python": "3.12.16"
+ },
+ "metrics": {
+  "frame.example.coin_run": 0.519522499928371,
+  "frame.example.fps": 0.7446384999525435,
+  "frame.example.lagoon": 1.489713000012216,
+  "frame.example.platformer": 0.4678349999380771,
+  "frame.level.100": 1.0400214999890522,
+  "frame.level.1000": 8.330498999953306,
+  "frame.physics.100": 3.9880529999436476,
+  "frame.physics.1000": 35.89925150004092,
+  "frame.scripts.100": 1.783848500053864,
+  "frame.scripts.1000": 16.190899499974876,
+  "memory.peak_frame": 61.2265625,
+  "startup.first_frame": 77.9203189999862,
+  "startup.import": 65.2419740000596
+ },
+ "parts": [
+  "memory",
+  "frames",
+  "examples",
+  "startup"
+ ],
+ "version": 1
+}
