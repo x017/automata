@@ -7,8 +7,8 @@ renderer's frame`, `Magnus/M7: a picture beside the save slot`, `Orion/O2: …`)
 | Plan | The question it answers | State |
 | --- | --- | --- |
 | [Savant](savant.md) | How do we keep what exists legible, fast and maintainable? | in progress |
-| [Magnus](magnus.md) | What do we add, so shipping a commercial game needs no other tool? | in progress (M7) |
-| [Orion](orion.md) | Can someone who has never shipped a game build one here, and enjoy it? | planned, after M7 |
+| [Magnus](magnus.md) | What do we add, so shipping a commercial game needs no other tool? | in progress (M14) |
+| [Orion](orion.md) | Can someone who has never shipped a game build one here, and enjoy it? | planned, after Magnus |
 
 They are ordered by dependency, not by importance:
 

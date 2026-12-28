@@ -144,14 +144,15 @@ tools this repo ships.
   contrast against WCAG, and `ctx.settings.conflicts` so a rebinding screen
   can't silently steal a key — with the wiki's Accessibility page for
   makers (`docs/design/accessibility.md`).
-- 🔨 Steam packaging (iOS export is deferred for now): the game already
-  ships Valve's `steam_api` and `ctx.steam`, and `oberon export steampipe`
-  now writes the two SteamPipe scripts that upload a staged build (depot
-  id and branch in `build.ron`, `--preview` to dry-run) with the wiki's
-  upload-and-release checklist; what's left is the rest of the
-  platform chores — a signed Windows installer and a macOS notarised app
-  are exported already, so this item is about the Steam page's own
-  paperwork, not code.
+- ✅ Steam packaging (iOS export is deferred for now): the game already
+  ships Valve's `steam_api` and `ctx.steam`; `oberon export steampipe`
+  writes the two SteamPipe scripts that upload a staged build (app, depot
+  and branch in `build.ron` or **Build ▸ Build Settings**, `--preview` to
+  dry-run) and prints the `steamcmd` line, `oberon check` warns when Steam
+  is on with no depot, and the wiki's Steam page carries the
+  upload-and-release checklist. What's left is Steam's own paperwork —
+  the store page, pricing and review — and the platform chores that are
+  already exported (signed Windows installer, notarised macOS app).
 
 **Done when:** someone can ship a real commercial game without leaving the
 engine for basic platform chores.

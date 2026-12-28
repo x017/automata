@@ -27,6 +27,8 @@ BuildConfig(
         app_id: 0,
         sdk: "",
         restart: false,
+        depot_id: 0,
+        branch: "",
     ),
     server: ServerConfig(
         port: 7777,

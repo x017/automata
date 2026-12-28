@@ -644,7 +644,12 @@ fn check_contrast(doc: &UiDoc, theme: &ThemeColors, out: &mut Vec<Problem>) {
         ("theme.text", theme.text, "theme.panel", theme.panel),
         ("theme.text", theme.text, "theme.button", theme.button),
         ("theme.text_dim", theme.text_dim, "theme.panel", theme.panel),
-        ("theme.on_accent", theme.on_accent, "theme.accent", theme.accent),
+        (
+            "theme.on_accent",
+            theme.on_accent,
+            "theme.accent",
+            theme.accent,
+        ),
     ] {
         check_pair(fg_at, fg, bg_at, bg, size, out);
     }
@@ -667,7 +672,10 @@ fn check_node_contrast(
         check_pair(&join(at, "color"), fg, "the panel behind it", bg, size, out);
     }
     // A panel's fill is what its children are drawn on.
-    let fill = node.panel.then(|| node.color.unwrap_or(theme.panel)).or(behind);
+    let fill = node
+        .panel
+        .then(|| node.color.unwrap_or(theme.panel))
+        .or(behind);
     for (i, child) in node.children.iter().enumerate() {
         check_node_contrast(child, theme, fill, &format!("{at}.children[{i}]"), out);
     }
@@ -1690,13 +1698,20 @@ mod tests {
             .collect();
         // The text, and the dim text, on a white panel: 1:1 and 2.9:1.
         assert_eq!(about.len(), 2, "{:#?}", c.problems);
-        assert!(about[0].contains("theme.text on theme.panel is 1.0:1"), "{about:?}");
+        assert!(
+            about[0].contains("theme.text on theme.panel is 1.0:1"),
+            "{about:?}"
+        );
         assert!(about[0].contains("4.5:1"), "{about:?}");
         assert!(about[1].contains("theme.text_dim"), "{about:?}");
         // The same at 24 units and up asks 3:1 — and it's still 1:1.
-        let big = white.replace("\"nodes\": []", "\"text_size\": 30, \"nodes\": []");
+        let big = white.replace("1, 1, 1, 1]}", "1, 1, 1, 1], \"text_size\": 30}");
         let c = check_text(&big, Path::new("/nowhere/b.ui.json"));
-        assert!(c.problems.iter().any(|p| p.message.contains("3.0:1")), "{:#?}", c.problems);
+        assert!(
+            c.problems.iter().any(|p| p.message.contains("3.0:1")),
+            "{:#?}",
+            c.problems
+        );
         // A label's own colour on the panel behind it, and the numbers.
         let dim = r#"{
           "format": "automata-ui", "version": 1,
@@ -1716,7 +1731,11 @@ mod tests {
         // A label outside any panel is over the game: nothing to measure.
         let floating = dim.replace("\"panel\": true, ", "");
         let c = check_text(&floating, Path::new("/nowhere/d.ui.json"));
-        assert!(c.problems.iter().all(|p| !p.message.contains("WCAG")), "{:#?}", c.problems);
+        assert!(
+            c.problems.iter().all(|p| !p.message.contains("WCAG")),
+            "{:#?}",
+            c.problems
+        );
         // Defaults read: the theme's own colours pass.
         let plain = r#"{"format": "automata-ui", "version": 1, "nodes": []}"#;
         let c = check_text(plain, Path::new("/nowhere/e.ui.json"));
@@ -1724,7 +1743,7 @@ mod tests {
         // The maths: black on white is 21:1, a colour on itself is 1:1.
         assert!((contrast([0.0, 0.0, 0.0, 1.0], [1.0, 1.0, 1.0, 1.0]) - 21.0).abs() < 0.01);
         assert!((luminance([1.0, 1.0, 1.0, 1.0]) - 1.0).abs() < 0.001);
-        assert!(luminance([0.0, 0.0, 0.0, 1.0]) == 0.0);
+        assert_eq!(luminance([0.0, 0.0, 0.0, 1.0]), 0.0);
         assert_eq!(contrast_floor(20.0), 4.5);
         assert_eq!(contrast_floor(30.0), 3.0);
     }

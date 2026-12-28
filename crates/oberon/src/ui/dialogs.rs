@@ -264,7 +264,9 @@ impl Ui {
             Dialog::File(_) => (880.0, 600.0),
             Dialog::Unsaved { .. } => (440.0, 150.0),
             Dialog::ConfirmDelete(_) => (480.0, 160.0),
-            Dialog::Settings(_) => (820.0, 840.0),
+            // 900: the Build page's rows, from the game's name down to the
+            // templates and the Build button, with the footer under them.
+            Dialog::Settings(_) => (820.0, 900.0),
             Dialog::Saves(_) => (780.0, 620.0),
             Dialog::Strings(_) => (860.0, 640.0),
             Dialog::Message { lines, .. } => (640.0, 90.0 + lines.len() as f32 * 19.0),

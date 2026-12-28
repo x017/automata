@@ -2545,6 +2545,34 @@ mod tests {
     }
 
     #[test]
+    fn steam_settings_take_a_depot_and_a_branch() {
+        let root = project("steam_depot");
+        let mut ui = ui_in(&root);
+        ui.commit_setting(SettingText::BuildSteamAppId, "480");
+        assert_eq!(
+            ui.commit_setting(SettingText::BuildSteamDepot, " 481 "),
+            None
+        );
+        assert_eq!(ui.build_settings().steam.depot_id, 481);
+        // Not a number: refused, and the old one stays.
+        ui.commit_setting(SettingText::BuildSteamDepot, "depot");
+        ui.commit_setting(SettingText::BuildSteamDepot, "0");
+        assert_eq!(ui.build_settings().steam.depot_id, 481);
+        // The branch is free text, and empty means Steam's default one.
+        assert_eq!(
+            ui.commit_setting(SettingText::BuildSteamBranch, "beta"),
+            None
+        );
+        assert_eq!(ui.build_settings().steam.branch, "beta");
+        let saved = std::fs::read_to_string(root.join("build.ron")).unwrap();
+        assert!(saved.contains("depot_id: 481"), "{saved}");
+        assert!(saved.contains("branch: \"beta\""), "{saved}");
+        ui.commit_setting(SettingText::BuildSteamBranch, "");
+        assert_eq!(ui.build_settings().steam.branch, "");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn desktop_drops_jump_to_the_file() {
         let root = project("drop");
         let doc = Document::new();
