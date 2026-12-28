@@ -257,6 +257,25 @@ jobs:
           cargo build --release -p oberon --no-default-features
           python scripts/check_speed.py --oberon target/release/oberon
 
+      # Per-subsystem benchmarks against the checked-in baseline
+      # (scripts/bench.py): frame times for the bench scenes and four real
+      # examples, memory, and start-up. Fails when a metric is more than 10%
+      # slower than the baseline, once a calibration loop divides this
+      # machine's speed out. The numbers are uploaded whether it passes or
+      # fails, so a wanted change is one download away from a new baseline.
+      - name: Benchmarks (against benchmarks/baseline.json)
+        run: |
+          python scripts/bench.py compare --baseline benchmarks/baseline.json \
+            --out "$RUNNER_TEMP/bench.json"
+
+      - name: Upload the benchmark numbers
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmarks
+          path: ${{ runner.temp }}/bench.json
+          if-no-files-found: warn
+
       # "Your first game in 30 minutes", followed the way a reader would:
       # every step of the page from `oberon new` on, run with this build
       # (scripts/check_tutorial.py). The finished game must match

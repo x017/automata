@@ -90,9 +90,10 @@ fail when a bound API isn't in <code>_core.pyi</code> / <code>script_api.py</cod
 <p><strong>Done when:</strong> no file needs a map to navigate, and a PyO3 change can't
 silently leave Python behind.</p>
 <h2 id="s4-performance-know-the-numbers-fix-the-obvious">S4. Performance: know the numbers, fix the obvious<a class="anchor" href="#s4-performance-know-the-numbers-fix-the-obvious" aria-label="Link to this section">#</a></h2>
-<ul><li>⬜ A benchmark harness (headless frame timings per example, startup,
-memory) with a checked-in baseline.</li><li>⬜ Fix known naive paths: <code>Scene::despawn_recursive</code> (O(n²)), script-host
-passes that walk every entity, per-frame allocations in hot loops.</li><li>⬜ Regression checks in CI against the baseline.</li><li>⬜ Keep <code>docs/wiki/guides/performance.md</code> in step with the numbers.</li></ul>
+<ul><li>✅ A benchmark harness (headless frame timings per example, startup,
+memory) with a checked-in baseline: <code>scripts/bench.py</code> and
+<code>benchmarks/baseline.json</code>, per subsystem and in its own process.</li><li>⬜ Fix known naive paths: <code>Scene::despawn_recursive</code> (O(n²)), script-host
+passes that walk every entity, per-frame allocations in hot loops.</li><li>✅ Regression checks in CI against the baseline: 10% slower fails, once a calibration loop divides the machine's speed out.</li><li>⬜ Keep <code>docs/wiki/guides/performance.md</code> in step with the numbers.</li></ul>
 <p><strong>Done when:</strong> a performance change shows before/after, and CI notices a
 10% regression.</p>
 <h2 id="s5-public-launch-earn-trust">S5. Public launch: earn trust<a class="anchor" href="#s5-public-launch-earn-trust" aria-label="Link to this section">#</a></h2>

@@ -240,7 +240,14 @@ sprite images.
 - ⬜ Allocator tuning (mimalloc) and arenas in hot paths.
 - ⬜ Free-threaded Python / subinterpreters for scripts when PyO3 supports
   them.
-- ⬜ Per-subsystem benchmarks with a baseline (SAVANT S4).
+- ✅ Per-subsystem benchmarks with a baseline (SAVANT S4):
+  `scripts/bench.py` measures each subsystem in its own process —
+  frame times for the bench scenes and for four real examples, peak
+  memory, import and first-frame start-up — against
+  `benchmarks/baseline.json`, dividing the machine's speed out with a
+  calibration loop, and CI fails a metric that is more than 10%
+  slower. The wiki's Performance guide has the metrics and how to
+  record a new baseline.
 
 **Done when:** a frame profile shows the main thread is no longer the
 ceiling.
