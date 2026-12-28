@@ -148,11 +148,11 @@ def peak_mb():
     except ImportError:  # Windows has no resource module
         return None
     usage = resource.getrusage(resource.RUSAGE_CHILDREN)
-    # Linux reports KiB, macOS bytes.
+    # Linux reports KiB, macOS bytes: one division, or two.
     mb = usage.ru_maxrss / 1024.0
     if platform.system() == "Darwin":
         mb /= 1024.0
-    return mb / 1024.0
+    return mb
 
 
 def wall_ms(cmd, rounds=5):
@@ -361,18 +361,24 @@ def compared_table(rows, factor, baseline, measured):
     return "\n".join(lines)
 
 
-def publish(text, title):
+def escape(text):
+    """A workflow command's payload: %, CR and LF are all it needs."""
+    return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def publish(text, title, run=None):
     print(text)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as f:
             f.write(f"## {title}\n\n{text}\n")
-    # On GitHub the table also becomes annotations on the run, so the numbers
-    # can be read back from the API (the logs and the artifacts can't be).
-    if os.environ.get("GITHUB_ACTIONS") == "true":
-        for line in text.splitlines():
-            if line.strip() and not line.startswith("|---"):
-                print(f"::notice title={title}::{line}")
+    # On GitHub the run itself goes out as one annotation: a step only gets a
+    # handful, and the log and the artifact are both unreachable from a
+    # sandbox, while the API serves annotations. One line of JSON is enough
+    # to rebuild a baseline from a run.
+    if run is not None and os.environ.get("GITHUB_ACTIONS") == "true":
+        one_line = json.dumps(run, sort_keys=True, separators=(",", ":"))
+        print(f"::notice title=bench::{escape(one_line)}")
 
 
 def write_json(path, data):
@@ -432,7 +438,7 @@ def main():
         run = take(parts)
         if opts.out:
             write_json(opts.out, run)
-        publish(plain_table(run), "Benchmarks")
+        publish(plain_table(run), "Benchmarks", run)
         return 0
 
     if opts.what == "record":
@@ -440,7 +446,7 @@ def main():
         write_json(baseline_path, run)
         if opts.out:
             write_json(opts.out, run)
-        publish(plain_table(run), "Benchmarks (recorded as the baseline)")
+        publish(plain_table(run), "Benchmarks (recorded as the baseline)", run)
         return 0
 
     if opts.measured:
@@ -453,7 +459,7 @@ def main():
         run = take(parts)
         if opts.out:
             write_json(opts.out, run)
-        publish(plain_table(run), "Benchmarks (no baseline yet)")
+        publish(plain_table(run), "Benchmarks (no baseline yet)", run)
         print(
             f"\nNo baseline at {os.path.relpath(baseline_path, ROOT)}: measured and printed "
             "it instead. Record one with `python scripts/bench.py record`.",
@@ -479,7 +485,7 @@ def main():
         if opts.out:
             write_json(opts.out, measured)
 
-    publish(compared_table(rows, factor, baseline, measured), "Benchmarks")
+    publish(compared_table(rows, factor, baseline, measured), "Benchmarks", measured)
     failed = [name for name, _, _, _, verdict in rows if verdict in ("fail", "missing")]
     if failed:
         print("\nSlower than the baseline: " + "; ".join(failed), file=sys.stderr)
