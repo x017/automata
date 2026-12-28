@@ -138,9 +138,20 @@ tools this repo ships.
   in the wiki (`docs/wiki/oberon/localization.md`). A language change
   re-renders on the next frame; a test holds that (`docs/design/
   localization.md`).
-- ⬜ An accessibility pass: subtitles, colorblind-safe UI, remappable
-  everything.
-- ⬜ Steam packaging (iOS export is deferred for now).
+- ✅ An accessibility pass (subtitles, colourblind-safe UI, remappable
+  everything): `ctx.subtitles` with reading-speed pacing and the player's
+  own size and band, `ctx.hud.measure`, `oberon ui check` measuring text
+  contrast against WCAG, and `ctx.settings.conflicts` so a rebinding screen
+  can't silently steal a key — with the wiki's Accessibility page for
+  makers (`docs/design/accessibility.md`).
+- 🔨 Steam packaging (iOS export is deferred for now): the game already
+  ships Valve's `steam_api` and `ctx.steam`, and `oberon export steampipe`
+  now writes the two SteamPipe scripts that upload a staged build (depot
+  id and branch in `build.ron`, `--preview` to dry-run) with the wiki's
+  upload-and-release checklist; what's left is the rest of the
+  platform chores — a signed Windows installer and a macOS notarised app
+  are exported already, so this item is about the Steam page's own
+  paperwork, not code.
 
 **Done when:** someone can ship a real commercial game without leaving the
 engine for basic platform chores.

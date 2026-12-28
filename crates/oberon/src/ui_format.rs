@@ -13,8 +13,8 @@ use std::process::ExitCode;
 
 use crate::json::Json;
 use crate::uidoc::{
-    self, DocFormat, NodeKind, UiDoc, UiNode, ANIM_EASES, ANIM_PROPERTIES, FORMAT, FORMAT_VERSION,
-    THEME_SLOTS,
+    self, DocFormat, NodeKind, ThemeColors, UiDoc, UiNode, ANIM_EASES, ANIM_PROPERTIES, FORMAT,
+    FORMAT_VERSION, THEME_SLOTS,
 };
 
 /// The JSON Schema of `.ui.json` files (version 2, which takes version 1
@@ -343,6 +343,7 @@ pub fn check_doc(doc: &UiDoc, root: Option<&Path>) -> Vec<Problem> {
         ));
     }
     let mut theme = doc.theme.clone();
+    let resolved = theme.resolve();
     for slot in THEME_SLOTS {
         if let Some(Some(colour)) = theme.slot_mut(slot) {
             check_colour(colour, &format!("theme.{slot}"), &mut out);
@@ -357,6 +358,7 @@ pub fn check_doc(doc: &UiDoc, root: Option<&Path>) -> Vec<Problem> {
     if let Some(font) = &doc.theme.font {
         check_file_ref(font, root, "theme.font", "font", &mut out);
     }
+    check_contrast(doc, &resolved, &mut out);
     check_extensions(&doc.extensions, "", &mut out);
     if doc.version < doc.written_version() {
         out.push(Problem::warn(
@@ -545,6 +547,130 @@ pub fn check_doc(doc: &UiDoc, root: Option<&Path>) -> Vec<Problem> {
         }
     }
     out
+}
+
+/// [`luminance`] as WCAG defines it: sRGB channels linearised, then weighted.
+fn linear(channel: f32) -> f32 {
+    let v = channel.clamp(0.0, 1.0);
+    if v <= 0.039_28 {
+        v / 12.92
+    } else {
+        ((v + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// A colour's relative luminance: 0 (black) to 1 (white). Alpha is ignored
+/// (composite first, with [`over`]).
+#[must_use]
+pub fn luminance(c: [f32; 4]) -> f32 {
+    0.2126 * linear(c[0]) + 0.7152 * linear(c[1]) + 0.0722 * linear(c[2])
+}
+
+/// `fg` drawn over an opaque `bg`, as the player sees it.
+#[must_use]
+fn over(fg: [f32; 4], bg: [f32; 4]) -> [f32; 4] {
+    let a = fg[3].clamp(0.0, 1.0);
+    [
+        fg[0] * a + bg[0] * (1.0 - a),
+        fg[1] * a + bg[1] * (1.0 - a),
+        fg[2] * a + bg[2] * (1.0 - a),
+        1.0,
+    ]
+}
+
+/// WCAG's contrast ratio between two opaque colours: 1 (the same) to 21
+/// (black on white).
+#[must_use]
+pub fn contrast(a: [f32; 4], b: [f32; 4]) -> f32 {
+    let (la, lb) = (luminance(a), luminance(b));
+    let (hi, lo) = if la > lb { (la, lb) } else { (lb, la) };
+    (hi + 0.05) / (lo + 0.05)
+}
+
+/// The contrast WCAG asks of text `size` units tall: 3:1 for large text (24
+/// units and up), else 4.5:1.
+#[must_use]
+pub fn contrast_floor(size: f32) -> f32 {
+    if size >= 24.0 {
+        3.0
+    } else {
+        4.5
+    }
+}
+
+/// The contrast two colours have when one is drawn over the other, taking a
+/// see-through background's worst case: over black and over white, whichever
+/// reads worse. So a translucent panel is judged as it could look.
+fn pair_contrast(fg: [f32; 4], bg: [f32; 4]) -> f32 {
+    let dark = over(bg, [0.0, 0.0, 0.0, 1.0]);
+    let light = over(bg, [1.0, 1.0, 1.0, 1.0]);
+    contrast(over(fg, dark), dark).min(contrast(over(fg, light), light))
+}
+
+fn check_pair(
+    fg_at: &str,
+    fg: [f32; 4],
+    bg_at: &str,
+    bg: [f32; 4],
+    size: f32,
+    out: &mut Vec<Problem>,
+) {
+    let ratio = pair_contrast(fg, bg);
+    let need = contrast_floor(size);
+    if ratio >= need - 0.05 {
+        return; // rounding: 4.49:1 is 4.5:1
+    }
+    out.push(Problem::warn(
+        fg_at,
+        format!(
+            "{fg_at} on {bg_at} is {ratio:.1}:1; WCAG asks {need:.1}:1 for {}. A darker \
+             panel, lighter text, or a text size of 24 and up fixes it",
+            if need < 4.0 {
+                "text this large"
+            } else {
+                "text this size"
+            }
+        ),
+    ));
+}
+
+/// Checks the colours drawn one on another: the theme's text on its panels,
+/// buttons and accent, and a label's own colour on the panel behind it. Text
+/// over the game world can't be checked — the scene decides — so a label
+/// outside any panel is left alone.
+fn check_contrast(doc: &UiDoc, theme: &ThemeColors, out: &mut Vec<Problem>) {
+    let size = theme.text_size;
+    for (fg_at, fg, bg_at, bg) in [
+        ("theme.text", theme.text, "theme.panel", theme.panel),
+        ("theme.text", theme.text, "theme.button", theme.button),
+        ("theme.text_dim", theme.text_dim, "theme.panel", theme.panel),
+        ("theme.on_accent", theme.on_accent, "theme.accent", theme.accent),
+    ] {
+        check_pair(fg_at, fg, bg_at, bg, size, out);
+    }
+    for (i, node) in doc.nodes.iter().enumerate() {
+        check_node_contrast(node, theme, None, &format!("nodes[{i}]"), out);
+    }
+}
+
+fn check_node_contrast(
+    node: &UiNode,
+    theme: &ThemeColors,
+    behind: Option<[f32; 4]>,
+    at: &str,
+    out: &mut Vec<Problem>,
+) {
+    let text = node.kind == NodeKind::Label && !node.text.is_empty();
+    if let Some(bg) = behind.filter(|_| text) {
+        let fg = node.color.unwrap_or(theme.text);
+        let size = node.size.unwrap_or(theme.text_size);
+        check_pair(&join(at, "color"), fg, "the panel behind it", bg, size, out);
+    }
+    // A panel's fill is what its children are drawn on.
+    let fill = node.panel.then(|| node.color.unwrap_or(theme.panel)).or(behind);
+    for (i, child) in node.children.iter().enumerate() {
+        check_node_contrast(child, theme, fill, &format!("{at}.children[{i}]"), out);
+    }
 }
 
 fn check_extensions(ext: &uidoc::Extensions, at: &str, out: &mut Vec<Problem>) {
@@ -1021,7 +1147,9 @@ spellings, so any tool can write screens the game draws. See the wiki page
 
 check     loads each document like the game does and says what's wrong:
           errors (it doesn't load) and warnings (fields nobody reads, names
-          used twice, animation tracks with no widget, missing images…).
+          used twice, animation tracks with no widget, missing images…,
+          and text whose colour doesn't read on what's behind it: WCAG
+          asks 4.5:1, or 3:1 for text 24 units and up).
           PATH is files or folders (default: the project's ui/ folder).
           Exits 1 when a document has errors. --json prints one JSON object
           (\"protocol\": \"oberon-ui-check/1\") with every file and problem.
@@ -1543,6 +1671,62 @@ mod tests {
                 c.problems
             );
         }
+    }
+
+    #[test]
+    fn contrast_says_when_text_will_not_read() {
+        // White on white: 1:1, whatever the size.
+        let white = r#"{
+          "format": "automata-ui", "version": 1,
+          "theme": {"text": [1, 1, 1, 1], "panel": [1, 1, 1, 1]},
+          "nodes": []
+        }"#;
+        let c = check_text(white, Path::new("/nowhere/a.ui.json"));
+        let about: Vec<&str> = c
+            .problems
+            .iter()
+            .filter(|p| p.message.contains("WCAG"))
+            .map(|p| p.message.as_str())
+            .collect();
+        // The text, and the dim text, on a white panel: 1:1 and 2.9:1.
+        assert_eq!(about.len(), 2, "{:#?}", c.problems);
+        assert!(about[0].contains("theme.text on theme.panel is 1.0:1"), "{about:?}");
+        assert!(about[0].contains("4.5:1"), "{about:?}");
+        assert!(about[1].contains("theme.text_dim"), "{about:?}");
+        // The same at 24 units and up asks 3:1 — and it's still 1:1.
+        let big = white.replace("\"nodes\": []", "\"text_size\": 30, \"nodes\": []");
+        let c = check_text(&big, Path::new("/nowhere/b.ui.json"));
+        assert!(c.problems.iter().any(|p| p.message.contains("3.0:1")), "{:#?}", c.problems);
+        // A label's own colour on the panel behind it, and the numbers.
+        let dim = r#"{
+          "format": "automata-ui", "version": 1,
+          "nodes": [
+            {"kind": "Column", "panel": true, "children": [
+              {"kind": "Label", "text": "Score", "color": [0.25, 0.26, 0.28, 1]}
+            ]}
+          ]
+        }"#;
+        let c = check_text(dim, Path::new("/nowhere/c.ui.json"));
+        let label = c
+            .problems
+            .iter()
+            .find(|p| p.at == "nodes[0].children[0].color")
+            .unwrap_or_else(|| panic!("{:#?}", c.problems));
+        assert!(label.message.contains("the panel behind it"), "{label:?}");
+        // A label outside any panel is over the game: nothing to measure.
+        let floating = dim.replace("\"panel\": true, ", "");
+        let c = check_text(&floating, Path::new("/nowhere/d.ui.json"));
+        assert!(c.problems.iter().all(|p| !p.message.contains("WCAG")), "{:#?}", c.problems);
+        // Defaults read: the theme's own colours pass.
+        let plain = r#"{"format": "automata-ui", "version": 1, "nodes": []}"#;
+        let c = check_text(plain, Path::new("/nowhere/e.ui.json"));
+        assert!(c.problems.is_empty(), "{:#?}", c.problems);
+        // The maths: black on white is 21:1, a colour on itself is 1:1.
+        assert!((contrast([0.0, 0.0, 0.0, 1.0], [1.0, 1.0, 1.0, 1.0]) - 21.0).abs() < 0.01);
+        assert!((luminance([1.0, 1.0, 1.0, 1.0]) - 1.0).abs() < 0.001);
+        assert!(luminance([0.0, 0.0, 0.0, 1.0]) == 0.0);
+        assert_eq!(contrast_floor(20.0), 4.5);
+        assert_eq!(contrast_floor(30.0), 3.0);
     }
 
     #[test]

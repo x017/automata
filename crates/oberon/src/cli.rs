@@ -38,7 +38,8 @@ usage:
                                  scene, scripts, fonts and string tables
                                  (--lang: one language's)
   oberon export [--target linux|windows|macos|android|all]
-                                 build the game (also: export check|init|templates)
+                                 build the game (also: export check|init|stage,
+                                 and steampipe: the scripts that upload it)
   oberon bench SCENE [--frames N] [--out stats.json]
                                  time a scene in headless Play
   oberon schema [COMPONENT] [--list]
@@ -1204,6 +1205,7 @@ fn export_args(args: &[String], project: &str) -> Vec<String> {
         "init",
         "check",
         "stage",
+        "steampipe",
         "serve",
         "keygen",
         "templates",
@@ -1218,7 +1220,7 @@ fn export_args(args: &[String], project: &str) -> Vec<String> {
     }
     if matches!(
         full[0].as_str(),
-        "build" | "init" | "check" | "stage" | "serve"
+        "build" | "init" | "check" | "stage" | "steampipe" | "serve"
     ) && full.get(1).is_none_or(|a| a.starts_with("--"))
     {
         full.insert(1, project.into());

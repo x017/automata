@@ -5576,6 +5576,24 @@ class Hud:
         s = self.scale
         return (pos[0] / s, pos[1] / s)
 
+    def measure(self, text: Any, size: float = 24.0) -> tuple[float, float]:
+        """About how big ``text`` draws at ``size``, in HUD units:
+        ``(width, height)``. An estimate — text can't be measured on every
+        runner — but close enough to put a panel behind a label::
+
+            w, h = ctx.hud.measure(line, 32)
+            ctx.hud.rect(x + w / 2, y, w + 24, h + 12, (0, 0, 0, 0.6))
+
+        Lines are split on ``\\n``, and full-width characters count as
+        twice as wide.
+        """
+        size = float(size)
+        if not (size > 0 and math.isfinite(size)):
+            raise ValueError("text size must be a positive number")
+        lines = str(text).split("\n")
+        widest = max((_text_ems(line) for line in lines), default=0.0)
+        return (widest * size, size * 1.2 * len(lines))
+
     def image(
         self,
         path: str,
@@ -11976,6 +11994,144 @@ class TranslatedCutscene:
         return f"TranslatedCutscene({self._cutscene!r})"
 
 
+#: Characters a player reads in a second: how long a subtitle stays up.
+SUBTITLE_CPS = 15.0
+
+
+def subtitle_seconds(text: Any, cps: float = SUBTITLE_CPS) -> float:
+    """How long ``text`` needs on screen to be read: about ``cps``
+    characters a second, and never less than a second and a half. A game
+    that draws its own subtitles can pace them the same way::
+
+        line = ctx.tr("voice.greet")
+        ctx.subtitles.say(line, seconds=subtitle_seconds(line))
+    """
+    cps = float(cps)
+    if not (cps > 0 and math.isfinite(cps)):
+        raise ValueError(f"cps is characters per second, not {cps!r}")
+    return max(1.5, len("".join(str(text).split())) / cps + 0.4)
+
+
+class Subtitles:
+    """``ctx.subtitles``: what is spoken, shown as text.
+
+    A game with voice acting, or one whose dialogue is not a cutscene, says
+    each line and the engine draws it: large, centred near the bottom, over
+    a dark band so it reads against any scene, and for at least as long as
+    it takes to read (see :func:`subtitle_seconds`)::
+
+        ctx.subtitles.say("voice.greet")                     # a key
+        ctx.subtitles.say("The door is locked.", speaker="Mara")
+
+    A line that is a key of ``lang/*.csv`` is translated when it is drawn,
+    so a language change mid-line shows the new one. ``say`` while a line
+    is showing queues the new one behind it; ``clear`` takes down both the
+    line and what was waiting.
+
+    How big it draws and how dark its band is come from the player's
+    settings: ``ctx.settings.subtitle_size`` (0.75 to 2.5) and
+    ``ctx.settings.subtitle_background`` (0 to 1). While a cutscene's own
+    subtitle is up, that one is the subtitle, so this stays quiet.
+    """
+
+    def __init__(self, hud, settings, tr, cutscene=None):
+        self._hud = hud
+        self._settings = settings
+        self._tr = tr
+        self._cutscene = cutscene
+        self._line = None  # [text, speaker, seconds left]
+        self._queue = []
+
+    def say(self, text: Any, seconds: float | None = None,
+            speaker: str | None = None) -> None:
+        """Says ``text``: a key of the string tables, or text as written.
+        ``seconds`` is the least time it stays on screen — without it, the
+        time it takes to read — and a line always stays at least that
+        long. ``speaker``, when given, is named in front."""
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError(f"a subtitle is a line of text, not {text!r}")
+        if speaker is not None:
+            speaker = str(speaker).strip() or None
+        line = [text, speaker, 0.0]
+        line[2] = self._seconds(line, seconds)
+        if self._line is None:
+            self._line = line
+        else:
+            self._queue.append(line)
+
+    def clear(self) -> None:
+        """Takes the line down and drops the ones waiting."""
+        self._line = None
+        self._queue = []
+
+    @property
+    def showing(self) -> str | None:
+        """The text on screen now, in the player's language (None: nothing
+        is showing)."""
+        return None if self._line is None else self._text(self._line)
+
+    @property
+    def pending(self) -> int:
+        """How many lines are waiting behind the one on screen."""
+        return len(self._queue)
+
+    def _text(self, line) -> str:
+        text = line[0]
+        tr = self._tr
+        if tr is not None:
+            try:
+                if tr.has(text):
+                    text = tr(text)
+            except Exception:  # a table that can't be read: as written
+                pass
+        return text if line[1] is None else f"{line[1]}: {text}"
+
+    def _seconds(self, line, seconds) -> float:
+        read = subtitle_seconds(self._text(line))
+        if seconds is None:
+            return read
+        s = float(seconds)
+        if not math.isfinite(s) or s < 0:
+            raise ValueError(f"seconds is a time in seconds, not {seconds!r}")
+        return max(s, read)  # never less than the time it takes to read
+
+    def _frame(self, dt: float) -> None:
+        """Counts the frame and draws the line (the engine calls this, in
+        real seconds: a paused game still reads)."""
+        line = self._line
+        if line is not None:
+            line[2] -= max(float(dt), 0.0)
+            if line[2] <= 0.0:
+                self._line = self._queue.pop(0) if self._queue else None
+        if self._line is not None and self._cutscene_line() is None:
+            self._draw()
+
+    def _cutscene_line(self):
+        cutscene = self._cutscene
+        if cutscene is None:
+            return None
+        try:
+            return cutscene.subtitle
+        except Exception:
+            return None
+
+    def _draw(self) -> None:
+        hud = self._hud
+        w, h = hud.size
+        size = max(18.0, h / 22.0) * max(0.75, min(2.5, float(self._settings.subtitle_size)))
+        text = self._text(self._line)
+        width, height = hud.measure(text, size)
+        y = h - size * 2.2
+        alpha = max(0.0, min(1.0, float(self._settings.subtitle_background)))
+        if alpha > 0:
+            hud.rect(w / 2.0, y, width + size * 1.2, height + size * 0.6,
+                     (0.0, 0.0, 0.0, alpha))
+        hud.text(text, w / 2.0, y, size, align="center", outline=True)
+
+    def __repr__(self):
+        return f"Subtitles(showing={self.showing!r}, pending={self.pending})"
+
+
 class Settings:
     """``ctx.settings``: the player's settings, kept between runs and
     shared by every save slot.
@@ -12002,6 +12158,8 @@ class Settings:
         self._preview_ui_scale = None
         self._graphics = None
         self._language = None
+        self._subtitle_size = None
+        self._subtitle_background = None
         self._strings = None
         self._rebound = {}
         self._values = {}
@@ -12035,6 +12193,14 @@ class Settings:
             lang = raw.get("language")
             if isinstance(lang, str) and lang.strip():
                 self._language = lang.strip()
+            size = raw.get("subtitle_size")
+            if isinstance(size, (int, float)) and not isinstance(size, bool) \
+                    and math.isfinite(size):
+                self._subtitle_size = min(max(float(size), 0.75), 2.5)
+            band = raw.get("subtitle_background")
+            if isinstance(band, (int, float)) and not isinstance(band, bool) \
+                    and math.isfinite(band):
+                self._subtitle_background = min(max(float(band), 0.0), 1.0)
             g = raw.get("graphics")
             if g in GRAPHICS_PRESETS:
                 self._graphics = g
@@ -12062,6 +12228,10 @@ class Settings:
             data["graphics"] = self._graphics
         if self._language is not None:
             data["language"] = self._language
+        if self._subtitle_size is not None:
+            data["subtitle_size"] = self._subtitle_size
+        if self._subtitle_background is not None:
+            data["subtitle_background"] = self._subtitle_background
         self._store.write("settings.json", data)
         self._dirty = False
 
@@ -12108,6 +12278,44 @@ class Settings:
         if self._load()._ui_scale == v:
             return
         self._ui_scale = v
+        self._dirty = True
+
+    @property
+    def subtitle_size(self) -> float:
+        """How big ``ctx.subtitles`` draws, 0.75 to 2.5 (1, the default, is
+        the size the game was made with): a player on a phone or across a
+        room turns it up."""
+        v = self._load()._subtitle_size
+        return 1.0 if v is None else v
+
+    @subtitle_size.setter
+    def subtitle_size(self, v: float) -> None:
+        v = float(v)
+        if not math.isfinite(v):
+            raise ValueError(f"subtitle_size is 0.75 to 2.5, not {v!r}")
+        v = min(max(v, 0.75), 2.5)
+        if self._load()._subtitle_size == v:
+            return
+        self._subtitle_size = v
+        self._dirty = True
+
+    @property
+    def subtitle_background(self) -> float:
+        """How dark the band behind a subtitle is: 0 is none, 1 is black,
+        0.55 is the default. A band is what makes text over a bright or
+        busy scene readable."""
+        v = self._load()._subtitle_background
+        return 0.55 if v is None else v
+
+    @subtitle_background.setter
+    def subtitle_background(self, v: float) -> None:
+        v = float(v)
+        if not math.isfinite(v):
+            raise ValueError(f"subtitle_background is 0 to 1, not {v!r}")
+        v = min(max(v, 0.0), 1.0)
+        if self._load()._subtitle_background == v:
+            return
+        self._subtitle_background = v
         self._dirty = True
 
     @property
@@ -12193,9 +12401,16 @@ class Settings:
 
     def rebind(self, action: str, *keys: str) -> None:
         """Changes ``action``'s keys for good (saved). With no keys the
-        action has none until :meth:`reset_keys`."""
+        action has none until :meth:`reset_keys`. A key another action has
+        too is warned about once (`ctx.settings.conflicts` says which) — a
+        rebinding screen can refuse it instead."""
         self._load()._rebound[action] = tuple(self._check_keys(action, keys))
         self._dirty = True
+        for key, names in self.conflicts(action).items():
+            others = ", ".join(name for name in names if name != action)
+            self._store.log("warn", f"{action} and {others} both use {key!r}: "
+                                    "both actions fire on it (rebind one, or "
+                                    "check ctx.settings.conflicts())")
 
     def keys(self, action: str) -> tuple[str, ...]:
         """``action``'s keys now: the player's, else the defaults."""
@@ -12208,6 +12423,32 @@ class Settings:
         """Every action's keys, by action name."""
         self._load()
         return {a: self.keys(a) for a in sorted({*self._defaults, *self._rebound})}
+
+    def conflicts(self, action: str | None = None) -> dict[str, tuple[str, ...]]:
+        """The keys two actions share, sorted, by key — so a rebinding
+        screen can say "that's jump too", or refuse it::
+
+            if ctx.settings.conflicts("jump").get(key):
+                ...
+            for key, actions in ctx.settings.conflicts().items():
+                print(key, "is", " and ".join(actions))
+
+        ``{"space": ("crouch", "jump")}``. With ``action``, only the keys it
+        has that another action has too."""
+        by_key: dict[str, list[str]] = {}
+        for name, keys in self.bindings().items():
+            for key in keys:
+                names = by_key.setdefault(key, [])
+                if name not in names:
+                    names.append(name)
+        out = {}
+        for key, names in by_key.items():
+            if len(names) < 2:
+                continue
+            if action is not None and action not in names:
+                continue
+            out[key] = tuple(sorted(names))
+        return dict(sorted(out.items()))
 
     def is_action(self, name: str) -> bool:
         """Whether ``name`` is a bound action."""
@@ -13893,6 +14134,8 @@ class Context:
         self.settings = Settings(store, host.backend.graphics)
         #: Text in the player's language from ``lang/*.csv`` (see :class:`Strings`).
         self.tr = Strings(host, self.settings)
+        #: What is spoken, shown as text (see :class:`Subtitles`).
+        self.subtitles = Subtitles(self.hud, self.settings, self.tr, self.cutscene)
         #: Achievements, stats and the overlay (see :class:`automata.steam.Steam`).
         self.steam = _steam_client(host.backend.log)
         self.settings._strings = self.tr
@@ -17264,6 +17507,7 @@ class ScriptHost:
         self.ctx.ui._layer_items(self.ctx.hud._items)
         self.ctx.input.touch_controls._draw(self.ctx.hud)
         self._draw_cutscene()
+        self.ctx.subtitles._frame(self.ctx.time.real_delta)
         self._draw_scale_toast()
         inp = self.ctx.input
         while isinstance(inp._src, _HeldInput):
