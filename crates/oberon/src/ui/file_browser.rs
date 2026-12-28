@@ -2559,7 +2559,10 @@ mod tests {
         ui.commit_setting(SettingText::BuildSteamDepot, "0");
         assert_eq!(ui.build_settings().steam.depot_id, 481);
         // The branch is free text, and empty means Steam's default one.
-        assert_eq!(ui.commit_setting(SettingText::BuildSteamBranch, "beta"), None);
+        assert_eq!(
+            ui.commit_setting(SettingText::BuildSteamBranch, "beta"),
+            None
+        );
         assert_eq!(ui.build_settings().steam.branch, "beta");
         let saved = std::fs::read_to_string(root.join("build.ron")).unwrap();
         assert!(saved.contains("depot_id: 481"), "{saved}");
