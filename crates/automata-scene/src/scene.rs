@@ -204,57 +204,6 @@ mod tests {
 
     #[test]
     fn despawn_recursive_of_a_wide_subtree() {
-        // One root with 2,000 children. Every member used to rescan the
-        // whole world, so this took seconds; it has to be one pass.
-        let mut scene = Scene::new();
-        let root = scene.spawn((Name::new("root"),));
-        for index in 0..2_000 {
-            let child = scene.spawn((Name::new(format!("child{index}")),));
-            scene.set_parent(child, root);
-        }
-
-        let started = std::time::Instant::now();
-        let removed = scene.despawn_recursive(root);
-        let elapsed = started.elapsed();
-
-        assert_eq!(removed, 2_001);
-        assert_eq!(scene.entity_count(), 0);
-        assert!(
-            elapsed < std::time::Duration::from_millis(250),
-            "despawning a 2,000-child subtree took {elapsed:?}: the walk rescans \
-             the world for every member instead of grouping it once"
-        );
-    }
-
-    #[test]
-    fn despawn_recursive_of_a_deep_chain() {
-        let mut scene = Scene::new();
-        let root = scene.spawn((Name::new("root"),));
-        let mut previous = root;
-        for index in 0..2_000 {
-            let child = scene.spawn((Name::new(format!("child{index}")),));
-            scene.set_parent(child, previous);
-            previous = child;
-        }
-
-        assert_eq!(scene.despawn_recursive(root), 2_001);
-        assert_eq!(scene.entity_count(), 0);
-    }
-
-    #[test]
-    fn despawn_recursive_stops_at_a_cycle() {
-        let mut scene = Scene::new();
-        let a = scene.spawn((Name::new("a"),));
-        let b = scene.spawn((Name::new("b"),));
-        scene.set_parent(a, b);
-        scene.set_parent(b, a);
-
-        assert_eq!(scene.despawn_recursive(a), 2);
-        assert_eq!(scene.entity_count(), 0);
-    }
-
-    #[test]
-    fn despawn_recursive_of_a_wide_subtree() {
         let (mut scene, root) = wide_scene(2_000);
 
         assert_eq!(scene.despawn_recursive(root), 2_001);

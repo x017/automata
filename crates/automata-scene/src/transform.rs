@@ -331,11 +331,7 @@ mod tests {
         scene.update();
         assert_eq!(global_position(&scene, e), Vec3::ZERO);
 
-        scene
-            .world_mut()
-            .get::<&mut Transform>(e)
-            .unwrap()
-            .position = Vec3::new(3.0, 4.0, 0.0);
+        scene.world_mut().get::<&mut Transform>(e).unwrap().position = Vec3::new(3.0, 4.0, 0.0);
         scene.update();
         assert_eq!(global_position(&scene, e), Vec3::new(3.0, 4.0, 0.0));
     }
