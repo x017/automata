@@ -1705,7 +1705,7 @@ mod tests {
         assert!(about[0].contains("4.5:1"), "{about:?}");
         assert!(about[1].contains("theme.text_dim"), "{about:?}");
         // The same at 24 units and up asks 3:1 — and it's still 1:1.
-        let big = white.replace("\"nodes\": []", "\"text_size\": 30, \"nodes\": []");
+        let big = white.replace("1, 1, 1, 1]}", "1, 1, 1, 1], \"text_size\": 30}");
         let c = check_text(&big, Path::new("/nowhere/b.ui.json"));
         assert!(
             c.problems.iter().any(|p| p.message.contains("3.0:1")),
