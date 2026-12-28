@@ -20159,7 +20159,7 @@ metric — it is a loop of pure Python, and not everything is:
 
 | Class | Gate | Why |
 |---|---|---|
-| `frame.scripts.*` | 15% | scripts and the syncing around them: the closest to the calibration's own work, but a frame also holds C and Rust |
+| `frame.scripts.*` | 20% | scripts and the syncing around them: the closest to the calibration's own work, but a frame also holds C and Rust — two runners with the same calibration measured the same code 15.9 ms and 18.3 ms |
 | `frame.level.*`, `frame.example.*` | 15% | nine in ten entities are still crates, and the examples are whole games: more of the frame is fixed engine cost |
 | `frame.static.*` | 50%, until two machines have measured it | the engine floor is Rust and the calibration loop is Python, so the same code lands far from the scaled expectation: the one runner measured was 1.8× slower than the baseline and the floor moves by less than that |
 | `frame.physics.*` | 30% | the physics step is Rust, which follows the CPU least like a Python loop |

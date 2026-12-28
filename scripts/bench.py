@@ -86,7 +86,11 @@ FLOOR_MB = 5.0
 # (memory, the module count) and for a machine you recorded yourself.
 CLASSES = (
     # prefix, scaled?, slack ×, floor, unit
-    ("frame.scripts.", True, 1.5, FLOOR_MS, "ms"),
+    # Two runners with the same calibration loop (287.1 ms and 291.3 ms)
+    # measured frame.scripts.1000 at 15.9 ms and 18.3 ms on the same code:
+    # the loop is memory-hot Python, the frame is Python mixed with the
+    # bridge. 20% is what that spread needs.
+    ("frame.scripts.", True, 2.0, FLOOR_MS, "ms"),
     ("frame.level.", True, 1.5, FLOOR_MS, "ms"),
     # The static scenes are the engine floor: Rust-bound work next to a
     # calibration loop that is pure Python. The two scales come apart
