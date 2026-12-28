@@ -69,13 +69,13 @@ struct TaaUniform {
 /// the same on every machine, so two runs of the same replay shake the same
 /// way. Add it to the projection with [`crate::Camera3D::view_proj_jittered`].
 #[must_use]
-pub fn jitter(frame: u64) -> [f32; 2] {
+pub const fn jitter(frame: u64) -> [f32; 2] {
     let index = frame.wrapping_add(1);
     [halton(index, 2) - 0.5, halton(index, 3) - 0.5]
 }
 
 /// The radical inverse of `index` in `base`: the Halton sequence.
-fn halton(mut index: u64, base: u64) -> f32 {
+const fn halton(mut index: u64, base: u64) -> f32 {
     let mut fraction = 1.0f32;
     let mut out = 0.0f32;
     while index > 0 {
@@ -174,21 +174,21 @@ impl Taa {
     /// The sub-pixel offset the next [`Taa::resolve`] expects the frame to
     /// have been rendered with, in pixels.
     #[must_use]
-    pub fn jitter(&self) -> [f32; 2] {
+    pub const fn jitter(&self) -> [f32; 2] {
         jitter(self.frame)
     }
 
     /// Forgets the history's frame: the next resolve starts from scratch (a
     /// preset flip back and forth must not resolve against a stale image,
     /// but keeps the textures it already allocated).
-    pub fn invalidate(&mut self) {
+    pub const fn invalidate(&mut self) {
         self.valid = false;
     }
 
     /// Whether the history holds a frame worth resolving against (a resize
     /// or the first frame starts it over).
     #[must_use]
-    pub fn has_history(&self) -> bool {
+    pub const fn has_history(&self) -> bool {
         self.valid && self.history.is_some()
     }
 

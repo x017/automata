@@ -905,7 +905,7 @@ impl Post {
 
     /// The sub-pixel offset this frame should render with, in pixels (see
     /// [`crate::taa::jitter`]).
-    pub fn jitter(&self) -> [f32; 2] {
+    pub const fn jitter(&self) -> [f32; 2] {
         self.taa.jitter()
     }
 

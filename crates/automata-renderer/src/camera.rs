@@ -108,20 +108,16 @@ impl Camera3D {
     /// pixels: what a temporal resolve needs to get a fresh sample of every
     /// edge each frame (see [`crate::taa::jitter`] for the offset).
     ///
-    /// The nudge is a translation in clip space, so `jitter` of `[0.0, 0.0]`
-    /// gives exactly [`Camera3D::view_proj`].
+    /// The nudge is a translation in clip space, so a `jitter` of
+    /// `[0.0, 0.0]` leaves the image where [`Camera3D::view_proj`] put it.
     #[must_use]
     pub fn view_proj_jittered(&self, viewport: (u32, u32), jitter: [f32; 2]) -> Mat4 {
-        let base = self.view_proj(viewport);
-        if jitter == [0.0, 0.0] {
-            return base;
-        }
         let width = viewport.0.max(1) as f32;
         let height = viewport.1.max(1) as f32;
         // Clip x and y are divided by w to reach NDC, so moving them by one
         // unit moves the image by 1/w; y is flipped (NDC points up).
         let offset = Vec3::new(2.0 * jitter[0] / width, -2.0 * jitter[1] / height, 0.0);
-        Mat4::from_translation(offset) * base
+        Mat4::from_translation(offset) * self.view_proj(viewport)
     }
 }
 
