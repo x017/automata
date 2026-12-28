@@ -321,4 +321,22 @@ mod tests {
             .collect();
         assert_eq!(order, made);
     }
+
+    #[test]
+    fn a_moved_root_updates_its_global_transform() {
+        // Parentless scenes skip the entities whose matrix did not change, so
+        // the ones that did must still be written.
+        let mut scene = Scene::new();
+        let e = scene.spawn((Transform::from_position(Vec3::ZERO),));
+        scene.update();
+        assert_eq!(global_position(&scene, e), Vec3::ZERO);
+
+        scene
+            .world_mut()
+            .get::<&mut Transform>(e)
+            .unwrap()
+            .position = Vec3::new(3.0, 4.0, 0.0);
+        scene.update();
+        assert_eq!(global_position(&scene, e), Vec3::new(3.0, 4.0, 0.0));
+    }
 }
