@@ -105,6 +105,30 @@ frame however long the frame took, and each row shows the cost of one
 to catch up, up to five per frame, so it slows down faster than these
 rows suggest. A scene's <a href="physics.html#physics-rate-and-smooth-motion">Physics Settings</a>
 rate of 30 halves the physics cost.</p>
+<h2 id="what-a-frame-pays-for">What a frame pays for<a class="anchor" href="#what-a-frame-pays-for" aria-label="Link to this section">#</a></h2>
+<p>Two per-frame paths were doing more work than the frame needed.</p>
+<p><strong>The transform pass.</strong> Every frame, <code>propagate_transforms</code> gives each
+entity with a <code>Transform</code> its world-space matrix. Parentless scenes — most
+scenes — used to build two hash maps for a hierarchy that wasn't there,
+look up each entity's <code>Parent</code> one entity at a time, and allocate a fresh
+hash set per entity to watch for cycles. They now take one query pass and
+write back only the matrices that changed. Scenes of the sizes here are
+too small for that to show above the run-to-run spread, which is the point:
+the pass is no longer where a frame with a thousand entities spends its
+time.</p>
+<p><strong>Despawning a subtree.</strong> <code>Scene::despawn_recursive</code> rescanned every
+parented entity in the world once per member of the subtree, so removing a
+tree cost its size times the size of the scene. Despawning 2,000 children
+took 149 ms in a test build; grouping the hierarchy once and walking down
+from the root does it in under 15 ms, and
+<code>despawn_recursive_does_not_rescan_the_world</code> fails if the walk ever gets
+within ten times of the rescanning version again.</p>
+<p><strong>The script host's snapshot is the next one.</strong> <code>SceneView::snapshot</code>
+builds a Python-visible view of every entity on each frame: about twenty
+component lookups and a heap allocation per entity, plus a string clone for
+each name. It is the largest per-frame pass left at a thousand entities, and
+it is why the <code>scripts</code> and <code>level</code> rows climb faster than their entity
+count suggests.</p>
 <h2 id="measure-on-your-machine">Measure on your machine<a class="anchor" href="#measure-on-your-machine" aria-label="Link to this section">#</a></h2>
 <div class="codeblock" data-lang="sh"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>python examples/bench/run.py            # every scene in every runner
 python examples/bench/run.py --quick    # 100 and 1,000 entities only
@@ -236,7 +260,7 @@ a slowdown shows up as a change in the table.</p>
     <footer class="pager"><a class="prev" href="testing.html"><small>Previous</small>Testing</a><a class="next" href="../api-reference.html"><small>Next</small>API reference</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/guides/performance.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#practical-limits">Practical limits</a></li><li class="l2"><a href="#the-numbers">The numbers</a></li><li class="l2"><a href="#what-is-measured">What is measured</a></li><li class="l2"><a href="#measure-on-your-machine">Measure on your machine</a></li><li class="l2"><a href="#the-speed-check-in-ci">The speed check in CI</a></li><li class="l2"><a href="#the-baseline-noticing-a-10-regression">The baseline: noticing a 10% regression</a></li><li class="l2"><a href="#streaming-a-big-world">Streaming a big world</a></li><li class="l2"><a href="#rendering-a-big-world">Rendering a big world</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#practical-limits">Practical limits</a></li><li class="l2"><a href="#the-numbers">The numbers</a></li><li class="l2"><a href="#what-is-measured">What is measured</a></li><li class="l2"><a href="#what-a-frame-pays-for">What a frame pays for</a></li><li class="l2"><a href="#measure-on-your-machine">Measure on your machine</a></li><li class="l2"><a href="#the-speed-check-in-ci">The speed check in CI</a></li><li class="l2"><a href="#the-baseline-noticing-a-10-regression">The baseline: noticing a 10% regression</a></li><li class="l2"><a href="#streaming-a-big-world">Streaming a big world</a></li><li class="l2"><a href="#rendering-a-big-world">Rendering a big world</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

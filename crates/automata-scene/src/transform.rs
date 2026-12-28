@@ -117,20 +117,51 @@ pub struct Parent(pub hecs::Entity);
 /// treating the revisited entity as a root. Stale [`GlobalTransform`]
 /// components on entities without a [`Transform`] are removed.
 pub fn propagate_transforms(world: &mut SceneWorld) {
-    // Collect locals and parents in one immutable pass, remembering the
-    // world's own order.
-    let mut locals: HashMap<hecs::Entity, (Mat4, Option<hecs::Entity>)> = HashMap::new();
-    let mut order = Vec::new();
-    for (entity, transform) in &mut world.query::<(hecs::Entity, &Transform)>() {
-        let parent = world.get::<&Parent>(entity).ok().map(|p| p.0);
-        locals.insert(entity, (transform.to_matrix(), parent));
-        order.push(entity);
+    // Nothing in the scene has a parent: every global transform is its own
+    // local one, so there is no chain to resolve. Most scenes are like this,
+    // and they used to build two hash maps and a set per entity per frame
+    // anyway.
+    if world.query::<&Parent>().iter().next().is_none() {
+        // Collected first: the world cannot be written while it is queried.
+        let rows: Vec<(hecs::Entity, Mat4, bool)> = world
+            .query::<(hecs::Entity, &Transform, Option<&GlobalTransform>)>()
+            .iter()
+            .map(|(entity, transform, global)| {
+                let local = transform.to_matrix();
+                let changed = !matches!(global, Some(global) if global.0 == local);
+                (entity, local, changed)
+            })
+            .collect();
+        for (entity, matrix, changed) in rows {
+            if changed {
+                let _ = world.insert_one(entity, GlobalTransform(matrix));
+            }
+        }
+        drop_stale_globals(world);
+        return;
     }
 
-    // Resolve each entity's global matrix, memoizing up the parent chain.
-    let mut memo: HashMap<hecs::Entity, Mat4> = HashMap::with_capacity(locals.len());
-    for &entity in &order {
-        let mut visiting = HashSet::new();
+    // One pass collects each local matrix and its parent in the world's own
+    // order. The parent is part of the query: looking it up per entity with
+    // `world.get` was a component lookup per entity per frame.
+    let rows: Vec<(hecs::Entity, Mat4, Option<hecs::Entity>)> = world
+        .query::<(hecs::Entity, &Transform, Option<&Parent>)>()
+        .iter()
+        .map(|(entity, transform, parent)| (entity, transform.to_matrix(), parent.map(|p| p.0)))
+        .collect();
+    let mut locals: HashMap<hecs::Entity, (Mat4, Option<hecs::Entity>)> =
+        HashMap::with_capacity(rows.len());
+    for &(entity, matrix, parent) in &rows {
+        locals.insert(entity, (matrix, parent));
+    }
+
+    // Resolve each entity's global matrix, memoizing up the parent chain. The
+    // visiting set is scratch for one entity's chain: it used to be allocated
+    // once per entity.
+    let mut memo: HashMap<hecs::Entity, Mat4> = HashMap::with_capacity(rows.len());
+    let mut visiting = HashSet::new();
+    for &(entity, _, _) in &rows {
+        visiting.clear();
         resolve_global(entity, &locals, &mut memo, &mut visiting);
     }
 
@@ -138,18 +169,24 @@ pub fn propagate_transforms(world: &mut SceneWorld) {
     // GlobalTransform moves an entity to another archetype, and doing that
     // in hash order would shuffle iteration order (and so the order the
     // physics world creates bodies in) differently every run.
-    for entity in order {
+    for &(entity, _, _) in &rows {
         if let Some(&global) = memo.get(&entity) {
             // `insert_one` replaces an existing component of the same type.
             let _ = world.insert_one(entity, GlobalTransform(global));
         }
     }
 
-    // Remove GlobalTransform from entities that lost their Transform.
-    let stale: Vec<hecs::Entity> = (&mut world.query::<(hecs::Entity, &GlobalTransform)>())
-        .into_iter()
-        .filter(|(entity, _)| world.get::<&Transform>(*entity).is_err())
-        .map(|(entity, _)| entity)
+    drop_stale_globals(world);
+}
+
+/// Removes [`GlobalTransform`] from entities that no longer have a
+/// [`Transform`], so the renderer never reads a matrix nothing computed.
+fn drop_stale_globals(world: &mut SceneWorld) {
+    let stale: Vec<hecs::Entity> = world
+        .query::<(hecs::Entity, &GlobalTransform, Option<&Transform>)>()
+        .iter()
+        .filter(|(_, _, transform)| transform.is_none())
+        .map(|(entity, _, _)| entity)
         .collect();
     for entity in stale {
         let _ = world.remove_one::<GlobalTransform>(entity);
@@ -320,5 +357,19 @@ mod tests {
             .map(|(e, _)| e)
             .collect();
         assert_eq!(order, made);
+    }
+
+    #[test]
+    fn a_moved_root_updates_its_global_transform() {
+        // Parentless scenes skip the entities whose matrix did not change, so
+        // the ones that did must still be written.
+        let mut scene = Scene::new();
+        let e = scene.spawn((Transform::from_position(Vec3::ZERO),));
+        scene.update();
+        assert_eq!(global_position(&scene, e), Vec3::ZERO);
+
+        scene.world_mut().get::<&mut Transform>(e).unwrap().position = Vec3::new(3.0, 4.0, 0.0);
+        scene.update();
+        assert_eq!(global_position(&scene, e), Vec3::new(3.0, 4.0, 0.0));
     }
 }
