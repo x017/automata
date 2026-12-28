@@ -87,6 +87,11 @@ ground, which is what most gameplay scripts do.
   crates that stand still (a collider, no script); one in ten is a
   scripted walker like those in the physics scenes. The entity count is
   all of them, so `level` 1,000 has 100 scripted walkers.
+- **static** scenes: one scripted cube among crates that stand still. No
+  gameplay work happens on any of the others, so the row is the floor the
+  engine costs per entity per frame: the scene view the scripts read, the
+  transform pass and the physics sync. A frame that is not this cheap for
+  entities nobody touches is paying for something the scene doesn't use.
 
 In the first two everything moves every frame, which is the worst case
 for Play: the most it has to send to the script process.
@@ -135,12 +140,19 @@ from the root does it in under 15 ms, and
 `despawn_recursive_does_not_rescan_the_world` fails if the walk ever gets
 within ten times of the rescanning version again.
 
-**The script host's snapshot is the next one.** `SceneView::snapshot`
-builds a Python-visible view of every entity on each frame: about twenty
-component lookups and a heap allocation per entity, plus a string clone for
-each name. It is the largest per-frame pass left at a thousand entities, and
-it is why the `scripts` and `level` rows climb faster than their entity
-count suggests.
+**An entity that does nothing costs about 2.3 µs a frame.** The `static`
+scenes are one scripted cube among crates, so their rows are the engine
+floor with no gameplay on top: 2.4 ms for a thousand entities, against
+4.4 ms for `level` 1,000 on the same machine. More than half of a
+thousand-entity level frame is spent on the crates that stand still.
+
+No single pass in there is a bug. The scene view the scripts read
+(`SceneView::snapshot`: about twenty component lookups, one heap allocation
+and a string clone per entity), the transform pass, the physics sync and the
+rest of the frame's full-world passes each walk every entity, and the walk
+is what adds up. That is what M14's job system and allocator work has to
+take apart; making the snapshot cheaper on its own would move a fraction of
+it.
 
 ## Measure on your machine
 
@@ -207,7 +219,7 @@ numbers the repository was last measured at:
 |---|---|
 | `calibration` | a fixed loop of pure Python, in ms: how fast this machine is |
 | `memory.peak_frame` | peak memory (MB) of a 1,000-entity frame loop |
-| `frame.scripts.1000`, `frame.physics.1000`, `frame.level.1000` | median frame (ms) of the bench scenes |
+| `frame.scripts.1000`, `frame.physics.1000`, `frame.level.1000`, `frame.static.1000` | median frame (ms) of the bench scenes |
 | `frame.example.<name>` | median frame (ms) of Coin Run, the FPS, Lagoon and the Platformer |
 | `startup.import` | `import automata`, wall clock, including the interpreter |
 | `startup.first_frame` | process start to one simulated frame |
@@ -230,8 +242,9 @@ metric — it is a loop of pure Python, and not everything is:
 
 | Class | Gate | Why |
 |---|---|---|
-| `frame.scripts.*` | 15% | scripts and the syncing around them: the closest to the calibration's own work, but a frame also holds C and Rust |
+| `frame.scripts.*` | 20% | scripts and the syncing around them: the closest to the calibration's own work, but a frame also holds C and Rust — two runners with the same calibration measured the same code 15.9 ms and 18.3 ms |
 | `frame.level.*`, `frame.example.*` | 15% | nine in ten entities are still crates, and the examples are whole games: more of the frame is fixed engine cost |
+| `frame.static.*` | 50%, until two machines have measured it | the engine floor is Rust and the calibration loop is Python, so the same code lands far from the scaled expectation: the one runner measured was 1.8× slower than the baseline and the floor moves by less than that |
 | `frame.physics.*` | 30% | the physics step is Rust, which follows the CPU least like a Python loop |
 | `startup.import`, `startup.first_frame` | only fails at **double** | interpreter start is the loader's work: two runner CPUs with the same OS and Python time it 44 ms and 65 ms on the same code |
 | `startup.modules` | 10% | a count, so the same on every machine: a heavy new import is caught however fast the runner is |

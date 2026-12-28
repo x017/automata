@@ -449,6 +449,7 @@ mod tests {
 
     #[test]
     fn shaders_load_check_and_reload_when_the_file_changes() {
+        let _reports = report_queue_lock();
         let dir = temp_dir("reload");
         let file = dir.join("glow.wgsl");
         std::fs::write(
@@ -509,6 +510,14 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The report queue is global and the tests run in parallel, so the two
+    /// that drain it take turns: otherwise one test takes the other's reports.
+    fn report_queue_lock() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        LOCK.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     /// Moves a file's modification time on, so a rewrite within the
     /// filesystem's timestamp resolution still reads as a change.
     fn bump(file: &Path) {
@@ -522,6 +531,8 @@ mod tests {
     #[test]
     fn shader_graphs_load_compiled_report_by_node_and_give_defaults() {
         use crate::shader_graph::{GraphKind, ShaderGraph};
+
+        let _reports = report_queue_lock();
         let dir = temp_dir("graph");
         let file = dir.join("glow.shader.ron");
         ShaderGraph::template(GraphKind::Material)

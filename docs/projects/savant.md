@@ -90,6 +90,10 @@ silently leave Python behind.
     parent up in the query, and skips scenes that have no hierarchy.
   - ⬜ The script host: `SceneView::snapshot` still walks every entity per
     frame with about twenty component lookups and a heap allocation each.
+    Measured since: a crate that does nothing costs 2.3 µs a frame
+    (`frame.static.1000` is 2.4 ms against 4.4 ms for `frame.level.1000` on
+    one machine), so the snapshot is one of several full-world passes rather
+    than the one to fix alone. See M14.
 - ✅ Regression checks in CI against the baseline: 10% slower fails, once a calibration loop divides the machine's speed out.
 - ⬜ Keep `docs/wiki/guides/performance.md` in step with the numbers.
 

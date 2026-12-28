@@ -97,7 +97,11 @@ memory) with a checked-in baseline: <code>scripts/bench.py</code> and
 rescanning the world per member: 149 ms → under 15 ms for 2,000
 children, guarded by a ratio test against the old walk.</li><li>✅ The transform pass allocates nothing per entity any more, looks the
 parent up in the query, and skips scenes that have no hierarchy.</li><li>⬜ The script host: <code>SceneView::snapshot</code> still walks every entity per
-frame with about twenty component lookups and a heap allocation each.</li></ul></li><li>✅ Regression checks in CI against the baseline: 10% slower fails, once a calibration loop divides the machine's speed out.</li><li>⬜ Keep <code>docs/wiki/guides/performance.md</code> in step with the numbers.</li></ul>
+frame with about twenty component lookups and a heap allocation each.
+Measured since: a crate that does nothing costs 2.3 µs a frame
+(<code>frame.static.1000</code> is 2.4 ms against 4.4 ms for <code>frame.level.1000</code> on
+one machine), so the snapshot is one of several full-world passes rather
+than the one to fix alone. See M14.</li></ul></li><li>✅ Regression checks in CI against the baseline: 10% slower fails, once a calibration loop divides the machine's speed out.</li><li>⬜ Keep <code>docs/wiki/guides/performance.md</code> in step with the numbers.</li></ul>
 <p><strong>Done when:</strong> a performance change shows before/after, and CI notices a
 10% regression.</p>
 <h2 id="s5-public-launch-earn-trust">S5. Public launch: earn trust<a class="anchor" href="#s5-public-launch-earn-trust" aria-label="Link to this section">#</a></h2>
