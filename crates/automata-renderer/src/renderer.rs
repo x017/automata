@@ -2029,7 +2029,7 @@ impl Renderer {
     /// effect before them if the frame has one.
     #[allow(clippy::too_many_lines, clippy::too_many_arguments)] // one pass sequence
     fn record_beautiful(
-        &self,
+        &mut self,
         encoder: &mut wgpu::CommandEncoder,
         draw: &DrawList,
         prepared: &PreparedFrame,
@@ -2205,9 +2205,9 @@ impl Renderer {
                 )
             });
         let lens = beautiful_lens(draw, sun.as_ref());
-        // The temporal resolve is Beautiful's: it is the preset with an HDR
-        // target to resolve against.
-        let taa = beautiful.then(|| crate::post::TaaInput {
+        // This path is Beautiful's, so the frame is resolved every time: it is
+        // the preset with an HDR target and a depth buffer to resolve against.
+        let taa = Some(crate::post::TaaInput {
             view_proj: prepared.view_proj,
             near: prepared.camera_3d.near,
             far: prepared.camera_3d.far,
