@@ -114,7 +114,9 @@ impl Taa {
             ty: wgpu::BindingType::Texture {
                 // The colour and depth are read with `textureLoad`; the
                 // history is sampled with a linear filter.
-                sample_type: wgpu::TextureSampleType::Float { filterable: binding >= 3 },
+                sample_type: wgpu::TextureSampleType::Float {
+                    filterable: binding >= 3,
+                },
                 view_dimension: wgpu::TextureViewDimension::D2,
                 multisampled: false,
             },
@@ -148,8 +150,15 @@ impl Taa {
             label: Some("taa"),
             source: wgpu::ShaderSource::Wgsl(TAA_SHADER.into()),
         });
-        let resolve =
-            fullscreen_pipeline(device, &layout, &shader, "fs_resolve", TAA_FORMAT, None, None);
+        let resolve = fullscreen_pipeline(
+            device,
+            &layout,
+            &shader,
+            "fs_resolve",
+            TAA_FORMAT,
+            None,
+            None,
+        );
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("taa history"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,

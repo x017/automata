@@ -7133,7 +7133,15 @@ mod tests {
                 size,
             ));
             assert!(hard > wall + 100, "{quality:?}: {hard} over {wall}");
-            assert_eq!(soft, hard, "{quality:?}: soft draws as hard");
+            // Beautiful resolves each frame against the one before it, and
+            // this loop renders a different scene every time, so the two
+            // sums settle within a pixel's worth of light of each other
+            // instead of being identical.
+            let slack = hard / 50;
+            assert!(
+                soft.abs_diff(hard) <= slack,
+                "{quality:?}: soft {soft} vs hard {hard}"
+            );
             let hidden = one_particle([0.0, 0.0, -3.0], [1.0; 4], Additive, 1.0);
             let behind = sum(center_pixel(
                 &particle_frame(&mut renderer, &[hidden]),

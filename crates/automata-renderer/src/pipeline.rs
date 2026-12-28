@@ -1094,10 +1094,7 @@ mod tests {
     fn taa_wgsl_is_valid() {
         let module = validate_module(crate::taa::TAA_SHADER);
         for name in ["vs_fullscreen", "fs_resolve"] {
-            assert!(
-                module.entry_points.iter().any(|e| e.name == name),
-                "{name}"
-            );
+            assert!(module.entry_points.iter().any(|e| e.name == name), "{name}");
         }
     }
 
