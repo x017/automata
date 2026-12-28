@@ -167,6 +167,58 @@ the colliders that moved. `level` 1,000 shows the difference in the
 speed check's median frames: 22.4 ms in Play before (2.73 times
 `run_scene`), 13.3 ms after (1.47 times). The 0.1.3 notes in the changelog have the rest.
 
+## The baseline: noticing a 10% regression
+
+The speed check catches a game that has become too slow. It can't catch a
+game that has become **a little** slower, which is how performance is
+usually lost. For that there is `scripts/bench.py` and `benchmarks/baseline.json`, the
+numbers the repository was last measured at:
+
+| Metric | What it is |
+|---|---|
+| `calibration` | a fixed loop of pure Python, in ms: how fast this machine is |
+| `memory.peak_frame` | peak memory (MB) of a 1,000-entity frame loop |
+| `frame.scripts.1000`, `frame.physics.1000`, `frame.level.1000` | median frame (ms) of the bench scenes |
+| `frame.example.<name>` | median frame (ms) of Coin Run, the FPS, Lagoon and the Platformer |
+| `startup.import` | `import automata`, wall clock, including the interpreter |
+| `startup.first_frame` | process start to one simulated frame |
+
+Each metric is measured in its own process, headless, so it is that
+subsystem's own cost and not the last run's leftovers. Every CI run does
+this and compares:
+
+```sh
+python scripts/bench.py compare     # measure, compare, exit 1 on a regression
+```
+
+The numbers are compared after **dividing the machine out**: each side
+carries its `calibration`, so a runner twice as slow expects timings twice
+as large. Memory isn't divided (it doesn't follow CPU speed). A metric
+counted as more than **10%** slower fails — with half a millisecond (5 MB
+for memory) of slack, since a 2 ms metric can't be watched to the last
+microsecond — and a suspected regression is measured once more before it
+counts, because CI machines have busy neighbours.
+
+A change that makes one of these slower on purpose (a nicer default, a
+safer path) has to say so by recording the new numbers in the same commit:
+
+```sh
+python scripts/bench.py record      # measure on this machine and rewrite the baseline
+```
+
+`python scripts/bench.py measure` prints the same table without comparing,
+which is the quickest way to see where a machine stands. `--parts
+frames,examples,startup` measures only some of it. Every CI run uploads its
+`bench.json` as the `benchmarks` artifact, so the numbers behind a failure
+are a download away.
+
+The calibration loop is pure Python and the metrics aren't (physics is
+Rust, scripts aren't), so the division is an approximation — the baseline
+is recorded on the kind of machine CI uses and the tolerance is 10%
+rather than 2% for that reason. **The speed check and the baseline answer
+different questions:** one says "this game still runs", the other says
+"nothing got slower than it was".
+
 ## Streaming a big world
 
 `examples/bench/stream.py` checks that a streamed world stays smooth

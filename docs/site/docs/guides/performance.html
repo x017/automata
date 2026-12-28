@@ -143,6 +143,37 @@ Run it yourself with <code>python scripts/check_speed.py</code> (add
 the colliders that moved. <code>level</code> 1,000 shows the difference in the
 speed check's median frames: 22.4 ms in Play before (2.73 times
 <code>run_scene</code>), 13.3 ms after (1.47 times). The 0.1.3 notes in the changelog have the rest.</p>
+<h2 id="the-baseline-noticing-a-10-regression">The baseline: noticing a 10% regression<a class="anchor" href="#the-baseline-noticing-a-10-regression" aria-label="Link to this section">#</a></h2>
+<p>The speed check catches a game that has become too slow. It can't catch a
+game that has become <strong>a little</strong> slower, which is how performance is
+usually lost. For that there is <code>scripts/bench.py</code> and <code>benchmarks/baseline.json</code>, the
+numbers the repository was last measured at:</p>
+<div class="table"><table><thead><tr><th>Metric</th><th>What it is</th></tr></thead><tbody><tr><td><code>calibration</code></td><td>a fixed loop of pure Python, in ms: how fast this machine is</td></tr><tr><td><code>memory.peak_frame</code></td><td>peak memory (MB) of a 1,000-entity frame loop</td></tr><tr><td><code>frame.scripts.1000</code>, <code>frame.physics.1000</code>, <code>frame.level.1000</code></td><td>median frame (ms) of the bench scenes</td></tr><tr><td><code>frame.example.&lt;name&gt;</code></td><td>median frame (ms) of Coin Run, the FPS, Lagoon and the Platformer</td></tr><tr><td><code>startup.import</code></td><td><code>import automata</code>, wall clock, including the interpreter</td></tr><tr><td><code>startup.first_frame</code></td><td>process start to one simulated frame</td></tr></tbody></table></div>
+<p>Each metric is measured in its own process, headless, so it is that
+subsystem's own cost and not the last run's leftovers. Every CI run does
+this and compares:</p>
+<div class="codeblock" data-lang="sh"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>python scripts/bench.py compare     # measure, compare, exit 1 on a regression</code></pre></div>
+<p>The numbers are compared after <strong>dividing the machine out</strong>: each side
+carries its <code>calibration</code>, so a runner twice as slow expects timings twice
+as large. Memory isn't divided (it doesn't follow CPU speed). A metric
+counted as more than <strong>10%</strong> slower fails — with half a millisecond (5 MB
+for memory) of slack, since a 2 ms metric can't be watched to the last
+microsecond — and a suspected regression is measured once more before it
+counts, because CI machines have busy neighbours.</p>
+<p>A change that makes one of these slower on purpose (a nicer default, a
+safer path) has to say so by recording the new numbers in the same commit:</p>
+<div class="codeblock" data-lang="sh"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>python scripts/bench.py record      # measure on this machine and rewrite the baseline</code></pre></div>
+<p><code>python scripts/bench.py measure</code> prints the same table without comparing,
+which is the quickest way to see where a machine stands. `--parts
+frames,examples,startup` measures only some of it. Every CI run uploads its
+<code>bench.json</code> as the <code>benchmarks</code> artifact, so the numbers behind a failure
+are a download away.</p>
+<p>The calibration loop is pure Python and the metrics aren't (physics is
+Rust, scripts aren't), so the division is an approximation — the baseline
+is recorded on the kind of machine CI uses and the tolerance is 10%
+rather than 2% for that reason. <strong>The speed check and the baseline answer
+different questions:</strong> one says "this game still runs", the other says
+"nothing got slower than it was".</p>
 <h2 id="streaming-a-big-world">Streaming a big world<a class="anchor" href="#streaming-a-big-world" aria-label="Link to this section">#</a></h2>
 <p><code>examples/bench/stream.py</code> checks that a streamed world stays smooth
 while you cross it fast. It writes a 12 × 12 grid of 128 m cells (each a
@@ -193,7 +224,7 @@ a slowdown shows up as a change in the table.</p>
     <footer class="pager"><a class="prev" href="testing.html"><small>Previous</small>Testing</a><a class="next" href="../api-reference.html"><small>Next</small>API reference</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/guides/performance.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#practical-limits">Practical limits</a></li><li class="l2"><a href="#the-numbers">The numbers</a></li><li class="l2"><a href="#what-is-measured">What is measured</a></li><li class="l2"><a href="#measure-on-your-machine">Measure on your machine</a></li><li class="l2"><a href="#the-speed-check-in-ci">The speed check in CI</a></li><li class="l2"><a href="#streaming-a-big-world">Streaming a big world</a></li><li class="l2"><a href="#rendering-a-big-world">Rendering a big world</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#practical-limits">Practical limits</a></li><li class="l2"><a href="#the-numbers">The numbers</a></li><li class="l2"><a href="#what-is-measured">What is measured</a></li><li class="l2"><a href="#measure-on-your-machine">Measure on your machine</a></li><li class="l2"><a href="#the-speed-check-in-ci">The speed check in CI</a></li><li class="l2"><a href="#the-baseline-noticing-a-10-regression">The baseline: noticing a 10% regression</a></li><li class="l2"><a href="#streaming-a-big-world">Streaming a big world</a></li><li class="l2"><a href="#rendering-a-big-world">Rendering a big world</a></li></ul></nav></aside>
 </div>
 </body>
 </html>

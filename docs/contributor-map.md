@@ -135,3 +135,4 @@ green.
 | Script conformance (both runners) | `tests/script_conformance/<name>/` | `pytest crates/automata-python/tests/python/test_script_conformance.py` **and** `cargo test -p oberon script_conformance` |
 | Example games | `examples/oberon/<game>/tests/`, `examples/python/tests/` | `pytest examples/oberon/<game>/tests` |
 | Determinism fingerprint | `tests/determinism/expected.txt` | `python scripts/check_determinism.py` |
+| Benchmarks | `benchmarks/baseline.json` | `python scripts/bench.py compare` (needs the wheel; `record` re-records the baseline) |

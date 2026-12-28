@@ -183,7 +183,14 @@ pass doesn't).</li><li>⬜ Sprite normal maps.</li><li>⬜ A pixel-perfect camer
 sprite images.</p>
 <h2 id="m14-core-and-performance">M14. Core and performance<a class="anchor" href="#m14-core-and-performance" aria-label="Link to this section">#</a></h2>
 <ul><li>⬜ A job system so scene systems run in parallel.</li><li>⬜ Parallel render command encoding.</li><li>⬜ Allocator tuning (mimalloc) and arenas in hot paths.</li><li>⬜ Free-threaded Python / subinterpreters for scripts when PyO3 supports
-them.</li><li>⬜ Per-subsystem benchmarks with a baseline (SAVANT S4).</li></ul>
+them.</li><li>✅ Per-subsystem benchmarks with a baseline (SAVANT S4):
+<code>scripts/bench.py</code> measures each subsystem in its own process —
+frame times for the bench scenes and for four real examples, peak
+memory, import and first-frame start-up — against
+<code>benchmarks/baseline.json</code>, dividing the machine's speed out with a
+calibration loop, and CI fails a metric that is more than 10%
+slower. The wiki's Performance guide has the metrics and how to
+record a new baseline.</li></ul>
 <p><strong>Done when:</strong> a frame profile shows the main thread is no longer the
 ceiling.</p>
 <h2 id="m15-graphics-backends-and-platforms">M15. Graphics backends and platforms<a class="anchor" href="#m15-graphics-backends-and-platforms" aria-label="Link to this section">#</a></h2>

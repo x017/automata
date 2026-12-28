@@ -79,11 +79,12 @@ silently leave Python behind.
 
 ## S4. Performance: know the numbers, fix the obvious
 
-- ⬜ A benchmark harness (headless frame timings per example, startup,
-  memory) with a checked-in baseline.
+- ✅ A benchmark harness (headless frame timings per example, startup,
+  memory) with a checked-in baseline: `scripts/bench.py` and
+  `benchmarks/baseline.json`, per subsystem and in its own process.
 - ⬜ Fix known naive paths: `Scene::despawn_recursive` (O(n²)), script-host
   passes that walk every entity, per-frame allocations in hot loops.
-- ⬜ Regression checks in CI against the baseline.
+- ✅ Regression checks in CI against the baseline: 10% slower fails, once a calibration loop divides the machine's speed out.
 - ⬜ Keep `docs/wiki/guides/performance.md` in step with the numbers.
 
 **Done when:** a performance change shows before/after, and CI notices a
