@@ -88,7 +88,6 @@ pub fn sequentially<T, R>(items: &[T], chunk: usize, job: impl Fn(&[T]) -> R) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Instant;
 
     #[test]
     fn results_come_back_in_chunk_order() {
@@ -132,33 +131,26 @@ mod tests {
     }
 
     #[test]
-    fn spreads_the_work_over_the_cores() {
-        // Eight equal jobs: with more than one core they have to finish in
-        // two thirds of the time, with one there is nothing to spread.
+    fn chunks_run_beside_each_other() {
+        // Not a stopwatch: each job says how many jobs are running while it
+        // is awake, and the sleep is long enough for a second thread to
+        // arrive. A runner with one core has nothing to overlap, so it is
+        // not asked.
         if workers() < 2 {
             return;
         }
-        let items: Vec<u32> = (0..8).collect();
-        let started = Instant::now();
-        let single = sequentially(&items, 1, burn);
-        let one_at_a_time = started.elapsed();
-        let started = Instant::now();
-        let spread = map_chunks(&items, 1, burn);
-        let at_once = started.elapsed();
-        assert_eq!(spread, single);
+        let live = AtomicUsize::new(0);
+        let peak = AtomicUsize::new(0);
+        let items: Vec<u32> = (0..4).collect();
+        map_chunks(&items, 1, |_| {
+            let now = live.fetch_add(1, Ordering::SeqCst) + 1;
+            peak.fetch_max(now, Ordering::SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            live.fetch_sub(1, Ordering::SeqCst);
+        });
         assert!(
-            at_once * 3 < one_at_a_time * 2,
-            "eight jobs took {at_once:?} at once and {one_at_a_time:?} one at a time"
+            peak.load(Ordering::SeqCst) > 1,
+            "the chunks ran one after the other"
         );
-    }
-
-    /// Arithmetic a chunk can be timed on.
-    fn burn(chunk: &[u32]) -> u64 {
-        let mut acc = chunk.iter().copied().map(u64::from).sum::<u64>();
-        for _ in 0..200_000 {
-            acc = acc.wrapping_mul(1_103_515_245).wrapping_add(12_345);
-            std::hint::black_box(acc);
-        }
-        acc
     }
 }
