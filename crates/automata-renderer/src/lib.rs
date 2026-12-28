@@ -35,6 +35,7 @@ mod shadow;
 pub mod shapes;
 mod ssao;
 mod style;
+pub mod taa;
 pub mod text;
 mod texture;
 pub mod vector;

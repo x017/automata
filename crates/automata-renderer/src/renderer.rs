@@ -104,6 +104,10 @@ struct PreparedFrame {
     grass_materials: Vec<Material>,
     /// The frame's 3D camera.
     camera_3d: crate::Camera3D,
+    /// The view-projection the scene was drawn with: the camera's, nudged by
+    /// the frame's temporal jitter. What the resolve reprojects with, so it
+    /// must be the matrix the meshes were drawn through.
+    view_proj: glam::Mat4,
 }
 
 impl PreparedFrame {
@@ -2201,6 +2205,13 @@ impl Renderer {
                 )
             });
         let lens = beautiful_lens(draw, sun.as_ref());
+        // The temporal resolve is Beautiful's: it is the preset with an HDR
+        // target to resolve against.
+        let taa = beautiful.then(|| crate::post::TaaInput {
+            view_proj: prepared.view_proj,
+            near: prepared.camera_3d.near,
+            far: prepared.camera_3d.far,
+        });
         self.post.record_bloom_and_resolve(
             device,
             encoder,
@@ -2210,6 +2221,7 @@ impl Renderer {
             crate::post::Grade::new(&env.post, draw.time.unwrap_or(0.0)),
             env.post.bloom,
             lens,
+            taa,
         );
 
         // Final: FXAA into the target, then sprites on top.
@@ -2577,8 +2589,16 @@ impl Renderer {
         let time = draw
             .time
             .unwrap_or_else(|| self.clock.elapsed().as_secs_f32());
+        // Temporal AA renders each frame a fraction of a pixel off centre and
+        // resolves the difference away over the next frames (`crate::taa`);
+        // shadows, culling and the weather's sky map keep the plain matrix.
+        let view_proj = if beautiful {
+            camera_3d.view_proj_jittered(viewport, self.post.jitter())
+        } else {
+            camera_3d.view_proj(viewport)
+        };
         let camera_3d_bind = self.camera_bind_group(
-            camera_3d.view_proj(viewport),
+            view_proj,
             camera_3d.position,
             &grass_uniform(&env, time, &draw.grass_pushers, camera_3d.position),
         );
@@ -2689,7 +2709,8 @@ impl Renderer {
             self.ctx.device(),
             self.ctx.queue(),
             &draw.particles,
-            &camera_3d.view_proj(viewport),
+            // The same nudge the meshes got, so particles and geometry line up.
+            &view_proj,
             camera_3d.position,
             forward,
             keep,
@@ -2738,6 +2759,7 @@ impl Renderer {
             sky_pass,
             grass_materials,
             camera_3d,
+            view_proj,
         }
     }
 

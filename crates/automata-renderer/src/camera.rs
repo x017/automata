@@ -103,6 +103,26 @@ impl Camera3D {
         };
         proj * view
     }
+
+    /// The view-projection for a viewport `size` pixels, nudged by `jitter`
+    /// pixels: what a temporal resolve needs to get a fresh sample of every
+    /// edge each frame (see [`crate::taa::jitter`] for the offset).
+    ///
+    /// The nudge is a translation in clip space, so `jitter` of `[0.0, 0.0]`
+    /// gives exactly [`Camera3D::view_proj`].
+    #[must_use]
+    pub fn view_proj_jittered(&self, viewport: (u32, u32), jitter: [f32; 2]) -> Mat4 {
+        let base = self.view_proj(viewport);
+        if jitter == [0.0, 0.0] {
+            return base;
+        }
+        let width = viewport.0.max(1) as f32;
+        let height = viewport.1.max(1) as f32;
+        // Clip x and y are divided by w to reach NDC, so moving them by one
+        // unit moves the image by 1/w; y is flipped (NDC points up).
+        let offset = Vec3::new(2.0 * jitter[0] / width, -2.0 * jitter[1] / height, 0.0);
+        Mat4::from_translation(offset) * base
+    }
 }
 
 impl Camera3D {
@@ -167,6 +187,24 @@ mod tests {
         assert!(camera.sees_sphere(side, 0.1, 3.0));
         // Past the far plane.
         assert!(!camera.sees_sphere(Vec3::new(0.0, 0.0, -2000.0), 1.0, 1.0));
+    }
+
+    #[test]
+    fn jitter_moves_the_image_by_its_pixels() {
+        let camera = Camera3D::new(Vec3::new(0.0, 0.0, 5.0), Vec3::ZERO);
+        let size = (200u32, 100u32);
+        let plain = camera.view_proj(size);
+        assert_eq!(camera.view_proj_jittered(size, [0.0, 0.0]), plain);
+
+        // Half a pixel right and a quarter of one down: x moves by
+        // 2 * 0.5 / 200 in NDC, y by 2 * -0.25 / 100 (NDC y points up).
+        let jittered = camera.view_proj_jittered(size, [0.5, -0.25]);
+        let at = Vec3::ZERO;
+        let (a, b) = (plain * at.extend(1.0), jittered * at.extend(1.0));
+        assert!((b.x / b.w - a.x / a.w - 0.005).abs() < 1e-6);
+        assert!((b.y / b.w - a.y / a.w - 0.005).abs() < 1e-6);
+        // Depth is untouched by the nudge.
+        assert!((b.z / b.w - a.z / a.w).abs() < 1e-6);
     }
 
     #[test]

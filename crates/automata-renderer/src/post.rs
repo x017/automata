@@ -1,15 +1,17 @@
 //! The post chains (shaders in `shaders/post.wgsl`).
 //!
-//! **Beautiful**: HDR scene targets, bloom, tone mapping, colour grading
-//! and FXAA.
+//! **Beautiful**: HDR scene targets, the temporal resolve, bloom, tone
+//! mapping, colour grading and FXAA.
 //!
 //! Frame flow: the scene renders into [`PostTargets::hdr`] (with
 //! [`PostTargets::depth`]); water, if any, refracts through copies of both;
-//! then [`Post::record_bloom_and_resolve`] builds the bloom mip chain, god
-//! rays and the depth-of-field blur when the [`Lens`] asks for them, and
-//! resolves them all into an LDR image, and [`Post::draw_fxaa`] writes
-//! the anti-aliased result into the caller's target (inside the caller's
-//! pass, so HUD sprites can follow on top, untouched by post effects).
+//! then [`Post::record_bloom_and_resolve`] resolves the frame against the
+//! last one when the caller asks for temporal AA, builds the bloom mip
+//! chain, god rays and the depth-of-field blur when the [`Lens`] asks for
+//! them, and resolves them all into an LDR image, and [`Post::draw_fxaa`]
+//! writes the anti-aliased result into the caller's target (inside the
+//! caller's pass, so HUD sprites can follow on top, untouched by post
+//! effects).
 //!
 //! **Medium to Ultra** ([`LdrTargets`]), only when the Environment's post
 //! effects change something: the forward path renders into
@@ -20,6 +22,7 @@
 use wgpu::util::DeviceExt;
 
 use crate::pipeline::{HDR_DEPTH_FORMAT, HDR_FORMAT, POST_SHADER};
+use crate::taa::{Taa, TaaFrame};
 
 /// Format of the resolved image FXAA reads: gamma-2 encoded, luma in alpha.
 const LDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -408,6 +411,19 @@ impl SunFlare {
     }
 }
 
+/// The camera a frame was drawn with, as the temporal resolve needs it:
+/// [`Post::record_bloom_and_resolve`] reprojects into the previous frame
+/// with `view_proj`, and linearises depth with `near` and `far`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct TaaInput {
+    /// The (jittered) view-projection the scene was rendered with.
+    pub view_proj: glam::Mat4,
+    /// The camera's near plane.
+    pub near: f32,
+    /// The camera's far plane.
+    pub far: f32,
+}
+
 /// Size-dependent textures, rebuilt when the viewport size changes.
 pub(crate) struct PostTargets {
     pub size: (u32, u32),
@@ -580,6 +596,8 @@ pub(crate) struct Post {
     placeholder_depth: wgpu::TextureView,
     pub targets: Option<PostTargets>,
     pub ldr: Option<LdrTargets>,
+    /// The temporal resolve and the two frames it alternates between.
+    taa: Taa,
 }
 
 impl Post {
@@ -765,6 +783,7 @@ impl Post {
             placeholder_depth,
             targets: None,
             ldr: None,
+            taa: Taa::new(device),
         }
     }
 
@@ -775,6 +794,7 @@ impl Post {
         if self.targets.as_ref().map(|t| t.size) != Some(size) {
             self.targets = Some(PostTargets::new(device, size));
         }
+        self.taa.resize(device, size);
         if !self.fxaa.iter().any(|(f, _)| *f == format) {
             let pipeline = self.final_pipeline(device, "fs_fxaa", format);
             self.fxaa.push((format, pipeline));
@@ -883,9 +903,16 @@ impl Post {
         self.ensure_outline(device, format);
     }
 
+    /// The sub-pixel offset this frame should render with, in pixels (see
+    /// [`crate::taa::jitter`]).
+    pub fn jitter(&self) -> [f32; 2] {
+        self.taa.jitter()
+    }
+
     /// Frees the size-dependent targets (when leaving the Beautiful preset).
     pub fn release(&mut self) {
         self.targets = None;
+        self.taa.invalidate();
     }
 
     /// Frees Medium-to-Ultra's targets (Low, Beautiful, or no post effects).
@@ -970,7 +997,7 @@ impl Post {
     #[allow(clippy::too_many_lines)] // one pass sequence, read top to bottom
     #[allow(clippy::too_many_arguments)]
     pub fn record_bloom_and_resolve(
-        &self,
+        &mut self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
         exposure: f32,
@@ -979,11 +1006,26 @@ impl Post {
         grade: Grade,
         bloom: f32,
         lens: Lens,
+        taa: Option<TaaInput>,
     ) {
         let Some(t) = &self.targets else {
             return;
         };
-        let hdr_view = t.hdr.create_view(&wgpu::TextureViewDescriptor::default());
+        let scene = t.hdr.create_view(&wgpu::TextureViewDescriptor::default());
+        let depth_view = t.depth.create_view(&wgpu::TextureViewDescriptor::default());
+        // The scene as the rest of the chain reads it: this frame alone, or
+        // resolved against the last one (which also hands on its depth).
+        let resolved = taa.and_then(|input| {
+            let frame = TaaFrame {
+                view_proj: input.view_proj,
+                near: input.near,
+                far: input.far,
+                color: &scene,
+                depth: &depth_view,
+            };
+            self.taa.resolve(device, encoder, &frame)
+        });
+        let hdr_view = resolved.unwrap_or(scene);
         let mips: Vec<wgpu::TextureView> = (0..t.bloom_levels).map(|i| t.bloom_mip(i)).collect();
         let size_of = |level: u32| {
             let w = (t.size.0 / 2).max(1) >> level;
@@ -1094,7 +1136,6 @@ impl Post {
             );
         }
         // God rays: the sky around the sun, streaked toward it.
-        let depth_view = t.depth.create_view(&wgpu::TextureViewDescriptor::default());
         let rays_view = t.rays.create_view(&wgpu::TextureViewDescriptor::default());
         if rays.is_some() {
             let mask_view = t

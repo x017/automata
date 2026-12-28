@@ -425,7 +425,7 @@ the top (0 even, 1 gone at the top). Up to 8 nearby volumes are drawn.</p>
 <div class="codeblock" data-lang="python"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-k">class</span> <span class="tok-f">MyGame</span>(at.Game):
     clear_color = (<span class="tok-n">0.55</span>, <span class="tok-n">0.78</span>, <span class="tok-n">0.95</span>, <span class="tok-n">1.0</span>)   <span class="tok-c"># the &quot;sky&quot; each frame clears to</span>
     graphics = at.GraphicsQuality.HIGH</code></pre></div>
-<div class="table"><table><thead><tr><th>Preset</th><th>Shadows</th><th>Shadow maps</th><th>Glow lights with shadows</th><th>Post effects</th></tr></thead><tbody><tr><td><code>GraphicsQuality.LOW</code></td><td>off</td><td>—</td><td>none</td><td>—</td></tr><tr><td><code>GraphicsQuality.MEDIUM</code></td><td>on</td><td>1 × 1024px</td><td>none</td><td>grading</td></tr><tr><td><code>GraphicsQuality.HIGH</code> (default)</td><td>crisp</td><td>2 cascades × 2048px</td><td>2 (384px)</td><td>grading, bloom</td></tr><tr><td><code>GraphicsQuality.ULTRA</code></td><td>crisp</td><td>3 cascades × 2048px</td><td>4 (512px)</td><td>grading, bloom</td></tr><tr><td><code>GraphicsQuality.BEAUTIFUL</code></td><td>soft</td><td>4 cascades × 2048px</td><td>4 (512px, soft)</td><td>grading, HDR bloom</td></tr></tbody></table></div>
+<div class="table"><table><thead><tr><th>Preset</th><th>Shadows</th><th>Shadow maps</th><th>Glow lights with shadows</th><th>Post effects</th></tr></thead><tbody><tr><td><code>GraphicsQuality.LOW</code></td><td>off</td><td>—</td><td>none</td><td>—</td></tr><tr><td><code>GraphicsQuality.MEDIUM</code></td><td>on</td><td>1 × 1024px</td><td>none</td><td>grading</td></tr><tr><td><code>GraphicsQuality.HIGH</code> (default)</td><td>crisp</td><td>2 cascades × 2048px</td><td>2 (384px)</td><td>grading, bloom</td></tr><tr><td><code>GraphicsQuality.ULTRA</code></td><td>crisp</td><td>3 cascades × 2048px</td><td>4 (512px)</td><td>grading, bloom</td></tr><tr><td><code>GraphicsQuality.BEAUTIFUL</code></td><td>soft</td><td>4 cascades × 2048px</td><td>4 (512px, soft)</td><td>grading, HDR bloom, temporal AA</td></tr></tbody></table></div>
 <p><code>LOW</code> is also a <em>style</em>: pure flat-color faces with no shadow shading reads
 as clean minimalism. Finer-grained knobs (render scale, MSAA) build on this
 same setting as the renderer grows.</p>
@@ -443,7 +443,13 @@ sun.</li><li><strong>God rays and depth of field</strong> when the Environment t
 <a href="#atmosphere-height-fog-god-rays-depth-of-field-dust">Atmosphere</a>).</li><li><strong>HDR with bloom</strong>: bright highlights (sun glints on water, white
 surfaces in full sun) bleed softly. Then the tone mapper runs, the
 <a href="#post-effects-and-colour-grading">colour grade</a> is applied, and FXAA
-smooths the edges.</li><li><strong>Refractive water</strong> (see below).</li><li><strong>Lens flare</strong> when the camera looks toward the sun (with <code>sky=True</code>).</li></ul>
+smooths the edges.</li><li><strong>Temporal anti-aliasing.</strong> Each frame is drawn a fraction of a pixel off
+centre and mixed with the frames before it, so a still edge settles
+between two pixels instead of stepping across them. FXAA stays on top of
+it, for what moves. The camera's own motion reprojects exactly; a moving
+object's edges are caught by the depth test and a neighbourhood clamp, so
+they lose a little history rather than smearing. There is nothing to
+switch on — it comes with the preset.</li><li><strong>Refractive water</strong> (see below).</li><li><strong>Lens flare</strong> when the camera looks toward the sun (with <code>sky=True</code>).</li></ul>
 <p>It's built to stay cheap. Each pixel filters only one shadow cascade (with
 dithering where cascades meet), and sunlit pixels skip shadow filtering
 after a quick search finds nothing between them and the sun. Ambient

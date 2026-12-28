@@ -165,11 +165,21 @@ Python API, editor, example, test and docs.
 
 ## M8. Rendering depth
 
-What's absent today: no temporal pass, no clustered lighting, no indirect
-light, no occlusion culling, no compressed textures.
+What's absent today: no clustered lighting, no indirect light, no occlusion
+culling, no compressed textures.
 
-- ⬜ Temporal AA and upscaling (FSR-style): the biggest look-per-cost win,
-  especially on mobile and web.
+- 🔨 Temporal AA: every frame's projection is nudged by a fraction of a pixel
+  (a Halton 2,3 walk, `taa::jitter`), and the resolve in `taa` mixes each
+  pixel with what it showed last frame — reprojected through the depth
+  buffer and the previous view-projection, clamped to the 3×3
+  neighbourhood, and dropped when the surface there is more than 5% nearer
+  or further. Two HDR history targets swap per frame, a resize starts over,
+  and FXAA stays the final sRGB pass, so a moving edge still gets the
+  spatial pass. Beautiful only (the one preset with an HDR target).
+  What's left: motion vectors (a moving object's edges are caught only by
+  the depth test and the clamp), and FSR-style upscaling — rendering below
+  native is the half of this that buys frame time, and it needs the
+  render-scale plumbing first.
 - ⬜ Clustered / forward+ lighting for many lights.
 - ⬜ Global illumination: light probes plus screen-space GI.
 - ⬜ Occlusion culling (frustum culling exists).

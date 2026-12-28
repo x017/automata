@@ -1090,6 +1090,17 @@ mod tests {
         validate_wgsl("sprite", SPRITE_SHADER).unwrap();
     }
 
+    #[test]
+    fn taa_wgsl_is_valid() {
+        let module = validate_module(crate::taa::TAA_SHADER);
+        for name in ["vs_fullscreen", "fs_resolve"] {
+            assert!(
+                module.entry_points.iter().any(|e| e.name == name),
+                "{name}"
+            );
+        }
+    }
+
     /// Translates one entry point to GLSL ES 3.00 for WebGL2, as wgpu's GL
     /// backend does in the browser (overrides at their defaults).
     fn webgl2(source: &str, stage: naga::ShaderStage, entry: &str) -> Result<(), String> {
@@ -1181,7 +1192,7 @@ mod tests {
         );
     }
 
-    fn all_shaders() -> [(&'static str, &'static str); 11] {
+    fn all_shaders() -> [(&'static str, &'static str); 12] {
         [
             ("sprite", SPRITE_SHADER),
             ("mesh", MESH_SHADER),
@@ -1194,6 +1205,7 @@ mod tests {
             ("ssao", crate::ssao::SSAO_SHADER),
             ("gpu particles", crate::gpu_particles::GPU_PARTICLE_SHADER),
             ("weather", crate::precipitation::WEATHER_SHADER),
+            ("taa", crate::taa::TAA_SHADER),
         ]
     }
 
