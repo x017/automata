@@ -5,6 +5,8 @@
 //! [`Scene::update`] that runs the built-in systems. The ECS itself is
 //! `hecs` (see `docs/architecture.md` for the evaluation).
 
+use std::collections::{HashMap, HashSet};
+
 use hecs::{DynamicBundle, Entity, NoSuchEntity, World};
 
 use crate::transform::{propagate_transforms, Parent};
@@ -63,18 +65,30 @@ impl Scene {
         if !self.world.contains(entity) {
             return 0;
         }
-        // Collect the subtree bottom-up before despawning.
+        // Group the hierarchy by parent in one pass over the world, then walk
+        // down from `entity`. Scanning the world once per subtree member made
+        // this quadratic in the size of the scene.
+        let mut children: HashMap<EntityId, Vec<EntityId>> = HashMap::new();
+        for (child, parent) in &mut self.world.query::<(hecs::Entity, &Parent)>() {
+            children.entry(parent.0).or_default().push(child);
+        }
+
+        // Each member is collected once, so a cycle cannot loop forever.
         let mut subtree = vec![entity];
+        let mut seen = HashSet::from([entity]);
         let mut cursor = 0;
         while cursor < subtree.len() {
             let current = subtree[cursor];
             cursor += 1;
-            for (child, parent) in &mut self.world.query::<(hecs::Entity, &Parent)>() {
-                if parent.0 == current && !subtree.contains(&child) {
-                    subtree.push(child);
+            if let Some(kids) = children.get(&current) {
+                for &kid in kids {
+                    if seen.insert(kid) {
+                        subtree.push(kid);
+                    }
                 }
             }
         }
+
         let mut removed = 0;
         for member in subtree {
             if self.world.despawn(member).is_ok() {
@@ -155,7 +169,7 @@ mod tests {
         while cursor < subtree.len() {
             let current = subtree[cursor];
             cursor += 1;
-            for (child, parent) in scene.world().query::<(hecs::Entity, &Parent)>().iter() {
+            for (child, parent) in &mut scene.world().query::<(hecs::Entity, &Parent)>() {
                 if parent.0 == current && !subtree.contains(&child) {
                     subtree.push(child);
                 }
