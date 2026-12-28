@@ -270,10 +270,14 @@ pub fn steampipe(
         ("BuildOutput", format!("{output_text}/output")),
         (
             "Preview",
-            if preview { "1".to_string() } else { "0".to_string() },
+            if preview {
+                "1".to_string()
+            } else {
+                "0".to_string()
+            },
         ),
     ] {
-        app.push_str(&format!("\t\"{key}\"\t\t{vdf(&value)}\n"));
+        app.push_str(&format!("\t\"{key}\"\t\t{}\n", vdf(&value)));
     }
     if !cfg.branch.is_empty() {
         app.push_str(&format!("\t\"SetLive\"\t\t{}\"\n", vdf(&cfg.branch)));
@@ -375,11 +379,17 @@ mod tests {
         assert!(text.contains("\"Desc\"\t\t\"Coin Run 1.0\""), "{text}");
         assert!(text.contains("\"SetLive\"\t\t\"beta\""), "{text}");
         assert!(text.contains("\"Preview\"\t\t\"0\""), "{text}");
-        assert!(text.contains("\"481\"\t\t\"depot_build_481.vdf\""), "{text}");
+        assert!(
+            text.contains("\"481\"\t\t\"depot_build_481.vdf\""),
+            "{text}"
+        );
         // Absolute, with forward slashes, so steamcmd reads it anywhere.
         let root = absolute(&content);
         assert!(!root.contains('\\'), "{root}");
-        assert!(text.contains(&format!("\"ContentRoot\"\t\t\"{root}\"")), "{text}");
+        assert!(
+            text.contains(&format!("\"ContentRoot\"\t\t\"{root}\"")),
+            "{text}"
+        );
         let output = format!("\"BuildOutput\"\t\t\"{}/output\"", absolute(&out));
         assert!(text.contains(&output), "{text}");
         let text = std::fs::read_to_string(&depot).unwrap();
