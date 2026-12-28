@@ -562,7 +562,7 @@ fn relay(args: &Args) -> Result<(), String> {
 }
 
 /// `steampipe [PROJECT] [--depot N] [--branch B] [--content DIR] [--out DIR]
-/// [--preview]`: the two SteamPipe build scripts that upload a staged
+/// [--preview]`: the two `SteamPipe` build scripts that upload a staged
 /// build, written beside the project.
 fn steampipe(args: &Args) -> Result<(), String> {
     let project = absolute(&project(args, 1));

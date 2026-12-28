@@ -33,8 +33,8 @@ pub struct SteamConfig {
     /// quits). On for release builds; off while testing, so the build
     /// runs on its own (Steam must still be running).
     pub restart: bool,
-    /// The SteamPipe depot the game's files go into, from the app's
-    /// Steamworks page (*SteamPipe ▸ Depots*). 0: not set, so
+    /// The `SteamPipe` depot the game's files go into, from the app's
+    /// Steamworks page (*`SteamPipe` ▸ Depots*). 0: not set, so
     /// `export steampipe` says so instead of writing an upload script
     /// that would fail.
     pub depot_id: u32,
@@ -219,7 +219,7 @@ pub fn ship(
     Ok(())
 }
 
-/// The two SteamPipe build scripts for a staged build, written into `out`:
+/// The two `SteamPipe` build scripts for a staged build, written into `out`:
 /// `(app_build_<app>.vdf, depot_build_<depot>.vdf)`.
 ///
 /// `content` is the folder to upload (a `stage`d build), `version` and the
@@ -262,41 +262,41 @@ pub fn steampipe(
     let output_text = crate::archive::slash_path(&output);
     let depot_file = format!("depot_build_{}.vdf", cfg.depot_id);
     let description = format!("{name} {version}").trim().to_string();
-    let mut app = String::from("\"AppBuild\"\n{\n");
-    for (key, value) in [
-        ("AppID", cfg.app_id.to_string()),
-        ("Desc", description),
-        ("ContentRoot", root.clone()),
-        ("BuildOutput", format!("{output_text}/output")),
-        (
-            "Preview",
-            if preview {
-                "1".to_string()
-            } else {
-                "0".to_string()
-            },
-        ),
-    ] {
-        app.push_str(&format!("\t\"{key}\"\t\t{}\n", vdf(&value)));
-    }
-    if !cfg.branch.is_empty() {
-        app.push_str(&format!("\t\"SetLive\"\t\t{}\"\n", vdf(&cfg.branch)));
-    }
-    app.push_str(&format!(
-        "\t\"Depots\"\n\t{{\n\t\t\"{}\"\t\t\"{depot_file}\"\n\t}}\n}}\n",
+    let setlive = if cfg.branch.is_empty() {
+        String::new()
+    } else {
+        format!("\t\"SetLive\"\t\t{}\"\n", vdf(&cfg.branch))
+    };
+    let app = format!(
+        "\"AppBuild\"\n{{\n\
+         \t\"AppID\"\t\t{}\n\
+         \t\"Desc\"\t\t{}\n\
+         \t\"ContentRoot\"\t\t{}\n\
+         \t\"BuildOutput\"\t\t{}\n\
+         \t\"Preview\"\t\t\"{}\"\n\
+         {setlive}\
+         \t\"Depots\"\n\t{{\n\t\t\"{}\"\t\t\"{depot_file}\"\n\t}}\n}}\n",
+        vdf(&cfg.app_id.to_string()),
+        vdf(&description),
+        vdf(&root),
+        vdf(&format!("{output_text}/output")),
+        if preview { "1" } else { "0" },
         cfg.depot_id
-    ));
-    let mut depot = String::from("\"DepotBuildConfig\"\n{\n");
-    depot.push_str(&format!("\t\"DepotID\"\t\t{}\n", cfg.depot_id));
-    depot.push_str(&format!("\t\"ContentRoot\"\t\t{}\n", vdf(&root)));
-    depot.push_str(
-        "\t\"FileMapping\"\n\t{\n\t\t\"LocalPath\"\t\t\"*\"\n\t\t\"DepotPath\"\t\t\".\"\n\t\t\"recursive\"\t\t\"1\"\n\t}\n",
     );
-    // Saves, logs and pictures stay the player's, not the depot's.
-    for exclusion in ["saves/*", "*.log", "crash-*.png"] {
-        depot.push_str(&format!("\t\"FileExclusion\"\t\"{exclusion}\"\n"));
-    }
-    depot.push_str("}\n");
+    let depot = format!(
+        "\"DepotBuildConfig\"\n{{\n\
+         \t\"DepotID\"\t\t{}\n\
+         \t\"ContentRoot\"\t\t{}\n\
+         \t\"FileMapping\"\n\t{{\n\
+         \t\t\"LocalPath\"\t\t\"*\"\n\
+         \t\t\"DepotPath\"\t\t\".\"\n\
+         \t\t\"recursive\"\t\t\"1\"\n\t}}\n\
+         \t\"FileExclusion\"\t\"saves/*\"\n\
+         \t\"FileExclusion\"\t\"*.log\"\n\
+         \t\"FileExclusion\"\t\"crash-*.png\"\n}}\n",
+        cfg.depot_id,
+        vdf(&root)
+    );
     let app_file = output.join(format!("app_build_{}.vdf", cfg.app_id));
     let depot_path = output.join(&depot_file);
     std::fs::write(&app_file, app).map_err(|e| format!("{}: {e}", app_file.display()))?;
@@ -309,7 +309,7 @@ fn vdf(value: &str) -> String {
     format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-/// `path` as SteamPipe wants it: absolute, with forward slashes.
+/// `path` as `SteamPipe` wants it: absolute, with forward slashes.
 fn absolute(path: &Path) -> String {
     let full = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     crate::archive::slash_path(&full)
