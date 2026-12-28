@@ -168,18 +168,24 @@ Python API, editor, example, test and docs.
 What's absent today: no clustered lighting, no indirect light, no occlusion
 culling, no compressed textures.
 
-- 🔨 Temporal AA: every frame's projection is nudged by a fraction of a pixel
-  (a Halton 2,3 walk, `taa::jitter`), and the resolve in `taa` mixes each
-  pixel with what it showed last frame — reprojected through the depth
-  buffer and the previous view-projection, clamped to the 3×3
-  neighbourhood, and dropped when the surface there is more than 5% nearer
-  or further. Two HDR history targets swap per frame, a resize starts over,
-  and FXAA stays the final sRGB pass, so a moving edge still gets the
-  spatial pass. Beautiful only (the one preset with an HDR target).
-  What's left: motion vectors (a moving object's edges are caught only by
-  the depth test and the clamp), and FSR-style upscaling — rendering below
-  native is the half of this that buys frame time, and it needs the
-  render-scale plumbing first.
+- ✅ Temporal AA, and drawing below native: every frame's projection is
+  nudged by a fraction of a pixel (a Halton 2,3 walk, `taa::jitter`), and
+  the resolve in `taa` mixes each pixel with what it showed last frame —
+  reprojected through the depth buffer and the previous view-projection,
+  clamped to the 3×3 neighbourhood, and dropped when the surface there is
+  more than 5% nearer or further. Two HDR history targets swap per frame and
+  a resize (or leaving the preset) starts the history over. FXAA stays the
+  final sRGB pass, for what moves. `Renderer::set_render_scale` draws the
+  scene at 0.5 to 1 of the window and lets that last pass stretch it back,
+  which is where the frame time comes back; it applies to Beautiful, the one
+  preset with an offscreen scene.
+- ⬜ Motion vectors, so a moving object's edges stop leaning on the depth
+  test and the 3×3 clamp (they lose a little history, and a little detail,
+  today), and the sharpening pass that goes with under-native rendering —
+  the pair that makes it FSR-shaped.
+- ⬜ Render scale through the settings a game can reach: the engine call
+  exists (`Renderer::set_render_scale`), and it needs a row in the graphics
+  settings, `at.Game`, and the editor.
 - ⬜ Clustered / forward+ lighting for many lights.
 - ⬜ Global illumination: light probes plus screen-space GI.
 - ⬜ Occlusion culling (frustum culling exists).

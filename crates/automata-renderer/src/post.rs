@@ -1,7 +1,8 @@
 //! The post chains (shaders in `shaders/post.wgsl`).
 //!
-//! **Beautiful**: HDR scene targets, the temporal resolve, bloom, tone
-//! mapping, colour grading and FXAA.
+//! **Beautiful**: HDR scene targets (at the render scale), the temporal
+//! resolve, bloom, tone mapping, colour grading and FXAA — which is also
+//! where an under-native frame is stretched to the window.
 //!
 //! Frame flow: the scene renders into [`PostTargets::hdr`] (with
 //! [`PostTargets::depth`]); water, if any, refracts through copies of both;
@@ -411,6 +412,14 @@ impl SunFlare {
     }
 }
 
+/// The pixels a frame of `size` covers at `scale`, never zero: what the scene
+/// is drawn into when it is rendered below the window
+/// ([`Post::set_scale`]).
+fn scaled_size(size: (u32, u32), scale: f32) -> (u32, u32) {
+    let at = |n: u32| ((n as f32 * scale).round() as u32).max(1);
+    (at(size.0), at(size.1))
+}
+
 /// The camera a frame was drawn with, as the temporal resolve needs it:
 /// [`Post::record_bloom_and_resolve`] reprojects into the previous frame
 /// with `view_proj`, and linearises depth with `near` and `far`.
@@ -598,6 +607,8 @@ pub(crate) struct Post {
     pub ldr: Option<LdrTargets>,
     /// The temporal resolve and the two frames it alternates between.
     taa: Taa,
+    /// How much of the window's size the scene is drawn at (`1.0`: all of it).
+    scale: f32,
 }
 
 impl Post {
@@ -784,13 +795,14 @@ impl Post {
             targets: None,
             ldr: None,
             taa: Taa::new(device),
+            scale: 1.0,
         }
     }
 
     /// Makes sure the targets match `size` and an FXAA pipeline exists for
     /// `format`.
     pub fn ensure(&mut self, device: &wgpu::Device, size: (u32, u32), format: wgpu::TextureFormat) {
-        let size = (size.0.max(1), size.1.max(1));
+        let size = scaled_size((size.0.max(1), size.1.max(1)), self.scale);
         if self.targets.as_ref().map(|t| t.size) != Some(size) {
             self.targets = Some(PostTargets::new(device, size));
         }
@@ -901,6 +913,26 @@ impl Post {
             self.grade.push((format, pipeline));
         }
         self.ensure_outline(device, format);
+    }
+
+    /// How much of the window's size the scene is drawn at: below `1.0` the
+    /// frame costs less and the last pass stretches it back up (a soft image
+    /// for a faster one, which is what mobile and the web usually want).
+    #[must_use]
+    pub const fn scale(&self) -> f32 {
+        self.scale
+    }
+
+    /// Sets the render scale, clamped to `0.5..=1.0`; the targets follow on
+    /// the next [`Post::ensure`].
+    pub fn set_scale(&mut self, scale: f32) {
+        self.scale = scale.clamp(0.5, 1.0);
+    }
+
+    /// The pixels a `viewport`-sized window draws its scene into.
+    #[must_use]
+    pub fn render_size(&self, viewport: (u32, u32)) -> (u32, u32) {
+        scaled_size((viewport.0.max(1), viewport.1.max(1)), self.scale)
     }
 
     /// The sub-pixel offset this frame should render with, in pixels (see
@@ -1409,6 +1441,18 @@ pub(crate) fn fullscreen_pass(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn the_render_size_is_the_window_times_the_scale() {
+        assert_eq!(scaled_size((1920, 1080), 1.0), (1920, 1080));
+        assert_eq!(scaled_size((1920, 1080), 0.75), (1440, 810));
+        assert_eq!(scaled_size((1920, 1080), 0.5), (960, 540));
+        // Rounded to the nearest pixel, and never to nothing.
+        assert_eq!(scaled_size((3, 3), 0.5), (2, 2));
+        assert_eq!(scaled_size((1, 1), 0.5), (1, 1));
+    }
+
     use super::*;
 
     #[test]

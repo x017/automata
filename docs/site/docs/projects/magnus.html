@@ -153,18 +153,22 @@ Python API, editor, example, test and docs.</p>
 <h2 id="m8-rendering-depth">M8. Rendering depth<a class="anchor" href="#m8-rendering-depth" aria-label="Link to this section">#</a></h2>
 <p>What's absent today: no clustered lighting, no indirect light, no occlusion
 culling, no compressed textures.</p>
-<ul><li>🔨 Temporal AA: every frame's projection is nudged by a fraction of a pixel
-(a Halton 2,3 walk, <code>taa::jitter</code>), and the resolve in <code>taa</code> mixes each
-pixel with what it showed last frame — reprojected through the depth
-buffer and the previous view-projection, clamped to the 3×3
-neighbourhood, and dropped when the surface there is more than 5% nearer
-or further. Two HDR history targets swap per frame, a resize starts over,
-and FXAA stays the final sRGB pass, so a moving edge still gets the
-spatial pass. Beautiful only (the one preset with an HDR target).
-What's left: motion vectors (a moving object's edges are caught only by
-the depth test and the clamp), and FSR-style upscaling — rendering below
-native is the half of this that buys frame time, and it needs the
-render-scale plumbing first.</li><li>⬜ Clustered / forward+ lighting for many lights.</li><li>⬜ Global illumination: light probes plus screen-space GI.</li><li>⬜ Occlusion culling (frustum culling exists).</li><li>⬜ Texture compression (KTX2/Basis) and mesh compression for shipping.</li><li>⬜ A render graph: passes declared and reordered in one place instead of
+<ul><li>✅ Temporal AA, and drawing below native: every frame's projection is
+nudged by a fraction of a pixel (a Halton 2,3 walk, <code>taa::jitter</code>), and
+the resolve in <code>taa</code> mixes each pixel with what it showed last frame —
+reprojected through the depth buffer and the previous view-projection,
+clamped to the 3×3 neighbourhood, and dropped when the surface there is
+more than 5% nearer or further. Two HDR history targets swap per frame and
+a resize (or leaving the preset) starts the history over. FXAA stays the
+final sRGB pass, for what moves. <code>Renderer::set_render_scale</code> draws the
+scene at 0.5 to 1 of the window and lets that last pass stretch it back,
+which is where the frame time comes back; it applies to Beautiful, the one
+preset with an offscreen scene.</li><li>⬜ Motion vectors, so a moving object's edges stop leaning on the depth
+test and the 3×3 clamp (they lose a little history, and a little detail,
+today), and the sharpening pass that goes with under-native rendering —
+the pair that makes it FSR-shaped.</li><li>⬜ Render scale through the settings a game can reach: the engine call
+exists (<code>Renderer::set_render_scale</code>), and it needs a row in the graphics
+settings, <code>at.Game</code>, and the editor.</li><li>⬜ Clustered / forward+ lighting for many lights.</li><li>⬜ Global illumination: light probes plus screen-space GI.</li><li>⬜ Occlusion culling (frustum culling exists).</li><li>⬜ Texture compression (KTX2/Basis) and mesh compression for shipping.</li><li>⬜ A render graph: passes declared and reordered in one place instead of
 hand-sequenced.</li><li>⬜ GPU timing queries per pass, shown in the profiler.</li></ul>
 <p><strong>Done when:</strong> the same scene scales from mobile to desktop without
 hand-retuning the look, and every pass's cost is visible.</p>

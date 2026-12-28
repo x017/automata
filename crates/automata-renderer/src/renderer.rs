@@ -452,6 +452,23 @@ impl Renderer {
         self.ctx.vsync()
     }
 
+    /// Renders Beautiful's scene at `scale` of the window and stretches the
+    /// image to fit at the end of the post chain: a smaller frame that costs
+    /// less to draw, softer on the edges. `1.0` is native; clamped to
+    /// `0.5..=1.0`. With temporal AA on, the resolve cleans up part of what
+    /// the missing pixels cost. Other presets draw at the window's size
+    /// whatever this says, since they have no offscreen scene to stretch.
+    pub fn set_render_scale(&mut self, scale: f32) {
+        self.post.set_scale(scale);
+    }
+
+    /// The scale the scene is rendered at (see
+    /// [`Renderer::set_render_scale`]).
+    #[must_use]
+    pub fn render_scale(&self) -> f32 {
+        self.post.scale()
+    }
+
     /// Switches the quality preset at runtime (recreates the shadow maps;
     /// leaving Beautiful frees its HDR targets).
     pub fn set_quality(&mut self, quality: GraphicsQuality) {
@@ -2592,11 +2609,10 @@ impl Renderer {
         // Temporal AA renders each frame a fraction of a pixel off centre and
         // resolves the difference away over the next frames (`crate::taa`);
         // shadows, culling and the weather's sky map keep the plain matrix.
-        let view_proj = if beautiful {
-            camera_3d.view_proj_jittered(viewport, self.post.jitter())
-        } else {
-            camera_3d.view_proj(viewport)
-        };
+        // The nudge is a pixel of the *scene's* image, which is the window's
+        // only at render scale 1.
+        let jitter = if beautiful { self.post.jitter() } else { [0.0; 2] };
+        let view_proj = camera_3d.view_proj_jittered(self.post.render_size(viewport), jitter);
         let camera_3d_bind = self.camera_bind_group(
             view_proj,
             camera_3d.position,
@@ -4466,6 +4482,36 @@ mod tests {
         let [r, _g, _b, a] = center_pixel(&pixels, size);
         assert!(r > 200, "expected red center, got {pixels:?}");
         assert_eq!(a, 255);
+    }
+
+    #[test]
+    fn a_half_scale_frame_still_fills_the_window() {
+        let Some(mut renderer) = pollster::block_on(offscreen()) else {
+            eprintln!("no GPU adapter; skipping render-scale test");
+            return;
+        };
+        renderer.set_quality(GraphicsQuality::Beautiful);
+        let mut center = |renderer: &mut Renderer| {
+            let size = renderer.size();
+            let target = target(renderer.context().device(), size);
+            let mut draw = DrawList::new();
+            draw.set_clear_color(Color::RED);
+            renderer.render_offscreen(&draw, &target);
+            center_pixel(&read_pixels(renderer, &target, size), size)
+        };
+        let full = center(&mut renderer);
+        renderer.set_render_scale(0.5);
+        assert_eq!(renderer.render_scale(), 0.5);
+        let half = center(&mut renderer);
+        // The scene is drawn into half-size targets and stretched back up:
+        // the window still shows the frame, with the same colour.
+        assert!(half[0] > 100, "half scale still draws: {half:?}");
+        assert!(half[0].abs_diff(full[0]) < 40, "{half:?} vs {full:?}");
+        // Clamped: never below half, never above native.
+        renderer.set_render_scale(0.1);
+        assert_eq!(renderer.render_scale(), 0.5);
+        renderer.set_render_scale(4.0);
+        assert_eq!(renderer.render_scale(), 1.0);
     }
 
     /// A window that has no handle (yet): enough to call `resume` with.
