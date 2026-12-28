@@ -612,6 +612,8 @@ pub(crate) struct Post {
     taa: Taa,
     /// How much of the window's size the scene is drawn at (`1.0`: all of it).
     scale: f32,
+    /// Whether a Beautiful frame is resolved against the one before it.
+    temporal: bool,
 }
 
 impl Post {
@@ -799,6 +801,7 @@ impl Post {
             ldr: None,
             taa: Taa::new(device),
             scale: 1.0,
+            temporal: true,
         }
     }
 
@@ -930,6 +933,22 @@ impl Post {
     /// the next [`Post::ensure`].
     pub fn set_scale(&mut self, scale: f32) {
         self.scale = scale.clamp(0.5, 1.0);
+    }
+
+    /// Whether Beautiful's frames are resolved against the one before them.
+    #[must_use]
+    pub const fn temporal_aa(&self) -> bool {
+        self.temporal
+    }
+
+    /// Turns the temporal resolve on or off. Turning it off forgets the
+    /// history, so turning it back on starts from this frame rather than
+    /// resolving against whatever was on screen before.
+    pub const fn set_temporal_aa(&mut self, on: bool) {
+        if !on {
+            self.taa.invalidate();
+        }
+        self.temporal = on;
     }
 
     /// The pixels a `viewport`-sized window draws its scene into.
