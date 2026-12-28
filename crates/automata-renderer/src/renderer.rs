@@ -2238,7 +2238,7 @@ impl Renderer {
         let lens = beautiful_lens(draw, sun.as_ref());
         // This path is Beautiful's, so there is an HDR target and a depth
         // buffer to resolve against — unless the resolve is switched off.
-        let taa = self.post.temporal_aa().then(|| crate::post::TaaInput {
+        let taa = self.post.temporal_aa().then_some(crate::post::TaaInput {
             view_proj: prepared.view_proj,
             near: prepared.camera_3d.near,
             far: prepared.camera_3d.far,
