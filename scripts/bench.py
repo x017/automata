@@ -29,6 +29,11 @@ with a floor of half a millisecond (or 5 MB) so that a 2 ms metric isn't
 watched to the last microsecond. A suspected regression is measured once
 more before it counts, because CI machines have busy neighbours.
 
+The 10% is where the calibration models the metric; ``CLASSES`` widens it
+where it can't (physics is Rust, a level is mostly still crates, start-up
+is the loader's work), and the wiki's Performance guide has the table with
+the numbers behind each one.
+
 The calibration loop is pure Python and the metrics are not (physics is
 Rust, scripts are not), so the division is an approximation: the baseline
 is recorded on the kind of machine CI uses, and the tolerance is 10%
@@ -85,9 +90,10 @@ CLASSES = (
     ("frame.example.", True, 1.5, FLOOR_MS, "ms"),
     ("memory.", False, 1.0, FLOOR_MB, "MB"),
     ("startup.modules", False, 0.10, 3.0, "modules"),
-    # Start-up measured raw: interpreter start is the loader's work, and it
-    # varies by a third between runner CPUs that are equally fast at maths.
-    ("startup.", False, 5.0, 1.0, "ms"),
+    # Start-up measured raw, and only failing at double: interpreter start is
+    # the loader's work, and two runner CPUs with the same OS and Python
+    # differ by half (44 ms against 65 ms) while running the same code.
+    ("startup.", False, 10.0, 1.0, "ms"),
 )
 DEFAULT_CLASS = (True, 1.0, FLOOR_MS, "ms")
 

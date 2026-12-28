@@ -204,7 +204,7 @@ metric — it is a loop of pure Python, and not everything is:
 | `frame.scripts.*` | 10% | scripts and the syncing around them: the same kind of work as the calibration |
 | `frame.level.*`, `frame.example.*` | 15% | nine in ten entities are still crates, and the examples are whole games: more of the frame is fixed engine cost |
 | `frame.physics.*` | 20% | the physics step is Rust, which follows the CPU differently from a Python loop |
-| `startup.import`, `startup.first_frame` | 50%, not divided | interpreter start is the loader's work, and it varies by a third between runner CPUs that are equally fast at maths; half again catches "start-up got much worse", not a bad day |
+| `startup.import`, `startup.first_frame` | only fails at **double** | interpreter start is the loader's work: two runner CPUs with the same OS and Python time it 44 ms and 65 ms on the same code |
 | `startup.modules` | 10% | a count, so the same on every machine: a heavy new import is caught however fast the runner is |
 | `memory.*` | 10% | never divided by the calibration |
 
@@ -214,8 +214,8 @@ watched to the last microsecond, and a suspected regression is measured
 once more before it counts, because CI machines have busy neighbours.
 
 The gates are what they are because of what was measured, not copied from a
-blog: two runner CPUs that differ by 40% in the calibration loop differ by
-10% in the scripts scene, 19% in physics and 36% in start-up, which is
+blog: two runner CPUs that differ by 83% in the calibration loop differ by
+4% in the scripts scene, 11% in physics and 50% in start-up, which is
 exactly the order of the slack above.
 
 A change that makes one of these slower on purpose (a nicer default, a
