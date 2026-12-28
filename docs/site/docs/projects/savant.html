@@ -92,8 +92,12 @@ silently leave Python behind.</p>
 <h2 id="s4-performance-know-the-numbers-fix-the-obvious">S4. Performance: know the numbers, fix the obvious<a class="anchor" href="#s4-performance-know-the-numbers-fix-the-obvious" aria-label="Link to this section">#</a></h2>
 <ul><li>✅ A benchmark harness (headless frame timings per example, startup,
 memory) with a checked-in baseline: <code>scripts/bench.py</code> and
-<code>benchmarks/baseline.json</code>, per subsystem and in its own process.</li><li>⬜ Fix known naive paths: <code>Scene::despawn_recursive</code> (O(n²)), script-host
-passes that walk every entity, per-frame allocations in hot loops.</li><li>✅ Regression checks in CI against the baseline: 10% slower fails, once a calibration loop divides the machine's speed out.</li><li>⬜ Keep <code>docs/wiki/guides/performance.md</code> in step with the numbers.</li></ul>
+<code>benchmarks/baseline.json</code>, per subsystem and in its own process.</li><li>⬜ Fix known naive paths, one at a time:
+<ul><li>✅ <code>Scene::despawn_recursive</code> grouped the hierarchy once instead of
+rescanning the world per member: 149 ms → under 15 ms for 2,000
+children, guarded by a ratio test against the old walk.</li><li>✅ The transform pass allocates nothing per entity any more, looks the
+parent up in the query, and skips scenes that have no hierarchy.</li><li>⬜ The script host: <code>SceneView::snapshot</code> still walks every entity per
+frame with about twenty component lookups and a heap allocation each.</li></ul></li><li>✅ Regression checks in CI against the baseline: 10% slower fails, once a calibration loop divides the machine's speed out.</li><li>⬜ Keep <code>docs/wiki/guides/performance.md</code> in step with the numbers.</li></ul>
 <p><strong>Done when:</strong> a performance change shows before/after, and CI notices a
 10% regression.</p>
 <h2 id="s5-public-launch-earn-trust">S5. Public launch: earn trust<a class="anchor" href="#s5-public-launch-earn-trust" aria-label="Link to this section">#</a></h2>

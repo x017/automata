@@ -82,8 +82,14 @@ silently leave Python behind.
 - ✅ A benchmark harness (headless frame timings per example, startup,
   memory) with a checked-in baseline: `scripts/bench.py` and
   `benchmarks/baseline.json`, per subsystem and in its own process.
-- ⬜ Fix known naive paths: `Scene::despawn_recursive` (O(n²)), script-host
-  passes that walk every entity, per-frame allocations in hot loops.
+- ⬜ Fix known naive paths, one at a time:
+  - ✅ `Scene::despawn_recursive` grouped the hierarchy once instead of
+    rescanning the world per member: 149 ms → under 15 ms for 2,000
+    children, guarded by a ratio test against the old walk.
+  - ✅ The transform pass allocates nothing per entity any more, looks the
+    parent up in the query, and skips scenes that have no hierarchy.
+  - ⬜ The script host: `SceneView::snapshot` still walks every entity per
+    frame with about twenty component lookups and a heap allocation each.
 - ✅ Regression checks in CI against the baseline: 10% slower fails, once a calibration loop divides the machine's speed out.
 - ⬜ Keep `docs/wiki/guides/performance.md` in step with the numbers.
 

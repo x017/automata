@@ -20030,6 +20030,35 @@ to catch up, up to five per frame, so it slows down faster than these
 rows suggest. A scene's [Physics Settings](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/guides/physics.md#physics-rate-and-smooth-motion)
 rate of 30 halves the physics cost.
 
+## What a frame pays for
+
+Two per-frame paths were doing more work than the frame needed.
+
+**The transform pass.** Every frame, `propagate_transforms` gives each
+entity with a `Transform` its world-space matrix. Parentless scenes — most
+scenes — used to build two hash maps for a hierarchy that wasn't there,
+look up each entity's `Parent` one entity at a time, and allocate a fresh
+hash set per entity to watch for cycles. They now take one query pass and
+write back only the matrices that changed. Scenes of the sizes here are
+too small for that to show above the run-to-run spread, which is the point:
+the pass is no longer where a frame with a thousand entities spends its
+time.
+
+**Despawning a subtree.** `Scene::despawn_recursive` rescanned every
+parented entity in the world once per member of the subtree, so removing a
+tree cost its size times the size of the scene. Despawning 2,000 children
+took 149 ms in a test build; grouping the hierarchy once and walking down
+from the root does it in under 15 ms, and
+`despawn_recursive_does_not_rescan_the_world` fails if the walk ever gets
+within ten times of the rescanning version again.
+
+**The script host's snapshot is the next one.** `SceneView::snapshot`
+builds a Python-visible view of every entity on each frame: about twenty
+component lookups and a heap allocation per entity, plus a string clone for
+each name. It is the largest per-frame pass left at a thousand entities, and
+it is why the `scripts` and `level` rows climb faster than their entity
+count suggests.
+
 ## Measure on your machine
 
 ```sh
@@ -23899,8 +23928,14 @@ silently leave Python behind.
 - ✅ A benchmark harness (headless frame timings per example, startup,
   memory) with a checked-in baseline: `scripts/bench.py` and
   `benchmarks/baseline.json`, per subsystem and in its own process.
-- ⬜ Fix known naive paths: `Scene::despawn_recursive` (O(n²)), script-host
-  passes that walk every entity, per-frame allocations in hot loops.
+- ⬜ Fix known naive paths, one at a time:
+  - ✅ `Scene::despawn_recursive` grouped the hierarchy once instead of
+    rescanning the world per member: 149 ms → under 15 ms for 2,000
+    children, guarded by a ratio test against the old walk.
+  - ✅ The transform pass allocates nothing per entity any more, looks the
+    parent up in the query, and skips scenes that have no hierarchy.
+  - ⬜ The script host: `SceneView::snapshot` still walks every entity per
+    frame with about twenty component lookups and a heap allocation each.
 - ✅ Regression checks in CI against the baseline: 10% slower fails, once a calibration loop divides the machine's speed out.
 - ⬜ Keep `docs/wiki/guides/performance.md` in step with the numbers.
 

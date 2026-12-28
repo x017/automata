@@ -113,6 +113,35 @@ to catch up, up to five per frame, so it slows down faster than these
 rows suggest. A scene's [Physics Settings](physics.md#physics-rate-and-smooth-motion)
 rate of 30 halves the physics cost.
 
+## What a frame pays for
+
+Two per-frame paths were doing more work than the frame needed.
+
+**The transform pass.** Every frame, `propagate_transforms` gives each
+entity with a `Transform` its world-space matrix. Parentless scenes — most
+scenes — used to build two hash maps for a hierarchy that wasn't there,
+look up each entity's `Parent` one entity at a time, and allocate a fresh
+hash set per entity to watch for cycles. They now take one query pass and
+write back only the matrices that changed. Scenes of the sizes here are
+too small for that to show above the run-to-run spread, which is the point:
+the pass is no longer where a frame with a thousand entities spends its
+time.
+
+**Despawning a subtree.** `Scene::despawn_recursive` rescanned every
+parented entity in the world once per member of the subtree, so removing a
+tree cost its size times the size of the scene. Despawning 2,000 children
+took 149 ms in a test build; grouping the hierarchy once and walking down
+from the root does it in under 15 ms, and
+`despawn_recursive_does_not_rescan_the_world` fails if the walk ever gets
+within ten times of the rescanning version again.
+
+**The script host's snapshot is the next one.** `SceneView::snapshot`
+builds a Python-visible view of every entity on each frame: about twenty
+component lookups and a heap allocation per entity, plus a string clone for
+each name. It is the largest per-frame pass left at a thousand entities, and
+it is why the `scripts` and `level` rows climb faster than their entity
+count suggests.
+
 ## Measure on your machine
 
 ```sh
