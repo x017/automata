@@ -80,6 +80,14 @@ current frame. An application cannot run twice; <code>run</code> returns
 <code>Error::InvalidState</code>.</li></ul>
 <p>Fatal errors inside event-loop callbacks (which cannot return <code>Result</code>) are
 captured by the driver and reported by <code>run</code> after the loop exits.</p>
+<h3 id="jobs">Jobs<a class="anchor" href="#jobs" aria-label="Link to this section">#</a></h3>
+<p><code>automata_core::jobs</code> is where a frame spreads work over cores: <code>map_chunks</code>
+cuts a slice into chunks, runs them on scoped threads and hands the results
+back in chunk order, so a parallel pass produces exactly what the
+single-threaded one did — the same draw commands, the same matrices, in the
+same order, run after run. On a machine with one usable core, or a target
+without threads, it runs inline. There is no dependency and no <code>unsafe</code>: the
+threads are scoped to the call, so a job can borrow the frame's world.</p>
 <h2 id="rendering-phase-2-scope">Rendering (Phase 2 scope)<a class="anchor" href="#rendering-phase-2-scope" aria-label="Link to this section">#</a></h2>
 <p><code>automata-renderer::RenderContext</code> owns the wgpu surface, device, and queue.
 It is deliberately minimal — device/surface management, resizing, and
@@ -110,7 +118,7 @@ callback stop the loop and propagate unchanged to the caller of <code>run</code>
     <footer class="pager"><a class="prev" href="../cookbook.html"><small>Previous</small>Cookbook</a><a class="next" href="development.html"><small>Next</small>Development</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/architecture.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#layers">Layers</a></li><li class="l2"><a href="#crates">Crates</a></li><li class="l2"><a href="#application-lifecycle-phase-12">Application lifecycle (Phase 1–2)</a></li><li class="l2"><a href="#rendering-phase-2-scope">Rendering (Phase 2 scope)</a></li><li class="l2"><a href="#python-bridge-phase-5">Python bridge (Phase 5)</a></li><li class="l2"><a href="#cross-cutting-conventions">Cross-cutting conventions</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#layers">Layers</a></li><li class="l2"><a href="#crates">Crates</a></li><li class="l2"><a href="#application-lifecycle-phase-12">Application lifecycle (Phase 1–2)</a></li><li class="l3"><a href="#jobs">Jobs</a></li><li class="l2"><a href="#rendering-phase-2-scope">Rendering (Phase 2 scope)</a></li><li class="l2"><a href="#python-bridge-phase-5">Python bridge (Phase 5)</a></li><li class="l2"><a href="#cross-cutting-conventions">Cross-cutting conventions</a></li></ul></nav></aside>
 </div>
 </body>
 </html>
