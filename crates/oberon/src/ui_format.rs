@@ -1743,7 +1743,7 @@ mod tests {
         // The maths: black on white is 21:1, a colour on itself is 1:1.
         assert!((contrast([0.0, 0.0, 0.0, 1.0], [1.0, 1.0, 1.0, 1.0]) - 21.0).abs() < 0.01);
         assert!((luminance([1.0, 1.0, 1.0, 1.0]) - 1.0).abs() < 0.001);
-        assert!(luminance([0.0, 0.0, 0.0, 1.0]) == 0.0);
+        assert_eq!(luminance([0.0, 0.0, 0.0, 1.0]), 0.0);
         assert_eq!(contrast_floor(20.0), 4.5);
         assert_eq!(contrast_floor(30.0), 3.0);
     }
