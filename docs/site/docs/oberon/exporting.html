@@ -428,13 +428,13 @@ The player reads <code>game/game.json</code>, which holds the name, the start sc
 or main script, and the resolution, then runs the game. Scenes run through
 <code>at.run_scene</code> and scripts through <code>runpy</code>. Templates come from the
 <a href="https://github.com/x017/automata/actions/workflows/export.yml" rel="noopener">Export templates workflow</a>
-on GitHub. It builds the launcher and the engine wheel on Windows,
-Linux, and macOS (on Apple Silicon and Intel runners), installs them into
-a portable CPython 3.12, smoke-tests an export of <em>Coin Run</em>, and
-publishes the results to the <code>export-templates</code> release. The two macOS
-halves are merged into one template: a universal launcher (<code>lipo</code>) plus
-both Pythons. That template's <em>Coin Run</em> is tested natively, under
-Rosetta, unzipped, and after <code>sign_macos.sh</code>.</p>
+on GitHub. It builds the launcher and the engine wheel on Windows and
+Linux, installs them into a portable CPython 3.12, smoke-tests an export of
+<em>Coin Run</em>, and publishes the results to the <code>export-templates</code> release.
+macOS is not built there — that template needs Apple's runners, so it is
+packed on a Mac with <code>automata-cli templates pack</code>: a universal launcher
+(<code>lipo</code>) plus both processors' Pythons, which is why a macOS game ships as
+one <code>.app</code>.</p>
 <p>The Android template comes from the
 <a href="https://github.com/x017/automata/actions/workflows/android.yml" rel="noopener">Android workflow</a>.
 python-for-android builds an APK with Python, the engine and the player,

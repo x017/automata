@@ -15097,13 +15097,13 @@ The player reads `game/game.json`, which holds the name, the start scene
 or main script, and the resolution, then runs the game. Scenes run through
 `at.run_scene` and scripts through `runpy`. Templates come from the
 [Export templates workflow](https://github.com/x017/automata/actions/workflows/export.yml)
-on GitHub. It builds the launcher and the engine wheel on Windows,
-Linux, and macOS (on Apple Silicon and Intel runners), installs them into
-a portable CPython 3.12, smoke-tests an export of *Coin Run*, and
-publishes the results to the `export-templates` release. The two macOS
-halves are merged into one template: a universal launcher (`lipo`) plus
-both Pythons. That template's *Coin Run* is tested natively, under
-Rosetta, unzipped, and after `sign_macos.sh`.
+on GitHub. It builds the launcher and the engine wheel on Windows and
+Linux, installs them into a portable CPython 3.12, smoke-tests an export of
+*Coin Run*, and publishes the results to the `export-templates` release.
+macOS is not built there — that template needs Apple's runners, so it is
+packed on a Mac with `automata-cli templates pack`: a universal launcher
+(`lipo`) plus both processors' Pythons, which is why a macOS game ships as
+one `.app`.
 
 The Android template comes from the
 [Android workflow](https://github.com/x017/automata/actions/workflows/android.yml).
@@ -22250,6 +22250,16 @@ Created ──run()──▶ Running ──quit requested / window closed──�
 Fatal errors inside event-loop callbacks (which cannot return `Result`) are
 captured by the driver and reported by `run` after the loop exits.
 
+### Jobs
+
+`automata_core::jobs` is where a frame spreads work over cores: `map_chunks`
+cuts a slice into chunks, runs them on scoped threads and hands the results
+back in chunk order, so a parallel pass produces exactly what the
+single-threaded one did — the same draw commands, the same matrices, in the
+same order, run after run. On a machine with one usable core, or a target
+without threads, it runs inline. There is no dependency and no `unsafe`: the
+threads are scoped to the call, so a job can borrow the frame's world.
+
 ## Rendering (Phase 2 scope)
 
 `automata-renderer::RenderContext` owns the wgpu surface, device, and queue.
@@ -24307,7 +24317,9 @@ sprite images.
 
 ## M14. Core and performance
 
-- ⬜ A job system so scene systems run in parallel.
+- ⬜ A job system so scene systems run in parallel: `automata_core::jobs`
+  is in (chunked, ordered, no dependencies, no `unsafe`) and tested;
+  the first consumer — draw-list encoding — is next.
 - ⬜ Parallel render command encoding.
 - ⬜ Allocator tuning (mimalloc) and arenas in hot paths.
 - ⬜ Free-threaded Python / subinterpreters for scripts when PyO3 supports

@@ -182,7 +182,9 @@ pass doesn't).</li><li>⬜ Sprite normal maps.</li><li>⬜ A pixel-perfect camer
 <p><strong>Done when:</strong> a 2D game can be atmospheric without faking lights with
 sprite images.</p>
 <h2 id="m14-core-and-performance">M14. Core and performance<a class="anchor" href="#m14-core-and-performance" aria-label="Link to this section">#</a></h2>
-<ul><li>⬜ A job system so scene systems run in parallel.</li><li>⬜ Parallel render command encoding.</li><li>⬜ Allocator tuning (mimalloc) and arenas in hot paths.</li><li>⬜ Free-threaded Python / subinterpreters for scripts when PyO3 supports
+<ul><li>⬜ A job system so scene systems run in parallel: <code>automata_core::jobs</code>
+is in (chunked, ordered, no dependencies, no <code>unsafe</code>) and tested;
+the first consumer — draw-list encoding — is next.</li><li>⬜ Parallel render command encoding.</li><li>⬜ Allocator tuning (mimalloc) and arenas in hot paths.</li><li>⬜ Free-threaded Python / subinterpreters for scripts when PyO3 supports
 them.</li><li>✅ Per-subsystem benchmarks with a baseline (SAVANT S4):
 <code>scripts/bench.py</code> measures each subsystem in its own process —
 frame times for the bench scenes and for four real examples, peak

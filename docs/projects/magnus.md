@@ -235,7 +235,9 @@ sprite images.
 
 ## M14. Core and performance
 
-- ⬜ A job system so scene systems run in parallel.
+- ⬜ A job system so scene systems run in parallel: `automata_core::jobs`
+  is in (chunked, ordered, no dependencies, no `unsafe`) and tested;
+  the first consumer — draw-list encoding — is next.
 - ⬜ Parallel render command encoding.
 - ⬜ Allocator tuning (mimalloc) and arenas in hot paths.
 - ⬜ Free-threaded Python / subinterpreters for scripts when PyO3 supports

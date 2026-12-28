@@ -65,6 +65,16 @@ Created ──run()──▶ Running ──quit requested / window closed──�
 Fatal errors inside event-loop callbacks (which cannot return `Result`) are
 captured by the driver and reported by `run` after the loop exits.
 
+### Jobs
+
+`automata_core::jobs` is where a frame spreads work over cores: `map_chunks`
+cuts a slice into chunks, runs them on scoped threads and hands the results
+back in chunk order, so a parallel pass produces exactly what the
+single-threaded one did — the same draw commands, the same matrices, in the
+same order, run after run. On a machine with one usable core, or a target
+without threads, it runs inline. There is no dependency and no `unsafe`: the
+threads are scoped to the call, so a job can borrow the frame's world.
+
 ## Rendering (Phase 2 scope)
 
 `automata-renderer::RenderContext` owns the wgpu surface, device, and queue.

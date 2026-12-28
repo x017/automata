@@ -17,6 +17,7 @@ pub mod cutscene;
 mod driver;
 pub mod error;
 pub mod headless;
+pub mod jobs;
 pub mod keyed;
 pub mod logging;
 pub mod net;

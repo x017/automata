@@ -526,13 +526,13 @@ The player reads `game/game.json`, which holds the name, the start scene
 or main script, and the resolution, then runs the game. Scenes run through
 `at.run_scene` and scripts through `runpy`. Templates come from the
 [Export templates workflow](https://github.com/x017/automata/actions/workflows/export.yml)
-on GitHub. It builds the launcher and the engine wheel on Windows,
-Linux, and macOS (on Apple Silicon and Intel runners), installs them into
-a portable CPython 3.12, smoke-tests an export of *Coin Run*, and
-publishes the results to the `export-templates` release. The two macOS
-halves are merged into one template: a universal launcher (`lipo`) plus
-both Pythons. That template's *Coin Run* is tested natively, under
-Rosetta, unzipped, and after `sign_macos.sh`.
+on GitHub. It builds the launcher and the engine wheel on Windows and
+Linux, installs them into a portable CPython 3.12, smoke-tests an export of
+*Coin Run*, and publishes the results to the `export-templates` release.
+macOS is not built there — that template needs Apple's runners, so it is
+packed on a Mac with `automata-cli templates pack`: a universal launcher
+(`lipo`) plus both processors' Pythons, which is why a macOS game ships as
+one `.app`.
 
 The Android template comes from the
 [Android workflow](https://github.com/x017/automata/actions/workflows/android.yml).
