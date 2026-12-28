@@ -65,8 +65,9 @@ every Steam account can run.</p></li><li><p><strong>The Steamworks SDK.</strong>
 Keep it outside your project folder, or AUTOMATA leaves it out of
 builds. Valve's licence lets you ship the library inside your game, but
 AUTOMATA can't ship it for you.</p></li><li><p><strong>Build Settings.</strong> In <strong>Build ▸ Build Settings…</strong>, fill in <strong>Steam app
-ID</strong> and <strong>Steamworks SDK</strong>. The folder button picks the SDK's folder.
-Both are saved in <code>build.ron</code>:</p>
+ID</strong> and <strong>Steamworks SDK</strong> (and, to upload builds, <strong>Steam depot ID</strong>
+below). The folder button picks the SDK's folder. All of them are saved
+in <code>build.ron</code>:</p>
 <div class="codeblock" data-lang="ron"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code><span class="tok-t">BuildConfig</span>(
     name: <span class="tok-s">&quot;Coin Run&quot;</span>,
     <span class="tok-c">// …</span>
@@ -95,8 +96,9 @@ testing, or the game won't start outside Steam.</p>
 pair of build scripts. Oberon writes both:</p>
 <ol><li><p><strong>The depot's number</strong>, from the app's Steamworks page (<em>SteamPipe ▸
 Depots</em>) — a game with three platforms has three depots, one per
-platform. Put it in <code>build.ron</code> beside the app id, and a branch if
-uploads shouldn't go live on the default one:</p>
+platform. It goes in <strong>Steam depot ID</strong> in Build Settings, with a
+<strong>Steam branch</strong> if uploads shouldn't go live on the default one. Both
+are saved in <code>build.ron</code> beside the app id:</p>
 <div class="codeblock" data-lang="ron"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>steam: (
     app_id: <span class="tok-n">480</span>,
     depot_id: <span class="tok-n">481</span>,

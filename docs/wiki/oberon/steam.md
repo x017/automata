@@ -35,8 +35,9 @@ compiling, but you do need the SDK (below).
    builds. Valve's licence lets you ship the library inside your game, but
    AUTOMATA can't ship it for you.
 3. **Build Settings.** In **Build ▸ Build Settings…**, fill in **Steam app
-   ID** and **Steamworks SDK**. The folder button picks the SDK's folder.
-   Both are saved in `build.ron`:
+   ID** and **Steamworks SDK** (and, to upload builds, **Steam depot ID**
+   below). The folder button picks the SDK's folder. All of them are saved
+   in `build.ron`:
 
    ```ron
    BuildConfig(
@@ -74,8 +75,9 @@ pair of build scripts. Oberon writes both:
 
 1. **The depot's number**, from the app's Steamworks page (*SteamPipe ▸
    Depots*) — a game with three platforms has three depots, one per
-   platform. Put it in `build.ron` beside the app id, and a branch if
-   uploads shouldn't go live on the default one:
+   platform. It goes in **Steam depot ID** in Build Settings, with a
+   **Steam branch** if uploads shouldn't go live on the default one. Both
+   are saved in `build.ron` beside the app id:
 
    ```ron
    steam: (

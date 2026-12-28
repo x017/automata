@@ -93,6 +93,10 @@ pub enum SettingText {
     BuildSteamAppId,
     /// Build: the Steamworks SDK folder.
     BuildSteamSdk,
+    /// Build: the Steam depot a `steampipe` upload goes into.
+    BuildSteamDepot,
+    /// Build: the Steam branch an upload goes live on.
+    BuildSteamBranch,
     /// The editor link's port.
     LinkPort,
     /// The assistant's command to spawn.
@@ -181,7 +185,9 @@ impl Ui {
             | SettingText::BuildBundleId
             | SettingText::BuildIcon
             | SettingText::BuildSteamAppId
-            | SettingText::BuildSteamSdk => {
+            | SettingText::BuildSteamSdk
+            | SettingText::BuildSteamDepot
+            | SettingText::BuildSteamBranch => {
                 self.commit_build_text(which, value);
                 return None;
             }
@@ -887,6 +893,13 @@ impl Ui {
                     "the Steam app ID is the number on the game's Steamworks page, not `{v}`"
                 )),
             },
+            (SettingText::BuildSteamDepot, Some(v)) => match v.parse::<u32>() {
+                Ok(n) if n >= 1 => None,
+                _ => Some(format!(
+                    "the Steam depot ID is the number on the app's Steamworks page \
+                     (SteamPipe, then Depots), not `{v}`"
+                )),
+            },
             (SettingText::BuildKey, Some(v)) => {
                 let root = self.project_root.clone();
                 crate::build::release_key_path(&root, v)
@@ -931,6 +944,10 @@ impl Ui {
                 cfg.steam.app_id = value.and_then(|v| v.parse().ok()).unwrap_or(0);
             }
             SettingText::BuildSteamSdk => cfg.steam.sdk = value.unwrap_or_default(),
+            SettingText::BuildSteamDepot => {
+                cfg.steam.depot_id = value.and_then(|v| v.parse().ok()).unwrap_or(0);
+            }
+            SettingText::BuildSteamBranch => cfg.steam.branch = value.unwrap_or_default(),
             SettingText::Python
             | SettingText::LanguageServer
             | SettingText::LinkPort
@@ -1039,6 +1056,20 @@ impl Ui {
                 SettingText::BuildSteamSdk,
                 cfg.steam.sdk.clone(),
                 "The SDK folder (from Steamworks)",
+            ),
+            (
+                "Steam depot ID",
+                SettingText::BuildSteamDepot,
+                if cfg.steam.depot_id == 0 {
+                    String::new()
+                } else {
+                    cfg.steam.depot_id.to_string()
+                },
+                "None — no upload",
+                "Steam branch",
+                SettingText::BuildSteamBranch,
+                cfg.steam.branch.clone(),
+                "default",
             ),
         ];
         for (l1, w1, v1, p1, l2, w2, v2, p2) in pairs {

@@ -64,6 +64,8 @@ the result in your file manager.
 | macOS icon | A square PNG in the project (1024×1024 looks sharpest; 16 to 1024 pixels, a power of two) or an `.icns` file. Empty: the standard app icon |
 | Steam app ID | The game's app ID from Steamworks (480 to test). Empty: no Steam ([Steam](steam.md)) |
 | Steamworks SDK | The Steamworks SDK folder, whose `steam_api` library desktop builds ship. Keep it outside the project |
+| Steam depot ID | The depot Steam uploads go into, from the app's Steamworks page (*SteamPipe ▸ Depots*). Empty: `oberon export steampipe` says so rather than writing a script that would fail ([Steam](steam.md)) |
+| Steam branch | The Steam branch an upload goes live on, e.g. `beta`. Empty: Steam's default branch |
 | Platforms | What **Build** / Ctrl+Shift+B exports. **Build ▸ Build for Linux / Windows / macOS / Android / Web** exports just one. |
 | Archive | Also write a `.zip` / `.tar.gz` of each build (for the web, the zip itch.io takes) |
 | Touch controls | An on-screen stick and buttons that hold the game's keys on touch screens. Turning it on writes a stick for WASD and a Jump button for Space; change them in `build.ron` ([Touch controls](../guides/touch-controls.md)) |
