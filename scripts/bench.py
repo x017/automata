@@ -67,24 +67,39 @@ PARTS = ("memory", "frames", "examples", "startup")
 FRAMES = 90
 WARMUP = 30
 TOLERANCE = 0.10
-# How much of each metric this machine's Python loop actually models. The
+# Below this a difference is noise, not a regression: ms for timings, MB for
+# memory, which doesn't follow the machine's speed at all.
+FLOOR_MS = 0.5
+FLOOR_MB = 5.0
+# Per class: is it divided by the calibration at all, how much slack does
+# the model deserve, what counts as noise, and what is it measured in. The
 # calibration is steady-state Python; the physics step is Rust, start-up is
 # mostly the loader, and a level is nine tenths crates that cost the engine
 # the same on any CPU. Rather than pretend one factor covers all of them,
-# each class gets the slack its model deserves — the 10% gate is where the
-# model holds.
-SLACK = (
-    ("frame.scripts.", 1.0),
-    ("frame.level.", 1.5),
-    ("frame.physics.", 2.0),
-    ("frame.example.", 1.5),
-    ("startup.", 2.5),
-    ("memory.", 1.0),
+# each class gets what its model deserves — 10% is where the model holds.
+CLASSES = (
+    # prefix, scaled?, slack ×, floor, unit
+    ("frame.scripts.", True, 1.0, FLOOR_MS, "ms"),
+    ("frame.level.", True, 1.5, FLOOR_MS, "ms"),
+    ("frame.physics.", True, 2.0, FLOOR_MS, "ms"),
+    ("frame.example.", True, 1.5, FLOOR_MS, "ms"),
+    ("memory.", False, 1.0, FLOOR_MB, "MB"),
+    ("startup.modules", False, 0.10, 3.0, "modules"),
+    # Start-up measured raw: interpreter start is the loader's work, and it
+    # varies by a third between runner CPUs that are equally fast at maths.
+    ("startup.", False, 5.0, 1.0, "ms"),
 )
-# Below this a difference is noise, not a regression: ms for timings, MB
-# for memory, which doesn't follow the machine's speed at all.
-FLOOR_MS = 0.5
-FLOOR_MB = 5.0
+DEFAULT_CLASS = (True, 1.0, FLOOR_MS, "ms")
+
+
+def kind(name):
+    """``(scaled?, slack ×, floor, unit)`` for a metric."""
+    for prefix, scaled, slack, floor, unit in CLASSES:
+        if name.startswith(prefix):
+            return scaled, slack, floor, unit
+    return DEFAULT_CLASS
+
+
 # The calibration loop is small enough to run on every measure and big
 # enough that a slow start doesn't set it: four million iterations, seven
 # times, keeping the fastest (a busy machine only ever adds time).
@@ -242,6 +257,17 @@ def todo(work, parts):
             found.append((f"frame.example.{name}", lambda path=path: frame_median(path, work)))
     if "startup" in parts:
         found.append(("startup.import", lambda: wall_ms([python(), "-c", "import automata"])))
+        # Modules loaded by `import automata`: exact, and the same on every
+        # machine, so a heavy new import is caught however fast the runner is.
+        loaded = (
+            "import sys; import automata; print(len(sys.modules))"
+        )
+        found.append(
+            (
+                "startup.modules",
+                lambda: float(child([python(), "-c", loaded]).stdout.strip().splitlines()[-1]),
+            )
+        )
         first = (
             "import automata as at; "
             f"at.run_scene({scene('level', 100)!r}, headless=True, max_frames=1, "
@@ -292,7 +318,13 @@ def is_memory(name):
 
 
 def number(name, value):
-    return f"{value:.1f} MB" if is_memory(name) else f"{value:.2f} ms"
+    """``value`` with the unit its class is measured in."""
+    unit = kind(name)[3]
+    if unit == "MB":
+        return f"{value:.1f} MB"
+    if unit == "modules":
+        return f"{value:.0f} modules"
+    return f"{value:.2f} ms"
 
 
 def comparable(baseline):
@@ -309,29 +341,20 @@ def comparable(baseline):
     return True
 
 
-def slack(name, tolerance):
-    """The tolerance for ``name``: its class's multiplier of the base."""
-    for prefix, times in SLACK:
-        if name.startswith(prefix):
-            return tolerance * times
-    return tolerance
-
-
 def compare(baseline, measured, tolerance=TOLERANCE):
     """``[(name, expected, actual, ratio, verdict)]``, machine divided out."""
     base_cal = baseline.get("calibration_ms") or 0.0
     factor = measured["calibration_ms"] / base_cal if base_cal else 1.0
     rows = []
     for name, base in baseline["metrics"].items():
-        # Memory doesn't follow the machine's speed, so it isn't scaled.
-        expected = base if is_memory(name) else base * factor
+        scaled, times, floor, _ = kind(name)
+        expected = base * factor if scaled else base
         actual = measured["metrics"].get(name)
         if actual is None:
             rows.append((name, expected, None, None, "missing"))
             continue
         ratio = actual / expected if expected > 0 else 1.0
-        floor = FLOOR_MB if is_memory(name) else FLOOR_MS
-        allowed = slack(name, tolerance)
+        allowed = tolerance * times
         slower = ratio > 1 + allowed and actual - expected > floor
         faster = ratio < 1 - allowed and expected - actual > floor
         verdict = "fail" if slower else "faster" if faster else "ok"

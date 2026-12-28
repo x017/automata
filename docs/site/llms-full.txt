@@ -20099,6 +20099,7 @@ numbers the repository was last measured at:
 | `frame.example.<name>` | median frame (ms) of Coin Run, the FPS, Lagoon and the Platformer |
 | `startup.import` | `import automata`, wall clock, including the interpreter |
 | `startup.first_frame` | process start to one simulated frame |
+| `startup.modules` | how many modules `import automata` loads |
 
 Each metric is measured in its own process, headless, so it is that
 subsystem's own cost and not the last run's leftovers. Every CI run does
@@ -20120,15 +20121,19 @@ metric — it is a loop of pure Python, and not everything is:
 | `frame.scripts.*` | 10% | scripts and the syncing around them: the same kind of work as the calibration |
 | `frame.level.*`, `frame.example.*` | 15% | nine in ten entities are still crates, and the examples are whole games: more of the frame is fixed engine cost |
 | `frame.physics.*` | 20% | the physics step is Rust, which follows the CPU differently from a Python loop |
-| `startup.*` | 25% | process start and imports are the loader's work, hardly the CPU's |
+| `startup.import`, `startup.first_frame` | 50%, not divided | interpreter start is the loader's work, and it varies by a third between runner CPUs that are equally fast at maths; half again catches "start-up got much worse", not a bad day |
+| `startup.modules` | 10% | a count, so the same on every machine: a heavy new import is caught however fast the runner is |
 | `memory.*` | 10% | never divided by the calibration |
 
-Under each of those there is also half a millisecond (5 MB for memory) of
-slack, so a 2 ms metric isn't watched to the last microsecond, and a
-suspected regression is measured once more before it counts, because CI
-machines have busy neighbours. Two runner CPUs that differ by 40% in the
-calibration loop land within these gates; that is why they are what they
-are.
+Under each of those there is also half a millisecond (5 MB for memory,
+three modules for the module count) of slack, so a 2 ms metric isn't
+watched to the last microsecond, and a suspected regression is measured
+once more before it counts, because CI machines have busy neighbours.
+
+The gates are what they are because of what was measured, not copied from a
+blog: two runner CPUs that differ by 40% in the calibration loop differ by
+10% in the scripts scene, 19% in physics and 36% in start-up, which is
+exactly the order of the slack above.
 
 A change that makes one of these slower on purpose (a nicer default, a
 safer path) has to say so by recording the new numbers in the same commit:

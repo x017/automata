@@ -148,7 +148,7 @@ speed check's median frames: 22.4 ms in Play before (2.73 times
 game that has become <strong>a little</strong> slower, which is how performance is
 usually lost. For that there is <code>scripts/bench.py</code> and <code>benchmarks/baseline.json</code>, the
 numbers the repository was last measured at:</p>
-<div class="table"><table><thead><tr><th>Metric</th><th>What it is</th></tr></thead><tbody><tr><td><code>calibration</code></td><td>a fixed loop of pure Python, in ms: how fast this machine is</td></tr><tr><td><code>memory.peak_frame</code></td><td>peak memory (MB) of a 1,000-entity frame loop</td></tr><tr><td><code>frame.scripts.1000</code>, <code>frame.physics.1000</code>, <code>frame.level.1000</code></td><td>median frame (ms) of the bench scenes</td></tr><tr><td><code>frame.example.&lt;name&gt;</code></td><td>median frame (ms) of Coin Run, the FPS, Lagoon and the Platformer</td></tr><tr><td><code>startup.import</code></td><td><code>import automata</code>, wall clock, including the interpreter</td></tr><tr><td><code>startup.first_frame</code></td><td>process start to one simulated frame</td></tr></tbody></table></div>
+<div class="table"><table><thead><tr><th>Metric</th><th>What it is</th></tr></thead><tbody><tr><td><code>calibration</code></td><td>a fixed loop of pure Python, in ms: how fast this machine is</td></tr><tr><td><code>memory.peak_frame</code></td><td>peak memory (MB) of a 1,000-entity frame loop</td></tr><tr><td><code>frame.scripts.1000</code>, <code>frame.physics.1000</code>, <code>frame.level.1000</code></td><td>median frame (ms) of the bench scenes</td></tr><tr><td><code>frame.example.&lt;name&gt;</code></td><td>median frame (ms) of Coin Run, the FPS, Lagoon and the Platformer</td></tr><tr><td><code>startup.import</code></td><td><code>import automata</code>, wall clock, including the interpreter</td></tr><tr><td><code>startup.first_frame</code></td><td>process start to one simulated frame</td></tr><tr><td><code>startup.modules</code></td><td>how many modules <code>import automata</code> loads</td></tr></tbody></table></div>
 <p>Each metric is measured in its own process, headless, so it is that
 subsystem's own cost and not the last run's leftovers. Every CI run does
 this and compares:</p>
@@ -158,13 +158,15 @@ carries its <code>calibration</code>, so a runner twice as slow expects timings 
 as large. Memory isn't divided (it doesn't follow CPU speed).</p>
 <p>The gate is <strong>10%</strong>, with more slack where the calibration can't model the
 metric — it is a loop of pure Python, and not everything is:</p>
-<div class="table"><table><thead><tr><th>Class</th><th>Gate</th><th>Why</th></tr></thead><tbody><tr><td><code>frame.scripts.*</code></td><td>10%</td><td>scripts and the syncing around them: the same kind of work as the calibration</td></tr><tr><td><code>frame.level.*</code>, <code>frame.example.*</code></td><td>15%</td><td>nine in ten entities are still crates, and the examples are whole games: more of the frame is fixed engine cost</td></tr><tr><td><code>frame.physics.*</code></td><td>20%</td><td>the physics step is Rust, which follows the CPU differently from a Python loop</td></tr><tr><td><code>startup.*</code></td><td>25%</td><td>process start and imports are the loader's work, hardly the CPU's</td></tr><tr><td><code>memory.*</code></td><td>10%</td><td>never divided by the calibration</td></tr></tbody></table></div>
-<p>Under each of those there is also half a millisecond (5 MB for memory) of
-slack, so a 2 ms metric isn't watched to the last microsecond, and a
-suspected regression is measured once more before it counts, because CI
-machines have busy neighbours. Two runner CPUs that differ by 40% in the
-calibration loop land within these gates; that is why they are what they
-are.</p>
+<div class="table"><table><thead><tr><th>Class</th><th>Gate</th><th>Why</th></tr></thead><tbody><tr><td><code>frame.scripts.*</code></td><td>10%</td><td>scripts and the syncing around them: the same kind of work as the calibration</td></tr><tr><td><code>frame.level.*</code>, <code>frame.example.*</code></td><td>15%</td><td>nine in ten entities are still crates, and the examples are whole games: more of the frame is fixed engine cost</td></tr><tr><td><code>frame.physics.*</code></td><td>20%</td><td>the physics step is Rust, which follows the CPU differently from a Python loop</td></tr><tr><td><code>startup.import</code>, <code>startup.first_frame</code></td><td>50%, not divided</td><td>interpreter start is the loader's work, and it varies by a third between runner CPUs that are equally fast at maths; half again catches "start-up got much worse", not a bad day</td></tr><tr><td><code>startup.modules</code></td><td>10%</td><td>a count, so the same on every machine: a heavy new import is caught however fast the runner is</td></tr><tr><td><code>memory.*</code></td><td>10%</td><td>never divided by the calibration</td></tr></tbody></table></div>
+<p>Under each of those there is also half a millisecond (5 MB for memory,
+three modules for the module count) of slack, so a 2 ms metric isn't
+watched to the last microsecond, and a suspected regression is measured
+once more before it counts, because CI machines have busy neighbours.</p>
+<p>The gates are what they are because of what was measured, not copied from a
+blog: two runner CPUs that differ by 40% in the calibration loop differ by
+10% in the scripts scene, 19% in physics and 36% in start-up, which is
+exactly the order of the slack above.</p>
 <p>A change that makes one of these slower on purpose (a nicer default, a
 safer path) has to say so by recording the new numbers in the same commit:</p>
 <div class="codeblock" data-lang="sh"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>python scripts/bench.py record      # measure on this machine and rewrite the baseline</code></pre></div>
