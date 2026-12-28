@@ -514,7 +514,8 @@ mod tests {
     /// that drain it take turns: otherwise one test takes the other's reports.
     fn report_queue_lock() -> std::sync::MutexGuard<'static, ()> {
         static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+        LOCK.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Moves a file's modification time on, so a rewrite within the
@@ -529,8 +530,9 @@ mod tests {
 
     #[test]
     fn shader_graphs_load_compiled_report_by_node_and_give_defaults() {
-        let _reports = report_queue_lock();
         use crate::shader_graph::{GraphKind, ShaderGraph};
+
+        let _reports = report_queue_lock();
         let dir = temp_dir("graph");
         let file = dir.join("glow.shader.ron");
         ShaderGraph::template(GraphKind::Material)
