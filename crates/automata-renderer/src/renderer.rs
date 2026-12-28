@@ -2611,7 +2611,11 @@ impl Renderer {
         // shadows, culling and the weather's sky map keep the plain matrix.
         // The nudge is a pixel of the *scene's* image, which is the window's
         // only at render scale 1.
-        let jitter = if beautiful { self.post.jitter() } else { [0.0; 2] };
+        let jitter = if beautiful {
+            self.post.jitter()
+        } else {
+            [0.0; 2]
+        };
         let view_proj = camera_3d.view_proj_jittered(self.post.render_size(viewport), jitter);
         let camera_3d_bind = self.camera_bind_group(
             view_proj,
@@ -4491,7 +4495,7 @@ mod tests {
             return;
         };
         renderer.set_quality(GraphicsQuality::Beautiful);
-        let mut center = |renderer: &mut Renderer| {
+        let center = |renderer: &mut Renderer| {
             let size = renderer.size();
             let target = target(renderer.context().device(), size);
             let mut draw = DrawList::new();

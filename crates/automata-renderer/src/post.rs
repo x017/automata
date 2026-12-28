@@ -415,6 +415,9 @@ impl SunFlare {
 /// The pixels a frame of `size` covers at `scale`, never zero: what the scene
 /// is drawn into when it is rendered below the window
 /// ([`Post::set_scale`]).
+// A positive product rounded into a pixel count, floored at 1: the cast
+// cannot truncate away a pixel nor lose a sign that was never there.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn scaled_size(size: (u32, u32), scale: f32) -> (u32, u32) {
     let at = |n: u32| ((n as f32 * scale).round() as u32).max(1);
     (at(size.0), at(size.1))
@@ -1452,8 +1455,6 @@ mod tests {
         assert_eq!(scaled_size((3, 3), 0.5), (2, 2));
         assert_eq!(scaled_size((1, 1), 0.5), (1, 1));
     }
-
-    use super::*;
 
     #[test]
     fn bloom_chain_stops_before_tiny_mips() {
