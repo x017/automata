@@ -172,7 +172,9 @@ impl Timings {
     /// gets an inert timer that costs a branch a frame.
     pub(crate) fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
         let period = queue.get_timestamp_period();
-        let on = device.features().contains(crate::context::timing_features())
+        let on = device
+            .features()
+            .contains(crate::context::timing_features())
             && period.is_finite()
             && period > 0.0;
         let marks = u32::try_from(MARKS).expect("a frame writes five marks, which fits a u32");
