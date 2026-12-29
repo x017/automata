@@ -94,9 +94,8 @@ impl Ssgi {
             label: Some("ssgi"),
             source: wgpu::ShaderSource::Wgsl(SSGI_SHADER.into()),
         });
-        let pipeline = |entry| {
-            fullscreen_pipeline(device, &layout, &shader, entry, SSGI_FORMAT, None, None)
-        };
+        let pipeline =
+            |entry| fullscreen_pipeline(device, &layout, &shader, entry, SSGI_FORMAT, None, None);
         let (march, blur) = (pipeline("fs_march"), pipeline("fs_blur"));
         Self {
             layout,
@@ -307,7 +306,9 @@ mod tests {
     /// count as hits on the surface they start from.
     #[test]
     fn the_bias_is_far_under_the_radius() {
-        assert!(GI_BIAS * 10.0 < GI_RADIUS);
-        assert!(GI_ALBEDO > 0.0 && GI_ALBEDO < 1.0);
+        const {
+            assert!(GI_BIAS * 10.0 < GI_RADIUS);
+            assert!(GI_ALBEDO > 0.0 && GI_ALBEDO < 1.0);
+        }
     }
 }

@@ -871,13 +871,7 @@ impl Post {
             return;
         };
         let uniform = style.fill(PostUniform::default());
-        let bind = self.bind_all(
-            device,
-            &self.placeholder,
-            uniform,
-            [None; 5],
-            Some(depth),
-        );
+        let bind = self.bind_all(device, &self.placeholder, uniform, [None; 5], Some(depth));
         fullscreen_pass(
             encoder,
             "outlines",
@@ -994,7 +988,13 @@ impl Post {
         extra: Option<&wgpu::TextureView>,
         extra2: Option<&wgpu::TextureView>,
     ) -> wgpu::BindGroup {
-        self.bind_all(device, src, uniform, [extra, extra2, None, None, None], None)
+        self.bind_all(
+            device,
+            src,
+            uniform,
+            [extra, extra2, None, None, None],
+            None,
+        )
     }
 
     /// A bind group with every input: the source, up to four more images

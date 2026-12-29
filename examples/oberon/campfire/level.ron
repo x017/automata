@@ -29,6 +29,7 @@
                 clouds: 0.0,
                 lens_flare: 0.0,
                 ambient_occlusion: 1.0,
+                global_illumination: 1.0,
                 fog_height: 1.0,
                 fog_falloff: 0.2,
                 fog_sun: 0.0,
