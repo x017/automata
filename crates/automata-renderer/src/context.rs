@@ -47,6 +47,20 @@ fn float_targets(adapter: &wgpu::Adapter) -> bool {
         .contains(wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING)
 }
 
+/// What the engine asks a device for: timestamp queries when the adapter has
+/// them, which is what per-pass GPU timings need ([`crate::timing`]) — both
+/// the queries and writing them from an encoder, which is how a pass's start
+/// and end are marked. Nothing is required, so a machine without them runs
+/// the same frames with one branch fewer a pass.
+fn optional_features(adapter: &wgpu::Adapter) -> wgpu::Features {
+    adapter.features() & timing_features()
+}
+
+/// The features per-pass GPU timings need, together.
+pub(crate) fn timing_features() -> wgpu::Features {
+    wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS
+}
+
 /// Whether `adapter` can sample a depth texture while it's attached
 /// read-only (wgpu's `READ_ONLY_DEPTH_STENCIL`). Without it, wgpu counts
 /// the attachment as written, and sampling it in the pass is a validation
@@ -105,7 +119,7 @@ impl RenderContext {
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("automata-device"),
-                required_features: wgpu::Features::empty(),
+                required_features: optional_features(&adapter),
                 required_limits: window_limits(&adapter),
                 experimental_features: wgpu::ExperimentalFeatures::disabled(),
                 memory_hints: wgpu::MemoryHints::default(),
@@ -197,7 +211,7 @@ impl RenderContext {
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("automata-offscreen"),
-                required_features: wgpu::Features::empty(),
+                required_features: optional_features(&adapter),
                 required_limits: wgpu::Limits::default(),
                 experimental_features: wgpu::ExperimentalFeatures::disabled(),
                 memory_hints: wgpu::MemoryHints::default(),
@@ -544,6 +558,8 @@ fn window_limits(adapter: &wgpu::Adapter) -> wgpu::Limits {
 
 #[cfg(test)]
 mod tests {
+    use super::optional_features;
+
     /// Device creation works wherever a GPU or software adapter (e.g.
     /// llvmpipe on CI) exists; the test skips gracefully otherwise, since
     /// sandboxes and some CI machines have no graphics driver at all.
@@ -563,7 +579,7 @@ mod tests {
 
         let result = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("automata-test"),
-            required_features: wgpu::Features::empty(),
+            required_features: optional_features(&adapter),
             required_limits: wgpu::Limits::default(),
             experimental_features: wgpu::ExperimentalFeatures::disabled(),
             memory_hints: wgpu::MemoryHints::default(),

@@ -38,6 +38,7 @@ mod style;
 pub mod taa;
 pub mod text;
 mod texture;
+mod timing;
 pub mod vector;
 mod water;
 mod weather;
@@ -76,6 +77,7 @@ pub use shader::{
 pub use shapes::{image_pieces, ImageFit, ImagePiece, ImageStyle};
 pub use text::{Faces, FontId, TextAlign, TextAtlas, TextStyle};
 pub use texture::Texture;
+pub use timing::{GpuPassTimes, PassTime};
 pub use water::{RippleMap, Water, WaterSurface, RIPPLE_FIELD_SIZE};
 pub use weather::{FogVolume, Weather, MAX_FOG_VOLUMES, WEATHER_FIELDS, WEATHER_PRESETS};
 

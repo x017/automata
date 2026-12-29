@@ -169,11 +169,21 @@ today), and the sharpening pass that goes with under-native rendering —
 the pair that makes it FSR-shaped. The resolve itself starts on for every
 build but the browser one: the GL a page usually gets (often software)
 cannot spare two more full-size half-float targets and a per-pixel
-reprojection, so the wasm player turns it on only when it can (a real GPU,
-measured).</li><li>⬜ Render scale through the settings a game can reach: the engine call
+reprojection, so the wasm player starts with it off and turns it on through
+<code>Renderer::set_temporal_aa</code> when it knows the GPU can afford it — nothing
+measures that for it yet.</li><li>⬜ Render scale through the settings a game can reach: the engine call
 exists (<code>Renderer::set_render_scale</code>), and it needs a row in the graphics
 settings, <code>at.Game</code>, and the editor.</li><li>⬜ Clustered / forward+ lighting for many lights.</li><li>⬜ Global illumination: light probes plus screen-space GI.</li><li>⬜ Occlusion culling (frustum culling exists).</li><li>⬜ Texture compression (KTX2/Basis) and mesh compression for shipping.</li><li>⬜ A render graph: passes declared and reordered in one place instead of
-hand-sequenced.</li><li>⬜ GPU timing queries per pass, shown in the profiler.</li></ul>
+hand-sequenced.</li><li>✅ GPU timing queries per pass (<code>automata-renderer</code>'s <code>timing</code>). A frame
+writes a timestamp before its first pass and after each group — Shadows,
+Sky map, Point shadows, Scene — resolves them into a buffer and starts an
+asynchronous map at submit; three slots rotate, so a frame never overwrites
+an answer still on its way, and a slot that hasn't answered is skipped
+rather than waited for (a wait inside a frame is what the browser can never
+finish). <code>Features::TIMESTAMP_QUERY</code> is asked for where the adapter has it,
+and <code>Renderer::gpu_pass_times</code> hands back the last frame's milliseconds per
+pass, a few frames late by design.</li><li>⬜ Those figures in the Profiler tab: a row per pass, next to the CPU
+series. The numbers exist now; it is a panel change that reads them.</li></ul>
 <p><strong>Done when:</strong> the same scene scales from mobile to desktop without
 hand-retuning the look, and every pass's cost is visible.</p>
 <h2 id="m9-physics-depth">M9. Physics depth<a class="anchor" href="#m9-physics-depth" aria-label="Link to this section">#</a></h2>
