@@ -685,7 +685,11 @@ beside it: <code>saves/&lt;slot&gt;.png</code>, 320×180, what the player was lo
 when it saved. <code>SaveSlot.thumbnail</code> says where it is, so a load screen
 can show it. Headless runs have no frame to draw, so they write none —
 and a slot they rewrite loses an old picture rather than keeping one
-that shows a different moment. Deleting a slot deletes its picture.</p></li><li><p><strong>The page.</strong> The editor's File ▸ Save/Load… lists every slot this project
+that shows a different moment. Deleting a slot deletes its picture. A
+browser build has a frame but no way to read it back inside one (the
+readback waits on the page's own event loop, which has no turn until the
+frame ends), so a slot saved on the web keeps its values and no picture:
+a load screen there shows what it has, or a placeholder.</p></li><li><p><strong>The page.</strong> The editor's File ▸ Save/Load… lists every slot this project
 wrote — picture, name, playtime, scene and when — and deletes one (with
 its picture) after a yes. It reads <code>&lt;project&gt;/.oberon/save/saves/</code>, the
 same folder a script's <code>ctx.save</code> writes, so it works with Play stopped.</p></li><li><p><strong>Where the files go.</strong> Each slot is <code>saves/&lt;slot&gt;.json</code> in the save

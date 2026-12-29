@@ -355,12 +355,13 @@ class _EngineBackend(api.Backend):
     def save_picture(self, path: str, size: Any) -> bool:
         """A save slot's picture: this frame, drawn small once the frame is
         rendered. The file lands a moment after the save; `slots()` sees it
-        from the next frame on."""
+        from the next frame on. A screen that can't take one — the browser
+        build has no readback inside a frame — answers False, and the slot
+        then keeps its values and no picture."""
         screen = getattr(self.ctx, "screen", None)
         if not self.pictures or screen is None:
             return False
-        screen.save_picture(path)
-        return True
+        return bool(screen.save_picture(path))
 
     # --- frames -----------------------------------------------------------
 

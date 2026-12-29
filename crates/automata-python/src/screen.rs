@@ -272,10 +272,22 @@ impl PyScreen {
 
     /// Asks for a picture of this frame, saved to `path` once the frame is
     /// drawn: what a save slot keeps beside it (`SaveSlot.thumbnail`). The
-    /// save layer calls this; a game does not have to.
-    fn save_picture(&self, path: &str) {
+    /// save layer calls this; a game does not have to. Returns whether one
+    /// will be taken.
+    ///
+    /// The browser build says no: a picture there means reading the drawn
+    /// frame back, and a readback is a wait on a callback the page's own
+    /// event loop runs — inside a frame that loop never gets a turn, so the
+    /// wait never ends and the page hangs instead of saving. A slot on the
+    /// web keeps its values and no picture, which is what a driver with
+    /// nothing to draw answers too.
+    fn save_picture(&self, path: &str) -> bool {
+        if cfg!(target_os = "emscripten") {
+            return false;
+        }
         let path = self.resolve(path);
         self.queue.borrow_mut().pictures.push(path);
+        true
     }
 
     /// The graphics quality preset in use: `"low"`, `"medium"`, `"high"`,

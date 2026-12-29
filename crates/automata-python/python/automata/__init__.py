@@ -572,13 +572,15 @@ class Game(_core.Game):
     def _save_picture(self, path: str, size: Any) -> bool:
         """A slot's picture: the frame being drawn, rendered small once the
         frame ends (see `automata._core.Screen.save_picture`). Headless runs
-        have no frame to draw, so they leave the slot without one."""
+        have no frame to draw, so they leave the slot without one — and so
+        does the browser, whose screen answers that it can't read a frame
+        back (the save layer then keeps the values and drops any old
+        picture rather than one that shows a different moment)."""
         ctx = self._frame_ctx
         screen = getattr(ctx, "screen", None)
         if screen is None or self.headless:
             return False
-        screen.save_picture(path)
-        return True
+        return bool(screen.save_picture(path))
 
     def load_scene(self, scene: "_core.Scene") -> None:
         """Replaces the world with the entities of `scene`.

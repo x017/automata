@@ -90,7 +90,43 @@ const check = (name, ok, detail, soft = false) => {
   console.log(`${ok ? "ok  " : soft ? "warn" : "FAIL"}  ${name}: ${detail}`);
   return Boolean(ok);
 };
-const stats = () => page.evaluate(() => window.automata ?? null);
+// Why the page stopped answering, once it has: a wasm loop that never yields
+// wedges its main thread, and then no call into the page ever returns.
+let stuck = null;
+
+// Races `promise` against a deadline of its own. Playwright's timeouts are
+// delivered by the page, so a wedged page ignores them too: without this a
+// single stuck call runs the step until GitHub's six-hour limit.
+function bounded(promise, ms, what) {
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what} did not answer in ${ms} ms`)), ms);
+  });
+  return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
+}
+
+// `window.automata`, the player's own counters. A page that has stopped
+// answering reports itself as `phase: "stuck"` and every wait gives up, so
+// the report names the wait that never came instead of the job dying at the
+// six-hour mark.
+const stats = async () => {
+  try {
+    return await bounded(page.evaluate(() => window.automata ?? null), 5_000, "window.automata");
+  } catch (error) {
+    stuck = stuck ?? error.message;
+    // The shape every check reads, so a stuck page still writes a report
+    // instead of dying on `undefined` in a detail string.
+    return { phase: "stuck", frames: 0, timings: {}, storage: { mounted: false, files: [], syncs: 0 }, error: null };
+  }
+};
+
+const title = () => bounded(page.title(), 5_000, "the page title").catch(() => "?");
+
+// A screenshot of a page that has stopped drawing waits forever; it is
+// evidence, so a missing one mustn't cost the run its report.
+const shot = (name, options = {}) =>
+  bounded(page.screenshot({ path: path.join(out, name), ...options }), 15_000, `the ${name} screenshot`)
+    .catch(() => undefined);
 
 // Waits for a console line (logged after `from`) matching `pattern`.
 async function waitLine(pattern, from, timeout) {
@@ -99,7 +135,7 @@ async function waitLine(pattern, from, timeout) {
     const hit = lines.slice(from).find((l) => pattern.test(l));
     if (hit) return hit;
     const s = await stats();
-    if (s?.phase === "error" || Date.now() > end) return null;
+    if (s?.phase === "error" || s?.phase === "stuck" || Date.now() > end) return null;
     await page.waitForTimeout(200);
   }
 }
@@ -107,10 +143,14 @@ async function waitLine(pattern, from, timeout) {
 // Loads the page; returns the start line ("Collect N coins! …") or null.
 async function load(target) {
   const from = lines.length;
-  await page.goto(target);
+  await bounded(page.goto(target), 60_000, "the page load").catch(() => undefined);
   const line = await waitLine(/Collect \d+ coins/, from, 240_000);
   if (line) {
-    await page.waitForFunction(() => window.automata.frames >= 20, null, { timeout: 60_000 }).catch(() => {});
+    await bounded(
+      page.waitForFunction(() => window.automata.frames >= 20, null, { timeout: 60_000 }),
+      60_000,
+      "the frame counter",
+    ).catch(() => {});
   }
   return { line, from };
 }
@@ -131,20 +171,41 @@ async function pressF2(from) {
 const started = Date.now();
 let s;
 
+// The safety net. A wedged page can starve every wait above, and the job then
+// runs to GitHub's six-hour limit with nothing to show for it; a timer in
+// Node keeps running while the page is stuck, so it writes the report as it
+// stands and fails the step in minutes.
+const budget = Number(process.env.COIN_RUN_BUDGET_MS ?? 600_000);
+const watchdog = setTimeout(() => {
+  const last = checks.length ? checks[checks.length - 1].name : "the first load";
+  console.log(`FAIL  still going after ${budget} ms (last check: ${last}); ${stuck ?? "no stuck call"}`);
+  fs.writeFileSync(path.join(out, "console.txt"), lines.join("\n"));
+  fs.writeFileSync(path.join(out, "report.txt"), [
+    "result: FAILED",
+    `timed out after ${budget} ms, during ${last}${stuck ? ` — ${stuck}` : ""}`,
+    `checks: ${checks.filter((c) => c.ok).length}/${checks.length} passed`,
+    ...checks.map((c) => `  ${c.ok ? "ok  " : c.soft ? "warn" : "FAIL"}  ${c.name}: ${c.detail}`),
+    "",
+    "console:",
+    ...lines.slice(-150),
+  ].join("\n"));
+  process.exit(1);
+}, budget);
+
 // 1. First start.
 const first = await load(url);
 const firstStarted = Date.now();
 s = await stats();
 if (check("starts", first.line, first.line ?? `no start line; phase ${s?.phase}, error ${s?.error}`)) {
-  check("unpacks game.zip", s.timings?.unpacked !== undefined, `unpacked at ${s.timings?.unpacked} ms, title "${await page.title()}"`);
-  check("titled with the game's name", (await page.title()) === "Coin Run", `title "${await page.title()}"`);
+  check("unpacks game.zip", s.timings?.unpacked !== undefined, `unpacked at ${s.timings?.unpacked} ms, title "${await title()}"`);
+  check("titled with the game's name", (await title()) === "Coin Run", `title "${await title()}"`);
   check("keyboard controls on a computer", /WASD/.test(first.line) && !s.touchScreen, first.line);
   // Which build the page runs, for bug reports: stamped, as CI builds from git.
   const build = lines.slice(first.from).find((l) => /AUTOMATA engine /.test(l));
   check("says which engine build it is", build && /AUTOMATA engine \d+\.\d+\.\d+ \(built \d{4}-\d\d-\d\d \d\d:\d\d UTC, source [0-9a-f]{8}\)/.test(build), build ?? "no AUTOMATA engine line in the console");
   check("storage mounted", s.storage?.mounted, JSON.stringify(s.storage));
   await page.waitForTimeout(1500);
-  await page.screenshot({ path: path.join(out, "1-start.png") });
+  await shot("1-start.png");
   await page.mouse.click(480, 270); // focus, as a player's first click
 
   // 2. A key reaches the scripts.
@@ -153,8 +214,11 @@ if (check("starts", first.line, first.line ?? `no start line; phase ${s?.phase},
   check("F2 changes the graphics preset", chosen, `chose ${chosen}`);
 
   // 3. ctx.settings is written in the frame it changes, then synced.
-  const synced = await page
-    .waitForFunction((file) => window.automata.storage.files.includes(file), SETTINGS, { timeout: 15_000 })
+  const synced = await bounded(
+    page.waitForFunction((file) => window.automata.storage.files.includes(file), SETTINGS, { timeout: 15_000 }),
+    20_000,
+    "the settings sync",
+  )
     .then(() => true)
     .catch(() => false);
   s = await stats();
@@ -176,7 +240,7 @@ if (check("starts", first.line, first.line ?? `no start line; phase ${s?.phase},
   s = await stats();
   check("walking forward picks up a coin", scored, scored ?? `no Score line in 45 s (${s.frames} frames)`);
   await page.waitForTimeout(1500); // let the save sync
-  await page.screenshot({ path: path.join(out, "2-walked.png") });
+  await shot("2-walked.png");
 
   // 5. Reload: the setting (and the best score) come back.
   const again = await load(url);
@@ -198,13 +262,14 @@ if (check("starts", first.line, first.line ?? `no start line; phase ${s?.phase},
   s = await stats();
   check("touch controls on a touch screen", touch.line && /Left stick/.test(touch.line) && s.touchScreen, touch.line ?? "no start line");
   await page.waitForTimeout(1500);
-  await page.screenshot({ path: path.join(out, "3-touch.png") });
+  await shot("3-touch.png");
   await page.setViewportSize({ width: 640, height: 360 });
   await page.waitForTimeout(500);
-  await page.screenshot({ path: path.join(out, "3-touch.jpg"), type: "jpeg", quality: 55 });
+  await shot("3-touch.jpg", { type: "jpeg", quality: 55 });
 }
 s = await stats();
-const uniformProblems = await page.evaluate(() => [...(window.__uniformProblems?.values() ?? [])]).catch(() => []);
+const uniformProblems = await bounded(page.evaluate(() => [...(window.__uniformProblems?.values() ?? [])]), 5_000, "the draw checks")
+  .catch(() => []);
 check(
   "uniform buffers fit their blocks",
   uniformProblems.length === 0,
@@ -214,8 +279,11 @@ check(
 // logs when a view disagrees (an array sampled as a 2D texture).
 const guesses = lines.filter((l) => l.includes("wgpu-hal heuristics assumed"));
 check("textures are what the shaders sample", guesses.length === 0, guesses[0] ?? "no view guesses");
-await browser.close();
+await bounded(browser.close(), 20_000, "closing the browser").catch(() => undefined);
 
+// A page whose main thread stopped answering makes every wait above give up;
+// say so once, plainly, instead of leaving it to be read out of the details.
+check("the page keeps answering", !stuck, stuck ?? "every wait answered");
 check("no errors", !s?.error && !lines.some((l) => l.startsWith("[pageerror]")), s?.error ?? "none");
 const ok = checks.every((c) => c.ok || c.soft);
 const report = [
@@ -233,4 +301,5 @@ fs.writeFileSync(path.join(out, "console.txt"), lines.join("\n"));
 fs.writeFileSync(path.join(out, "stats.json"), JSON.stringify({ ok, checks, stats: s }, null, 2));
 fs.writeFileSync(path.join(out, "report.txt"), report);
 console.log(report);
+clearTimeout(watchdog);
 process.exit(ok ? 0 : 1);
