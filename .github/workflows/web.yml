@@ -77,6 +77,10 @@ jobs:
     name: Pyodide wheel and browser smoke test
     needs: check
     runs-on: ubuntu-24.04
+    # About ten minutes when the pages behave. The step below that drives a
+    # game has its own tighter wall; this one stops a wedged browser in any
+    # of the other scripts from holding a runner for six hours.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -183,6 +187,10 @@ jobs:
 
       - name: Coin Run (automata-cli build --target web)
         if: steps.template.outcome == 'success'
+        # A minute's play when the page runs; the script has its own budget
+        # (COIN_RUN_BUDGET_MS), and this is the wall behind it, so a wedged
+        # page is minutes rather than the six hours a step gets by default.
+        timeout-minutes: 15
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |

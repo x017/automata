@@ -510,15 +510,19 @@ def test_the_engine_driver_pictures_frames_only_when_it_has_a_window():
     from automata import scripting
 
     class _Screen:
-        def __init__(self):
+        def __init__(self, takes=True):
             self.pictures = []
+            self.takes = takes
 
         def save_picture(self, path):
+            if not self.takes:
+                return False
             self.pictures.append(path)
+            return True
 
     class _Ctx:
-        def __init__(self):
-            self.screen = _Screen()
+        def __init__(self, takes=True):
+            self.screen = _Screen(takes)
 
     backend = scripting._EngineBackend(".")
     backend.ctx = _Ctx()
@@ -529,6 +533,11 @@ def test_the_engine_driver_pictures_frames_only_when_it_has_a_window():
     backend.pictures = True
     assert backend.save_picture("/tmp/slot.png", api.THUMBNAIL_SIZE) is True
     assert backend.ctx.screen.pictures == ["/tmp/slot.png"]
+    # A screen that can't take one (the browser: no readback inside a frame)
+    # answers False, so the slot keeps no picture rather than a broken one.
+    backend.ctx = _Ctx(takes=False)
+    assert backend.save_picture("/tmp/slot.png", api.THUMBNAIL_SIZE) is False
+    assert backend.ctx.screen.pictures == []
 
 
 def test_a_slot_written_with_a_frame_gets_a_picture_beside_it(tmp_path):

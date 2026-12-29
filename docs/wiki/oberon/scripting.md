@@ -1025,7 +1025,11 @@ def update(entity, ctx):
   when it saved. `SaveSlot.thumbnail` says where it is, so a load screen
   can show it. Headless runs have no frame to draw, so they write none —
   and a slot they rewrite loses an old picture rather than keeping one
-  that shows a different moment. Deleting a slot deletes its picture.
+  that shows a different moment. Deleting a slot deletes its picture. A
+  browser build has a frame but no way to read it back inside one (the
+  readback waits on the page's own event loop, which has no turn until the
+  frame ends), so a slot saved on the web keeps its values and no picture:
+  a load screen there shows what it has, or a placeholder.
 - **The page.** The editor's File ▸ Save/Load… lists every slot this project
   wrote — picture, name, playtime, scene and when — and deletes one (with
   its picture) after a yes. It reads `<project>/.oberon/save/saves/`, the

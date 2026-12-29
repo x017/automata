@@ -3722,10 +3722,18 @@ class Screen:
     def lock_cursor(self, locked: bool = True) -> Any:
         """Locks (hides and captures) the cursor, or releases it."""
         ...
-    def save_picture(self, path: str) -> Any:
+    def save_picture(self, path: str) -> bool:
         """Asks for a picture of this frame, saved to `path` once the frame is
         drawn: what a save slot keeps beside it (`SaveSlot.thumbnail`). The
-        save layer calls this; a game does not have to.
+        save layer calls this; a game does not have to. Returns whether one
+        will be taken.
+
+        The browser build says no: a picture there means reading the drawn
+        frame back, and a readback is a wait on a callback the page's own
+        event loop runs — inside a frame that loop never gets a turn, so the
+        wait never ends and the page hangs instead of saving. A slot on the
+        web keeps its values and no picture, which is what a driver with
+        nothing to draw answers too.
         """
         ...
     @property
