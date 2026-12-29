@@ -388,9 +388,8 @@ impl Renderer {
         let ssao = crate::ssao::Ssao::new(device);
         let ssgi = crate::ssgi::Ssgi::new(device);
         let mut culling = crate::culling::Culling::new(device);
-        culling.set_on(
-            quality.occlusion_culling() && CAN_MAP_BUFFERS && ctx.supports_float_targets(),
-        );
+        culling
+            .set_on(quality.occlusion_culling() && CAN_MAP_BUFFERS && ctx.supports_float_targets());
         let scene_placeholder = placeholder_scene_bind_group(device, &shared);
         let soft_particles = ctx.supports_read_only_depth();
         let no_depth = no_depth_view(device);

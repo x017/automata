@@ -18,8 +18,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use glam::{Mat4, Vec3};
-use wgpu::TextureUsages as U;
 use wgpu::util::DeviceExt;
+use wgpu::TextureUsages as U;
 
 use crate::post::{fullscreen_pass, fullscreen_pipeline};
 use crate::shadow::Sphere;
@@ -551,10 +551,11 @@ impl Culling {
                 let Some(texels) = view.get(start..end) else {
                     break;
                 };
-                depths.extend(texels.chunks_exact(4).map(|texel| {
-                    f32::from_ne_bytes([texel[0], texel[1], texel[2], texel[3]])
-                }));
-
+                depths.extend(
+                    texels
+                        .chunks_exact(4)
+                        .map(|texel| f32::from_ne_bytes([texel[0], texel[1], texel[2], texel[3]])),
+                );
             }
             depths
         });
@@ -687,24 +688,27 @@ mod tests {
 
     #[test]
     fn a_sphere_behind_the_wall_is_hidden() {
-        // Everything at the centre of the view is 5.0 m away; a sphere 2 m
-        // further out sits behind it.
+        // The camera is at z = 5 looking down -z, and everything it sees is
+        // 5.0 m away: the wall stands at z = 0. A sphere three metres past it
+        // is behind what was drawn there.
         let answer = answer((20, 12), 5.0);
         let test = test_at(&answer);
-        assert!(test.hidden(sphere(0.0, 0.0, -7.0, 0.25)));
-        // In front of it, and visible.
-        assert!(!test.hidden(sphere(0.0, 0.0, -2.0, 0.25)));
+        assert!(test.hidden(sphere(0.0, 0.0, -3.0, 0.25)));
+        // Two metres in front of it, and visible.
+        assert!(!test.hidden(sphere(0.0, 0.0, 3.0, 0.25)));
+        // A sphere just short of the wall, and visible.
+        assert!(!test.hidden(sphere(0.0, 0.0, 0.6, 0.5)));
     }
 
     #[test]
     fn the_margin_keeps_a_sphere_that_just_clears_the_wall() {
         let answer = answer((20, 12), 5.0);
         let test = test_at(&answer);
-        // Its nearest point is well behind the wall: hidden.
-        assert!(test.hidden(sphere(0.0, 0.0, -7.75, 0.25)));
-        // Its nearest point is at the wall: drawn, because the margin covers
-        // what moved since the frame that drew it.
-        assert!(!test.hidden(sphere(0.0, 0.0, -7.2, 0.25)));
+        // Its nearest point is half a metre behind the wall: hidden.
+        assert!(test.hidden(sphere(0.0, 0.0, -0.75, 0.25)));
+        // Its nearest point is at the wall, less than the margin: drawn,
+        // because the margin covers what moved since the frame that drew it.
+        assert!(!test.hidden(sphere(0.0, 0.0, -0.27, 0.25)));
     }
 
     #[test]
@@ -750,19 +754,22 @@ mod tests {
     }
 
     #[test]
-    fn a_sphere_filling_the_screen_is_drawn() {
-        let answer = answer((20, 12), 5.0);
+    fn a_sphere_covering_many_texels_is_drawn() {
+        // A coarse level of a few dozen texels, and four metres of sphere nine
+        // metres out: its footprint spans far more than `MAX_TEXELS`, and the
+        // test declines to judge — its nearest point is behind the wall.
+        let answer = answer((64, 36), 5.0);
         let test = test_at(&answer);
-        // A metre wide, half a metre away: its footprint spans far more than
-        // a few coarse texels, and the test declines to judge.
-        assert!(!test.hidden(sphere(0.0, 0.0, -0.6, 1.0)));
+        assert!(!test.hidden(sphere(0.0, 0.0, -4.2, 4.0)));
     }
 
     #[test]
     fn a_sphere_off_screen_or_behind_the_eye_is_drawn() {
         let answer = answer((20, 12), 5.0);
         let test = test_at(&answer);
-        assert!(!test.hidden(sphere(9.0, 0.0, -6.0, 0.25)));
+        // Far to the side of the view (the frustum decides it), and behind
+        // the camera.
+        assert!(!test.hidden(sphere(20.0, 0.0, -6.0, 0.25)));
         assert!(!test.hidden(sphere(0.0, 0.0, 6.0, 0.25)));
     }
 }
