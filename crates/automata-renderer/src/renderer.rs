@@ -6887,6 +6887,12 @@ mod tests {
             ambient: 0.0,
             ..crate::Sun::new(glam::Vec3::Z)
         });
+        // The glow's own light is what this measures; bounce light would
+        // carry it around the dark side too.
+        draw.set_environment(crate::Environment {
+            global_illumination: 0.0,
+            ..crate::Environment::default()
+        });
         draw.mesh(&cube, glam::Mat4::IDENTITY, &wall);
         let lamp_at = glam::Mat4::from_scale_rotation_translation(
             glam::Vec3::splat(0.15),
@@ -6950,6 +6956,12 @@ mod tests {
         draw.set_sun(crate::Sun {
             ambient: 0.0,
             ..crate::Sun::new(glam::Vec3::Z)
+        });
+        // Whether the glow reaches the wall at all is what this measures:
+        // bounce light would carry it around the blocker.
+        draw.set_environment(crate::Environment {
+            global_illumination: 0.0,
+            ..crate::Environment::default()
         });
         draw.mesh(&cube, glam::Mat4::IDENTITY, &grey);
         let small = |at: glam::Vec3| {

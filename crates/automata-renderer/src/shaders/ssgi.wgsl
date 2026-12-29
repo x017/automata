@@ -154,7 +154,6 @@ fn fs_march(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     let bitangent = cross(n, tangent);
     let rotation = ign(frag.xy) * GOLDEN_ANGLE;
     var sum = vec3<f32>(0.0);
-    var weight = 0.0;
     for (var ray = 0; ray < GI_RAYS; ray = ray + 1) {
         let angle = rotation + f32(ray) * GOLDEN_ANGLE;
         // Two parts sideways for one part up: a wide, cosine-leaning cone.
@@ -186,16 +185,14 @@ fn fs_march(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
             // The ray ran into a surface: its colour is what it throws back
             // at us, thinned by the distance and the angle it left at.
             let falloff = 1.0 / (1.0 + travel * travel * 0.25);
-            let w = towards * falloff;
-            sum = sum + scene_at(px_hit) * w;
-            weight = weight + w;
+            sum = sum + scene_at(px_hit) * towards * falloff;
             break;
         }
     }
-    if weight > 1e-5 {
-        sum = sum / weight;
-    }
-    return vec4<f32>(sum, vz);
+    // Out of the rays fired, not out of the ones that hit: a small bright
+    // patch lights the neighbourhood less than a large one covering the
+    // whole hemisphere does, and a miss adds nothing.
+    return vec4<f32>(sum * (1.0 / f32(GI_RAYS)), vz);
 }
 
 @fragment

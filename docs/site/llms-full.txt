@@ -16481,8 +16481,9 @@ same setting as the renderer grows.
 - **Bounce light.** Another half-resolution pass marches short rays from
   each pixel through the depth buffer and takes the colour of what they
   run into: the light those surfaces throw back, added to the scene
-  before tone mapping (`Environment.global_illumination`, 0 off). One
-  bounce, diffuse, and only what is on screen.
+  before tone mapping (`Environment.global_illumination`, 0 off). A ray
+  that finds nothing adds nothing, so a small bright patch throws less
+  than a large lit wall. One bounce, diffuse, and only what is on screen.
 - **Physically based light** (GGX specular) and fog that glows toward the
   sun.
 - **God rays and depth of field** when the Environment turns them on (see
