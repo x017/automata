@@ -224,7 +224,10 @@ What's absent today: no light from off screen, no compressed textures.
   waits for a map (the shape `timing` uses). Next frame a mesh whose bounding
   sphere projects wholly behind every texel it covers is behind what was
   drawn there and is skipped: whole-mesh, before batching, on High, Ultra and
-  Beautiful. Everything undecidable draws — no answer yet, a map in flight, a
+  Beautiful on a desktop or phone. Not in the browser build, where the GL a
+  page gets has no `glGetBufferSubData` and a map panics inside wgpu — the same
+  reason temporal AA is off there; those frames draw everything. Everything
+  undecidable draws — no answer yet, a map in flight, a
   camera that moved more than half a metre or turned more than ~2°, an
   orthographic camera, a sphere at the near plane, one spanning more than four
   coarse texels, one whose centre is off screen — and the margin grows with

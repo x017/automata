@@ -388,7 +388,9 @@ impl Renderer {
         let ssao = crate::ssao::Ssao::new(device);
         let ssgi = crate::ssgi::Ssgi::new(device);
         let mut culling = crate::culling::Culling::new(device);
-        culling.set_on(quality.occlusion_culling() && ctx.supports_float_targets());
+        culling.set_on(
+            quality.occlusion_culling() && CAN_MAP_BUFFERS && ctx.supports_float_targets(),
+        );
         let scene_placeholder = placeholder_scene_bind_group(device, &shared);
         let soft_particles = ctx.supports_read_only_depth();
         let no_depth = no_depth_view(device);
@@ -583,8 +585,9 @@ impl Renderer {
         }
         // The pyramid's texels are float: a device that can't render into
         // those draws what the frustum keeps, as Low and Medium do.
-        self.culling
-            .set_on(quality.occlusion_culling() && self.ctx.supports_float_targets());
+        self.culling.set_on(
+            quality.occlusion_culling() && CAN_MAP_BUFFERS && self.ctx.supports_float_targets(),
+        );
         self.quality = quality;
     }
 
@@ -3796,6 +3799,13 @@ impl DepthArray {
 /// backend (WebGL2 in the browser) decides it when a texture is made, not
 /// per view.
 const GL_GUESSES_VIEWS: bool = cfg!(target_arch = "wasm32");
+
+/// Whether a frame may map a buffer to get an answer back. The browser's GL
+/// has no `glGetBufferSubData`, so a map there panics inside wgpu — and
+/// occlusion culling is the one thing that reads the GPU back every frame
+/// (`crate::timing`'s maps never run: a page's adapter has no timestamps).
+/// Off on the web build, like temporal AA; nothing else here maps a buffer.
+const CAN_MAP_BUFFERS: bool = !cfg!(target_arch = "wasm32");
 
 /// The layers to allocate for a 2D array texture of `layers` layers. Where
 /// the backend guesses (`gl`), one layer makes a plain 2D texture and a
