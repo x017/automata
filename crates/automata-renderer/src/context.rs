@@ -552,6 +552,8 @@ fn window_limits(adapter: &wgpu::Adapter) -> wgpu::Limits {
 
 #[cfg(test)]
 mod tests {
+    use super::optional_features;
+
     /// Device creation works wherever a GPU or software adapter (e.g.
     /// llvmpipe on CI) exists; the test skips gracefully otherwise, since
     /// sandboxes and some CI machines have no graphics driver at all.

@@ -65,7 +65,7 @@ impl GpuPassTimes {
 }
 
 /// Bytes `count` timestamps take, as the buffer calls want them.
-const fn timestamp_bytes(count: u32) -> u64 {
+fn timestamp_bytes(count: u32) -> u64 {
     u64::from(count) * TIMESTAMP_BYTES as u64
 }
 
@@ -288,22 +288,29 @@ impl Timings {
 
     /// Reads a landed answer out of its slot and frees the slot for reuse.
     fn harvest(&mut self, slot: usize) {
-        let stamps = {
-            let view = self.slots[slot].staging.slice(..).get_mapped_range();
-            let stamps: Vec<u64> = view
-                .chunks_exact(TIMESTAMP_BYTES)
-                .take(self.slots[slot].count as usize)
-                .map(|chunk| {
-                    let mut bytes = [0u8; TIMESTAMP_BYTES];
-                    bytes.copy_from_slice(chunk);
-                    u64::from_le_bytes(bytes)
-                })
-                .collect();
-            drop(view); // the buffer can't be unmapped while it is read
-            stamps
+        let count = self.slots[slot].count as usize;
+        // A failed range (the device went away between the map and here) is
+        // no answer; the buffer is not mapped either, so it is not unmapped.
+        let stamps = self.slots[slot]
+            .staging
+            .slice(..)
+            .get_mapped_range()
+            .ok()
+            .map(|view| {
+                view.chunks_exact(TIMESTAMP_BYTES)
+                    .take(count)
+                    .map(|chunk| {
+                        let mut bytes = [0u8; TIMESTAMP_BYTES];
+                        bytes.copy_from_slice(chunk);
+                        u64::from_ne_bytes(bytes)
+                    })
+                    .collect::<Vec<u64>>()
+            });
+        self.slots[slot].pending = false;
+        let Some(stamps) = stamps else {
+            return;
         };
         self.slots[slot].staging.unmap();
-        self.slots[slot].pending = false;
         if let Some(times) = decode(&stamps, self.period, &PASSES) {
             self.last = Some(times);
         }
