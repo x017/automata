@@ -24351,7 +24351,9 @@ What's absent today: no light from off screen, no compressed textures.
   undecidable draws — no answer yet, a map in flight, a
   camera that moved more than half a metre or turned more than ~2°, an
   orthographic camera, a sphere at the near plane, one spanning more than four
-  coarse texels, one whose centre is off screen — and the margin grows with
+  coarse texels, one whose centre is off screen, a depth texel that recorded
+  no surface at all (a buffer nothing wrote to reads as the near plane) — and
+  the margin grows with
   distance, because the depth is a frame old. The forward path's depth had to
   become `Depth32Float` (from `Depth24Plus`, which cannot be sampled) to be
   readable at all. Shadows still draw every caster the frustum sees: culling a
