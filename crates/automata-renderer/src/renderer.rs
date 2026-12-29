@@ -2196,6 +2196,13 @@ impl Renderer {
             &self.hdr_mesh_pipeline,
             &prepared.beautiful_light_bind,
         ) else {
+            #[cfg(test)]
+            eprintln!(
+                "frame debug: no HDR scene (targets {}, pipeline {}, light {})",
+                self.post.targets.is_some(),
+                self.hdr_mesh_pipeline.is_some(),
+                prepared.beautiful_light_bind.is_some(),
+            );
             return;
         };
         let device = self.ctx.device();
@@ -3242,6 +3249,17 @@ impl Renderer {
             });
         let mut main = batch(&draw.meshes, visible, PassKind::Shaded, &mut instances);
         self.culled = culled;
+        #[cfg(test)]
+        if self.quality.is_beautiful() {
+            eprintln!(
+                "frame debug: beautiful, {} meshes, {culled} hidden, {} batches, \
+                 scene {:?}, answer {:?}",
+                draw.meshes.len(),
+                main.len(),
+                self.scene_size(viewport),
+                self.culling.stats(),
+            );
+        }
         // Grass is solid: after the other solid batches, before see-through
         // ones. It casts no shadows.
         let (grass, grass_materials) = self.batch_grass(draw, &frustum, camera.position);

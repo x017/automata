@@ -35,7 +35,13 @@ fn metres(z: f32) -> f32 {
     let near = occlusion.params.z;
     let far = occlusion.params.w;
     let spread = far - z * (far - near);
-    return (near * far) / max(spread, 1e-6);
+    let depth = (near * far) / max(spread, 1e-6);
+    // Only a texel that recorded a surface may hide anything: a depth of 0
+    // is not the near plane but a buffer nothing wrote to (a fresh texture
+    // reads that way), and 1 is the sky. Both become the far plane — the
+    // most generous answer there is, which hides nothing behind them.
+    let surface = z > 0.0 && z < 1.0;
+    return select(far, depth, surface);
 }
 
 // The farthest of the four texels this 2x2 block covers. Farthest, not
