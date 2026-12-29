@@ -6387,6 +6387,22 @@ mod tests {
         read_pixels(renderer, &target, size)
     }
 
+    /// What the last frame did for the panic messages: how many meshes the
+    /// occlusion test skipped, and the answer it used (`None`: every mesh was
+    /// drawn because there was nothing to test against).
+    fn report(renderer: &Renderer) -> String {
+        let (size, scene, on) = (
+            renderer.post.targets.as_ref().map(|targets| targets.size),
+            renderer.size(),
+            renderer.culling.on(),
+        );
+        format!(
+            "culling {on}, scene {scene:?}, post {size:?}, skipped {}, answer {:?}",
+            renderer.occluded_meshes(),
+            renderer.culling.stats(),
+        )
+    }
+
     fn pixel_at(pixels: &[u8], size: (u32, u32), x: u32, y: u32) -> [u32; 3] {
         let i = ((y * size.0 + x) * 4) as usize;
         [
@@ -6453,7 +6469,11 @@ mod tests {
                 luma(pixel_at(&neutral, size, 26, 32)),
                 luma(pixel_at(&vignetted, size, 26, 32)),
             );
-            assert!(near.0.abs_diff(near.1) <= 3, "{quality:?}: middle {near:?}");
+            assert!(
+                near.0.abs_diff(near.1) <= 3,
+                "{quality:?}: middle {near:?} ({})",
+                report(&renderer)
+            );
         }
     }
 
@@ -6824,7 +6844,9 @@ mod tests {
             // The sphere's lit left edge along the middle row.
             let edge = (0..32)
                 .find(|&x| luma(pixel_at(&plain, size, x, 32)) > 60)
-                .expect("the sphere is lit");
+                .unwrap_or_else(|| {
+                    panic!("{quality:?}: the sphere is lit ({})", report(&renderer));
+                });
             let darkest = (edge.saturating_sub(2)..edge + 3)
                 .map(|x| luma(pixel_at(&lined, size, x, 32)))
                 .min()
@@ -7199,7 +7221,8 @@ mod tests {
             let shaded = wall_behind_blocker(&mut renderer, true);
             assert!(
                 open[0] > 60,
-                "{quality:?}: the glow should reach the wall: {open:?}"
+                "{quality:?}: the glow should reach the wall: {open:?} ({})",
+                report(&renderer)
             );
             if quality.point_shadows() == 0 {
                 assert!(

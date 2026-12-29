@@ -621,6 +621,20 @@ impl Culling {
         self.next = 0;
     }
 
+    /// For tests: the last answer as its texel count and its closest and
+    /// farthest depth (metres), or `None` before a readback lands.
+    #[cfg(test)]
+    pub(crate) fn stats(&self) -> Option<(usize, f32, f32)> {
+        let answer = self.last.as_ref()?;
+        let mut min = f32::INFINITY;
+        let mut max = f32::NEG_INFINITY;
+        for depth in &answer.depths {
+            min = min.min(*depth);
+            max = max.max(*depth);
+        }
+        Some((answer.depths.len(), min, max))
+    }
+
     /// The frame's occlusion test, or `None` when every mesh must be drawn.
     #[must_use]
     pub(crate) fn test(&self, camera: &crate::Camera3D, scene: (u32, u32)) -> Option<Test<'_>> {
