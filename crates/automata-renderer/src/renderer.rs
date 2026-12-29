@@ -474,9 +474,11 @@ impl Renderer {
         self.post.scale()
     }
 
-    /// Turns per-pass GPU timings on or off. They start on when the adapter
-    /// has `TIMESTAMP_QUERY` and off where it hasn't, and cost a handful of
-    /// timestamp writes a frame — nothing next to the passes they measure.
+    /// Turns per-pass GPU timings on or off. They start on where the adapter
+    /// can write timestamps from an encoder (`TIMESTAMP_QUERY` and
+    /// `TIMESTAMP_QUERY_INSIDE_ENCODERS`) and stay off where it can't, and
+    /// cost a handful of timestamp writes a frame — nothing next to the
+    /// passes they measure.
     pub fn set_gpu_timing(&mut self, on: bool) {
         self.timings.set_on(on);
     }
@@ -1455,8 +1457,10 @@ impl Renderer {
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("frame"),
                 });
-        // One timestamp before the first pass and one after each of the four
-        // groups below, resolved into this frame's own slot at the end.
+        // One timestamp before the first pass and one after each group, in
+        // `timing::PASSES`'s order — shadows, the sky map, point shadows, and
+        // the scene with its post and HUD — resolved into this frame's own
+        // slot at the end.
         self.timings.frame_start();
         self.timings.mark(&mut encoder);
         let prepared = self.prepare_frame(draw, viewport, beautiful);
@@ -1476,14 +1480,14 @@ impl Renderer {
         if prepared.render_shadows {
             self.record_shadow_passes(&mut encoder, draw, &prepared);
         }
-        self.timings.mark(&mut encoder); // Shadows
+        self.timings.mark(&mut encoder);
         // --- and the weather's sky map, when it's due ---
         self.record_sky_map(&mut encoder, draw, &prepared);
-        self.timings.mark(&mut encoder); // Sky map
+        self.timings.mark(&mut encoder);
         // --- and six per shadowed point light (those that changed) ---
         let stale = self.stale_point_shadow_layers(draw, &prepared);
         self.record_point_shadow_passes(&mut encoder, draw, &prepared, &stale);
-        self.timings.mark(&mut encoder); // Point shadows
+        self.timings.mark(&mut encoder);
 
         // The view borrows the surface texture only for the scope of the
         // passes; present() takes it by value afterwards.
@@ -1528,7 +1532,7 @@ impl Renderer {
             }
         }
 
-        self.timings.mark(&mut encoder); // Scene (with its post and HUD)
+        self.timings.mark(&mut encoder);
         self.timings.frame_end(&mut encoder);
         self.ctx.queue().submit([encoder.finish()]);
         self.timings.submitted(self.ctx.device());

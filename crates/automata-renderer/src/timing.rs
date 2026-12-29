@@ -80,8 +80,12 @@ fn decode(stamps: &[u64], period: f32, names: &[&'static str]) -> Option<GpuPass
     let ms = |ticks: u64| ticks as f32 * period / 1_000_000.0;
     let mut passes = Vec::with_capacity(names.len());
     for (index, &name) in names.iter().enumerate() {
-        let Some(&start) = stamps.get(index) else { break };
-        let Some(&end) = stamps.get(index + 1) else { break };
+        let Some(&start) = stamps.get(index) else {
+            break;
+        };
+        let Some(&end) = stamps.get(index + 1) else {
+            break;
+        };
         passes.push(PassTime {
             name,
             ms: ms(end.saturating_sub(start)),
@@ -164,11 +168,11 @@ pub(crate) struct Timings {
 
 impl Timings {
     /// Allocates the slots when `device` can time passes; a device without
-    /// `TIMESTAMP_QUERY` (or without a period to read the ticks with) gets an
-    /// inert timer that costs a branch a frame.
+    /// both timestamp features (or without a period to read the ticks with)
+    /// gets an inert timer that costs a branch a frame.
     pub(crate) fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
         let period = queue.get_timestamp_period();
-        let on = device.features().contains(wgpu::Features::TIMESTAMP_QUERY)
+        let on = device.features().contains(crate::context::timing_features())
             && period.is_finite()
             && period > 0.0;
         let marks = u32::try_from(MARKS).expect("a frame writes five marks, which fits a u32");
@@ -276,13 +280,14 @@ impl Timings {
         slot.pending = true;
         slot.ready.store(false, Ordering::Release);
         let ready = Arc::clone(&slot.ready);
-        slot.staging
-            .slice(0..timestamp_bytes(written))
-            .map_async(wgpu::MapMode::Read, move |result| {
+        slot.staging.slice(0..timestamp_bytes(written)).map_async(
+            wgpu::MapMode::Read,
+            move |result| {
                 if result.is_ok() {
                     ready.store(true, Ordering::Release);
                 }
-            });
+            },
+        );
         let _ = device.poll(wgpu::PollType::Poll);
     }
 

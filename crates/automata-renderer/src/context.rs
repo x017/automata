@@ -48,11 +48,17 @@ fn float_targets(adapter: &wgpu::Adapter) -> bool {
 }
 
 /// What the engine asks a device for: timestamp queries when the adapter has
-/// them, which is what per-pass GPU timings in the profiler need
-/// ([`crate::timing`]). Nothing is required, so a machine without them runs
+/// them, which is what per-pass GPU timings need ([`crate::timing`]) — both
+/// the queries and writing them from an encoder, which is how a pass's start
+/// and end are marked. Nothing is required, so a machine without them runs
 /// the same frames with one branch fewer a pass.
 fn optional_features(adapter: &wgpu::Adapter) -> wgpu::Features {
-    adapter.features() & wgpu::Features::TIMESTAMP_QUERY
+    adapter.features() & timing_features()
+}
+
+/// The features per-pass GPU timings need, together.
+pub(crate) fn timing_features() -> wgpu::Features {
+    wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS
 }
 
 /// Whether `adapter` can sample a depth texture while it's attached
