@@ -2906,54 +2906,7 @@ impl Renderer {
             contents: bytemuck::bytes_of(&light_uniform),
             usage: wgpu::BufferUsages::UNIFORM,
         });
-        // Which lights reach each cluster of the view (cluster.rs): the lit
-        // shaders shade only those, so a pixel's cost doesn't grow with the
-        // frame's light count.
-        let clusters = crate::cluster::build(
-            frame.camera.view_proj(frame.viewport),
-            frame.camera.position,
-            (frame.camera.target - frame.camera.position)
-                .try_normalize()
-                .unwrap_or(glam::Vec3::NEG_Z),
-            frame.camera.near,
-            frame.camera.far,
-            frame.viewport,
-            points,
-        );
-        let cluster_texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("light clusters"),
-            size: wgpu::Extent3d {
-                width: crate::cluster::TEXTURE_WIDTH,
-                height: crate::cluster::TEXTURE_HEIGHT,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba32Uint,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        self.ctx.queue().write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &cluster_texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            bytemuck::cast_slice(&clusters.texels),
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(16 * crate::cluster::TEXTURE_WIDTH),
-                rows_per_image: Some(crate::cluster::TEXTURE_HEIGHT),
-            },
-            wgpu::Extent3d {
-                width: crate::cluster::TEXTURE_WIDTH,
-                height: crate::cluster::TEXTURE_HEIGHT,
-                depth_or_array_layers: 1,
-            },
-        );
-        let cluster_view = cluster_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let cluster_view = self.cluster_view(frame, points);
         let mut entries = vec![
             wgpu::BindGroupEntry {
                 binding: 0,
@@ -2999,6 +2952,58 @@ impl Renderer {
             })
         });
         (light, sky_light, beautiful)
+    }
+
+    /// Bins the frame's point lights into the view's clusters (cluster.rs)
+    /// and uploads them, returning the texture view the lit shaders read.
+    /// The bind group holds it alive for the frame's passes.
+    fn cluster_view(
+        &self,
+        frame: &FrameView,
+        points: &[crate::light::FramePoint],
+    ) -> wgpu::TextureView {
+        let clusters = crate::cluster::build(
+            frame.camera.view_proj(frame.viewport),
+            frame.camera.position,
+            (frame.camera.target - frame.camera.position)
+                .try_normalize()
+                .unwrap_or(glam::Vec3::NEG_Z),
+            frame.camera.near,
+            frame.camera.far,
+            frame.viewport,
+            points,
+        );
+        let size = wgpu::Extent3d {
+            width: crate::cluster::TEXTURE_WIDTH,
+            height: crate::cluster::TEXTURE_HEIGHT,
+            depth_or_array_layers: 1,
+        };
+        let texture = self.ctx.device().create_texture(&wgpu::TextureDescriptor {
+            label: Some("light clusters"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba32Uint,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        self.ctx.queue().write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            bytemuck::cast_slice(&clusters.texels),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(16 * crate::cluster::TEXTURE_WIDTH),
+                rows_per_image: Some(crate::cluster::TEXTURE_HEIGHT),
+            },
+            size,
+        );
+        texture.create_view(&wgpu::TextureViewDescriptor::default())
     }
 
     /// Records the depth-only shadow passes: per cascade, every mesh that
@@ -7161,7 +7166,7 @@ mod tests {
     fn point_lights_beyond_the_preset_cap_keep_the_ones_near_the_camera() {
         let mut draw = DrawList::new();
         let camera = Camera3D::new(glam::Vec3::ZERO, glam::Vec3::NEG_Z);
-        for i in 0..40 {
+        for i in 0..crate::MAX_POINT_LIGHTS + 8 {
             #[allow(clippy::cast_precision_loss)] // small counter
             let x = i as f32 * 10.0;
             draw.point_light(crate::PointLight {

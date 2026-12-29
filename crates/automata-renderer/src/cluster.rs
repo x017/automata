@@ -226,7 +226,11 @@ pub(crate) fn build(
         let base = ClusterLists::base(cluster);
         texels[base] = [counts[cluster as usize], 0, 0, 0];
         let listed = &indices[cluster as usize];
-        for (slot, light) in listed.iter().take(counts[cluster as usize] as usize).enumerate() {
+        for (slot, light) in listed
+            .iter()
+            .take(counts[cluster as usize] as usize)
+            .enumerate()
+        {
             let texel = base + 1 + slot / INDICES_PER_TEXEL as usize;
             let channel = slot % INDICES_PER_TEXEL as usize;
             texels[texel][channel] = *light;
@@ -243,13 +247,23 @@ mod tests {
     /// A camera at the origin looking down -Z, 60 degrees, 0.1 to 1000 m.
     fn view() -> (Mat4, Vec3, Vec3, f32, f32) {
         let camera = crate::Camera3D::new(Vec3::ZERO, Vec3::NEG_Z);
-        (camera.view_proj((1600, 900)), Vec3::ZERO, Vec3::NEG_Z, 0.1, 1000.0)
+        (
+            camera.view_proj((1600, 900)),
+            Vec3::ZERO,
+            Vec3::NEG_Z,
+            0.1,
+            1000.0,
+        )
     }
 
     fn point_light(position: Vec3, range: f32) -> FramePoint {
         let mut light = PointLight::new(position, [1.0, 1.0, 1.0]);
         light.range = range;
-        FramePoint { light, source: None, shadow: None }
+        FramePoint {
+            light,
+            source: None,
+            shadow: None,
+        }
     }
 
     fn bins(lights: &[FramePoint]) -> ClusterLists {
@@ -261,7 +275,8 @@ mod tests {
     fn the_grid_packs_into_whole_texture_rows() {
         assert_eq!(TEXELS, CLUSTERS * TEXELS_PER_CLUSTER);
         assert_eq!(TEXTURE_HEIGHT * TEXTURE_WIDTH, TEXELS);
-        assert!(TEXTURE_WIDTH <= 2048 && TEXTURE_HEIGHT <= 2048);
+        // The smallest texture a WebGL2 device must offer is 2048 a side.
+        const { assert!(TEXTURE_WIDTH <= 2048 && TEXTURE_HEIGHT <= 2048) };
     }
 
     #[test]
@@ -373,7 +388,10 @@ mod tests {
                 }
             }
         }
-        assert!(checked > 10, "only {checked} light-and-point pairs were close");
+        assert!(
+            checked > 10,
+            "only {checked} light-and-point pairs were close"
+        );
     }
 
     #[test]
