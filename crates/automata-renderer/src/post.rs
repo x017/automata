@@ -954,7 +954,6 @@ impl Post {
         self.temporal = on;
     }
 
-
     /// The pixels a `viewport`-sized window draws its scene into.
     #[must_use]
     pub fn render_size(&self, viewport: (u32, u32)) -> (u32, u32) {
