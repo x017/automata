@@ -275,7 +275,10 @@ fn water_shade(in: VertexOutput, shadow: f32, point_shadows: bool) -> WaterShade
     // Point lights (glowing things): a looser glint so their reflections
     // streak across the waves, and light on the water body below.
     var point_body = vec3<f32>(0.0);
-    for (var i = 0u; i < point_count(); i = i + 1u) {
+    let base = cluster_base(world);
+    let count = cluster_count(base);
+    for (var k = 0u; k < count; k = k + 1u) {
+        let i = cluster_light(base, k);
         var p = point_light(i, world);
         if !any(p.radiance > vec3<f32>(0.0)) {
             continue;

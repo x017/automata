@@ -2906,6 +2906,54 @@ impl Renderer {
             contents: bytemuck::bytes_of(&light_uniform),
             usage: wgpu::BufferUsages::UNIFORM,
         });
+        // Which lights reach each cluster of the view (cluster.rs): the lit
+        // shaders shade only those, so a pixel's cost doesn't grow with the
+        // frame's light count.
+        let clusters = crate::cluster::build(
+            frame.camera.view_proj(frame.viewport),
+            frame.camera.position,
+            (frame.camera.target - frame.camera.position)
+                .try_normalize()
+                .unwrap_or(glam::Vec3::NEG_Z),
+            frame.camera.near,
+            frame.camera.far,
+            frame.viewport,
+            points,
+        );
+        let cluster_texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("light clusters"),
+            size: wgpu::Extent3d {
+                width: crate::cluster::TEXTURE_WIDTH,
+                height: crate::cluster::TEXTURE_HEIGHT,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba32Uint,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        self.ctx.queue().write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &cluster_texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            bytemuck::cast_slice(&clusters.texels),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(16 * crate::cluster::TEXTURE_WIDTH),
+                rows_per_image: Some(crate::cluster::TEXTURE_HEIGHT),
+            },
+            wgpu::Extent3d {
+                width: crate::cluster::TEXTURE_WIDTH,
+                height: crate::cluster::TEXTURE_HEIGHT,
+                depth_or_array_layers: 1,
+            },
+        );
+        let cluster_view = cluster_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let mut entries = vec![
             wgpu::BindGroupEntry {
                 binding: 0,
@@ -2922,6 +2970,10 @@ impl Renderer {
             wgpu::BindGroupEntry {
                 binding: 4,
                 resource: wgpu::BindingResource::TextureView(&self.point_shadows.array_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::TextureView(&cluster_view),
             },
         ];
         let light = device.create_bind_group(&wgpu::BindGroupDescriptor {

@@ -70,10 +70,15 @@ impl Default for Sun {
     }
 }
 
-/// The most point lights a frame shades (the size of the shaders' light
-/// array). Quality presets shade fewer: see
+/// The most point lights a frame carries (the size of the shaders' light
+/// array). Quality presets use fewer: see
 /// [`GraphicsQuality::max_point_lights`](crate::GraphicsQuality::max_point_lights).
-pub const MAX_POINT_LIGHTS: usize = 32;
+///
+/// A pixel shades only the lights of its cluster (`cluster.rs`), at most
+/// eight of them, so this cap bounds a frame's scene rather than a pixel's
+/// cost. It stays within the 16 KiB uniform block every WebGL2 device must
+/// offer: the array is 64 bytes a light.
+pub const MAX_POINT_LIGHTS: usize = 64;
 
 /// Irradiance below which a point light counts as gone: sets the automatic
 /// range (a white light of intensity 1 reaches about 16 m).

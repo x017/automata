@@ -13,6 +13,7 @@ mod batch;
 pub mod bidi;
 mod camera;
 pub mod camera_aim;
+mod cluster;
 mod composite;
 mod context;
 mod draw;

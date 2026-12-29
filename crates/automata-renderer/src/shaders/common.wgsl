@@ -34,8 +34,19 @@ struct PointLightData {
 const SPOT_SHADOW_MARGIN: f32 = 0.0698132;
 
 // Must match `MAX_POINT_LIGHTS` / `MAX_POINT_SHADOWS` in Rust.
-const MAX_POINT_LIGHTS: u32 = 32u;
+const MAX_POINT_LIGHTS: u32 = 64u;
 const MAX_POINT_SHADOWS: u32 = 4u;
+
+// Must match cluster.rs: the point lights are binned into a grid of screen
+// tiles by depth slices, and `CLUSTER_TEX_WIDTH` is the width of the
+// Rgba32Uint texture holding the grid (one count texel a cluster, then its
+// light indices four to a texel).
+const CLUSTER_TILES_X: u32 = 16u;
+const CLUSTER_TILES_Y: u32 = 9u;
+const CLUSTER_SLICES: u32 = 16u;
+const CLUSTER_LIGHTS: u32 = 8u;
+const CLUSTER_TEXELS: u32 = 3u;
+const CLUSTER_TEX_WIDTH: u32 = 64u;
 
 struct LightUniform {
     direction: vec4<f32>,      // xyz: direction the light travels, w: soft shadow radius (m)
@@ -76,6 +87,7 @@ struct LightUniform {
 @group(3) @binding(1) var shadow_map: texture_depth_2d_array;
 @group(3) @binding(2) var shadow_sampler: sampler_comparison;
 @group(3) @binding(4) var point_shadow_map: texture_depth_2d_array; // point light cubes
+@group(3) @binding(3) var cluster_lights: texture_2d<u32>; // see cluster_base()
 
 // Two variants share these helpers: the forward path (`shadow_pcf`,
 // `apply_fog`, `finish_forward`) and Beautiful (`shadow_soft`, `shade_pbr`,
@@ -304,6 +316,64 @@ struct PointSample {
 
 fn point_count() -> u32 {
     return min(u32(light.fog_params.z), MAX_POINT_LIGHTS);
+}
+
+// --- Point light clusters (forward+) ----------------------------------------
+// The CPU bins the frame's lights into CLUSTER_TILES_X x CLUSTER_TILES_Y
+// screen tiles by CLUSTER_SLICES depth slices (cluster.rs), conservatively:
+// a light lands in every cell its sphere touches plus a slice either way.
+// A pixel therefore shades only its cluster's lights, which bounds its cost
+// by CLUSTER_LIGHTS instead of by the frame's light count.
+
+// The texel holding texel `at` of the flat cluster strip.
+fn cluster_texel(at: u32) -> vec2<i32> {
+    return vec2<i32>(i32(at % CLUSTER_TEX_WIDTH), i32(at / CLUSTER_TEX_WIDTH));
+}
+
+// Where `world` sits in the depth grid, matching cluster.rs's `slice_of`.
+fn cluster_slice(world: vec3<f32>) -> u32 {
+    let near = light.screen.z;
+    let far = light.screen.w;
+    let depth = dot(world - camera.view_pos.xyz, light.camera_forward.xyz);
+    let scale = f32(CLUSTER_SLICES) / log2(max(far, near * 1.0001) / max(near, 1e-6));
+    let t = log2(max(depth, near) / near) * scale;
+    return min(u32(clamp(t, 0.0, f32(CLUSTER_SLICES) - 0.001)), CLUSTER_SLICES - 1u);
+}
+
+// The first texel of `world`'s cluster: its light count in x, then the
+// indices (four to a texel).
+fn cluster_base(world: vec3<f32>) -> u32 {
+    let clip = camera.view_proj * vec4<f32>(world, 1.0);
+    let w = select(1.0, clip.w, abs(clip.w) > 1e-6);
+    let ndc = clip.xy / w;
+    let u = clamp(ndc.x * 0.5 + 0.5, 0.0, 0.9999);
+    // The tile grid counts rows from the top, as the framebuffer does.
+    let v = clamp(0.5 - ndc.y * 0.5, 0.0, 0.9999);
+    let x = min(u32(u * f32(CLUSTER_TILES_X)), CLUSTER_TILES_X - 1u);
+    let y = min(u32(v * f32(CLUSTER_TILES_Y)), CLUSTER_TILES_Y - 1u);
+    let slice = cluster_slice(world);
+    return ((slice * CLUSTER_TILES_Y + y) * CLUSTER_TILES_X + x) * CLUSTER_TEXELS;
+}
+
+// How many lights `world`'s cluster lists (never past MAX_POINT_LIGHTS).
+fn cluster_count(base: u32) -> u32 {
+    return min(textureLoad(cluster_lights, cluster_texel(base), 0).x, point_count());
+}
+
+// The index of the `slot`th light `world`'s cluster lists.
+fn cluster_light(base: u32, slot: u32) -> u32 {
+    let texel = textureLoad(cluster_lights, cluster_texel(base + 1u + slot / 4u), 0);
+    let channel = slot % 4u;
+    if channel == 0u {
+        return texel.x;
+    }
+    if channel == 1u {
+        return texel.y;
+    }
+    if channel == 2u {
+        return texel.z;
+    }
+    return texel.w;
 }
 
 // What light `i` delivers at `world`; zero radiance beyond its range.
@@ -664,7 +734,10 @@ fn points_pbr(
     f0: vec3<f32>,
 ) -> vec3<f32> {
     var sum = vec3<f32>(0.0);
-    for (var i = 0u; i < point_count(); i = i + 1u) {
+    let base = cluster_base(world);
+    let count = cluster_count(base);
+    for (var k = 0u; k < count; k = k + 1u) {
+        let i = cluster_light(base, k);
         let p = point_light(i, world);
         if dot(n, p.l) > 0.0 && any(p.radiance > vec3<f32>(0.0)) {
             sum = sum + brdf_direct(albedo, n, v, p.l, roughness, f0) * p.radiance

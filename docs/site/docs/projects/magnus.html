@@ -173,7 +173,18 @@ reprojection, so the wasm player starts with it off and turns it on through
 <code>Renderer::set_temporal_aa</code> when it knows the GPU can afford it — nothing
 measures that for it yet.</li><li>⬜ Render scale through the settings a game can reach: the engine call
 exists (<code>Renderer::set_render_scale</code>), and it needs a row in the graphics
-settings, <code>at.Game</code>, and the editor.</li><li>⬜ Clustered / forward+ lighting for many lights.</li><li>⬜ Global illumination: light probes plus screen-space GI.</li><li>⬜ Occlusion culling (frustum culling exists).</li><li>⬜ Texture compression (KTX2/Basis) and mesh compression for shipping.</li><li>⬜ A render graph: passes declared and reordered in one place instead of
+settings, <code>at.Game</code>, and the editor.</li><li>✅ Clustered / forward+ lighting for many lights. Each frame bins its point
+lights on the CPU into a 16 x 9 tile grid by 16 depth slices (one octave
+each, so the far field gets larger cells), a light landing in every cell
+its sphere covers plus a slice either way; the packing travels as an
+<code>Rgba32Uint</code> texture the forward shaders read with <code>textureLoad</code> — a
+texture rather than a storage buffer, because the browser build runs on
+WebGL2, which has neither storage buffers nor compute shaders. A pixel
+shades only its cell's lights (at most eight, the frame's nearest and
+brightest first), so a pixel's cost no longer grows with the frame's
+light count, and the cap on a frame's lights went from 32 to 64 — a
+light is 64 bytes of the light uniform, which stays inside the 16 KiB
+block every WebGL2 device must offer.</li><li>⬜ Global illumination: light probes plus screen-space GI.</li><li>⬜ Occlusion culling (frustum culling exists).</li><li>⬜ Texture compression (KTX2/Basis) and mesh compression for shipping.</li><li>⬜ A render graph: passes declared and reordered in one place instead of
 hand-sequenced.</li><li>✅ GPU timing queries per pass (<code>automata-renderer</code>'s <code>timing</code>). A frame
 writes a timestamp before its first pass and after each group — Shadows,
 Sky map, Point shadows, Scene — resolves them into a buffer and starts an

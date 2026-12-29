@@ -191,7 +191,18 @@ culling, no compressed textures.
 - ⬜ Render scale through the settings a game can reach: the engine call
   exists (`Renderer::set_render_scale`), and it needs a row in the graphics
   settings, `at.Game`, and the editor.
-- ⬜ Clustered / forward+ lighting for many lights.
+- ✅ Clustered / forward+ lighting for many lights. Each frame bins its point
+  lights on the CPU into a 16 x 9 tile grid by 16 depth slices (one octave
+  each, so the far field gets larger cells), a light landing in every cell
+  its sphere covers plus a slice either way; the packing travels as an
+  `Rgba32Uint` texture the forward shaders read with `textureLoad` — a
+  texture rather than a storage buffer, because the browser build runs on
+  WebGL2, which has neither storage buffers nor compute shaders. A pixel
+  shades only its cell's lights (at most eight, the frame's nearest and
+  brightest first), so a pixel's cost no longer grows with the frame's
+  light count, and the cap on a frame's lights went from 32 to 64 — a
+  light is 64 bytes of the light uniform, which stays inside the 16 KiB
+  block every WebGL2 device must offer.
 - ⬜ Global illumination: light probes plus screen-space GI.
 - ⬜ Occlusion culling (frustum culling exists).
 - ⬜ Texture compression (KTX2/Basis) and mesh compression for shipping.
