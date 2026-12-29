@@ -165,11 +165,31 @@ Python API, editor, example, test and docs.
 
 ## M8. Rendering depth
 
-What's absent today: no temporal pass, no clustered lighting, no indirect
-light, no occlusion culling, no compressed textures.
+What's absent today: no clustered lighting, no indirect light, no occlusion
+culling, no compressed textures.
 
-- ⬜ Temporal AA and upscaling (FSR-style): the biggest look-per-cost win,
-  especially on mobile and web.
+- ✅ Temporal AA, and drawing below native: every frame's projection is
+  nudged by a fraction of a pixel (a Halton 2,3 walk, `taa::jitter`), and
+  the resolve in `taa` mixes each pixel with what it showed last frame —
+  reprojected through the depth buffer and the previous view-projection,
+  clamped to the 3×3 neighbourhood, and dropped when the surface there is
+  more than 5% nearer or further. Two HDR history targets swap per frame and
+  a resize (or leaving the preset) starts the history over. FXAA stays the
+  final sRGB pass, for what moves. `Renderer::set_render_scale` draws the
+  scene at 0.5 to 1 of the window and lets that last pass stretch it back,
+  which is where the frame time comes back; it applies to Beautiful, the one
+  preset with an offscreen scene.
+- ⬜ Motion vectors, so a moving object's edges stop leaning on the depth
+  test and the 3×3 clamp (they lose a little history, and a little detail,
+  today), and the sharpening pass that goes with under-native rendering —
+  the pair that makes it FSR-shaped. The resolve itself starts on for every
+  build but the browser one: the GL a page usually gets (often software)
+  cannot spare two more full-size half-float targets and a per-pixel
+  reprojection, so the wasm player turns it on only when it can (a real GPU,
+  measured).
+- ⬜ Render scale through the settings a game can reach: the engine call
+  exists (`Renderer::set_render_scale`), and it needs a row in the graphics
+  settings, `at.Game`, and the editor.
 - ⬜ Clustered / forward+ lighting for many lights.
 - ⬜ Global illumination: light probes plus screen-space GI.
 - ⬜ Occlusion culling (frustum culling exists).

@@ -37,6 +37,11 @@ pub fn workers() -> usize {
 /// The output is the same however many cores run it, so a caller can keep
 /// ordering (and with it determinism) while spreading the work out. With one
 /// usable core the work runs inline.
+///
+/// # Panics
+///
+/// If `job` panics: the thread running it unwinds, and the scope re-raises
+/// that panic here rather than returning a partial set of results.
 pub fn map_chunks<T, R>(items: &[T], chunk: usize, job: impl Fn(&[T]) -> R + Sync) -> Vec<R>
 where
     T: Sync,
@@ -63,7 +68,9 @@ where
                 let start = index * chunk;
                 let end = (start + chunk).min(items.len());
                 let result = job(&items[start..end]);
-                let mut slots = slots.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                let mut slots = slots
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 slots[index] = Some(result);
             });
         }
@@ -104,13 +111,13 @@ mod tests {
     #[test]
     fn nothing_to_do_is_no_chunks() {
         let empty: [u8; 0] = [];
-        assert!(map_chunks(&empty, 4, |chunk| chunk.len()).is_empty());
+        assert_eq!(map_chunks(&empty, 4, <[u8]>::len), Vec::<usize>::new());
     }
 
     #[test]
     fn a_chunk_of_zero_is_one_item() {
         let items: Vec<u8> = (0..3).collect();
-        assert_eq!(map_chunks(&items, 0, |chunk| chunk.len()), vec![1, 1, 1]);
+        assert_eq!(map_chunks(&items, 0, <[u8]>::len), vec![1, 1, 1]);
     }
 
     #[test]

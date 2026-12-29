@@ -608,7 +608,7 @@ class MyGame(at.Game):
 | `GraphicsQuality.MEDIUM` | on | 1 × 1024px | none | grading |
 | `GraphicsQuality.HIGH` (default) | crisp | 2 cascades × 2048px | 2 (384px) | grading, bloom |
 | `GraphicsQuality.ULTRA` | crisp | 3 cascades × 2048px | 4 (512px) | grading, bloom |
-| `GraphicsQuality.BEAUTIFUL` | soft | 4 cascades × 2048px | 4 (512px, soft) | grading, HDR bloom |
+| `GraphicsQuality.BEAUTIFUL` | soft | 4 cascades × 2048px | 4 (512px, soft) | grading, HDR bloom, temporal AA |
 
 `LOW` is also a *style*: pure flat-color faces with no shadow shading reads
 as clean minimalism. Finer-grained knobs (render scale, MSAA) build on this
@@ -635,6 +635,13 @@ same setting as the renderer grows.
   surfaces in full sun) bleed softly. Then the tone mapper runs, the
   [colour grade](#post-effects-and-colour-grading) is applied, and FXAA
   smooths the edges.
+- **Temporal anti-aliasing.** Each frame is drawn a fraction of a pixel off
+  centre and mixed with the frames before it, so a still edge settles
+  between two pixels instead of stepping across them. FXAA stays on top of
+  it, for what moves. The camera's own motion reprojects exactly; a moving
+  object's edges are caught by the depth test and a neighbourhood clamp, so
+  they lose a little history rather than smearing. There is nothing to
+  switch on — it comes with the preset.
 - **Refractive water** (see below).
 - **Lens flare** when the camera looks toward the sun (with `sky=True`).
 

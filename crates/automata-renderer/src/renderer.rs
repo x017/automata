@@ -104,6 +104,10 @@ struct PreparedFrame {
     grass_materials: Vec<Material>,
     /// The frame's 3D camera.
     camera_3d: crate::Camera3D,
+    /// The view-projection the scene was drawn with: the camera's, nudged by
+    /// the frame's temporal jitter. What the resolve reprojects with, so it
+    /// must be the matrix the meshes were drawn through.
+    view_proj: glam::Mat4,
 }
 
 impl PreparedFrame {
@@ -446,6 +450,41 @@ impl Renderer {
     #[must_use]
     pub fn vsync(&self) -> bool {
         self.ctx.vsync()
+    }
+
+    /// Renders Beautiful's scene at `scale` of the window and stretches the
+    /// image to fit at the end of the post chain: a smaller frame that costs
+    /// less to draw, softer on the edges. `1.0` is native; clamped to
+    /// `0.5..=1.0`. With temporal AA on, the resolve cleans up part of what
+    /// the missing pixels cost. Other presets draw at the window's size
+    /// whatever this says, since they have no offscreen scene to stretch.
+    pub fn set_render_scale(&mut self, scale: f32) {
+        self.post.set_scale(scale);
+    }
+
+    /// The scale the scene is rendered at (see
+    /// [`Renderer::set_render_scale`]).
+    #[must_use]
+    pub fn render_scale(&self) -> f32 {
+        self.post.scale()
+    }
+
+    /// Turns Beautiful's temporal anti-aliasing on or off. It is on by
+    /// default everywhere but the browser build, where the GL a page gets —
+    /// often software — cannot spare two more full-size half-float targets
+    /// and a reprojection per pixel; native builds, including Android and
+    /// the wasm player on a real GPU, can turn it on. Off, the frame is drawn
+    /// without the sub-pixel jitter and nothing is resolved — which is also
+    /// what a screenshot or an offline render of unrelated frames wants,
+    /// since there is no "last frame" worth blending with.
+    pub const fn set_temporal_aa(&mut self, on: bool) {
+        self.post.set_temporal_aa(on);
+    }
+
+    /// Whether Beautiful's frames are resolved against the one before them.
+    #[must_use]
+    pub fn temporal_aa(&self) -> bool {
+        self.post.temporal_aa()
     }
 
     /// Switches the quality preset at runtime (recreates the shadow maps;
@@ -2025,7 +2064,7 @@ impl Renderer {
     /// effect before them if the frame has one.
     #[allow(clippy::too_many_lines, clippy::too_many_arguments)] // one pass sequence
     fn record_beautiful(
-        &self,
+        &mut self,
         encoder: &mut wgpu::CommandEncoder,
         draw: &DrawList,
         prepared: &PreparedFrame,
@@ -2201,6 +2240,13 @@ impl Renderer {
                 )
             });
         let lens = beautiful_lens(draw, sun.as_ref());
+        // This path is Beautiful's, so there is an HDR target and a depth
+        // buffer to resolve against — unless the resolve is switched off.
+        let taa = self.post.temporal_aa().then_some(crate::post::TaaInput {
+            view_proj: prepared.view_proj,
+            near: prepared.camera_3d.near,
+            far: prepared.camera_3d.far,
+        });
         self.post.record_bloom_and_resolve(
             device,
             encoder,
@@ -2210,6 +2256,7 @@ impl Renderer {
             crate::post::Grade::new(&env.post, draw.time.unwrap_or(0.0)),
             env.post.bloom,
             lens,
+            taa,
         );
 
         // Final: FXAA into the target, then sprites on top.
@@ -2577,8 +2624,19 @@ impl Renderer {
         let time = draw
             .time
             .unwrap_or_else(|| self.clock.elapsed().as_secs_f32());
+        // Temporal AA renders each frame a fraction of a pixel off centre and
+        // resolves the difference away over the next frames (`crate::taa`);
+        // shadows, culling and the weather's sky map keep the plain matrix.
+        // The nudge is a pixel of the *scene's* image, which is the window's
+        // only at render scale 1.
+        let jitter = if beautiful && self.post.temporal_aa() {
+            self.post.jitter()
+        } else {
+            [0.0; 2]
+        };
+        let view_proj = camera_3d.view_proj_jittered(self.post.render_size(viewport), jitter);
         let camera_3d_bind = self.camera_bind_group(
-            camera_3d.view_proj(viewport),
+            view_proj,
             camera_3d.position,
             &grass_uniform(&env, time, &draw.grass_pushers, camera_3d.position),
         );
@@ -2689,7 +2747,8 @@ impl Renderer {
             self.ctx.device(),
             self.ctx.queue(),
             &draw.particles,
-            &camera_3d.view_proj(viewport),
+            // The same nudge the meshes got, so particles and geometry line up.
+            &view_proj,
             camera_3d.position,
             forward,
             keep,
@@ -2738,6 +2797,7 @@ impl Renderer {
             sky_pass,
             grass_materials,
             camera_3d,
+            view_proj,
         }
     }
 
@@ -4384,7 +4444,10 @@ mod tests {
     }
 
     async fn offscreen() -> Option<Renderer> {
-        let renderer = Renderer::new_offscreen((64, 64)).await.ok()?;
+        let mut renderer = Renderer::new_offscreen((64, 64)).await.ok()?;
+        // The tests draw a different scene every frame, so there is no "last
+        // frame" to resolve against: the resolve has its own test.
+        renderer.set_temporal_aa(false);
         eprintln!(
             "offscreen GPU test running on adapter-backed device (size {:?})",
             renderer.size()
@@ -4444,6 +4507,70 @@ mod tests {
         let [r, _g, _b, a] = center_pixel(&pixels, size);
         assert!(r > 200, "expected red center, got {pixels:?}");
         assert_eq!(a, 255);
+    }
+
+    #[test]
+    fn a_half_scale_frame_still_fills_the_window() {
+        let Some(mut renderer) = pollster::block_on(offscreen()) else {
+            eprintln!("no GPU adapter; skipping render-scale test");
+            return;
+        };
+        renderer.set_quality(GraphicsQuality::Beautiful);
+        let center = |renderer: &mut Renderer| {
+            let size = renderer.size();
+            let target = target(renderer.context().device(), size);
+            let mut draw = DrawList::new();
+            draw.set_clear_color(Color::RED);
+            renderer.render_offscreen(&draw, &target);
+            center_pixel(&read_pixels(renderer, &target, size), size)
+        };
+        let full = center(&mut renderer);
+        renderer.set_render_scale(0.5);
+        assert_eq!(renderer.render_scale(), 0.5);
+        let half = center(&mut renderer);
+        // The scene is drawn into half-size targets and stretched back up:
+        // the window still shows the frame, with the same colour.
+        assert!(half[0] > 100, "half scale still draws: {half:?}");
+        assert!(half[0].abs_diff(full[0]) < 40, "{half:?} vs {full:?}");
+        // Clamped: never below half, never above native.
+        renderer.set_render_scale(0.1);
+        assert_eq!(renderer.render_scale(), 0.5);
+        renderer.set_render_scale(4.0);
+        assert_eq!(renderer.render_scale(), 1.0);
+    }
+
+    #[test]
+    fn the_temporal_resolve_holds_a_still_frame_still() {
+        let Some(mut renderer) = pollster::block_on(offscreen()) else {
+            eprintln!("no GPU adapter; skipping temporal resolve test");
+            return;
+        };
+        renderer.set_quality(GraphicsQuality::Beautiful);
+        renderer.set_temporal_aa(true);
+        assert!(renderer.temporal_aa());
+        let size = renderer.size();
+        // One scene, drawn over and over: the resolve keeps most of each
+        // frame and takes the rest from the one before, so the image holds
+        // instead of drifting (or coming back black).
+        let mut seen = Vec::new();
+        for _ in 0..6 {
+            let target = target(renderer.context().device(), size);
+            let mut draw = DrawList::new();
+            draw.set_clear_color(Color::RED);
+            renderer.render_offscreen(&draw, &target);
+            seen.push(center_pixel(&read_pixels(&renderer, &target, size), size)[0]);
+        }
+        assert!(
+            seen.iter().all(|red| *red > 100),
+            "a resolved frame: {seen:?}"
+        );
+        assert!(
+            seen.windows(2).all(|pair| pair[0].abs_diff(pair[1]) <= 3),
+            "the image holds: {seen:?}"
+        );
+        // Switching it off leaves nothing to resolve against.
+        renderer.set_temporal_aa(false);
+        assert!(!renderer.temporal_aa());
     }
 
     /// A window that has no handle (yet): enough to call `resume` with.
@@ -5222,6 +5349,8 @@ mod tests {
             eprintln!("no GPU adapter; skipping ambient occlusion test");
             return;
         };
+        // Frames out of a test are unrelated: no temporal history.
+        renderer.set_temporal_aa(false);
         renderer.set_quality(GraphicsQuality::Beautiful);
         let open = occlusion_scene_brightness(&mut renderer, 0.0);
         let occluded = occlusion_scene_brightness(&mut renderer, 1.0);
@@ -6281,6 +6410,8 @@ mod tests {
             eprintln!("no GPU adapter; skipping depth of field test");
             return;
         };
+        // Frames out of a test are unrelated: no temporal history.
+        renderer.set_temporal_aa(false);
         let size = renderer.size();
         let luma = |p: [u32; 3]| p[0] + p[1] + p[2];
         for quality in [GraphicsQuality::High, GraphicsQuality::Beautiful] {
@@ -6447,6 +6578,8 @@ mod tests {
             eprintln!("no GPU adapter; skipping pixelation test");
             return;
         };
+        // Frames out of a test are unrelated: no temporal history.
+        renderer.set_temporal_aa(false);
         let size = renderer.size();
         let pixel_art = crate::Environment {
             pixelate: 16.0,

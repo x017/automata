@@ -1,15 +1,18 @@
 //! The post chains (shaders in `shaders/post.wgsl`).
 //!
-//! **Beautiful**: HDR scene targets, bloom, tone mapping, colour grading
-//! and FXAA.
+//! **Beautiful**: HDR scene targets (at the render scale), the temporal
+//! resolve, bloom, tone mapping, colour grading and FXAA — which is also
+//! where an under-native frame is stretched to the window.
 //!
 //! Frame flow: the scene renders into [`PostTargets::hdr`] (with
 //! [`PostTargets::depth`]); water, if any, refracts through copies of both;
-//! then [`Post::record_bloom_and_resolve`] builds the bloom mip chain, god
-//! rays and the depth-of-field blur when the [`Lens`] asks for them, and
-//! resolves them all into an LDR image, and [`Post::draw_fxaa`] writes
-//! the anti-aliased result into the caller's target (inside the caller's
-//! pass, so HUD sprites can follow on top, untouched by post effects).
+//! then [`Post::record_bloom_and_resolve`] resolves the frame against the
+//! last one when the caller asks for temporal AA, builds the bloom mip
+//! chain, god rays and the depth-of-field blur when the [`Lens`] asks for
+//! them, and resolves them all into an LDR image, and [`Post::draw_fxaa`]
+//! writes the anti-aliased result into the caller's target (inside the
+//! caller's pass, so HUD sprites can follow on top, untouched by post
+//! effects).
 //!
 //! **Medium to Ultra** ([`LdrTargets`]), only when the Environment's post
 //! effects change something: the forward path renders into
@@ -20,6 +23,7 @@
 use wgpu::util::DeviceExt;
 
 use crate::pipeline::{HDR_DEPTH_FORMAT, HDR_FORMAT, POST_SHADER};
+use crate::taa::{Taa, TaaFrame};
 
 /// Format of the resolved image FXAA reads: gamma-2 encoded, luma in alpha.
 const LDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -408,6 +412,30 @@ impl SunFlare {
     }
 }
 
+/// The pixels a frame of `size` covers at `scale`, never zero: what the scene
+/// is drawn into when it is rendered below the window
+/// ([`Post::set_scale`]).
+// A positive product rounded into a pixel count, floored at 1: the cast
+// cannot truncate away a pixel nor lose a sign that was never there.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn scaled_size(size: (u32, u32), scale: f32) -> (u32, u32) {
+    let at = |n: u32| ((n as f32 * scale).round() as u32).max(1);
+    (at(size.0), at(size.1))
+}
+
+/// The camera a frame was drawn with, as the temporal resolve needs it:
+/// [`Post::record_bloom_and_resolve`] reprojects into the previous frame
+/// with `view_proj`, and linearises depth with `near` and `far`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct TaaInput {
+    /// The (jittered) view-projection the scene was rendered with.
+    pub view_proj: glam::Mat4,
+    /// The camera's near plane.
+    pub near: f32,
+    /// The camera's far plane.
+    pub far: f32,
+}
+
 /// Size-dependent textures, rebuilt when the viewport size changes.
 pub(crate) struct PostTargets {
     pub size: (u32, u32),
@@ -580,6 +608,12 @@ pub(crate) struct Post {
     placeholder_depth: wgpu::TextureView,
     pub targets: Option<PostTargets>,
     pub ldr: Option<LdrTargets>,
+    /// The temporal resolve and the two frames it alternates between.
+    taa: Taa,
+    /// How much of the window's size the scene is drawn at (`1.0`: all of it).
+    scale: f32,
+    /// Whether a Beautiful frame is resolved against the one before it.
+    temporal: bool,
 }
 
 impl Post {
@@ -765,16 +799,23 @@ impl Post {
             placeholder_depth,
             targets: None,
             ldr: None,
+            taa: Taa::new(device),
+            scale: 1.0,
+            // The browser build runs on GL, often in software: two extra
+            // full-resolution half-float targets and a per-pixel reprojection
+            // are not what a phone or a CI swiftshader can afford yet.
+            temporal: !cfg!(target_arch = "wasm32"),
         }
     }
 
     /// Makes sure the targets match `size` and an FXAA pipeline exists for
     /// `format`.
     pub fn ensure(&mut self, device: &wgpu::Device, size: (u32, u32), format: wgpu::TextureFormat) {
-        let size = (size.0.max(1), size.1.max(1));
+        let size = scaled_size((size.0.max(1), size.1.max(1)), self.scale);
         if self.targets.as_ref().map(|t| t.size) != Some(size) {
             self.targets = Some(PostTargets::new(device, size));
         }
+        self.taa.resize(device, size);
         if !self.fxaa.iter().any(|(f, _)| *f == format) {
             let pipeline = self.final_pipeline(device, "fs_fxaa", format);
             self.fxaa.push((format, pipeline));
@@ -883,9 +924,52 @@ impl Post {
         self.ensure_outline(device, format);
     }
 
+    /// How much of the window's size the scene is drawn at: below `1.0` the
+    /// frame costs less and the last pass stretches it back up (a soft image
+    /// for a faster one, which is what mobile and the web usually want).
+    #[must_use]
+    pub const fn scale(&self) -> f32 {
+        self.scale
+    }
+
+    /// Sets the render scale, clamped to `0.5..=1.0`; the targets follow on
+    /// the next [`Post::ensure`].
+    pub fn set_scale(&mut self, scale: f32) {
+        self.scale = scale.clamp(0.5, 1.0);
+    }
+
+    /// Whether Beautiful's frames are resolved against the one before them.
+    #[must_use]
+    pub const fn temporal_aa(&self) -> bool {
+        self.temporal
+    }
+
+    /// Turns the temporal resolve on or off. Turning it off forgets the
+    /// history, so turning it back on starts from this frame rather than
+    /// resolving against whatever was on screen before.
+    pub const fn set_temporal_aa(&mut self, on: bool) {
+        if !on {
+            self.taa.invalidate();
+        }
+        self.temporal = on;
+    }
+
+    /// The pixels a `viewport`-sized window draws its scene into.
+    #[must_use]
+    pub fn render_size(&self, viewport: (u32, u32)) -> (u32, u32) {
+        scaled_size((viewport.0.max(1), viewport.1.max(1)), self.scale)
+    }
+
+    /// The sub-pixel offset this frame should render with, in pixels (see
+    /// [`crate::taa::jitter`]).
+    pub const fn jitter(&self) -> [f32; 2] {
+        self.taa.jitter()
+    }
+
     /// Frees the size-dependent targets (when leaving the Beautiful preset).
     pub fn release(&mut self) {
         self.targets = None;
+        self.taa.release();
     }
 
     /// Frees Medium-to-Ultra's targets (Low, Beautiful, or no post effects).
@@ -970,7 +1054,7 @@ impl Post {
     #[allow(clippy::too_many_lines)] // one pass sequence, read top to bottom
     #[allow(clippy::too_many_arguments)]
     pub fn record_bloom_and_resolve(
-        &self,
+        &mut self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
         exposure: f32,
@@ -979,11 +1063,26 @@ impl Post {
         grade: Grade,
         bloom: f32,
         lens: Lens,
+        taa: Option<TaaInput>,
     ) {
         let Some(t) = &self.targets else {
             return;
         };
-        let hdr_view = t.hdr.create_view(&wgpu::TextureViewDescriptor::default());
+        let scene = t.hdr.create_view(&wgpu::TextureViewDescriptor::default());
+        let depth_view = t.depth.create_view(&wgpu::TextureViewDescriptor::default());
+        // The scene as the rest of the chain reads it: this frame alone, or
+        // resolved against the last one (which also hands on its depth).
+        let resolved = taa.and_then(|input| {
+            let frame = TaaFrame {
+                view_proj: input.view_proj,
+                near: input.near,
+                far: input.far,
+                color: &scene,
+                depth: &depth_view,
+            };
+            self.taa.resolve(device, encoder, &frame)
+        });
+        let hdr_view = resolved.unwrap_or(scene);
         let mips: Vec<wgpu::TextureView> = (0..t.bloom_levels).map(|i| t.bloom_mip(i)).collect();
         let size_of = |level: u32| {
             let w = (t.size.0 / 2).max(1) >> level;
@@ -1094,7 +1193,6 @@ impl Post {
             );
         }
         // God rays: the sky around the sun, streaked toward it.
-        let depth_view = t.depth.create_view(&wgpu::TextureViewDescriptor::default());
         let rays_view = t.rays.create_view(&wgpu::TextureViewDescriptor::default());
         if rays.is_some() {
             let mask_view = t
@@ -1369,6 +1467,16 @@ pub(crate) fn fullscreen_pass(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_render_size_is_the_window_times_the_scale() {
+        assert_eq!(scaled_size((1920, 1080), 1.0), (1920, 1080));
+        assert_eq!(scaled_size((1920, 1080), 0.75), (1440, 810));
+        assert_eq!(scaled_size((1920, 1080), 0.5), (960, 540));
+        // Rounded to the nearest pixel, and never to nothing.
+        assert_eq!(scaled_size((3, 3), 0.5), (2, 2));
+        assert_eq!(scaled_size((1, 1), 0.5), (1, 1));
+    }
 
     #[test]
     fn bloom_chain_stops_before_tiny_mips() {
