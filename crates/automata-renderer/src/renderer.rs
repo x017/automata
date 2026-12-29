@@ -469,10 +469,14 @@ impl Renderer {
         self.post.scale()
     }
 
-    /// Turns Beautiful's temporal anti-aliasing on or off (on by default).
-    /// Off, the frame is drawn without the sub-pixel jitter and nothing is
-    /// resolved: what a screenshot or an offline render of unrelated frames
-    /// wants, since there is no "last frame" worth blending with.
+    /// Turns Beautiful's temporal anti-aliasing on or off. It is on by
+    /// default everywhere but the browser build, where the GL a page gets —
+    /// often software — cannot spare two more full-size half-float targets
+    /// and a reprojection per pixel; native builds, including Android and
+    /// the wasm player on a real GPU, can turn it on. Off, the frame is drawn
+    /// without the sub-pixel jitter and nothing is resolved — which is also
+    /// what a screenshot or an offline render of unrelated frames wants,
+    /// since there is no "last frame" worth blending with.
     pub const fn set_temporal_aa(&mut self, on: bool) {
         self.post.set_temporal_aa(on);
     }

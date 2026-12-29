@@ -801,7 +801,10 @@ impl Post {
             ldr: None,
             taa: Taa::new(device),
             scale: 1.0,
-            temporal: true,
+            // The browser build runs on GL, often in software: two extra
+            // full-resolution half-float targets and a per-pixel reprojection
+            // are not what a phone or a CI swiftshader can afford yet.
+            temporal: !cfg!(target_arch = "wasm32"),
         }
     }
 
@@ -951,6 +954,7 @@ impl Post {
         self.temporal = on;
     }
 
+
     /// The pixels a `viewport`-sized window draws its scene into.
     #[must_use]
     pub fn render_size(&self, viewport: (u32, u32)) -> (u32, u32) {
@@ -966,7 +970,7 @@ impl Post {
     /// Frees the size-dependent targets (when leaving the Beautiful preset).
     pub fn release(&mut self) {
         self.targets = None;
-        self.taa.invalidate();
+        self.taa.release();
     }
 
     /// Frees Medium-to-Ultra's targets (Low, Beautiful, or no post effects).

@@ -194,6 +194,15 @@ impl Taa {
         self.valid = false;
     }
 
+    /// Drops the history's textures altogether (leaving the Beautiful
+    /// preset): sixteen bits per pixel at the window's size is not worth
+    /// holding on to while nothing resolves.
+    pub fn release(&mut self) {
+        self.history = None;
+        self.size = (0, 0);
+        self.valid = false;
+    }
+
     /// Whether the history holds a frame worth resolving against (a resize
     /// or the first frame starts it over).
     #[must_use]

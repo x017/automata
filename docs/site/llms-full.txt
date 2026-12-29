@@ -24271,7 +24271,11 @@ culling, no compressed textures.
 - ⬜ Motion vectors, so a moving object's edges stop leaning on the depth
   test and the 3×3 clamp (they lose a little history, and a little detail,
   today), and the sharpening pass that goes with under-native rendering —
-  the pair that makes it FSR-shaped.
+  the pair that makes it FSR-shaped. The resolve itself starts on for every
+  build but the browser one: the GL a page usually gets (often software)
+  cannot spare two more full-size half-float targets and a per-pixel
+  reprojection, so the wasm player turns it on only when it can (a real GPU,
+  measured).
 - ⬜ Render scale through the settings a game can reach: the engine call
   exists (`Renderer::set_render_scale`), and it needs a row in the graphics
   settings, `at.Game`, and the editor.
