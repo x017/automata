@@ -27,7 +27,7 @@
 
 struct PostUniform {
     texel: vec4<f32>,  // xy: 1 / source size
-    params: vec4<f32>, // x: unused, y: exposure, z: tone mapping, w: bloom
+    params: vec4<f32>, // x: bounced light, y: exposure, z: tone mapping, w: bloom
     output: vec4<f32>, // x: encode sRGB in the shader (the target doesn't)
     sun: vec4<f32>,    // xy: sun position (uv), z: lens flare strength, w: disk radius (uv)
     sun_color: vec4<f32>, // rgb: sunlight, a: aspect ratio
@@ -52,6 +52,8 @@ struct PostUniform {
 // The scene's depth (full size), bound as unfilterable float: depth
 // textures can't be read with textureLoad in GLSL (WebGL2).
 @group(0) @binding(7) var scene_depth: texture_2d<f32>;
+// Bounced light (ssgi.rs): half size, rgb the gathered radiance.
+@group(0) @binding(8) var bounce: texture_2d<f32>;
 
 struct FullscreenOut {
     @builtin(position) position: vec4<f32>,
@@ -497,6 +499,11 @@ fn fs_resolve(in: FullscreenOut) -> @location(0) vec4<f32> {
     let hdr = textureSampleLevel(src, src_sampler, in.uv, 0.0);
     let bloom = textureSampleLevel(extra, src_sampler, in.uv, 0.0).rgb;
     var color = focused(in.uv) + bloom * post.params.w + lens_flare(in.uv);
+    if post.params.x > 0.0 {
+        // Screen-space bounce light lands on every surface alike (the
+        // gather has no material buffer to tell them apart).
+        color = color + textureSampleLevel(bounce, src_sampler, in.uv, 0.0).rgb * post.params.x;
+    }
     if post.lens.x > 0.0 {
         let rays = textureSampleLevel(extra3, src_sampler, in.uv, 0.0).r;
         color = color + post.sun_color.rgb * rays * post.lens.x * 1.5;

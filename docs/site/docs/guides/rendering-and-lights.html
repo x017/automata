@@ -208,6 +208,7 @@ glowing mesh.</li></ul>
             clouds=<span class="tok-n">0.35</span>,                     <span class="tok-c"># 0 clear .. 1 overcast</span>
             lens_flare=<span class="tok-n">1.0</span>,                  <span class="tok-c"># Beautiful only</span>
             ambient_occlusion=<span class="tok-n">1.0</span>,           <span class="tok-c"># Beautiful only: 0 off .. 2</span>
+            global_illumination=<span class="tok-n">1.0</span>,         <span class="tok-c"># Beautiful only: bounce light</span>
             fog_height=<span class="tok-n">2.0</span>,                  <span class="tok-c"># height fog: full below 2 m ..</span>
             fog_falloff=<span class="tok-n">0.15</span>,                <span class="tok-c"># .. thinning above (0 = even)</span>
             fog_sun=<span class="tok-n">0.5</span>,                     <span class="tok-c"># fog glows toward the sun</span>
@@ -233,7 +234,13 @@ scenery or clouds, hides it.</p></li><li><p><strong>Ambient occlusion</strong> (
 of the sky's light, so creases, inside corners and the ground around
 and under objects get darker. It only dims ambient light, so it shows
 most in shade. <code>ambient_occlusion</code> sets the strength: 0 off, 1 default,
-2 strong.</p></li></ul>
+2 strong.</p></li><li><p><strong>Bounce light</strong> (<code>BEAUTIFUL</code> only): what the scene's own surfaces throw
+onto each other. A red wall tints the floor in front of it, a white one
+lifts the whole room. <code>global_illumination</code> sets the strength: 0 off, 1
+default, up to 2. It is gathered from the screen, so a surface you can't
+see can't bounce onto one you can, and the light lands on every surface
+alike — the frame keeps no material buffer to tell them apart. One
+bounce, diffuse only.</p></li></ul>
 <ul><li>Ambient is <code>DirectionalLight.ambient × mix(ground, sky)</code>, picked by how
 much a surface faces up. Keep the sky and ground colours near 1.0 in
 brightness and control strength with <code>ambient</code>.</li><li><strong>Sky-tinted shade:</strong> with the sky dome on, the ambient from above leans
@@ -441,7 +448,11 @@ it, scaled by the sun's size.</li><li><strong>Ambient occlusion and contact shad
 screen-space pass darkens creases and the ground around objects
 (ambient light only; <code>Environment.ambient_occlusion</code> sets how much), and
 a short ray toward the sun catches small gaps the shadow map is too
-coarse for, like a coin resting on the ground.</li><li><strong>Physically based light</strong> (GGX specular) and fog that glows toward the
+coarse for, like a coin resting on the ground.</li><li><strong>Bounce light.</strong> Another half-resolution pass marches short rays from
+each pixel through the depth buffer and takes the colour of what they
+run into: the light those surfaces throw back, added to the scene
+before tone mapping (<code>Environment.global_illumination</code>, 0 off). One
+bounce, diffuse, and only what is on screen.</li><li><strong>Physically based light</strong> (GGX specular) and fog that glows toward the
 sun.</li><li><strong>God rays and depth of field</strong> when the Environment turns them on (see
 <a href="#atmosphere-height-fog-god-rays-depth-of-field-dust">Atmosphere</a>).</li><li><strong>HDR with bloom</strong>: bright highlights (sun glints on water, white
 surfaces in full sun) bleed softly. Then the tone mapper runs, the

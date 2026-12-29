@@ -253,6 +253,7 @@ scene.add(
             clouds=0.35,                     # 0 clear .. 1 overcast
             lens_flare=1.0,                  # Beautiful only
             ambient_occlusion=1.0,           # Beautiful only: 0 off .. 2
+            global_illumination=1.0,         # Beautiful only: bounce light
             fog_height=2.0,                  # height fog: full below 2 m ..
             fog_falloff=0.15,                # .. thinning above (0 = even)
             fog_sun=0.5,                     # fog glows toward the sun
@@ -290,6 +291,13 @@ How it combines with the sun:
   and under objects get darker. It only dims ambient light, so it shows
   most in shade. `ambient_occlusion` sets the strength: 0 off, 1 default,
   2 strong.
+- **Bounce light** (`BEAUTIFUL` only): what the scene's own surfaces throw
+  onto each other. A red wall tints the floor in front of it, a white one
+  lifts the whole room. `global_illumination` sets the strength: 0 off, 1
+  default, up to 2. It is gathered from the screen, so a surface you can't
+  see can't bounce onto one you can, and the light lands on every surface
+  alike — the frame keeps no material buffer to tell them apart. One
+  bounce, diffuse only.
 
 - Ambient is `DirectionalLight.ambient × mix(ground, sky)`, picked by how
   much a surface faces up. Keep the sky and ground colours near 1.0 in
@@ -631,6 +639,11 @@ same setting as the renderer grows.
   (ambient light only; `Environment.ambient_occlusion` sets how much), and
   a short ray toward the sun catches small gaps the shadow map is too
   coarse for, like a coin resting on the ground.
+- **Bounce light.** Another half-resolution pass marches short rays from
+  each pixel through the depth buffer and takes the colour of what they
+  run into: the light those surfaces throw back, added to the scene
+  before tone mapping (`Environment.global_illumination`, 0 off). One
+  bounce, diffuse, and only what is on screen.
 - **Physically based light** (GGX specular) and fog that glows toward the
   sun.
 - **God rays and depth of field** when the Environment turns them on (see

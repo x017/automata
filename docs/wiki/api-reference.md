@@ -312,6 +312,7 @@ at.Environment(sky_color=(1, 1, 1), ground_color=(1, 1, 1),
                fog_density=0.02, fog_start=0.0, sky=False,
                zenith_color=(0.16, 0.34, 0.78), sun_size=2.0, sun_glow=1.0,
                clouds=0.0, lens_flare=1.0, ambient_occlusion=1.0,
+               global_illumination=1.0,
                fog_height=0.0, fog_falloff=0.0, fog_sun=0.0, god_rays=0.0,
                depth_of_field=0.0, focus_distance=0.0, focus_range=1.0,
                toon_bands=0, toon_softness=0.15, shadow_tint=(1, 1, 1),
@@ -339,7 +340,10 @@ a gradient from `background` (the horizon) to `zenith_color`, a sun disk
 a halo (`sun_glow`), `clouds` cover from 0 to 1, and on `BEAUTIFUL` a lens
 flare (`lens_flare` strength) when the camera looks toward the sun. Also
 on `BEAUTIFUL`, `ambient_occlusion` (0 off, 1 default, up to 2) darkens
-the ambient light in creases, corners and on the ground around objects.
+the ambient light in creases, corners and on the ground around objects,
+and `global_illumination` (0 off, 1 default) adds the light the scene's
+own surfaces bounce onto each other — gathered on screen, so only what
+the camera sees bounces.
 The non-neutral presets turn the sky on.
 
 Height fog: with `fog_falloff` above 0 the fog has full density below

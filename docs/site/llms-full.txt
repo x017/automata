@@ -16092,6 +16092,7 @@ scene.add(
             clouds=0.35,                     # 0 clear .. 1 overcast
             lens_flare=1.0,                  # Beautiful only
             ambient_occlusion=1.0,           # Beautiful only: 0 off .. 2
+            global_illumination=1.0,         # Beautiful only: bounce light
             fog_height=2.0,                  # height fog: full below 2 m ..
             fog_falloff=0.15,                # .. thinning above (0 = even)
             fog_sun=0.5,                     # fog glows toward the sun
@@ -16129,6 +16130,13 @@ How it combines with the sun:
   and under objects get darker. It only dims ambient light, so it shows
   most in shade. `ambient_occlusion` sets the strength: 0 off, 1 default,
   2 strong.
+- **Bounce light** (`BEAUTIFUL` only): what the scene's own surfaces throw
+  onto each other. A red wall tints the floor in front of it, a white one
+  lifts the whole room. `global_illumination` sets the strength: 0 off, 1
+  default, up to 2. It is gathered from the screen, so a surface you can't
+  see can't bounce onto one you can, and the light lands on every surface
+  alike — the frame keeps no material buffer to tell them apart. One
+  bounce, diffuse only.
 
 - Ambient is `DirectionalLight.ambient × mix(ground, sky)`, picked by how
   much a surface faces up. Keep the sky and ground colours near 1.0 in
@@ -16470,6 +16478,11 @@ same setting as the renderer grows.
   (ambient light only; `Environment.ambient_occlusion` sets how much), and
   a short ray toward the sun catches small gaps the shadow map is too
   coarse for, like a coin resting on the ground.
+- **Bounce light.** Another half-resolution pass marches short rays from
+  each pixel through the depth buffer and takes the colour of what they
+  run into: the light those surfaces throw back, added to the scene
+  before tone mapping (`Environment.global_illumination`, 0 off). One
+  bounce, diffuse, and only what is on screen.
 - **Physically based light** (GGX specular) and fog that glows toward the
   sun.
 - **God rays and depth of field** when the Environment turns them on (see
@@ -20612,6 +20625,7 @@ at.Environment(sky_color=(1, 1, 1), ground_color=(1, 1, 1),
                fog_density=0.02, fog_start=0.0, sky=False,
                zenith_color=(0.16, 0.34, 0.78), sun_size=2.0, sun_glow=1.0,
                clouds=0.0, lens_flare=1.0, ambient_occlusion=1.0,
+               global_illumination=1.0,
                fog_height=0.0, fog_falloff=0.0, fog_sun=0.0, god_rays=0.0,
                depth_of_field=0.0, focus_distance=0.0, focus_range=1.0,
                toon_bands=0, toon_softness=0.15, shadow_tint=(1, 1, 1),
@@ -20639,7 +20653,10 @@ a gradient from `background` (the horizon) to `zenith_color`, a sun disk
 a halo (`sun_glow`), `clouds` cover from 0 to 1, and on `BEAUTIFUL` a lens
 flare (`lens_flare` strength) when the camera looks toward the sun. Also
 on `BEAUTIFUL`, `ambient_occlusion` (0 off, 1 default, up to 2) darkens
-the ambient light in creases, corners and on the ground around objects.
+the ambient light in creases, corners and on the ground around objects,
+and `global_illumination` (0 off, 1 default) adds the light the scene's
+own surfaces bounce onto each other — gathered on screen, so only what
+the camera sees bounces.
 The non-neutral presets turn the sky on.
 
 Height fog: with `fog_falloff` above 0 the fog has full density below
@@ -24300,7 +24317,19 @@ culling, no compressed textures.
   light count, and the cap on a frame's lights went from 32 to 64 — a
   light is 64 bytes of the light uniform, which stays inside the 16 KiB
   block every WebGL2 device must offer.
-- ⬜ Global illumination: light probes plus screen-space GI.
+- ✅ Screen-space bounce light (`automata-renderer`'s `ssgi`). A
+  half-resolution pass marches six short cosine-weighted rays from each
+  pixel's view position through the depth buffer and gathers the colour of
+  the surfaces they run into — the light those surfaces throw back —
+  weighted by a cosine and distance falloff; a depth-aware blur smooths
+  it, and the resolve adds it before tone mapping, scaled by
+  `Environment::global_illumination` (default 1, 0 = off) and by a neutral
+  albedo, because the frame keeps no material buffer to read the real one
+  from. One bounce, diffuse only, and only what is on screen: it runs on
+  the Beautiful preset, where the depth and the lit HDR image it needs
+  already exist.
+- ⬜ Light probes, for the light that comes from off screen (the half of
+  GI a screen-space gather can't see).
 - ⬜ Occlusion culling (frustum culling exists).
 - ⬜ Texture compression (KTX2/Basis) and mesh compression for shipping.
 - ⬜ A render graph: passes declared and reordered in one place instead of
