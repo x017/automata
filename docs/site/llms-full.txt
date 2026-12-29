@@ -24262,8 +24262,8 @@ Python API, editor, example, test and docs.
 
 ## M8. Rendering depth
 
-What's absent today: no clustered lighting, no indirect light, no occlusion
-culling, no compressed textures.
+What's absent today: no indirect light, no occlusion culling, no compressed
+textures.
 
 - ✅ Temporal AA, and drawing below native: every frame's projection is
   nudged by a fraction of a pixel (a Halton 2,3 walk, `taa::jitter`), and
