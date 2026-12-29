@@ -18,6 +18,13 @@ struct OcclusionUniform {
     params: vec4<f32>,
 };
 
+/// The fullscreen triangle every pass here draws.
+@vertex
+fn vs_fullscreen(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+    return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
+}
+
 @group(0) @binding(0) var<uniform> occlusion: OcclusionUniform;
 // Raw depth [0, 1] on the first pass; view depth in metres after.
 @group(0) @binding(1) var src: texture_2d<f32>;

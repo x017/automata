@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use glam::{Mat4, Vec3};
+use wgpu::TextureUsages as U;
 use wgpu::util::DeviceExt;
 
 use crate::post::{fullscreen_pass, fullscreen_pipeline};
@@ -99,6 +100,7 @@ pub(crate) struct Answer {
 
 impl Answer {
     /// How far the scene is at a texel (metres).
+    #[allow(clippy::cast_possible_wrap, clippy::cast_sign_loss)] // texel indices
     fn at(&self, x: i32, y: i32) -> f32 {
         let (w, h) = (self.size.0.max(1) as i32, self.size.1.max(1) as i32);
         let (x, y) = (x.clamp(0, w - 1), y.clamp(0, h - 1));
@@ -162,7 +164,11 @@ pub(crate) struct Test<'a> {
 impl Test<'_> {
     /// Whether `sphere` is hidden behind everything the last frame drew.
     #[must_use]
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // pixel and texel counts
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        clippy::cast_sign_loss
+    )] // pixel and texel counts
     pub(crate) fn hidden(&self, sphere: Sphere) -> bool {
         let radius = sphere.radius.max(0.0);
         let center = self.view_proj * sphere.center.extend(1.0);
@@ -373,6 +379,37 @@ impl Culling {
         }
     }
 
+    /// A bind group for one pyramid pass: the source, its size in texels,
+    /// and the clip planes the depth pass turns raw depth into metres with.
+    fn bind(
+        &self,
+        device: &wgpu::Device,
+        src: &wgpu::TextureView,
+        size: (u32, u32),
+        clip: (f32, f32),
+    ) -> wgpu::BindGroup {
+        let uniform = [size.0.max(1) as f32, size.1.max(1) as f32, clip.0, clip.1];
+        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("culling"),
+            contents: bytemuck::cast_slice(&uniform),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("culling"),
+            layout: &self.layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(src),
+                },
+            ],
+        })
+    }
+
     /// Builds the pyramid from the frame's scene depth and copies its
     /// coarsest level where the CPU can read it. Skips the frame when there is
     /// no slot to write into, or no answer worth making (an orthographic
@@ -398,33 +435,6 @@ impl Culling {
         let Some(t) = &self.targets else {
             return;
         };
-        let bind = |src: &wgpu::TextureView, size: (u32, u32), clip: (f32, f32)| {
-            let uniform = [
-                size.0.max(1) as f32,
-                size.1.max(1) as f32,
-                clip.0,
-                clip.1,
-            ];
-            let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("culling"),
-                contents: bytemuck::cast_slice(&uniform),
-                usage: wgpu::BufferUsages::UNIFORM,
-            });
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("culling"),
-                layout: &self.layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: buffer.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::TextureView(src),
-                    },
-                ],
-            })
-        };
         let load = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
         // The scene's depth, raw in [0, 1], becomes metres at half size.
         let first = t.levels[0].create_view(&wgpu::TextureViewDescriptor::default());
@@ -434,7 +444,7 @@ impl Culling {
             &first,
             load,
             &self.first,
-            &bind(depth, scene, (camera.near, camera.far)),
+            &self.bind(device, depth, scene, (camera.near, camera.far)),
         );
         // ... and each level the farthest of the one above it.
         for index in 1..t.levels.len() {
@@ -450,7 +460,7 @@ impl Culling {
                 &to,
                 load,
                 &self.down,
-                &bind(&from, size, (0.0, 0.0)),
+                &self.bind(device, &from, size, (0.0, 0.0)),
             );
         }
         // The coarsest level, row by row, into this slot's buffer.
@@ -544,6 +554,7 @@ impl Culling {
                 depths.extend(texels.chunks_exact(4).map(|texel| {
                     f32::from_ne_bytes([texel[0], texel[1], texel[2], texel[3]])
                 }));
+
             }
             depths
         });
@@ -568,7 +579,6 @@ impl Culling {
         if self.targets.as_ref().is_some_and(|t| t.scene == scene) {
             return;
         }
-        use wgpu::TextureUsages as U;
         let sizes = level_sizes(scene);
         let Some(&coarse) = sizes.last() else {
             return;

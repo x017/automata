@@ -2004,10 +2004,7 @@ impl Renderer {
                 view: dv,
                 depth_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Clear(1.0),
-                    store: if particle_depth.is_some()
-                        || outlines.is_some()
-                        || self.culling.on()
-                    {
+                    store: if particle_depth.is_some() || outlines.is_some() || self.culling.on() {
                         wgpu::StoreOp::Store
                     } else {
                         wgpu::StoreOp::Discard
@@ -7255,11 +7252,7 @@ mod tests {
 
     /// Renders `frames` frames of `draw` and gives back the last frame's
     /// center pixel and how many meshes occlusion culling skipped.
-    fn render_a_few(
-        renderer: &mut Renderer,
-        draw: &DrawList,
-        frames: usize,
-    ) -> ([u8; 4], usize) {
+    fn render_a_few(renderer: &mut Renderer, draw: &DrawList, frames: usize) -> ([u8; 4], usize) {
         let size = renderer.size();
         let target = target(renderer.context().device(), size);
         let mut pixel = [0; 4];
