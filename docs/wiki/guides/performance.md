@@ -344,6 +344,12 @@ The renderer does three things for big worlds:
 
 - **Culling.** Meshes outside the camera's view aren't drawn. Each
   shadow cascade only draws the meshes that can throw a shadow into it.
+  On High and up, a mesh wholly hidden behind what the frame before drew
+  isn't drawn either: its bounding sphere is tested against the frame's
+  depth, read back a frame late, and `Renderer::occluded_meshes` says how
+  many it skipped. Everything the test can't decide is drawn — a first
+  frame, a camera that just moved or turned, a mesh too large on screen to
+  judge against the coarse depth, an orthographic camera.
 - **Instancing and batching.** Every copy of the same mesh with the same
   material, from the same model file or built the same way, is drawn in a
   single call. Materials with equal colors, surfaces and textures count as

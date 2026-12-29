@@ -177,6 +177,15 @@ impl GraphicsQuality {
     pub fn shadows_enabled(self) -> bool {
         !matches!(self, Self::Low)
     }
+
+    /// Whether this preset tests meshes against the frame before: what the
+    /// camera couldn't see then it skips drawing now (`crate::culling`).
+    /// High and up, where the depth buffer being readable is worth the pass
+    /// it takes; Low and Medium keep every draw they cull by frustum alone.
+    #[must_use]
+    pub fn occlusion_culling(self) -> bool {
+        matches!(self, Self::High | Self::Ultra | Self::Beautiful)
+    }
 }
 
 #[cfg(test)]
@@ -203,6 +212,15 @@ mod tests {
             assert_eq!(q.is_beautiful(), q == GraphicsQuality::Beautiful);
         }
         assert!(GraphicsQuality::Beautiful.shadows_enabled());
+    }
+
+    #[test]
+    fn occlusion_culling_runs_from_high_up() {
+        assert!(!GraphicsQuality::Low.occlusion_culling());
+        assert!(!GraphicsQuality::Medium.occlusion_culling());
+        assert!(GraphicsQuality::High.occlusion_culling());
+        assert!(GraphicsQuality::Ultra.occlusion_culling());
+        assert!(GraphicsQuality::Beautiful.occlusion_culling());
     }
 
     #[test]

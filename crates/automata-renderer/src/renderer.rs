@@ -21,7 +21,10 @@ use crate::water::WaterUniform;
 use crate::{GraphicsQuality, RenderContext, Sun};
 
 /// Depth buffer format used by the mesh pass.
-pub(crate) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24Plus;
+/// The forward path's depth. Float, not `Depth24Plus`, so it can be sampled:
+/// occlusion culling reads it to build its pyramid, and soft particles and
+/// the post effects read it too. Beautiful's HDR depth is the same format.
+pub(crate) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 /// Color format of offscreen render targets ([`Renderer::create_render_target`]).
 /// Always RGBA8 sRGB so CPU readback is plain RGBA regardless of the window
@@ -199,6 +202,10 @@ pub struct Renderer {
     ssao: crate::ssao::Ssao,
     /// Bounce light (Beautiful).
     ssgi: crate::ssgi::Ssgi,
+    /// Occlusion culling: last frame's depth decides what can't be seen.
+    culling: crate::culling::Culling,
+    /// How many meshes the last frame's occlusion test skipped.
+    culled: usize,
     /// The depth prepass that feeds them, built lazily.
     depth_prepass_pipeline: Option<pipeline::PipelinePair>,
     /// 1x1 stand-ins for the scene copies forward-path water binds.
@@ -380,6 +387,9 @@ impl Renderer {
         let post = crate::post::Post::new(device);
         let ssao = crate::ssao::Ssao::new(device);
         let ssgi = crate::ssgi::Ssgi::new(device);
+        let mut culling = crate::culling::Culling::new(device);
+        culling
+            .set_on(quality.occlusion_culling() && CAN_MAP_BUFFERS && ctx.supports_float_targets());
         let scene_placeholder = placeholder_scene_bind_group(device, &shared);
         let soft_particles = ctx.supports_read_only_depth();
         let no_depth = no_depth_view(device);
@@ -423,6 +433,8 @@ impl Renderer {
             post,
             ssao,
             ssgi,
+            culling,
+            culled: 0,
             depth_prepass_pipeline: None,
             scene_placeholder,
             soft_particles,
@@ -508,6 +520,13 @@ impl Renderer {
         self.timings.last()
     }
 
+    /// How many of the frame's meshes the last frame's occlusion test skipped
+    /// (see [`crate::culling`]); 0 when the preset doesn't cull.
+    #[must_use]
+    pub fn occluded_meshes(&self) -> usize {
+        self.culled
+    }
+
     /// Turns Beautiful's temporal anti-aliasing on or off. It is on by
     /// default everywhere but the browser build, where the GL a page gets —
     /// often software — cannot spare two more full-size half-float targets
@@ -563,6 +582,11 @@ impl Renderer {
             self.hdr_mesh_pipeline = None;
             self.depth_prepass_pipeline = None;
         }
+        // The pyramid's texels are float: a device that can't render into
+        // those draws what the frustum keeps, as Low and Medium do.
+        self.culling.set_on(
+            quality.occlusion_culling() && CAN_MAP_BUFFERS && self.ctx.supports_float_targets(),
+        );
         self.quality = quality;
     }
 
@@ -1466,6 +1490,7 @@ impl Renderer {
         // `timing::PASSES`'s order — shadows, the sky map, point shadows, and
         // the scene with its post and HUD — resolved into this frame's own
         // slot at the end.
+        self.culling.frame_start();
         self.timings.frame_start();
         self.timings.mark(&mut encoder);
         let prepared = self.prepare_frame(draw, viewport, beautiful);
@@ -1537,10 +1562,14 @@ impl Renderer {
             }
         }
 
+        // --- Occlusion: this frame's depth becomes next frame's pyramid ---
+        self.record_culling(&mut encoder, draw, viewport, beautiful, offscreen);
+
         self.timings.mark(&mut encoder);
         self.timings.frame_end(&mut encoder);
         self.ctx.queue().submit([encoder.finish()]);
         self.timings.submitted(self.ctx.device());
+        self.culling.submitted(self.ctx.device());
         match target {
             FrameTarget::Surface(texture) => self.ctx.present(texture),
             FrameTarget::Offscreen { .. } => {
@@ -1549,6 +1578,43 @@ impl Renderer {
                 let _ = self.ctx.device().poll(wgpu::PollType::Poll);
             }
         }
+    }
+
+    /// Builds the occlusion pyramid from the depth the scene just wrote, and
+    /// starts the copy back that next frame tests against (`crate::culling`).
+    fn record_culling(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        draw: &DrawList,
+        viewport: (u32, u32),
+        beautiful: bool,
+        offscreen: bool,
+    ) {
+        if !self.culling.on() {
+            return;
+        }
+        // The depth the scene wrote, and the size it wrote it at: the HDR
+        // targets' on Beautiful (they follow the render scale), the viewport's
+        // on the forward path.
+        let (scene, depth) = if beautiful {
+            match &self.post.targets {
+                Some(targets) => (targets.size, Some(&targets.depth)),
+                None => return,
+            }
+        } else {
+            let depth = match &self.offscreen_depth {
+                Some((size, texture)) if offscreen && *size == viewport => Some(texture),
+                _ => self.depth_texture.as_ref(),
+            };
+            ((viewport.0.max(1), viewport.1.max(1)), depth)
+        };
+        let Some(depth) = depth else {
+            return;
+        };
+        let view = depth.create_view(&wgpu::TextureViewDescriptor::default());
+        let camera = draw.camera_3d.unwrap_or_default();
+        self.culling
+            .record(self.ctx.device(), encoder, &camera, scene, &view);
     }
 
     /// Builds what this frame needs and doesn't exist yet: the Beautiful
@@ -1940,7 +2006,7 @@ impl Renderer {
                 view: dv,
                 depth_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Clear(1.0),
-                    store: if particle_depth.is_some() || outlines.is_some() {
+                    store: if particle_depth.is_some() || outlines.is_some() || self.culling.on() {
                         wgpu::StoreOp::Store
                     } else {
                         wgpu::StoreOp::Discard
@@ -2150,10 +2216,13 @@ impl Renderer {
             .unwrap_or_default();
         // Bounce light gathers from the scene's lit image and its depth.
         let bounce = env.global_illumination > 0.0;
-        // God rays, depth of field, outlines and bounce light read the
-        // scene's depth afterwards.
-        let lens_depth =
-            env.god_rays > 0.0 || env.depth_of_field > 0.0 || style.outlines() || bounce;
+        // God rays, depth of field, outlines, bounce light and occlusion
+        // culling's pyramid read the scene's depth afterwards.
+        let lens_depth = env.god_rays > 0.0
+            || env.depth_of_field > 0.0
+            || style.outlines()
+            || bounce
+            || self.culling.on();
         let keep_depth = |keep: bool| {
             if keep {
                 wgpu::StoreOp::Store
@@ -3119,6 +3188,16 @@ impl Renderer {
         );
     }
 
+    /// The size the scene is drawn at: the render scale's on Beautiful, the
+    /// viewport's everywhere else.
+    fn scene_size(&self, viewport: (u32, u32)) -> (u32, u32) {
+        if self.quality.is_beautiful() {
+            self.post.render_size(viewport)
+        } else {
+            (viewport.0.max(1), viewport.1.max(1))
+        }
+    }
+
     /// Culls and batches the frame's meshes: what the camera sees of each
     /// (level of detail, fade, or past its draw distance), the camera's
     /// batches, and each sun cascade's (`shadows`, when they render). Writes
@@ -3142,12 +3221,27 @@ impl Renderer {
             .collect();
         let frustum = Frustum::new(&camera.view_proj(viewport));
         let mut instances = Vec::new();
+        // What the frame before this one couldn't see through: a mesh wholly
+        // behind it is skipped (see `crate::culling`). `None` draws
+        // everything — the first frames, a camera that just moved, or a
+        // preset with culling off.
+        let hiding = self.culling.test(camera, self.scene_size(viewport));
+        let mut culled = 0;
         let visible = seen
             .iter()
             .enumerate()
             .filter_map(|(i, s)| Some((i, (*s)?)))
-            .filter(|(i, _)| frustum.sees(spheres[*i]));
+            .filter(|(i, _)| frustum.sees(spheres[*i]))
+            .filter(|(i, _)| match &hiding {
+                Some(test) => {
+                    let hidden = test.hidden(spheres[*i]);
+                    culled += usize::from(hidden);
+                    !hidden
+                }
+                None => true,
+            });
         let mut main = batch(&draw.meshes, visible, PassKind::Shaded, &mut instances);
+        self.culled = culled;
         // Grass is solid: after the other solid batches, before see-through
         // ones. It casts no shadows.
         let (grass, grass_materials) = self.batch_grass(draw, &frustum, camera.position);
@@ -3704,6 +3798,13 @@ impl DepthArray {
 /// backend (WebGL2 in the browser) decides it when a texture is made, not
 /// per view.
 const GL_GUESSES_VIEWS: bool = cfg!(target_arch = "wasm32");
+
+/// Whether a frame may map a buffer to get an answer back. The browser's GL
+/// has no `glGetBufferSubData`, so a map there panics inside wgpu — and
+/// occlusion culling is the one thing that reads the GPU back every frame
+/// (`crate::timing`'s maps never run: a page's adapter has no timestamps).
+/// Off on the web build, like temporal AA; nothing else here maps a buffer.
+const CAN_MAP_BUFFERS: bool = !cfg!(target_arch = "wasm32");
 
 /// The layers to allocate for a 2D array texture of `layers` layers. Where
 /// the backend guesses (`gl`), one layer makes a plain 2D texture and a
@@ -6286,6 +6387,22 @@ mod tests {
         read_pixels(renderer, &target, size)
     }
 
+    /// What the last frame did for the panic messages: how many meshes the
+    /// occlusion test skipped, and the answer it used (`None`: every mesh was
+    /// drawn because there was nothing to test against).
+    fn report(renderer: &Renderer) -> String {
+        let (size, scene, on) = (
+            renderer.post.targets.as_ref().map(|targets| targets.size),
+            renderer.size(),
+            renderer.culling.on(),
+        );
+        format!(
+            "culling {on}, scene {scene:?}, post {size:?}, skipped {}, answer {:?}",
+            renderer.occluded_meshes(),
+            renderer.culling.stats(),
+        )
+    }
+
     fn pixel_at(pixels: &[u8], size: (u32, u32), x: u32, y: u32) -> [u32; 3] {
         let i = ((y * size.0 + x) * 4) as usize;
         [
@@ -6352,7 +6469,11 @@ mod tests {
                 luma(pixel_at(&neutral, size, 26, 32)),
                 luma(pixel_at(&vignetted, size, 26, 32)),
             );
-            assert!(near.0.abs_diff(near.1) <= 3, "{quality:?}: middle {near:?}");
+            assert!(
+                near.0.abs_diff(near.1) <= 3,
+                "{quality:?}: middle {near:?} ({})",
+                report(&renderer)
+            );
         }
     }
 
@@ -6723,7 +6844,9 @@ mod tests {
             // The sphere's lit left edge along the middle row.
             let edge = (0..32)
                 .find(|&x| luma(pixel_at(&plain, size, x, 32)) > 60)
-                .expect("the sphere is lit");
+                .unwrap_or_else(|| {
+                    panic!("{quality:?}: the sphere is lit ({})", report(&renderer));
+                });
             let darkest = (edge.saturating_sub(2)..edge + 3)
                 .map(|x| luma(pixel_at(&lined, size, x, 32)))
                 .min()
@@ -7098,7 +7221,8 @@ mod tests {
             let shaded = wall_behind_blocker(&mut renderer, true);
             assert!(
                 open[0] > 60,
-                "{quality:?}: the glow should reach the wall: {open:?}"
+                "{quality:?}: the glow should reach the wall: {open:?} ({})",
+                report(&renderer)
             );
             if quality.point_shadows() == 0 {
                 assert!(
@@ -7111,6 +7235,119 @@ mod tests {
                     "{quality:?}: the blocker should shade the wall: {shaded:?} vs {open:?}"
                 );
             }
+        }
+    }
+
+    /// A grey wall filling the view, with a small red cube either behind it
+    /// or in front of it.
+    fn wall_with_cube(renderer: &mut Renderer, behind: bool) -> DrawList {
+        let cube = renderer.create_mesh(&MeshData::cube(1.0));
+        let wall = renderer.create_pbr_material(
+            &crate::MaterialParams::with_color([0.5, 0.5, 0.5, 1.0]),
+            crate::MaterialTextures::default(),
+        );
+        // Emissive, so it is unmistakably red wherever it shows.
+        let bright = renderer.create_pbr_material(
+            &crate::MaterialParams {
+                emissive: [1.0, 0.0, 0.0],
+                ..crate::MaterialParams::with_color([0.0, 0.0, 0.0, 1.0])
+            },
+            crate::MaterialTextures::default(),
+        );
+        let mut draw = DrawList::new();
+        draw.set_clear_color(Color::BLACK);
+        draw.set_camera_3d(Camera3D::new(
+            glam::Vec3::new(0.0, 0.0, 1.6),
+            glam::Vec3::ZERO,
+        ));
+        draw.mesh(
+            &cube,
+            glam::Mat4::from_scale_rotation_translation(
+                glam::Vec3::new(6.0, 6.0, 0.2),
+                glam::Quat::IDENTITY,
+                glam::Vec3::new(0.0, 0.0, -1.0),
+            ),
+            &wall,
+        );
+        let z = if behind { -3.0 } else { -0.5 };
+        draw.mesh(
+            &cube,
+            glam::Mat4::from_scale_rotation_translation(
+                glam::Vec3::splat(0.6),
+                glam::Quat::IDENTITY,
+                glam::Vec3::new(0.0, 0.0, z),
+            ),
+            &bright,
+        );
+        draw
+    }
+
+    /// Renders `frames` frames of `draw` and gives back the last frame's
+    /// center pixel and how many meshes occlusion culling skipped.
+    fn render_a_few(renderer: &mut Renderer, draw: &DrawList, frames: usize) -> ([u8; 4], usize) {
+        let size = renderer.size();
+        let target = target(renderer.context().device(), size);
+        let mut pixel = [0; 4];
+        for _ in 0..frames {
+            renderer.render_offscreen(draw, &target);
+            pixel = center_pixel(&read_pixels(renderer, &target, size), size);
+        }
+        (pixel, renderer.occluded_meshes())
+    }
+
+    #[test]
+    fn offscreen_a_wall_hides_what_is_behind_it() {
+        let Some(mut renderer) = pollster::block_on(offscreen()) else {
+            eprintln!("no GPU adapter; skipping occlusion culling test");
+            return;
+        };
+        // High culls on the forward path, Beautiful on the HDR one: the
+        // depth each frame draws into feeds the next frame's pyramid either
+        // way.
+        for quality in [GraphicsQuality::High, GraphicsQuality::Beautiful] {
+            // Low culls nothing, and turning the feature off forgets the last
+            // answer: each preset here starts from a clean slate rather than
+            // the one before it.
+            renderer.set_quality(GraphicsQuality::Low);
+            renderer.set_quality(quality);
+            // The first frame has no depth to test against yet, so every mesh
+            // draws; the answer lands a frame or two later.
+            let draw = wall_with_cube(&mut renderer, true);
+            let (first, culled) = render_a_few(&mut renderer, &draw, 1);
+            assert_eq!(culled, 0, "{quality:?}: the first frame draws everything");
+            let (later, culled) = render_a_few(&mut renderer, &draw, 8);
+            assert_eq!(
+                culled,
+                1,
+                "{quality:?}: the cube behind the wall is skipped ({})",
+                report(&renderer)
+            );
+            // It was hidden either way: the image is the wall, unchanged, and
+            // the wall itself is still drawn.
+            assert_eq!(first, later, "{quality:?}: the hidden cube changes nothing");
+            assert!(
+                later[0].abs_diff(later[1]) < 40,
+                "{quality:?}: a grey wall, not the red cube: {later:?}"
+            );
+            assert!(later[0] > 10, "{quality:?}: the wall is drawn: {later:?}");
+
+            // The same cube in front of the wall is visible, so it draws — and
+            // nothing may be culled.
+            let visible = wall_with_cube(&mut renderer, false);
+            let (seen, culled) = render_a_few(&mut renderer, &visible, 8);
+            assert_eq!(culled, 0, "{quality:?}: a visible cube is drawn");
+            assert!(
+                seen[0] > seen[1] + 40,
+                "{quality:?}: the red cube covers the wall: {seen:?}"
+            );
+        }
+
+        // Low and Medium don't cull at all.
+        for quality in [GraphicsQuality::Low, GraphicsQuality::Medium] {
+            renderer.set_quality(quality);
+            let draw = wall_with_cube(&mut renderer, true);
+            let (_, culled) = render_a_few(&mut renderer, &draw, 6);
+            assert_eq!(culled, 0, "{quality:?} does not cull");
         }
     }
 

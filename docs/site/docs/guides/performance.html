@@ -253,7 +253,13 @@ far away. On a real GPU every number is far lower. Compare runs on the
 same machine.</p>
 <p>The renderer does three things for big worlds:</p>
 <ul><li><strong>Culling.</strong> Meshes outside the camera's view aren't drawn. Each
-shadow cascade only draws the meshes that can throw a shadow into it.</li><li><strong>Instancing and batching.</strong> Every copy of the same mesh with the same
+shadow cascade only draws the meshes that can throw a shadow into it.
+On High and up, a mesh wholly hidden behind what the frame before drew
+isn't drawn either: its bounding sphere is tested against the frame's
+depth, read back a frame late, and <code>Renderer::occluded_meshes</code> says how
+many it skipped. Everything the test can't decide is drawn — a first
+frame, a camera that just moved or turned, a mesh too large on screen to
+judge against the coarse depth, an orthographic camera.</li><li><strong>Instancing and batching.</strong> Every copy of the same mesh with the same
 material, from the same model file or built the same way, is drawn in a
 single call. Materials with equal colors, surfaces and textures count as
 the same. Shadow passes group by mesh alone. Skinned (animated) meshes

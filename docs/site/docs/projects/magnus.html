@@ -151,8 +151,7 @@ engine for basic platform chores.</p>
 opposed to the workflow ones above. Each still ships whole: engine code,
 Python API, editor, example, test and docs.</p>
 <h2 id="m8-rendering-depth">M8. Rendering depth<a class="anchor" href="#m8-rendering-depth" aria-label="Link to this section">#</a></h2>
-<p>What's absent today: no indirect light, no occlusion culling, no compressed
-textures.</p>
+<p>What's absent today: no light from off screen, no compressed textures.</p>
 <ul><li>✅ Temporal AA, and drawing below native: every frame's projection is
 nudged by a fraction of a pixel (a Halton 2,3 walk, <code>taa::jitter</code>), and
 the resolve in <code>taa</code> mixes each pixel with what it showed last frame —
@@ -195,7 +194,28 @@ albedo, because the frame keeps no material buffer to read the real one
 from. One bounce, diffuse only, and only what is on screen: it runs on
 the Beautiful preset, where the depth and the lit HDR image it needs
 already exist.</li><li>⬜ Light probes, for the light that comes from off screen (the half of
-GI a screen-space gather can't see).</li><li>⬜ Occlusion culling (frustum culling exists).</li><li>⬜ Texture compression (KTX2/Basis) and mesh compression for shipping.</li><li>⬜ A render graph: passes declared and reordered in one place instead of
+GI a screen-space gather can't see).</li><li>✅ Occlusion culling from the frame before (<code>automata-renderer</code>'s
+<code>culling</code>). The scene's depth becomes a max-depth pyramid — half the frame,
+then a quarter down to a coarse grid of a few dozen texels, each texel
+holding how <em>far</em> away the scene is there, built with two fullscreen
+passes because WebGL2 has no compute — and the coarsest level is copied
+back for the CPU, one frame late, in three rotating slots so no frame ever
+waits for a map (the shape <code>timing</code> uses). Next frame a mesh whose bounding
+sphere projects wholly behind every texel it covers is behind what was
+drawn there and is skipped: whole-mesh, before batching, on High, Ultra and
+Beautiful on a desktop or phone. Not in the browser build, where the GL a
+page gets has no <code>glGetBufferSubData</code> and a map panics inside wgpu — the same
+reason temporal AA is off there; those frames draw everything. Everything
+undecidable draws — no answer yet, a map in flight, a
+camera that moved more than half a metre or turned more than ~2°, an
+orthographic camera, a sphere at the near plane, one spanning more than four
+coarse texels, one whose centre is off screen, a depth texel that recorded
+no surface at all (a buffer nothing wrote to reads as the near plane) — and
+the margin grows with
+distance, because the depth is a frame old. The forward path's depth had to
+become <code>Depth32Float</code> (from <code>Depth24Plus</code>, which cannot be sampled) to be
+readable at all. Shadows still draw every caster the frustum sees: culling a
+caster by the camera's view would drop a shadow that is still on screen.</li><li>⬜ Texture compression (KTX2/Basis) and mesh compression for shipping.</li><li>⬜ A render graph: passes declared and reordered in one place instead of
 hand-sequenced.</li><li>✅ GPU timing queries per pass (<code>automata-renderer</code>'s <code>timing</code>). A frame
 writes a timestamp before its first pass and after each group — Shadows,
 Sky map, Point shadows, Scene — resolves them into a buffer and starts an

@@ -165,8 +165,7 @@ Python API, editor, example, test and docs.
 
 ## M8. Rendering depth
 
-What's absent today: no indirect light, no occlusion culling, no compressed
-textures.
+What's absent today: no light from off screen, no compressed textures.
 
 - ✅ Temporal AA, and drawing below native: every frame's projection is
   nudged by a fraction of a pixel (a Halton 2,3 walk, `taa::jitter`), and
@@ -216,7 +215,28 @@ textures.
   already exist.
 - ⬜ Light probes, for the light that comes from off screen (the half of
   GI a screen-space gather can't see).
-- ⬜ Occlusion culling (frustum culling exists).
+- ✅ Occlusion culling from the frame before (`automata-renderer`'s
+  `culling`). The scene's depth becomes a max-depth pyramid — half the frame,
+  then a quarter down to a coarse grid of a few dozen texels, each texel
+  holding how *far* away the scene is there, built with two fullscreen
+  passes because WebGL2 has no compute — and the coarsest level is copied
+  back for the CPU, one frame late, in three rotating slots so no frame ever
+  waits for a map (the shape `timing` uses). Next frame a mesh whose bounding
+  sphere projects wholly behind every texel it covers is behind what was
+  drawn there and is skipped: whole-mesh, before batching, on High, Ultra and
+  Beautiful on a desktop or phone. Not in the browser build, where the GL a
+  page gets has no `glGetBufferSubData` and a map panics inside wgpu — the same
+  reason temporal AA is off there; those frames draw everything. Everything
+  undecidable draws — no answer yet, a map in flight, a
+  camera that moved more than half a metre or turned more than ~2°, an
+  orthographic camera, a sphere at the near plane, one spanning more than four
+  coarse texels, one whose centre is off screen, a depth texel that recorded
+  no surface at all (a buffer nothing wrote to reads as the near plane) — and
+  the margin grows with
+  distance, because the depth is a frame old. The forward path's depth had to
+  become `Depth32Float` (from `Depth24Plus`, which cannot be sampled) to be
+  readable at all. Shadows still draw every caster the frustum sees: culling a
+  caster by the camera's view would drop a shadow that is still on screen.
 - ⬜ Texture compression (KTX2/Basis) and mesh compression for shipping.
 - ⬜ A render graph: passes declared and reordered in one place instead of
   hand-sequenced.
