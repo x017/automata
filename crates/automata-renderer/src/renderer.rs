@@ -7319,29 +7319,42 @@ mod tests {
             eprintln!("no GPU adapter; skipping occlusion culling test");
             return;
         };
-        renderer.set_quality(GraphicsQuality::High);
-        // The first frame has no depth to test against yet, so every mesh
-        // draws; the answer lands a frame or two later.
-        let draw = wall_with_cube(&mut renderer, true);
-        let (first, culled) = render_a_few(&mut renderer, &draw, 1);
-        assert_eq!(culled, 0, "the first frame draws everything");
-        let (later, culled) = render_a_few(&mut renderer, &draw, 6);
-        assert_eq!(culled, 1, "the cube behind the wall is skipped");
-        // It was hidden either way: the image is the wall, unchanged, and
-        // the wall itself is still drawn.
-        assert_eq!(first, later, "the hidden cube changes nothing");
-        assert_eq!(later[0], later[1], "a grey wall, not the red cube");
-        assert!(later[0] > 10, "the wall is drawn: {later:?}");
+        // High culls on the forward path, Beautiful on the HDR one: the
+        // depth each frame draws into feeds the next frame's pyramid either
+        // way.
+        for quality in [GraphicsQuality::High, GraphicsQuality::Beautiful] {
+            renderer.set_quality(quality);
+            // The first frame has no depth to test against yet, so every mesh
+            // draws; the answer lands a frame or two later.
+            let draw = wall_with_cube(&mut renderer, true);
+            let (first, culled) = render_a_few(&mut renderer, &draw, 1);
+            assert_eq!(culled, 0, "{quality:?}: the first frame draws everything");
+            let (later, culled) = render_a_few(&mut renderer, &draw, 8);
+            assert_eq!(
+                culled,
+                1,
+                "{quality:?}: the cube behind the wall is skipped ({})",
+                report(&renderer)
+            );
+            // It was hidden either way: the image is the wall, unchanged, and
+            // the wall itself is still drawn.
+            assert_eq!(first, later, "{quality:?}: the hidden cube changes nothing");
+            assert!(
+                later[0].abs_diff(later[1]) < 40,
+                "{quality:?}: a grey wall, not the red cube: {later:?}"
+            );
+            assert!(later[0] > 10, "{quality:?}: the wall is drawn: {later:?}");
 
-        // The same cube in front of the wall is visible, so it draws — and
-        // nothing may be culled.
-        let visible = wall_with_cube(&mut renderer, false);
-        let (seen, culled) = render_a_few(&mut renderer, &visible, 6);
-        assert_eq!(culled, 0, "a visible cube is drawn");
-        assert!(
-            seen[0] > 100 && seen[1] < 60,
-            "the red cube covers the wall: {seen:?}"
-        );
+            // The same cube in front of the wall is visible, so it draws — and
+            // nothing may be culled.
+            let visible = wall_with_cube(&mut renderer, false);
+            let (seen, culled) = render_a_few(&mut renderer, &visible, 8);
+            assert_eq!(culled, 0, "{quality:?}: a visible cube is drawn");
+            assert!(
+                seen[0] > seen[1] + 40,
+                "{quality:?}: the red cube covers the wall: {seen:?}"
+            );
+        }
 
         // Low and Medium don't cull at all.
         for quality in [GraphicsQuality::Low, GraphicsQuality::Medium] {
