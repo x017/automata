@@ -1201,7 +1201,7 @@ mod tests {
         );
     }
 
-    fn all_shaders() -> [(&'static str, &'static str); 13] {
+    fn all_shaders() -> [(&'static str, &'static str); 14] {
         [
             ("sprite", SPRITE_SHADER),
             ("mesh", MESH_SHADER),
@@ -1216,6 +1216,7 @@ mod tests {
             ("weather", crate::precipitation::WEATHER_SHADER),
             ("taa", crate::taa::TAA_SHADER),
             ("ssgi", crate::ssgi::SSGI_SHADER),
+            ("occlusion", crate::culling::CULLING_SHADER),
         ]
     }
 

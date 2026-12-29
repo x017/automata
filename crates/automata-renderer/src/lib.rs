@@ -26,6 +26,7 @@ mod material;
 mod mesh;
 mod particles;
 mod pipeline;
+mod culling;
 mod post;
 mod post_shader;
 mod precipitation;
