@@ -120,6 +120,18 @@ fn light_entries(occlusion: bool) -> Vec<wgpu::BindGroupLayoutEntry> {
         },
         // Point light shadow cubes, six layers per shadowed light.
         depth_array(4),
+        // The point light clusters (cluster.rs), read per pixel — and per
+        // particle, which light themselves per vertex.
+        wgpu::BindGroupLayoutEntry {
+            binding: 3,
+            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Uint,
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        },
     ];
     if occlusion {
         entries.push(wgpu::BindGroupLayoutEntry {

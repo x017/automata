@@ -435,7 +435,10 @@ fn shade_forward(s: Surface, shadow: f32, point_shadows: bool) -> vec3<f32> {
         + (albedo + specular) * light.color_ambient.rgb * sun_in
         + rim_light(s.n, s.v, s.l, shadow, albedo);
     // Point lights (and glowing meshes): the same diffuse + highlight.
-    for (var i = 0u; i < point_count(); i = i + 1u) {
+    let base = cluster_base(s.p);
+    let count = cluster_count(base);
+    for (var k = 0u; k < count; k = k + 1u) {
+        let i = cluster_light(base, k);
         let p = point_light(i, s.p);
         let ndotl = dot(s.n, p.l);
         if ndotl > 0.0 && any(p.radiance > vec3<f32>(0.0)) {

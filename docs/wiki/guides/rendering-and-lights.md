@@ -203,8 +203,12 @@ scene.add(at.Entity("headlight")
   leaves that mesh out of its shadow. Give the mesh `glow_light=0` so it
   glows for the look without adding a second light.
 - **Limits:** placed lights count toward the same per-frame cap as glows
-  (4, 8, 16 or 32 lights from Low to Beautiful); the nearest and brightest
+  (4, 8, 16 or 64 lights from Low to Beautiful); the nearest and brightest
   win.
+- **Lights cluster:** each frame bins the lights into a grid of screen
+  tiles by depth slices, and a pixel shades only its cell's lights (at most
+  eight). A light therefore costs per-pixel work only in the cells it
+  reaches, and a cell that holds more than eight lights loses its dimmest.
 - **Oberon:** **Create → Point Light** or **Spot Light**. Selecting a
   light shows its reach in the viewport: three rings for a point light's
   range, or a spot's cone out to its range (the core is the fainter

@@ -40,8 +40,10 @@ struct VertexOutput {
 // surface to shade.
 fn particle_light(p: vec3<f32>) -> vec3<f32> {
     var lit = hemi(vec3<f32>(0.0, 1.0, 0.0)) * light.color_ambient.a;
-    for (var i = 0u; i < point_count(); i = i + 1u) {
-        lit = lit + point_light(i, p).radiance * 0.6;
+    let base = cluster_base(p);
+    let count = cluster_count(base);
+    for (var k = 0u; k < count; k = k + 1u) {
+        lit = lit + point_light(cluster_light(base, k), p).radiance * 0.6;
     }
     return lit;
 }
