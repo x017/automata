@@ -729,7 +729,7 @@ class Environment:
     ```
     """
 
-    def __init__(self, sky_color: Vec3 = (1.0, 1.0, 1.0), ground_color: Vec3 = (1.0, 1.0, 1.0), background: Vec3 = (0.012, 0.012, 0.012), exposure: float = 1.0, tonemapping: str = "none", fog: bool = False, fog_color: Vec3 = (0.5, 0.55, 0.6), fog_density: float = 0.02, fog_start: float = 0.0, sky: bool = False, zenith_color: Vec3 = (0.16, 0.34, 0.78), sun_size: float = 2.0, sun_glow: float = 1.0, clouds: float = 0.0, lens_flare: float = 1.0, ambient_occlusion: float = 1.0, fog_height: float = 0.0, fog_falloff: float = 0.0, fog_sun: float = 0.0, god_rays: float = 0.0, depth_of_field: float = 0.0, focus_distance: float = 0.0, focus_range: float = 1.0, toon_bands: int = 0, toon_softness: float = 0.15, shadow_tint: Vec3 = (1.0, 1.0, 1.0), rim_light: float = 0.0, painted_sky: bool = False, outline: float = 0.0, outline_color: Vec3 = (0.05, 0.04, 0.06), pixelate: float = 0.0, palette: int = 0, wind: float = 0.0, wind_direction: float = 0.0, post: str | None = None, bloom: float | None = None, contrast: float | None = None, saturation: float | None = None, temperature: float | None = None, tint: float | None = None, lift: Vec3 | None = None, gamma: Vec3 | None = None, gain: Vec3 | None = None, vignette: float | None = None, grain: float | None = None, chromatic_aberration: float | None = None, weather: Any | None = None) -> None:
+    def __init__(self, sky_color: Vec3 = (1.0, 1.0, 1.0), ground_color: Vec3 = (1.0, 1.0, 1.0), background: Vec3 = (0.012, 0.012, 0.012), exposure: float = 1.0, tonemapping: str = "none", fog: bool = False, fog_color: Vec3 = (0.5, 0.55, 0.6), fog_density: float = 0.02, fog_start: float = 0.0, sky: bool = False, zenith_color: Vec3 = (0.16, 0.34, 0.78), sun_size: float = 2.0, sun_glow: float = 1.0, clouds: float = 0.0, lens_flare: float = 1.0, ambient_occlusion: float = 1.0, global_illumination: float = 1.0, fog_height: float = 0.0, fog_falloff: float = 0.0, fog_sun: float = 0.0, god_rays: float = 0.0, depth_of_field: float = 0.0, focus_distance: float = 0.0, focus_range: float = 1.0, toon_bands: int = 0, toon_softness: float = 0.15, shadow_tint: Vec3 = (1.0, 1.0, 1.0), rim_light: float = 0.0, painted_sky: bool = False, outline: float = 0.0, outline_color: Vec3 = (0.05, 0.04, 0.06), pixelate: float = 0.0, palette: int = 0, wind: float = 0.0, wind_direction: float = 0.0, post: str | None = None, bloom: float | None = None, contrast: float | None = None, saturation: float | None = None, temperature: float | None = None, tint: float | None = None, lift: Vec3 | None = None, gamma: Vec3 | None = None, gain: Vec3 | None = None, vignette: float | None = None, grain: float | None = None, chromatic_aberration: float | None = None, weather: Any | None = None) -> None:
         """Creates an environment. Defaults reproduce the plain look (white
         ambient, no fog, no tone mapping).
         """
@@ -878,6 +878,8 @@ class Environment:
     def lens_flare(self) -> float: ...
     @property
     def ambient_occlusion(self) -> float: ...
+    @property
+    def global_illumination(self) -> float: ...
     def __repr__(self) -> str: ...
 
 class Water:

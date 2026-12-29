@@ -736,6 +736,7 @@ impl PyEnvironment {
         clouds=0.0,
         lens_flare=1.0,
         ambient_occlusion=1.0,
+        global_illumination=1.0,
         fog_height=0.0,
         fog_falloff=0.0,
         fog_sun=0.0,
@@ -786,6 +787,7 @@ impl PyEnvironment {
         clouds: f32,
         lens_flare: f32,
         ambient_occlusion: f32,
+        global_illumination: f32,
         fog_height: f32,
         fog_falloff: f32,
         fog_sun: f32,
@@ -852,6 +854,7 @@ impl PyEnvironment {
                 clouds,
                 lens_flare,
                 ambient_occlusion,
+                global_illumination,
                 fog_height,
                 fog_falloff,
                 fog_sun,
@@ -1341,6 +1344,13 @@ impl PyEnvironment {
     #[getter]
     fn ambient_occlusion(&self) -> f32 {
         self.inner.ambient_occlusion
+    }
+
+    /// Bounce light strength: what the scene's own surfaces throw onto each
+    /// other (Beautiful graphics; ``0`` = off, ``1`` = default).
+    #[getter]
+    fn global_illumination(&self) -> f32 {
+        self.inner.global_illumination
     }
 
     fn __repr__(&self) -> String {

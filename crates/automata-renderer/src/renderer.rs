@@ -197,6 +197,8 @@ pub struct Renderer {
     post: crate::post::Post,
     /// Ambient occlusion and contact shadows (Beautiful).
     ssao: crate::ssao::Ssao,
+    /// Bounce light (Beautiful).
+    ssgi: crate::ssgi::Ssgi,
     /// The depth prepass that feeds them, built lazily.
     depth_prepass_pipeline: Option<pipeline::PipelinePair>,
     /// 1x1 stand-ins for the scene copies forward-path water binds.
@@ -377,6 +379,7 @@ impl Renderer {
         let point_shadows = DepthArray::for_point_shadows(device, quality);
         let post = crate::post::Post::new(device);
         let ssao = crate::ssao::Ssao::new(device);
+        let ssgi = crate::ssgi::Ssgi::new(device);
         let scene_placeholder = placeholder_scene_bind_group(device, &shared);
         let soft_particles = ctx.supports_read_only_depth();
         let no_depth = no_depth_view(device);
@@ -419,6 +422,7 @@ impl Renderer {
             hdr_mesh_pipeline: None,
             post,
             ssao,
+            ssgi,
             depth_prepass_pipeline: None,
             scene_placeholder,
             soft_particles,
@@ -555,6 +559,7 @@ impl Renderer {
         if !quality.is_beautiful() {
             self.post.release();
             self.ssao.release();
+            self.ssgi.release();
             self.hdr_mesh_pipeline = None;
             self.depth_prepass_pipeline = None;
         }
@@ -2143,9 +2148,12 @@ impl Renderer {
             .environment
             .map(|e| crate::post::Stylize::new(&e, draw.camera_3d.as_ref(), targets.size))
             .unwrap_or_default();
-        // God rays, depth of field and outlines read the scene's depth
-        // afterwards.
-        let lens_depth = env.god_rays > 0.0 || env.depth_of_field > 0.0 || style.outlines();
+        // Bounce light gathers from the scene's lit image and its depth.
+        let bounce = env.global_illumination > 0.0;
+        // God rays, depth of field, outlines and bounce light read the
+        // scene's depth afterwards.
+        let lens_depth =
+            env.god_rays > 0.0 || env.depth_of_field > 0.0 || style.outlines() || bounce;
         let keep_depth = |keep: bool| {
             if keep {
                 wgpu::StoreOp::Store
@@ -2287,6 +2295,17 @@ impl Renderer {
                 )
             });
         let lens = beautiful_lens(draw, sun.as_ref());
+        let bounce_light = if bounce {
+            self.ssgi.ensure(device, targets.size);
+            let frame = crate::ssgi::SsgiFrame {
+                camera: prepared.camera_3d,
+            };
+            self.ssgi
+                .record(device, encoder, &frame, &hdr_view, &hdr_depth);
+            self.ssgi.output_view()
+        } else {
+            None
+        };
         // This path is Beautiful's, so there is an HDR target and a depth
         // buffer to resolve against — unless the resolve is switched off.
         let taa = self.post.temporal_aa().then_some(crate::post::TaaInput {
@@ -2304,6 +2323,8 @@ impl Renderer {
             env.post.bloom,
             lens,
             taa,
+            bounce_light.as_ref(),
+            env.global_illumination * crate::ssgi::GI_ALBEDO,
         );
 
         // Final: FXAA into the target, then sprites on top.
@@ -6866,6 +6887,12 @@ mod tests {
             ambient: 0.0,
             ..crate::Sun::new(glam::Vec3::Z)
         });
+        // The glow's own light is what this measures; bounce light would
+        // carry it around the dark side too.
+        draw.set_environment(crate::Environment {
+            global_illumination: 0.0,
+            ..crate::Environment::default()
+        });
         draw.mesh(&cube, glam::Mat4::IDENTITY, &wall);
         let lamp_at = glam::Mat4::from_scale_rotation_translation(
             glam::Vec3::splat(0.15),
@@ -6929,6 +6956,12 @@ mod tests {
         draw.set_sun(crate::Sun {
             ambient: 0.0,
             ..crate::Sun::new(glam::Vec3::Z)
+        });
+        // Whether the glow reaches the wall at all is what this measures:
+        // bounce light would carry it around the blocker.
+        draw.set_environment(crate::Environment {
+            global_illumination: 0.0,
+            ..crate::Environment::default()
         });
         draw.mesh(&cube, glam::Mat4::IDENTITY, &grey);
         let small = |at: glam::Vec3| {
@@ -7101,6 +7134,12 @@ mod tests {
         draw.set_sun(crate::Sun {
             ambient: 0.0,
             ..crate::Sun::new(glam::Vec3::Z)
+        });
+        // The spot's cone is what this measures: bounce light would lift the
+        // pixel outside it, so it stays off here.
+        draw.set_environment(crate::Environment {
+            global_illumination: 0.0,
+            ..crate::Environment::default()
         });
         draw.mesh(&cube, glam::Mat4::IDENTITY, &grey);
         let at = glam::Vec3::new(0.5, 0.0, 1.1);

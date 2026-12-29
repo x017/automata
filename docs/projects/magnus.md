@@ -203,7 +203,19 @@ textures.
   light count, and the cap on a frame's lights went from 32 to 64 — a
   light is 64 bytes of the light uniform, which stays inside the 16 KiB
   block every WebGL2 device must offer.
-- ⬜ Global illumination: light probes plus screen-space GI.
+- ✅ Screen-space bounce light (`automata-renderer`'s `ssgi`). A
+  half-resolution pass marches six short cosine-weighted rays from each
+  pixel's view position through the depth buffer and gathers the colour of
+  the surfaces they run into — the light those surfaces throw back —
+  weighted by a cosine and distance falloff; a depth-aware blur smooths
+  it, and the resolve adds it before tone mapping, scaled by
+  `Environment::global_illumination` (default 1, 0 = off) and by a neutral
+  albedo, because the frame keeps no material buffer to read the real one
+  from. One bounce, diffuse only, and only what is on screen: it runs on
+  the Beautiful preset, where the depth and the lit HDR image it needs
+  already exist.
+- ⬜ Light probes, for the light that comes from off screen (the half of
+  GI a screen-space gather can't see).
 - ⬜ Occlusion culling (frustum culling exists).
 - ⬜ Texture compression (KTX2/Basis) and mesh compression for shipping.
 - ⬜ A render graph: passes declared and reordered in one place instead of

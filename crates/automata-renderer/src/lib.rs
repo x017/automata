@@ -35,6 +35,7 @@ mod shader;
 mod shadow;
 pub mod shapes;
 mod ssao;
+mod ssgi;
 mod style;
 pub mod taa;
 pub mod text;

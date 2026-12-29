@@ -666,6 +666,9 @@ impl Post {
                     },
                     count: None,
                 },
+                // Bounced light (ssgi.rs), added into the scene by the
+                // resolve.
+                texture_entry(8),
             ],
         });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -868,7 +871,7 @@ impl Post {
             return;
         };
         let uniform = style.fill(PostUniform::default());
-        let bind = self.bind_all(device, &self.placeholder, uniform, [None; 4], Some(depth));
+        let bind = self.bind_all(device, &self.placeholder, uniform, [None; 5], Some(depth));
         fullscreen_pass(
             encoder,
             "outlines",
@@ -985,18 +988,24 @@ impl Post {
         extra: Option<&wgpu::TextureView>,
         extra2: Option<&wgpu::TextureView>,
     ) -> wgpu::BindGroup {
-        self.bind_all(device, src, uniform, [extra, extra2, None, None], None)
+        self.bind_all(
+            device,
+            src,
+            uniform,
+            [extra, extra2, None, None, None],
+            None,
+        )
     }
 
     /// A bind group with every input: the source, up to four more images
-    /// (bindings 3 to 6) and the scene's depth; missing ones are 1x1
-    /// placeholders.
+    /// (bindings 3 to 6), the scene's depth and the bounced light (binding
+    /// 8); missing ones are 1x1 placeholders.
     fn bind_all(
         &self,
         device: &wgpu::Device,
         src: &wgpu::TextureView,
         uniform: PostUniform,
-        extras: [Option<&wgpu::TextureView>; 4],
+        extras: [Option<&wgpu::TextureView>; 5],
         depth: Option<&wgpu::TextureView>,
     ) -> wgpu::BindGroup {
         let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -1043,6 +1052,10 @@ impl Post {
                         depth.unwrap_or(&self.placeholder_depth),
                     ),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 8,
+                    resource: wgpu::BindingResource::TextureView(views[4]),
+                },
             ],
         })
     }
@@ -1064,6 +1077,8 @@ impl Post {
         bloom: f32,
         lens: Lens,
         taa: Option<TaaInput>,
+        bounce: Option<&wgpu::TextureView>,
+        bounce_strength: f32,
     ) {
         let Some(t) = &self.targets else {
             return;
@@ -1117,11 +1132,17 @@ impl Post {
             lens.range,
         ];
         let depth_uniform = [lens.near, lens.far, t.size.0 as f32, t.size.1 as f32];
+        // No texture, no add: the resolve multiplies by this.
+        let bounce_gain = if bounce.is_some() {
+            bounce_strength.clamp(0.0, 2.0)
+        } else {
+            0.0
+        };
         let uniform = |texel: (f32, f32)| {
             grade.into_uniform(
                 PostUniform {
                     texel: [1.0 / texel.0, 1.0 / texel.1, 0.0, 0.0],
-                    params: [0.0, exposure, tonemap, strength],
+                    params: [bounce_gain, exposure, tonemap, strength],
                     sun,
                     sun_color,
                     lens: lens_uniform,
@@ -1203,7 +1224,7 @@ impl Post {
                 device,
                 &hdr_view,
                 uniform(full),
-                [None; 4],
+                [None; 5],
                 Some(&depth_view),
             );
             fullscreen_pass(
@@ -1238,7 +1259,7 @@ impl Post {
                 device,
                 &hdr_view,
                 uniform((t.size.0 as f32, t.size.1 as f32)),
-                [None; 4],
+                [None; 5],
                 Some(&depth_view),
             );
             fullscreen_pass(
@@ -1262,6 +1283,7 @@ impl Post {
                 flare.map(|_| &visibility),
                 rays.map(|_| &rays_view),
                 dof.then_some(&dof_view),
+                bounce,
             ],
             dof.then_some(&depth_view),
         );

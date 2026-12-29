@@ -99,6 +99,11 @@ pub struct Environment {
     /// ground under objects darken the ambient light (`0` = off, `1` =
     /// default, up to `2`). Beautiful preset only.
     pub ambient_occlusion: f32,
+    /// Bounce light: what the scene's own surfaces throw onto each other,
+    /// gathered on screen (`0` = off, `1` = default, up to `2`). Beautiful
+    /// preset only. Surfaces off screen don't bounce, and it is one bounce
+    /// and diffuse only.
+    pub global_illumination: f32,
     /// Height fog: the top of the fog layer (world Y). Below it the fog
     /// has its full `fog_density`; above it, it thins by `fog_falloff`.
     pub fog_height: f32,
@@ -341,6 +346,7 @@ impl Default for Environment {
             clouds: 0.0,
             lens_flare: 1.0,
             ambient_occlusion: 1.0,
+            global_illumination: 1.0,
             fog_height: 0.0,
             fog_falloff: 0.0,
             fog_sun: 0.0,

@@ -278,6 +278,7 @@ Guide: <a href="oberon/shaders.html#shader-graphs">Shader graphs</a>.</p>
                fog_density=<span class="tok-n">0.02</span>, fog_start=<span class="tok-n">0.0</span>, sky=<span class="tok-b">False</span>,
                zenith_color=(<span class="tok-n">0.16</span>, <span class="tok-n">0.34</span>, <span class="tok-n">0.78</span>), sun_size=<span class="tok-n">2.0</span>, sun_glow=<span class="tok-n">1.0</span>,
                clouds=<span class="tok-n">0.0</span>, lens_flare=<span class="tok-n">1.0</span>, ambient_occlusion=<span class="tok-n">1.0</span>,
+               global_illumination=<span class="tok-n">1.0</span>,
                fog_height=<span class="tok-n">0.0</span>, fog_falloff=<span class="tok-n">0.0</span>, fog_sun=<span class="tok-n">0.0</span>, god_rays=<span class="tok-n">0.0</span>,
                depth_of_field=<span class="tok-n">0.0</span>, focus_distance=<span class="tok-n">0.0</span>, focus_range=<span class="tok-n">1.0</span>,
                toon_bands=<span class="tok-n">0</span>, toon_softness=<span class="tok-n">0.15</span>, shadow_tint=(<span class="tok-n">1</span>, <span class="tok-n">1</span>, <span class="tok-n">1</span>),
@@ -303,7 +304,10 @@ a gradient from <code>background</code> (the horizon) to <code>zenith_color</cod
 a halo (<code>sun_glow</code>), <code>clouds</code> cover from 0 to 1, and on <code>BEAUTIFUL</code> a lens
 flare (<code>lens_flare</code> strength) when the camera looks toward the sun. Also
 on <code>BEAUTIFUL</code>, <code>ambient_occlusion</code> (0 off, 1 default, up to 2) darkens
-the ambient light in creases, corners and on the ground around objects.
+the ambient light in creases, corners and on the ground around objects,
+and <code>global_illumination</code> (0 off, 1 default) adds the light the scene's
+own surfaces bounce onto each other — gathered on screen, so only what
+the camera sees bounces.
 The non-neutral presets turn the sky on.</p>
 <p>Height fog: with <code>fog_falloff</code> above 0 the fog has full density below
 <code>fog_height</code> and thins by e every <code>1 / fog_falloff</code> metres above it, so it
