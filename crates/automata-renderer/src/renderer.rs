@@ -16,6 +16,7 @@ use crate::mesh::{Mesh, MeshData, MeshInner, SkinVertex};
 use crate::pipeline::{self, PipelineShared, SpriteVertex};
 use crate::shadow::{ShadowCascades, Sphere};
 use crate::texture::{Texture, TextureInner};
+use crate::timing::GpuPassTimes;
 use crate::water::WaterUniform;
 use crate::{GraphicsQuality, RenderContext, Sun};
 
@@ -248,6 +249,9 @@ pub struct Renderer {
     custom_pipelines: Vec<CustomPipelines>,
     /// The custom post effect pass.
     post_shader: crate::post_shader::PostShaderPass,
+    /// What each pass cost on the GPU, read back a few frames late
+    /// (see [`crate::timing`]): inert on an adapter without timestamps.
+    timings: crate::timing::Timings,
 }
 
 /// A custom material shader's mesh pipelines for one target format and
@@ -436,6 +440,7 @@ impl Renderer {
             shader_cache: crate::shader::ShaderCache::default(),
             custom_pipelines: Vec::new(),
             post_shader: crate::post_shader::PostShaderPass::new(ctx.device()),
+            timings: crate::timing::Timings::new(ctx.device(), ctx.queue()),
             ctx,
         }
     }
@@ -467,6 +472,34 @@ impl Renderer {
     #[must_use]
     pub fn render_scale(&self) -> f32 {
         self.post.scale()
+    }
+
+    /// Turns per-pass GPU timings on or off. They start on when the adapter
+    /// has `TIMESTAMP_QUERY` and off where it hasn't, and cost a handful of
+    /// timestamp writes a frame — nothing next to the passes they measure.
+    pub fn set_gpu_timing(&mut self, on: bool) {
+        self.timings.set_on(on);
+    }
+
+    /// Whether frames are timed on the GPU.
+    #[must_use]
+    pub fn gpu_timing(&self) -> bool {
+        self.timings.on()
+    }
+
+    /// What the last timed frame cost per pass, on the GPU.
+    ///
+    /// `None` until a readback lands (the first few frames), when timing is
+    /// off, or when the adapter advertises timestamps but answers with
+    /// nothing. The figures are a few frames old by design: mapping a buffer
+    /// is asynchronous, and waiting for it inside a frame is exactly the
+    /// stall a profiler is meant to explain.
+    ///
+    /// A copy of the four entries, so a caller can hold the figures while it
+    /// draws.
+    #[must_use]
+    pub fn gpu_pass_times(&self) -> Option<GpuPassTimes> {
+        self.timings.last()
     }
 
     /// Turns Beautiful's temporal anti-aliasing on or off. It is on by
@@ -1422,6 +1455,10 @@ impl Renderer {
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("frame"),
                 });
+        // One timestamp before the first pass and one after each of the four
+        // groups below, resolved into this frame's own slot at the end.
+        self.timings.frame_start();
+        self.timings.mark(&mut encoder);
         let prepared = self.prepare_frame(draw, viewport, beautiful);
         let meshes_into = if beautiful {
             (
@@ -1439,11 +1476,14 @@ impl Renderer {
         if prepared.render_shadows {
             self.record_shadow_passes(&mut encoder, draw, &prepared);
         }
+        self.timings.mark(&mut encoder); // Shadows
         // --- and the weather's sky map, when it's due ---
         self.record_sky_map(&mut encoder, draw, &prepared);
+        self.timings.mark(&mut encoder); // Sky map
         // --- and six per shadowed point light (those that changed) ---
         let stale = self.stale_point_shadow_layers(draw, &prepared);
         self.record_point_shadow_passes(&mut encoder, draw, &prepared, &stale);
+        self.timings.mark(&mut encoder); // Point shadows
 
         // The view borrows the surface texture only for the scope of the
         // passes; present() takes it by value afterwards.
@@ -1488,7 +1528,10 @@ impl Renderer {
             }
         }
 
+        self.timings.mark(&mut encoder); // Scene (with its post and HUD)
+        self.timings.frame_end(&mut encoder);
         self.ctx.queue().submit([encoder.finish()]);
+        self.timings.submitted(self.ctx.device());
         match target {
             FrameTarget::Surface(texture) => self.ctx.present(texture),
             FrameTarget::Offscreen { .. } => {
@@ -4571,6 +4614,54 @@ mod tests {
         // Switching it off leaves nothing to resolve against.
         renderer.set_temporal_aa(false);
         assert!(!renderer.temporal_aa());
+    }
+
+    #[test]
+    fn a_timed_frame_reports_each_pass() {
+        let Some(mut renderer) = pollster::block_on(offscreen()) else {
+            eprintln!("no GPU adapter; skipping GPU timing test");
+            return;
+        };
+        if !renderer.gpu_timing() {
+            eprintln!("no timestamp queries on this adapter; skipping GPU timing test");
+            return;
+        }
+        let size = renderer.size();
+        // Three slots rotate, so the first answer arrives a few frames in.
+        for _ in 0..8 {
+            let target = target(renderer.context().device(), size);
+            let mut draw = DrawList::new();
+            draw.set_clear_color(Color::RED);
+            renderer.render_offscreen(&draw, &target);
+        }
+        assert!(renderer.gpu_timing());
+        let Some(times) = renderer.gpu_pass_times() else {
+            // Advertised but answering with nothing is a software driver's
+            // prerogative; there is no figure to check, and none to invent.
+            eprintln!("no timestamp results on this adapter; skipping GPU timing test");
+            return;
+        };
+        let names: Vec<&str> = times.passes.iter().map(|p| p.name).collect();
+        assert_eq!(names, crate::timing::PASSES, "one entry per pass");
+        assert!(times.total >= 0.0, "total {}", times.total);
+        assert!(
+            times.passes.iter().all(|p| p.ms >= 0.0),
+            "no negative passes: {:?}",
+            times.passes
+        );
+        // Every pass costs something between nothing and the whole frame.
+        assert!(
+            times.passes.iter().all(|p| p.ms <= times.total + 1.0),
+            "a pass costs no more than the frame: {:?} of {}",
+            times.passes,
+            times.total
+        );
+        // Off, the last answer stays readable and nothing new is recorded.
+        renderer.set_gpu_timing(false);
+        assert!(!renderer.gpu_timing());
+        assert!(renderer.gpu_pass_times().is_some());
+        renderer.set_gpu_timing(true);
+        assert!(renderer.gpu_timing());
     }
 
     /// A window that has no handle (yet): enough to call `resume` with.

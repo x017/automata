@@ -47,6 +47,14 @@ fn float_targets(adapter: &wgpu::Adapter) -> bool {
         .contains(wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING)
 }
 
+/// What the engine asks a device for: timestamp queries when the adapter has
+/// them, which is what per-pass GPU timings in the profiler need
+/// ([`crate::timing`]). Nothing is required, so a machine without them runs
+/// the same frames with one branch fewer a pass.
+fn optional_features(adapter: &wgpu::Adapter) -> wgpu::Features {
+    adapter.features() & wgpu::Features::TIMESTAMP_QUERY
+}
+
 /// Whether `adapter` can sample a depth texture while it's attached
 /// read-only (wgpu's `READ_ONLY_DEPTH_STENCIL`). Without it, wgpu counts
 /// the attachment as written, and sampling it in the pass is a validation
@@ -105,7 +113,7 @@ impl RenderContext {
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("automata-device"),
-                required_features: wgpu::Features::empty(),
+                required_features: optional_features(&adapter),
                 required_limits: window_limits(&adapter),
                 experimental_features: wgpu::ExperimentalFeatures::disabled(),
                 memory_hints: wgpu::MemoryHints::default(),
@@ -197,7 +205,7 @@ impl RenderContext {
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("automata-offscreen"),
-                required_features: wgpu::Features::empty(),
+                required_features: optional_features(&adapter),
                 required_limits: wgpu::Limits::default(),
                 experimental_features: wgpu::ExperimentalFeatures::disabled(),
                 memory_hints: wgpu::MemoryHints::default(),
@@ -563,7 +571,7 @@ mod tests {
 
         let result = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("automata-test"),
-            required_features: wgpu::Features::empty(),
+            required_features: optional_features(&adapter),
             required_limits: wgpu::Limits::default(),
             experimental_features: wgpu::ExperimentalFeatures::disabled(),
             memory_hints: wgpu::MemoryHints::default(),
