@@ -349,7 +349,8 @@ mod tests {
         std::fs::create_dir_all(&folder).unwrap();
         let source = folder.join("rock.png");
         std::fs::write(&source, b"not really a png").unwrap();
-        assert_eq!(variants(&source), Vec::new(), "no variant yet");
+        let none: Vec<PathBuf> = Vec::new();
+        assert_eq!(variants(&source), none, "no variant yet");
         let variant = folder.join("rock.bc.ktx2");
         std::fs::write(&variant, write(&image(BlockFormat::Bc1, 8, 8, true))).unwrap();
         assert_eq!(variants(&source), vec![variant.clone()]);
