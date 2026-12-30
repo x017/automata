@@ -437,8 +437,9 @@ the top (0 even, 1 gone at the top). Up to 8 nearby volumes are drawn.</p>
     graphics = at.GraphicsQuality.HIGH</code></pre></div>
 <div class="table"><table><thead><tr><th>Preset</th><th>Shadows</th><th>Shadow maps</th><th>Glow lights with shadows</th><th>Post effects</th></tr></thead><tbody><tr><td><code>GraphicsQuality.LOW</code></td><td>off</td><td>—</td><td>none</td><td>—</td></tr><tr><td><code>GraphicsQuality.MEDIUM</code></td><td>on</td><td>1 × 1024px</td><td>none</td><td>grading</td></tr><tr><td><code>GraphicsQuality.HIGH</code> (default)</td><td>crisp</td><td>2 cascades × 2048px</td><td>2 (384px)</td><td>grading, bloom</td></tr><tr><td><code>GraphicsQuality.ULTRA</code></td><td>crisp</td><td>3 cascades × 2048px</td><td>4 (512px)</td><td>grading, bloom</td></tr><tr><td><code>GraphicsQuality.BEAUTIFUL</code></td><td>soft</td><td>4 cascades × 2048px</td><td>4 (512px, soft)</td><td>grading, HDR bloom, temporal AA</td></tr></tbody></table></div>
 <p><code>LOW</code> is also a <em>style</em>: pure flat-color faces with no shadow shading reads
-as clean minimalism. Finer-grained knobs (render scale, MSAA) build on this
-same setting as the renderer grows.</p>
+as clean minimalism. Finer-grained knobs (MSAA) build on this same setting
+as the renderer grows; the render scale is its own knob, since it applies
+to Beautiful's offscreen scene only (<code>ctx.settings.render_scale</code>).</p>
 <h3 id="beautiful">Beautiful<a class="anchor" href="#beautiful" aria-label="Link to this section">#</a></h3>
 <p><code>BEAUTIFUL</code> is the showcase preset. On top of what <code>HIGH</code> does it adds:</p>
 <ul><li><strong>Contact-hardening shadows.</strong> Four cascades split the view so shadows
@@ -464,7 +465,11 @@ between two pixels instead of stepping across them. FXAA stays on top of
 it, for what moves. The camera's own motion reprojects exactly; a moving
 object's edges are caught by the depth test and a neighbourhood clamp, so
 they lose a little history rather than smearing. There is nothing to
-switch on — it comes with the preset.</li><li><strong>Refractive water</strong> (see below).</li><li><strong>Lens flare</strong> when the camera looks toward the sun (with <code>sky=True</code>).</li></ul>
+switch on — it comes with the preset.</li><li><strong>Render scale.</strong> <code>ctx.settings.render_scale</code> (0.5 to 1, native by
+default) draws the scene into a smaller image and lets the last pass
+stretch it back, so a GPU that can't fill the window keeps its frame
+rate at a softer image; temporal AA cleans up part of what the missing
+pixels cost. In Oberon, <strong>Graphics ▸ Render Scale</strong> previews it.</li><li><strong>Refractive water</strong> (see below).</li><li><strong>Lens flare</strong> when the camera looks toward the sun (with <code>sky=True</code>).</li></ul>
 <p>It's built to stay cheap. Each pixel filters only one shadow cascade (with
 dithering where cascades meet), and sunlit pixels skip shadow filtering
 after a quick search finds nothing between them and the sun. Ambient

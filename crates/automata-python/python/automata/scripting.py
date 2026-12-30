@@ -619,6 +619,8 @@ class _EngineBackend(api.Backend):
                 ctx.audio.set_master_volume(float(out.settings["volume"]))
             if "graphics" in out.settings:
                 ctx.screen.set_graphics(out.settings["graphics"])
+            if "render_scale" in out.settings:
+                ctx.screen.set_render_scale(float(out.settings["render_scale"]))
 
     def graphics(self) -> Any:
         return self.ctx.screen.graphics if self.ctx is not None else None

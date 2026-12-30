@@ -62,6 +62,9 @@ pub struct Prefs {
     pub editor: crate::code::EditorSettings,
     /// Renderer quality preset (shadow map resolution).
     pub graphics_quality: automata_renderer::GraphicsQuality,
+    /// How much of the view the scene renders at (0.5 to 1, native by
+    /// default); only the `beautiful` preset draws below native.
+    pub render_scale: f32,
     /// Show the selected camera's view as an inset in the Scene view.
     pub camera_preview: bool,
     /// Wait for the display when presenting (frame rate = refresh rate).
@@ -107,6 +110,7 @@ impl Default for Prefs {
             status_hints: true,
             editor: crate::code::EditorSettings::default(),
             graphics_quality: automata_renderer::GraphicsQuality::default(),
+            render_scale: 1.0,
             camera_preview: true,
             vsync: true,
             fps_limit: 0,

@@ -3746,6 +3746,16 @@ class Screen:
         names raise `ValueError`. Headless runs record it but draw nothing.
         """
         ...
+    @property
+    def render_scale(self) -> float: ...
+    def set_render_scale(self, scale: float) -> None:
+        """Draws the 3D scene at `scale` of the window and stretches it back
+        with the last pass, which is where the frame time comes back on a
+        GPU that can't fill the window; `0.5` to `1`, clamped. It takes
+        effect from the next frame, and only the `beautiful` preset draws
+        below native. Headless runs record it but draw nothing.
+        """
+        ...
     def image(self, path: str, x: float, y: float, size: Vec2 | None = None, color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0), rotation: float = 0.0, scale: float = 1.0, region: tuple[float, ...] | None = None, fit: str | None = None, slice: tuple[float, ...] | None = None, clip: tuple[float, ...] | None = None, turn: tuple[float, ...] | None = None, warp: tuple[float, ...] | None = None) -> None:
         """Draws an image file centred at `(x, y)` this frame. `size` defaults
         to the image's own, times `scale`; relative paths resolve against
@@ -4653,14 +4663,18 @@ class JointRef:
     def __repr__(self) -> str: ...
 
 class Game:
-    def __init__(self, title: str = "AUTOMATA", resolution: tuple[int, int] = (1280, 720), headless: bool = False, resizable: bool = True, vsync: bool = True, log_filter: str | None = None, target_fps: int | None = None, clear_color: tuple[float, float, float, float] | None = None, graphics: str | None = None, fixed_delta: float | None = None) -> None:
+    def __init__(self, title: str = "AUTOMATA", resolution: tuple[int, int] = (1280, 720), headless: bool = False, resizable: bool = True, vsync: bool = True, log_filter: str | None = None, target_fps: int | None = None, clear_color: tuple[float, float, float, float] | None = None, graphics: str | None = None, fixed_delta: float | None = None, render_scale: float | None = None) -> None:
         """Creates a game. With `headless=True` no window or GPU is created —
         the loop is sleep-paced; useful for tests, CI, and tooling.
 
         `clear_color=(r, g, b, a)` sets the color the window is cleared to
         each frame (components 0.0..=1.0); the default is a very dark blue.
         `graphics` is a quality preset: `"low"` (no shadows), `"medium"`,
-        `"high"` (default), `"ultra"`, or `"beautiful"`. `fixed_delta` (headless only)
+        `"high"` (default), `"ultra"`, or `"beautiful"`. `render_scale`
+        (0.5 to 1, native by default) draws the 3D scene smaller than the
+        window and stretches it back — the setting to reach for when the
+        GPU can't fill the window; see `ctx.settings.render_scale`.
+        `fixed_delta` (headless only)
         advances every frame by exactly that many seconds instead of the
         measured time: deterministic tests, and benchmarks where a slow frame
         mustn't trigger catch-up physics steps.

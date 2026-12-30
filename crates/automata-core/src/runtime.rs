@@ -153,6 +153,11 @@ impl<'a, F: FnMut(&mut AppContext<'_>)> Runtime<'a, F> {
         self.world.graphics_quality()
     }
 
+    /// The render scale for a new renderer.
+    fn render_scale(&self) -> f32 {
+        self.world.render_scale()
+    }
+
     /// Runs one frame: advance time, age events, update, propagate scene
     /// state and record the draw list.
     pub(crate) fn run_frame(&mut self) -> FrameStep {
@@ -205,6 +210,12 @@ impl<'a, F: FnMut(&mut AppContext<'_>)> Runtime<'a, F> {
             if let Some(renderer) = &mut self.state.renderer {
                 info!(?quality, "graphics quality changed");
                 renderer.set_quality(quality);
+            }
+        }
+        if let Some(scale) = self.world.take_render_scale_change() {
+            if let Some(renderer) = &mut self.state.renderer {
+                info!(scale, "render scale changed");
+                renderer.set_render_scale(scale);
             }
         }
         self.run_scene_systems(game, skip);
@@ -292,12 +303,13 @@ impl<F: FnMut(&mut AppContext<'_>)> Host for Runtime<'_, F> {
             // Back from the background: the time away isn't a frame.
             self.state.last_frame_start = None;
         } else {
-            let renderer = pollster::block_on(Renderer::new(
+            let mut renderer = pollster::block_on(Renderer::new(
                 target,
                 size,
                 self.window_config.vsync,
                 self.graphics_quality(),
             ))?;
+            renderer.set_render_scale(self.render_scale());
             info!(
                 width = size.0,
                 height = size.1,

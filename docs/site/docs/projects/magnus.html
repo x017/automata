@@ -170,9 +170,12 @@ build but the browser one: the GL a page usually gets (often software)
 cannot spare two more full-size half-float targets and a per-pixel
 reprojection, so the wasm player starts with it off and turns it on through
 <code>Renderer::set_temporal_aa</code> when it knows the GPU can afford it — nothing
-measures that for it yet.</li><li>⬜ Render scale through the settings a game can reach: the engine call
-exists (<code>Renderer::set_render_scale</code>), and it needs a row in the graphics
-settings, <code>at.Game</code>, and the editor.</li><li>✅ Clustered / forward+ lighting for many lights. Each frame bins its point
+measures that for it yet.</li><li>✅ Render scale through the settings a game can reach:
+<code>ctx.settings.render_scale</code> (0.5 to 1, kept in <code>settings.json</code> and applied
+by the runtime before the next frame), <code>at.Game(render_scale=…)</code> for where
+it starts, <strong>Render Scale</strong> in the Graphics panel for the editor, and the
+same value read back through <code>ctx.screen.render_scale</code>. A game's setting
+overrides the editor's while Play runs, like its quality.</li><li>✅ Clustered / forward+ lighting for many lights. Each frame bins its point
 lights on the CPU into a 16 x 9 tile grid by 16 depth slices (one octave
 each, so the far field gets larger cells), a light landing in every cell
 its sphere covers plus a slice either way; the packing travels as an

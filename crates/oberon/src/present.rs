@@ -3378,6 +3378,7 @@ impl EditorApp {
         frame.mouse_locked = self.lock_active;
         frame.graphics =
             bridge::quality_key(play.graphics.unwrap_or(self.ui.prefs.graphics_quality));
+        frame.render_scale = play.render_scale.unwrap_or(self.ui.prefs.render_scale);
         let s = {
             let dpi = self
                 .window
@@ -4241,6 +4242,15 @@ impl EditorApp {
                 .unwrap_or(self.ui.prefs.graphics_quality);
             if r.quality() != quality {
                 r.set_quality(quality);
+            }
+            // A game's own render scale wins while it plays, like quality.
+            let scale = self
+                .play
+                .as_ref()
+                .and_then(|p| p.render_scale)
+                .unwrap_or(self.ui.prefs.render_scale);
+            if (r.render_scale() - scale).abs() > 1e-6 {
+                r.set_render_scale(scale);
             }
             if r.vsync() != self.ui.prefs.vsync {
                 r.set_vsync(self.ui.prefs.vsync);

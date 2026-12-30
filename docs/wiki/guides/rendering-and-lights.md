@@ -623,8 +623,9 @@ class MyGame(at.Game):
 | `GraphicsQuality.BEAUTIFUL` | soft | 4 cascades × 2048px | 4 (512px, soft) | grading, HDR bloom, temporal AA |
 
 `LOW` is also a *style*: pure flat-color faces with no shadow shading reads
-as clean minimalism. Finer-grained knobs (render scale, MSAA) build on this
-same setting as the renderer grows.
+as clean minimalism. Finer-grained knobs (MSAA) build on this same setting
+as the renderer grows; the render scale is its own knob, since it applies
+to Beautiful's offscreen scene only (`ctx.settings.render_scale`).
 
 ### Beautiful
 
@@ -660,6 +661,11 @@ same setting as the renderer grows.
   object's edges are caught by the depth test and a neighbourhood clamp, so
   they lose a little history rather than smearing. There is nothing to
   switch on — it comes with the preset.
+- **Render scale.** `ctx.settings.render_scale` (0.5 to 1, native by
+  default) draws the scene into a smaller image and lets the last pass
+  stretch it back, so a GPU that can't fill the window keeps its frame
+  rate at a softer image; temporal AA cleans up part of what the missing
+  pixels cost. In Oberon, **Graphics ▸ Render Scale** previews it.
 - **Refractive water** (see below).
 - **Lens flare** when the camera looks toward the sun (with `sky=True`).
 

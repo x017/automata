@@ -625,6 +625,7 @@ class BridgeBackend(api.Backend):
         self.bursts = []
         self.emits = []
         self.gfx = None  # Play's graphics preset ("high"), from each frame
+        self.scale = None  # Play's render scale (1.0), from each frame
         self.spawned = []  # what became of the last reply's spawns
         self.pictures = []  # save slots' pictures, sent back with the reply
         self.net = None  # the network session's news ({"state", "events"}), from Oberon
@@ -861,6 +862,9 @@ class BridgeBackend(api.Backend):
     def graphics(self):
         return self.gfx
 
+    def render_scale(self):
+        return self.scale
+
     def water_height(self, x, z):
         for surface in self.water:
             h = water_surface_height(surface, x, z)
@@ -1096,6 +1100,7 @@ class Runner:
         self.backend.net = msg.get("net")
         self.backend.water = msg.get("water", [])
         self.backend.gfx = msg.get("gfx")
+        self.backend.scale = msg.get("scale")
         # Oberon's game UI scale preview (absent: the game's own setting).
         uis = msg.get("uis")
         settings = self.host.ctx.settings
