@@ -44,6 +44,7 @@ pub mod text;
 mod texture;
 mod timing;
 pub mod vector;
+mod velocity;
 mod water;
 mod weather;
 

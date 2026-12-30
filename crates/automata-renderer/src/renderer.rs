@@ -109,8 +109,8 @@ struct PreparedFrame {
     /// The frame's 3D camera.
     camera_3d: crate::Camera3D,
     /// The view-projection the scene was drawn with: the camera's, nudged by
-    /// the frame's temporal jitter. What the resolve reprojects with, so it
-    /// must be the matrix the meshes were drawn through.
+    /// the frame's temporal jitter. What the meshes were drawn through, and
+    /// what the resolve reprojects with (see [`crate::taa::TaaFrame`]).
     view_proj: glam::Mat4,
 }
 
@@ -144,6 +144,9 @@ pub struct Renderer {
     /// them (a shadowed lamp coming into view) never waits on a compile.
     forward_pipelines: Vec<ForwardPipelines>,
     shadow_pipeline: pipeline::PipelinePair,
+    /// The motion-vector pass the temporal resolve reprojects with
+    /// (`crate::velocity`).
+    velocity: crate::velocity::Velocity,
     sprite_batch: SpriteBatch,
     white_texture: Texture,
     /// The built-in HUD shapes (`builtin:circle`, `builtin:ring`).
@@ -404,6 +407,7 @@ impl Renderer {
             sprite_pipeline,
             forward_pipelines,
             shadow_pipeline,
+            velocity: crate::velocity::Velocity::new(device),
             sprite_batch,
             white_texture,
             circle_texture,
@@ -2273,11 +2277,14 @@ impl Renderer {
         let bounce = env.global_illumination > 0.0;
         // God rays, depth of field, outlines, bounce light and occlusion
         // culling's pyramid read the scene's depth afterwards.
+        let taa = self.post.temporal_aa();
         let lens_depth = env.god_rays > 0.0
             || env.depth_of_field > 0.0
             || style.outlines()
             || bounce
-            || self.culling.on();
+            || self.culling.on()
+            // The motion-vector pass tests against the scene's depth.
+            || taa;
         let keep_depth = |keep: bool| {
             if keep {
                 wgpu::StoreOp::Store
@@ -2322,6 +2329,9 @@ impl Renderer {
                 &self.instance_buffer,
             );
             self.record_sky(&mut pass, draw, prepared, pipeline::HDR_FORMAT);
+        }
+        if taa {
+            self.record_velocity(device, encoder, prepared, targets);
         }
 
         // Outlines before the water, which covers (and bends) them.
@@ -2432,7 +2442,7 @@ impl Renderer {
         };
         // This path is Beautiful's, so there is an HDR target and a depth
         // buffer to resolve against — unless the resolve is switched off.
-        let taa = self.post.temporal_aa().then_some(crate::post::TaaInput {
+        let taa = taa.then_some(crate::post::TaaInput {
             view_proj: prepared.view_proj,
             near: prepared.camera_3d.near,
             far: prepared.camera_3d.far,
@@ -2567,6 +2577,78 @@ impl Renderer {
             }
             pass.set_bind_group(2, &material.inner.bind_group, &[]);
             Self::record_batch(pass, draw, prepared, batch, instances);
+        }
+    }
+
+    /// Records the frame's motion vectors (`crate::velocity`): every opaque
+    /// instanced mesh again, into a two-channel target, so the temporal
+    /// resolve walks a pixel back through its own object's motion instead of
+    /// guessing from depth alone.
+    ///
+    /// Skinned and grass batches have no previous model matrix in the
+    /// instance stream and transparent ones have no depth to test against:
+    /// they keep the cleared zero, and the resolve reprojects them through
+    /// depth as it did before.
+    fn record_velocity(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        prepared: &PreparedFrame,
+        targets: &crate::post::PostTargets,
+    ) {
+        let target = targets.velocity_target();
+        let depth = targets
+            .depth
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        // The first frame (and the one after a resize or a camera cut) has no
+        // history to resolve against: the projection twice writes near-zero
+        // vectors, which the resolve reads as "use depth".
+        let prev = if self.post.has_history() {
+            self.post.previous_view_proj()
+        } else {
+            prepared.view_proj
+        };
+        let bind = self.velocity.bind(device, prepared.view_proj, prev);
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("motion vectors"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &target,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &depth,
+                depth_ops: Some(wgpu::Operations {
+                    // Read, never written: the passes after this one (water,
+                    // the culling pyramid) still want what the scene left.
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            ..wgpu::RenderPassDescriptor::default()
+        });
+        pass.set_pipeline(self.velocity.pipeline());
+        pass.set_bind_group(0, &bind, &[]);
+        for batch in &prepared.main_batches {
+            let skinned_or_grass = matches!(
+                batch.kind,
+                crate::batch::BatchKind::Skinned | crate::batch::BatchKind::Grass
+            );
+            if batch.transparent || skinned_or_grass {
+                continue;
+            }
+            let mesh = &batch.mesh.inner;
+            let start = u64::from(batch.first) * crate::batch::INSTANCE_SIZE;
+            let end = start + u64::from(batch.count) * crate::batch::INSTANCE_SIZE;
+            pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+            pass.set_vertex_buffer(1, self.instance_buffer.slice(start..end));
+            pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..mesh.index_count, 0, 0..batch.count);
         }
     }
 

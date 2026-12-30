@@ -178,15 +178,25 @@ What's absent today: no light from off screen.
   scene at 0.5 to 1 of the window and lets that last pass stretch it back,
   which is where the frame time comes back; it applies to Beautiful, the one
   preset with an offscreen scene.
-- ⬜ Motion vectors, so a moving object's edges stop leaning on the depth
-  test and the 3×3 clamp (they lose a little history, and a little detail,
-  today), and the sharpening pass that goes with under-native rendering —
-  the pair that makes it FSR-shaped. The resolve itself starts on for every
-  build but the browser one: the GL a page usually gets (often software)
-  cannot spare two more full-size half-float targets and a per-pixel
-  reprojection, so the wasm player starts with it off and turns it on through
-  `Renderer::set_temporal_aa` when it knows the GPU can afford it — nothing
-  measures that for it yet.
+- ✅ Motion vectors, so a moving object's edges stop leaning on the depth
+  test and the 3×3 clamp. Every opaque instanced mesh writes where its
+  pixels were last frame into an `Rg16Float` target (`velocity`, drawn right
+  after the scene pass, depth-tested against it so only the visible surface
+  writes). The previous model matrix rides the instance stream
+  (`Instance::prev`), filled from the draw list's frame-to-frame history
+  (`DrawList::track_motion`, keyed by entity and by scatter placement), so
+  the resolve reprojects a walking character or a moving camera exactly.
+  Skinned meshes, water, particles and the sky have no vector and keep the
+  depth fallback. Enabling the resolve also stores the scene's depth for that
+  pass. The sharpening that pairs with under-native rendering is in the last
+  pass too: a contrast-limited unsharp mask whose strength follows how far
+  below native the scene is drawn (`Post::sharpen`, `post.style.w`), so
+  0.75 gets half of what 0.5 gets and native gets nothing. The resolve itself
+  starts on for every build but the browser one: the GL a page usually gets
+  (often software) cannot spare two more full-size half-float targets and a
+  per-pixel reprojection, so the wasm player starts with it off and turns it
+  on through `Renderer::set_temporal_aa` when it knows the GPU can afford it —
+  nothing measures that for it yet.
 - ✅ Render scale through the settings a game can reach:
   `ctx.settings.render_scale` (0.5 to 1, kept in `settings.json` and applied
   by the runtime before the next frame), `at.Game(render_scale=…)` for where

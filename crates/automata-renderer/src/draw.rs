@@ -9,6 +9,7 @@
 //! meshes are drawn (with depth testing), then water surfaces, then
 //! particles, then 2D sprites on top.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use glam::{Mat4, Vec2};
@@ -46,6 +47,11 @@ pub struct DrawList {
     pub(crate) fog_volumes: Vec<crate::FogVolume>,
     /// A custom post effect over the frame, and its parameters.
     pub(crate) post_shader: Option<(crate::Shader, [f32; crate::SHADER_PARAMS])>,
+    /// The model matrix each tracked key had last frame (see
+    /// [`DrawList::track_motion`]).
+    motion_prev: HashMap<u64, Mat4>,
+    /// ... and this one, which [`DrawList::clear`] moves into `motion_prev`.
+    motion_now: HashMap<u64, Mat4>,
 }
 
 impl DrawList {
@@ -127,13 +133,37 @@ impl DrawList {
 
     /// Draws a mesh with the given model transform and material.
     pub fn mesh(&mut self, mesh: &Mesh, model: Mat4, material: &Material) {
+        self.mesh_moving(mesh, model, model, material);
+    }
+
+    /// A mesh that may move between frames: `prev_model` is where its model
+    /// matrix was last frame, so the temporal resolve can walk its pixels
+    /// back through the object's own motion instead of guessing from depth.
+    /// [`DrawList::track_motion`] hands that matrix back for an entity.
+    ///
+    /// [`DrawList::mesh`] says "static" by giving `model` twice: its pixels
+    /// then move only as the camera does, which is what depth reprojection
+    /// finds anyway.
+    pub fn mesh_moving(&mut self, mesh: &Mesh, model: Mat4, prev_model: Mat4, material: &Material) {
         self.meshes.push(MeshDraw {
             mesh: mesh.clone(),
             model,
+            prev_model,
             material: material.clone(),
             joints: None,
             lod: None,
         });
+    }
+
+    /// Records `model` as what `key` is drawn at this frame and returns what
+    /// it was drawn at last frame (or `model` the first time): the pair the
+    /// temporal resolve needs to measure an object's own motion
+    /// (see [`DrawList::mesh_moving`]). Keys are the caller's: an entity id,
+    /// or anything else stable from frame to frame.
+    pub fn track_motion(&mut self, key: u64, model: Mat4) -> Mat4 {
+        let prev = self.motion_prev.get(&key).copied().unwrap_or(model);
+        self.motion_now.insert(key, model);
+        prev
     }
 
     /// Gives the mesh just drawn levels of detail and a draw distance
@@ -158,6 +188,7 @@ impl DrawList {
         self.meshes.push(MeshDraw {
             mesh: mesh.clone(),
             model,
+            prev_model: model,
             material: material.clone(),
             joints: mesh.is_skinned().then(|| Arc::clone(joints)),
             lod: None,
@@ -355,6 +386,14 @@ impl DrawList {
         self.grass.clear();
         self.grass_pushers.clear();
         self.post_shader = None;
+        // This frame's model matrices become the ones the next frame's motion
+        // vectors are measured against. A key that isn't drawn this frame has
+        // no motion to measure next time, so the two maps stay the size of the
+        // scene rather than of everything ever drawn.
+        self.motion_prev
+            .retain(|key, _| self.motion_now.contains_key(key));
+        std::mem::swap(&mut self.motion_prev, &mut self.motion_now);
+        self.motion_now.clear();
         // The clear color intentionally persists across frames.
     }
 }
@@ -386,6 +425,8 @@ impl Default for DrawList {
             grass_pushers: Vec::new(),
             fog_volumes: Vec::new(),
             post_shader: None,
+            motion_prev: HashMap::new(),
+            motion_now: HashMap::new(),
         }
     }
 }
@@ -395,6 +436,9 @@ impl Default for DrawList {
 pub(crate) struct MeshDraw {
     pub mesh: Mesh,
     pub model: Mat4,
+    /// Where this mesh's model matrix was last frame: what the temporal
+    /// resolve walks its pixels back through (see [`DrawList::mesh_moving`]).
+    pub prev_model: Mat4,
     pub material: Material,
     /// The joint palette, for skinned meshes.
     pub joints: Option<Arc<[Mat4]>>,
@@ -540,6 +584,26 @@ mod tests {
         assert!(draw.camera_2d.is_none());
         assert!(draw.sprites.is_empty());
         assert!(draw.meshes.is_empty());
+    }
+
+    #[test]
+    fn motion_tracking_remembers_what_was_there_last_frame() {
+        let mut draw = DrawList::new();
+        let (a, b) = (
+            Mat4::from_translation(Vec2::ZERO.extend(1.0)),
+            Mat4::IDENTITY,
+        );
+        // The first frame has nothing to compare against: no motion.
+        assert_eq!(draw.track_motion(7, a), a);
+        assert_eq!(draw.track_motion(8, b), b);
+        draw.clear();
+        // The next frame sees last frame's matrix for a key it has seen ...
+        assert_eq!(draw.track_motion(7, b), a);
+        assert_eq!(draw.track_motion(8, a), b);
+        // ... and starts a new key from where it is now.
+        assert_eq!(draw.track_motion(9, a), a);
+        draw.clear();
+        assert_eq!(draw.track_motion(7, a), b);
     }
 
     #[test]

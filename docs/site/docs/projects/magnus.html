@@ -162,15 +162,25 @@ a resize (or leaving the preset) starts the history over. FXAA stays the
 final sRGB pass, for what moves. <code>Renderer::set_render_scale</code> draws the
 scene at 0.5 to 1 of the window and lets that last pass stretch it back,
 which is where the frame time comes back; it applies to Beautiful, the one
-preset with an offscreen scene.</li><li>⬜ Motion vectors, so a moving object's edges stop leaning on the depth
-test and the 3×3 clamp (they lose a little history, and a little detail,
-today), and the sharpening pass that goes with under-native rendering —
-the pair that makes it FSR-shaped. The resolve itself starts on for every
-build but the browser one: the GL a page usually gets (often software)
-cannot spare two more full-size half-float targets and a per-pixel
-reprojection, so the wasm player starts with it off and turns it on through
-<code>Renderer::set_temporal_aa</code> when it knows the GPU can afford it — nothing
-measures that for it yet.</li><li>✅ Render scale through the settings a game can reach:
+preset with an offscreen scene.</li><li>✅ Motion vectors, so a moving object's edges stop leaning on the depth
+test and the 3×3 clamp. Every opaque instanced mesh writes where its
+pixels were last frame into an <code>Rg16Float</code> target (<code>velocity</code>, drawn right
+after the scene pass, depth-tested against it so only the visible surface
+writes). The previous model matrix rides the instance stream
+(<code>Instance::prev</code>), filled from the draw list's frame-to-frame history
+(<code>DrawList::track_motion</code>, keyed by entity and by scatter placement), so
+the resolve reprojects a walking character or a moving camera exactly.
+Skinned meshes, water, particles and the sky have no vector and keep the
+depth fallback. Enabling the resolve also stores the scene's depth for that
+pass. The sharpening that pairs with under-native rendering is in the last
+pass too: a contrast-limited unsharp mask whose strength follows how far
+below native the scene is drawn (<code>Post::sharpen</code>, <code>post.style.w</code>), so
+0.75 gets half of what 0.5 gets and native gets nothing. The resolve itself
+starts on for every build but the browser one: the GL a page usually gets
+(often software) cannot spare two more full-size half-float targets and a
+per-pixel reprojection, so the wasm player starts with it off and turns it
+on through <code>Renderer::set_temporal_aa</code> when it knows the GPU can afford it —
+nothing measures that for it yet.</li><li>✅ Render scale through the settings a game can reach:
 <code>ctx.settings.render_scale</code> (0.5 to 1, kept in <code>settings.json</code> and applied
 by the runtime before the next frame), <code>at.Game(render_scale=…)</code> for where
 it starts, <strong>Render Scale</strong> in the Graphics panel for the editor, and the
