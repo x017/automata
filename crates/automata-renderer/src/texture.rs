@@ -339,11 +339,3 @@ impl Texture {
     }
 }
 
-/// Halves an RGBA8 image (2×2 box filter; odd edges repeat the last
-/// texel). Returns the new pixels and size.
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-}
