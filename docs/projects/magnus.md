@@ -187,9 +187,12 @@ What's absent today: no light from off screen.
   reprojection, so the wasm player starts with it off and turns it on through
   `Renderer::set_temporal_aa` when it knows the GPU can afford it — nothing
   measures that for it yet.
-- ⬜ Render scale through the settings a game can reach: the engine call
-  exists (`Renderer::set_render_scale`), and it needs a row in the graphics
-  settings, `at.Game`, and the editor.
+- ✅ Render scale through the settings a game can reach:
+  `ctx.settings.render_scale` (0.5 to 1, kept in `settings.json` and applied
+  by the runtime before the next frame), `at.Game(render_scale=…)` for where
+  it starts, **Render Scale** in the Graphics panel for the editor, and the
+  same value read back through `ctx.screen.render_scale`. A game's setting
+  overrides the editor's while Play runs, like its quality.
 - ✅ Clustered / forward+ lighting for many lights. Each frame bins its point
   lights on the CPU into a 16 x 9 tile grid by 16 depth slices (one octave
   each, so the far field gets larger cells), a light landing in every cell

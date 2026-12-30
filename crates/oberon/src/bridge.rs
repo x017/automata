@@ -298,6 +298,9 @@ pub struct FrameInput {
     /// The graphics preset Play renders at (`"high"`), for
     /// `ctx.settings.graphics`; empty when unknown.
     pub graphics: &'static str,
+    /// How much of the window Play renders at (`ctx.settings.render_scale`
+    /// starts here); 0 when unknown, which reads as native.
+    pub render_scale: f32,
     /// The game UI scale the editor previews (`ctx.settings.ui_scale`
     /// while set, without touching the player's saved setting); `None`
     /// leaves the game's own.
@@ -1235,6 +1238,8 @@ pub struct PlayerSettings {
     pub volume: Option<f32>,
     /// The graphics preset.
     pub graphics: Option<automata_renderer::GraphicsQuality>,
+    /// How much of the window the scene draws at, 0.5 to 1.
+    pub render_scale: Option<f32>,
 }
 
 /// A graphics preset's script name (`"high"`), as `ctx.settings.graphics`
@@ -1267,6 +1272,11 @@ fn parse_settings(v: Option<&Json>) -> PlayerSettings {
                 .into_iter()
                 .find(|q| quality_key(*q) == name)
         }),
+        render_scale: v
+            .get("render_scale")
+            .and_then(Json::as_f64)
+            .filter(|x| x.is_finite())
+            .map(|x| x.clamp(0.5, 1.0) as f32),
     }
 }
 
@@ -1926,6 +1936,9 @@ fn mesh_json(key: u64, tris: &MeshTris) -> Json {
 fn frame_input_json(msg: &mut Json, input: &FrameInput) {
     if !input.graphics.is_empty() {
         msg.set("gfx", Json::from(input.graphics));
+    }
+    if input.render_scale > 0.0 && input.render_scale.is_finite() {
+        msg.set("scale", Json::Float(f64::from(input.render_scale)));
     }
     if let Some(scale) = input.ui_scale.filter(|s| s.is_finite()) {
         msg.set("uis", Json::Float(f64::from(scale)));
@@ -3948,7 +3961,7 @@ mod tests {
     fn player_settings_cross_the_bridge() {
         use automata_renderer::GraphicsQuality as Q;
         let msg = parse_msg(
-            r#"{"op":"frame","frame":1,"writes":[],"settings":{"volume":1.5,"graphics":"low"}}"#,
+            r#"{"op":"frame","frame":1,"writes":[],"settings":{"volume":1.5,"graphics":"low","render_scale":0.2}}"#,
         );
         let Some(BridgeMsg::Frame(FrameReply { settings, .. })) = msg else {
             panic!("{msg:?}");
@@ -3957,7 +3970,8 @@ mod tests {
             settings,
             PlayerSettings {
                 volume: Some(1.0),
-                graphics: Some(Q::Low)
+                graphics: Some(Q::Low),
+                render_scale: Some(0.5)
             }
         );
         let msg = parse_msg(r#"{"op":"frame","frame":2,"settings":{"graphics":"potato"}}"#);
@@ -5064,6 +5078,7 @@ mod tests {
                 PlayerSettings {
                     volume: Some(0.25),
                     graphics: Some(automata_renderer::GraphicsQuality::Low),
+                    render_scale: None,
                 },
                 "{msgs:?}"
             );

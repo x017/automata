@@ -53,6 +53,9 @@ const FPS_LIMITS: [(&str, u32); 5] = [
     ("144", 144),
 ];
 
+/// Render scale steps the Graphics panel offers (label, scale).
+const RENDER_SCALES: [(&str, f32); 3] = [("50%", 0.5), ("75%", 0.75), ("Native", 1.0)];
+
 const PRESETS: [Preset; 4] = [
     ("Neutral", Environment::default),
     ("Daylight", Environment::daylight),
@@ -198,6 +201,41 @@ impl Ui {
                 };
                 if self.button(canvas, b, q.label(), style) && !active {
                     self.prefs.graphics_quality = q;
+                    self.prefs_dirty = true;
+                }
+            }
+        }
+        y += layout::ROW_STEP;
+        // Render scale: draw below native and stretch back, which is where
+        // the frame time comes back; `beautiful` is the preset that does it.
+        let r = Rect::new(x, y, w, layout::FIELD_H);
+        if self.row_visible(r) {
+            self.row_label(canvas, x, y, "Render Scale");
+            let area = w - layout::LABEL_W;
+            let seg = area / RENDER_SCALES.len() as f32;
+            canvas.fill_rounded(
+                x + layout::LABEL_W,
+                y,
+                area,
+                layout::FIELD_H,
+                layout::RADIUS,
+                color::field(),
+            );
+            for (i, (label, scale)) in RENDER_SCALES.iter().enumerate() {
+                let b = Rect::new(
+                    x + layout::LABEL_W + seg * i as f32 + 1.0,
+                    y + 1.0,
+                    seg - 2.0,
+                    layout::FIELD_H - 2.0,
+                );
+                let active = (self.prefs.render_scale - scale).abs() < 1e-6;
+                let style = if active {
+                    ButtonStyle::Active
+                } else {
+                    ButtonStyle::Ghost
+                };
+                if self.button(canvas, b, label, style) && !active {
+                    self.prefs.render_scale = *scale;
                     self.prefs_dirty = true;
                 }
             }

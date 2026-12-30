@@ -220,7 +220,7 @@ def test_reset_kicks_is_disabled_until_there_are_kicks(play):
     assert play.menu["kicks"] == 0
 
 
-def test_settings_change_volume_meter_graphics_and_ui_size(play):
+def test_settings_change_volume_meter_graphics_render_scale_and_ui_size(play):
     play.press("Settings")
     assert play.screens == ["menu", "settings"]
     play.step()
@@ -240,6 +240,9 @@ def test_settings_change_volume_meter_graphics_and_ui_size(play):
     assert play.host.ctx.settings["spin_meter"] is False
     play.press("Low")
     assert play.applied["graphics"] == "low"
+    play.press("75%")
+    assert play.applied["render_scale"] == pytest.approx(0.75)
+    assert play.host.ctx.settings.render_scale == pytest.approx(0.75)
     play.press("Large")
     assert play.host.ctx.settings.ui_scale == 1.25
     assert play.host.ctx.ui.scale == pytest.approx(0.625 * 1.25)

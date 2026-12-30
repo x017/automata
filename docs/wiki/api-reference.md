@@ -25,6 +25,7 @@ at.Game(
     graphics=None,                      # at.GraphicsQuality.HIGH etc.
     fixed_delta=None,                   # headless: every frame advances exactly this many seconds
     save_dir=None,                      # where ctx.save/ctx.settings live; None = the user-data folder named after title
+    render_scale=None,                  # 0.5 to 1: draw the scene smaller than the window, then stretch it back
 )
 ```
 

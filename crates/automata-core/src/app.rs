@@ -85,6 +85,11 @@ pub struct WorldState {
     cursor_locked: bool,
     graphics_quality: automata_renderer::GraphicsQuality,
     graphics_changed: bool,
+    /// How much of the window the scene renders at, 0.5 to 1; 0 until
+    /// [`Application`] fills it in from the config, which reads as 1 (see
+    /// [`WorldState::set_render_scale`]).
+    render_scale: f32,
+    render_scale_changed: bool,
     /// The scene's navigation mesh, once the first physics step got it
     /// ready (see [`automata_nav::scene::prepare`]).
     nav: Option<std::sync::Arc<automata_nav::NavMesh>>,
@@ -194,6 +199,42 @@ impl WorldState {
     /// runtime that owns the renderer).
     pub(crate) fn take_graphics_change(&mut self) -> Option<automata_renderer::GraphicsQuality> {
         std::mem::take(&mut self.graphics_changed).then_some(self.graphics_quality)
+    }
+
+    /// How much of the window's pixels the scene is drawn at (starts as
+    /// [`EngineConfig::render_scale`]): `0.5` to `1.0`, native by default.
+    #[must_use]
+    pub fn render_scale(&self) -> f32 {
+        if self.render_scale == 0.0 {
+            1.0
+        } else {
+            self.render_scale
+        }
+    }
+
+    /// Draws the scene at `scale` of the window and stretches the result
+    /// back, which is where the frame time comes back on a GPU that can't
+    /// fill the window; `0.5` to `1.0`, clamped. Only the `beautiful`
+    /// preset draws below native, since it's the one with an offscreen
+    /// scene to stretch. The windowed runtime applies it before the next
+    /// frame renders; headless runs only record it.
+    #[allow(clippy::float_cmp)] // exact compare: snapping to a step is not a change
+    pub fn set_render_scale(&mut self, scale: f32) {
+        let scale = if scale.is_finite() {
+            scale.clamp(0.5, 1.0)
+        } else {
+            1.0
+        };
+        if scale != self.render_scale() {
+            self.render_scale = scale;
+            self.render_scale_changed = true;
+        }
+    }
+
+    /// Returns the render scale set since the last call, if it changed (for
+    /// the runtime that owns the renderer).
+    pub(crate) fn take_render_scale_change(&mut self) -> Option<f32> {
+        std::mem::take(&mut self.render_scale_changed).then_some(self.render_scale())
     }
 
     /// The active scene.
@@ -880,6 +921,7 @@ impl Application {
         info!(title = %config.title, version = %config.version, "automata initialized");
         let world = WorldState {
             graphics_quality: config.graphics_quality,
+            render_scale: config.render_scale,
             ..WorldState::default()
         };
         Self {
@@ -1722,6 +1764,28 @@ mod tests {
             Some(GraphicsQuality::Beautiful)
         );
         assert_eq!(world.take_graphics_change(), None);
+    }
+
+    #[test]
+    fn render_scale_starts_from_the_config_and_clamps() {
+        let app = Application::new(EngineConfig {
+            render_scale: 0.75,
+            ..EngineConfig::default()
+        });
+        let mut world = app.world;
+        assert!((world.render_scale() - 0.75).abs() < 1e-6);
+        assert_eq!(world.take_render_scale_change(), None);
+        world.set_render_scale(0.75); // unchanged: no-op
+        assert_eq!(world.take_render_scale_change(), None);
+        world.set_render_scale(0.25); // below the floor
+        assert!((world.render_scale() - 0.5).abs() < 1e-6);
+        assert_eq!(world.take_render_scale_change(), Some(0.5));
+        assert_eq!(world.take_render_scale_change(), None);
+        world.set_render_scale(f32::NAN); // nonsense: native
+        assert!((world.render_scale() - 1.0).abs() < 1e-6);
+        assert_eq!(world.take_render_scale_change(), Some(1.0));
+        world.set_render_scale(3.0); // above the ceiling: no further change
+        assert_eq!(world.take_render_scale_change(), None);
     }
 
     #[test]

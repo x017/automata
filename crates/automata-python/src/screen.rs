@@ -165,6 +165,8 @@ pub struct ScreenFrame {
     pub lock: Option<bool>,
     /// A graphics quality change requested this frame.
     pub graphics: Option<automata_renderer::GraphicsQuality>,
+    /// A render scale change requested this frame.
+    pub render_scale: Option<f32>,
     /// PNGs of this frame asked for, written once the frame is drawn.
     pub pictures: Vec<PathBuf>,
 }
@@ -179,6 +181,7 @@ pub struct PyScreen {
     size: (u32, u32),
     locked: bool,
     graphics: automata_renderer::GraphicsQuality,
+    render_scale: f32,
     root: Option<PathBuf>,
     queue: ScreenQueue,
 }
@@ -189,6 +192,7 @@ impl PyScreen {
         size: (u32, u32),
         locked: bool,
         graphics: automata_renderer::GraphicsQuality,
+        render_scale: f32,
         root: Option<PathBuf>,
         queue: ScreenQueue,
     ) -> Self {
@@ -196,6 +200,7 @@ impl PyScreen {
             size,
             locked,
             graphics,
+            render_scale,
             root,
             queue,
         }
@@ -303,6 +308,31 @@ impl PyScreen {
     fn set_graphics(&self, quality: &str) -> PyResult<()> {
         let quality = crate::game::parse_quality(quality)?;
         self.queue.borrow_mut().graphics = Some(quality);
+        Ok(())
+    }
+
+    /// How much of the window's pixels the 3D scene is drawn at: `0.5` to
+    /// `1` (native, the default), stretched back by the last pass. Only
+    /// the `beautiful` preset draws below native; the others ignore it
+    /// (reflects `set_render_scale` immediately).
+    #[getter]
+    fn render_scale(&self) -> f32 {
+        self.queue
+            .borrow()
+            .render_scale
+            .unwrap_or(self.render_scale)
+    }
+
+    /// Draws the 3D scene at `scale` of the window and stretches it back
+    /// with the last pass, which is where the frame time comes back on a
+    /// GPU that can't fill the window; `0.5` to `1`, clamped. It takes
+    /// effect from the next frame, and only the `beautiful` preset draws
+    /// below native. Headless runs record it but draw nothing.
+    fn set_render_scale(&self, scale: f32) -> PyResult<()> {
+        if !scale.is_finite() {
+            return Err(PyValueError::new_err("render_scale is 0.5 to 1"));
+        }
+        self.queue.borrow_mut().render_scale = Some(scale.clamp(0.5, 1.0));
         Ok(())
     }
 

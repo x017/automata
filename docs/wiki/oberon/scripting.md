@@ -1062,6 +1062,7 @@ game starts:
 |---|---|
 | `ctx.settings.volume = 0.5` | Master volume, 0 to 1 (1 by default) |
 | `ctx.settings.graphics = "low"` | Graphics preset: `"low"`, `"medium"`, `"high"`, `"ultra"` or `"beautiful"`. Until the player picks one, it reads as the preset the game is running at |
+| `ctx.settings.render_scale = 0.75` | How much of the window the 3D scene is drawn at, 0.5 to 1 (native by default): the frame is drawn smaller and stretched back, which is where the frame time comes back on a GPU that can't fill the window. Only the `"beautiful"` preset draws below native; `at.Game(render_scale=…)` sets where it starts |
 | `ctx.settings.ui_scale = 1.25` | How big `ctx.ui` and `ctx.hud` draw, 0.5 to 3 (1 by default; Ctrl+= / Ctrl+- / Ctrl+0 in game). See [scaling](#scaling-to-any-screen) |
 | `ctx.settings.subtitle_size = 1.5` | How big `ctx.subtitles` draws, 0.75 to 2.5 (1 by default) |
 | `ctx.settings.subtitle_background = 0.8` | How dark the band behind a subtitle is: 0 none, 1 black (0.55 by default) |
@@ -1069,8 +1070,9 @@ game starts:
 | `ctx.settings["sensitivity"] = 0.4` | Any other setting, with the same JSON rules as `ctx.save` |
 | `ctx.settings.reset()` | Everything back to the game's defaults |
 
-In Oberon's Play mode, the graphics setting overrides the editor's preset
-until you press Stop.
+In Oberon's Play mode, the graphics and render-scale settings override the
+editor's (Settings ▸ Graphics → Renderer: Quality and Render Scale) until you
+press Stop.
 
 **Key bindings.** Name your controls as *actions* and give them default
 keys in `start`. Then ask `ctx.input` about the action instead of a key:

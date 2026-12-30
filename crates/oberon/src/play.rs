@@ -261,6 +261,10 @@ pub struct PlaySession {
     /// (`ctx.settings.graphics`); Play renders at it instead of the
     /// editor's preset.
     pub graphics: Option<automata_renderer::GraphicsQuality>,
+    /// The render scale the game's settings ask for
+    /// (`ctx.settings.render_scale`); Play renders at it instead of the
+    /// editor's scale.
+    pub render_scale: Option<f32>,
     /// The master volume the game's settings ask for.
     volume: Option<f32>,
     /// The master volume last given to the audio engine.
@@ -497,6 +501,7 @@ impl PlaySession {
             script_debug: false,
             mesh_tris: std::cell::RefCell::default(),
             graphics: None,
+            render_scale: None,
             volume: None,
             applied_volume: None,
             nav,
@@ -854,6 +859,9 @@ impl PlaySession {
         }
         if reply.settings.graphics.is_some() {
             self.graphics = reply.settings.graphics;
+        }
+        if let Some(scale) = reply.settings.render_scale {
+            self.render_scale = Some(scale);
         }
     }
 
@@ -5483,20 +5491,23 @@ pub(crate) mod tests {
         let mut play = PlaySession::start(&doc);
         let mut engine = AudioEngine::new();
         let root = std::env::temp_dir();
-        assert_eq!(play.graphics, None);
+        assert_eq!((play.graphics, play.render_scale), (None, None));
         play.apply_frame(&FrameReply {
             settings: PlayerSettings {
                 volume: Some(0.3),
                 graphics: Some(Q::Low),
+                render_scale: Some(0.75),
             },
             ..FrameReply::default()
         });
         assert_eq!(play.graphics, Some(Q::Low));
+        assert_eq!(play.render_scale, Some(0.75));
         play.update_audio(&mut engine, &root);
         assert_eq!(play.applied_volume, Some(0.3));
         // A reply without settings changes nothing.
         play.apply_frame(&FrameReply::default());
         assert_eq!((play.graphics, play.volume), (Some(Q::Low), Some(0.3)));
+        assert_eq!(play.render_scale, Some(0.75));
         play.stop_audio(&mut engine);
         assert_eq!(play.applied_volume, None);
     }

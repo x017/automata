@@ -50,12 +50,16 @@ impl PyGame {
     /// `clear_color=(r, g, b, a)` sets the color the window is cleared to
     /// each frame (components 0.0..=1.0); the default is a very dark blue.
     /// `graphics` is a quality preset: `"low"` (no shadows), `"medium"`,
-    /// `"high"` (default), `"ultra"`, or `"beautiful"`. `fixed_delta` (headless only)
+    /// `"high"` (default), `"ultra"`, or `"beautiful"`. `render_scale`
+    /// (0.5 to 1, native by default) draws the 3D scene smaller than the
+    /// window and stretches it back — the setting to reach for when the
+    /// GPU can't fill the window; see `ctx.settings.render_scale`.
+    /// `fixed_delta` (headless only)
     /// advances every frame by exactly that many seconds instead of the
     /// measured time: deterministic tests, and benchmarks where a slow frame
     /// mustn't trigger catch-up physics steps.
     #[new]
-    #[pyo3(signature = (title="AUTOMATA", resolution=(1280, 720), headless=false, resizable=true, vsync=true, log_filter=None, target_fps=None, clear_color=None, graphics=None, fixed_delta=None))]
+    #[pyo3(signature = (title="AUTOMATA", resolution=(1280, 720), headless=false, resizable=true, vsync=true, log_filter=None, target_fps=None, clear_color=None, graphics=None, fixed_delta=None, render_scale=None))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         title: &str,
@@ -68,6 +72,7 @@ impl PyGame {
         clear_color: Option<(f64, f64, f64, f64)>,
         graphics: Option<&str>,
         fixed_delta: Option<f32>,
+        render_scale: Option<f32>,
     ) -> PyResult<Self> {
         if target_fps == Some(0) {
             return Err(pyo3::exceptions::PyValueError::new_err(
@@ -108,6 +113,14 @@ impl PyGame {
         }
         if let Some(quality) = graphics {
             config.graphics_quality = parse_quality(quality)?;
+        }
+        if let Some(scale) = render_scale {
+            if !scale.is_finite() {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    "render_scale must be a number from 0.5 to 1",
+                ));
+            }
+            config.render_scale = scale.clamp(0.5, 1.0);
         }
         Ok(Self {
             app: Application::new(config),
@@ -565,6 +578,7 @@ fn run_python_frame(
         size,
         ctx.world_state().cursor_locked(),
         ctx.world_state().graphics_quality(),
+        ctx.world_state().render_scale(),
         root.clone(),
         Rc::clone(extras.screen),
     );
@@ -649,6 +663,9 @@ fn run_python_frame(
     }
     if let Some(quality) = frame.graphics {
         ctx.world_state_mut().set_graphics_quality(quality);
+    }
+    if let Some(scale) = frame.render_scale {
+        ctx.world_state_mut().set_render_scale(scale);
     }
     if !frame.pictures.is_empty() {
         let pictures = std::mem::take(&mut frame.pictures);
