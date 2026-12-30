@@ -261,6 +261,7 @@ pub fn content_type(path: &Path) -> &'static str {
         "zip" | "whl" => "application/zip",
         "png" => "image/png",
         "jpg" | "jpeg" => "image/jpeg",
+        "ktx2" => "image/ktx2",
         "svg" => "image/svg+xml",
         "ico" => "image/x-icon",
         "ogg" => "audio/ogg",

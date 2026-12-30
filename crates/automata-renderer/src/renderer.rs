@@ -1121,6 +1121,61 @@ impl Renderer {
         )
     }
 
+    /// Whether the device samples compressed blocks (BC1/BC3), so a texture
+    /// can be uploaded as its file stores it. `false` on WebGL2, which has no
+    /// BC at all, and anywhere else without it: the caller decodes the pixels
+    /// and uploads those instead.
+    #[must_use]
+    pub fn supports_texture_compression(&self) -> bool {
+        self.ctx.supports_texture_compression()
+    }
+
+    /// Creates a tiling, mipmapped texture from compressed blocks — what a
+    /// model's or material's maps want — or `None` when the device cannot
+    /// sample them (the caller then uploads [`crate::CompressedImage::pixels`]).
+    ///
+    /// `srgb` is the colour space the *slot* wants: block formats hold the
+    /// same bytes either way, so one file serves a colour map and a data map.
+    #[must_use]
+    pub fn create_texture_compressed(
+        &self,
+        image: &crate::CompressedImage,
+        srgb: bool,
+        pixelated: bool,
+    ) -> Option<Texture> {
+        self.supports_texture_compression().then(|| {
+            Texture::from_blocks(
+                self.ctx.device(),
+                self.ctx.queue(),
+                image,
+                srgb,
+                true,
+                pixelated,
+            )
+        })
+    }
+
+    /// [`Renderer::create_texture_compressed`] clamped at the edges instead
+    /// of tiling: what a sprite's texture does.
+    #[must_use]
+    pub fn create_texture_compressed_clamped(
+        &self,
+        image: &crate::CompressedImage,
+        srgb: bool,
+        pixelated: bool,
+    ) -> Option<Texture> {
+        self.supports_texture_compression().then(|| {
+            Texture::from_blocks(
+                self.ctx.device(),
+                self.ctx.queue(),
+                image,
+                srgb,
+                false,
+                pixelated,
+            )
+        })
+    }
+
     /// Executes a draw list and presents the frame.
     ///
     /// # Errors
@@ -5241,6 +5296,34 @@ mod tests {
         assert!(
             center[0] > 200 && center[1] < 60,
             "expected red sprite at center, got {center:?}"
+        );
+    }
+
+    #[test]
+    fn offscreen_sprite_draws_a_compressed_texture() {
+        let Some(mut renderer) = pollster::block_on(offscreen()) else {
+            eprintln!("no GPU adapter; skipping compressed texture test");
+            return;
+        };
+        // A 4x4 all-red image, cut into one BC1 block and sampled as sRGB:
+        // the GPU takes the block as the file stores it.
+        let rgba = [255_u8, 0, 0, 255].repeat(16);
+        let blocks = crate::encode(crate::BlockFormat::Bc1, 4, 4, true, &rgba);
+        let Some(texture) = renderer.create_texture_compressed_clamped(&blocks, true, false) else {
+            eprintln!("no BC support on this adapter; skipping compressed texture test");
+            return;
+        };
+        let size = renderer.size();
+        let target = target(renderer.context().device(), size);
+
+        let mut draw = DrawList::new();
+        draw.sprite(Sprite::new(texture).position(glam::Vec2::new(32.0, 32.0)));
+        renderer.render_offscreen(&draw, &target);
+
+        let center = center_pixel(&read_pixels(&renderer, &target, size), size);
+        assert!(
+            center[0] > 200 && center[1] < 60,
+            "expected a red compressed sprite at center, got {center:?}"
         );
     }
 

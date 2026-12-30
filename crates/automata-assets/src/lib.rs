@@ -27,6 +27,7 @@ pub mod hud_shape;
 pub mod import;
 pub mod json;
 pub mod key_clip;
+pub mod ktx2;
 pub mod material;
 mod obj;
 pub mod shader;
@@ -40,7 +41,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::SystemTime;
 
-use automata_renderer::{Mesh, MeshData, Renderer, Texture};
+use automata_renderer::{CompressedImage, Mesh, MeshData, Renderer, Texture};
 use glam::Vec3;
 
 pub use anim::{Clip, ClipEvent, ClipMotion, KeyChannel, PartSkin, Pose, Rig};
@@ -105,6 +106,11 @@ pub struct Image {
     pub height: u32,
     /// Pixels, 4 bytes each, row by row from the top.
     pub rgba: Vec<u8>,
+    /// The image's blocks, when a compressed variant ships beside it: what
+    /// the GPU is given instead of the pixels. The pixels stay, because
+    /// thumbnails, mean colours, collision outlines and the material editor
+    /// all read them.
+    pub blocks: Option<Arc<CompressedImage>>,
 }
 
 impl Image {
@@ -173,7 +179,20 @@ impl Image {
             width,
             height,
             rgba: img.into_raw(),
+            blocks: None,
         })
+    }
+
+    /// The image a compressed variant alone decodes to: its blocks, and the
+    /// pixels [`CompressedImage::pixels`] reads out of them.
+    #[must_use]
+    pub fn compressed(blocks: Arc<CompressedImage>) -> Self {
+        Self {
+            width: blocks.width,
+            height: blocks.height,
+            rgba: blocks.pixels(),
+            blocks: Some(blocks),
+        }
     }
 }
 
@@ -418,12 +437,20 @@ impl Model {
                         if let Some((_, t)) = uploaded.iter().find(|(k, _)| *k == key) {
                             return t.clone();
                         }
-                        let t = renderer.create_texture_rgba_mipmapped(
-                            img.width,
-                            img.height,
-                            &img.rgba,
-                            part.pixelated,
-                        );
+                        let t = img
+                            .blocks
+                            .as_ref()
+                            .and_then(|blocks| {
+                                renderer.create_texture_compressed(blocks, true, part.pixelated)
+                            })
+                            .unwrap_or_else(|| {
+                                renderer.create_texture_rgba_mipmapped(
+                                    img.width,
+                                    img.height,
+                                    &img.rgba,
+                                    part.pixelated,
+                                )
+                            });
                         uploaded.push((key, t.clone()));
                         t
                     });
@@ -438,13 +465,25 @@ impl Model {
                         if let Some((_, t)) = maps.iter().find(|(k, _)| *k == key) {
                             return Some(t.clone());
                         }
-                        let t = if kind == MAP_EMISSIVE {
-                            renderer.create_texture_rgba_mipmapped(
-                                img.width, img.height, &img.rgba, false,
-                            )
-                        } else {
-                            renderer.create_data_texture(img.width, img.height, &img.rgba)
-                        };
+                        let t = img
+                            .blocks
+                            .as_ref()
+                            .and_then(|blocks| {
+                                renderer.create_texture_compressed(
+                                    blocks,
+                                    kind == MAP_EMISSIVE,
+                                    false,
+                                )
+                            })
+                            .unwrap_or_else(|| {
+                                if kind == MAP_EMISSIVE {
+                                    renderer.create_texture_rgba_mipmapped(
+                                        img.width, img.height, &img.rgba, false,
+                                    )
+                                } else {
+                                    renderer.create_data_texture(img.width, img.height, &img.rgba)
+                                }
+                            });
                         maps.push((key, t.clone()));
                         Some(t)
                     };

@@ -14,6 +14,7 @@ use crate::error::{Error, Result};
 /// lost surfaces) are handled internally by skipping or reconfiguring; only
 /// validation failures are reported as errors.
 #[derive(Debug)]
+#[allow(clippy::struct_excessive_bools)] // one flag per adapter capability, each with its getter
 pub struct RenderContext {
     /// The instance the surface came from, kept to make a new surface when
     /// the window comes back (Android destroys it in the background).
@@ -37,6 +38,9 @@ pub struct RenderContext {
     /// The adapter samples a depth texture attached read-only in the same
     /// pass (soft particles). WebGL2 and GLES can't.
     read_only_depth: bool,
+    /// The adapter samples BC1/BC3 blocks: compressed textures go to the GPU
+    /// as they are. WebGL2 has no BC at all.
+    compression: bool,
 }
 
 /// Whether `adapter` can render into and read back `Rgba32Float` textures.
@@ -50,10 +54,23 @@ fn float_targets(adapter: &wgpu::Adapter) -> bool {
 /// What the engine asks a device for: timestamp queries when the adapter has
 /// them, which is what per-pass GPU timings need ([`crate::timing`]) — both
 /// the queries and writing them from an encoder, which is how a pass's start
-/// and end are marked. Nothing is required, so a machine without them runs
-/// the same frames with one branch fewer a pass.
+/// and end are marked — and BC blocks for compressed textures. Nothing is
+/// required, so a machine without them runs the same frames with one branch
+/// fewer a pass.
 fn optional_features(adapter: &wgpu::Adapter) -> wgpu::Features {
-    adapter.features() & timing_features()
+    adapter.features() & (timing_features() | wgpu::Features::TEXTURE_COMPRESSION_BC)
+}
+
+/// Whether `adapter` samples BC1/BC3 blocks, which is what uploading a
+/// compressed texture unchanged needs.
+fn compression(adapter: &wgpu::Adapter) -> bool {
+    adapter
+        .features()
+        .contains(wgpu::Features::TEXTURE_COMPRESSION_BC)
+        && adapter
+            .get_texture_format_features(crate::BlockFormat::Bc1.wgpu(true))
+            .allowed_usages
+            .contains(wgpu::TextureUsages::TEXTURE_BINDING)
 }
 
 /// The features per-pass GPU timings need, together.
@@ -171,6 +188,7 @@ impl RenderContext {
         Ok(Self {
             float_targets: float_targets(&adapter),
             read_only_depth: read_only_depth(&adapter),
+            compression: compression(&adapter),
             format: config.format,
             instance: Some(instance),
             adapter: Some(adapter),
@@ -208,6 +226,7 @@ impl RenderContext {
         );
         let float_targets = float_targets(&adapter);
         let read_only_depth = read_only_depth(&adapter);
+        let compression = compression(&adapter);
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("automata-offscreen"),
@@ -232,6 +251,7 @@ impl RenderContext {
             needs_reconfigure: false,
             float_targets,
             read_only_depth,
+            compression,
         })
     }
 
@@ -248,6 +268,13 @@ impl RenderContext {
     #[must_use]
     pub fn supports_read_only_depth(&self) -> bool {
         self.read_only_depth
+    }
+
+    /// Whether the adapter samples compressed blocks (BC1/BC3), so a
+    /// texture can be uploaded as the file stores it.
+    #[must_use]
+    pub fn supports_texture_compression(&self) -> bool {
+        self.compression
     }
 
     /// The GPU device.

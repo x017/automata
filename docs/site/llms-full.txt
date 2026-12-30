@@ -14772,6 +14772,7 @@ automata-cli build my_game --target server  # a headless dedicated server (Linux
 automata-cli serve my_game                  # play the web build in your browser
 automata-cli relay                          # a relay for join codes (port 7778)
 automata-cli world bake land.world.ron      # far stand-ins for a streamed world
+automata-cli texture assets/                # compressed variants of every image
 ```
 
 `check` and `build` take `--json` for scripts and CI: one JSON object on
@@ -14794,6 +14795,39 @@ the ones left out, plus `game.json`. It doesn't need a template. Use it to
 look at what gets shipped, or to package the game yourself. `--zip FILE`
 also zips that folder: that `game.zip` is what a web build holds. The same
 files always give the same zip, byte for byte.
+
+### Compressed textures
+
+A graphics card samples compressed textures directly, and a colour map that
+is 16 MB of RGBA pixels is 2 MB of blocks. `automata-cli texture` writes the
+blocks beside each image:
+
+```bash
+automata-cli texture assets/                 # every PNG and JPEG under assets/
+automata-cli texture rock.png --format bc3   # force BC3 (keeps alpha)
+automata-cli texture normal_map.png --linear # a data map, not colour
+```
+
+It writes `rock.bc.ktx2` beside `rock.png`: BC1 (8 bytes per 4×4 texel
+block) for an image that is fully opaque, BC3 (16 bytes, with its own alpha
+ramp) for one that isn't, unless `--format` picks one — with the mip chain
+already cut, so the GPU is handed the file as it is. Builds pick the variant
+up on their own: the engine looks for `NAME.bc.ktx2` beside every image it
+loads, and on a desktop or phone GPU the blocks go up whole. The image
+itself is only decoded when something asks for pixels — the editor's
+thumbnails, a glowing material's mean brightness, a 2D collision outline —
+and those pixels come out of the blocks when the source image isn't there,
+so a shipping build can leave the PNGs out.
+
+The browser is the exception: WebGL2 has no BC formats at all, so a web
+build decodes the pixels from the variant and uploads those, exactly as it
+did before. ETC2, which WebGL2 does have, is the next family the variants
+will carry (`NAME.etc2.ktx2`), and is not written yet.
+
+The engine takes the colour curve from the slot a texture goes in, so one
+variant serves a colour map and a data map. `--linear` records that the
+image is data (a normal, roughness or metalness map) in the file itself,
+which matters to other tools reading the same `.ktx2`.
 
 ## macOS
 
@@ -24286,7 +24320,7 @@ Python API, editor, example, test and docs.
 
 ## M8. Rendering depth
 
-What's absent today: no light from off screen, no compressed textures.
+What's absent today: no light from off screen.
 
 - ✅ Temporal AA, and drawing below native: every frame's projection is
   nudged by a fraction of a pixel (a Halton 2,3 walk, `taa::jitter`), and
@@ -24358,7 +24392,30 @@ What's absent today: no light from off screen, no compressed textures.
   become `Depth32Float` (from `Depth24Plus`, which cannot be sampled) to be
   readable at all. Shadows still draw every caster the frustum sees: culling a
   caster by the camera's view would drop a shadow that is still on screen.
-- ⬜ Texture compression (KTX2/Basis) and mesh compression for shipping.
+- ✅ Compressed textures for shipping (`automata-renderer`'s `compressed`,
+  `automata-assets`'s `ktx2`, `automata-cli texture`). `automata-cli texture
+  assets/` writes `rock.bc.ktx2` beside `rock.png`: the pixels pre-cut into
+  BC1 blocks (8 bytes per 4×4 texel) or, when the image has transparency in
+  it, BC3 (16 bytes, its alpha an eight-value ramp of its own), with the mip
+  chain boxed down and cut the same way. Encoding runs on the CPU in
+  `compressed`: each block's endpoint pair is taken from the box around its
+  sixteen colours, from the same box pulled in a sixteenth a side, and from
+  the direction those colours actually spread along (not always a channel —
+  a red-to-green ramp has its spread square to all three), each candidate
+  tried with every texel on its nearest palette entry and the one leaving
+  the least error kept. The same module decodes blocks back to RGBA, which
+  is what the browser build needs: `Image` carries the blocks *and* the
+  pixels, the model, material and sprite uploads give the GPU the blocks
+  where `TEXTURE_COMPRESSION_BC` is there and the pixels where it isn't
+  (WebGL2 has no BC at all), and an image whose source PNG is gone decodes
+  its pixels out of the blocks, so thumbnails, mean colours and collision
+  outlines keep working. `ktx2` reads and writes the container (header, level
+  index, blocks — no data-format descriptor) and refuses
+  Basis-supercompressed files by name rather than misreading them.
+- ⬜ Mesh compression, and the ETC2 and Basis-supercompression families of
+  compressed texture: matching each image to the family its GPU samples
+  (`NAME.etc2.ktx2` beside `NAME.bc.ktx2`) and transcoding ETC1S/UASTC out
+  of a `.ktx2` is what a browser or Android build would gain.
 - ⬜ A render graph: passes declared and reordered in one place instead of
   hand-sequenced.
 - ✅ GPU timing queries per pass (`automata-renderer`'s `timing`). A frame

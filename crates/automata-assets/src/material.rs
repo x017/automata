@@ -617,11 +617,19 @@ fn canonical(path: &Path) -> PathBuf {
 /// Reads an image through the cache (re-read once the file changes).
 fn load_image(path: &Path) -> Result<Arc<Image>, String> {
     let key = canonical(path);
-    let stamp = crate::modified(&key);
-    if stamp.is_none() {
-        return Err("not found".into());
-    }
-    {
+    // A compressed variant beside the image (`crate::ktx2`) is what the GPU
+    // is given; the pixels are still decoded for everything that reads them,
+    // and a shipped project can leave the source image out entirely.
+    let variant = crate::ktx2::variants(&key).into_iter().next();
+    // The later of the two files: re-writing either reads the image again.
+    let stamp = [
+        crate::modified(&key),
+        variant.as_deref().and_then(crate::modified),
+    ]
+    .into_iter()
+    .flatten()
+    .max();
+    if stamp.is_some() {
         let images = IMAGES.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((t, result)) = images.get(&key) {
             if *t == stamp {
@@ -629,10 +637,16 @@ fn load_image(path: &Path) -> Result<Arc<Image>, String> {
             }
         }
     }
+    let blocks = variant.and_then(|variant| crate::ktx2::load(&variant).ok());
+    if stamp.is_none() {
+        return blocks
+            .map(|blocks| Arc::new(Image::compressed(blocks)))
+            .ok_or_else(|| "not found".to_string());
+    }
     let result = std::fs::read(&key)
         .map_err(|e| e.to_string())
         .and_then(|bytes| Image::decode(&bytes))
-        .map(Arc::new);
+        .map(|img| Arc::new(Image { blocks, ..img }));
     IMAGES
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -646,10 +660,18 @@ fn gpu_texture(renderer: &Renderer, img: &Arc<Image>, slot: MapSlot, pixelated: 
     if let Some((_, _, t)) = textures.iter().find(|(k, _, _)| *k == key) {
         return t.clone();
     }
-    let t = if slot.is_color() {
-        renderer.create_texture_rgba_mipmapped(img.width, img.height, &img.rgba, pixelated)
-    } else {
-        renderer.create_data_texture(img.width, img.height, &img.rgba)
+    // The blocks go up whole where the device samples them; anywhere else
+    // (WebGL2, GLES) the pixels do, decoded from the image or from them.
+    let blocks = img
+        .blocks
+        .as_ref()
+        .and_then(|blocks| renderer.create_texture_compressed(blocks, slot.is_color(), pixelated));
+    let t = match blocks {
+        Some(t) => t,
+        None if slot.is_color() => {
+            renderer.create_texture_rgba_mipmapped(img.width, img.height, &img.rgba, pixelated)
+        }
+        None => renderer.create_data_texture(img.width, img.height, &img.rgba),
     };
     textures.push((key, img.clone(), t.clone()));
     t
@@ -681,11 +703,18 @@ pub fn sprite_texture(renderer: &Renderer, path: &str, pixelated: bool) -> Resul
     }
     // Images the cache dropped (changed on disk) let their uploads go.
     textures.retain(|(_, img, _)| Arc::strong_count(img) > 1);
-    let t = if pixelated {
-        renderer.create_texture_rgba_nearest(img.width, img.height, &img.rgba)
-    } else {
-        renderer.create_texture_rgba(img.width, img.height, &img.rgba)
-    };
+    // A sprite is drawn at its own size: one level, clamped at the edges.
+    let t = img
+        .blocks
+        .as_ref()
+        .and_then(|blocks| renderer.create_texture_compressed_clamped(blocks, true, pixelated))
+        .unwrap_or_else(|| {
+            if pixelated {
+                renderer.create_texture_rgba_nearest(img.width, img.height, &img.rgba)
+            } else {
+                renderer.create_texture_rgba(img.width, img.height, &img.rgba)
+            }
+        });
     textures.push((key, img, t.clone()));
     Ok(t)
 }

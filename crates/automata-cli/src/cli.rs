@@ -11,6 +11,7 @@
 //! automata-cli check [PROJECT] [--lang CODE] [--json]
 //! automata-cli schema [COMPONENT] [--list]
 //! automata-cli world bake WORLD.world.ron [--force]
+//! automata-cli texture IMAGE|FOLDER... [--format auto|bc1|bc3] [--linear]
 //! automata-cli --version [--json]
 //! automata-cli stage [PROJECT] [--out DIR]
 //! automata-cli templates path | list
@@ -21,6 +22,9 @@
 //! ```
 
 use std::path::{Path, PathBuf};
+
+use automata_assets::Image;
+use automata_renderer::BlockFormat;
 
 use crate::{BuildConfig, Level, Message, Target};
 
@@ -40,6 +44,7 @@ usage:
   automata-cli check [PROJECT] [--lang CODE] [--json]
   automata-cli schema [COMPONENT] [--list]
   automata-cli world bake WORLD.world.ron [--force]
+  automata-cli texture IMAGE|FOLDER... [--format auto|bc1|bc3] [--linear]
   automata-cli --version [--json]
   automata-cli stage [PROJECT] [--out DIR] [--zip FILE]
   automata-cli steampipe [PROJECT] [--depot N] [--branch B] [--content DIR]
@@ -89,7 +94,7 @@ point_light; `--list`: the component names). `--json` (check, build,
 with a \"protocol\" number saying its shape.";
 
 /// Flags that never take a value (so `check --json PROJECT` keeps PROJECT).
-const SWITCHES: [&str; 5] = ["json", "list", "help", "version", "force"];
+const SWITCHES: [&str; 6] = ["json", "list", "help", "version", "force", "linear"];
 
 struct Args {
     positional: Vec<String>,
@@ -260,6 +265,7 @@ pub fn run(args: impl IntoIterator<Item = String>, program: &str) -> Result<(), 
         "steampipe" => steampipe(&args)?,
         "schema" => schema(&args)?,
         "world" => world(&args)?,
+        "texture" => texture(&args)?,
         "version" => version(json),
         "serve" => serve(&args)?,
         "relay" => relay(&args)?,
@@ -267,6 +273,101 @@ pub fn run(args: impl IntoIterator<Item = String>, program: &str) -> Result<(), 
         "templates" => templates(&args, program)?,
         "help" | "-h" | "--help" => println!("{}", usage(program)),
         other => return Err(format!("unknown command: {other}\n\n{}", usage(program))),
+    }
+    Ok(())
+}
+
+/// `texture IMAGE|FOLDER... [--format auto|bc1|bc3] [--linear]`: writes each
+/// image's compressed variant beside it (`NAME.bc.ktx2`), which is what a
+/// shipping build uploads to the GPU instead of the pixels
+/// ([`automata_assets::ktx2`]). Folders are walked for PNG and JPEG images.
+///
+/// `auto` picks BC3 for an image with any transparency and BC1 otherwise;
+/// `--linear` marks the blocks as data (normal, roughness and metalness maps)
+/// rather than colour. The engine still chooses the curve from the slot a
+/// texture goes in, so one variant serves a colour map and a data map.
+fn texture(args: &Args) -> Result<(), String> {
+    let forced = match args.flag("format").unwrap_or("auto") {
+        "auto" => None,
+        "bc1" => Some(BlockFormat::Bc1),
+        "bc3" => Some(BlockFormat::Bc3),
+        other => {
+            return Err(format!(
+                "unknown --format {other}: auto keeps transparency, bc1 and bc3 force one"
+            ))
+        }
+    };
+    let srgb = args.flag("linear").is_none();
+    let mut images: Vec<PathBuf> = Vec::new();
+    for path in args.positional.iter().skip(1) {
+        let path = absolute(Path::new(path));
+        if path.is_dir() {
+            folder_images(&path, &mut images).map_err(|e| format!("{}: {e}", path.display()))?;
+        } else {
+            images.push(path);
+        }
+    }
+    if images.is_empty() {
+        return Err("no images to compress (usage: texture IMAGE|FOLDER...)".into());
+    }
+    images.sort();
+    let (mut written, mut sources, mut blocks) = (0_u32, 0_u64, 0_u64);
+    for image in &images {
+        let bytes = std::fs::read(image).map_err(|e| format!("{}: {e}", image.display()))?;
+        let decoded = Image::decode(&bytes).map_err(|e| format!("{}: {e}", image.display()))?;
+        let format = forced.unwrap_or_else(|| {
+            // Any texel that isn't opaque needs BC3's alpha channel.
+            if decoded.rgba.chunks_exact(4).any(|px| px[3] != 255) {
+                BlockFormat::Bc3
+            } else {
+                BlockFormat::Bc1
+            }
+        });
+        let level =
+            automata_renderer::encode(format, decoded.width, decoded.height, srgb, &decoded.rgba);
+        // The variant's own file, beside the image.
+        let variant = automata_assets::ktx2::variant_path(image, "bc");
+        std::fs::write(&variant, automata_assets::ktx2::write(&level))
+            .map_err(|e| format!("{}: {e}", variant.display()))?;
+        let source = std::fs::metadata(image).map_or(0, |m| m.len());
+        println!(
+            "wrote {} ({}x{}, {}, {} KiB for {} KiB of image)",
+            variant.display(),
+            decoded.width,
+            decoded.height,
+            format.name(),
+            level.gpu_bytes() / 1024,
+            source / 1024
+        );
+        written += 1;
+        sources += source;
+        blocks += level.gpu_bytes() as u64;
+    }
+    println!(
+        "{written} compressed variant(s): {blocks} bytes of blocks for {sources} bytes of image"
+    );
+    Ok(())
+}
+
+/// Whether `path` names a PNG or JPEG image.
+fn is_image_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            let extension = extension.to_ascii_lowercase();
+            extension == "png" || extension == "jpg" || extension == "jpeg"
+        })
+}
+
+/// Every PNG or JPEG in `folder` and its subfolders, added to `out`.
+fn folder_images(folder: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
+    for item in std::fs::read_dir(folder)? {
+        let path = item?.path();
+        if path.is_dir() {
+            folder_images(&path, out)?;
+        } else if is_image_path(&path) {
+            out.push(path);
+        }
     }
     Ok(())
 }
@@ -727,6 +828,56 @@ mod tests {
 
     fn run_args(args: &[&str]) -> Result<(), String> {
         run(args.iter().map(ToString::to_string), "automata-cli")
+    }
+
+    /// A 2x2 PNG of one opaque colour.
+    const OPAQUE_PNG: &[u8] = &[
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 2, 0, 0, 0, 2, 8, 6,
+        0, 0, 0, 114, 182, 13, 36, 0, 0, 0, 17, 73, 68, 65, 84, 120, 218, 99, 56, 97, 163, 241, 31,
+        132, 25, 96, 12, 0, 76, 252, 8, 173, 179, 181, 125, 209, 0, 0, 0, 0, 73, 69, 78, 68, 174,
+        66, 96, 130,
+    ];
+
+    /// The same 2x2 with one translucent texel.
+    const ALPHA_PNG: &[u8] = &[
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 2, 0, 0, 0, 2, 8, 6,
+        0, 0, 0, 114, 182, 13, 36, 0, 0, 0, 19, 73, 68, 65, 84, 120, 218, 99, 56, 97, 163, 241, 31,
+        136, 27, 24, 160, 140, 255, 0, 72, 6, 8, 46, 75, 34, 184, 27, 0, 0, 0, 0, 73, 69, 78, 68,
+        174, 66, 96, 130,
+    ];
+
+    #[test]
+    fn texture_writes_a_variant_beside_each_image() {
+        let dir = std::env::temp_dir().join(format!("automata-texture-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("maps")).unwrap();
+        std::fs::write(dir.join("rock.png"), OPAQUE_PNG).unwrap();
+        std::fs::write(dir.join("maps/leaf.png"), ALPHA_PNG).unwrap();
+        run_args(&["texture", dir.to_str().unwrap()]).unwrap();
+        let read = |name: &str| {
+            let path = dir.join(name);
+            assert!(path.is_file(), "{} was not written", path.display());
+            automata_assets::ktx2::read(&std::fs::read(path).unwrap()).unwrap()
+        };
+        // Opaque goes to BC1, transparent to BC3, and each carries its mips.
+        let rock = read("rock.bc.ktx2");
+        assert_eq!((rock.width, rock.height), (2, 2));
+        assert_eq!(rock.format, BlockFormat::Bc1);
+        assert!(rock.srgb);
+        assert_eq!(rock.level_count(), 2);
+        let leaf = read("maps/leaf.bc.ktx2");
+        assert_eq!(leaf.format, BlockFormat::Bc3);
+        // A forced format and a data map.
+        let rock = dir.join("rock.png");
+        let rock = rock.to_str().unwrap();
+        run_args(&["texture", rock, "--format", "bc3", "--linear"]).unwrap();
+        let rock = read("rock.bc.ktx2");
+        assert_eq!(rock.format, BlockFormat::Bc3);
+        assert!(!rock.srgb);
+        // Nothing to compress, and a format no GPU here samples.
+        assert!(run_args(&["texture"]).is_err());
+        assert!(run_args(&["texture", "--format", "astc", dir.to_str().unwrap()]).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

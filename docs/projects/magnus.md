@@ -165,7 +165,7 @@ Python API, editor, example, test and docs.
 
 ## M8. Rendering depth
 
-What's absent today: no light from off screen, no compressed textures.
+What's absent today: no light from off screen.
 
 - ✅ Temporal AA, and drawing below native: every frame's projection is
   nudged by a fraction of a pixel (a Halton 2,3 walk, `taa::jitter`), and
@@ -237,7 +237,30 @@ What's absent today: no light from off screen, no compressed textures.
   become `Depth32Float` (from `Depth24Plus`, which cannot be sampled) to be
   readable at all. Shadows still draw every caster the frustum sees: culling a
   caster by the camera's view would drop a shadow that is still on screen.
-- ⬜ Texture compression (KTX2/Basis) and mesh compression for shipping.
+- ✅ Compressed textures for shipping (`automata-renderer`'s `compressed`,
+  `automata-assets`'s `ktx2`, `automata-cli texture`). `automata-cli texture
+  assets/` writes `rock.bc.ktx2` beside `rock.png`: the pixels pre-cut into
+  BC1 blocks (8 bytes per 4×4 texel) or, when the image has transparency in
+  it, BC3 (16 bytes, its alpha an eight-value ramp of its own), with the mip
+  chain boxed down and cut the same way. Encoding runs on the CPU in
+  `compressed`: each block's endpoint pair is taken from the box around its
+  sixteen colours, from the same box pulled in a sixteenth a side, and from
+  the direction those colours actually spread along (not always a channel —
+  a red-to-green ramp has its spread square to all three), each candidate
+  tried with every texel on its nearest palette entry and the one leaving
+  the least error kept. The same module decodes blocks back to RGBA, which
+  is what the browser build needs: `Image` carries the blocks *and* the
+  pixels, the model, material and sprite uploads give the GPU the blocks
+  where `TEXTURE_COMPRESSION_BC` is there and the pixels where it isn't
+  (WebGL2 has no BC at all), and an image whose source PNG is gone decodes
+  its pixels out of the blocks, so thumbnails, mean colours and collision
+  outlines keep working. `ktx2` reads and writes the container (header, level
+  index, blocks — no data-format descriptor) and refuses
+  Basis-supercompressed files by name rather than misreading them.
+- ⬜ Mesh compression, and the ETC2 and Basis-supercompression families of
+  compressed texture: matching each image to the family its GPU samples
+  (`NAME.etc2.ktx2` beside `NAME.bc.ktx2`) and transcoding ETC1S/UASTC out
+  of a `.ktx2` is what a browser or Android build would gain.
 - ⬜ A render graph: passes declared and reordered in one place instead of
   hand-sequenced.
 - ✅ GPU timing queries per pass (`automata-renderer`'s `timing`). A frame
