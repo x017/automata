@@ -177,6 +177,20 @@ def _vec(v, n):
     return t
 
 
+def _rgba(c, what="a colour"):
+    """A colour as four floats: ``(r, g, b)`` gets alpha 1, ``(r, g, b, a)``
+    is kept."""
+    try:
+        t = tuple(map(float, c))
+    except (TypeError, ValueError):
+        raise TypeError(f"{what} is (r, g, b) or (r, g, b, a), not {c!r}") from None
+    if len(t) == 3:
+        return t + (1.0,)
+    if len(t) != 4:
+        raise ValueError(f"{what} is (r, g, b) or (r, g, b, a), not {len(t)} numbers")
+    return t
+
+
 def _vec3_prefix(v):
     """The first three numbers of ``v`` as floats (a ray's origin or
     direction)."""
@@ -5635,7 +5649,7 @@ class Hud:
         """``image`` in screen pixels (``own_scale`` sizes an image drawn at
         its own size, and nine-slice borders and tiles)."""
         item = {"k": "img", "path": str(path), "x": float(x), "y": float(y),
-                "c": list(_vec(color, 4)), "rot": float(rotation)}
+                "c": list(_rgba(color)), "rot": float(rotation)}
         if size is not None:
             item["w"], item["h"] = float(size[0]), float(size[1])
         elif own_scale != 1.0:
@@ -5672,7 +5686,7 @@ class Hud:
     def _rect(self, x, y, width, height, color=(1.0, 1.0, 1.0, 1.0)):
         """``rect`` in screen pixels."""
         self._add({"k": "rect", "x": float(x), "y": float(y), "w": float(width),
-                   "h": float(height), "c": list(_vec(color, 4))})
+                   "h": float(height), "c": list(_rgba(color))})
 
     def text(
         self,
@@ -5717,7 +5731,7 @@ class Hud:
         if not (size > 0 and math.isfinite(size)):
             raise ValueError("text size must be a positive number")
         item = {"k": "text", "text": str(text), "x": float(x), "y": float(y), "size": size,
-                "c": list(_vec(color, 4)), "align": a}
+                "c": list(_rgba(color)), "align": a}
         if font is not None:
             item["font"] = _font_path(font)
         if self._strings is not None:
@@ -5730,7 +5744,7 @@ class Hud:
             if value is True:
                 value = default
             if value is not None and value is not False:
-                item[key] = list(_vec(value, 4))
+                item[key] = list(_rgba(value, key))
         self._add(item)
 
     # -- shapes (HUD units in; tessellated into quads in pixels) --
@@ -5740,7 +5754,7 @@ class Hud:
         eight numbers a quad."""
         if points:
             self._add({"k": "quads", "x": float(x), "y": float(y), "q": points,
-                       "c": list(_vec(color, 4))})
+                       "c": list(_rgba(color))})
 
     def line(self, x1: float, y1: float, x2: float, y2: float,
              color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0),
@@ -6370,8 +6384,8 @@ def _font_path(font):
 class UiTheme:
     """``ctx.ui.theme``: the widgets' colours and text size. Change any
     field, at any time; it applies from the next widget drawn. Colours
-    are RGBA from 0 to 1 as a paint program shows them (sRGB), like every
-    colour given to ``ctx.ui``::
+    are RGB or RGBA from 0 to 1 as a paint program shows them (sRGB), like
+    every colour given to ``ctx.ui`` (without an alpha, it's opaque)::
 
         ctx.ui.theme.accent = (1.0, 0.75, 0.2, 1.0)
         ctx.ui.theme.text_size = 24
@@ -6406,6 +6420,12 @@ class UiTheme:
         #: A ``.ttf`` / ``.otf`` file for every widget's text, relative to
         #: the scene folder (None: the built-in font).
         self.font: str | None = None
+
+    def __setattr__(self, name, value):
+        # (r, g, b) colours get alpha 1, so every widget can read a, too.
+        if name not in ("text_size", "font") and value is not None:
+            value = _rgba(value, f"theme.{name}")
+        object.__setattr__(self, name, value)
 
 
 def _dim(c, k=0.45):
@@ -9780,7 +9800,7 @@ class _LayoutScope:
 
 def _linear(c):
     """An sRGB colour as the linear one the HUD blends with."""
-    r, g, b, a = _vec(c, 4)
+    r, g, b, a = _rgba(c)
 
     def ch(v):
         return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4

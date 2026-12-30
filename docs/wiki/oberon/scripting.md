@@ -222,6 +222,8 @@ for `entity` and `ctx`.
 `ctx.hud` colours go to the renderer as they are, in its linear colour
 space. `ctx.ui` and UI documents take colours as a paint program shows
 them (sRGB). The same numbers look darker on `ctx.ui` than on `ctx.hud`.
+Either takes `(r, g, b)` or `(r, g, b, a)`, from 0 to 1; without an alpha
+it's opaque.
 | `ctx.ui.button("Play", x, y)` and friends | Buttons, labels, toggles, sliders, progress bars, panels and images ([Game UI](#game-ui)) |
 | `ctx.scene["Name"]` | Another entity by name (raises `KeyError` if missing) |
 | `ctx.scene.find("Name")` | The same, but returns `None` if missing |
@@ -396,8 +398,9 @@ Rules that apply to every widget:
   drags move sliders.
 
 `ctx.ui.theme` holds the colours. The default is monochrome, like Oberon:
-paper-white text and fills on dark, translucent panels. Colours are RGBA
-from 0 to 1, as a paint program shows them. Change any of them at any time:
+paper-white text and fills on dark, translucent panels. Colours are RGB or
+RGBA from 0 to 1, as a paint program shows them (RGB is opaque). Change any
+of them at any time:
 
 ```python
 ctx.ui.theme.accent = (1.0, 0.75, 0.2, 1.0)   # fills: sliders, bars, toggles

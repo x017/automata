@@ -3087,6 +3087,12 @@ fn parse_write(w: &Json) -> Option<EntityWrite> {
     })
 }
 
+/// A HUD colour: `[r, g, b, a]`, or `[r, g, b]` (opaque).
+fn rgba(v: &Json) -> Option<[f32; 4]> {
+    v.as_floats::<4>()
+        .or_else(|| v.as_floats::<3>().map(|[r, g, b]| [r, g, b, 1.0]))
+}
+
 #[allow(clippy::cast_possible_truncation)]
 fn num(v: &Json) -> Option<f32> {
     match v {
@@ -3215,8 +3221,8 @@ fn parse_hud(v: &Json) -> Option<HudItem> {
                 .and_then(Json::as_str)
                 .and_then(automata_renderer::TextAlign::parse)
                 .unwrap_or_default(),
-            shadow: v.get("shadow").and_then(Json::as_floats::<4>),
-            outline: v.get("outline").and_then(Json::as_floats::<4>),
+            shadow: v.get("shadow").and_then(rgba),
+            outline: v.get("outline").and_then(rgba),
             font: v.get("font").and_then(Json::as_str).map(str::to_string),
             fallback: v.get("fallback").and_then(Json::as_str).map(str::to_string),
         },
@@ -3228,10 +3234,7 @@ fn parse_hud(v: &Json) -> Option<HudItem> {
         y: field("y")?,
         size: field("w").zip(field("h")).map(|(w, h)| [w, h]),
         own_scale: field("s").filter(|s| *s > 0.0).unwrap_or(1.0),
-        color: v
-            .get("c")
-            .and_then(Json::as_floats::<4>)
-            .unwrap_or([1.0; 4]),
+        color: v.get("c").and_then(rgba).unwrap_or([1.0; 4]),
         rotation: field("rot").unwrap_or(0.0),
         style: automata_renderer::ImageStyle {
             fit: v
@@ -4382,6 +4385,25 @@ mod tests {
             "{:?}",
             hud[1].kind
         );
+    }
+
+    #[test]
+    fn hud_colours_cross_the_bridge_with_or_without_alpha() {
+        let msg = parse_msg(
+            r#"{"op":"frame","frame":1,"writes":[],"hud":[{"k":"text","text":"a","x":0,"y":0,"c":[1,0,0],"shadow":[0,0,1]},{"k":"text","text":"b","x":0,"y":0,"c":[0,1,0,0.5]},{"k":"rect","x":0,"y":0,"w":4,"h":4,"c":[0.2,0.4,0.6]}]}"#,
+        );
+        let Some(BridgeMsg::Frame(FrameReply { hud, .. })) = msg else {
+            panic!("frame expected: {msg:?}");
+        };
+        assert_eq!(hud[0].color, [1.0, 0.0, 0.0, 1.0], "rgb text is opaque red");
+        let blue = Some([0.0, 0.0, 1.0, 1.0]);
+        assert!(
+            matches!(hud[0].kind, HudKind::Text { shadow, .. } if shadow == blue),
+            "{:?}",
+            hud[0].kind
+        );
+        assert_eq!(hud[1].color, [0.0, 1.0, 0.0, 0.5], "rgba is kept");
+        assert_eq!(hud[2].color, [0.2, 0.4, 0.6, 1.0], "rgb rectangles too");
     }
 
     #[test]

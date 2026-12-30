@@ -208,3 +208,47 @@ def test_mouse_position_and_slider_validation():
     host = api.ScriptHost(Backend(), keys)
     with pytest.raises(ValueError):
         host.ctx.ui.slider(0, 0, 0, min=1, max=1)
+
+
+RGB = """
+RED, GREEN = (1.0, 0.0, 0.0), (0.0, 1.0, 0.0, 0.5)
+
+def update(entity, ctx):
+    ctx.hud.text("hud", 10, 10, color=RED, shadow=RED, outline=RED)
+    ctx.hud.rect(10, 40, 20, 20, color=RED)
+    ctx.hud.image("builtin:circle", 10, 70, color=RED)
+    ctx.hud.text("rgba", 10, 100, color=GREEN)
+    ctx.ui.label("label", 100, 10, color=RED)
+    ctx.ui.progress(0.5, 100, 40, color=RED)
+    ctx.ui.theme.button = RED
+    ctx.ui.button("button", 100, 80)
+    canvas = ctx.ui.canvas(100, 100, 300, 10)
+    canvas.text("canvas", 5, 5, color=RED)
+    canvas.color = RED
+    canvas.rect(5, 30, 20, 20)
+"""
+
+
+def test_colours_take_rgb_as_well_as_rgba(tmp_path):
+    rig = Rig(tmp_path, RGB)
+    hud = rig.step().hud
+    red, green = [1.0, 0.0, 0.0, 1.0], [0.0, 1.0, 0.0, 0.5]
+
+    def text(label):
+        return next(i for i in hud if i["k"] == "text" and i["text"] == label)
+    hud_text = text("hud")
+    assert hud_text["c"] == hud_text["shadow"] == hud_text["outline"] == red
+    assert text("rgba")["c"] == green, "an alpha that's given is kept"
+    for label in ("label", "canvas"):
+        assert text(label)["c"] == red, label
+    # The HUD's rectangle and image, the bar's fill, the button and the
+    # canvas rectangle: each opaque red among the items.
+    fills = [i["c"] for i in hud if i["k"] in ("rect", "img")]
+    assert fills.count(red) >= 5, fills
+    assert rig.host.ctx.ui.theme.button == (1.0, 0.0, 0.0, 1.0)
+
+
+def test_a_colour_that_isnt_three_or_four_numbers_says_so(tmp_path):
+    rig = Rig(tmp_path, 'def update(entity, ctx):\n    ctx.hud.text("x", 0, 0, color=(1, 0))\n')
+    with pytest.raises(ValueError, match=r"\(r, g, b\) or \(r, g, b, a\)"):
+        rig.step()
