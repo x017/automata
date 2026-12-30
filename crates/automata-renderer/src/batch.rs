@@ -55,7 +55,7 @@ pub(crate) const INSTANCE_SIZE: u64 = std::mem::size_of::<Instance>() as u64;
 const fn column(location: u32, column: u32) -> wgpu::VertexAttribute {
     wgpu::VertexAttribute {
         format: wgpu::VertexFormat::Float32x4,
-        offset: column * 16,
+        offset: u64::from(column) * 16,
         shader_location: location,
     }
 }
