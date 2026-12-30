@@ -50,12 +50,13 @@ impl Instance {
 /// Bytes per [`Instance`].
 pub(crate) const INSTANCE_SIZE: u64 = std::mem::size_of::<Instance>() as u64;
 
-/// One 4x4 matrix column of an instance: `column` columns into the struct,
-/// read as vertex attribute `location`.
-const fn column(location: u32, column: u32) -> wgpu::VertexAttribute {
+/// One 4x4 matrix column of an instance: `column` columns into the struct
+/// (a byte offset is a 64-bit buffer address), read as vertex attribute
+/// `location`.
+const fn column(location: u32, column: u64) -> wgpu::VertexAttribute {
     wgpu::VertexAttribute {
         format: wgpu::VertexFormat::Float32x4,
-        offset: u64::from(column) * 16,
+        offset: column * 16,
         shader_location: location,
     }
 }
