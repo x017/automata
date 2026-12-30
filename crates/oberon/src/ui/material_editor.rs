@@ -1433,6 +1433,7 @@ mod tests {
             width: 2,
             height: 1,
             rgba: vec![255, 0, 0, 255, 0, 0, 255, 255],
+            blocks: None,
         };
         let t = thumbnail(&img, 4);
         assert_eq!(t.len(), 4 * 4 * 4);

@@ -151,7 +151,7 @@ engine for basic platform chores.</p>
 opposed to the workflow ones above. Each still ships whole: engine code,
 Python API, editor, example, test and docs.</p>
 <h2 id="m8-rendering-depth">M8. Rendering depth<a class="anchor" href="#m8-rendering-depth" aria-label="Link to this section">#</a></h2>
-<p>What's absent today: no light from off screen, no compressed textures.</p>
+<p>What's absent today: no light from off screen.</p>
 <ul><li>✅ Temporal AA, and drawing below native: every frame's projection is
 nudged by a fraction of a pixel (a Halton 2,3 walk, <code>taa::jitter</code>), and
 the resolve in <code>taa</code> mixes each pixel with what it showed last frame —
@@ -215,7 +215,29 @@ the margin grows with
 distance, because the depth is a frame old. The forward path's depth had to
 become <code>Depth32Float</code> (from <code>Depth24Plus</code>, which cannot be sampled) to be
 readable at all. Shadows still draw every caster the frustum sees: culling a
-caster by the camera's view would drop a shadow that is still on screen.</li><li>⬜ Texture compression (KTX2/Basis) and mesh compression for shipping.</li><li>⬜ A render graph: passes declared and reordered in one place instead of
+caster by the camera's view would drop a shadow that is still on screen.</li><li>✅ Compressed textures for shipping (<code>automata-renderer</code>'s <code>compressed</code>,
+<code>automata-assets</code>'s <code>ktx2</code>, <code>automata-cli texture</code>). `automata-cli texture
+assets/<code>writes</code>rock.bc.ktx2<code>beside</code>rock.png`: the pixels pre-cut into
+BC1 blocks (8 bytes per 4×4 texel) or, when the image has transparency in
+it, BC3 (16 bytes, its alpha an eight-value ramp of its own), with the mip
+chain boxed down and cut the same way. Encoding runs on the CPU in
+<code>compressed</code>: each block's endpoint pair is taken from the box around its
+sixteen colours, from the same box pulled in a sixteenth a side, and from
+the direction those colours actually spread along (not always a channel —
+a red-to-green ramp has its spread square to all three), each candidate
+tried with every texel on its nearest palette entry and the one leaving
+the least error kept. The same module decodes blocks back to RGBA, which
+is what the browser build needs: <code>Image</code> carries the blocks <em>and</em> the
+pixels, the model, material and sprite uploads give the GPU the blocks
+where <code>TEXTURE_COMPRESSION_BC</code> is there and the pixels where it isn't
+(WebGL2 has no BC at all), and an image whose source PNG is gone decodes
+its pixels out of the blocks, so thumbnails, mean colours and collision
+outlines keep working. <code>ktx2</code> reads and writes the container (header, level
+index, blocks — no data-format descriptor) and refuses
+Basis-supercompressed files by name rather than misreading them.</li><li>⬜ Mesh compression, and the ETC2 and Basis-supercompression families of
+compressed texture: matching each image to the family its GPU samples
+(<code>NAME.etc2.ktx2</code> beside <code>NAME.bc.ktx2</code>) and transcoding ETC1S/UASTC out
+of a <code>.ktx2</code> is what a browser or Android build would gain.</li><li>⬜ A render graph: passes declared and reordered in one place instead of
 hand-sequenced.</li><li>✅ GPU timing queries per pass (<code>automata-renderer</code>'s <code>timing</code>). A frame
 writes a timestamp before its first pass and after each group — Shadows,
 Sky map, Point shadows, Scene — resolves them into a buffer and starts an

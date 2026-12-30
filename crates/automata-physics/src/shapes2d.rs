@@ -611,6 +611,7 @@ mod tests {
             width: w,
             height: h,
             rgba,
+            blocks: None,
         };
         let opts = ImageOutline {
             columns: 2,

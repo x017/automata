@@ -15,6 +15,7 @@ mod camera;
 pub mod camera_aim;
 mod cluster;
 mod composite;
+mod compressed;
 mod context;
 mod culling;
 mod draw;
@@ -48,6 +49,7 @@ mod weather;
 
 pub use camera::{Camera2D, Camera3D};
 pub use camera_aim::{GroupFraming, GroupTarget, PickStep, TargetPick};
+pub use compressed::{encode, mip_count, BlockFormat, CompressedImage};
 pub use context::{probe_gpu, GpuSummary, RenderContext};
 pub use draw::{DrawList, MeshLod, Sprite};
 pub use environment::{Environment, PostEffects, Tonemapping};

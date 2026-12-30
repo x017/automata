@@ -197,6 +197,7 @@ automata-cli build my_game --target server  # a headless dedicated server (Linux
 automata-cli serve my_game                  # play the web build in your browser
 automata-cli relay                          # a relay for join codes (port 7778)
 automata-cli world bake land.world.ron      # far stand-ins for a streamed world
+automata-cli texture assets/                # compressed variants of every image
 ```
 
 `check` and `build` take `--json` for scripts and CI: one JSON object on
@@ -219,6 +220,39 @@ the ones left out, plus `game.json`. It doesn't need a template. Use it to
 look at what gets shipped, or to package the game yourself. `--zip FILE`
 also zips that folder: that `game.zip` is what a web build holds. The same
 files always give the same zip, byte for byte.
+
+### Compressed textures
+
+A graphics card samples compressed textures directly, and a colour map that
+is 16 MB of RGBA pixels is 2 MB of blocks. `automata-cli texture` writes the
+blocks beside each image:
+
+```bash
+automata-cli texture assets/                 # every PNG and JPEG under assets/
+automata-cli texture rock.png --format bc3   # force BC3 (keeps alpha)
+automata-cli texture normal_map.png --linear # a data map, not colour
+```
+
+It writes `rock.bc.ktx2` beside `rock.png`: BC1 (8 bytes per 4×4 texel
+block) for an image that is fully opaque, BC3 (16 bytes, with its own alpha
+ramp) for one that isn't, unless `--format` picks one — with the mip chain
+already cut, so the GPU is handed the file as it is. Builds pick the variant
+up on their own: the engine looks for `NAME.bc.ktx2` beside every image it
+loads, and on a desktop or phone GPU the blocks go up whole. The image
+itself is only decoded when something asks for pixels — the editor's
+thumbnails, a glowing material's mean brightness, a 2D collision outline —
+and those pixels come out of the blocks when the source image isn't there,
+so a shipping build can leave the PNGs out.
+
+The browser is the exception: WebGL2 has no BC formats at all, so a web
+build decodes the pixels from the variant and uploads those, exactly as it
+did before. ETC2, which WebGL2 does have, is the next family the variants
+will carry (`NAME.etc2.ktx2`), and is not written yet.
+
+The engine takes the colour curve from the slot a texture goes in, so one
+variant serves a colour map and a data map. `--linear` records that the
+image is data (a normal, roughness or metalness map) in the file itself,
+which matters to other tools reading the same `.ktx2`.
 
 ## macOS
 

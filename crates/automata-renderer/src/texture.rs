@@ -182,7 +182,7 @@ impl Texture {
                 },
             );
             if mip + 1 < levels {
-                (level, w, h) = downsample(&level, w, h);
+                (level, w, h) = crate::compressed::downsample(&level, w, h);
             }
         }
         // Pixelated textures (palette atlases, pixel art) keep hard texel
@@ -213,6 +213,99 @@ impl Texture {
                 texture,
                 sampler,
                 size: (width, height),
+            }),
+        }
+    }
+
+    /// Creates a texture from [`crate::BlockFormat`] blocks: each level is
+    /// written as the file stores it, nothing decoded.
+    ///
+    /// `srgb` picks the colour space the *slot* wants (the same blocks serve
+    /// either), `repeat` tiles the texture (`false` clamps at the edges, as
+    /// sprites do), and `pixelated` keeps hard texel edges up close.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `image` has no levels, or a level that isn't the size its
+    /// format calls for ([`crate::CompressedImage::is_consistent`]).
+    #[must_use]
+    pub(crate) fn from_blocks(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        image: &crate::CompressedImage,
+        srgb: bool,
+        repeat: bool,
+        pixelated: bool,
+    ) -> Self {
+        assert!(
+            image.is_consistent(),
+            "{} texture levels must match their format",
+            image.format.name()
+        );
+        let format = image.format.wgpu(srgb);
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("compressed texture"),
+            size: wgpu::Extent3d {
+                width: image.width,
+                height: image.height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: image.level_count(),
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        for (level, data) in image.levels.iter().enumerate() {
+            let mip = level.try_into().unwrap_or(u32::MAX);
+            let (width, height) = image.level_size(mip);
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &texture,
+                    mip_level: mip,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                data,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(image.format.bytes_per_row(width)),
+                    rows_per_image: Some(height.div_ceil(4)),
+                },
+                wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+        let address = if repeat {
+            wgpu::AddressMode::Repeat
+        } else {
+            wgpu::AddressMode::ClampToEdge
+        };
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("compressed sampler"),
+            address_mode_u: address,
+            address_mode_v: address,
+            address_mode_w: address,
+            mag_filter: if pixelated {
+                wgpu::FilterMode::Nearest
+            } else {
+                wgpu::FilterMode::Linear
+            },
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            anisotropy_clamp: if pixelated || !srgb { 1 } else { 8 },
+            ..wgpu::SamplerDescriptor::default()
+        });
+        Self {
+            inner: Arc::new(TextureInner {
+                view: texture.create_view(&wgpu::TextureViewDescriptor::default()),
+                texture,
+                sampler,
+                size: (image.width, image.height),
             }),
         }
     }
@@ -248,39 +341,9 @@ impl Texture {
 
 /// Halves an RGBA8 image (2×2 box filter; odd edges repeat the last
 /// texel). Returns the new pixels and size.
-fn downsample(src: &[u8], w: u32, h: u32) -> (Vec<u8>, u32, u32) {
-    let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
-    let mut out = vec![0_u8; (nw * nh * 4) as usize];
-    let at = |x: u32, y: u32, c: u32| {
-        u32::from(src[((y.min(h - 1) * w + x.min(w - 1)) * 4 + c) as usize])
-    };
-    for y in 0..nh {
-        for x in 0..nw {
-            for c in 0..4 {
-                let (sx, sy) = (x * 2, y * 2);
-                let sum =
-                    at(sx, sy, c) + at(sx + 1, sy, c) + at(sx, sy + 1, c) + at(sx + 1, sy + 1, c);
-                out[((y * nw + x) * 4 + c) as usize] =
-                    u8::try_from((sum + 2) / 4).unwrap_or(u8::MAX);
-            }
-        }
-    }
-    (out, nw, nh)
-}
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn downsampling_averages_and_handles_odd_sizes() {
-        // 2x1: black and white average to grey in a 1x1 level.
-        let src = [0, 0, 0, 255, 255, 255, 255, 255];
-        let (out, w, h) = downsample(&src, 2, 1);
-        assert_eq!((w, h), (1, 1));
-        assert_eq!(out, [128, 128, 128, 255]);
-        // 3x3 shrinks to 1x1 without reading out of bounds.
-        let (out, w, h) = downsample(&[7; 36], 3, 3);
-        assert_eq!((w, h, out), (1, 1, vec![7; 4]));
-    }
 }

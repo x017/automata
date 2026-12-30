@@ -186,7 +186,8 @@ automata-cli build my_game --target all     # or linux / windows / macos / andro
 automata-cli build my_game --target server  # a headless dedicated server (Linux)
 automata-cli serve my_game                  # play the web build in your browser
 automata-cli relay                          # a relay for join codes (port 7778)
-automata-cli world bake land.world.ron      # far stand-ins for a streamed world</code></pre></div>
+automata-cli world bake land.world.ron      # far stand-ins for a streamed world
+automata-cli texture assets/                # compressed variants of every image</code></pre></div>
 <p><code>check</code> and <code>build</code> take <code>--json</code> for scripts and CI: one JSON object on
 stdout, with each problem's file and entity, and each target's result. See
 <a href="tools-and-json.html">Tools, JSON &amp; headless runs</a>.</p>
@@ -201,6 +202,31 @@ the ones left out, plus <code>game.json</code>. It doesn't need a template. Use 
 look at what gets shipped, or to package the game yourself. <code>--zip FILE</code>
 also zips that folder: that <code>game.zip</code> is what a web build holds. The same
 files always give the same zip, byte for byte.</p>
+<h3 id="compressed-textures">Compressed textures<a class="anchor" href="#compressed-textures" aria-label="Link to this section">#</a></h3>
+<p>A graphics card samples compressed textures directly, and a colour map that
+is 16 MB of RGBA pixels is 2 MB of blocks. <code>automata-cli texture</code> writes the
+blocks beside each image:</p>
+<div class="codeblock" data-lang="bash"><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code>automata-cli texture assets/                 # every PNG and JPEG under assets/
+automata-cli texture rock.png --format bc3   # force BC3 (keeps alpha)
+automata-cli texture normal_map.png --linear # a data map, not colour</code></pre></div>
+<p>It writes <code>rock.bc.ktx2</code> beside <code>rock.png</code>: BC1 (8 bytes per 4×4 texel
+block) for an image that is fully opaque, BC3 (16 bytes, with its own alpha
+ramp) for one that isn't, unless <code>--format</code> picks one — with the mip chain
+already cut, so the GPU is handed the file as it is. Builds pick the variant
+up on their own: the engine looks for <code>NAME.bc.ktx2</code> beside every image it
+loads, and on a desktop or phone GPU the blocks go up whole. The image
+itself is only decoded when something asks for pixels — the editor's
+thumbnails, a glowing material's mean brightness, a 2D collision outline —
+and those pixels come out of the blocks when the source image isn't there,
+so a shipping build can leave the PNGs out.</p>
+<p>The browser is the exception: WebGL2 has no BC formats at all, so a web
+build decodes the pixels from the variant and uploads those, exactly as it
+did before. ETC2, which WebGL2 does have, is the next family the variants
+will carry (<code>NAME.etc2.ktx2</code>), and is not written yet.</p>
+<p>The engine takes the colour curve from the slot a texture goes in, so one
+variant serves a colour map and a data map. <code>--linear</code> records that the
+image is data (a normal, roughness or metalness map) in the file itself,
+which matters to other tools reading the same <code>.ktx2</code>.</p>
 <h2 id="macos">macOS<a class="anchor" href="#macos" aria-label="Link to this section">#</a></h2>
 <p><strong>Build ▸ Build for macOS</strong> (or <code>automata-cli build --target macos</code>)
 writes <code>build/macos/&lt;name&gt;.app</code>. You can build it on Linux or Windows too.
@@ -458,7 +484,7 @@ the same <code>automata.player</code> the other platforms use. More in
     <footer class="pager"><a class="prev" href="editor-workflow.html"><small>Previous</small>Editor workflow</a><a class="next" href="steam.html"><small>Next</small>Steam</a></footer>
     <p class="edit"><a href="https://github.com/x017/automata/edit/main/docs/wiki/oberon/exporting.md" rel="noopener">Edit this page on GitHub</a></p>
   </main>
-  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#build-from-oberon">Build from Oberon</a></li><li class="l2"><a href="#export-templates">Export templates</a></li><li class="l2"><a href="#build-from-the-command-line">Build from the command line</a></li><li class="l2"><a href="#macos">macOS</a></li><li class="l3"><a href="#signing-and-notarisation">Signing and notarisation</a></li><li class="l2"><a href="#android">Android</a></li><li class="l3"><a href="#signing">Signing</a></li><li class="l2"><a href="#web">Web</a></li><li class="l2"><a href="#dedicated-server">Dedicated server</a></li><li class="l2"><a href="#steam">Steam</a></li><li class="l2"><a href="#running-an-exported-game">Running an exported game</a></li><li class="l2"><a href="#how-it-works">How it works</a></li></ul></nav></aside>
+  <aside class="aside"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#build-from-oberon">Build from Oberon</a></li><li class="l2"><a href="#export-templates">Export templates</a></li><li class="l2"><a href="#build-from-the-command-line">Build from the command line</a></li><li class="l3"><a href="#compressed-textures">Compressed textures</a></li><li class="l2"><a href="#macos">macOS</a></li><li class="l3"><a href="#signing-and-notarisation">Signing and notarisation</a></li><li class="l2"><a href="#android">Android</a></li><li class="l3"><a href="#signing">Signing</a></li><li class="l2"><a href="#web">Web</a></li><li class="l2"><a href="#dedicated-server">Dedicated server</a></li><li class="l2"><a href="#steam">Steam</a></li><li class="l2"><a href="#running-an-exported-game">Running an exported game</a></li><li class="l2"><a href="#how-it-works">How it works</a></li></ul></nav></aside>
 </div>
 </body>
 </html>
