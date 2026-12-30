@@ -338,4 +338,3 @@ impl Texture {
         Arc::as_ptr(&self.inner) as usize
     }
 }
-

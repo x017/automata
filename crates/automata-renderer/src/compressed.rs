@@ -545,7 +545,11 @@ fn palette(c0: u16, c1: u16, four: bool) -> [[u8; 3]; 4] {
                 .try_into()
                 .unwrap_or(0)
         };
-        [channel(a[0], b[0]), channel(a[1], b[1]), channel(a[2], b[2])]
+        [
+            channel(a[0], b[0]),
+            channel(a[1], b[1]),
+            channel(a[2], b[2]),
+        ]
     };
     if four || c0 > c1 {
         [a, b, mix(2, 1), mix(1, 2)]
@@ -625,7 +629,11 @@ fn rgb565(value: u16) -> [u8; 3] {
     let r = u8::try_from((value >> 11) & 0x1F).unwrap_or(0);
     let g = u8::try_from((value >> 5) & 0x3F).unwrap_or(0);
     let b = u8::try_from(value & 0x1F).unwrap_or(0);
-    [(r << 3) | (r >> 2), (g << 2) | (g >> 4), (b << 3) | (b >> 2)]
+    [
+        (r << 3) | (r >> 2),
+        (g << 2) | (g >> 4),
+        (b << 3) | (b >> 2),
+    ]
 }
 
 #[cfg(test)]
@@ -801,7 +809,12 @@ mod tests {
         // Channels that vary at different rates, the way a photograph's do.
         let (mean, worst) = gradient_error(|x, y| {
             let byte = |value: u32| u8::try_from(value % 256).unwrap_or(0);
-            [byte(x * 8 + y * 4), byte(x * 3 + y * 11), byte(x * 7 + y * 2), 255]
+            [
+                byte(x * 8 + y * 4),
+                byte(x * 3 + y * 11),
+                byte(x * 7 + y * 2),
+                255,
+            ]
         });
         assert!(mean <= 8, "mean channel error {mean}");
         assert!(worst <= 32, "worst channel error {worst}");
