@@ -423,20 +423,17 @@ pub fn record_draw_list(world: &SceneWorld, draw: &mut DrawList) {
         }
         let model = global.matrix();
         let key = entity.to_bits().get();
-        match scatter {
-            // A scattered model draws at every spot it's scattered to
-            // instead, each with its own previous placement.
-            Some(scatter) => {
-                for (i, spot) in scatter.placements_on(model, &ground).iter().enumerate() {
-                    let placed = model * *spot;
-                    let prev = draw.track_motion(scatter_key(key, i), placed);
-                    record_parts(draw, renderer, placed, prev);
-                }
+        // A scattered model draws at every spot it's scattered to instead,
+        // each with its own previous placement.
+        if let Some(scatter) = scatter {
+            for (i, spot) in scatter.placements_on(model, &ground).iter().enumerate() {
+                let placed = model * *spot;
+                let prev = draw.track_motion(scatter_key(key, i), placed);
+                record_parts(draw, renderer, placed, prev);
             }
-            None => {
-                let prev = draw.track_motion(key, model);
-                record_parts(draw, renderer, model, prev);
-            }
+        } else {
+            let prev = draw.track_motion(key, model);
+            record_parts(draw, renderer, model, prev);
         }
     }
     crate::terrain::record_terrains(world, draw);
