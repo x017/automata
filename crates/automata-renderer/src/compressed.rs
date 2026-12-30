@@ -344,9 +344,11 @@ fn encode_level(format: BlockFormat, width: u32, height: u32, rgba: &[u8]) -> Ve
             }
             match format {
                 BlockFormat::Bc1 => out.extend_from_slice(&encode_colour(&block, false)),
+                // BC3 keeps its alpha half first, the colour second: what
+                // `decode` reads back.
                 BlockFormat::Bc3 => {
-                    out.extend_from_slice(&encode_colour(&block, true));
                     out.extend_from_slice(&encode_alpha(&block));
+                    out.extend_from_slice(&encode_colour(&block, true));
                 }
             }
         }
@@ -423,7 +425,9 @@ fn axis_endpoints(block: &[u8; 64], inset: f32) -> Option<([u8; 3], [u8; 3])> {
         return None;
     }
     let at = |t: f32| -> [u8; 3] {
-        std::array::from_fn(|c| ((mean[c] + axis[c] * t).round().clamp(0.0, 255.0)) as u8)
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // clamped byte
+        let channel = |c: usize| (mean[c] + axis[c] * t).round().clamp(0.0, 255.0) as u8;
+        std::array::from_fn(channel)
     };
     let pull_in = span * inset;
     Some((at(low + pull_in), at(high - pull_in)))
@@ -714,14 +718,19 @@ mod tests {
 
     #[test]
     fn a_bc3_alpha_block_decodes_its_endpoints() {
+        // The alpha half comes first; the colour half is black here.
+        let block = |alpha: [u8; 8]| {
+            let mut all = [0_u8; 16];
+            all[..8].copy_from_slice(&alpha);
+            all
+        };
         // a0 = a1 = 255: the six-value mode, where index 7 is 255.
-        let block = [255_u8, 255, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF];
-        let pixels = BlockFormat::Bc3.decode(&block, 4, 4);
+        let opaque = block([255, 255, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
+        let pixels = BlockFormat::Bc3.decode(&opaque, 4, 4);
         assert!(pixels.chunks_exact(4).all(|px| px[3] == 255));
         // a0 = 255, a1 = 0: texel 0's index is 1 (a1, transparent) and the
         // fifteen after it are 0 (a0, opaque).
-        let block = [255_u8, 0, 0x01, 0, 0, 0, 0, 0];
-        let pixels = BlockFormat::Bc3.decode(&block, 4, 4);
+        let pixels = BlockFormat::Bc3.decode(&block([255, 0, 0x01, 0, 0, 0, 0, 0]), 4, 4);
         assert_eq!(pixels[3], 0, "alpha of the first texel");
         assert_eq!(pixels[7], 255, "alpha of the second");
     }
@@ -822,14 +831,20 @@ mod tests {
             .flat_map(|texel| [40_u8, 80, 120, alphas[texel % 4]])
             .collect();
         let image = encode(BlockFormat::Bc3, 4, 4, false, &rgba);
+        // BC3 stores the alpha half of a block first: a0 = 255, a1 = 0 here.
+        assert_eq!(&image.levels[0][..2], &[255, 0]);
         let back = image.pixels();
         for (texel, (source, decoded)) in rgba.chunks_exact(4).zip(back.chunks_exact(4)).enumerate()
         {
             assert!(
                 source[3].abs_diff(decoded[3]) <= 16,
-                "texel {texel}: {} became {}",
+                "texel {texel}: alpha {} became {}",
                 source[3],
                 decoded[3]
+            );
+            assert!(
+                (0..3).all(|c| source[c].abs_diff(decoded[c]) <= 24),
+                "texel {texel}: colour {source:?} became {decoded:?}"
             );
         }
         assert_eq!(back[3], 0, "a fully transparent texel");
