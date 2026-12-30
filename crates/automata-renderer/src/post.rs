@@ -587,7 +587,8 @@ impl PostTargets {
 
     /// The motion vectors, as a view to draw into.
     pub(crate) fn velocity_target(&self) -> wgpu::TextureView {
-        self.velocity.create_view(&wgpu::TextureViewDescriptor::default())
+        self.velocity
+            .create_view(&wgpu::TextureViewDescriptor::default())
     }
 
     fn bloom_mip(&self, level: u32) -> wgpu::TextureView {

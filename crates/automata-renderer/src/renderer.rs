@@ -2597,7 +2597,9 @@ impl Renderer {
         targets: &crate::post::PostTargets,
     ) {
         let target = targets.velocity_target();
-        let depth = targets.depth.create_view(&wgpu::TextureViewDescriptor::default());
+        let depth = targets
+            .depth
+            .create_view(&wgpu::TextureViewDescriptor::default());
         // The first frame (and the one after a resize or a camera cut) has no
         // history to resolve against: the projection twice writes near-zero
         // vectors, which the resolve reads as "use depth".

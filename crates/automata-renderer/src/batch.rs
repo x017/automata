@@ -268,7 +268,9 @@ pub(crate) fn batch(
             ));
             groups.len() - 1
         });
-        groups[slot].1.push(Instance::new(&draw.model, &draw.prev_model, seen.fade));
+        groups[slot]
+            .1
+            .push(Instance::new(&draw.model, &draw.prev_model, seen.fade));
     }
     // Solid first; see-through after, in the order they were drawn.
     groups.sort_by_key(|(b, _)| b.transparent);

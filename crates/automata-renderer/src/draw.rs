@@ -144,13 +144,7 @@ impl DrawList {
     /// [`DrawList::mesh`] says "static" by giving `model` twice: its pixels
     /// then move only as the camera does, which is what depth reprojection
     /// finds anyway.
-    pub fn mesh_moving(
-        &mut self,
-        mesh: &Mesh,
-        model: Mat4,
-        prev_model: Mat4,
-        material: &Material,
-    ) {
+    pub fn mesh_moving(&mut self, mesh: &Mesh, model: Mat4, prev_model: Mat4, material: &Material) {
         self.meshes.push(MeshDraw {
             mesh: mesh.clone(),
             model,
@@ -396,7 +390,8 @@ impl DrawList {
         // vectors are measured against. A key that isn't drawn this frame has
         // no motion to measure next time, so the two maps stay the size of the
         // scene rather than of everything ever drawn.
-        self.motion_prev.retain(|key, _| self.motion_now.contains_key(key));
+        self.motion_prev
+            .retain(|key, _| self.motion_now.contains_key(key));
         std::mem::swap(&mut self.motion_prev, &mut self.motion_now);
         self.motion_now.clear();
         // The clear color intentionally persists across frames.
@@ -594,7 +589,10 @@ mod tests {
     #[test]
     fn motion_tracking_remembers_what_was_there_last_frame() {
         let mut draw = DrawList::new();
-        let (a, b) = (Mat4::from_translation(Vec2::ZERO.extend(1.0)), Mat4::IDENTITY);
+        let (a, b) = (
+            Mat4::from_translation(Vec2::ZERO.extend(1.0)),
+            Mat4::IDENTITY,
+        );
         // The first frame has nothing to compare against: no motion.
         assert_eq!(draw.track_motion(7, a), a);
         assert_eq!(draw.track_motion(8, b), b);
