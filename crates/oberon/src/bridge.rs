@@ -3086,7 +3086,8 @@ fn parse_write(w: &Json) -> Option<EntityWrite> {
 
 /// A HUD colour: `[r, g, b, a]`, or `[r, g, b]` (opaque).
 fn rgba(v: &Json) -> Option<[f32; 4]> {
-    v.as_floats::<4>().or_else(|| v.as_floats::<3>().map(|[r, g, b]| [r, g, b, 1.0]))
+    v.as_floats::<4>()
+        .or_else(|| v.as_floats::<3>().map(|[r, g, b]| [r, g, b, 1.0]))
 }
 
 #[allow(clippy::cast_possible_truncation)]
