@@ -161,7 +161,7 @@ impl Stylize {
     }
 
     fn fill(&self, mut u: PostUniform) -> PostUniform {
-        u.style = [self.outline, self.pixel, self.palette, u.style.w];
+        u.style = [self.outline, self.pixel, self.palette, u.style[3]];
         u.outline_color = [
             self.outline_color[0],
             self.outline_color[1],
