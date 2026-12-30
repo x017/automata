@@ -553,6 +553,20 @@ fn fs_grade(in: FullscreenOut) -> @location(0) vec4<f32> {
     return vec4<f32>(quantize(c, frag), 1.0);
 }
 
+// What the render scale's stretch blurred, put back: an unsharp mask over
+// the last pass's own result, limited to the neighbourhood's range so edges
+// gain contrast without ringing (post.style.w, 0 at native).
+fn sharpen(uv: vec2<f32>, t: vec2<f32>, center: vec3<f32>, amount: f32) -> vec3<f32> {
+    let n = textureSampleLevel(src, src_sampler, uv + vec2<f32>(0.0, -t.y), 0.0).rgb;
+    let s = textureSampleLevel(src, src_sampler, uv + vec2<f32>(0.0, t.y), 0.0).rgb;
+    let e = textureSampleLevel(src, src_sampler, uv + vec2<f32>(t.x, 0.0), 0.0).rgb;
+    let w = textureSampleLevel(src, src_sampler, uv + vec2<f32>(-t.x, 0.0), 0.0).rgb;
+    let blur = (n + s + e + w) * 0.25;
+    let lo = min(center, min(min(n, s), min(e, w)));
+    let hi = max(center, max(max(n, s), max(e, w)));
+    return clamp(center + (center - blur) * amount, lo, hi);
+}
+
 // FXAA (after Lottes' FXAA 3.11, "quality" variant with a short search).
 fn lum(uv: vec2<f32>) -> f32 {
     return textureSampleLevel(src, src_sampler, uv, 0.0).a;
@@ -659,6 +673,9 @@ fn fs_fxaa(in: FullscreenOut) -> @location(0) vec4<f32> {
             final_uv.x = final_uv.x + blend * step;
         }
         rgb = textureSampleLevel(src, src_sampler, final_uv, 0.0).rgb;
+    }
+    if post.style.w > 0.0 {
+        rgb = sharpen(uv, t, rgb, post.style.w);
     }
     rgb = rgb * rgb; // gamma 2 -> linear
     if post.output.x > 0.5 {

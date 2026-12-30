@@ -7,10 +7,13 @@
 // looks up what that point showed then, and keeps a share of it. Edges settle
 // instead of staircase-ing, for the cost of one full-screen pass.
 //
-// What it cannot do yet: a moving object has no motion vector, so its ghosts
-// are caught only by the neighbourhood clamp and by the depth test — a pixel
-// whose history is much further or nearer was something else, and starts
-// again from this frame.
+// Where a pixel's surface was comes from the frame's motion vectors
+// (`velocity.wgsl`) when it has any — every opaque instanced mesh, moving or
+// not — and from the depth buffer otherwise: the sky, water, particles and
+// skinned meshes, whose history is then only as good as the camera's own
+// motion. Anything else is caught by the neighbourhood clamp and by the depth
+// test — a pixel whose history is much further or nearer was something else,
+// and starts again from this frame.
 
 struct TaaUniform {
     view_proj: mat4x4<f32>,      // this frame's jittered view-projection
@@ -26,6 +29,7 @@ struct TaaUniform {
 @group(0) @binding(2) var depth_map: texture_2d<f32>; // depth, unfilterable (WebGL2)
 @group(0) @binding(3) var history: texture_2d<f32>;   // last frame: rgb resolved, a relative depth
 @group(0) @binding(4) var samp: sampler;              // linear, clamp to edge
+@group(0) @binding(5) var motion: texture_2d<f32>;    // this frame's motion vectors, unfilterable
 
 /// How far what the history showed may be from what is here now, as a share
 /// of the distance itself, before the history counts as another surface.
@@ -67,17 +71,22 @@ fn fs_resolve(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> 
         return vec4<f32>(current, here);
     }
 
-    // Where this pixel's surface was on screen last frame.
-    let ndc = vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
-    let world = u.inv_view_proj * vec4<f32>(ndc, depth, 1.0);
-    let prev_clip = u.prev_view_proj * vec4<f32>(world.xyz / world.w, 1.0);
-    if (prev_clip.w <= 0.0) {
-        return vec4<f32>(current, here);
+    // Where this pixel's surface was on screen last frame: the motion vector
+    // the velocity pass wrote for it, or — where that pass covered nothing —
+    // the same point in the world seen through last frame's camera.
+    var prev_uv = uv - textureLoad(motion, pixel, 0).xy;
+    if (all(prev_uv == uv)) {
+        let ndc = vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
+        let world = u.inv_view_proj * vec4<f32>(ndc, depth, 1.0);
+        let prev_clip = u.prev_view_proj * vec4<f32>(world.xyz / world.w, 1.0);
+        if (prev_clip.w <= 0.0) {
+            return vec4<f32>(current, here);
+        }
+        prev_uv = vec2<f32>(
+            prev_clip.x / prev_clip.w * 0.5 + 0.5,
+            0.5 - prev_clip.y / prev_clip.w * 0.5,
+        );
     }
-    let prev_uv = vec2<f32>(
-        prev_clip.x / prev_clip.w * 0.5 + 0.5,
-        0.5 - prev_clip.y / prev_clip.w * 0.5,
-    );
     if (prev_uv.x < 0.0 || prev_uv.x > 1.0 || prev_uv.y < 0.0 || prev_uv.y > 1.0) {
         return vec4<f32>(current, here);
     }

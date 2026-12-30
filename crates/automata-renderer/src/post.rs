@@ -43,6 +43,12 @@ const LDR_BLOOM_LEVELS: u32 = 3;
 /// How strongly the cheap bloom adds on at `PostEffects::bloom` 1.
 const LDR_BLOOM: f32 = 2.4;
 
+/// How hard the last pass sharpens the pixels the render scale stretched
+/// back, per unit of missing resolution: a scene drawn at half the window's
+/// size sharpens twice as hard as one at three quarters. Clamp-limited, so
+/// edges gain detail without ringing.
+const SHARPEN_PER_SCALE: f32 = 0.8;
+
 /// The post chain uniform (`PostUniform` in post.wgsl).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
@@ -155,7 +161,7 @@ impl Stylize {
     }
 
     fn fill(&self, mut u: PostUniform) -> PostUniform {
-        u.style = [self.outline, self.pixel, self.palette, 0.0];
+        u.style = [self.outline, self.pixel, self.palette, u.style.w];
         u.outline_color = [
             self.outline_color[0],
             self.outline_color[1],
@@ -412,6 +418,18 @@ impl SunFlare {
     }
 }
 
+/// How hard the last pass sharpens what a scene drawn at `scale` had
+/// stretched back: 0 at native (nothing to put back), `SHARPEN_PER_SCALE`
+/// at half resolution, in between for the steps in between.
+#[must_use]
+const fn sharpen_amount(scale: f32) -> f32 {
+    if scale < 1.0 {
+        (1.0 - scale) * SHARPEN_PER_SCALE
+    } else {
+        0.0
+    }
+}
+
 /// The pixels a frame of `size` covers at `scale`, never zero: what the scene
 /// is drawn into when it is rendered below the window
 /// ([`Post::set_scale`]).
@@ -456,6 +474,9 @@ pub(crate) struct PostTargets {
     rays: wgpu::Texture,
     /// Half size: the depth-of-field blur.
     dof: wgpu::Texture,
+    /// The scene's motion vectors, where each pixel's surface was last frame
+    /// (`crate::velocity`).
+    velocity: wgpu::Texture,
 }
 
 impl PostTargets {
@@ -553,7 +574,19 @@ impl PostTargets {
                 bloom_size,
                 1,
             ),
+            velocity: texture(
+                "motion vectors",
+                crate::velocity::VELOCITY_FORMAT,
+                U::RENDER_ATTACHMENT | U::TEXTURE_BINDING,
+                (w, h),
+                1,
+            ),
         }
+    }
+
+    /// The motion vectors, as a view to draw into.
+    pub(crate) fn velocity_target(&self) -> wgpu::TextureView {
+        self.velocity.create_view(&wgpu::TextureViewDescriptor::default())
     }
 
     fn bloom_mip(&self, level: u32) -> wgpu::TextureView {
@@ -935,6 +968,13 @@ impl Post {
         self.scale
     }
 
+    /// How hard the last pass sharpens what the render scale's stretch
+    /// blurred (see [`sharpen_amount`]).
+    #[must_use]
+    pub const fn sharpen(&self) -> f32 {
+        sharpen_amount(self.scale)
+    }
+
     /// Sets the render scale, clamped to `0.5..=1.0`; the targets follow on
     /// the next [`Post::ensure`].
     pub fn set_scale(&mut self, scale: f32) {
@@ -961,6 +1001,21 @@ impl Post {
     #[must_use]
     pub fn render_size(&self, viewport: (u32, u32)) -> (u32, u32) {
         scaled_size((viewport.0.max(1), viewport.1.max(1)), self.scale)
+    }
+
+    /// Whether the temporal resolve has a frame to resolve against: the
+    /// motion-vector pass needs to know (there is nothing to measure motion
+    /// against before the first resolved frame).
+    #[must_use]
+    pub const fn has_history(&self) -> bool {
+        self.taa.has_history()
+    }
+
+    /// The view-projection the last resolved frame was drawn with: what the
+    /// motion-vector pass takes this frame's geometry back through.
+    #[must_use]
+    pub const fn previous_view_proj(&self) -> glam::Mat4 {
+        self.taa.previous_view_proj()
     }
 
     /// The sub-pixel offset this frame should render with, in pixels (see
@@ -1085,6 +1140,8 @@ impl Post {
         };
         let scene = t.hdr.create_view(&wgpu::TextureViewDescriptor::default());
         let depth_view = t.depth.create_view(&wgpu::TextureViewDescriptor::default());
+        // Where the resolve walks each pixel back through (see `crate::velocity`).
+        let motion = t.velocity_target();
         // The scene as the rest of the chain reads it: this frame alone, or
         // resolved against the last one (which also hands on its depth).
         let resolved = taa.and_then(|input| {
@@ -1094,6 +1151,7 @@ impl Post {
                 far: input.far,
                 color: &scene,
                 depth: &depth_view,
+                motion: &motion,
             };
             self.taa.resolve(device, encoder, &frame)
         });
@@ -1315,6 +1373,8 @@ impl Post {
         let uniform = style.fill(PostUniform {
             texel: [1.0 / t.size.0 as f32, 1.0 / t.size.1 as f32, 0.0, 0.0],
             output: [f32::from(u8::from(!format.is_srgb())), 0.0, 0.0, 0.0],
+            // w: how much what the render scale stretched back gets sharpened.
+            style: [0.0, 0.0, 0.0, self.sharpen()],
             ..PostUniform::default()
         });
         let bind = self.bind(device, &ldr_view, uniform, None, None);
@@ -1489,6 +1549,18 @@ pub(crate) fn fullscreen_pass(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_sharpen_follows_how_far_below_native_the_scene_is_drawn() {
+        // No device needed: the amount is arithmetic on the scale.
+        assert!(sharpen_amount(1.0) < f32::EPSILON);
+        assert!((sharpen_amount(0.75) - 0.2).abs() < 1e-6);
+        assert!((sharpen_amount(0.5) - 0.4).abs() < 1e-6);
+        // Half resolution sharpens twice as hard as three quarters.
+        assert!(sharpen_amount(0.5) > sharpen_amount(0.75));
+        // Whatever the clamp let through, a scale over native is no sharpen.
+        assert!(sharpen_amount(1.5) < f32::EPSILON);
+    }
 
     #[test]
     fn the_render_size_is_the_window_times_the_scale() {

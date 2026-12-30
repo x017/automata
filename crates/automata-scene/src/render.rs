@@ -347,6 +347,13 @@ impl SpriteRenderer {
     }
 }
 
+/// The motion-tracking key of the `index`th scatter placement of the entity
+/// whose bits are `entity`: mixed so placements don't collide with entities
+/// and each placement keeps its own previous matrix from frame to frame.
+fn scatter_key(entity: u64, index: usize) -> u64 {
+    entity ^ (index as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15)
+}
+
 /// Records a scene into a draw list: cameras, then meshes, then sprites.
 ///
 /// Entities without a [`GlobalTransform`] are skipped — either their
@@ -398,27 +405,35 @@ pub fn record_draw_list(world: &SceneWorld, draw: &mut DrawList) {
             continue;
         }
         let model = global.matrix();
-        let mut record = |model: glam::Mat4| {
+        // Where the mesh was last frame, so the temporal resolve can walk its
+        // pixels back through its own motion instead of guessing from depth
+        // (see [`DrawList::track_motion`]).
+        let key = entity.to_bits().get();
+        let prev = draw.track_motion(key, model);
+        let record = |draw: &mut DrawList, model: glam::Mat4, prev: glam::Mat4| {
             let parts = std::iter::once((&renderer.mesh, &renderer.material))
                 .chain(renderer.parts.iter().map(|(m, mat)| (m, mat)));
             for (i, (mesh, material)) in parts.enumerate() {
                 match &renderer.joints {
                     Some(joints) => draw.skinned_mesh(mesh, model, material, joints),
-                    None => draw.mesh(mesh, model, material),
+                    None => draw.mesh_moving(mesh, model, prev, material),
                 }
                 if let Some(Some(lod)) = renderer.lods.get(i) {
                     draw.set_lod(lod);
                 }
             }
         };
-        // A scattered model draws at every spot it's scattered to instead.
+        // A scattered model draws at every spot it's scattered to instead,
+        // each with its own previous placement.
         match scatter {
             Some(scatter) => {
-                for spot in scatter.placements_on(model, &ground).iter() {
-                    record(model * *spot);
+                for (i, spot) in scatter.placements_on(model, &ground).iter().enumerate() {
+                    let placed = model * *spot;
+                    let prev = draw.track_motion(scatter_key(key, i), placed);
+                    record(draw, placed, prev);
                 }
             }
-            None => record(model),
+            None => record(draw, model, prev),
         }
     }
     crate::terrain::record_terrains(world, draw);
