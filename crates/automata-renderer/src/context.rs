@@ -14,6 +14,7 @@ use crate::error::{Error, Result};
 /// lost surfaces) are handled internally by skipping or reconfiguring; only
 /// validation failures are reported as errors.
 #[derive(Debug)]
+#[allow(clippy::struct_excessive_bools)] // one flag per adapter capability, each with its getter
 pub struct RenderContext {
     /// The instance the surface came from, kept to make a new surface when
     /// the window comes back (Android destroys it in the background).

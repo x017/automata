@@ -662,9 +662,10 @@ fn gpu_texture(renderer: &Renderer, img: &Arc<Image>, slot: MapSlot, pixelated: 
     }
     // The blocks go up whole where the device samples them; anywhere else
     // (WebGL2, GLES) the pixels do, decoded from the image or from them.
-    let blocks = img.blocks.as_ref().and_then(|blocks| {
-        renderer.create_texture_compressed(blocks, slot.is_color(), pixelated)
-    });
+    let blocks = img
+        .blocks
+        .as_ref()
+        .and_then(|blocks| renderer.create_texture_compressed(blocks, slot.is_color(), pixelated));
     let t = match blocks {
         Some(t) => t,
         None if slot.is_color() => {

@@ -85,10 +85,8 @@ impl BlockFormat {
     #[must_use]
     pub const fn from_vk(vk: u32) -> Option<(Self, bool)> {
         Some(match vk {
-            131 => (Self::Bc1, false),
-            133 => (Self::Bc1, false),
-            132 => (Self::Bc1, true),
-            134 => (Self::Bc1, true),
+            131 | 133 => (Self::Bc1, false),
+            132 | 134 => (Self::Bc1, true),
             135 | 137 => (Self::Bc3, false),
             136 | 138 => (Self::Bc3, true),
             _ => return None,
@@ -188,10 +186,7 @@ impl CompressedImage {
     #[must_use]
     pub fn level_size(&self, level: u32) -> (u32, u32) {
         let shift = level.min(31);
-        (
-            (self.width >> shift).max(1),
-            (self.height >> shift).max(1),
-        )
+        ((self.width >> shift).max(1), (self.height >> shift).max(1))
     }
 
     /// Whether every level has exactly the bytes its size calls for.
@@ -399,9 +394,8 @@ fn axis_endpoints(block: &[u8; 64], inset: f32) -> Option<([u8; 3], [u8; 3])> {
     for seed in [[1.0_f32; 3], [1.0, -1.0, 0.0], [0.0, 1.0, -1.0]] {
         let mut axis = seed;
         for _ in 0..8 {
-            let next: [f32; 3] = std::array::from_fn(|i| {
-                (0..3).map(|j| cov[i][j] * axis[j]).sum::<f32>()
-            });
+            let next: [f32; 3] =
+                std::array::from_fn(|i| (0..3).map(|j| cov[i][j] * axis[j]).sum::<f32>());
             let length = next.iter().map(|x| x * x).sum::<f32>().sqrt();
             if length < 1e-9 {
                 break;
@@ -547,7 +541,9 @@ fn palette(c0: u16, c1: u16, four: bool) -> [[u8; 3]; 4] {
         // (t*a + u*b) / (t + u), rounded.
         let channel = |x: u8, y: u8| {
             let (x, y) = (u32::from(x), u32::from(y));
-            ((t * x + u * y + (t + u) / 2) / (t + u)).try_into().unwrap_or(0)
+            ((t * x + u * y + t.midpoint(u)) / (t + u))
+                .try_into()
+                .unwrap_or(0)
         };
         [channel(a[0], b[0]), channel(a[1], b[1]), channel(a[2], b[2])]
     };
@@ -566,7 +562,7 @@ fn alpha_palette(a0: u8, a1: u8) -> [u8; 8] {
     entries[0] = a0;
     entries[1] = a1;
     let lerp = |t: u32, u: u32| -> u8 {
-        ((t * wide + u * narrow + (t + u) / 2) / (t + u))
+        ((t * wide + u * narrow + t.midpoint(u)) / (t + u))
             .try_into()
             .unwrap_or(0)
     };
