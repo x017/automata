@@ -260,6 +260,10 @@ impl Texture {
         for (level, data) in image.levels.iter().enumerate() {
             let mip = level.try_into().unwrap_or(u32::MAX);
             let (width, height) = image.level_size(mip);
+            // A compressed copy has to cover whole blocks, so a level smaller
+            // than 4x4 (or 6x2) is written as the blocks that hold it: the
+            // data is padded out to them and wgpu's physical mip size is too.
+            let copy = (width.div_ceil(4) * 4, height.div_ceil(4) * 4);
             queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
                     texture: &texture,
@@ -274,8 +278,8 @@ impl Texture {
                     rows_per_image: Some(height.div_ceil(4)),
                 },
                 wgpu::Extent3d {
-                    width,
-                    height,
+                    width: copy.0,
+                    height: copy.1,
                     depth_or_array_layers: 1,
                 },
             );
