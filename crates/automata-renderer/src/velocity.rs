@@ -191,8 +191,10 @@ mod tests {
                 .iter()
                 .find(|other| other.shader_location == attribute.shader_location);
             if attribute.shader_location == 9 {
-                // The fade, which no motion vector needs.
+                // The fade, which no motion vector needs, sits after both
+                // matrices: eight columns in.
                 assert!(same.is_none());
+                assert_eq!(attribute.offset, 8 * 16);
             } else {
                 assert_eq!(same.map(|other| other.offset), Some(attribute.offset));
             }

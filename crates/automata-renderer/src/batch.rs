@@ -50,25 +50,37 @@ impl Instance {
 /// Bytes per [`Instance`].
 pub(crate) const INSTANCE_SIZE: u64 = std::mem::size_of::<Instance>() as u64;
 
-const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![
-    5 => Float32x4,
-    6 => Float32x4,
-    7 => Float32x4,
-    8 => Float32x4,
-    9 => Float32x4
+/// One 4x4 matrix column of an instance: `column` columns into the struct,
+/// read as vertex attribute `location`.
+const fn column(location: u32, column: u32) -> wgpu::VertexAttribute {
+    wgpu::VertexAttribute {
+        format: wgpu::VertexFormat::Float32x4,
+        offset: column * 16,
+        shader_location: location,
+    }
+}
+
+/// The model matrix (locations 5-8) and the fade (location 9, which sits
+/// after both matrices: see [`Instance`]).
+const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 5] = [
+    column(5, 0),
+    column(6, 1),
+    column(7, 2),
+    column(8, 3),
+    column(9, 8),
 ];
 
-/// The same instances for the motion-vector pass (`velocity.rs`), which also
-/// reads the previous model matrix (locations 10-13).
-const MOTION_ATTRIBUTES: [wgpu::VertexAttribute; 8] = wgpu::vertex_attr_array![
-    5 => Float32x4,
-    6 => Float32x4,
-    7 => Float32x4,
-    8 => Float32x4,
-    10 => Float32x4,
-    11 => Float32x4,
-    12 => Float32x4,
-    13 => Float32x4
+/// The same instances for the motion-vector pass (`velocity.rs`): the model
+/// matrix now (5-8) and last frame (10-13).
+const MOTION_ATTRIBUTES: [wgpu::VertexAttribute; 8] = [
+    column(5, 0),
+    column(6, 1),
+    column(7, 2),
+    column(8, 3),
+    column(10, 4),
+    column(11, 5),
+    column(12, 6),
+    column(13, 7),
 ];
 
 /// The per-instance vertex buffer layout (slot 1 of plain mesh pipelines).
