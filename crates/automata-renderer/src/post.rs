@@ -480,6 +480,7 @@ pub(crate) struct PostTargets {
 }
 
 impl PostTargets {
+    #[allow(clippy::too_many_lines)] // one texture list, read top to bottom
     fn new(device: &wgpu::Device, size: (u32, u32)) -> Self {
         use wgpu::TextureUsages as U;
         let (w, h) = (size.0.max(1), size.1.max(1));

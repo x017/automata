@@ -201,9 +201,8 @@ mod tests {
 
     #[test]
     fn the_target_holds_a_signed_offset() {
-        // Velocity is a difference of UVs: it goes both ways, so a float
-        // format, and two channels are all it needs.
-        assert!(VELOCITY_FORMAT.is_float());
+        // Velocity is a difference of UVs: it goes both ways, so it needs a
+        // signed (float) format, and two channels are all it needs.
         assert_eq!(VELOCITY_FORMAT, wgpu::TextureFormat::Rg16Float);
     }
 }
