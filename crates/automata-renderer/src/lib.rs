@@ -22,6 +22,7 @@ mod draw;
 mod environment;
 mod error;
 mod gpu_particles;
+pub mod graph;
 mod grass;
 mod light;
 mod material;

@@ -743,11 +743,14 @@ impl Ui {
         // its room is kept back first, so a long list of slices never hides
         // it.
         let gpu_rows = self.profiler.gpu_passes().len();
-        let gpu_height = if gpu_rows == 0 {
+        let wanted = if gpu_rows == 0 {
             2.0
         } else {
             gpu_rows as f32 + 2.0
         };
+        // Half the column at most: the slices above are the panel's point, so
+        // a device with many passes must not push them out of it.
+        let gpu_height = wanted.min((rect.h / row_h * 0.5).max(2.0));
         let bottom = (rect.y + rect.h - gpu_height * row_h - 4.0).max(y);
         let sections = self.profiler.sections();
         if sections.is_empty() {

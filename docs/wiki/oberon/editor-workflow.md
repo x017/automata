@@ -101,9 +101,9 @@ figure, including the slices that don't fit, on the clipboard as plain
 text, ready to paste into a bug report about a slow editor.
 
 Under **Inside the frame**, the **On the GPU** rows show what the graphics
-card itself spent, a pass at a time: Shadows, Sky map, Point shadows and
-Scene, with last, average and worst under each and the frame's whole GPU
-time beneath them. The device's figures are a few frames behind the graph
+card itself spent, a pass at a time: Shadows, Sky map, Point shadows, Scene
+and Occlusion, with last, average and worst under each and the frame's whole
+GPU time beneath them. The device's figures are a few frames behind the graph
 above them (the game reads them back asynchronously), and a machine or
 driver that cannot write timestamps says **— no timings on this device**
 there instead. **Pause** and **Clear** hold and reset these rows too, and
