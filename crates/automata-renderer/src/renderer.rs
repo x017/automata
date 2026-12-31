@@ -10,6 +10,7 @@ use crate::camera;
 use crate::composite::Compositor;
 use crate::draw::{DrawList, MeshDraw, Sprite};
 use crate::error::Result;
+use crate::graph::{Pass, FRAME};
 use crate::light::{FrameView, LightUniform};
 use crate::material::{Material, MaterialInner, MaterialUniform};
 use crate::mesh::{Mesh, MeshData, MeshInner, SkinVertex};
@@ -1554,10 +1555,9 @@ impl Renderer {
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("frame"),
                 });
-        // One timestamp before the first pass and one after each group, in
-        // `timing::PASSES`'s order — shadows, the sky map, point shadows, and
-        // the scene with its post and HUD — resolved into this frame's own
-        // slot at the end.
+        // One timestamp before the first pass and one after each, in
+        // `graph::FRAME`'s order: the loop that records the passes writes the
+        // marks, and the last of them is resolved into this frame's own slot.
         self.culling.frame_start();
         self.timings.frame_start();
         self.timings.mark(&mut encoder);
@@ -1574,66 +1574,43 @@ impl Renderer {
         self.ensure_custom_pipelines(draw, meshes_into);
         let post_shader = self.prepare_post_shader(draw, format, viewport);
 
-        // --- Shadow passes: depth from the sun's view, one per cascade ---
-        if prepared.render_shadows {
-            self.record_shadow_passes(&mut encoder, draw, &prepared);
-        }
-        self.timings.mark(&mut encoder);
-        // --- and the weather's sky map, when it's due ---
-        self.record_sky_map(&mut encoder, draw, &prepared);
-        self.timings.mark(&mut encoder);
-        // --- and six per shadowed point light (those that changed) ---
-        let stale = self.stale_point_shadow_layers(draw, &prepared);
-        self.record_point_shadow_passes(&mut encoder, draw, &prepared, &stale);
-        self.timings.mark(&mut encoder);
-
-        // The view borrows the surface texture only for the scope of the
-        // passes; present() takes it by value afterwards.
-        {
-            let view = match &target {
-                FrameTarget::Surface(texture) => texture
-                    .texture
-                    .create_view(&wgpu::TextureViewDescriptor::default()),
-                FrameTarget::Offscreen { view, .. } => view.clone(),
-            };
-            // Offscreen targets of a different size use their own depth buffer.
-            let depth_texture = match &self.offscreen_depth {
-                Some((size, texture)) if offscreen && *size == viewport => Some(texture),
-                _ => self.depth_texture.as_ref(),
-            };
-            let depth_view =
-                depth_texture.map(|t| t.create_view(&wgpu::TextureViewDescriptor::default()));
-            // The post effect's last pass needs a depth buffer for the HUD.
-            let post_shader = post_shader.filter(|_| depth_view.is_some());
-            if beautiful {
-                self.record_beautiful(
+        // The passes, in `graph::FRAME`'s order: one arm each, no sequencing
+        // here, and a mark after every pass — the span between two marks is
+        // what `timing` reads as that pass's cost.
+        for pass in FRAME {
+            match pass {
+                // Depth from the sun's view, one per cascade.
+                Pass::Shadows => {
+                    if prepared.render_shadows {
+                        self.record_shadow_passes(&mut encoder, draw, &prepared);
+                    }
+                }
+                // The weather's sky map, when it's due.
+                Pass::SkyMap => self.record_sky_map(&mut encoder, draw, &prepared),
+                // Six per shadowed point light, for those that changed.
+                Pass::PointShadows => {
+                    let stale = self.stale_point_shadow_layers(draw, &prepared);
+                    self.record_point_shadow_passes(&mut encoder, draw, &prepared, &stale);
+                }
+                Pass::Scene => self.record_scene(
                     &mut encoder,
                     draw,
                     &prepared,
-                    &view,
-                    depth_view.as_ref(),
-                    format,
-                    post_shader.as_ref(),
-                );
-            } else {
-                self.record_forward(
-                    &mut encoder,
-                    draw,
-                    &prepared,
-                    &view,
-                    depth_view.as_ref(),
+                    &target,
+                    viewport,
                     format,
                     offscreen,
+                    beautiful,
                     chain,
                     post_shader.as_ref(),
-                );
+                ),
+                // This frame's depth becomes next frame's pyramid.
+                Pass::Occlusion => {
+                    self.record_culling(&mut encoder, draw, viewport, beautiful, offscreen);
+                }
             }
+            self.timings.mark(&mut encoder);
         }
-
-        // --- Occlusion: this frame's depth becomes next frame's pyramid ---
-        self.record_culling(&mut encoder, draw, viewport, beautiful, offscreen);
-
-        self.timings.mark(&mut encoder);
         self.timings.frame_end(&mut encoder);
         self.ctx.queue().submit([encoder.finish()]);
         self.timings.submitted(self.ctx.device());
@@ -1645,6 +1622,65 @@ impl Renderer {
                 // copy, and a GPU-composited view never needs the CPU to.
                 let _ = self.ctx.device().poll(wgpu::PollType::Poll);
             }
+        }
+    }
+
+    /// The scene pass: the target's view and depth buffer, then the forward or
+    /// Beautiful path into them, with the frame's custom post effect if it has
+    /// one.
+    #[allow(clippy::too_many_arguments)] // one per thing the pass draws into
+    fn record_scene(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        draw: &DrawList,
+        prepared: &PreparedFrame,
+        target: &FrameTarget,
+        viewport: (u32, u32),
+        format: wgpu::TextureFormat,
+        offscreen: bool,
+        beautiful: bool,
+        chain: Option<crate::post::LdrChain>,
+        post_shader: Option<&crate::Shader>,
+    ) {
+        // The view borrows the surface texture only for the scope of the pass;
+        // present() takes it by value afterwards.
+        let view = match target {
+            FrameTarget::Surface(texture) => texture
+                .texture
+                .create_view(&wgpu::TextureViewDescriptor::default()),
+            FrameTarget::Offscreen { view, .. } => view.clone(),
+        };
+        // Offscreen targets of a different size use their own depth buffer.
+        let depth_texture = match &self.offscreen_depth {
+            Some((size, texture)) if offscreen && *size == viewport => Some(texture),
+            _ => self.depth_texture.as_ref(),
+        };
+        let depth_view =
+            depth_texture.map(|t| t.create_view(&wgpu::TextureViewDescriptor::default()));
+        // The post effect's last pass needs a depth buffer for the HUD.
+        let post_shader = post_shader.filter(|_| depth_view.is_some());
+        if beautiful {
+            self.record_beautiful(
+                encoder,
+                draw,
+                prepared,
+                &view,
+                depth_view.as_ref(),
+                format,
+                post_shader,
+            );
+        } else {
+            self.record_forward(
+                encoder,
+                draw,
+                prepared,
+                &view,
+                depth_view.as_ref(),
+                format,
+                offscreen,
+                chain,
+                post_shader,
+            );
         }
     }
 

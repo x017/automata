@@ -14550,9 +14550,9 @@ figure, including the slices that don't fit, on the clipboard as plain
 text, ready to paste into a bug report about a slow editor.
 
 Under **Inside the frame**, the **On the GPU** rows show what the graphics
-card itself spent, a pass at a time: Shadows, Sky map, Point shadows and
-Scene, with last, average and worst under each and the frame's whole GPU
-time beneath them. The device's figures are a few frames behind the graph
+card itself spent, a pass at a time: Shadows, Sky map, Point shadows, Scene
+and Occlusion, with last, average and worst under each and the frame's whole
+GPU time beneath them. The device's figures are a few frames behind the graph
 above them (the game reads them back asynchronously), and a machine or
 driver that cannot write timestamps says **— no timings on this device**
 there instead. **Pause** and **Clear** hold and reset these rows too, and
@@ -24497,11 +24497,17 @@ What's absent today: no light from off screen.
 - ⬜ Mesh compression, and Basis-supercompression: transcoding ETC1S/UASTC
   out of a `.ktx2` (refused by name today) is what a project shipping one
   source texture per GPU would gain.
-- ⬜ A render graph: passes declared and reordered in one place instead of
-  hand-sequenced.
+- ✅ A render graph (`automata-renderer`'s `graph`). `graph::FRAME` is the
+  frame's pass order and the only one: `execute_frame` walks it once with an
+  arm per pass and no sequencing of its own, so reordering the frame is
+  reordering that array. The same list decides the GPU timing marks and
+  therefore the Profiler's rows, which is how **Occlusion** — the depth
+  pyramid the next frame culls against, folded into the scene's span until
+  now — became a row of its own. A new pass is a variant, an arm and an entry,
+  and it shows up in the Profiler without being announced.
 - ✅ GPU timing queries per pass (`automata-renderer`'s `timing`). A frame
-  writes a timestamp before its first pass and after each group — Shadows,
-  Sky map, Point shadows, Scene — resolves them into a buffer and starts an
+  writes a timestamp before its first pass and after each — Shadows, Sky map,
+  Point shadows, Scene, Occlusion — resolves them into a buffer and starts an
   asynchronous map at submit; three slots rotate, so a frame never overwrites
   an answer still on its way, and a slot that hasn't answered is skipped
   rather than waited for (a wait inside a frame is what the browser can never

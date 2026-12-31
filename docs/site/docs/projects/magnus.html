@@ -271,10 +271,16 @@ pixels. The decoder reads all five modes (T and H included, which this
 encoder does not write), so a file from another encoder reads too, and a
 device with neither family still gets the decoded pixels.</li><li>⬜ Mesh compression, and Basis-supercompression: transcoding ETC1S/UASTC
 out of a <code>.ktx2</code> (refused by name today) is what a project shipping one
-source texture per GPU would gain.</li><li>⬜ A render graph: passes declared and reordered in one place instead of
-hand-sequenced.</li><li>✅ GPU timing queries per pass (<code>automata-renderer</code>'s <code>timing</code>). A frame
-writes a timestamp before its first pass and after each group — Shadows,
-Sky map, Point shadows, Scene — resolves them into a buffer and starts an
+source texture per GPU would gain.</li><li>✅ A render graph (<code>automata-renderer</code>'s <code>graph</code>). <code>graph::FRAME</code> is the
+frame's pass order and the only one: <code>execute_frame</code> walks it once with an
+arm per pass and no sequencing of its own, so reordering the frame is
+reordering that array. The same list decides the GPU timing marks and
+therefore the Profiler's rows, which is how <strong>Occlusion</strong> — the depth
+pyramid the next frame culls against, folded into the scene's span until
+now — became a row of its own. A new pass is a variant, an arm and an entry,
+and it shows up in the Profiler without being announced.</li><li>✅ GPU timing queries per pass (<code>automata-renderer</code>'s <code>timing</code>). A frame
+writes a timestamp before its first pass and after each — Shadows, Sky map,
+Point shadows, Scene, Occlusion — resolves them into a buffer and starts an
 asynchronous map at submit; three slots rotate, so a frame never overwrites
 an answer still on its way, and a slot that hasn't answered is skipped
 rather than waited for (a wait inside a frame is what the browser can never
