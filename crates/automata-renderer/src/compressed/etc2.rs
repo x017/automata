@@ -381,7 +381,7 @@ fn subblock_mean(block: &[u8; 64], split: [u8; 16], sub: u8) -> [i32; 3] {
 /// around `base`: the smallest squared error over the eight tables.
 fn best_table(block: &[u8; 64], split: [u8; 16], sub: u8, base: [u8; 3]) -> (u64, u8, [u8; 16]) {
     let mut best = (u64::MAX, 0_u8, [0_u8; 16]);
-    for code in 0..8_usize {
+    for (code, table) in MODIFIERS.iter().enumerate() {
         let mut indices = [0_u8; 16];
         let mut total = 0_u64;
         for (at, member) in split.into_iter().enumerate() {
@@ -392,7 +392,7 @@ fn best_table(block: &[u8; 64], split: [u8; 16], sub: u8, base: [u8; 3]) -> (u64
             let mut pick = (u64::MAX, 0_u8);
             for sign in [false, true] {
                 for large in [false, true] {
-                    let step = MODIFIERS[code][usize::from(large)];
+                    let step = table[usize::from(large)];
                     let step = if sign { -step } else { step };
                     let error = colour_error(colour, shifted(base, step));
                     if error < pick.0 {
@@ -643,12 +643,12 @@ fn pack_planar(fields: [i32; 9]) -> Option<[u8; 8]> {
     // Planar is the differential mode with an out-of-range delta: the diff bit
     // says so, and the spare bits force the overflow into blue.
     out[3] |= 2;
-    for at in 0..2 {
-        if delta_ok(out[at], false) {
+    for byte in &mut out[..2] {
+        if delta_ok(*byte, false) {
             continue;
         }
-        out[at] |= 0x80;
-        if delta_ok(out[at], true) {
+        *byte |= 0x80;
+        if delta_ok(*byte, true) {
             continue;
         }
         return None;

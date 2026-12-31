@@ -799,7 +799,9 @@ mod tests {
         // Each block lands in a different mode of the format — the mode is
         // not a field but which of the deltas overflows — and the texels
         // below are what that mode stands for.
-        let cases: [(&[u8; 8], [(usize, [u8; 3]); 4]); 5] = [
+        // A block, and four of the texels it decodes to.
+        type Case = (&'static [u8; 8], [(usize, [u8; 3]); 4]);
+        let cases: [Case; 5] = [
             // Individual: two 4-bit base colours, one a half.
             (
                 &[0x97, 0x4E, 0x6C, 0x61, 0x87, 0x5B, 0x21, 0xB9],
@@ -858,8 +860,7 @@ mod tests {
                 assert_eq!(
                     &pixels[texel * 4..texel * 4 + 4],
                     wanted.as_slice(),
-                    "{:02X?} texel {texel}",
-                    block
+                    "{block:02X?} texel {texel}"
                 );
             }
         }
