@@ -280,8 +280,11 @@ an answer still on its way, and a slot that hasn't answered is skipped
 rather than waited for (a wait inside a frame is what the browser can never
 finish). <code>Features::TIMESTAMP_QUERY</code> is asked for where the adapter has it,
 and <code>Renderer::gpu_pass_times</code> hands back the last frame's milliseconds per
-pass, a few frames late by design.</li><li>⬜ Those figures in the Profiler tab: a row per pass, next to the CPU
-series. The numbers exist now; it is a panel change that reads them.</li></ul>
+pass, a few frames late by design.</li><li>✅ Those figures in the Profiler tab: a row per pass next to the CPU
+series — <strong>On the GPU</strong>, under <strong>Inside the frame</strong>, with last / average /
+worst and the frame's whole GPU time under them. The rows fill in a few
+frames after the first draw, and a device that cannot write timestamps
+shows "no timings on this device" instead.</li></ul>
 <p><strong>Done when:</strong> the same scene scales from mobile to desktop without
 hand-retuning the look, and every pass's cost is visible.</p>
 <h2 id="m9-physics-depth">M9. Physics depth<a class="anchor" href="#m9-physics-depth" aria-label="Link to this section">#</a></h2>

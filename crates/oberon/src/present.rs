@@ -4523,6 +4523,12 @@ impl EditorApp {
             ui: (draw_ms - scene_ms).max(0.0),
             total: ms.min(1000.0),
         });
+        // What the device itself says the frame cost, a pass at a time
+        // (`automata_renderer::timing`). The answer is a few frames late by
+        // design, and `None` where the adapter cannot write timestamps.
+        if let Some(renderer) = &self.renderer {
+            self.ui.profiler.record_gpu(renderer.gpu_pass_times());
+        }
         if let Some(play) = self.play.as_ref().filter(|p| p.net.in_use()) {
             self.ui.profiler.record_net(play.net.sample());
         }

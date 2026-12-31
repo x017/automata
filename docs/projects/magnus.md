@@ -307,8 +307,11 @@ What's absent today: no light from off screen.
   finish). `Features::TIMESTAMP_QUERY` is asked for where the adapter has it,
   and `Renderer::gpu_pass_times` hands back the last frame's milliseconds per
   pass, a few frames late by design.
-- ⬜ Those figures in the Profiler tab: a row per pass, next to the CPU
-  series. The numbers exist now; it is a panel change that reads them.
+- ✅ Those figures in the Profiler tab: a row per pass next to the CPU
+  series — **On the GPU**, under **Inside the frame**, with last / average /
+  worst and the frame's whole GPU time under them. The rows fill in a few
+  frames after the first draw, and a device that cannot write timestamps
+  shows "no timings on this device" instead.
 
 **Done when:** the same scene scales from mobile to desktop without
 hand-retuning the look, and every pass's cost is visible.

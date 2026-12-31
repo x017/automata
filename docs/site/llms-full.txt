@@ -14549,6 +14549,15 @@ watching, the language server and saving preferences. **Copy** puts every
 figure, including the slices that don't fit, on the clipboard as plain
 text, ready to paste into a bug report about a slow editor.
 
+Under **Inside the frame**, the **On the GPU** rows show what the graphics
+card itself spent, a pass at a time: Shadows, Sky map, Point shadows and
+Scene, with last, average and worst under each and the frame's whole GPU
+time beneath them. The device's figures are a few frames behind the graph
+above them (the game reads them back asynchronously), and a machine or
+driver that cannot write timestamps says **— no timings on this device**
+there instead. **Pause** and **Clear** hold and reset these rows too, and
+**Copy** includes them.
+
 A tall Scripts bar points at an expensive `update`. A tall Physics bar
 points at too many bodies or colliders. A Render bar that grows with the
 scene points at too many objects or shadows: try a lower graphics preset
@@ -15166,14 +15175,15 @@ packed on a Mac with `automata-cli templates pack`: a universal launcher
 one `.app`.
 
 The Android template comes from the
-[Android workflow](https://github.com/x017/automata/actions/workflows/android.yml).
-python-for-android builds an APK with Python, the engine and the player,
-but no game. The workflow then builds *Coin Run* from it with
-`automata-cli`, plays it on an Android emulator, and publishes the
-template. An Android build puts the game in the APK under
-`assets/automata/game/`. It changes the app ID, name and version in the
-APK's compiled manifest and resource table, and signs the APK with APK
-Signature Scheme v2.
+[Android workflow](https://github.com/x017/automata/actions/workflows/android.yml),
+run by hand: python-for-android builds an APK with Python, the engine and
+the player, but no game, and the workflow then builds *Coin Run* from it
+with `automata-cli`, plays it on an Android emulator, and publishes the
+template. Pushes run only that workflow's compile check, so the published
+template is the last one someone dispatched. An Android build puts the game
+in the APK under `assets/automata/game/`. It changes the app ID, name and
+version in the APK's compiled manifest and resource table, and signs the
+APK with APK Signature Scheme v2.
 
 The web template comes from the
 [Web workflow](https://github.com/x017/automata/actions/workflows/web.yml):
@@ -24498,8 +24508,11 @@ What's absent today: no light from off screen.
   finish). `Features::TIMESTAMP_QUERY` is asked for where the adapter has it,
   and `Renderer::gpu_pass_times` hands back the last frame's milliseconds per
   pass, a few frames late by design.
-- ⬜ Those figures in the Profiler tab: a row per pass, next to the CPU
-  series. The numbers exist now; it is a panel change that reads them.
+- ✅ Those figures in the Profiler tab: a row per pass next to the CPU
+  series — **On the GPU**, under **Inside the frame**, with last / average /
+  worst and the frame's whole GPU time under them. The rows fill in a few
+  frames after the first draw, and a device that cannot write timestamps
+  shows "no timings on this device" instead.
 
 **Done when:** the same scene scales from mobile to desktop without
 hand-retuning the look, and every pass's cost is visible.
