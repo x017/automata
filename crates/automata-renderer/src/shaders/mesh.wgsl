@@ -432,6 +432,10 @@ fn shade_forward(s: Surface, shadow: f32, point_shadows: bool) -> vec3<f32> {
     let specular = highlight * spec_color;
     let albedo = s.base.rgb * (1.0 - s.metallic);
     var lit = albedo * hemi(s.n) * light.color_ambient.a * shade_tint(sun_in)
+        // Probes: the light that arrives from off screen (probe.rs), as
+        // measured — not scaled by the ambient fraction, the way a point
+        // light's radiance is not.
+        + albedo * probe_irradiance(s.p, s.n)
         + (albedo + specular) * light.color_ambient.rgb * sun_in
         + rim_light(s.n, s.v, s.l, shadow, albedo);
     // Point lights (and glowing meshes): the same diffuse + highlight.
@@ -550,6 +554,8 @@ fn fs_beautiful(in: VertexOutput) -> @location(0) vec4<f32> {
     let ao = pow(max(occ.x, 1e-3), light.point_shadow.w);
     let lit = (shade_pbr(albedo, s.n, s.v, s.l, shadow, s.roughness, f0, ao)
         + points_pbr(s.p, albedo, s.n, s.v, s.roughness, f0)
+        // Probes: what the sky and the sun threw round a corner (probe.rs).
+        + albedo * probe_irradiance(s.p, s.n) * ao
         + s.emissive) * wl.rgb;
     return vec4<f32>(apply_fog_scatter(lit, in.world_position, in.clip_position.xy), s.base.a);
 }
