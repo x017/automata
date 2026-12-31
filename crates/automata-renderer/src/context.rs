@@ -45,7 +45,7 @@ pub struct RenderContext {
 }
 
 /// Which of the block families an adapter can sample.
-#[derive(Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default)]
 struct Compressed {
     /// BC1 and BC3.
     bc: bool,

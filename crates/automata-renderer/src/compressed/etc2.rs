@@ -547,7 +547,7 @@ fn planar(block: &[u8; 64]) -> [i32; 9] {
     let down = down.map(|total| total / 20.0);
     // The corners of the plane the decoder reads: the origin, and the two far
     // ends of the axes four texels away.
-    let points = [
+    let points: [[f32; 3]; 3] = [
         std::array::from_fn(|channel| mean[channel] - 1.5 * across[channel] - 1.5 * down[channel]),
         std::array::from_fn(|channel| mean[channel] + 2.5 * across[channel] - 1.5 * down[channel]),
         std::array::from_fn(|channel| mean[channel] - 1.5 * across[channel] + 2.5 * down[channel]),
