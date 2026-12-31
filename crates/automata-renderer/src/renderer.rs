@@ -1453,12 +1453,15 @@ impl Renderer {
         view_proj: glam::Mat4,
         view_pos: glam::Vec3,
         grass: &[f32; GRASS_UNIFORM_FLOATS],
+        probes: &[f32; crate::probe::PROBE_UNIFORM_FLOATS],
     ) -> wgpu::BindGroup {
-        let mut contents = [0.0_f32; 20 + GRASS_UNIFORM_FLOATS];
+        let mut contents =
+            [0.0_f32; 20 + GRASS_UNIFORM_FLOATS + crate::probe::PROBE_UNIFORM_FLOATS];
         contents[..16].copy_from_slice(&view_proj.to_cols_array());
         contents[16..19].copy_from_slice(&view_pos.to_array());
         contents[19] = 1.0;
-        contents[20..].copy_from_slice(grass);
+        contents[20..20 + GRASS_UNIFORM_FLOATS].copy_from_slice(grass);
+        contents[20 + GRASS_UNIFORM_FLOATS..].copy_from_slice(probes);
         self.uniform_bind_group(
             Some("camera"),
             bytemuck::cast_slice(&contents),
@@ -2935,9 +2938,14 @@ impl Renderer {
                 .unwrap_or_else(|| draw.camera_2d.map_or(screen, |c| c.view_proj(viewport))),
             glam::Vec3::ZERO,
             &[0.0; GRASS_UNIFORM_FLOATS],
+            &[0.0; crate::probe::PROBE_UNIFORM_FLOATS],
         );
-        let screen_bind =
-            self.camera_bind_group(screen, glam::Vec3::ZERO, &[0.0; GRASS_UNIFORM_FLOATS]);
+        let screen_bind = self.camera_bind_group(
+            screen,
+            glam::Vec3::ZERO,
+            &[0.0; GRASS_UNIFORM_FLOATS],
+            &[0.0; crate::probe::PROBE_UNIFORM_FLOATS],
+        );
         let camera_3d = draw.camera_3d.unwrap_or_default();
         let env = draw.environment.unwrap_or_default();
         let time = draw
@@ -2958,6 +2966,7 @@ impl Renderer {
             view_proj,
             camera_3d.position,
             &grass_uniform(&env, time, &draw.grass_pushers, camera_3d.position),
+            &probe_uniform(&draw.probes),
         );
 
         let (sprite_runs, sprites) = batch_sprites(&draw.sprites, &draw.screen_sprites);
@@ -3823,6 +3832,14 @@ type FrameBatches = (
 /// [`crate::MAX_GRASS_PUSHERS`] pushers (`wind` and `pushers` in
 /// common.wgsl).
 const GRASS_UNIFORM_FLOATS: usize = 4 + 4 * crate::MAX_GRASS_PUSHERS;
+
+/// The camera uniform's light-probe block, from the frame's probes
+/// (`crate::probe`): the count, then one entry each, spare entries zeroed.
+fn probe_uniform(probes: &[crate::LightProbe]) -> [f32; crate::probe::PROBE_UNIFORM_FLOATS] {
+    let mut out = [0.0; crate::probe::PROBE_UNIFORM_FLOATS];
+    crate::probe::pack(probes, &mut out);
+    out
+}
 
 /// The grass part of the camera uniform: the wind's direction, strength
 /// and the time, then the pushers nearest `eye` (the rest zero).
@@ -5713,6 +5730,71 @@ mod tests {
             .chunks_exact(4)
             .map(|p| u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2]))
             .collect()
+    }
+
+    /// The middle pixel's brightness for a floor lit by nothing but the
+    /// ambient — and whatever probes the test adds.
+    fn probe_brightness(renderer: &mut Renderer, probes: &[crate::LightProbe]) -> u32 {
+        let size = renderer.size();
+        let target = target(renderer.context().device(), size);
+        let cube = renderer.create_mesh(&MeshData::cube(1.0));
+        let material = renderer.create_material([0.9, 0.9, 0.9, 1.0], None);
+        let mut draw = DrawList::new();
+        draw.set_camera_3d(Camera3D::new(
+            glam::Vec3::new(0.0, 6.0, 4.0),
+            glam::Vec3::ZERO,
+        ));
+        // Nothing else lights the floor: no ambient, and the sun's light
+        // travels upward, away from a floor that faces up.
+        let mut sun = crate::Sun::new(glam::Vec3::new(0.0, 1.0, 0.0));
+        sun.ambient = 0.0;
+        sun.color = [0.0, 0.0, 0.0];
+        draw.set_sun(sun);
+        draw.mesh(
+            &cube,
+            glam::Mat4::from_scale(glam::Vec3::new(20.0, 0.2, 20.0)),
+            &material,
+        );
+        for probe in probes {
+            draw.light_probe(*probe);
+        }
+        renderer.render_offscreen(&draw, &target);
+        let pixel = center_pixel(&read_pixels(renderer, &target, size), size);
+        u32::from(pixel[0]) + u32::from(pixel[1]) + u32::from(pixel[2])
+    }
+
+    #[test]
+    fn offscreen_light_probes_light_what_the_sky_does_not() {
+        let Some(mut renderer) = pollster::block_on(offscreen()) else {
+            eprintln!("no GPU adapter; skipping light probe test");
+            return;
+        };
+        let plain = probe_brightness(&mut renderer, &[]);
+        let relit = probe_brightness(
+            &mut renderer,
+            &[crate::LightProbe::hemisphere(
+                glam::Vec3::new(0.0, 1.0, 0.0),
+                40.0,
+                glam::Vec3::new(3.0, 2.5, 1.5),
+                glam::Vec3::ZERO,
+            )],
+        );
+        assert!(
+            relit > plain + 10,
+            "the probe's light lands: {plain} -> {relit}"
+        );
+        // Out of reach is the frame without it, to the pixel: a probe cannot
+        // change what it does not cover.
+        let out_of_reach = probe_brightness(
+            &mut renderer,
+            &[crate::LightProbe::hemisphere(
+                glam::Vec3::new(400.0, 1.0, 0.0),
+                2.0,
+                glam::Vec3::splat(9.0),
+                glam::Vec3::ZERO,
+            )],
+        );
+        assert_eq!(out_of_reach, plain, "a probe out of reach is no probe");
     }
 
     #[test]

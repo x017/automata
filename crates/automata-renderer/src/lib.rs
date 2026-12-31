@@ -32,6 +32,7 @@ mod pipeline;
 mod post;
 mod post_shader;
 mod precipitation;
+pub mod probe;
 mod quality;
 mod renderer;
 mod shader;
@@ -75,6 +76,7 @@ pub use particles::{
     sheet_cell, ParticleBatch, ParticleBlend, ParticleInstance, ParticleSprite,
     MAX_PARTICLES_PER_FRAME,
 };
+pub use probe::{LightProbe, MAX_LIGHT_PROBES};
 pub use quality::GraphicsQuality;
 pub use renderer::{Renderer, BUILTIN_IMAGE_PREFIX};
 pub use shader::{

@@ -45,6 +45,8 @@ pub struct DrawList {
     pub(crate) grass_pushers: Vec<crate::GrassPusher>,
     /// Fog volumes placed in the scene.
     pub(crate) fog_volumes: Vec<crate::FogVolume>,
+    /// Light probes the frame's meshes are lit by (`crate::probe`).
+    pub(crate) probes: Vec<crate::LightProbe>,
     /// A custom post effect over the frame, and its parameters.
     pub(crate) post_shader: Option<(crate::Shader, [f32; crate::SHADER_PARAMS])>,
     /// The model matrix each tracked key had last frame (see
@@ -103,6 +105,14 @@ impl DrawList {
     /// [`crate::MAX_FOG_VOLUMES`] are shaded).
     pub fn fog_volume(&mut self, volume: crate::FogVolume) {
         self.fog_volumes.push(volume);
+    }
+
+    /// Lights the frame's meshes from a light probe (`crate::probe`): up to
+    /// [`crate::MAX_LIGHT_PROBES`] of them, blended by distance. A probe adds
+    /// the light that comes from off screen to the ambient a surface already
+    /// has; a frame with none is lit exactly as before.
+    pub fn light_probe(&mut self, probe: crate::LightProbe) {
+        self.probes.push(probe);
     }
 
     /// Draws a sprite in the world (through the 2D camera). Sprites render
@@ -373,6 +383,7 @@ impl DrawList {
         self.sun = None;
         self.environment = None;
         self.fog_volumes.clear();
+        self.probes.clear();
         self.sprites.clear();
         self.screen_sprites.clear();
         self.sprite_view = None;
@@ -424,6 +435,7 @@ impl Default for DrawList {
             grass: Vec::new(),
             grass_pushers: Vec::new(),
             fog_volumes: Vec::new(),
+            probes: Vec::new(),
             post_shader: None,
             motion_prev: HashMap::new(),
             motion_now: HashMap::new(),

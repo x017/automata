@@ -207,7 +207,13 @@ albedo, because the frame keeps no material buffer to read the real one
 from. One bounce, diffuse only, and only what is on screen: it runs on
 the Beautiful preset, where the depth and the lit HDR image it needs
 already exist.</li><li>⬜ Light probes, for the light that comes from off screen (the half of
-GI a screen-space gather can't see).</li><li>✅ Occlusion culling from the frame before (<code>automata-renderer</code>'s
+GI a screen-space gather can't see).
+<em>Partly done:</em> a frame carries up to four probes (<code>automata-renderer</code>'s
+<code>probe</code>), four spherical-harmonic coefficients each, blended by distance
+and added to the diffuse light of both shading paths — the shader's
+<code>probe_irradiance</code> mirrors <code>LightProbe::sample</code>. Still missing: gathering
+the coefficients (a cubemap bake and its projection), and a component in
+Oberon to place, bake and see one.</li><li>✅ Occlusion culling from the frame before (<code>automata-renderer</code>'s
 <code>culling</code>). The scene's depth becomes a max-depth pyramid — half the frame,
 then a quarter down to a coarse grid of a few dozen texels, each texel
 holding how <em>far</em> away the scene is there, built with two fullscreen
