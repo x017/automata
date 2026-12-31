@@ -578,14 +578,15 @@ packed on a Mac with `automata-cli templates pack`: a universal launcher
 one `.app`.
 
 The Android template comes from the
-[Android workflow](https://github.com/x017/automata/actions/workflows/android.yml).
-python-for-android builds an APK with Python, the engine and the player,
-but no game. The workflow then builds *Coin Run* from it with
-`automata-cli`, plays it on an Android emulator, and publishes the
-template. An Android build puts the game in the APK under
-`assets/automata/game/`. It changes the app ID, name and version in the
-APK's compiled manifest and resource table, and signs the APK with APK
-Signature Scheme v2.
+[Android workflow](https://github.com/x017/automata/actions/workflows/android.yml),
+run by hand: python-for-android builds an APK with Python, the engine and
+the player, but no game, and the workflow then builds *Coin Run* from it
+with `automata-cli`, plays it on an Android emulator, and publishes the
+template. Pushes run only that workflow's compile check, so the published
+template is the last one someone dispatched. An Android build puts the game
+in the APK under `assets/automata/game/`. It changes the app ID, name and
+version in the APK's compiled manifest and resource table, and signs the
+APK with APK Signature Scheme v2.
 
 The web template comes from the
 [Web workflow](https://github.com/x017/automata/actions/workflows/web.yml):

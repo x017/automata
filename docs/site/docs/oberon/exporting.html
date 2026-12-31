@@ -470,14 +470,15 @@ packed on a Mac with <code>automata-cli templates pack</code>: a universal launc
 (<code>lipo</code>) plus both processors' Pythons, which is why a macOS game ships as
 one <code>.app</code>.</p>
 <p>The Android template comes from the
-<a href="https://github.com/x017/automata/actions/workflows/android.yml" rel="noopener">Android workflow</a>.
-python-for-android builds an APK with Python, the engine and the player,
-but no game. The workflow then builds <em>Coin Run</em> from it with
-<code>automata-cli</code>, plays it on an Android emulator, and publishes the
-template. An Android build puts the game in the APK under
-<code>assets/automata/game/</code>. It changes the app ID, name and version in the
-APK's compiled manifest and resource table, and signs the APK with APK
-Signature Scheme v2.</p>
+<a href="https://github.com/x017/automata/actions/workflows/android.yml" rel="noopener">Android workflow</a>,
+run by hand: python-for-android builds an APK with Python, the engine and
+the player, but no game, and the workflow then builds <em>Coin Run</em> from it
+with <code>automata-cli</code>, plays it on an Android emulator, and publishes the
+template. Pushes run only that workflow's compile check, so the published
+template is the last one someone dispatched. An Android build puts the game
+in the APK under <code>assets/automata/game/</code>. It changes the app ID, name and
+version in the APK's compiled manifest and resource table, and signs the
+APK with APK Signature Scheme v2.</p>
 <p>The web template comes from the
 <a href="https://github.com/x017/automata/actions/workflows/web.yml" rel="noopener">Web workflow</a>:
 it builds the engine as a Pyodide extension (Rust for WebAssembly, WebGL2

@@ -7,9 +7,9 @@ three kinds of APK:
   and the player, with no game. `automata-cli build --target android`
   (and Oberon's Build for Android) adds a game to a copy of it, renames
   and signs it, with no Android tools (see `crates/automata-cli/src/android`).
-  CI builds *Coin Run* this way and plays it on an emulator. Its scenes
-  and scripts run unchanged, and its saves and settings go to the app's
-  own storage;
+  The Android workflow builds *Coin Run* this way and plays it on an
+  emulator. Its scenes and scripts run unchanged, and its saves and
+  settings go to the app's own storage;
 - **an exported game packaged by p4a**, from the folder
   `automata-cli stage` writes (handy when changing the player itself);
 - **a spike** (`app/`) that tests the platform layer: drawing through SDL's
@@ -179,7 +179,11 @@ incomplete Vulkan.
 
 ## CI
 
-The `Android` workflow runs four jobs:
+The `Android` workflow runs four jobs. A push runs the first and skips the
+other three, which take the better part of an hour: dispatch the workflow by
+hand (`gh workflow run android.yml`, or **Run workflow** on its page) when a
+template needs publishing, or run the scripts below locally.
+
 1. **check:** `engine/` compiles for `aarch64-linux-android` and passes
    clippy with no warnings.
 2. **APKs:** builds the spike for x86_64 and the template for

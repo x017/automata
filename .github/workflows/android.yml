@@ -8,6 +8,12 @@ name: Android
 # Coin Run must install, play and keep its settings. The template is then
 # published to the `export-templates` release, where `automata-cli
 # templates download` finds it. See android/README.md.
+#
+# On a push only the first job runs: the Android crate compiles for
+# aarch64 and is clippy-clean, which takes about a minute. The APK build,
+# the emulator run and the release upload take the better part of an hour,
+# so they wait for a hand dispatch (`gh workflow run android.yml`, or the
+# Run workflow button) — or `android/build_apk.sh` locally.
 
 on:
   workflow_dispatch:
@@ -69,6 +75,8 @@ jobs:
   apk:
     name: APKs (spike, template)
     needs: check
+    # By hand only, like the two jobs after it: nothing here runs on a push.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -315,7 +323,8 @@ jobs:
           path: android-smoke/
 
   publish:
-    # The template every Android build starts from, once it passed.
+    # The template every Android build starts from, once it passed. On a
+    # dispatch only, so the release holds the last APK someone published.
     name: publish the template
     needs: emulator
     runs-on: ubuntu-latest
