@@ -38,9 +38,35 @@ pub struct RenderContext {
     /// The adapter samples a depth texture attached read-only in the same
     /// pass (soft particles). WebGL2 and GLES can't.
     read_only_depth: bool,
-    /// The adapter samples BC1/BC3 blocks: compressed textures go to the GPU
-    /// as they are. WebGL2 has no BC at all.
-    compression: bool,
+    /// The block families the adapter samples, so compressed textures go to
+    /// the GPU as they are: BC on desktop, ETC2 on WebGL2 and Android, often
+    /// only one of the two.
+    compression: Compressed,
+}
+
+/// Which of the block families an adapter can sample.
+#[derive(Clone, Copy, Default)]
+struct Compressed {
+    /// BC1 and BC3.
+    bc: bool,
+    /// ETC2 RGB and ETC2 RGBA.
+    etc2: bool,
+}
+
+impl Compressed {
+    /// Whether `format` is one of the families the adapter has.
+    fn supports(self, format: crate::BlockFormat) -> bool {
+        match format {
+            crate::BlockFormat::Bc1 | crate::BlockFormat::Bc3 => self.bc,
+            crate::BlockFormat::Etc2Rgb | crate::BlockFormat::Etc2Rgba => self.etc2,
+        }
+    }
+
+    /// Whether any of them is, which is what "compressed textures work here"
+    /// comes down to.
+    fn any(self) -> bool {
+        self.bc || self.etc2
+    }
 }
 
 /// Whether `adapter` can render into and read back `Rgba32Float` textures.
@@ -54,23 +80,41 @@ fn float_targets(adapter: &wgpu::Adapter) -> bool {
 /// What the engine asks a device for: timestamp queries when the adapter has
 /// them, which is what per-pass GPU timings need ([`crate::timing`]) — both
 /// the queries and writing them from an encoder, which is how a pass's start
-/// and end are marked — and BC blocks for compressed textures. Nothing is
-/// required, so a machine without them runs the same frames with one branch
-/// fewer a pass.
+/// and end are marked — and the block textures of both families, BC for
+/// desktop and ETC2 for WebGL2 and Android. Nothing is required, so a machine
+/// without them runs the same frames with one branch fewer a pass.
 fn optional_features(adapter: &wgpu::Adapter) -> wgpu::Features {
-    adapter.features() & (timing_features() | wgpu::Features::TEXTURE_COMPRESSION_BC)
+    adapter.features()
+        & (timing_features()
+            | wgpu::Features::TEXTURE_COMPRESSION_BC
+            | wgpu::Features::TEXTURE_COMPRESSION_ETC2)
 }
 
-/// Whether `adapter` samples BC1/BC3 blocks, which is what uploading a
-/// compressed texture unchanged needs.
-fn compression(adapter: &wgpu::Adapter) -> bool {
-    adapter
-        .features()
-        .contains(wgpu::Features::TEXTURE_COMPRESSION_BC)
+/// Whether `adapter` samples the blocks of one family, which is what
+/// uploading a compressed texture unchanged needs.
+fn family(adapter: &wgpu::Adapter, feature: wgpu::Features, format: crate::BlockFormat) -> bool {
+    adapter.features().contains(feature)
         && adapter
-            .get_texture_format_features(crate::BlockFormat::Bc1.wgpu(true))
+            .get_texture_format_features(format.wgpu(true))
             .allowed_usages
             .contains(wgpu::TextureUsages::TEXTURE_BINDING)
+}
+
+/// The block families `adapter` samples: BC1/BC3 and ETC2 RGB/RGBA, each on
+/// its own — a device with one and not the other reads the variant it can.
+fn compression(adapter: &wgpu::Adapter) -> Compressed {
+    Compressed {
+        bc: family(
+            adapter,
+            wgpu::Features::TEXTURE_COMPRESSION_BC,
+            crate::BlockFormat::Bc1,
+        ),
+        etc2: family(
+            adapter,
+            wgpu::Features::TEXTURE_COMPRESSION_ETC2,
+            crate::BlockFormat::Etc2Rgb,
+        ),
+    }
 }
 
 /// The features per-pass GPU timings need, together.
@@ -270,11 +314,18 @@ impl RenderContext {
         self.read_only_depth
     }
 
-    /// Whether the adapter samples compressed blocks (BC1/BC3), so a
-    /// texture can be uploaded as the file stores it.
+    /// Whether the adapter samples compressed blocks of either family (BC1/BC3
+    /// or ETC2), so a texture can be uploaded as the file stores it.
     #[must_use]
     pub fn supports_texture_compression(&self) -> bool {
-        self.compression
+        self.compression.any()
+    }
+
+    /// Whether the adapter samples `format`'s blocks: what decides between a
+    /// project's BC and ETC2 variants.
+    #[must_use]
+    pub fn supports_block_format(&self, format: crate::BlockFormat) -> bool {
+        self.compression.supports(format)
     }
 
     /// The GPU device.

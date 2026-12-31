@@ -1125,18 +1125,27 @@ impl Renderer {
         )
     }
 
-    /// Whether the device samples compressed blocks (BC1/BC3), so a texture
-    /// can be uploaded as its file stores it. `false` on WebGL2, which has no
-    /// BC at all, and anywhere else without it: the caller decodes the pixels
-    /// and uploads those instead.
+    /// Whether the device samples compressed blocks of either family (BC1/BC3
+    /// or ETC2), so a texture can be uploaded as its file stores it. `false`
+    /// where neither is there, and then the caller decodes the pixels and
+    /// uploads those instead.
     #[must_use]
     pub fn supports_texture_compression(&self) -> bool {
         self.ctx.supports_texture_compression()
     }
 
+    /// Whether the device samples `format`'s blocks: a desktop GPU says yes to
+    /// BC and usually no to ETC2, a phone or WebGL2 the other way round, and
+    /// the loader reads whichever variant of an image this accepts.
+    #[must_use]
+    pub fn supports_block_format(&self, format: crate::BlockFormat) -> bool {
+        self.ctx.supports_block_format(format)
+    }
+
     /// Creates a tiling, mipmapped texture from compressed blocks — what a
     /// model's or material's maps want — or `None` when the device cannot
-    /// sample them (the caller then uploads [`crate::CompressedImage::pixels`]).
+    /// sample the image's format (the caller then tries the image's other
+    /// variant, and finally its [`crate::CompressedImage::pixels`]).
     ///
     /// `srgb` is the colour space the *slot* wants: block formats hold the
     /// same bytes either way, so one file serves a colour map and a data map.
@@ -1147,7 +1156,7 @@ impl Renderer {
         srgb: bool,
         pixelated: bool,
     ) -> Option<Texture> {
-        self.supports_texture_compression().then(|| {
+        self.supports_block_format(image.format).then(|| {
             Texture::from_blocks(
                 self.ctx.device(),
                 self.ctx.queue(),
@@ -1168,7 +1177,7 @@ impl Renderer {
         srgb: bool,
         pixelated: bool,
     ) -> Option<Texture> {
-        self.supports_texture_compression().then(|| {
+        self.supports_block_format(image.format).then(|| {
             Texture::from_blocks(
                 self.ctx.device(),
                 self.ctx.queue(),
@@ -5387,26 +5396,33 @@ mod tests {
             eprintln!("no GPU adapter; skipping compressed texture test");
             return;
         };
-        // A 4x4 all-red image, cut into one BC1 block and sampled as sRGB:
-        // the GPU takes the block as the file stores it.
+        // A 4x4 all-red image, cut into blocks and sampled as sRGB: the GPU
+        // takes the blocks as the file stores them, in either family.
         let rgba = [255_u8, 0, 0, 255].repeat(16);
-        let blocks = crate::encode(crate::BlockFormat::Bc1, 4, 4, true, &rgba);
-        let Some(texture) = renderer.create_texture_compressed_clamped(&blocks, true, false) else {
-            eprintln!("no BC support on this adapter; skipping compressed texture test");
-            return;
-        };
-        let size = renderer.size();
-        let target = target(renderer.context().device(), size);
+        for format in [crate::BlockFormat::Bc1, crate::BlockFormat::Etc2Rgb] {
+            let blocks = crate::encode(format, 4, 4, true, &rgba);
+            let Some(texture) = renderer.create_texture_compressed_clamped(&blocks, true, false)
+            else {
+                eprintln!(
+                    "no {} support on this adapter; skipping that half",
+                    format.name()
+                );
+                continue;
+            };
+            let size = renderer.size();
+            let target = target(renderer.context().device(), size);
 
-        let mut draw = DrawList::new();
-        draw.sprite(Sprite::new(texture).position(glam::Vec2::new(32.0, 32.0)));
-        renderer.render_offscreen(&draw, &target);
+            let mut draw = DrawList::new();
+            draw.sprite(Sprite::new(texture).position(glam::Vec2::new(32.0, 32.0)));
+            renderer.render_offscreen(&draw, &target);
 
-        let center = center_pixel(&read_pixels(&renderer, &target, size), size);
-        assert!(
-            center[0] > 200 && center[1] < 60,
-            "expected a red compressed sprite at center, got {center:?}"
-        );
+            let center = center_pixel(&read_pixels(&renderer, &target, size), size);
+            assert!(
+                center[0] > 200 && center[1] < 60,
+                "expected a red {} sprite at center, got {center:?}",
+                format.name()
+            );
+        }
     }
 
     #[test]

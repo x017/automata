@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::SystemTime;
 
-use automata_renderer::{MaterialParams, Renderer, Texture};
+use automata_renderer::{CompressedImage, MaterialParams, Renderer, Texture};
 use serde::{Deserialize, Serialize};
 
 use crate::Image;
@@ -617,18 +617,16 @@ fn canonical(path: &Path) -> PathBuf {
 /// Reads an image through the cache (re-read once the file changes).
 fn load_image(path: &Path) -> Result<Arc<Image>, String> {
     let key = canonical(path);
-    // A compressed variant beside the image (`crate::ktx2`) is what the GPU
-    // is given; the pixels are still decoded for everything that reads them,
-    // and a shipped project can leave the source image out entirely.
-    let variant = crate::ktx2::variants(&key).into_iter().next();
-    // The later of the two files: re-writing either reads the image again.
-    let stamp = [
-        crate::modified(&key),
-        variant.as_deref().and_then(crate::modified),
-    ]
-    .into_iter()
-    .flatten()
-    .max();
+    // The compressed variants beside the image (`crate::ktx2`) are what the
+    // GPU is given, each device reading the family it samples; the pixels are
+    // still decoded for everything that reads them, and a shipped project can
+    // leave the source image out entirely.
+    let variants = crate::ktx2::variants(&key);
+    // The later of the files: re-writing any of them reads the image again.
+    let mut stamp = crate::modified(&key);
+    for variant in &variants {
+        stamp = stamp.max(crate::modified(variant));
+    }
     if stamp.is_some() {
         let images = IMAGES.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((t, result)) = images.get(&key) {
@@ -637,11 +635,16 @@ fn load_image(path: &Path) -> Result<Arc<Image>, String> {
             }
         }
     }
-    let blocks = variant.and_then(|variant| crate::ktx2::load(&variant).ok());
+    let blocks: Vec<Arc<CompressedImage>> = variants
+        .iter()
+        .filter_map(|variant| crate::ktx2::load(variant).ok())
+        .collect();
     if stamp.is_none() {
-        return blocks
-            .map(|blocks| Arc::new(Image::compressed(blocks)))
-            .ok_or_else(|| "not found".to_string());
+        return if blocks.is_empty() {
+            Err("not found".to_string())
+        } else {
+            Ok(Arc::new(Image::compressed(blocks)))
+        };
     }
     let result = std::fs::read(&key)
         .map_err(|e| e.to_string())
@@ -660,12 +663,12 @@ fn gpu_texture(renderer: &Renderer, img: &Arc<Image>, slot: MapSlot, pixelated: 
     if let Some((_, _, t)) = textures.iter().find(|(k, _, _)| *k == key) {
         return t.clone();
     }
-    // The blocks go up whole where the device samples them; anywhere else
-    // (WebGL2, GLES) the pixels do, decoded from the image or from them.
+    // The blocks go up whole where the device samples them — the first
+    // variant whose family it has — and the pixels do anywhere else.
     let blocks = img
         .blocks
-        .as_ref()
-        .and_then(|blocks| renderer.create_texture_compressed(blocks, slot.is_color(), pixelated));
+        .iter()
+        .find_map(|blocks| renderer.create_texture_compressed(blocks, slot.is_color(), pixelated));
     let t = match blocks {
         Some(t) => t,
         None if slot.is_color() => {
@@ -706,8 +709,8 @@ pub fn sprite_texture(renderer: &Renderer, path: &str, pixelated: bool) -> Resul
     // A sprite is drawn at its own size: one level, clamped at the edges.
     let t = img
         .blocks
-        .as_ref()
-        .and_then(|blocks| renderer.create_texture_compressed_clamped(blocks, true, pixelated))
+        .iter()
+        .find_map(|blocks| renderer.create_texture_compressed_clamped(blocks, true, pixelated))
         .unwrap_or_else(|| {
             if pixelated {
                 renderer.create_texture_rgba_nearest(img.width, img.height, &img.rgba)

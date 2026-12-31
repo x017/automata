@@ -228,31 +228,40 @@ is 16 MB of RGBA pixels is 2 MB of blocks. `automata-cli texture` writes the
 blocks beside each image:
 
 ```bash
-automata-cli texture assets/                 # every PNG and JPEG under assets/
-automata-cli texture rock.png --format bc3   # force BC3 (keeps alpha)
-automata-cli texture normal_map.png --linear # a data map, not colour
+automata-cli texture assets/                  # every PNG and JPEG under assets/
+automata-cli texture rock.png --format bc3    # force BC3 (keeps alpha)
+automata-cli texture rock.png --format etc2   # force ETC2 RGB
+automata-cli texture normal_map.png --linear  # a data map, not colour
 ```
 
-It writes `rock.bc.ktx2` beside `rock.png`: BC1 (8 bytes per 4×4 texel
-block) for an image that is fully opaque, BC3 (16 bytes, with its own alpha
-ramp) for one that isn't, unless `--format` picks one — with the mip chain
-already cut, so the GPU is handed the file as it is. Builds pick the variant
-up on their own: the engine looks for `NAME.bc.ktx2` beside every image it
-loads, and on a desktop or phone GPU the blocks go up whole. The image
-itself is only decoded when something asks for pixels — the editor's
-thumbnails, a glowing material's mean brightness, a 2D collision outline —
-and those pixels come out of the blocks when the source image isn't there,
-so a shipping build can leave the PNGs out.
+It writes two variants beside `rock.png`, one for each family of GPUs:
+`rock.bc.ktx2` with BC1 blocks (8 bytes per 4×4 texel) or BC3 (16 bytes,
+with its own alpha ramp) for the desktop cards, and `rock.etc2.ktx2` with the
+ETC2 blocks WebGL2 and Android sample. Each family gets the format its
+transparency calls for — the opaque one for a fully opaque image, the one
+with an alpha channel for anything else — unless `--format` names one, in
+which case that variant is the only one written. The mip chain is already
+cut, so the GPU is handed the file as it is.
 
-The browser is the exception: WebGL2 has no BC formats at all, so a web
-build decodes the pixels from the variant and uploads those, exactly as it
-did before. ETC2, which WebGL2 does have, is the next family the variants
-will carry (`NAME.etc2.ktx2`), and is not written yet.
+Builds pick the variant up on their own: the engine looks for
+`NAME.bc.ktx2` and `NAME.etc2.ktx2` beside every image it loads and gives the
+GPU the first one the device can sample — BC on a desktop card, ETC2 on a
+phone or in a browser, and only where the device has neither (an old WebGL2
+implementation without `EXT_texture_compression_etc2`) are the pixels
+decoded and uploaded instead. The image itself is only decoded when
+something asks for pixels — the editor's thumbnails, a glowing material's
+mean brightness, a 2D collision outline — and those pixels come out of the
+blocks when the source image isn't there, so a shipping build can leave the
+PNGs out.
 
 The engine takes the colour curve from the slot a texture goes in, so one
 variant serves a colour map and a data map. `--linear` records that the
 image is data (a normal, roughness or metalness map) in the file itself,
 which matters to other tools reading the same `.ktx2`.
+
+Basis-supercompressed files (ETC1S or UASTC inside a `.ktx2`) are refused by
+name rather than misread: they hold an entropy-coded bitstream that has to be
+transcoded to blocks first, which the engine does not do yet.
 
 ## macOS
 
