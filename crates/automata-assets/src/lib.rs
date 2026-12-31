@@ -106,11 +106,11 @@ pub struct Image {
     pub height: u32,
     /// Pixels, 4 bytes each, row by row from the top.
     pub rgba: Vec<u8>,
-    /// The image's blocks, when a compressed variant ships beside it: what
-    /// the GPU is given instead of the pixels. The pixels stay, because
-    /// thumbnails, mean colours, collision outlines and the material editor
-    /// all read them.
-    pub blocks: Option<Arc<CompressedImage>>,
+    /// The image's compressed variants, best first, when they ship beside it
+    /// (`NAME.bc.ktx2`, `NAME.etc2.ktx2`): the GPU is given the first one it
+    /// can sample, instead of the pixels. The pixels stay, because thumbnails,
+    /// mean colours, collision outlines and the material editor all read them.
+    pub blocks: Vec<Arc<CompressedImage>>,
 }
 
 impl Image {
@@ -179,19 +179,25 @@ impl Image {
             width,
             height,
             rgba: img.into_raw(),
-            blocks: None,
+            blocks: Vec::new(),
         })
     }
 
-    /// The image a compressed variant alone decodes to: its blocks, and the
-    /// pixels [`CompressedImage::pixels`] reads out of them.
+    /// The image a compressed variant alone decodes to: its variants, and the
+    /// pixels [`CompressedImage::pixels`] reads out of the first (the one the
+    /// most devices sample).
+    ///
+    /// # Panics
+    ///
+    /// `blocks` is empty: an image without one is not an image.
     #[must_use]
-    pub fn compressed(blocks: Arc<CompressedImage>) -> Self {
+    pub fn compressed(blocks: Vec<Arc<CompressedImage>>) -> Self {
+        let first = &blocks[0];
         Self {
-            width: blocks.width,
-            height: blocks.height,
-            rgba: blocks.pixels(),
-            blocks: Some(blocks),
+            width: first.width,
+            height: first.height,
+            rgba: first.pixels(),
+            blocks,
         }
     }
 }
@@ -437,10 +443,12 @@ impl Model {
                         if let Some((_, t)) = uploaded.iter().find(|(k, _)| *k == key) {
                             return t.clone();
                         }
+                        // The first variant this device samples — BC on a
+                        // desktop GPU, ETC2 on WebGL2 and Android.
                         let t = img
                             .blocks
-                            .as_ref()
-                            .and_then(|blocks| {
+                            .iter()
+                            .find_map(|blocks| {
                                 renderer.create_texture_compressed(blocks, true, part.pixelated)
                             })
                             .unwrap_or_else(|| {
@@ -467,8 +475,8 @@ impl Model {
                         }
                         let t = img
                             .blocks
-                            .as_ref()
-                            .and_then(|blocks| {
+                            .iter()
+                            .find_map(|blocks| {
                                 renderer.create_texture_compressed(
                                     blocks,
                                     kind == MAP_EMISSIVE,

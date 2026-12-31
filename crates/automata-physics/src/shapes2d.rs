@@ -611,7 +611,7 @@ mod tests {
             width: w,
             height: h,
             rgba,
-            blocks: None,
+            blocks: Vec::new(),
         };
         let opts = ImageOutline {
             columns: 2,

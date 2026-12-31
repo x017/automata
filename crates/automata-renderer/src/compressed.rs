@@ -1,11 +1,16 @@
 //! Compressed textures: blocks the GPU samples as they are.
 //!
 //! A [`CompressedImage`] is a texture as the GPU stores it — 4x4 blocks of
-//! BC1 (8 bytes) or BC3 (16 bytes), one level per mip — instead of 4 bytes
-//! per pixel, so it is a quarter of the download and a quarter of the video
-//! memory. Nothing is decoded on the way in: the bytes go to
-//! `queue.write_texture` as they are, which is what makes a compressed
+//! BC1 or ETC2 RGB (8 bytes) or BC3 or ETC2 RGBA (16 bytes), one level per
+//! mip — instead of 4 bytes per pixel, so it is a quarter of the download and
+//! a quarter of the video memory. Nothing is decoded on the way in: the bytes
+//! go to `queue.write_texture` as they are, which is what makes a compressed
 //! texture cheap to load as well as small.
+//!
+//! The two families exist because the devices differ: BC is what desktop GPUs
+//! sample, ETC2 what WebGL2 and almost every phone does. A project can ship
+//! both beside an image ([`crate::BlockFormat::family`] names the file each
+//! goes in) and each device reads the one it can sample.
 //!
 //! [`encode`] cuts an RGBA image into blocks on the CPU — what
 //! `automata-cli texture` writes into a `.ktx2` file — and
@@ -13,6 +18,8 @@
 //! them: the browser build (WebGL2 has no BC at all) draws from the decoded
 //! pixels, so a project that ships only compressed textures still draws
 //! everywhere.
+
+mod etc2;
 
 /// A block-compressed texture format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -24,18 +31,38 @@ pub enum BlockFormat {
     /// BC3 (DXT5): 16 bytes per 4x4 block, 4x smaller than RGBA8, with an
     /// interpolated alpha channel of its own.
     Bc3,
+    /// ETC2 RGB: 8 bytes per 4x4 block, the format WebGL2 and Android sample.
+    /// It has no alpha channel of its own, like `Bc1`.
+    Etc2Rgb,
+    /// ETC2 RGBA (ETC2 RGB with an EAC alpha half): 16 bytes per 4x4 block,
+    /// with a smooth alpha channel, like `Bc3`.
+    Etc2Rgba,
 }
 
 impl BlockFormat {
     /// Every format, the one to prefer first.
-    pub const ALL: [Self; 2] = [Self::Bc3, Self::Bc1];
+    pub const ALL: [Self; 4] = [Self::Bc3, Self::Bc1, Self::Etc2Rgba, Self::Etc2Rgb];
 
-    /// The format's usual name ("BC1", "BC3"), for error messages and tools.
+    /// The format's usual name ("BC1", "ETC2 RGB"), for error messages and
+    /// tools.
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
             Self::Bc1 => "BC1",
             Self::Bc3 => "BC3",
+            Self::Etc2Rgb => "ETC2 RGB",
+            Self::Etc2Rgba => "ETC2 RGBA",
+        }
+    }
+
+    /// The family of GPUs the format is for — `"bc"` for desktop, `"etc2"`
+    /// for WebGL2 and Android — which is also the middle of the file name a
+    /// compressed variant ships under (`rock.bc.ktx2`, `rock.etc2.ktx2`).
+    #[must_use]
+    pub const fn family(self) -> &'static str {
+        match self {
+            Self::Bc1 | Self::Bc3 => "bc",
+            Self::Etc2Rgb | Self::Etc2Rgba => "etc2",
         }
     }
 
@@ -43,16 +70,16 @@ impl BlockFormat {
     #[must_use]
     pub const fn block_bytes(self) -> u32 {
         match self {
-            Self::Bc1 => 8,
-            Self::Bc3 => 16,
+            Self::Bc1 | Self::Etc2Rgb => 8,
+            Self::Bc3 | Self::Etc2Rgba => 16,
         }
     }
 
-    /// Whether the format has an alpha channel worth interpolating (`Bc3`)
-    /// or one all-or-nothing bit (`Bc1`).
+    /// Whether the format has an alpha channel worth interpolating (`Bc3`,
+    /// `Etc2Rgba`) or none at all (`Bc1`, `Etc2Rgb`).
     #[must_use]
     pub const fn has_smooth_alpha(self) -> bool {
-        matches!(self, Self::Bc3)
+        matches!(self, Self::Bc3 | Self::Etc2Rgba)
     }
 
     /// The wgpu format, in the colour space `srgb` asks for: colour maps
@@ -64,6 +91,10 @@ impl BlockFormat {
             (Self::Bc1, true) => wgpu::TextureFormat::Bc1RgbaUnormSrgb,
             (Self::Bc3, false) => wgpu::TextureFormat::Bc3RgbaUnorm,
             (Self::Bc3, true) => wgpu::TextureFormat::Bc3RgbaUnormSrgb,
+            (Self::Etc2Rgb, false) => wgpu::TextureFormat::Etc2Rgb8Unorm,
+            (Self::Etc2Rgb, true) => wgpu::TextureFormat::Etc2Rgb8UnormSrgb,
+            (Self::Etc2Rgba, false) => wgpu::TextureFormat::Etc2Rgba8Unorm,
+            (Self::Etc2Rgba, true) => wgpu::TextureFormat::Etc2Rgba8UnormSrgb,
         }
     }
 
@@ -77,6 +108,12 @@ impl BlockFormat {
             // VK_FORMAT_BC3_UNORM_BLOCK and its sRGB sibling.
             (Self::Bc3, false) => 137,
             (Self::Bc3, true) => 138,
+            // VK_FORMAT_ETC2_R8G8B8_UNORM_BLOCK and its sRGB sibling.
+            (Self::Etc2Rgb, false) => 147,
+            (Self::Etc2Rgb, true) => 148,
+            // VK_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK and its sRGB sibling.
+            (Self::Etc2Rgba, false) => 151,
+            (Self::Etc2Rgba, true) => 152,
         }
     }
 
@@ -89,6 +126,10 @@ impl BlockFormat {
             132 | 134 => (Self::Bc1, true),
             135 | 137 => (Self::Bc3, false),
             136 | 138 => (Self::Bc3, true),
+            147 => (Self::Etc2Rgb, false),
+            148 => (Self::Etc2Rgb, true),
+            151 => (Self::Etc2Rgba, false),
+            152 => (Self::Etc2Rgba, true),
             _ => return None,
         })
     }
@@ -134,6 +175,8 @@ impl BlockFormat {
                 let (colour, alpha) = match self {
                     Self::Bc1 => (decode_colour(&block[..8], false), [255; 16]),
                     Self::Bc3 => (decode_colour(&block[8..], true), decode_alpha(&block[..8])),
+                    Self::Etc2Rgb => (etc2::decode_colour(&block[..8]), [255; 16]),
+                    Self::Etc2Rgba => etc2::decode(&block),
                 };
                 for py in 0..4_u32 {
                     let row = y * 4 + py;
@@ -277,9 +320,11 @@ pub(crate) fn downsample(src: &[u8], w: u32, h: u32) -> (Vec<u8>, u32, u32) {
 /// one before, and every level is cut into blocks with its last row and
 /// column repeated, which is what the GPU samples at the edges.
 ///
-/// Alpha survives when `format` is [`BlockFormat::Bc3`]. [`BlockFormat::Bc1`]
-/// has no alpha channel of its own — its punch-through mode is not used — so
-/// anything with transparency in it belongs in BC3.
+/// Alpha survives when `format` is [`BlockFormat::Bc3`] or
+/// [`BlockFormat::Etc2Rgba`]. [`BlockFormat::Bc1`] and
+/// [`BlockFormat::Etc2Rgb`] have no alpha channel of their own — neither
+/// format's punch-through mode is used — so anything with transparency in it
+/// belongs in one of the others.
 ///
 /// `srgb` records the colour space the image is authored for. The blocks are
 /// the same either way: the GPU applies the curve when it samples them, so
@@ -344,6 +389,11 @@ fn encode_level(format: BlockFormat, width: u32, height: u32, rgba: &[u8]) -> Ve
                 BlockFormat::Bc3 => {
                     out.extend_from_slice(&encode_alpha(&block));
                     out.extend_from_slice(&encode_colour(&block, true));
+                }
+                BlockFormat::Etc2Rgb => out.extend_from_slice(&etc2::encode_colour(&block)),
+                BlockFormat::Etc2Rgba => {
+                    out.extend_from_slice(&etc2::encode_alpha(&block));
+                    out.extend_from_slice(&etc2::encode_colour(&block));
                 }
             }
         }
@@ -674,6 +724,11 @@ mod tests {
         assert_eq!(BlockFormat::Bc1.level_bytes(5, 4), 16);
         assert_eq!(BlockFormat::Bc3.level_bytes(16, 8), 128);
         assert_eq!(BlockFormat::Bc1.bytes_per_row(5), 16);
+        assert_eq!(BlockFormat::Etc2Rgb.level_bytes(1, 1), 8);
+        assert_eq!(BlockFormat::Etc2Rgba.level_bytes(16, 8), 128);
+        assert_eq!(BlockFormat::Etc2Rgba.bytes_per_row(5), 32);
+        assert_eq!(BlockFormat::Bc3.family(), "bc");
+        assert_eq!(BlockFormat::Etc2Rgb.family(), "etc2");
     }
 
     #[test]
@@ -740,6 +795,154 @@ mod tests {
     }
 
     #[test]
+    fn an_etc2_block_decodes_the_mode_its_bits_name() {
+        // Each block lands in a different mode of the format — the mode is
+        // not a field but which of the deltas overflows — and the texels
+        // below are what that mode stands for.
+        // A block, and four of the texels it decodes to.
+        type Case = (&'static [u8; 8], [(usize, [u8; 3]); 4]);
+        let cases: [Case; 5] = [
+            // Individual: two 4-bit base colours, one a half.
+            (
+                &[0x97, 0x4E, 0x6C, 0x61, 0x87, 0x5B, 0x21, 0xB9],
+                [
+                    (0, [111, 26, 60]),
+                    (3, [166, 81, 115]),
+                    (7, [195, 110, 144]),
+                    (10, [117, 236, 202]),
+                ],
+            ),
+            // Differential: a 5-bit base and a 3-bit delta.
+            (
+                &[0x31, 0x44, 0x71, 0x03, 0x38, 0x9E, 0x74, 0xE6],
+                [
+                    (0, [51, 68, 117]),
+                    (3, [41, 58, 107]),
+                    (8, [49, 25, 115]),
+                    (13, [49, 25, 115]),
+                ],
+            ),
+            // T: red's delta overflows, four colours across the block.
+            (
+                &[0x06, 0x1B, 0x15, 0xFB, 0xB5, 0x7F, 0x6B, 0x05],
+                [
+                    (0, [0, 53, 223]),
+                    (1, [17, 85, 255]),
+                    (6, [49, 117, 255]),
+                    (13, [34, 17, 187]),
+                ],
+            ),
+            // H: green's does, one colour a half.
+            (
+                &[0x1B, 0x06, 0xA1, 0x23, 0x55, 0xF7, 0x8F, 0xBA],
+                [
+                    (0, [79, 45, 79]),
+                    (1, [57, 23, 57]),
+                    (6, [40, 91, 74]),
+                    (7, [62, 113, 96]),
+                ],
+            ),
+            // Planar: blue's does, and there are no indices at all.
+            (
+                &[0x00, 0x00, 0x04, 0x02, 0x00, 0x05, 0x14, 0x28],
+                [
+                    (0, [0, 0, 0]),
+                    (4, [41, 40, 41]),
+                    (8, [81, 81, 81]),
+                    (12, [122, 121, 122]),
+                ],
+            ),
+        ];
+        for (block, expected) in cases {
+            let pixels = BlockFormat::Etc2Rgb.decode(block, 4, 4);
+            for (texel, colour) in expected {
+                let wanted = [colour[0], colour[1], colour[2], 255];
+                assert_eq!(
+                    &pixels[texel * 4..texel * 4 + 4],
+                    wanted.as_slice(),
+                    "{block:02X?} texel {texel}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn an_eac_alpha_half_decodes_its_indices() {
+        // Base 128, multiplier 1, table 0 — steps of 2, 5, ..., up to 14 — and
+        // the sixteen 3-bit indices read from the block's last byte backwards.
+        let block = [0x80, 0x10, 0, 0, 0, 0, 0x39, 0xE4];
+        let pixels = BlockFormat::Etc2Rgba.decode(
+            &[0x80, 0x10, 0, 0, 0, 0, 0x39, 0xE4, 0, 0, 0, 0, 0, 0, 0, 0],
+            4,
+            4,
+        );
+        let alphas: Vec<u8> = pixels.chunks_exact(4).map(|px| px[3]).collect();
+        assert_eq!(
+            alphas,
+            [125, 125, 125, 130, 125, 125, 125, 142, 125, 125, 125, 130, 125, 125, 113, 130]
+        );
+        // The same eight bytes through the format's own decoder.
+        assert_eq!(
+            super::etc2::decode_alpha(&block),
+            [125, 125, 125, 130, 125, 125, 125, 142, 125, 125, 125, 130, 125, 125, 113, 130]
+        );
+    }
+
+    #[test]
+    fn etc2_encoding_keeps_a_solid_colour() {
+        let rgba: Vec<u8> = (0..16).flat_map(|_| [132_u8, 0, 123, 255]).collect();
+        for format in [BlockFormat::Etc2Rgb, BlockFormat::Etc2Rgba] {
+            let image = encode(format, 4, 4, true, &rgba);
+            assert!(image.is_consistent(), "{format:?}");
+            for px in image.pixels().chunks_exact(4) {
+                for (got, want) in px[..3].iter().zip([132_u8, 0, 123]) {
+                    assert!(got.abs_diff(want) <= 4, "{format:?}: {px:?}");
+                }
+                assert_eq!(px[3], 255, "{format:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn etc2_encoding_a_gradient_stays_within_a_step_of_it() {
+        let (mean, worst) = gradient_error(BlockFormat::Etc2Rgb, |x, y| {
+            let byte = |value: u32| u8::try_from(value % 256).unwrap_or(0);
+            [
+                byte(x * 8 + y * 4),
+                byte(x * 3 + y * 11),
+                byte(x * 7 + y * 2),
+                255,
+            ]
+        });
+        assert!(mean <= 8, "mean channel error {mean}");
+        assert!(worst <= 40, "worst channel error {worst}");
+    }
+
+    #[test]
+    fn etc2_keeps_the_alpha_it_was_given() {
+        // Four alphas a block apart, with a colour the block keeps.
+        let alphas = [0_u8, 85, 170, 255];
+        let rgba: Vec<u8> = (0..16)
+            .flat_map(|texel| [40_u8, 80, 120, alphas[texel % 4]])
+            .collect();
+        let image = encode(BlockFormat::Etc2Rgba, 4, 4, false, &rgba);
+        let back = image.pixels();
+        for (texel, (source, decoded)) in rgba.chunks_exact(4).zip(back.chunks_exact(4)).enumerate()
+        {
+            assert!(
+                source[3].abs_diff(decoded[3]) <= 8,
+                "texel {texel}: alpha {} became {}",
+                source[3],
+                decoded[3]
+            );
+            assert!(
+                (0..3).all(|c| source[c].abs_diff(decoded[c]) <= 8),
+                "texel {texel}: colour {source:?} became {decoded:?}"
+            );
+        }
+    }
+
+    #[test]
     fn a_short_level_is_a_panic_not_a_stale_read() {
         let block = [0_u8; 4];
         let panicked = std::panic::catch_unwind(|| BlockFormat::Bc3.decode(&block, 4, 4));
@@ -780,9 +983,9 @@ mod tests {
         }
     }
 
-    /// Encodes a 16x16 pattern and returns the mean and worst channel error
-    /// between the source and the decoded largest level.
-    fn gradient_error(colour: impl Fn(u32, u32) -> [u8; 4]) -> (u32, u32) {
+    /// Encodes a 16x16 pattern in `format` and returns the mean and worst
+    /// channel error between the source and the decoded largest level.
+    fn gradient_error(format: BlockFormat, colour: impl Fn(u32, u32) -> [u8; 4]) -> (u32, u32) {
         let (w, h) = (16_u32, 16_u32);
         let mut rgba = Vec::new();
         for y in 0..h {
@@ -790,7 +993,7 @@ mod tests {
                 rgba.extend_from_slice(&colour(x, y));
             }
         }
-        let image = encode(BlockFormat::Bc1, w, h, true, &rgba);
+        let image = encode(format, w, h, true, &rgba);
         let back = image.pixels();
         let mut total = 0_u32;
         let mut worst = 0_u32;
@@ -807,7 +1010,7 @@ mod tests {
     #[test]
     fn encoding_a_gradient_stays_within_a_step_of_it() {
         // Channels that vary at different rates, the way a photograph's do.
-        let (mean, worst) = gradient_error(|x, y| {
+        let (mean, worst) = gradient_error(BlockFormat::Bc1, |x, y| {
             let byte = |value: u32| u8::try_from(value % 256).unwrap_or(0);
             [
                 byte(x * 8 + y * 4),
@@ -824,7 +1027,7 @@ mod tests {
     fn a_gradient_across_two_channels_finds_its_axis() {
         // Red falls as green rises: the spread is square to every channel,
         // so a box around the block's channels gets the axis wrong.
-        let (mean, worst) = gradient_error(|x, _| {
+        let (mean, worst) = gradient_error(BlockFormat::Bc1, |x, _| {
             let up = u8::try_from(x * 16).unwrap_or(0);
             [up, 255 - up, 128, 255]
         });

@@ -7,11 +7,13 @@
 //!
 //! # Shipping a compressed texture
 //!
-//! The engine looks beside every image for a compressed variant, named after
-//! the image: `rock.png` ships with `rock.bc.ktx2` ([`variants`]). When the
-//! file is there it travels to the GPU as its blocks, and the image itself
-//! is only decoded for the editor's thumbnails and the mean-colour tests —
-//! a shipped project can leave `rock.png` out entirely.
+//! The engine looks beside every image for its compressed variants, named
+//! after the image and the family of GPUs they are for ([`variants`]):
+//! `rock.bc.ktx2` holds BC1 or BC3 blocks, which desktop GPUs sample, and
+//! `rock.etc2.ktx2` holds ETC2 RGB or ETC2 RGBA, which WebGL2 and Android do.
+//! A device takes the first variant whose format it samples; the image itself
+//! is only decoded for the editor's thumbnails and the mean-colour tests — a
+//! shipped project can leave `rock.png` out entirely.
 //!
 //! Files the engine writes carry no data-format descriptor (the table some
 //! tools put after the header to describe the channels): every reader that
@@ -46,8 +48,9 @@ const HEADER: usize = 80;
 const ENTRY: usize = 24;
 
 /// The variant families [`variants`] looks for, best first: BC blocks, which
-/// every desktop GPU samples, then ETC2 for WebGL2 and Android, which the
-/// engine does not write yet.
+/// every desktop GPU samples, then ETC2 for WebGL2 and Android. A family's
+/// format is the one its blocks were encoded in — BC1 or BC3, ETC2 RGB or
+/// ETC2 RGBA — which the file's own header carries.
 const FAMILIES: [&str; 2] = ["bc", "etc2"];
 
 /// Reads a `.ktx2` file's blocks, mips and all.
@@ -86,7 +89,7 @@ pub fn read(bytes: &[u8]) -> Result<CompressedImage, String> {
     }
     let (format, srgb) = BlockFormat::from_vk(word(12)).ok_or_else(|| {
         format!(
-            "KTX2 holds Vulkan format {}, which the engine cannot sample (BC1 and BC3 only)",
+            "KTX2 holds Vulkan format {}, which the engine cannot sample (BC1, BC3 and ETC2 only)",
             word(12)
         )
     })?;
@@ -162,7 +165,7 @@ pub fn write(image: &CompressedImage) -> Vec<u8> {
     out.extend_from_slice(&IDENTIFIER);
     let words = [
         image.format.vk(image.srgb),
-        1, // typeSize: one byte per texel unit, as every BC format has
+        1, // typeSize: one byte per texel unit, as every block format has
         image.width,
         image.height,
         0, // pixelDepth: not a 3D texture
@@ -201,10 +204,11 @@ pub fn write(image: &CompressedImage) -> Vec<u8> {
 /// `automata-cli texture` writes beside it.
 ///
 /// The families are the ones a shipping build wants: `NAME.bc.ktx2` for
-/// desktop GPUs (this engine's encoder writes BC1 or BC3) and `NAME.etc2.ktx2`
-/// for WebGL2 and Android, when that encoder lands. A variant's blocks are
-/// read the same whatever the device can sample: one that cannot takes the
-/// decoded pixels instead.
+/// desktop GPUs (BC1 or BC3) and `NAME.etc2.ktx2` for WebGL2 and Android
+/// (ETC2 RGB or ETC2 RGBA), in that order — the one the most devices sample
+/// first. A variant's blocks are read the same whatever the device can
+/// sample: one whose family is missing takes the other, or the decoded
+/// pixels.
 #[must_use]
 pub fn variants(path: &Path) -> Vec<PathBuf> {
     FAMILIES
@@ -354,6 +358,13 @@ mod tests {
         let variant = folder.join("rock.bc.ktx2");
         std::fs::write(&variant, write(&image(BlockFormat::Bc1, 8, 8, true))).unwrap();
         assert_eq!(variants(&source), vec![variant.clone()]);
+        // The other family, for the devices without BC: both are read, BC
+        // first, so a desktop GPU takes the blocks it has and a browser the
+        // others.
+        let etc2 = folder.join("rock.etc2.ktx2");
+        std::fs::write(&etc2, write(&image(BlockFormat::Etc2Rgba, 8, 8, true))).unwrap();
+        assert_eq!(variants(&source), vec![variant.clone(), etc2.clone()]);
+        assert_eq!(load(&etc2).unwrap().format, BlockFormat::Etc2Rgba);
         // It loads through the cache, and again without re-reading.
         let blocks = load(&variant).unwrap();
         assert_eq!((blocks.width, blocks.height), (8, 8));

@@ -243,14 +243,35 @@ the least error kept. The same module decodes blocks back to RGBA, which
 is what the browser build needs: <code>Image</code> carries the blocks <em>and</em> the
 pixels, the model, material and sprite uploads give the GPU the blocks
 where <code>TEXTURE_COMPRESSION_BC</code> is there and the pixels where it isn't
-(WebGL2 has no BC at all), and an image whose source PNG is gone decodes
+(WebGL2 has no BC at all — ETC2, below, is what it has), and an image
+whose source PNG is gone decodes
 its pixels out of the blocks, so thumbnails, mean colours and collision
 outlines keep working. <code>ktx2</code> reads and writes the container (header, level
 index, blocks — no data-format descriptor) and refuses
-Basis-supercompressed files by name rather than misreading them.</li><li>⬜ Mesh compression, and the ETC2 and Basis-supercompression families of
-compressed texture: matching each image to the family its GPU samples
-(<code>NAME.etc2.ktx2</code> beside <code>NAME.bc.ktx2</code>) and transcoding ETC1S/UASTC out
-of a <code>.ktx2</code> is what a browser or Android build would gain.</li><li>⬜ A render graph: passes declared and reordered in one place instead of
+Basis-supercompressed files by name rather than misreading them.</li><li>✅ ETC2 beside BC (<code>automata-renderer</code>'s <code>compressed</code> and its <code>etc2</code>
+module, <code>automata-assets</code>'s <code>ktx2</code>, <code>automata-cli texture</code>). The blocks a
+phone and a browser sample are ETC2's, not BC1's, so <code>automata-cli texture</code>
+now writes both families of every image — <code>rock.bc.ktx2</code> and
+<code>rock.etc2.ktx2</code>, each in the format its transparency calls for (BC1/BC3,
+ETC2 RGB/ETC2 RGBA). The encoder is ETC2's own model, not BC1's relaid out:
+two base colours and a table of modifier steps, in the individual mode
+(four bits a channel) and the differential one (five, plus a three-bit
+delta to the other half), both splits of the block tried; plus planar, a
+least-squares plane through the block's sixteen colours, whose spare bits
+are set so the decoder's delta overflow names that mode — the mode is not a
+field, it is which channel's delta leaves its range. Each candidate is
+decoded back and the one landing closest to the texels wins, which puts a
+ramp within a step of the source. ETC2 RGBA keeps its alpha in an EAC half
+(a base, a multiplier, one of sixteen step tables, sixteen three-bit
+indices). <code>Image</code> holds every variant that ships beside it and each upload
+— model colour, PBR map, sprite — gives the GPU the first one the device
+samples: <code>TEXTURE_COMPRESSION_BC</code>, or <code>TEXTURE_COMPRESSION_ETC2</code> where that
+is the one there, so a browser or Android build samples blocks instead of
+pixels. The decoder reads all five modes (T and H included, which this
+encoder does not write), so a file from another encoder reads too, and a
+device with neither family still gets the decoded pixels.</li><li>⬜ Mesh compression, and Basis-supercompression: transcoding ETC1S/UASTC
+out of a <code>.ktx2</code> (refused by name today) is what a project shipping one
+source texture per GPU would gain.</li><li>⬜ A render graph: passes declared and reordered in one place instead of
 hand-sequenced.</li><li>✅ GPU timing queries per pass (<code>automata-renderer</code>'s <code>timing</code>). A frame
 writes a timestamp before its first pass and after each group — Shadows,
 Sky map, Point shadows, Scene — resolves them into a buffer and starts an
