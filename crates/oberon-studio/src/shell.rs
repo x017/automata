@@ -21,8 +21,12 @@ use crate::model::Request;
 /// Runs the app on the project at `root` until its window closes.
 pub fn run(root: &Path) -> Result<(), String> {
     let event_loop = EventLoop::new().map_err(|e| format!("can't open a window: {e}"))?;
+    let interface = crate::prefs::load().interface_size;
+    let mut app = App::open(root);
+    app.m.ui_scale = interface;
     let mut shell = Shell {
-        app: App::open(root),
+        app,
+        saved_ui_scale: interface,
         window: None,
         renderer: None,
         canvas: None,
@@ -54,6 +58,12 @@ pub fn screenshot(root: &Path, out: &Path, size: (u32, u32)) -> Result<(), Strin
         .map_err(|e| format!("can't write {}: {e}", out.display()))
 }
 
+/// Logical to physical pixels for a screen scale and an interface size,
+/// within what the canvas draws at.
+fn canvas_scale(screen: f64, interface: f32) -> f32 {
+    (screen as f32 * interface).clamp(0.5, 4.0)
+}
+
 /// tiny-skia's premultiplied pixels as straight RGBA.
 fn unpremultiply(px: &[u8]) -> Vec<u8> {
     let mut out = px.to_vec();
@@ -80,24 +90,42 @@ struct Shell {
     fatal: Option<String>,
     /// Something happened since the last frame.
     dirty: bool,
+    /// The interface size last written to Studio's settings.
+    saved_ui_scale: f32,
 }
 
 impl Shell {
+    /// Logical to physical pixels: the screen's scale times the
+    /// interface size (as far as the canvas goes).
     fn scale(&self) -> f32 {
-        self.window
-            .as_ref()
-            .map_or(1.0, |w| w.scale_factor() as f32)
+        let screen = match &self.window {
+            Some(w) => w.scale_factor(),
+            None => 1.0,
+        };
+        canvas_scale(screen, self.app.m.ui_scale)
     }
 
     fn draw(&mut self, event_loop: &ActiveEventLoop) {
         let (Some(canvas), Some(window)) = (self.canvas.as_mut(), self.window.clone()) else {
             return;
         };
+        let scale = canvas_scale(window.scale_factor(), self.app.m.ui_scale);
+        if (canvas.scale() - scale).abs() > 1e-4 {
+            canvas.set_scale(scale);
+        }
         let now = Instant::now();
         let dt = now.duration_since(self.last_frame).as_secs_f32().min(0.25);
         self.last_frame = now;
         self.app.frame(canvas, &self.input, dt);
         self.input.end_frame();
+        if (self.app.m.ui_scale - self.saved_ui_scale).abs() > 1e-4 {
+            self.saved_ui_scale = self.app.m.ui_scale;
+            crate::prefs::save(crate::prefs::Prefs {
+                interface_size: self.saved_ui_scale,
+            });
+            // Drawn at the new size from the next frame.
+            window.request_redraw();
+        }
         if let Some(r) = self.renderer.as_mut() {
             r.blit_rgba_to_surface(canvas.pixels(), canvas.size());
         }
@@ -185,6 +213,8 @@ fn key_of(code: KeyCode) -> Option<Key> {
         KeyCode::Digit9 => Key::Char('9'),
         KeyCode::Equal | KeyCode::NumpadAdd => Key::Char('='),
         KeyCode::Minus | KeyCode::NumpadSubtract => Key::Char('-'),
+        KeyCode::Period => Key::Char('.'),
+        KeyCode::Comma => Key::Char(','),
         KeyCode::BracketLeft => Key::Char('['),
         KeyCode::BracketRight => Key::Char(']'),
         KeyCode::Backslash => Key::Char('\\'),
@@ -229,7 +259,7 @@ impl ApplicationHandler for Shell {
             Ok((window, renderer)) => {
                 let size = window.inner_size();
                 let mut canvas = Canvas::new(size.width.max(1), size.height.max(1));
-                canvas.set_scale(window.scale_factor() as f32);
+                canvas.set_scale(canvas_scale(window.scale_factor(), self.app.m.ui_scale));
                 canvas.use_system_fonts();
                 self.canvas = Some(canvas);
                 self.renderer = Some(renderer);
@@ -260,8 +290,9 @@ impl ApplicationHandler for Shell {
                 }
             }
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                let scale = canvas_scale(scale_factor, self.app.m.ui_scale);
                 if let Some(c) = self.canvas.as_mut() {
-                    c.set_scale(scale_factor as f32);
+                    c.set_scale(scale);
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {

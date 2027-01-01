@@ -6039,12 +6039,6 @@ for `entity` and `ctx`.
 | `ctx.hud.measure(text, size=24)` | About how big `text` draws at `size` in HUD units: `(width, height)`, for a panel behind a label |
 | `ctx.hud.scale` | Screen pixels per HUD unit: the player's `ctx.settings.ui_scale` (see [scaling](#scaling-to-any-screen)). Assign a number to fix it (`1` draws in raw pixels), or `None` to follow the setting again |
 | `ctx.hud.pixel_size`, `ctx.hud.mouse_position` | The game view in pixels whatever the scale, and the cursor in HUD units (or `None`) |
-
-`ctx.hud` colours go to the renderer as they are, in its linear colour
-space. `ctx.ui` and UI documents take colours as a paint program shows
-them (sRGB). The same numbers look darker on `ctx.ui` than on `ctx.hud`.
-Either takes `(r, g, b)` or `(r, g, b, a)`, from 0 to 1; without an alpha
-it's opaque.
 | `ctx.ui.button("Play", x, y)` and friends | Buttons, labels, toggles, sliders, progress bars, panels and images ([Game UI](#game-ui)) |
 | `ctx.scene["Name"]` | Another entity by name (raises `KeyError` if missing) |
 | `ctx.scene.find("Name")` | The same, but returns `None` if missing |
@@ -6068,6 +6062,15 @@ it's opaque.
 | `entity.net.mine`, `.id`, `.owner`, `.authority`, `.velocity` | A Network Object's place in a network game: script its movement only when it's `mine` ([Shared objects](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/multiplayer.md#shared-objects)) |
 | `ctx.steam.unlock("ACH_WIN")`, `.add_stat("coins")`, `.open_overlay()` | Steam achievements, stats, the overlay and Cloud saves. Safe offline and in Play ([Steam](https://raw.githubusercontent.com/x017/automata/main/docs/wiki/oberon/steam.md)) |
 | `ctx.log(...)`, `ctx.warn(...)` | Write to the Console. `print()` works too |
+
+`ctx.hud` colours go to the renderer as they are, in its linear colour
+space. `ctx.ui` and UI documents take colours as a paint program shows
+them (sRGB). The same numbers look darker on `ctx.ui` than on `ctx.hud`.
+Either takes `(r, g, b)` or `(r, g, b, a)` from 0 to 1 (without an alpha
+it's opaque), the same channels from 0 to 255 as a paint program shows them
+(`(255, 128, 0)` is orange: once any of r, g, b is above 1, all three are
+read out of 255, and the alpha too when it is above 1), or a hex string like
+`"#ff8000"`, `"#ff800080"` or `"#f80"`.
 
 HUD shapes last one frame, so draw them in `update` every frame you want
 them shown. Image paths are relative to the scene folder. Each call draws on
@@ -7891,6 +7894,7 @@ tuning.
 | Tone Mapping | How bright values are squeezed into the screen's range. **None**: values above 1 clip. **Reinhard**: soft and flat. **ACES**: filmic contrast and saturation. **AgX**: filmic, keeps bright colours from turning neon |
 | Exposure | Brightness multiplier applied before tone mapping. Raise it with ACES or AgX, which darken mid-tones |
 | Occlusion | Ambient occlusion strength: how much creases, corners and the ground around objects darken. 0 off, 1 default, up to 2. Beautiful quality only; it dims ambient light, so it shows most in shade |
+| Bounce Light | Light the scene's own surfaces throw onto each other (a red wall tints the floor beside it red). 0 off, 1 default, up to 2. Beautiful quality only; only what's on screen bounces |
 | Fog | Exponential distance fog |
 | Fog Color | Usually the same as Background, so distant objects melt into the sky |
 | Fog Density | How quickly fog thickens per metre. 0.01 is light haze, 0.05 is thick |
@@ -8769,6 +8773,11 @@ What it shows depends on the selection:
   **Stroke**, and **Effects** (shadow, blur).
 - **Text, images and bars** add their own sections: the text, size, font
   and alignment; the image file, fit and nine-slice; a bar's value range.
+  **Font size** shows the text's size (the theme's, greyed in the tooltip,
+  until you give it its own): type a number, drag the **Aa** left and right,
+  or pick from the list beside it (8 to 96, or **Theme size** to go back).
+  **Ctrl+Shift+.** and **Ctrl+Shift+,** make the selected text one bigger or
+  smaller.
 - **An instance** of a component shows the component, **Detach** and
   **Reset**, and the texts you can change in this copy.
 
@@ -8830,6 +8839,8 @@ On macOS, use Cmd for Ctrl.
 | Ctrl+wheel, pinch, Ctrl+= / Ctrl+- | Zoom |
 | Wheel, Space+drag, middle-drag | Pan |
 | Ctrl+\\ | Hide or show the panels |
+| Ctrl+Shift+. / Ctrl+Shift+, | Selected text one size bigger / smaller |
+| Ctrl+Alt+= / Ctrl+Alt+- / Ctrl+Alt+0 | Studio's own interface (panels, menus, their text) bigger / smaller / back to 100%. Also in the main menu; Studio remembers it |
 | Ctrl+S | Save now |
 
 ## For tools and CI

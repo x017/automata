@@ -109,10 +109,17 @@ struct PreparedFrame {
     grass_materials: Vec<Material>,
     /// The frame's 3D camera.
     camera_3d: crate::Camera3D,
-    /// The view-projection the scene was drawn with: the camera's, nudged by
-    /// the frame's temporal jitter. What the meshes were drawn through, and
-    /// what the resolve reprojects with (see [`crate::taa::TaaFrame`]).
+    /// The camera's view-projection without the frame's temporal jitter:
+    /// what the resolve reprojects with. The jitter moves where each frame's
+    /// samples fall, not the picture, so frames are lined up by the plain
+    /// camera; reprojecting through the jittered one would carry every
+    /// frame's nudge into the resolved image, which then shakes by up to half
+    /// a pixel a frame.
     view_proj: glam::Mat4,
+    /// The view-projection the meshes were drawn through: [`Self::view_proj`]
+    /// nudged by the jitter. The motion-vector pass rasterises with it, so
+    /// its depth test meets the depth the scene left.
+    drawn_view_proj: glam::Mat4,
 }
 
 impl PreparedFrame {
@@ -2656,7 +2663,9 @@ impl Renderer {
         } else {
             prepared.view_proj
         };
-        let bind = self.velocity.bind(device, prepared.view_proj, prev);
+        let bind = self
+            .velocity
+            .bind(device, prepared.drawn_view_proj, prepared.view_proj, prev);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("motion vectors"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -2961,7 +2970,8 @@ impl Renderer {
         } else {
             [0.0; 2]
         };
-        let view_proj = camera_3d.view_proj_jittered(self.post.render_size(viewport), jitter);
+        let render_size = self.post.render_size(viewport);
+        let view_proj = camera_3d.view_proj_jittered(render_size, jitter);
         let camera_3d_bind = self.camera_bind_group(
             view_proj,
             camera_3d.position,
@@ -3125,7 +3135,8 @@ impl Renderer {
             sky_pass,
             grass_materials,
             camera_3d,
-            view_proj,
+            view_proj: camera_3d.view_proj(render_size),
+            drawn_view_proj: view_proj,
         }
     }
 
@@ -4996,6 +5007,79 @@ mod tests {
         // Switching it off leaves nothing to resolve against.
         renderer.set_temporal_aa(false);
         assert!(!renderer.temporal_aa());
+    }
+
+    #[test]
+    fn the_temporal_resolve_holds_a_still_scene_in_place() {
+        let Some(mut renderer) = pollster::block_on(offscreen()) else {
+            eprintln!("no GPU adapter; skipping temporal shake test");
+            return;
+        };
+        renderer.set_quality(GraphicsQuality::Beautiful);
+        renderer.set_temporal_aa(true);
+        let size = renderer.size();
+        let sphere = renderer.create_mesh(&MeshData::sphere(2.0));
+        let glow = renderer.create_pbr_material(
+            &crate::MaterialParams {
+                color: [0.0, 0.0, 0.0, 1.0],
+                emissive: [1.0, 1.0, 1.0],
+                glow_light: 0.0,
+                ..crate::MaterialParams::default()
+            },
+            crate::MaterialTextures::default(),
+        );
+        // A still camera on a still ball. Each frame is rendered a fraction
+        // of a pixel off centre, but the resolved picture must not follow
+        // that nudge: if it does, the whole image trembles by up to half a
+        // pixel every frame, which reads as a shaking camera.
+        let mut centres = Vec::new();
+        for _ in 0..16 {
+            let target = target(renderer.context().device(), size);
+            let mut draw = DrawList::new();
+            draw.set_clear_color(Color::BLACK);
+            draw.set_camera_3d(Camera3D::new(
+                glam::Vec3::new(0.0, 0.0, 3.0),
+                glam::Vec3::ZERO,
+            ));
+            draw.set_environment(crate::Environment {
+                lens_flare: 0.0,
+                post: crate::PostEffects {
+                    bloom: 0.0,
+                    ..crate::PostEffects::default()
+                },
+                ..crate::Environment::default()
+            });
+            draw.mesh(&sphere, glam::Mat4::IDENTITY, &glow);
+            renderer.render_offscreen(&draw, &target);
+            let pixels = read_pixels(&renderer, &target, size);
+            // Where the ball is, to a fraction of a pixel: the brightness-
+            // weighted centre of its pixels.
+            let (mut sum, mut sx, mut sy) = (0.0_f64, 0.0_f64, 0.0_f64);
+            for y in 0..size.1 {
+                for x in 0..size.0 {
+                    let v = f64::from(pixel_at(&pixels, size, x, y)[0]);
+                    sum += v;
+                    sx += v * f64::from(x);
+                    sy += v * f64::from(y);
+                }
+            }
+            assert!(sum > 0.0, "the ball is drawn");
+            centres.push((sx / sum, sy / sum));
+        }
+        // The first frames are still gathering their history.
+        let settled = &centres[4..];
+        let spread = |axis: fn(&(f64, f64)) -> f64| {
+            let lo = settled.iter().map(axis).fold(f64::MAX, f64::min);
+            let hi = settled.iter().map(axis).fold(f64::MIN, f64::max);
+            hi - lo
+        };
+        // Each frame still lends the picture a tenth of its nudge, so it
+        // may wander a little; following the nudge moves it nearly a pixel.
+        let (dx, dy) = (spread(|c| c.0), spread(|c| c.1));
+        assert!(
+            dx < 0.35 && dy < 0.35,
+            "the picture holds still: moved {dx:.3} x {dy:.3} px over {settled:?}"
+        );
     }
 
     #[test]

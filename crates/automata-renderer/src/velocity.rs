@@ -36,8 +36,12 @@ pub(crate) const VELOCITY_SHADER: &str = include_str!("shaders/velocity.wgsl");
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct MotionUniform {
-    view_proj: [[f32; 4]; 4],
-    prev_view_proj: [[f32; 4]; 4],
+    /// This frame's view-projection with the jitter: where to rasterise.
+    drawn: [[f32; 4]; 4],
+    /// This frame's, without it: where a vertex is now.
+    now: [[f32; 4]; 4],
+    /// Last frame's, without it: where a vertex was.
+    before: [[f32; 4]; 4],
 }
 
 /// The motion-vector pass: one pipeline over the frame's instanced meshes.
@@ -133,16 +137,25 @@ impl Velocity {
 
     /// The pipeline layout of a frame: where the meshes were drawn, this
     /// frame and last, which turns a vertex into the pixel it moved by.
+    ///
+    /// `drawn_view_proj` is the jittered projection the scene was drawn with,
+    /// which the pass rasterises with so its depth test meets the scene's
+    /// depth. The vector itself is measured between `view_proj` and
+    /// `prev_view_proj`, both without the jitter: with it, every still mesh
+    /// would move by the difference of two frames' nudges, and the resolved
+    /// picture would shake with them.
     #[must_use]
     pub fn bind(
         &self,
         device: &wgpu::Device,
+        drawn_view_proj: glam::Mat4,
         view_proj: glam::Mat4,
         prev_view_proj: glam::Mat4,
     ) -> wgpu::BindGroup {
         let uniform = MotionUniform {
-            view_proj: view_proj.to_cols_array_2d(),
-            prev_view_proj: prev_view_proj.to_cols_array_2d(),
+            drawn: drawn_view_proj.to_cols_array_2d(),
+            now: view_proj.to_cols_array_2d(),
+            before: prev_view_proj.to_cols_array_2d(),
         };
         let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("velocity"),
@@ -166,8 +179,8 @@ mod tests {
 
     #[test]
     fn the_uniform_matches_the_shader() {
-        // Two matrices, nothing padded in between.
-        assert_eq!(std::mem::size_of::<MotionUniform>(), 2 * 64);
+        // Three matrices, nothing padded in between.
+        assert_eq!(std::mem::size_of::<MotionUniform>(), 3 * 64);
     }
 
     #[test]

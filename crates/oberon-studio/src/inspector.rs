@@ -181,6 +181,40 @@ fn set_num(n: Option<Num>) -> Option<Option<f32>> {
     }
 }
 
+/// The sizes the font size list offers (Figma's).
+pub const FONT_SIZES: [u32; 17] = [
+    8, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 48, 64, 72, 96,
+];
+
+/// The selected text's font size: a number to type or scrub (the theme's
+/// size, when the text has none of its own), and beside it a list of
+/// common sizes with the theme's at the top.
+fn font_size_field(m: &mut Model, cx: &mut Ctx<'_>, r: R, own: Option<f32>, theme: f32) {
+    let num_r = R::new(r.x, r.y, r.w - 32.0, r.h);
+    let list = R::new(r.right() - 28.0, r.y, 28.0, r.h);
+    let shown = Some(own.unwrap_or(theme));
+    if let Some(v) = set_num(cx.num_field(id("tsize"), num_r, "Aa", shown, 0.25)) {
+        // Typing nothing goes back to the theme's size.
+        m.edit_nodes("tsize", |n| n.size = v.map(|v| v.clamp(1.0, 1000.0)));
+    }
+    if own.is_none() && cx.hover(num_r) {
+        m.tip = Some("The theme's size: type one of its own".to_string());
+    }
+    if cx.dropdown(list, "") {
+        let theme_label = format!("Theme size ({})", num(theme));
+        let pick = |value: String| Action::Choose("font-size".into(), value);
+        let mut items = vec![
+            Item::cmd(&theme_label, "", pick(String::new())).ticked(own.is_none()),
+            Item::Sep,
+        ];
+        items.extend(FONT_SIZES.iter().map(|&size| {
+            Item::cmd(&size.to_string(), "", pick(size.to_string()))
+                .ticked(own == Some(size as f32))
+        }));
+        App::open_menu(m, (list.right() - 180.0, list.bottom() + 2.0), items);
+    }
+}
+
 /// The Design tab.
 #[allow(clippy::too_many_lines)]
 fn design(m: &mut Model, cx: &mut Ctx<'_>, f: &mut Form, laid: &[Laid]) {
@@ -428,27 +462,23 @@ fn design(m: &mut Model, cx: &mut Ctx<'_>, f: &mut Form, laid: &[Laid]) {
     }
 
     // Text.
-    if matches!(
-        node.kind,
-        NodeKind::Label | NodeKind::Button | NodeKind::Toggle
-    ) {
+    if crate::model::has_text(node.kind) {
         f.section(cx, "Text", None);
         let tr = f.row(size::FIELD_H);
         if let Some(t) = cx.text_area(id("text"), tr, &node.text, "Text") {
             m.edit_nodes("", |n| n.text.clone_from(&t));
         }
-        let (a, b) = f.halves();
-        let s = set_num(cx.num_field(id("tsize"), a, "Aa", node.size, 0.25));
-        if let Some(v) = s {
-            m.edit_nodes("tsize", |n| n.size = v.map(|v| v.max(1.0)));
-        }
+        let theme_size = doc_theme(m, &first).text_size;
+        let sr = f.labelled(cx, "Font size");
+        font_size_field(m, cx, sr, node.size, theme_size);
         if node.kind == NodeKind::Label {
             let cur = match node.align.as_str() {
                 "center" => 1,
                 "right" => 2,
                 _ => 0,
             };
-            if let Some(i) = cx.segmented(b, &["Left", "Mid", "Right"], Some(cur)) {
+            let ar = f.labelled(cx, "Align");
+            if let Some(i) = cx.segmented(ar, &["Left", "Mid", "Right"], Some(cur)) {
                 m.edit_nodes("", |n| n.align = ["left", "center", "right"][i].to_string());
             }
         }
@@ -784,6 +814,10 @@ pub fn choose(m: &mut Model, key: &str, value: &str) {
                 }
             }
         }
+        "font-size" => {
+            let size = value.parse::<f32>().ok().filter(|v| v.is_finite());
+            m.edit_nodes("", |n| n.size = size.map(|v| v.clamp(1.0, 1000.0)));
+        }
         "fit" => {
             let v = if value == "stretch" {
                 String::new()
@@ -922,8 +956,9 @@ fn frame_design(m: &mut Model, cx: &mut Ctx<'_>, f: &mut Form, doc: usize) {
         let r = f.labelled(cx, &label);
         color_row(m, cx, r, &format!("theme:{slot}"), c);
     }
-    let (a, _) = f.halves();
-    let ts = set_num(cx.num_field(id("theme-size"), a, "Aa", e.doc.theme.text_size, 0.25));
+    let tr = f.labelled(cx, "Text size");
+    let shown = Some(e.doc.theme.text_size.unwrap_or(resolved.text_size));
+    let ts = set_num(cx.num_field(id("theme-size"), tr, "Aa", shown, 0.25));
     if let Some(v) = ts {
         m.edit_docs("theme-size", |d| d.theme.text_size = v.map(|v| v.max(1.0)));
     }

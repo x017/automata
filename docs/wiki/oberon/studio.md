@@ -100,6 +100,11 @@ What it shows depends on the selection:
   **Stroke**, and **Effects** (shadow, blur).
 - **Text, images and bars** add their own sections: the text, size, font
   and alignment; the image file, fit and nine-slice; a bar's value range.
+  **Font size** shows the text's size (the theme's, greyed in the tooltip,
+  until you give it its own): type a number, drag the **Aa** left and right,
+  or pick from the list beside it (8 to 96, or **Theme size** to go back).
+  **Ctrl+Shift+.** and **Ctrl+Shift+,** make the selected text one bigger or
+  smaller.
 - **An instance** of a component shows the component, **Detach** and
   **Reset**, and the texts you can change in this copy.
 
@@ -161,6 +166,8 @@ On macOS, use Cmd for Ctrl.
 | Ctrl+wheel, pinch, Ctrl+= / Ctrl+- | Zoom |
 | Wheel, Space+drag, middle-drag | Pan |
 | Ctrl+\\ | Hide or show the panels |
+| Ctrl+Shift+. / Ctrl+Shift+, | Selected text one size bigger / smaller |
+| Ctrl+Alt+= / Ctrl+Alt+- / Ctrl+Alt+0 | Studio's own interface (panels, menus, their text) bigger / smaller / back to 100%. Also in the main menu; Studio remembers it |
 | Ctrl+S | Save now |
 
 ## For tools and CI

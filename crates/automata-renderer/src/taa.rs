@@ -17,9 +17,12 @@
 //! (sky, water, particles, skinned meshes), which undoes the camera's own
 //! motion exactly.
 //!
-//! Both projections are the jittered ones each frame was drawn through, this
-//! frame's and last frame's: the jitter is where the sample came from, and the
-//! history is walked back through exactly the same nudge it was drawn with.
+//! Both projections are the camera's without the jitter, this frame's and
+//! last frame's, though each frame was drawn through its nudged one: the
+//! jitter only moves where a frame's samples land, not the picture. Walking
+//! the history back through the nudges would carry every frame's offset into
+//! the resolved image, and a still camera would get a picture that shakes by
+//! up to half a pixel a frame.
 
 use glam::Mat4;
 use wgpu::util::DeviceExt;
@@ -41,8 +44,8 @@ pub const HISTORY_WEIGHT: f32 = 0.9;
 /// camera's depth range, and the textures to read.
 #[derive(Debug, Clone, Copy)]
 pub struct TaaFrame<'a> {
-    /// This frame's view-projection, jittered by [`Taa::jitter`]: what the
-    /// depth reprojection inverts, and what the next frame reprojects with.
+    /// This frame's view-projection without [`Taa::jitter`]: what the depth
+    /// reprojection inverts, and what the next frame reprojects with.
     pub view_proj: Mat4,
     /// The camera's near plane.
     pub near: f32,
@@ -219,7 +222,7 @@ impl Taa {
         self.valid && self.history.is_some()
     }
 
-    /// The (jittered) view-projection of the last resolved frame: what the
+    /// The (un-jittered) view-projection of the last resolved frame: what the
     /// motion-vector pass (`crate::velocity`) takes this frame's geometry back
     /// through to find where it was on screen.
     #[must_use]
@@ -258,9 +261,13 @@ impl Taa {
     /// back the view to draw with; `None` until [`Taa::resize`] has been given
     /// a size.
     ///
-    /// `frame.view_proj` must be the projection the frame was rendered with,
-    /// i.e. [`crate::Camera3D::view_proj_jittered`] with [`Taa::jitter`]: the
-    /// reprojection and the next frame's history both depend on it.
+    /// `frame.view_proj` is the camera's projection *without* the jitter
+    /// ([`crate::Camera3D::view_proj`]), though the frame was rendered with
+    /// [`crate::Camera3D::view_proj_jittered`] and [`Taa::jitter`]: the jitter
+    /// only moves where this frame's samples land, so the history stays in
+    /// the plain camera's space and a still camera gets a still picture.
+    /// Reprojecting through the jittered projection would resample the
+    /// history into each frame's nudge, and the picture would shake.
     pub fn resolve(
         &mut self,
         device: &wgpu::Device,

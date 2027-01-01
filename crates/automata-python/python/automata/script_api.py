@@ -178,17 +178,43 @@ def _vec(v, n):
 
 
 def _rgba(c, what="a colour"):
-    """A colour as four floats: ``(r, g, b)`` gets alpha 1, ``(r, g, b, a)``
-    is kept."""
+    """A colour as four floats from 0 to 1: ``(r, g, b)`` gets alpha 1,
+    ``(r, g, b, a)`` is kept.
+
+    Channels from 0 to 255 work too, as a paint program shows them: once any
+    of ``r``, ``g``, ``b`` is above 1, all three are read out of 255 (and
+    ``a`` too when it is above 1), so ``(255, 128, 0)`` is orange rather
+    than every channel clamped to full. A ``"#rrggbb"`` / ``"#rrggbbaa"`` /
+    ``"#rgb"`` hex string works as well."""
+    if isinstance(c, str):
+        return _hex_rgba(c, what)
     try:
         t = tuple(map(float, c))
     except (TypeError, ValueError):
-        raise TypeError(f"{what} is (r, g, b) or (r, g, b, a), not {c!r}") from None
+        raise TypeError(f"{what} is (r, g, b), (r, g, b, a) or \"#rrggbb\", not {c!r}") from None
     if len(t) == 3:
-        return t + (1.0,)
-    if len(t) != 4:
+        t = t + (1.0,)
+    elif len(t) != 4:
         raise ValueError(f"{what} is (r, g, b) or (r, g, b, a), not {len(t)} numbers")
+    if max(t[:3]) > 1.001:  # a hair over 1 is float noise, not 0..255
+        r, g, b, a = t
+        t = (r / 255.0, g / 255.0, b / 255.0, a / 255.0 if a > 1.0 else a)
     return t
+
+
+def _hex_rgba(text, what="a colour"):
+    """``"#rgb"``, ``"#rrggbb"`` or ``"#rrggbbaa"`` as four floats."""
+    h = text.strip()
+    h = h[1:] if h.startswith("#") else h
+    if len(h) in (3, 4):
+        h = "".join(ch * 2 for ch in h)
+    try:
+        if len(h) not in (6, 8):
+            raise ValueError
+        v = [int(h[i:i + 2], 16) / 255.0 for i in range(0, len(h), 2)]
+    except ValueError:
+        raise ValueError(f'{what} as text is "#rrggbb" or "#rrggbbaa", not {text!r}') from None
+    return tuple(v) if len(v) == 4 else (v[0], v[1], v[2], 1.0)
 
 
 def _vec3_prefix(v):
@@ -6045,12 +6071,9 @@ def _color_or_none(c, what):
     if c is None or c is False:
         return None
     try:
-        v = [float(x) for x in c]
-    except TypeError:
-        raise TypeError(f"{what} is a colour (r, g, b) or (r, g, b, a), not {c!r}") from None
-    if len(v) not in (3, 4):
-        raise TypeError(f"{what} is a colour (r, g, b) or (r, g, b, a), not {c!r}")
-    return tuple(v + [1.0] * (4 - len(v)))
+        return _rgba(c, what)
+    except ValueError as e:
+        raise TypeError(str(e)) from None
 
 
 def _gradient_spec(g, convert=None):

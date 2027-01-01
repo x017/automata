@@ -457,6 +457,15 @@ impl Ui {
             "Occlusion",
             Field::EnvAmbientOcclusion,
         );
+        y = self.float_row(
+            canvas,
+            x,
+            y,
+            w,
+            env,
+            "Bounce Light",
+            Field::EnvGlobalIllumination,
+        );
         y = self.flag_row(canvas, x, y, w, env, "Fog", Flag::EnvFog);
         if env.data.environment.is_some_and(|e| e.fog) {
             y = self.color_row(canvas, x, y, w, env, "Fog Color", ColorTarget::EnvFog);

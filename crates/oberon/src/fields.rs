@@ -73,6 +73,8 @@ pub enum Field {
     EnvLensFlare,
     /// Ambient occlusion strength (Beautiful).
     EnvAmbientOcclusion,
+    /// Bounce light: what surfaces throw onto each other (Beautiful).
+    EnvGlobalIllumination,
     /// Post: bloom strength (High and up).
     EnvBloom,
     /// Post: contrast.
@@ -774,6 +776,7 @@ pub fn get(data: &EntityData, field: Field) -> Option<f32> {
         F::EnvClouds => data.environment?.clouds,
         F::EnvLensFlare => data.environment?.lens_flare,
         F::EnvAmbientOcclusion => data.environment?.ambient_occlusion,
+        F::EnvGlobalIllumination => data.environment?.global_illumination,
         F::EnvBloom => data.environment?.post.bloom,
         F::EnvContrast => data.environment?.post.contrast,
         F::EnvSaturation => data.environment?.post.saturation,
@@ -1216,6 +1219,7 @@ pub fn range(field: Field) -> (f32, f32) {
         F::MeshGlowLight | F::EnvFogFalloff | F::RagdollBlend | F::ParticleTrail => (0.0, 10.0),
         F::EnvFogDensity
         | F::EnvAmbientOcclusion
+        | F::EnvGlobalIllumination
         | F::WaterCaustics
         | F::EnvGodRays
         | F::EnvShadowTint(_)
@@ -1324,6 +1328,7 @@ pub fn scrub_step(field: Field) -> f32 {
         | F::EnvSunGlow
         | F::EnvLensFlare
         | F::EnvAmbientOcclusion
+        | F::EnvGlobalIllumination
         | F::EnvFogSun
         | F::EnvGodRays
         | F::EnvDepthOfField
@@ -1482,6 +1487,7 @@ pub fn set(data: &mut EntityData, field: Field, value: f32) -> bool {
         | F::EnvClouds
         | F::EnvLensFlare
         | F::EnvAmbientOcclusion
+        | F::EnvGlobalIllumination
         | F::EnvBloom
         | F::EnvContrast
         | F::EnvSaturation
@@ -1520,6 +1526,7 @@ pub fn set(data: &mut EntityData, field: Field, value: f32) -> bool {
                 F::EnvClouds => env.clouds = v,
                 F::EnvLensFlare => env.lens_flare = v,
                 F::EnvAmbientOcclusion => env.ambient_occlusion = v,
+                F::EnvGlobalIllumination => env.global_illumination = v,
                 F::EnvBloom => env.post.bloom = v,
                 F::EnvContrast => env.post.contrast = v,
                 F::EnvSaturation => env.post.saturation = v,
@@ -3100,6 +3107,12 @@ mod tests {
         assert!((env.fog_falloff - 0.4).abs() < 1e-6);
         assert!((env.god_rays - 2.0).abs() < 1e-6, "god rays top out at 2");
         assert_eq!(get(&d, Field::EnvFocusDistance), Some(12.0));
+        // Bounce light: on by default, 0 turns it off, tops out at 2.
+        assert_eq!(get(&d, Field::EnvGlobalIllumination), Some(1.0));
+        assert!(set(&mut d, Field::EnvGlobalIllumination, 0.0));
+        assert!(d.environment.unwrap().global_illumination.abs() < 1e-6);
+        assert!(set(&mut d, Field::EnvGlobalIllumination, 5.0));
+        assert_eq!(get(&d, Field::EnvGlobalIllumination), Some(2.0));
     }
 
     #[test]
