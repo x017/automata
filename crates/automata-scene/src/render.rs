@@ -9,7 +9,8 @@
 //! first [`Environment`] sets the frame's look (ambient, fog, tone mapping)
 //! and the first [`PostShader`](crate::PostShader) its post effect.
 //! Every [`PointLight`] and [`SpotLight`] lights the frame too (the nearest
-//! and brightest, up to the quality preset's cap).
+//! and brightest, up to the quality preset's cap), and every baked
+//! [`LightProbe`] adds the light that comes from off screen.
 
 use automata_renderer::{
     Camera3D, DrawList, Environment, Material, Mesh, MeshData, Sprite, Sun, Texture, Water,
@@ -18,6 +19,7 @@ use std::sync::Arc;
 
 use automata_assets::Model;
 use glam::{EulerRot, Vec2};
+use std::collections::HashSet;
 
 use crate::scene::SceneWorld;
 use crate::transform::GlobalTransform;
@@ -278,6 +280,67 @@ impl Default for SpotLight {
     }
 }
 
+/// A region of the scene that remembers the light arriving in it, so the
+/// light that comes from off screen — the sky over a wall, a window around
+/// the corner — reaches the surfaces near it. The frame's meshes are lit by
+/// it on top of the ambient they already have, fading out at `radius`.
+///
+/// The four coefficients are what a bake measured, in `c0 + c1 x + c2 y +
+/// c3 z` order a channel: `c0` the light from every side, the rest how it
+/// varies along x, y and z. They stay zero until something bakes the probe
+/// (Oberon's Bake, or `automata_renderer::Renderer::bake_light_probe`), and
+/// an unbaked probe is left out of the frame: it would carry no light and
+/// take one of the few slots that do.
+///
+/// A frame carries up to [`automata_renderer::MAX_LIGHT_PROBES`] of them, so
+/// a level wants a few probes over its walkable space, not one per object.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct LightProbe {
+    /// How far its light reaches before it has faded out (metres).
+    pub radius: f32,
+    /// The four L1 coefficients, per channel, as a bake measured them.
+    pub sh: [[f32; 3]; 4],
+}
+
+impl LightProbe {
+    /// A probe reaching `radius` metres, with no light in it yet.
+    #[must_use]
+    pub fn new(radius: f32) -> Self {
+        Self {
+            radius,
+            sh: [[0.0; 3]; 4],
+        }
+    }
+
+    /// Whether a bake has measured it: an all-zero probe lights nothing.
+    #[must_use]
+    pub fn is_baked(&self) -> bool {
+        self.sh
+            .iter()
+            .flatten()
+            .any(|coefficient| coefficient.abs() > 1e-6)
+    }
+
+    /// The renderer's probe at `center`: what lights the surfaces near it.
+    #[must_use]
+    pub fn at(&self, center: glam::Vec3) -> automata_renderer::LightProbe {
+        automata_renderer::LightProbe {
+            center,
+            radius: self.radius.max(0.0),
+            sh: self.sh.map(glam::Vec3::from_array),
+        }
+    }
+}
+
+impl Default for LightProbe {
+    /// An unbaked probe six metres across, the size of a room's worth of
+    /// light.
+    fn default() -> Self {
+        Self::new(6.0)
+    }
+}
+
 /// A placed light's source size unless set.
 const DEFAULT_LIGHT_RADIUS: f32 = 0.05;
 
@@ -459,6 +522,8 @@ pub fn record_draw_list(world: &SceneWorld, draw: &mut DrawList) {
         draw.point_light(light.to_light(m.w_axis.truncate(), -m.z_axis.truncate()));
     }
 
+    record_light_probes(world, draw, &hidden);
+
     // Water surfaces: centred on their transform, waves in its local XZ.
     for (water, global) in &mut world.query::<(&Water, &GlobalTransform)>() {
         draw.water(*water, global.matrix());
@@ -484,6 +549,20 @@ pub fn record_draw_list(world: &SceneWorld, draw: &mut DrawList) {
         );
     }
     crate::sprite2d::record_sprites(world, draw, &hidden);
+}
+
+/// Records the level's baked probes at their entities' positions: the light
+/// that comes from off screen ([`LightProbe`]). Unbaked probes carry no light
+/// and take none of the frame's few slots.
+fn record_light_probes(world: &SceneWorld, draw: &mut DrawList, hidden: &HashSet<hecs::Entity>) {
+    for (entity, probe, global) in
+        &mut world.query::<(hecs::Entity, &LightProbe, &GlobalTransform)>()
+    {
+        if hidden.contains(&entity) || !probe.is_baked() {
+            continue;
+        }
+        draw.light_probe(probe.at(global.matrix().w_axis.truncate()));
+    }
 }
 
 /// A plain-data request to render a built-in primitive mesh with a flat
@@ -1259,6 +1338,49 @@ mod tests {
         assert!((cone.direction - Vec3::NEG_Y).length() < 1e-5, "{cone:?}");
         assert!((cone.inner_angle - 15.0).abs() < 1e-5);
         assert!((cone.outer_angle - 20.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn baked_probes_light_the_frame_from_their_transform() {
+        let mut scene = Scene::new();
+        let place = |at: Vec3| GlobalTransform(glam::Mat4::from_translation(at));
+        // Unbaked, it carries no light: it takes no slot in the frame.
+        scene.spawn((LightProbe::new(4.0), place(Vec3::new(-2.0, 1.0, 0.0))));
+        // A sky above and a dark ground below, as a bake would measure them.
+        let sky = Vec3::new(2.0, 1.8, 1.4);
+        let ground = Vec3::new(0.1, 0.1, 0.1);
+        let baked = automata_renderer::LightProbe::hemisphere(Vec3::ZERO, 7.0, sky, ground);
+        scene.spawn((
+            LightProbe {
+                radius: 7.0,
+                sh: baked.sh.map(|c| c.to_array()),
+            },
+            place(Vec3::new(3.0, 2.0, 1.0)),
+        ));
+
+        let mut draw = DrawList::new();
+        record_draw_list(scene.world(), &mut draw);
+
+        let probes = draw.light_probes();
+        assert_eq!(probes.len(), 1, "an unbaked probe takes no slot");
+        assert_eq!(probes[0].center, Vec3::new(3.0, 2.0, 1.0));
+        assert_eq!(probes[0].radius, 7.0);
+        // The scene's coefficients mean what the renderer's do: a floor
+        // facing up gets the sky the probe was baked under, one facing down
+        // the ground.
+        let up = probes[0].irradiance(Vec3::Y);
+        let down = probes[0].irradiance(Vec3::NEG_Y);
+        assert!((up - sky).length() < 1e-5, "{up:?}");
+        assert!((down - ground).length() < 1e-5, "{down:?}");
+    }
+
+    #[test]
+    fn a_probe_is_baked_once_it_has_a_coefficient() {
+        let mut probe = LightProbe::default();
+        assert!(!probe.is_baked(), "a fresh probe carries no light");
+        // The directional terms alone are a bake too.
+        probe.sh[3] = [0.0, 0.5, 0.0];
+        assert!(probe.is_baked());
     }
 
     #[test]

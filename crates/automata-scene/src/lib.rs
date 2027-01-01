@@ -103,8 +103,8 @@ pub use ragdoll::{
     RagdollPush, RagdollStatus,
 };
 pub use render::{
-    materialize_visuals, record_draw_list, DirectionalLight, KeyedLook, MeshPart, MeshRenderer,
-    MeshVisual, MeshVisualKind, PointLight, SpotLight, SpriteRenderer, Surface,
+    materialize_visuals, record_draw_list, DirectionalLight, KeyedLook, LightProbe, MeshPart,
+    MeshRenderer, MeshVisual, MeshVisualKind, PointLight, SpotLight, SpriteRenderer, Surface,
 };
 pub use resources::Resources;
 pub use rule_tiles::{

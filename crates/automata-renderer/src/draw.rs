@@ -115,6 +115,13 @@ impl DrawList {
         self.probes.push(probe);
     }
 
+    /// The probes added this frame, in order: the shader samples the first
+    /// [`crate::MAX_LIGHT_PROBES`] of them.
+    #[must_use]
+    pub fn light_probes(&self) -> &[crate::LightProbe] {
+        &self.probes
+    }
+
     /// Draws a sprite in the world (through the 2D camera). Sprites render
     /// after meshes and ignore depth, in the order they were recorded.
     pub fn sprite(&mut self, sprite: Sprite) {
