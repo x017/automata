@@ -120,6 +120,7 @@ pub fn read(data: &EntityData, property: &str) -> Option<KeyValue> {
         "spot_light.color" => rgb(data.spot_light.as_ref()?.color),
         "spot_light.intensity" => KeyValue::Float(data.spot_light.as_ref()?.intensity),
         "spot_light.range" => KeyValue::Float(data.spot_light.as_ref()?.range),
+        "light_probe.radius" => KeyValue::Float(data.light_probe.as_ref()?.radius),
         "directional_light.color" => rgb(data.directional_light.as_ref()?.color),
         "directional_light.ambient" => KeyValue::Float(data.directional_light.as_ref()?.ambient),
         "camera.position" => KeyValue::Vec3(data.camera_3d.as_ref()?.position.into()),
@@ -197,6 +198,15 @@ pub fn write(data: &mut EntityData, property: &str, value: KeyValue) -> bool {
                 "color" => l.color = three(value),
                 "intensity" => l.intensity = a[0].max(0.0),
                 "range" => l.range = a[0].max(0.0),
+                _ => return false,
+            }
+        }
+        "light_probe" => {
+            let Some(p) = data.light_probe.as_mut() else {
+                return false;
+            };
+            match field {
+                "radius" => p.radius = a[0].max(0.0),
                 _ => return false,
             }
         }
@@ -360,6 +370,22 @@ mod tests {
             KeyValue::Float(90.0),
             "recorded values are tidied"
         );
+    }
+
+    #[test]
+    fn a_light_probe_radius_is_keyable() {
+        let mut d = EntityData {
+            light_probe: Some(automata_scene::LightProbe::default()),
+            ..EntityData::default()
+        };
+        assert_eq!(read(&d, "light_probe.radius"), Some(KeyValue::Float(6.0)));
+        assert!(write(&mut d, "light_probe.radius", KeyValue::Float(9.0)));
+        assert_eq!(d.light_probe.unwrap().radius, 9.0);
+        assert_eq!(label("light_probe.radius"), "Light Probe Radius");
+        // Without the component there is nothing to key.
+        d.light_probe = None;
+        assert_eq!(read(&d, "light_probe.radius"), None);
+        assert!(!write(&mut d, "light_probe.radius", KeyValue::Float(3.0)));
     }
 
     #[test]

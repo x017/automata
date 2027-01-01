@@ -191,6 +191,8 @@ pub enum Field {
     SpotOuter,
     /// A spotlight's glowing source size (m).
     SpotRadius,
+    /// How far a light probe's light reaches (m).
+    ProbeRadius,
     /// Environment fog density per unit.
     EnvFogDensity,
     /// Distance where the fog starts.
@@ -891,6 +893,7 @@ pub fn get(data: &EntityData, field: Field) -> Option<f32> {
         F::SpotInner => data.spot_light?.inner_angle,
         F::SpotOuter => data.spot_light?.outer_angle,
         F::SpotRadius => data.spot_light?.radius,
+        F::ProbeRadius => data.light_probe?.radius,
         F::CameraPosition(i) => data.camera_3d?.position.to_array()[axis(i)],
         F::CameraTarget(i) => data.camera_3d?.target.to_array()[axis(i)],
         F::CameraFov => data.camera_3d?.fov_y_degrees,
@@ -1210,6 +1213,7 @@ pub fn range(field: Field) -> (f32, f32) {
         F::LightElevation => (-89.0, 89.0),
         F::LightTimeOfDay => (5.0, 19.0),
         F::LightShadowDistance => (10.0, 1_000.0),
+        F::ProbeRadius => (0.5, 200.0),
         F::LightShadowSoftness => (0.0, 8.0),
         F::EnvExposure | F::EnvPixelate => (0.0, 16.0),
         F::MeshEmissiveStrength => (0.0, 100.0),
@@ -1658,6 +1662,10 @@ pub fn set(data: &mut EntityData, field: Field, value: f32) -> bool {
                 None => return false,
             }
         }
+        F::ProbeRadius => match &mut data.light_probe {
+            Some(p) => p.radius = v,
+            None => return false,
+        },
         F::SpotColor(_)
         | F::SpotIntensity
         | F::SpotRange
@@ -2871,6 +2879,24 @@ mod tests {
         assert_eq!(d.network_object.as_ref().unwrap().attributes, ["hp"]);
         ComponentKind::Network.remove_from(&mut d);
         assert!(d.network_object.is_none());
+    }
+
+    #[test]
+    fn probe_fields_edit_the_component() {
+        let mut d = entity();
+        d.light_probe = Some(automata_scene::LightProbe::default());
+        assert_eq!(get(&d, Field::ProbeRadius), Some(6.0));
+        assert!(set(&mut d, Field::ProbeRadius, 12.0));
+        assert_eq!(d.light_probe.unwrap().radius, 12.0);
+        // The range keeps a probe a probe: bigger than a room, not a scene.
+        let (low, high) = range(Field::ProbeRadius);
+        assert!(low > 0.0 && high >= 100.0, "{low}..{high}");
+        d.light_probe = None;
+        assert!(
+            !set(&mut d, Field::ProbeRadius, 3.0),
+            "no component, no edit"
+        );
+        assert_eq!(get(&d, Field::ProbeRadius), None);
     }
 
     #[test]

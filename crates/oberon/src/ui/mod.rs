@@ -575,6 +575,9 @@ pub enum Intent {
     /// Bake the scene's navigation mesh from its static colliders and
     /// save it next to the scene (the Navigation component's Bake).
     BakeNav(u64),
+    /// Bake a light probe: render the scene around it and remember the
+    /// light that reaches it (the Light Probe component's Bake).
+    BakeProbe(u64),
     /// Add a wheel to an entity's Vehicle (mirrored from its last), or
     /// remove its last.
     EditWheels {
@@ -3548,6 +3551,34 @@ impl Ui {
                 y = self.float_row(canvas, x, y, w, e, "Inner Angle", Field::SpotInner);
                 y = self.float_row(canvas, x, y, w, e, "Radius", Field::SpotRadius);
                 y = self.flag_row(canvas, x, y, w, e, "Cast Shadows", Flag::SpotShadows);
+                y += 6.0;
+            }
+        }
+        if d.light_probe.is_some() {
+            let kind = ComponentKind::LightProbe;
+            let (ny, open) = self.section(canvas, x, y, w, kind.label(), id, Some(kind), false);
+            y = ny;
+            if open {
+                y = self.float_row(canvas, x, y, w, e, "Radius", Field::ProbeRadius);
+                let baked = d.light_probe.is_some_and(|p| p.is_baked());
+                let bake = Rect::new(x, y, w, 26.0);
+                if self.row_visible(bake) {
+                    let style = if self.play == PlayState::Editing {
+                        ButtonStyle::Accent
+                    } else {
+                        ButtonStyle::Disabled
+                    };
+                    self.tip(
+                        bake,
+                        "Render the scene around the probe and remember the light reaching \
+                         it: the sky over a wall, a window around the corner",
+                    );
+                    let label = if baked { "Bake Again" } else { "Bake" };
+                    if self.button(canvas, bake, label, style) && style != ButtonStyle::Disabled {
+                        self.out.push(Intent::BakeProbe(e.id));
+                    }
+                }
+                y += 30.0;
                 y += 6.0;
             }
         }

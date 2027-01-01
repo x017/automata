@@ -1270,6 +1270,28 @@ impl ViewportRenderer {
         self.meshes
     }
 
+    /// Bakes the light probe at `center`: renders the document's scene
+    /// around it (six 90° faces) and gathers them into the coefficients a
+    /// [`automata_scene::LightProbe`] carries.
+    ///
+    /// The world is built from `doc` first, so an edit made since the last
+    /// frame is what gets baked: the probe measures the scene as it is, not
+    /// as it was drawn.
+    pub fn bake_probe(
+        &mut self,
+        renderer: &mut Renderer,
+        doc: &Document,
+        center: glam::Vec3,
+        radius: f32,
+    ) -> automata_renderer::LightProbe {
+        self.sync(renderer, doc);
+        let mut draw = DrawList::new();
+        automata_scene::record_draw_list(self.scene.world(), &mut draw);
+        // 32 texels a face: fine enough to see a room's windows, small
+        // enough to bake while the editor waits (6 × 32² texels).
+        renderer.bake_light_probe(&mut draw, center, radius, 32)
+    }
+
     /// [`Self::render_play`] into the view's GPU texture, without reading
     /// it back (see [`Self::render_gpu`]).
     pub fn render_play_gpu(
