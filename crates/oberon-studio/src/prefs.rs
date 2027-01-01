@@ -45,12 +45,12 @@ pub fn load() -> Prefs {
 }
 
 /// Keeps `p` for the next run (a failure only costs the setting).
-pub fn save(p: &Prefs) {
+pub fn save(p: Prefs) {
     let Some(path) = path() else { return };
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    if let Ok(text) = ron::ser::to_string_pretty(p, ron::ser::PrettyConfig::default()) {
+    if let Ok(text) = ron::ser::to_string_pretty(&p, ron::ser::PrettyConfig::default()) {
         let _ = std::fs::write(path, text);
     }
 }
@@ -58,7 +58,10 @@ pub fn save(p: &Prefs) {
 /// An interface size within the range Studio offers.
 #[must_use]
 pub fn clamp_size(size: f32) -> f32 {
-    let (lo, hi) = (INTERFACE_SIZES[0], INTERFACE_SIZES[INTERFACE_SIZES.len() - 1]);
+    let (lo, hi) = (
+        INTERFACE_SIZES[0],
+        INTERFACE_SIZES[INTERFACE_SIZES.len() - 1],
+    );
     if size.is_finite() {
         size.clamp(lo, hi)
     } else {

@@ -120,7 +120,7 @@ impl Shell {
         self.input.end_frame();
         if (self.app.m.ui_scale - self.saved_ui_scale).abs() > 1e-4 {
             self.saved_ui_scale = self.app.m.ui_scale;
-            crate::prefs::save(&crate::prefs::Prefs {
+            crate::prefs::save(crate::prefs::Prefs {
                 interface_size: self.saved_ui_scale,
             });
             // Drawn at the new size from the next frame.

@@ -312,7 +312,8 @@ fn the_font_size_is_picked_typed_in_steps_or_the_themes() {
     rig.frame();
     assert_eq!(size(&rig), None, "the theme's size to start with");
     // From the list beside the field.
-    rig.app.act(crate::menu::Action::Choose("font-size".into(), "32".into()));
+    rig.app
+        .act(crate::menu::Action::Choose("font-size".into(), "32".into()));
     assert_eq!(size(&rig), Some(32.0));
     // Ctrl+Shift+. and Ctrl+Shift+, step it, as in Figma.
     rig.input.mods.shift = true;
@@ -322,7 +323,10 @@ fn the_font_size_is_picked_typed_in_steps_or_the_themes() {
     rig.input.mods.shift = false;
     assert_eq!(size(&rig), Some(33.0));
     // Back to the theme's size, and a step from there starts at it.
-    rig.app.act(crate::menu::Action::Choose("font-size".into(), String::new()));
+    rig.app.act(crate::menu::Action::Choose(
+        "font-size".into(),
+        String::new(),
+    ));
     assert_eq!(size(&rig), None);
     rig.app.act(crate::menu::Action::FontSizeBy(-1));
     assert_eq!(size(&rig), Some(19.0), "the theme's 20, one smaller");
@@ -332,7 +336,11 @@ fn the_font_size_is_picked_typed_in_steps_or_the_themes() {
     assert_eq!(rig.app.m.node(&Sel::node(i, vec![0])).unwrap().size, None);
     rig.settle();
     let saved = read(&root, "menu.ui.json");
-    assert_eq!(saved.nodes[0].children[0].size, Some(19.0), "the game reads it");
+    assert_eq!(
+        saved.nodes[0].children[0].size,
+        Some(19.0),
+        "the game reads it"
+    );
     // The field and its list draw for the selected text.
     rig.app.m.sel = vec![play];
     rig.frame();
@@ -350,8 +358,17 @@ fn the_interface_grows_and_shrinks_in_steps() {
     rig.ctrl(Key::Char('='));
     rig.ctrl(Key::Char('='));
     rig.input.mods.alt = false;
-    assert!((rig.app.m.ui_scale - 1.25).abs() < 1e-6, "{}", rig.app.m.ui_scale);
-    assert!(rig.app.m.toast.as_ref().is_some_and(|t| t.0.contains("125%")));
+    assert!(
+        (rig.app.m.ui_scale - 1.25).abs() < 1e-6,
+        "{}",
+        rig.app.m.ui_scale
+    );
+    assert!(rig
+        .app
+        .m
+        .toast
+        .as_ref()
+        .is_some_and(|t| t.0.contains("125%")));
     // The main menu offers it, and the way back.
     let labels: Vec<String> = App::main_menu(&rig.app.m)
         .into_iter()
@@ -360,8 +377,16 @@ fn the_interface_grows_and_shrinks_in_steps() {
             Item::Sep => None,
         })
         .collect();
-    assert!(labels.iter().any(|l| l == "Bigger interface:true"), "{labels:?}");
-    assert!(labels.iter().any(|l| l == "Interface at 100% (now 125%):true"), "{labels:?}");
+    assert!(
+        labels.iter().any(|l| l == "Bigger interface:true"),
+        "{labels:?}"
+    );
+    assert!(
+        labels
+            .iter()
+            .any(|l| l == "Interface at 100% (now 125%):true"),
+        "{labels:?}"
+    );
     rig.app.act(Action::InterfaceSize(0));
     assert!((rig.app.m.ui_scale - 1.0).abs() < 1e-6);
     rig.app.act(Action::InterfaceSize(-1));
@@ -369,7 +394,10 @@ fn the_interface_grows_and_shrinks_in_steps() {
     // The ends hold, and odd saved values come back in range.
     assert!((step_size(2.5, 1) - 2.5).abs() < 1e-6);
     assert!((step_size(0.75, -1) - 0.75).abs() < 1e-6);
-    assert!((step_size(1.2, 1) - 1.25).abs() < 1e-6, "from between two steps");
+    assert!(
+        (step_size(1.2, 1) - 1.25).abs() < 1e-6,
+        "from between two steps"
+    );
     assert!((clamp_size(9.0) - INTERFACE_SIZES[INTERFACE_SIZES.len() - 1]).abs() < 1e-6);
     assert!((clamp_size(f32::NAN) - 1.0).abs() < 1e-6);
 }
