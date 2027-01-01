@@ -234,9 +234,12 @@ What's absent today: no light from off screen.
   `probe_irradiance` mirrors `LightProbe::sample`. `probe::gather` projects
   a cubemap of the surroundings into a probe (solid-angle weighted, shaded
   with the clamped-cosine lobe), so the coefficients can be measured
-  instead of invented. Still missing: rendering that cubemap from a probe's
-  centre and reading it back, and a component in Oberon to place, bake and
-  see one.
+  instead of invented. `Renderer::bake_light_probe` renders the scene into
+  six 90° faces from a probe's centre, reads them back and gathers them, so
+  a probe carries the sky, sun and meshes the frame draws rather than a
+  hand-written hemisphere. Still missing: a component in Oberon to place,
+  bake and see one, and a capture path that keeps radiance above white
+  (the faces are the tonemapped image, so anything brighter clamps).
 - ✅ Occlusion culling from the frame before (`automata-renderer`'s
   `culling`). The scene's depth becomes a max-depth pyramid — half the frame,
   then a quarter down to a coarse grid of a few dozen texels, each texel
