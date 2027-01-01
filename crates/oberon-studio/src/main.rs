@@ -50,6 +50,7 @@ mod menu;
 mod model;
 mod ops;
 mod panels;
+mod prefs;
 mod shell;
 #[cfg(test)]
 mod tests;

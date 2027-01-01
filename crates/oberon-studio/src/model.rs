@@ -280,6 +280,15 @@ pub struct Model {
     pub tip: Option<String>,
     /// The Assets tab's search.
     pub asset_query: String,
+    /// How big the interface is drawn (1 = as designed), on top of the
+    /// screen's own scale; the window keeps it between runs.
+    pub ui_scale: f32,
+}
+
+/// Whether a node of this kind shows text (and so has a font size).
+#[must_use]
+pub fn has_text(kind: NodeKind) -> bool {
+    matches!(kind, NodeKind::Label | NodeKind::Button | NodeKind::Toggle)
 }
 
 /// Seconds without edits before changes are saved.
@@ -321,6 +330,7 @@ impl Model {
             pending: Vec::new(),
             tip: None,
             asset_query: String::new(),
+            ui_scale: 1.0,
         };
         m.cams.resize(m.ws.pages.len(), Cam::default());
         m
@@ -557,6 +567,32 @@ impl Model {
         for d in docs {
             if let Some(e) = self.entry_mut(d) {
                 f(&mut e.doc);
+            }
+        }
+    }
+
+    /// Changes the selected texts' font size by `by` (from the theme's
+    /// size for text that has none of its own). Nodes without text are
+    /// left alone.
+    pub fn font_size_by(&mut self, by: f32) {
+        let targets: Vec<(Sel, f32)> = self
+            .selected_nodes()
+            .into_iter()
+            .filter(|s| self.node(s).is_some_and(|n| has_text(n.kind)))
+            .map(|s| {
+                let theme = self
+                    .entry(s.doc)
+                    .map_or(20.0, |e| e.doc.theme.resolve().text_size);
+                (s, theme)
+            })
+            .collect();
+        if targets.is_empty() {
+            return;
+        }
+        self.checkpoint("font-size-key");
+        for (s, theme) in targets {
+            if let Some(n) = self.node_mut(&s) {
+                n.size = Some((n.size.unwrap_or(theme) + by).clamp(1.0, 1000.0));
             }
         }
     }

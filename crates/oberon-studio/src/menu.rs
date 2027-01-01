@@ -109,6 +109,10 @@ pub enum Action {
     ZoomBy(i32),
     /// Show or hide the panels.
     ToggleUi,
+    /// The interface one size bigger (+1), smaller (-1), or back to 100% (0).
+    InterfaceSize(i32),
+    /// The selected text's font size up or down by this many.
+    FontSizeBy(i32),
     /// A new screen.
     NewScreen,
     /// A new page.

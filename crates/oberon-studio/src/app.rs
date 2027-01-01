@@ -229,6 +229,11 @@ impl App {
                 Key::Char(']') if ctrl => Some(Action::Restack(1)),
                 Key::Char('[') if ctrl => Some(Action::Restack(-1)),
                 Key::Char('\\') if ctrl => Some(Action::ToggleUi),
+                Key::Char('=' | '+') if ctrl && alt => Some(Action::InterfaceSize(1)),
+                Key::Char('-') if ctrl && alt => Some(Action::InterfaceSize(-1)),
+                Key::Char('0') if ctrl && alt => Some(Action::InterfaceSize(0)),
+                Key::Char('.') if ctrl && shift => Some(Action::FontSizeBy(1)),
+                Key::Char(',') if ctrl && shift => Some(Action::FontSizeBy(-1)),
                 Key::Char('=' | '+') if ctrl => Some(Action::ZoomBy(1)),
                 Key::Char('-') if ctrl => Some(Action::ZoomBy(-1)),
                 Key::Char('0') if ctrl => Some(Action::Zoom100),
@@ -418,6 +423,11 @@ impl App {
                 self.zoom_to(if d > 0 { z * 2.0 } else { z / 2.0 });
             }
             Action::ToggleUi => m.show_ui = !m.show_ui,
+            Action::InterfaceSize(step) => {
+                m.ui_scale = crate::prefs::step_size(m.ui_scale, step);
+                m.say(format!("Interface size {}%", (m.ui_scale * 100.0).round()));
+            }
+            Action::FontSizeBy(by) => m.font_size_by(by as f32),
             Action::NewScreen => {
                 m.checkpoint("");
                 let page = m.page;
@@ -565,6 +575,14 @@ impl App {
             Item::cmd("Zoom to selection", "Shift+2", Action::ZoomSelection).when(any),
             Item::cmd("Zoom to 100%", "Shift+0", Action::Zoom100),
             Item::cmd("Show panels", "Ctrl+\\", Action::ToggleUi).ticked(m.show_ui),
+            Item::cmd("Bigger interface", "Ctrl+Alt+=", Action::InterfaceSize(1)),
+            Item::cmd("Smaller interface", "Ctrl+Alt+-", Action::InterfaceSize(-1)),
+            Item::cmd(
+                &format!("Interface at 100% (now {}%)", (m.ui_scale * 100.0).round()),
+                "Ctrl+Alt+0",
+                Action::InterfaceSize(0),
+            )
+            .when((m.ui_scale - 1.0).abs() > 1e-3),
             Item::Sep,
             Item::cmd("Open project in Oberon", "", Action::OpenInOberon),
             Item::cmd(
