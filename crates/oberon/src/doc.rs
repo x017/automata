@@ -299,6 +299,8 @@ pub enum CreateKind {
     PointLight,
     /// A light shining in a cone (a flashlight, a headlight).
     SpotLight,
+    /// A probe of the light that comes from off screen.
+    LightProbe,
     /// A perspective camera.
     Camera,
     /// Scene look settings (sky, fog, exposure, tone mapping).
@@ -335,7 +337,7 @@ pub enum CreateKind {
 
 impl CreateKind {
     /// Every kind, in menu order.
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 28] = [
         Self::Empty,
         Self::Cube,
         Self::Sphere,
@@ -349,6 +351,7 @@ impl CreateKind {
         Self::Light,
         Self::PointLight,
         Self::SpotLight,
+        Self::LightProbe,
         Self::Camera,
         Self::Environment,
         Self::Water,
@@ -382,6 +385,7 @@ impl CreateKind {
             Self::Light => "Directional Light",
             Self::PointLight => "Point Light",
             Self::SpotLight => "Spot Light",
+            Self::LightProbe => "Light Probe",
             Self::Camera => "Camera",
             Self::Environment => "Environment",
             Self::Water => "Water",
@@ -415,6 +419,8 @@ pub enum ComponentKind {
     PointLight,
     /// Light shining in a cone along the entity's forward axis.
     SpotLight,
+    /// The light that comes from off screen, gathered at the entity.
+    LightProbe,
     /// Perspective camera.
     Camera,
     /// Scene look: ambient, fog, exposure, tone mapping.
@@ -493,13 +499,14 @@ pub enum ComponentKind {
 
 impl ComponentKind {
     /// Every addable component, in menu order.
-    pub const ALL: [Self; 40] = [
+    pub const ALL: [Self; 41] = [
         Self::Mesh,
         Self::Block,
         Self::Animation,
         Self::Light,
         Self::PointLight,
         Self::SpotLight,
+        Self::LightProbe,
         Self::Camera,
         Self::Environment,
         Self::PostShader,
@@ -546,6 +553,7 @@ impl ComponentKind {
             Self::Light => "Directional Light",
             Self::PointLight => "Point Light",
             Self::SpotLight => "Spot Light",
+            Self::LightProbe => "Light Probe",
             Self::Camera => "Camera",
             Self::Environment => "Environment",
             Self::PostShader => "Post Shader",
@@ -592,6 +600,7 @@ impl ComponentKind {
             Self::Light => data.directional_light.is_some(),
             Self::PointLight => data.point_light.is_some(),
             Self::SpotLight => data.spot_light.is_some(),
+            Self::LightProbe => data.light_probe.is_some(),
             Self::Camera => data.camera_3d.is_some(),
             Self::Environment => data.environment.is_some(),
             Self::PostShader => data.post_shader.is_some(),
@@ -659,6 +668,10 @@ impl ComponentKind {
             Self::SpotLight => {
                 data.spot_light
                     .get_or_insert_with(automata_scene::SpotLight::default);
+            }
+            Self::LightProbe => {
+                data.light_probe
+                    .get_or_insert_with(automata_scene::LightProbe::default);
             }
             Self::Camera => {
                 data.camera_3d.get_or_insert_with(|| {
@@ -887,6 +900,7 @@ impl ComponentKind {
             Self::Light => dst.directional_light = src.directional_light,
             Self::PointLight => dst.point_light = src.point_light,
             Self::SpotLight => dst.spot_light = src.spot_light,
+            Self::LightProbe => dst.light_probe = src.light_probe,
             Self::Camera => dst.camera_3d = src.camera_3d,
             Self::Environment => dst.environment = src.environment,
             Self::PostShader => dst.post_shader.clone_from(&src.post_shader),
@@ -937,6 +951,7 @@ impl ComponentKind {
             Self::Light => data.directional_light = None,
             Self::PointLight => data.point_light = None,
             Self::SpotLight => data.spot_light = None,
+            Self::LightProbe => data.light_probe = None,
             Self::Camera => data.camera_3d = None,
             Self::Environment => data.environment = None,
             Self::PostShader => data.post_shader = None,
@@ -2789,6 +2804,14 @@ impl Document {
                 }
                 ComponentKind::SpotLight.add_to(&mut data);
             }
+            CreateKind::LightProbe => {
+                // Eye height: where the light a room's surfaces see is the
+                // light standing in it.
+                if let Some(t) = &mut data.transform {
+                    t.position = [0.0, 1.5, 0.0];
+                }
+                ComponentKind::LightProbe.add_to(&mut data);
+            }
             CreateKind::Camera => {
                 if let Some(t) = &mut data.transform {
                     t.position = [0.0, 2.0, 6.0];
@@ -4289,6 +4312,36 @@ pub(crate) mod tests {
         assert_eq!(bare.spot_light, data(spot).spot_light);
         ComponentKind::SpotLight.remove_from(&mut bare);
         assert!(bare.spot_light.is_none());
+    }
+
+    #[test]
+    fn a_created_probe_sits_at_eye_height_and_lights_nothing_yet() {
+        let mut doc = Document::new();
+        let id = doc.create(CreateKind::LightProbe);
+        let data = doc.entities[doc.index_of(id).unwrap()].data.clone();
+        assert!(ComponentKind::LightProbe.present_in(&data));
+        assert_eq!(data.name.as_deref(), Some("Light Probe"));
+        assert_eq!(data.transform.unwrap().position, [0.0, 1.5, 0.0]);
+        let probe = data.light_probe.unwrap();
+        assert!(!probe.is_baked(), "a fresh probe carries no light");
+        assert_eq!(probe.radius, 6.0);
+        // An unbaked probe records nothing: it would take a slot and carry
+        // no light.
+        let mut world = automata_scene::SceneWorld::new();
+        doc.to_scene_file().apply_to_world(&mut world);
+        let mut draw = automata_renderer::DrawList::new();
+        automata_scene::record_draw_list(&world, &mut draw);
+        assert_eq!(
+            draw.light_probes().len(),
+            0,
+            "an unbaked probe records nothing"
+        );
+        // Copy and remove round out the component.
+        let mut bare = EntityData::default();
+        ComponentKind::LightProbe.copy_between(&data, &mut bare);
+        assert_eq!(bare.light_probe, data.light_probe);
+        ComponentKind::LightProbe.remove_from(&mut bare);
+        assert!(bare.light_probe.is_none());
     }
 
     #[test]

@@ -1193,6 +1193,38 @@ impl EditorApp {
                 }
                 Err(message) => self.ui.log(LogLevel::Error, message),
             },
+            Intent::BakeProbe(id) => {
+                let index = doc.index_of(id);
+                let probe = index.and_then(|i| doc.entities[i].data.light_probe);
+                let center = index
+                    .and_then(|i| doc.world_matrix(&doc.entities[i]))
+                    .map_or(glam::Vec3::ZERO, |m| m.w_axis.truncate());
+                match (probe, self.renderer.as_mut()) {
+                    (Some(probe), Some(renderer)) => {
+                        let baked = self
+                            .viewport
+                            .bake_probe(renderer, doc, center, probe.radius);
+                        let sh = baked.sh.map(|c| c.to_array());
+                        doc.modify(id, false, |d| {
+                            if let Some(p) = &mut d.light_probe {
+                                p.sh = sh;
+                            }
+                        });
+                        self.ui.log(
+                            LogLevel::Info,
+                            format!(
+                                "Baked the light probe: {:.2} of light from above",
+                                baked.irradiance(glam::Vec3::Y).length()
+                            ),
+                        );
+                    }
+                    (Some(_), None) => self.ui.log(
+                        LogLevel::Error,
+                        "Baking a light probe needs the GPU: no renderer",
+                    ),
+                    (None, _) => {}
+                }
+            }
             Intent::Edit2D { id, edit } => {
                 doc.modify(id, false, |d| {
                     edit.apply(d);

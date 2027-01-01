@@ -4058,8 +4058,8 @@ Shows the selected entity.
 - **Name** at the top.
 - **Components** (Transform first, then whichever the entity has):
   - *Looks*: Mesh Renderer, Block, Animation, Directional Light, Point
-    Light, Spot Light, Camera, Environment, Post Shader, Water, Grass,
-    Scatter, Terrain, Particle Emitter.
+    Light, Spot Light, Light Probe, Camera, Environment, Post Shader,
+    Water, Grass, Scatter, Terrain, Particle Emitter.
   - *Physics*: Rigidbody, Collider, Character Controller, Joint, Force
     Zone, Hit Volume, Projectile, Vehicle, Ragdoll, Physics Settings (the
     scene's physics rate, Smooth Motion and collision layers).

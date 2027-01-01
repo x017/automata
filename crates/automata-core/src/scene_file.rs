@@ -84,6 +84,11 @@ pub struct EntityData {
     /// A light shining in a cone along the entity's forward (-Z) axis.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spot_light: Option<SpotLight>,
+    /// The light that comes from off screen, remembered by a probe at the
+    /// entity's position: how far it reaches, and the coefficients a bake
+    /// measured (zero until baked).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub light_probe: Option<automata_scene::LightProbe>,
     /// Makes particles: fire, smoke, sparks (missing fields take their
     /// defaults).
     #[serde(default, skip_serializing_if = "Option::is_none")]
