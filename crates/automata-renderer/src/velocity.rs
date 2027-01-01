@@ -36,9 +36,12 @@ pub(crate) const VELOCITY_SHADER: &str = include_str!("shaders/velocity.wgsl");
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct MotionUniform {
-    drawn_view_proj: [[f32; 4]; 4],
-    view_proj: [[f32; 4]; 4],
-    prev_view_proj: [[f32; 4]; 4],
+    /// This frame's view-projection with the jitter: where to rasterise.
+    drawn: [[f32; 4]; 4],
+    /// This frame's, without it: where a vertex is now.
+    now: [[f32; 4]; 4],
+    /// Last frame's, without it: where a vertex was.
+    before: [[f32; 4]; 4],
 }
 
 /// The motion-vector pass: one pipeline over the frame's instanced meshes.
@@ -150,9 +153,9 @@ impl Velocity {
         prev_view_proj: glam::Mat4,
     ) -> wgpu::BindGroup {
         let uniform = MotionUniform {
-            drawn_view_proj: drawn_view_proj.to_cols_array_2d(),
-            view_proj: view_proj.to_cols_array_2d(),
-            prev_view_proj: prev_view_proj.to_cols_array_2d(),
+            drawn: drawn_view_proj.to_cols_array_2d(),
+            now: view_proj.to_cols_array_2d(),
+            before: prev_view_proj.to_cols_array_2d(),
         };
         let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("velocity"),
