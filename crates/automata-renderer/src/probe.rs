@@ -121,18 +121,29 @@ fn texel_direction(face: usize, x: u32, y: u32, size: u32) -> Vec3 {
     // NDC in -1..=1, y up.
     let u = (x as f32 + 0.5) * step - 1.0;
     let v = 1.0 - (y as f32 + 0.5) * step;
-    let (forward, up) = match face {
+    let (forward, up) = face_axes(face);
+    // A right-handed camera: right = forward × up, then up × right.
+    let right = forward.cross(up).normalize();
+    let up = right.cross(forward).normalize();
+    (forward + right * u + up * v).normalize()
+}
+
+/// The axis a face looks along and the one that is up in it, in [`gather`]'s
+/// order: +X, -X, +Y, -Y, +Z, -Z.
+///
+/// Capture turns these into cameras — the forward axis as the look-at point
+/// one unit away, the up as the camera's up — so the faces it renders line up
+/// with the texels [`gather`] reads.
+#[must_use]
+pub fn face_axes(face: usize) -> (Vec3, Vec3) {
+    match face {
         0 => (Vec3::X, Vec3::Y),
         1 => (Vec3::NEG_X, Vec3::Y),
         2 => (Vec3::Y, Vec3::Z),
         3 => (Vec3::NEG_Y, Vec3::Z),
         4 => (Vec3::Z, Vec3::Y),
         _ => (Vec3::NEG_Z, Vec3::Y),
-    };
-    // A right-handed camera: right = forward × up, then up × right.
-    let right = forward.cross(up).normalize();
-    let up = right.cross(forward).normalize();
-    (forward + right * u + up * v).normalize()
+    }
 }
 
 /// Projects a cubemap of the surroundings into one probe.

@@ -1288,6 +1288,55 @@ impl Renderer {
         read_texture_rgba_into(self, target, size, out);
     }
 
+    /// Bakes a light probe at `center`: renders the scene around it into six
+    /// 90° faces, `size` texels a side, reads them back and projects them into
+    /// four L1 coefficients ([`crate::probe::gather`]).
+    ///
+    /// This is a tooling call, like a screenshot: it renders and waits for
+    /// `6 × size²` texels and leaves nothing behind on the GPU. The frame it
+    /// renders is `draw`'s own — sky, sun, lights, meshes, quality preset —
+    /// seen from the probe instead of the frame's camera, and with the frame's
+    /// probes left out, so a baked probe never lights the next bake. `draw` is
+    /// left exactly as it came in.
+    ///
+    /// The faces are the tonemapped, sRGB image the frame shows, decoded back
+    /// to linear: a probe remembers the light of a room, but anything brighter
+    /// than white (a blank sky, a lamp's filament) arrives clamped.
+    #[must_use]
+    pub fn bake_light_probe(
+        &mut self,
+        draw: &mut DrawList,
+        center: glam::Vec3,
+        radius: f32,
+        size: u32,
+    ) -> crate::LightProbe {
+        let size = size.clamp(8, 256);
+        let target = self.create_render_target((size, size));
+        let camera = draw.camera_3d;
+        let probes = std::mem::take(&mut draw.probes);
+        // A bake is six stills, not a frame of a moving picture: the resolve
+        // would blend them into last frame's history and smear the faces.
+        let temporal = self.temporal_aa();
+        self.set_temporal_aa(false);
+        // Faces reach as far as the frame's camera does, so a probe of a big
+        // scene sees as much of it as the frame would.
+        let far = camera.map_or(1000.0, |c| c.far);
+        let mut texels = Vec::with_capacity(6 * (size * size) as usize);
+        for face in 0..6 {
+            draw.camera_3d = Some(face_camera(center, face, far));
+            self.render_offscreen(draw, &target);
+            let pixels = self.read_texture_rgba(&target, (size, size));
+            texels.extend(pixels.chunks_exact(4).map(srgb_to_linear));
+        }
+        self.set_temporal_aa(temporal);
+        draw.camera_3d = camera;
+        draw.probes = probes;
+        let side = size as usize;
+        crate::probe::gather(center, radius, size, |face, x, y| {
+            texels[(face * side + y as usize) * side + x as usize]
+        })
+    }
+
     /// Blits a tightly packed RGBA8 image to the window surface and presents.
     ///
     /// `size` is the surface's current drawable size and must match the
@@ -3833,6 +3882,37 @@ type FrameBatches = (
 /// common.wgsl).
 const GRASS_UNIFORM_FLOATS: usize = 4 + 4 * crate::MAX_GRASS_PUSHERS;
 
+/// The camera that renders `face` of a probe bake centred at `at`: a square
+/// 90° view along [`crate::probe::face_axes`]'s forward axis, through the same
+/// right-handed basis the gather reads its texels with.
+fn face_camera(at: glam::Vec3, face: usize, far: f32) -> crate::Camera3D {
+    let (forward, up) = crate::probe::face_axes(face);
+    crate::Camera3D {
+        position: at,
+        target: at + forward,
+        up,
+        fov_y_degrees: 90.0,
+        // Close enough to see what surrounds the probe, far enough for the
+        // frame's own horizon.
+        near: 0.02,
+        far,
+        ortho: 0.0,
+    }
+}
+
+/// One sRGB-encoded pixel back to the linear light it stood for.
+fn srgb_to_linear(pixel: &[u8]) -> glam::Vec3 {
+    let channel = |byte: u8| {
+        let s = f32::from(byte) / 255.0;
+        if s <= 0.040_45 {
+            s / 12.92
+        } else {
+            ((s + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    glam::Vec3::new(channel(pixel[0]), channel(pixel[1]), channel(pixel[2]))
+}
+
 /// The camera uniform's light-probe block, from the frame's probes
 /// (`crate::probe`): the count, then one entry each, spare entries zeroed.
 fn probe_uniform(probes: &[crate::LightProbe]) -> [f32; crate::probe::PROBE_UNIFORM_FLOATS] {
@@ -5795,6 +5875,89 @@ mod tests {
             )],
         );
         assert_eq!(out_of_reach, plain, "a probe out of reach is no probe");
+    }
+
+    /// A daylight frame over a black floor: from inside it a probe sees sky
+    /// above and nothing below, whatever the sun does.
+    fn bake_scene(renderer: &mut Renderer) -> DrawList {
+        let floor = renderer.create_mesh(&MeshData::cube(1.0));
+        // Black: the floor reflects nothing, so looking down sees darkness
+        // however brightly the sky is lit.
+        let black = renderer.create_material([0.0, 0.0, 0.0, 1.0], None);
+        let mut draw = DrawList::new();
+        draw.set_clear_color(Color::BLACK);
+        draw.set_time(1.0);
+        draw.set_camera_3d(Camera3D::new(
+            glam::Vec3::new(0.0, 3.0, 8.0),
+            glam::Vec3::ZERO,
+        ));
+        // No sun and no ambient: the sky is the only light in the scene.
+        let mut sun = crate::Sun::new(glam::Vec3::new(0.0, -1.0, 0.0));
+        sun.ambient = 0.0;
+        sun.color = [0.0, 0.0, 0.0];
+        draw.set_sun(sun);
+        draw.set_environment(crate::Environment {
+            clouds: 0.0,
+            ..crate::Environment::daylight()
+        });
+        draw.mesh(
+            &floor,
+            glam::Mat4::from_scale_rotation_translation(
+                glam::Vec3::new(40.0, 1.0, 40.0),
+                glam::Quat::IDENTITY,
+                glam::Vec3::new(0.0, -0.5, 0.0),
+            ),
+            &black,
+        );
+        draw
+    }
+
+    #[test]
+    fn offscreen_a_baked_probe_finds_the_sky_above_a_black_floor() {
+        let Some(mut renderer) = pollster::block_on(offscreen()) else {
+            eprintln!("no GPU adapter; skipping probe bake test");
+            return;
+        };
+        let mut draw = bake_scene(&mut renderer);
+        let camera = draw.camera_3d;
+        let probe = renderer.bake_light_probe(&mut draw, glam::Vec3::new(0.0, 1.0, 0.0), 6.0, 16);
+        // The bake borrows the frame's camera and puts it back.
+        assert_eq!(draw.camera_3d, camera, "the frame's camera comes back");
+        assert_eq!(probe.center, glam::Vec3::new(0.0, 1.0, 0.0));
+        assert_eq!(probe.radius, 6.0);
+        let up = probe.irradiance(glam::Vec3::Y);
+        let down = probe.irradiance(-glam::Vec3::Y);
+        assert!(
+            up.length() > 0.02,
+            "the sky is above and lights the probe: {up:?}"
+        );
+        assert!(
+            down.length() < up.length() * 0.5,
+            "the black floor below reflects nothing: up {up:?}, down {down:?}"
+        );
+    }
+
+    #[test]
+    fn offscreen_a_probe_baked_in_the_dark_gathers_nothing() {
+        let Some(mut renderer) = pollster::block_on(offscreen()) else {
+            eprintln!("no GPU adapter; skipping dark probe bake test");
+            return;
+        };
+        // No sky, no sun, no meshes: every face is the clear colour, black.
+        let mut draw = DrawList::new();
+        draw.set_clear_color(Color::BLACK);
+        draw.set_camera_3d(Camera3D::new(
+            glam::Vec3::new(0.0, 3.0, 8.0),
+            glam::Vec3::ZERO,
+        ));
+        let probe = renderer.bake_light_probe(&mut draw, glam::Vec3::ZERO, 4.0, 8);
+        for normal in [glam::Vec3::Y, -glam::Vec3::X, glam::Vec3::Z] {
+            let light = probe.irradiance(normal);
+            assert!(
+                light.length() < 0.01,
+                "a dark room gives no light: {light:?}"
+            );
+        }
     }
 
     #[test]
