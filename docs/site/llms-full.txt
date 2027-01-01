@@ -24433,9 +24433,12 @@ What's absent today: no light from off screen.
   *Partly done:* a frame carries up to four probes (`automata-renderer`'s
   `probe`), four spherical-harmonic coefficients each, blended by distance
   and added to the diffuse light of both shading paths — the shader's
-  `probe_irradiance` mirrors `LightProbe::sample`. Still missing: gathering
-  the coefficients (a cubemap bake and its projection), and a component in
-  Oberon to place, bake and see one.
+  `probe_irradiance` mirrors `LightProbe::sample`. `probe::gather` projects
+  a cubemap of the surroundings into a probe (solid-angle weighted, shaded
+  with the clamped-cosine lobe), so the coefficients can be measured
+  instead of invented. Still missing: rendering that cubemap from a probe's
+  centre and reading it back, and a component in Oberon to place, bake and
+  see one.
 - ✅ Occlusion culling from the frame before (`automata-renderer`'s
   `culling`). The scene's depth becomes a max-depth pyramid — half the frame,
   then a quarter down to a coarse grid of a few dozen texels, each texel
