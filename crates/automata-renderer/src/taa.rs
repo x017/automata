@@ -241,9 +241,13 @@ impl Taa {
     /// back the view to draw with; `None` until [`Taa::resize`] has been given
     /// a size.
     ///
-    /// `frame.view_proj` must be the projection the frame was rendered with,
-    /// i.e. [`crate::Camera3D::view_proj_jittered`] with [`Taa::jitter`]: the
-    /// reprojection and the next frame's history both depend on it.
+    /// `frame.view_proj` is the camera's projection *without* the jitter
+    /// ([`crate::Camera3D::view_proj`]), though the frame was rendered with
+    /// [`crate::Camera3D::view_proj_jittered`] and [`Taa::jitter`]: the jitter
+    /// only moves where this frame's samples land, so the history stays in
+    /// the plain camera's space and a still camera gets a still picture.
+    /// Reprojecting through the jittered projection would resample the
+    /// history into each frame's nudge, and the picture would shake.
     pub fn resolve(
         &mut self,
         device: &wgpu::Device,

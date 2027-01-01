@@ -13,8 +13,8 @@
 // again from this frame.
 
 struct TaaUniform {
-    view_proj: mat4x4<f32>,      // this frame's jittered view-projection
-    prev_view_proj: mat4x4<f32>, // the frame before it
+    view_proj: mat4x4<f32>,      // this frame's view-projection, without the jitter
+    prev_view_proj: mat4x4<f32>, // the frame before it (also without)
     inv_view_proj: mat4x4<f32>,  // this frame's, inverted: depth -> world
     size: vec4<f32>,             // xy: pixels, zw: 1 / pixels (texel)
     params: vec4<f32>,           // x: history weight, y: 1 = history is valid,

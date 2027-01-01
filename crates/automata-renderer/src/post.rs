@@ -428,7 +428,8 @@ fn scaled_size(size: (u32, u32), scale: f32) -> (u32, u32) {
 /// with `view_proj`, and linearises depth with `near` and `far`.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct TaaInput {
-    /// The (jittered) view-projection the scene was rendered with.
+    /// The camera's view-projection without the jitter the scene was
+    /// rendered with (the resolved image must not follow the jitter).
     pub view_proj: glam::Mat4,
     /// The camera's near plane.
     pub near: f32,
