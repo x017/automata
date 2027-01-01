@@ -23,7 +23,7 @@ of those phases point to.
 | First goal | **Sideloading**: an APK you install on your own phone, debug-signed. Google Play (AAB, release signing, store requirements) comes later. |
 | Touch input | **Both**: built-in on-screen controls (virtual joystick + buttons mapped to existing keys, so current games work) **and** a touch API (`ctx.input.touches`) for custom input. |
 | Next platform after Android | **Web**. |
-| How the APK is built | **[python-for-android](https://github.com/kivy/python-for-android)** (p4a, MIT), in CI only. It cross-compiles CPython (3.14) with the standard library, builds the engine as a pyo3/maturin Rust recipe (`RustCompiledComponentsRecipe`), and makes the Gradle project and APK. |
+| How the APK is built | **[python-for-android](https://github.com/kivy/python-for-android)** (p4a, MIT), in the Android workflow (or `android/build_apk.sh` locally). It cross-compiles CPython (3.14) with the standard library, builds the engine as a pyo3/maturin Rust recipe (`RustCompiledComponentsRecipe`), and makes the Gradle project and APK. |
 | Window, input and lifecycle on Android | **p4a's SDL3 launcher**. The engine gets an **SDL3 driver** for Android next to the winit driver on desktop. Rendering stays wgpu (Vulkan, GLES fallback). SDL only supplies the window, the events (touch, keys, gamepads, Back) and pause/resume. |
 | Game-facing API | **One API everywhere.** Scripts, the Python API, scene files and Oberon don't change. The drivers are internal. New input features (`ctx.input.touches`) work on both, with the mouse standing in for a finger on desktop. |
 
@@ -72,7 +72,7 @@ mode, the Back button and surface loss. The NativeActivity route would
 keep one driver, but would need our own CPython start-up (Rust hosting
 Python, unpacking the standard library) and our own Gradle files. Its winit
 support for keyboards and lifecycle is also less mature. The cost of SDL is
-a second driver to maintain, which emulator CI covers.
+a second driver to maintain, which the emulator run covers.
 
 Other Android work:
 - **Lifecycle:** pause/resume, and the drawing surface destroyed and
@@ -92,7 +92,12 @@ Other Android work:
    and signs it. **Users need no Android SDK, NDK or p4a** (the same model
    Godot uses).
 
-### Phases (each tested in CI on an Android emulator)
+### Phases (each tested on an Android emulator)
+
+The `Android` workflow's APK build, emulator run and template publish are
+dispatched by hand: they take the better part of an hour, and a push runs
+only that workflow's compile check. The steps and the checks are the ones
+below; `android/README.md` has the commands.
 
 1. **Spike:** a p4a build (SDL3 launcher, engine recipe) that renders a
    scene on the emulator through the SDL3 driver, including pause/resume.
@@ -102,8 +107,8 @@ Other Android work:
    buttons, modifiers, `TouchPhase` and an `InputEvent` that drivers feed
    to `InputState::handle_event`. The winit translation lives in
    `automata-core/src/winit_input.rs`. ([Diagram](docs/assets/ui/e1a_input_types.jpg).)
-   *Spike done:* the `Android` CI workflow builds the APK with p4a and runs
-   it on an API 34 emulator:
+   *Spike done:* the `Android` workflow builds the APK with p4a and runs it
+   on an API 34 emulator:
    - wgpu draws through Vulkan (SwiftShader) on SDL's `ANativeWindow`;
    - taps arrive as touches;
    - Home releases the surface and pauses frames;
@@ -115,8 +120,8 @@ Other Android work:
    ([Emulator screenshots](docs/assets/ui/e1_android_emulator.jpg): running,
    then after Home and back.)
 2. **Python on device:** run Coin Run on a device or emulator.
-   *Done:* CI builds Coin Run as an exported game and plays it on the
-   emulator. `automata-cli stage` writes the game folder a build ships;
+   *Done:* the workflow builds Coin Run as an exported game and plays it on
+   the emulator. `automata-cli stage` writes the game folder a build ships;
    the APK's `android/player/main.py` runs it with `automata.player`, as the
    desktop launcher does. The test checks that:
    - the level loads and its scripts run;

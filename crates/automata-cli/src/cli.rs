@@ -11,7 +11,7 @@
 //! automata-cli check [PROJECT] [--lang CODE] [--json]
 //! automata-cli schema [COMPONENT] [--list]
 //! automata-cli world bake WORLD.world.ron [--force]
-//! automata-cli texture IMAGE|FOLDER... [--format auto|bc1|bc3] [--linear]
+//! automata-cli texture IMAGE|FOLDER... [--format auto|bc1|bc3|etc2|etc2-rgba] [--linear]
 //! automata-cli --version [--json]
 //! automata-cli stage [PROJECT] [--out DIR]
 //! automata-cli templates path | list
@@ -44,7 +44,7 @@ usage:
   automata-cli check [PROJECT] [--lang CODE] [--json]
   automata-cli schema [COMPONENT] [--list]
   automata-cli world bake WORLD.world.ron [--force]
-  automata-cli texture IMAGE|FOLDER... [--format auto|bc1|bc3] [--linear]
+  automata-cli texture IMAGE|FOLDER... [--format auto|bc1|bc3|etc2|etc2-rgba] [--linear]
   automata-cli --version [--json]
   automata-cli stage [PROJECT] [--out DIR] [--zip FILE]
   automata-cli steampipe [PROJECT] [--depot N] [--branch B] [--content DIR]
@@ -277,23 +277,30 @@ pub fn run(args: impl IntoIterator<Item = String>, program: &str) -> Result<(), 
     Ok(())
 }
 
-/// `texture IMAGE|FOLDER... [--format auto|bc1|bc3] [--linear]`: writes each
-/// image's compressed variant beside it (`NAME.bc.ktx2`), which is what a
-/// shipping build uploads to the GPU instead of the pixels
-/// ([`automata_assets::ktx2`]). Folders are walked for PNG and JPEG images.
+/// `texture IMAGE|FOLDER... [--format auto|bc1|bc3|etc2|etc2-rgba] [--linear]`:
+/// writes each image's compressed variants beside it (`NAME.bc.ktx2` and
+/// `NAME.etc2.ktx2`), which is what a shipping build uploads to the GPU
+/// instead of the pixels ([`automata_assets::ktx2`]). Folders are walked for
+/// PNG and JPEG images.
 ///
-/// `auto` picks BC3 for an image with any transparency and BC1 otherwise;
-/// `--linear` marks the blocks as data (normal, roughness and metalness maps)
-/// rather than colour. The engine still chooses the curve from the slot a
-/// texture goes in, so one variant serves a colour map and a data map.
+/// `auto` writes both families — BC for desktop GPUs, ETC2 for WebGL2 and
+/// Android — and picks the format inside each: the one with an alpha channel
+/// (BC3, ETC2 RGBA) for an image with any transparency, the opaque one
+/// otherwise. A named format writes that variant alone. `--linear` marks the
+/// blocks as data (normal, roughness and metalness maps) rather than colour.
+/// The engine still chooses the curve from the slot a texture goes in, so one
+/// variant serves a colour map and a data map.
 fn texture(args: &Args) -> Result<(), String> {
     let forced = match args.flag("format").unwrap_or("auto") {
         "auto" => None,
         "bc1" => Some(BlockFormat::Bc1),
         "bc3" => Some(BlockFormat::Bc3),
+        "etc2" => Some(BlockFormat::Etc2Rgb),
+        "etc2-rgba" => Some(BlockFormat::Etc2Rgba),
         other => {
             return Err(format!(
-                "unknown --format {other}: auto keeps transparency, bc1 and bc3 force one"
+                "unknown --format {other}: auto writes both families, and bc1, bc3, etc2 \
+                 and etc2-rgba force one"
             ))
         }
     };
@@ -315,33 +322,40 @@ fn texture(args: &Args) -> Result<(), String> {
     for image in &images {
         let bytes = std::fs::read(image).map_err(|e| format!("{}: {e}", image.display()))?;
         let decoded = Image::decode(&bytes).map_err(|e| format!("{}: {e}", image.display()))?;
-        let format = forced.unwrap_or_else(|| {
-            // Any texel that isn't opaque needs BC3's alpha channel.
-            if decoded.rgba.chunks_exact(4).any(|px| px[3] != 255) {
-                BlockFormat::Bc3
-            } else {
-                BlockFormat::Bc1
-            }
-        });
-        let level =
-            automata_renderer::encode(format, decoded.width, decoded.height, srgb, &decoded.rgba);
-        // The variant's own file, beside the image.
-        let variant = automata_assets::ktx2::variant_path(image, "bc");
-        std::fs::write(&variant, automata_assets::ktx2::write(&level))
-            .map_err(|e| format!("{}: {e}", variant.display()))?;
+        // Any texel that isn't opaque needs the alpha-carrying format of each
+        // family; without one, both families' opaque formats do.
+        let transparent = decoded.rgba.chunks_exact(4).any(|px| px[3] != 255);
+        let formats: Vec<BlockFormat> = match forced {
+            Some(format) => vec![format],
+            None if transparent => vec![BlockFormat::Bc3, BlockFormat::Etc2Rgba],
+            None => vec![BlockFormat::Bc1, BlockFormat::Etc2Rgb],
+        };
         let source = std::fs::metadata(image).map_or(0, |m| m.len());
-        println!(
-            "wrote {} ({}x{}, {}, {} KiB for {} KiB of image)",
-            variant.display(),
-            decoded.width,
-            decoded.height,
-            format.name(),
-            level.gpu_bytes() / 1024,
-            source / 1024
-        );
-        written += 1;
+        for format in formats {
+            let level = automata_renderer::encode(
+                format,
+                decoded.width,
+                decoded.height,
+                srgb,
+                &decoded.rgba,
+            );
+            // The variant's own file, beside the image, named for its family.
+            let variant = automata_assets::ktx2::variant_path(image, format.family());
+            std::fs::write(&variant, automata_assets::ktx2::write(&level))
+                .map_err(|e| format!("{}: {e}", variant.display()))?;
+            println!(
+                "wrote {} ({}x{}, {}, {} KiB for {} KiB of image)",
+                variant.display(),
+                decoded.width,
+                decoded.height,
+                format.name(),
+                level.gpu_bytes() / 1024,
+                source / 1024
+            );
+            written += 1;
+            blocks += level.gpu_bytes() as u64;
+        }
         sources += source;
-        blocks += level.gpu_bytes() as u64;
     }
     println!(
         "{written} compressed variant(s): {blocks} bytes of blocks for {sources} bytes of image"
@@ -867,9 +881,39 @@ mod tests {
         assert_eq!(rock.level_count(), 2);
         let leaf = read("maps/leaf.bc.ktx2");
         assert_eq!(leaf.format, BlockFormat::Bc3);
-        // A forced format and a data map.
+        // The same image again for the devices without BC, in the family's
+        // own formats and with the same mips.
+        let rock_etc2 = read("rock.etc2.ktx2");
+        assert_eq!(rock_etc2.format, BlockFormat::Etc2Rgb);
+        assert_eq!((rock_etc2.width, rock_etc2.height), (2, 2));
+        assert_eq!(rock_etc2.level_count(), 2);
+        assert_eq!(read("maps/leaf.etc2.ktx2").format, BlockFormat::Etc2Rgba);
+        // Both variants stand for the same picture, whichever a device reads.
+        let average = |image: &automata_renderer::CompressedImage| {
+            let pixels = image.pixels();
+            let count = u32::try_from(pixels.len() / 4).unwrap_or(1).max(1);
+            let mut total = [0_u32; 3];
+            for px in pixels.chunks_exact(4) {
+                for (channel, sum) in total.iter_mut().enumerate() {
+                    *sum += u32::from(px[channel]);
+                }
+            }
+            total.map(|sum| sum / count)
+        };
+        let (bc, etc2) = (average(&rock), average(&rock_etc2));
+        for (left, right) in bc.iter().zip(etc2) {
+            assert!(
+                left.abs_diff(right) <= 16,
+                "BC {bc:?} against ETC2 {etc2:?}"
+            );
+        }
+        // A named format writes that variant alone, and --linear a data map.
         let rock = dir.join("rock.png");
         let rock = rock.to_str().unwrap();
+        run_args(&["texture", rock, "--format", "etc2-rgba", "--linear"]).unwrap();
+        let rock_etc2 = read("rock.etc2.ktx2");
+        assert_eq!(rock_etc2.format, BlockFormat::Etc2Rgba);
+        assert!(!rock_etc2.srgb);
         run_args(&["texture", rock, "--format", "bc3", "--linear"]).unwrap();
         let rock = read("rock.bc.ktx2");
         assert_eq!(rock.format, BlockFormat::Bc3);

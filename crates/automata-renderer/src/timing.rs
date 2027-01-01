@@ -24,15 +24,23 @@ const SLOTS: usize = 3;
 /// Bytes one timestamp takes: a `u64` of ticks.
 const TIMESTAMP_BYTES: usize = std::mem::size_of::<u64>();
 
-/// The passes a frame records, in the order it records them. Each name is the
-/// span between two marks, so a frame writes one more timestamp than this.
-///
-/// The last one carries everything from the scene's first pass to the HUD
-/// drawn over it: post effects and the HUD are recorded inside the scene's own
-/// encoder run, so splitting them would mean threading the timer through a
-/// dozen recording functions. A render graph makes passes declarable, and the
-/// split falls out of it then.
-pub(crate) const PASSES: [&str; 4] = ["Shadows", "Sky map", "Point shadows", "Scene"];
+/// The passes a frame records, in the order it records them: the render
+/// graph's order, filled in at compile time (see `crate::graph`). Each name
+/// is the span between two marks, so a frame writes one more timestamp than
+/// passes.
+pub(crate) const PASSES: [&str; crate::graph::FRAME.len()] = pass_names();
+
+/// [`PASSES`], read off the graph: the order is written down in one place, and
+/// this is the copy the timestamps are labelled with.
+const fn pass_names() -> [&'static str; crate::graph::FRAME.len()] {
+    let mut names = [""; crate::graph::FRAME.len()];
+    let mut i = 0;
+    while i < crate::graph::FRAME.len() {
+        names[i] = crate::graph::FRAME[i].name();
+        i += 1;
+    }
+    names
+}
 
 /// How many timestamps a frame writes: one before the first pass, one after
 /// each.
@@ -207,7 +215,7 @@ impl Timings {
     }
 
     /// The last frame's per-pass costs, once a readback landed. A copy: the
-    /// answer is four entries and a reader asks once a frame.
+    /// answer is a handful of entries and a reader asks once a frame.
     pub(crate) fn last(&self) -> Option<GpuPassTimes> {
         self.last.clone()
     }

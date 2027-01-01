@@ -11,11 +11,18 @@
 //! how the next frame knows whether the point it looks back at was the same
 //! surface.
 //!
-//! What it cannot do yet: there are no motion vectors, so a moving object's
-//! history is only rejected by the neighbourhood clamp and the depth test.
-//! That is honest for a first pass — the camera's own motion, which is most
-//! of the shimmer in a game that is not full of flying debris, is handled
-//! exactly, because the reprojection uses the camera's previous matrix.
+//! Where a pixel's surface was last frame comes from the frame's motion
+//! vectors (`velocity.rs`) when they cover it — which is every opaque
+//! instanced mesh, however it moved — and from the depth buffer otherwise
+//! (sky, water, particles, skinned meshes), which undoes the camera's own
+//! motion exactly.
+//!
+//! Both projections are the camera's without the jitter, this frame's and
+//! last frame's, though each frame was drawn through its nudged one: the
+//! jitter only moves where a frame's samples land, not the picture. Walking
+//! the history back through the nudges would carry every frame's offset into
+//! the resolved image, and a still camera would get a picture that shakes by
+//! up to half a pixel a frame.
 
 use glam::Mat4;
 use wgpu::util::DeviceExt;
@@ -34,10 +41,11 @@ pub(crate) const TAA_FORMAT: wgpu::TextureFormat = HDR_FORMAT;
 pub const HISTORY_WEIGHT: f32 = 0.9;
 
 /// What a frame's resolve needs: the projection it was drawn with, the
-/// camera's depth range, and the two textures to read.
+/// camera's depth range, and the textures to read.
 #[derive(Debug, Clone, Copy)]
 pub struct TaaFrame<'a> {
-    /// This frame's view-projection, jittered by [`Taa::jitter`].
+    /// This frame's view-projection without [`Taa::jitter`]: what the depth
+    /// reprojection inverts, and what the next frame reprojects with.
     pub view_proj: Mat4,
     /// The camera's near plane.
     pub near: f32,
@@ -47,6 +55,9 @@ pub struct TaaFrame<'a> {
     pub color: &'a wgpu::TextureView,
     /// The frame's depth buffer, the same resolution as `color`.
     pub depth: &'a wgpu::TextureView,
+    /// The frame's motion vectors (`velocity.rs`): xy, each pixel's UV
+    /// offset since the last frame. Zero where the pass covered nothing.
+    pub motion: &'a wgpu::TextureView,
 }
 
 /// The resolve uniform (`TaaUniform` in taa.wgsl).
@@ -112,10 +123,10 @@ impl Taa {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
             ty: wgpu::BindingType::Texture {
-                // The colour and depth are read with `textureLoad`; the
-                // history is sampled with a linear filter.
+                // The colour, depth and motion vectors are read with
+                // `textureLoad`; only the history is sampled with a filter.
                 sample_type: wgpu::TextureSampleType::Float {
-                    filterable: binding >= 3,
+                    filterable: binding == 3,
                 },
                 view_dimension: wgpu::TextureViewDimension::D2,
                 multisampled: false,
@@ -138,6 +149,7 @@ impl Taa {
                 texture(1),
                 texture(2),
                 texture(3),
+                texture(5),
                 wgpu::BindGroupLayoutEntry {
                     binding: 4,
                     visibility: wgpu::ShaderStages::FRAGMENT,
@@ -208,6 +220,14 @@ impl Taa {
     #[must_use]
     pub const fn has_history(&self) -> bool {
         self.valid && self.history.is_some()
+    }
+
+    /// The (un-jittered) view-projection of the last resolved frame: what the
+    /// motion-vector pass (`crate::velocity`) takes this frame's geometry back
+    /// through to find where it was on screen.
+    #[must_use]
+    pub const fn previous_view_proj(&self) -> Mat4 {
+        self.prev_view_proj
     }
 
     /// Sizes the history textures; a resize starts the history over.
@@ -295,6 +315,10 @@ impl Taa {
                 wgpu::BindGroupEntry {
                     binding: 4,
                     resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::TextureView(frame.motion),
                 },
             ],
         });

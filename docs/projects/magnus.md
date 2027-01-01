@@ -178,18 +178,31 @@ What's absent today: no light from off screen.
   scene at 0.5 to 1 of the window and lets that last pass stretch it back,
   which is where the frame time comes back; it applies to Beautiful, the one
   preset with an offscreen scene.
-- ⬜ Motion vectors, so a moving object's edges stop leaning on the depth
-  test and the 3×3 clamp (they lose a little history, and a little detail,
-  today), and the sharpening pass that goes with under-native rendering —
-  the pair that makes it FSR-shaped. The resolve itself starts on for every
-  build but the browser one: the GL a page usually gets (often software)
-  cannot spare two more full-size half-float targets and a per-pixel
-  reprojection, so the wasm player starts with it off and turns it on through
-  `Renderer::set_temporal_aa` when it knows the GPU can afford it — nothing
-  measures that for it yet.
-- ⬜ Render scale through the settings a game can reach: the engine call
-  exists (`Renderer::set_render_scale`), and it needs a row in the graphics
-  settings, `at.Game`, and the editor.
+- ✅ Motion vectors, so a moving object's edges stop leaning on the depth
+  test and the 3×3 clamp. Every opaque instanced mesh writes where its
+  pixels were last frame into an `Rg16Float` target (`velocity`, drawn right
+  after the scene pass, depth-tested against it so only the visible surface
+  writes). The previous model matrix rides the instance stream
+  (`Instance::prev`), filled from the draw list's frame-to-frame history
+  (`DrawList::track_motion`, keyed by entity and by scatter placement), so
+  the resolve reprojects a walking character or a moving camera exactly.
+  Skinned meshes, water, particles and the sky have no vector and keep the
+  depth fallback. Enabling the resolve also stores the scene's depth for that
+  pass. The sharpening that pairs with under-native rendering is in the last
+  pass too: a contrast-limited unsharp mask whose strength follows how far
+  below native the scene is drawn (`Post::sharpen`, `post.style.w`), so
+  0.75 gets half of what 0.5 gets and native gets nothing. The resolve itself
+  starts on for every build but the browser one: the GL a page usually gets
+  (often software) cannot spare two more full-size half-float targets and a
+  per-pixel reprojection, so the wasm player starts with it off and turns it
+  on through `Renderer::set_temporal_aa` when it knows the GPU can afford it —
+  nothing measures that for it yet.
+- ✅ Render scale through the settings a game can reach:
+  `ctx.settings.render_scale` (0.5 to 1, kept in `settings.json` and applied
+  by the runtime before the next frame), `at.Game(render_scale=…)` for where
+  it starts, **Render Scale** in the Graphics panel for the editor, and the
+  same value read back through `ctx.screen.render_scale`. A game's setting
+  overrides the editor's while Play runs, like its quality.
 - ✅ Clustered / forward+ lighting for many lights. Each frame bins its point
   lights on the CPU into a 16 x 9 tile grid by 16 depth slices (one octave
   each, so the far field gets larger cells), a light landing in every cell
@@ -215,6 +228,15 @@ What's absent today: no light from off screen.
   already exist.
 - ⬜ Light probes, for the light that comes from off screen (the half of
   GI a screen-space gather can't see).
+  *Partly done:* a frame carries up to four probes (`automata-renderer`'s
+  `probe`), four spherical-harmonic coefficients each, blended by distance
+  and added to the diffuse light of both shading paths — the shader's
+  `probe_irradiance` mirrors `LightProbe::sample`. `probe::gather` projects
+  a cubemap of the surroundings into a probe (solid-angle weighted, shaded
+  with the clamped-cosine lobe), so the coefficients can be measured
+  instead of invented. Still missing: rendering that cubemap from a probe's
+  centre and reading it back, and a component in Oberon to place, bake and
+  see one.
 - ✅ Occlusion culling from the frame before (`automata-renderer`'s
   `culling`). The scene's depth becomes a max-depth pyramid — half the frame,
   then a quarter down to a coarse grid of a few dozen texels, each texel
@@ -252,28 +274,59 @@ What's absent today: no light from off screen.
   is what the browser build needs: `Image` carries the blocks *and* the
   pixels, the model, material and sprite uploads give the GPU the blocks
   where `TEXTURE_COMPRESSION_BC` is there and the pixels where it isn't
-  (WebGL2 has no BC at all), and an image whose source PNG is gone decodes
+  (WebGL2 has no BC at all — ETC2, below, is what it has), and an image
+  whose source PNG is gone decodes
   its pixels out of the blocks, so thumbnails, mean colours and collision
   outlines keep working. `ktx2` reads and writes the container (header, level
   index, blocks — no data-format descriptor) and refuses
   Basis-supercompressed files by name rather than misreading them.
-- ⬜ Mesh compression, and the ETC2 and Basis-supercompression families of
-  compressed texture: matching each image to the family its GPU samples
-  (`NAME.etc2.ktx2` beside `NAME.bc.ktx2`) and transcoding ETC1S/UASTC out
-  of a `.ktx2` is what a browser or Android build would gain.
-- ⬜ A render graph: passes declared and reordered in one place instead of
-  hand-sequenced.
+- ✅ ETC2 beside BC (`automata-renderer`'s `compressed` and its `etc2`
+  module, `automata-assets`'s `ktx2`, `automata-cli texture`). The blocks a
+  phone and a browser sample are ETC2's, not BC1's, so `automata-cli texture`
+  now writes both families of every image — `rock.bc.ktx2` and
+  `rock.etc2.ktx2`, each in the format its transparency calls for (BC1/BC3,
+  ETC2 RGB/ETC2 RGBA). The encoder is ETC2's own model, not BC1's relaid out:
+  two base colours and a table of modifier steps, in the individual mode
+  (four bits a channel) and the differential one (five, plus a three-bit
+  delta to the other half), both splits of the block tried; plus planar, a
+  least-squares plane through the block's sixteen colours, whose spare bits
+  are set so the decoder's delta overflow names that mode — the mode is not a
+  field, it is which channel's delta leaves its range. Each candidate is
+  decoded back and the one landing closest to the texels wins, which puts a
+  ramp within a step of the source. ETC2 RGBA keeps its alpha in an EAC half
+  (a base, a multiplier, one of sixteen step tables, sixteen three-bit
+  indices). `Image` holds every variant that ships beside it and each upload
+  — model colour, PBR map, sprite — gives the GPU the first one the device
+  samples: `TEXTURE_COMPRESSION_BC`, or `TEXTURE_COMPRESSION_ETC2` where that
+  is the one there, so a browser or Android build samples blocks instead of
+  pixels. The decoder reads all five modes (T and H included, which this
+  encoder does not write), so a file from another encoder reads too, and a
+  device with neither family still gets the decoded pixels.
+- ⬜ Mesh compression, and Basis-supercompression: transcoding ETC1S/UASTC
+  out of a `.ktx2` (refused by name today) is what a project shipping one
+  source texture per GPU would gain.
+- ✅ A render graph (`automata-renderer`'s `graph`). `graph::FRAME` is the
+  frame's pass order and the only one: `execute_frame` walks it once with an
+  arm per pass and no sequencing of its own, so reordering the frame is
+  reordering that array. The same list decides the GPU timing marks and
+  therefore the Profiler's rows, which is how **Occlusion** — the depth
+  pyramid the next frame culls against, folded into the scene's span until
+  now — became a row of its own. A new pass is a variant, an arm and an entry,
+  and it shows up in the Profiler without being announced.
 - ✅ GPU timing queries per pass (`automata-renderer`'s `timing`). A frame
-  writes a timestamp before its first pass and after each group — Shadows,
-  Sky map, Point shadows, Scene — resolves them into a buffer and starts an
+  writes a timestamp before its first pass and after each — Shadows, Sky map,
+  Point shadows, Scene, Occlusion — resolves them into a buffer and starts an
   asynchronous map at submit; three slots rotate, so a frame never overwrites
   an answer still on its way, and a slot that hasn't answered is skipped
   rather than waited for (a wait inside a frame is what the browser can never
   finish). `Features::TIMESTAMP_QUERY` is asked for where the adapter has it,
   and `Renderer::gpu_pass_times` hands back the last frame's milliseconds per
   pass, a few frames late by design.
-- ⬜ Those figures in the Profiler tab: a row per pass, next to the CPU
-  series. The numbers exist now; it is a panel change that reads them.
+- ✅ Those figures in the Profiler tab: a row per pass next to the CPU
+  series — **On the GPU**, under **Inside the frame**, with last / average /
+  worst and the frame's whole GPU time under them. The rows fill in a few
+  frames after the first draw, and a device that cannot write timestamps
+  shows "no timings on this device" instead.
 
 **Done when:** the same scene scales from mobile to desktop without
 hand-retuning the look, and every pass's cost is visible.

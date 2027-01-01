@@ -18,6 +18,14 @@ scene tuned here looks the same in Play and under `at.run_scene`.
   shadow map resolution, or turns shadows off on Low. Beautiful switches to
   contact-hardening cascaded shadows, ambient occlusion, physically based
   light, HDR bloom, FXAA and refractive water. It applies immediately.
+- **Render Scale**: Native / 75% / 50%. Below native the scene is drawn
+  to a smaller offscreen image and the last post pass stretches it back,
+  which is where the frame time comes back on a GPU that can't fill the
+  view — softer edges, and sharper with Temporal AA on. Only Beautiful has
+  that offscreen scene, so the other presets draw at the view's size
+  whatever this says. A game reaches the same knob through
+  `ctx.settings.render_scale` (and `at.Game(render_scale=…)`), which
+  overrides this while Play runs, like Quality.
 - **Stats** update live: frame time in ms, fps, meshes drawn, and shadow
   map size. Use them with the *400 cubes* test scene to see what your
   scene costs.

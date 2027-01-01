@@ -57,7 +57,14 @@ scene tuned here looks the same in Play and under <code>at.run_scene</code>.</p>
 <ul><li><strong>Quality</strong>: Low / Medium / High / Ultra / Beautiful. This sets the
 shadow map resolution, or turns shadows off on Low. Beautiful switches to
 contact-hardening cascaded shadows, ambient occlusion, physically based
-light, HDR bloom, FXAA and refractive water. It applies immediately.</li><li><strong>Stats</strong> update live: frame time in ms, fps, meshes drawn, and shadow
+light, HDR bloom, FXAA and refractive water. It applies immediately.</li><li><strong>Render Scale</strong>: Native / 75% / 50%. Below native the scene is drawn
+to a smaller offscreen image and the last post pass stretches it back,
+which is where the frame time comes back on a GPU that can't fill the
+view — softer edges, and sharper with Temporal AA on. Only Beautiful has
+that offscreen scene, so the other presets draw at the view's size
+whatever this says. A game reaches the same knob through
+<code>ctx.settings.render_scale</code> (and <code>at.Game(render_scale=…)</code>), which
+overrides this while Play runs, like Quality.</li><li><strong>Stats</strong> update live: frame time in ms, fps, meshes drawn, and shadow
 map size. Use them with the <em>400 cubes</em> test scene to see what your
 scene costs.</li></ul>
 <div class="table"><table><thead><tr><th>Quality</th><th>Shadows</th><th>Shadow maps</th><th>Glow lights with shadows</th></tr></thead><tbody><tr><td>Low</td><td>off</td><td>—</td><td>none</td></tr><tr><td>Medium</td><td>on</td><td>1 × 1024 px</td><td>none</td></tr><tr><td>High (default)</td><td>crisp, 2 cascades</td><td>2 × 2048 px</td><td>2 nearest</td></tr><tr><td>Ultra</td><td>crisp, 3 cascades</td><td>3 × 2048 px</td><td>4 nearest</td></tr><tr><td>Beautiful</td><td>contact-hardening, 4 cascades, plus ambient occlusion</td><td>4 × 2048 px</td><td>4 nearest, soft</td></tr></tbody></table></div>

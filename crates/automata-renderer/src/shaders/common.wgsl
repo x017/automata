@@ -16,6 +16,10 @@ struct CameraUniform {
     wind: vec4<f32>,
     // Grass pushers: xyz where each meets the ground, w its radius (0 = none).
     pushers: array<vec4<f32>, 8>,
+    // Light probes (`probe.rs`): x the count, then one entry a probe - its
+    // centre xyz and radius, then one vec4 per spherical-harmonic coefficient.
+    probe_header: vec4<f32>,
+    probes: array<vec4<f32>, 20>,
 };
 @group(0) @binding(0) var<uniform> camera: CameraUniform;
 
@@ -521,6 +525,36 @@ fn point_shadow_soft(i: u32, world: vec3<f32>, n: vec3<f32>) -> f32 {
 // Hemispheric ambient: sky from above, ground from below.
 fn hemi(n: vec3<f32>) -> vec3<f32> {
     return mix(light.ground_tonemap.rgb, light.sky_exposure.rgb, n.y * 0.5 + 0.5);
+}
+
+// Must match `MAX_LIGHT_PROBES` / `PROBE_STRIDE` in probe.rs.
+const MAX_LIGHT_PROBES: u32 = 4u;
+const PROBE_STRIDE: u32 = 5u;
+
+// Irradiance from the frame's light probes, blended by distance: the same
+// figure `LightProbe::sample` gives on the CPU. Off screen light that the
+// screen-space gather (`ssgi.wgsl`) cannot see arrives through here.
+fn probe_irradiance(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    let count = min(u32(camera.probe_header.x + 0.5), MAX_LIGHT_PROBES);
+    var sum = vec3<f32>(0.0);
+    var weights = 0.0;
+    for (var i = 0u; i < count; i = i + 1u) {
+        let base = i * PROBE_STRIDE;
+        let entry = camera.probes[base];
+        let reach = max(entry.w, 1e-3);
+        let w = clamp(1.0 - distance(p, entry.xyz) / reach, 0.0, 1.0);
+        if w > 0.0 {
+            sum += w * (camera.probes[base + 1u].rgb
+                + camera.probes[base + 2u].rgb * n.x
+                + camera.probes[base + 3u].rgb * n.y
+                + camera.probes[base + 4u].rgb * n.z);
+            weights += w;
+        }
+    }
+    if weights <= 0.0 {
+        return vec3<f32>(0.0);
+    }
+    return sum / weights;
 }
 
 // --- Stylized shading --------------------------------------------------------

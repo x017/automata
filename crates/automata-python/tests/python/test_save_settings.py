@@ -12,16 +12,20 @@ from automata import script_api as api
 
 
 class _Backend(api.Backend):
-    def __init__(self, gfx="high", picture=False):
+    def __init__(self, gfx="high", picture=False, scale=None):
         self.logs = []
         self.gfx = gfx
         self.picture = picture  # whether this driver draws a picture at all
+        self.scale = scale  # the driver's render scale, when it keeps one
 
     def log(self, level, message):
         self.logs.append((level, message))
 
     def graphics(self):
         return self.gfx
+
+    def render_scale(self):
+        return self.scale
 
     def save_picture(self, path, size):
         """A driver that can draw writes the picture itself (tests: a solid
@@ -41,10 +45,10 @@ class _NoPicture(_Backend):
 
 
 def _host(tmp_path, save_dir="saves", source="", gfx="high", keys=None, scene=None,
-          backend=None):
+          backend=None, scale=None):
     script = tmp_path / "s.py"
     script.write_text(source or "def update(entity, ctx):\n    pass\n")
-    backend = backend if backend is not None else _Backend(gfx)
+    backend = backend if backend is not None else _Backend(gfx, scale=scale)
     keys = keys if keys is not None else api.KeySource()
     host = api.ScriptHost(backend, keys,
                           save_dir=None if save_dir is None else tmp_path / save_dir,
@@ -625,6 +629,27 @@ def test_volume_and_graphics_apply_and_persist(tmp_path):
     assert out.settings == {"volume": 0.25, "graphics": "low"}
     with pytest.raises(ValueError, match="did you mean 'ultra'"):
         host2.ctx.settings.graphics = "ultr"
+
+
+def test_render_scale_is_clamped_applied_and_persisted(tmp_path):
+    host, _, recs = _host(tmp_path, scale=0.75)
+    settings = host.ctx.settings
+    assert settings.render_scale == 0.75  # what the game runs at
+    assert _frame(host, recs).settings is None  # nothing to apply
+    settings.render_scale = 0.3  # clamped to the floor
+    out = _frame(host, recs)
+    assert out.settings == {"render_scale": 0.5}
+    assert _frame(host, recs).settings is None  # applied once
+    assert settings.render_scale == 0.5
+    settings.render_scale = 0.9
+    _frame(host, recs)
+    data = json.loads((tmp_path / "saves" / "settings.json").read_text())
+    assert data["render_scale"] == 0.9
+    # The next run applies the saved scale on its first frame.
+    host2, _, recs2 = _host(tmp_path)
+    assert _frame(host2, recs2).settings == {"render_scale": 0.9}
+    with pytest.raises(ValueError, match="render_scale is 0.5 to 1"):
+        host2.ctx.settings.render_scale = float("nan")
 
 
 def test_assigning_the_same_settings_every_frame_saves_once(tmp_path):

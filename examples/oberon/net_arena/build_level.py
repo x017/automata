@@ -34,6 +34,8 @@ DRONE = (1.0, 0.35, 0.4, 1.0)
 PILLAR = (0.55, 0.58, 0.65, 1.0)
 LANTERN = (1.0, 0.85, 0.4, 1.0)
 
+#: Avatars are beans (capsules) matching their collider: 1.8 m tall, 0.8 wide.
+AVATAR_RADIUS, AVATAR_HEIGHT = 0.4, 1.8
 #: How fast avatars walk (metres per second).
 SPEED = 4.0
 
@@ -42,8 +44,8 @@ def avatar():
     """The player prefab: the server spawns one per player."""
     e = (
         at.Entity("Avatar")
-        .add(at.Transform(position=(0.0, 1.0, 0.0)))
-        .add(at.MeshRenderer.cube(size=0.9, color=AVATAR, roughness=0.6))
+        .add(at.Transform(position=(0.0, AVATAR_HEIGHT * 0.5, 0.0)))
+        .add(at.MeshRenderer.capsule(AVATAR_RADIUS, AVATAR_HEIGHT, color=AVATAR, roughness=0.6))
         .add(at.RigidBody.kinematic_position())
         .add(at.Collider3D.capsule(0.5, 0.4))
         .add(at.CharacterController(snap_to_ground=0.3))

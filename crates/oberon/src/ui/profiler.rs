@@ -1,9 +1,12 @@
 //! The Profiler tab of the bottom dock: where each frame's time goes
 //! (scripts, physics, scene rendering, the editor's own interface), as a
-//! rolling graph with current, average and worst figures. Its Network
-//! view shows a network game's round trips, bandwidth and snapshot sizes.
+//! rolling graph with current, average and worst figures, and a row for each
+//! pass the GPU timed. Its Network view shows a network game's round trips,
+//! bandwidth and snapshot sizes.
 
 use std::collections::VecDeque;
+
+use automata_renderer::GpuPassTimes;
 
 use crate::canvas::Canvas;
 use crate::net::NetSample;
@@ -69,6 +72,11 @@ pub struct Profiler {
     pub paused: bool,
     /// Finer timings inside a frame (panels, editor work), by name.
     sections: Vec<Section>,
+    /// The last answered frame's GPU passes, a row each, in the order the
+    /// renderer records them; empty until the device answers.
+    gpu: Vec<GpuPass>,
+    /// Those frames' whole GPU time, smoothed like a section.
+    gpu_total: Summary,
     /// Frame timings or network figures.
     pub view: ProfilerView,
     /// Network figures of the frames that had a network game.
@@ -92,6 +100,33 @@ pub struct Section {
 
 /// How fast section averages follow (per frame): about a second's worth.
 const SECTION_SMOOTHING: f32 = 0.05;
+
+/// One pass of a frame, as the GPU measured it: what
+/// [`automata_renderer::Renderer::gpu_pass_times`] reports, averaged the way
+/// [`Section`]s are.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GpuPass {
+    /// The pass, as the renderer labels it ("Shadows", "Scene", …).
+    pub name: &'static str,
+    /// What the last answered frame cost (ms).
+    pub last: f32,
+    /// A running average (ms) over the answered frames.
+    pub avg: f32,
+    /// The worst answered frame (ms), slowly forgotten.
+    pub max: f32,
+}
+
+impl GpuPass {
+    /// The row's now / average / worst, as the table draws them.
+    #[must_use]
+    pub fn summary(self) -> Summary {
+        Summary {
+            last: self.last,
+            avg: self.avg,
+            max: self.max,
+        }
+    }
+}
 
 /// Current, average and worst of one series.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -138,6 +173,8 @@ impl Profiler {
         self.samples.clear();
         self.sections.clear();
         self.net.clear();
+        self.gpu.clear();
+        self.gpu_total = Summary::default();
     }
 
     /// Adds a frame's network figures (dropped while paused). The first
@@ -227,8 +264,61 @@ impl Profiler {
         out
     }
 
-    /// A plain-text summary to paste into a bug report: the frame parts
-    /// and every section, with now / average / worst in milliseconds.
+    /// Records the last answered frame's per-pass GPU times.
+    ///
+    /// The figures land a few frames late — reading the timestamps back means
+    /// mapping a buffer, which is asynchronous — so each answer is a sample,
+    /// and the rows smooth it the way the sections do. `None`, which is what
+    /// a device that cannot write timestamps answers (or one whose first map
+    /// is still in flight), leaves the rows as they were rather than blanking
+    /// them.
+    pub fn record_gpu(&mut self, times: Option<GpuPassTimes>) {
+        if self.paused {
+            return;
+        }
+        let Some(times) = times else {
+            return;
+        };
+        for pass in &times.passes {
+            match self.gpu.iter_mut().find(|g| g.name == pass.name) {
+                Some(row) => {
+                    row.last = pass.ms;
+                    row.avg += (pass.ms - row.avg) * SECTION_SMOOTHING;
+                    row.max = (row.max * (1.0 - SECTION_SMOOTHING * 0.2)).max(pass.ms);
+                }
+                None => self.gpu.push(GpuPass {
+                    name: pass.name,
+                    last: pass.ms,
+                    avg: pass.ms,
+                    max: pass.ms,
+                }),
+            }
+        }
+        // A pass the renderer stops recording leaves with it.
+        self.gpu
+            .retain(|g| times.passes.iter().any(|pass| pass.name == g.name));
+        let total = times.total;
+        self.gpu_total.last = total;
+        self.gpu_total.avg += (total - self.gpu_total.avg) * SECTION_SMOOTHING;
+        self.gpu_total.max = (self.gpu_total.max * (1.0 - SECTION_SMOOTHING * 0.2)).max(total);
+    }
+
+    /// The GPU passes, in the order the renderer records them: empty while
+    /// the device has answered with nothing.
+    #[must_use]
+    pub fn gpu_passes(&self) -> &[GpuPass] {
+        &self.gpu
+    }
+
+    /// The whole GPU time of the frames that answered, in milliseconds.
+    #[must_use]
+    pub fn gpu_total(&self) -> Summary {
+        self.gpu_total
+    }
+
+    /// A plain-text summary to paste into a bug report: the frame parts,
+    /// every section and the GPU's passes, with now / average / worst in
+    /// milliseconds.
     #[must_use]
     pub fn report(&self) -> String {
         use std::fmt::Write as _;
@@ -268,6 +358,13 @@ impl Profiler {
                     max: s.max,
                 },
             );
+        }
+        if !self.gpu.is_empty() {
+            out.push_str("-- on the gpu --\n");
+            for pass in &self.gpu {
+                line(&mut out, pass.name, pass.summary());
+            }
+            line(&mut out, "GPU total", self.gpu_total);
         }
         out
     }
@@ -642,12 +739,25 @@ impl Ui {
             canvas.text(*cx, y, layout::SMALL_SIZE, head, color::text_faint());
         }
         y += row_h;
+        // The GPU block goes under the slices, at the bottom of this column:
+        // its room is kept back first, so a long list of slices never hides
+        // it.
+        let gpu_rows = self.profiler.gpu_passes().len();
+        let wanted = if gpu_rows == 0 {
+            2.0
+        } else {
+            gpu_rows as f32 + 2.0
+        };
+        // Half the column at most: the slices above are the panel's point, so
+        // a device with many passes must not push them out of it.
+        let gpu_height = wanted.min((rect.h / row_h * 0.5).max(2.0));
+        let bottom = (rect.y + rect.h - gpu_height * row_h - 4.0).max(y);
         let sections = self.profiler.sections();
         if sections.is_empty() {
             canvas.text(x, y, layout::SMALL_SIZE, "—", color::text_faint());
         }
         for s in sections {
-            if y + row_h > rect.y + rect.h {
+            if y + row_h > bottom {
                 break;
             }
             canvas.text_clipped(
@@ -668,6 +778,68 @@ impl Ui {
                 );
             }
             y += row_h;
+        }
+        // What the device itself spent, a pass at a time, with the frame's
+        // whole GPU time under them. The figures are a few frames behind the
+        // graph beside them, by design (see `automata_renderer::timing`).
+        y = bottom;
+        let gpu_cols = [x + W - 150.0, x + W - 100.0, x + W - 50.0];
+        if y + row_h > rect.y + rect.h {
+            return W + pad;
+        }
+        canvas.text(x, y, layout::SMALL_SIZE, "On the GPU", color::text_faint());
+        for (cx, head) in gpu_cols.iter().zip(["now", "avg", "max"]) {
+            canvas.text(*cx, y, layout::SMALL_SIZE, head, color::text_faint());
+        }
+        y += row_h;
+        if self.profiler.gpu_passes().is_empty() {
+            if y + row_h <= rect.y + rect.h {
+                canvas.text(
+                    x,
+                    y,
+                    layout::SMALL_SIZE,
+                    "— no timings on this device",
+                    color::text_faint(),
+                );
+            }
+            return W + pad;
+        }
+        for pass in self.profiler.gpu_passes() {
+            if y + row_h > rect.y + rect.h {
+                break;
+            }
+            let sum = pass.summary();
+            canvas.text_clipped(
+                x,
+                y,
+                layout::SMALL_SIZE,
+                pass.name,
+                color::text_dim(),
+                gpu_cols[0] - x - 6.0,
+            );
+            for (cx, v) in gpu_cols.iter().zip([sum.last, sum.avg, sum.max]) {
+                canvas.text(
+                    *cx,
+                    y,
+                    layout::SMALL_SIZE,
+                    &format!("{v:.2}"),
+                    color::text_dim(),
+                );
+            }
+            y += row_h;
+        }
+        if y + row_h <= rect.y + rect.h {
+            let sum = self.profiler.gpu_total();
+            canvas.text(x, y, layout::SMALL_SIZE, "Total", color::text());
+            for (cx, v) in gpu_cols.iter().zip([sum.last, sum.avg, sum.max]) {
+                canvas.text(
+                    *cx,
+                    y,
+                    layout::SMALL_SIZE,
+                    &format!("{v:.2}"),
+                    color::text(),
+                );
+            }
         }
         W + pad
     }
@@ -902,6 +1074,54 @@ mod tests {
         assert!(p.sections()[0].max < 9.0);
         p.clear();
         assert_eq!(p.sections(), Vec::<Section>::new());
+    }
+
+    #[test]
+    fn gpu_passes_average_the_frames_that_answer() {
+        use automata_renderer::PassTime;
+        let timing = |passes: &[(&'static str, f32)], total: f32| {
+            let mut times = GpuPassTimes {
+                passes: Vec::new(),
+                total,
+            };
+            for &(name, ms) in passes {
+                times.passes.push(PassTime { name, ms });
+            }
+            times
+        };
+        let mut p = Profiler::default();
+        // A device that answers nothing says so by staying empty.
+        p.record_gpu(None);
+        assert_eq!(p.gpu_passes(), []);
+        assert!(!p.report().contains("on the gpu"));
+        for _ in 0..200 {
+            p.record_gpu(Some(timing(&[("Shadows", 2.0), ("Scene", 6.0)], 8.0)));
+        }
+        let rows = p.gpu_passes();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].name, "Shadows", "the renderer's own order");
+        assert_eq!(rows[1].name, "Scene");
+        assert!((rows[1].avg - 6.0).abs() < 0.01);
+        assert!((p.gpu_total().avg - 8.0).abs() < 0.01);
+        let report = p.report();
+        assert!(report.contains("-- on the gpu --"));
+        assert!(report.contains("GPU total"));
+        // One pass stops being recorded: its row leaves, the other stays.
+        p.record_gpu(Some(timing(&[("Scene", 4.0)], 4.0)));
+        let rows = p.gpu_passes();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].name, "Scene");
+        assert!((rows[0].last - 4.0).abs() < 1e-4);
+        // Paused, and a frame whose readback is still out: nothing moves.
+        p.paused = true;
+        p.record_gpu(Some(timing(&[("Scene", 99.0)], 99.0)));
+        assert!((p.gpu_passes()[0].last - 4.0).abs() < 1e-4);
+        p.paused = false;
+        p.record_gpu(None);
+        assert!((p.gpu_passes()[0].last - 4.0).abs() < 1e-4);
+        p.clear();
+        assert_eq!(p.gpu_passes(), []);
+        assert_eq!(p.gpu_total(), Summary::default());
     }
 
     #[test]

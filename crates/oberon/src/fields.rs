@@ -612,7 +612,7 @@ pub enum Flag {
 /// An enumerated property of an entity (cycled by a dropdown-style button).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Choice {
-    /// Cube → Sphere → Quad primitive.
+    /// Cube → Sphere → Capsule → Quad primitive.
     MeshPrimitive,
     /// A ready-made surface: Default, Matte, Glossy, Metal, ...
     MeshSurface,
@@ -742,6 +742,8 @@ pub fn get(data: &EntityData, field: Field) -> Option<f32> {
             PrimitiveData::Cube { size }
             | PrimitiveData::Quad { size }
             | PrimitiveData::Sphere { size } => size,
+            // A capsule's one size is how tall it stands.
+            PrimitiveData::Capsule { height, .. } => height,
             PrimitiveData::Custom { .. } | PrimitiveData::Model { .. } => return None,
         },
         F::MeshColor(i) => data.mesh_visual.as_ref()?.color[usize::from(i.min(3))],
@@ -1411,6 +1413,8 @@ pub fn set(data: &mut EntityData, field: Field, value: f32) -> bool {
                 | PrimitiveData::Quad { size }
                 | PrimitiveData::Sphere { size },
             ) => *size = v,
+            // Growing a capsule never sinks it below its own caps.
+            Some(PrimitiveData::Capsule { radius, height }) => *height = v.max(2.0 * *radius),
             _ => return false,
         },
         F::MeshColor(i) => match &mut data.mesh_visual {
@@ -2144,6 +2148,7 @@ pub fn choice_label(data: &EntityData, choice: Choice) -> Option<&'static str> {
             PrimitiveData::Cube { .. } => "Cube",
             PrimitiveData::Quad { .. } => "Quad",
             PrimitiveData::Sphere { .. } => "Sphere",
+            PrimitiveData::Capsule { .. } => "Capsule",
             PrimitiveData::Custom { .. } => "Custom",
             PrimitiveData::Model { .. } => "Model",
         },
@@ -2221,7 +2226,8 @@ pub fn cycle(data: &mut EntityData, choice: Choice) -> bool {
                 };
             }
         }
-        // Cube → Sphere → Quad → Cube, keeping the size.
+        // Cube → Sphere → Capsule → Quad → Cube, keeping the size (a
+        // capsule is as wide and twice as tall as the sphere it follows).
         Choice::MeshPrimitive => match data.mesh_visual.as_mut().map(|m| &mut m.primitive) {
             Some(p @ PrimitiveData::Cube { .. }) => {
                 let size = match p {
@@ -2235,7 +2241,17 @@ pub fn cycle(data: &mut EntityData, choice: Choice) -> bool {
                     PrimitiveData::Sphere { size } => *size,
                     _ => 1.0,
                 };
-                *p = PrimitiveData::Quad { size };
+                *p = PrimitiveData::Capsule {
+                    radius: size * 0.5,
+                    height: size * 2.0,
+                };
+            }
+            Some(p @ PrimitiveData::Capsule { .. }) => {
+                let height = match p {
+                    PrimitiveData::Capsule { height, .. } => *height,
+                    _ => 2.0,
+                };
+                *p = PrimitiveData::Quad { size: height * 0.5 };
             }
             Some(p @ PrimitiveData::Quad { .. }) => {
                 let size = match p {
@@ -2901,7 +2917,7 @@ mod tests {
         crate::doc::ComponentKind::Mesh.add_to(&mut d);
         assert_eq!(
             choice_options(&d, Choice::MeshPrimitive),
-            ["Cube", "Sphere", "Quad"]
+            ["Cube", "Sphere", "Capsule", "Quad"]
         );
         assert!(set(&mut d, Field::MeshSize, 2.0));
         assert!(set_choice(&mut d, Choice::MeshPrimitive, "Sphere"));
@@ -2916,6 +2932,39 @@ mod tests {
         assert_eq!(
             crate::doc::fitted_collider(&d).shape,
             automata_physics::Shape3D::Ball { radius: 1.0 }
+        );
+    }
+
+    #[test]
+    fn capsules_cycle_in_and_get_capsule_colliders() {
+        let mut d = entity();
+        crate::doc::ComponentKind::Mesh.add_to(&mut d);
+        assert!(set(&mut d, Field::MeshSize, 2.0));
+        assert!(set_choice(&mut d, Choice::MeshPrimitive, "Capsule"));
+        // As wide as the sphere it followed, twice as tall.
+        assert_eq!(
+            d.mesh_visual.as_ref().unwrap().primitive,
+            PrimitiveData::Capsule {
+                radius: 1.0,
+                height: 4.0
+            }
+        );
+        assert_eq!(get(&d, Field::MeshSize), Some(4.0));
+        assert_eq!(
+            crate::doc::fitted_collider(&d).shape,
+            automata_physics::Shape3D::Capsule {
+                half_height: 1.0,
+                radius: 1.0
+            }
+        );
+        // Never shorter than its own caps, so the slider can't invert it.
+        assert!(set(&mut d, Field::MeshSize, 0.5));
+        assert_eq!(get(&d, Field::MeshSize), Some(2.0));
+        // And the cycle carries on to the quad, then back to a cube.
+        assert!(set_choice(&mut d, Choice::MeshPrimitive, "Quad"));
+        assert_eq!(
+            d.mesh_visual.as_ref().unwrap().primitive,
+            PrimitiveData::Quad { size: 1.0 }
         );
     }
 

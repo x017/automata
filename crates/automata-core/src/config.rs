@@ -49,6 +49,14 @@ pub struct EngineConfig {
     /// cascaded shadows, PBR light, bloom and refractive water.
     pub graphics_quality: automata_renderer::GraphicsQuality,
 
+    /// How much of the window's pixels the scene is drawn at, `0.5` to
+    /// `1.0` (default: native).
+    ///
+    /// Only the `beautiful` preset has an offscreen scene to draw smaller
+    /// and stretch back, so the others draw at the window's size whatever
+    /// this says; see `Renderer::set_render_scale`.
+    pub render_scale: f32,
+
     /// Fixed physics timestep, in seconds (default 1/60).
     ///
     /// The physics world steps at this rate regardless of frame rate: the
@@ -104,6 +112,7 @@ impl Default for EngineConfig {
                 a: 1.0,
             },
             graphics_quality: automata_renderer::GraphicsQuality::default(),
+            render_scale: 1.0,
             physics_timestep: Some(1.0 / 60.0),
             fixed_delta: None,
             input_script: Vec::new(),

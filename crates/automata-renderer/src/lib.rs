@@ -22,6 +22,7 @@ mod draw;
 mod environment;
 mod error;
 mod gpu_particles;
+pub mod graph;
 mod grass;
 mod light;
 mod material;
@@ -31,6 +32,7 @@ mod pipeline;
 mod post;
 mod post_shader;
 mod precipitation;
+pub mod probe;
 mod quality;
 mod renderer;
 mod shader;
@@ -44,6 +46,7 @@ pub mod text;
 mod texture;
 mod timing;
 pub mod vector;
+mod velocity;
 mod water;
 mod weather;
 
@@ -73,6 +76,7 @@ pub use particles::{
     sheet_cell, ParticleBatch, ParticleBlend, ParticleInstance, ParticleSprite,
     MAX_PARTICLES_PER_FRAME,
 };
+pub use probe::{LightProbe, MAX_LIGHT_PROBES};
 pub use quality::GraphicsQuality;
 pub use renderer::{Renderer, BUILTIN_IMAGE_PREFIX};
 pub use shader::{

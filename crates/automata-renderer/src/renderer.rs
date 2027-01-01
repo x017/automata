@@ -10,6 +10,7 @@ use crate::camera;
 use crate::composite::Compositor;
 use crate::draw::{DrawList, MeshDraw, Sprite};
 use crate::error::Result;
+use crate::graph::{Pass, FRAME};
 use crate::light::{FrameView, LightUniform};
 use crate::material::{Material, MaterialInner, MaterialUniform};
 use crate::mesh::{Mesh, MeshData, MeshInner, SkinVertex};
@@ -115,6 +116,10 @@ struct PreparedFrame {
     /// frame's nudge into the resolved image, which then shakes by up to half
     /// a pixel a frame.
     view_proj: glam::Mat4,
+    /// The view-projection the meshes were drawn through: [`Self::view_proj`]
+    /// nudged by the jitter. The motion-vector pass rasterises with it, so
+    /// its depth test meets the depth the scene left.
+    drawn_view_proj: glam::Mat4,
 }
 
 impl PreparedFrame {
@@ -147,6 +152,9 @@ pub struct Renderer {
     /// them (a shadowed lamp coming into view) never waits on a compile.
     forward_pipelines: Vec<ForwardPipelines>,
     shadow_pipeline: pipeline::PipelinePair,
+    /// The motion-vector pass the temporal resolve reprojects with
+    /// (`crate::velocity`).
+    velocity: crate::velocity::Velocity,
     sprite_batch: SpriteBatch,
     white_texture: Texture,
     /// The built-in HUD shapes (`builtin:circle`, `builtin:ring`).
@@ -407,6 +415,7 @@ impl Renderer {
             sprite_pipeline,
             forward_pipelines,
             shadow_pipeline,
+            velocity: crate::velocity::Velocity::new(device),
             sprite_batch,
             white_texture,
             circle_texture,
@@ -1124,18 +1133,27 @@ impl Renderer {
         )
     }
 
-    /// Whether the device samples compressed blocks (BC1/BC3), so a texture
-    /// can be uploaded as its file stores it. `false` on WebGL2, which has no
-    /// BC at all, and anywhere else without it: the caller decodes the pixels
-    /// and uploads those instead.
+    /// Whether the device samples compressed blocks of either family (BC1/BC3
+    /// or ETC2), so a texture can be uploaded as its file stores it. `false`
+    /// where neither is there, and then the caller decodes the pixels and
+    /// uploads those instead.
     #[must_use]
     pub fn supports_texture_compression(&self) -> bool {
         self.ctx.supports_texture_compression()
     }
 
+    /// Whether the device samples `format`'s blocks: a desktop GPU says yes to
+    /// BC and usually no to ETC2, a phone or WebGL2 the other way round, and
+    /// the loader reads whichever variant of an image this accepts.
+    #[must_use]
+    pub fn supports_block_format(&self, format: crate::BlockFormat) -> bool {
+        self.ctx.supports_block_format(format)
+    }
+
     /// Creates a tiling, mipmapped texture from compressed blocks — what a
     /// model's or material's maps want — or `None` when the device cannot
-    /// sample them (the caller then uploads [`crate::CompressedImage::pixels`]).
+    /// sample the image's format (the caller then tries the image's other
+    /// variant, and finally its [`crate::CompressedImage::pixels`]).
     ///
     /// `srgb` is the colour space the *slot* wants: block formats hold the
     /// same bytes either way, so one file serves a colour map and a data map.
@@ -1146,7 +1164,7 @@ impl Renderer {
         srgb: bool,
         pixelated: bool,
     ) -> Option<Texture> {
-        self.supports_texture_compression().then(|| {
+        self.supports_block_format(image.format).then(|| {
             Texture::from_blocks(
                 self.ctx.device(),
                 self.ctx.queue(),
@@ -1167,7 +1185,7 @@ impl Renderer {
         srgb: bool,
         pixelated: bool,
     ) -> Option<Texture> {
-        self.supports_texture_compression().then(|| {
+        self.supports_block_format(image.format).then(|| {
             Texture::from_blocks(
                 self.ctx.device(),
                 self.ctx.queue(),
@@ -1442,12 +1460,15 @@ impl Renderer {
         view_proj: glam::Mat4,
         view_pos: glam::Vec3,
         grass: &[f32; GRASS_UNIFORM_FLOATS],
+        probes: &[f32; crate::probe::PROBE_UNIFORM_FLOATS],
     ) -> wgpu::BindGroup {
-        let mut contents = [0.0_f32; 20 + GRASS_UNIFORM_FLOATS];
+        let mut contents =
+            [0.0_f32; 20 + GRASS_UNIFORM_FLOATS + crate::probe::PROBE_UNIFORM_FLOATS];
         contents[..16].copy_from_slice(&view_proj.to_cols_array());
         contents[16..19].copy_from_slice(&view_pos.to_array());
         contents[19] = 1.0;
-        contents[20..].copy_from_slice(grass);
+        contents[20..20 + GRASS_UNIFORM_FLOATS].copy_from_slice(grass);
+        contents[20 + GRASS_UNIFORM_FLOATS..].copy_from_slice(probes);
         self.uniform_bind_group(
             Some("camera"),
             bytemuck::cast_slice(&contents),
@@ -1544,10 +1565,9 @@ impl Renderer {
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("frame"),
                 });
-        // One timestamp before the first pass and one after each group, in
-        // `timing::PASSES`'s order — shadows, the sky map, point shadows, and
-        // the scene with its post and HUD — resolved into this frame's own
-        // slot at the end.
+        // One timestamp before the first pass and one after each, in
+        // `graph::FRAME`'s order: the loop that records the passes writes the
+        // marks, and the last of them is resolved into this frame's own slot.
         self.culling.frame_start();
         self.timings.frame_start();
         self.timings.mark(&mut encoder);
@@ -1564,66 +1584,43 @@ impl Renderer {
         self.ensure_custom_pipelines(draw, meshes_into);
         let post_shader = self.prepare_post_shader(draw, format, viewport);
 
-        // --- Shadow passes: depth from the sun's view, one per cascade ---
-        if prepared.render_shadows {
-            self.record_shadow_passes(&mut encoder, draw, &prepared);
-        }
-        self.timings.mark(&mut encoder);
-        // --- and the weather's sky map, when it's due ---
-        self.record_sky_map(&mut encoder, draw, &prepared);
-        self.timings.mark(&mut encoder);
-        // --- and six per shadowed point light (those that changed) ---
-        let stale = self.stale_point_shadow_layers(draw, &prepared);
-        self.record_point_shadow_passes(&mut encoder, draw, &prepared, &stale);
-        self.timings.mark(&mut encoder);
-
-        // The view borrows the surface texture only for the scope of the
-        // passes; present() takes it by value afterwards.
-        {
-            let view = match &target {
-                FrameTarget::Surface(texture) => texture
-                    .texture
-                    .create_view(&wgpu::TextureViewDescriptor::default()),
-                FrameTarget::Offscreen { view, .. } => view.clone(),
-            };
-            // Offscreen targets of a different size use their own depth buffer.
-            let depth_texture = match &self.offscreen_depth {
-                Some((size, texture)) if offscreen && *size == viewport => Some(texture),
-                _ => self.depth_texture.as_ref(),
-            };
-            let depth_view =
-                depth_texture.map(|t| t.create_view(&wgpu::TextureViewDescriptor::default()));
-            // The post effect's last pass needs a depth buffer for the HUD.
-            let post_shader = post_shader.filter(|_| depth_view.is_some());
-            if beautiful {
-                self.record_beautiful(
+        // The passes, in `graph::FRAME`'s order: one arm each, no sequencing
+        // here, and a mark after every pass — the span between two marks is
+        // what `timing` reads as that pass's cost.
+        for pass in FRAME {
+            match pass {
+                // Depth from the sun's view, one per cascade.
+                Pass::Shadows => {
+                    if prepared.render_shadows {
+                        self.record_shadow_passes(&mut encoder, draw, &prepared);
+                    }
+                }
+                // The weather's sky map, when it's due.
+                Pass::SkyMap => self.record_sky_map(&mut encoder, draw, &prepared),
+                // Six per shadowed point light, for those that changed.
+                Pass::PointShadows => {
+                    let stale = self.stale_point_shadow_layers(draw, &prepared);
+                    self.record_point_shadow_passes(&mut encoder, draw, &prepared, &stale);
+                }
+                Pass::Scene => self.record_scene(
                     &mut encoder,
                     draw,
                     &prepared,
-                    &view,
-                    depth_view.as_ref(),
-                    format,
-                    post_shader.as_ref(),
-                );
-            } else {
-                self.record_forward(
-                    &mut encoder,
-                    draw,
-                    &prepared,
-                    &view,
-                    depth_view.as_ref(),
+                    &target,
+                    viewport,
                     format,
                     offscreen,
+                    beautiful,
                     chain,
                     post_shader.as_ref(),
-                );
+                ),
+                // This frame's depth becomes next frame's pyramid.
+                Pass::Occlusion => {
+                    self.record_culling(&mut encoder, draw, viewport, beautiful, offscreen);
+                }
             }
+            self.timings.mark(&mut encoder);
         }
-
-        // --- Occlusion: this frame's depth becomes next frame's pyramid ---
-        self.record_culling(&mut encoder, draw, viewport, beautiful, offscreen);
-
-        self.timings.mark(&mut encoder);
         self.timings.frame_end(&mut encoder);
         self.ctx.queue().submit([encoder.finish()]);
         self.timings.submitted(self.ctx.device());
@@ -1635,6 +1632,65 @@ impl Renderer {
                 // copy, and a GPU-composited view never needs the CPU to.
                 let _ = self.ctx.device().poll(wgpu::PollType::Poll);
             }
+        }
+    }
+
+    /// The scene pass: the target's view and depth buffer, then the forward or
+    /// Beautiful path into them, with the frame's custom post effect if it has
+    /// one.
+    #[allow(clippy::too_many_arguments)] // one per thing the pass draws into
+    fn record_scene(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        draw: &DrawList,
+        prepared: &PreparedFrame,
+        target: &FrameTarget,
+        viewport: (u32, u32),
+        format: wgpu::TextureFormat,
+        offscreen: bool,
+        beautiful: bool,
+        chain: Option<crate::post::LdrChain>,
+        post_shader: Option<&crate::Shader>,
+    ) {
+        // The view borrows the surface texture only for the scope of the pass;
+        // present() takes it by value afterwards.
+        let view = match target {
+            FrameTarget::Surface(texture) => texture
+                .texture
+                .create_view(&wgpu::TextureViewDescriptor::default()),
+            FrameTarget::Offscreen { view, .. } => view.clone(),
+        };
+        // Offscreen targets of a different size use their own depth buffer.
+        let depth_texture = match &self.offscreen_depth {
+            Some((size, texture)) if offscreen && *size == viewport => Some(texture),
+            _ => self.depth_texture.as_ref(),
+        };
+        let depth_view =
+            depth_texture.map(|t| t.create_view(&wgpu::TextureViewDescriptor::default()));
+        // The post effect's last pass needs a depth buffer for the HUD.
+        let post_shader = post_shader.filter(|_| depth_view.is_some());
+        if beautiful {
+            self.record_beautiful(
+                encoder,
+                draw,
+                prepared,
+                &view,
+                depth_view.as_ref(),
+                format,
+                post_shader,
+            );
+        } else {
+            self.record_forward(
+                encoder,
+                draw,
+                prepared,
+                &view,
+                depth_view.as_ref(),
+                format,
+                offscreen,
+                chain,
+                post_shader,
+            );
         }
     }
 
@@ -2276,11 +2332,14 @@ impl Renderer {
         let bounce = env.global_illumination > 0.0;
         // God rays, depth of field, outlines, bounce light and occlusion
         // culling's pyramid read the scene's depth afterwards.
+        let taa = self.post.temporal_aa();
         let lens_depth = env.god_rays > 0.0
             || env.depth_of_field > 0.0
             || style.outlines()
             || bounce
-            || self.culling.on();
+            || self.culling.on()
+            // The motion-vector pass tests against the scene's depth.
+            || taa;
         let keep_depth = |keep: bool| {
             if keep {
                 wgpu::StoreOp::Store
@@ -2325,6 +2384,9 @@ impl Renderer {
                 &self.instance_buffer,
             );
             self.record_sky(&mut pass, draw, prepared, pipeline::HDR_FORMAT);
+        }
+        if taa {
+            self.record_velocity(device, encoder, prepared, targets);
         }
 
         // Outlines before the water, which covers (and bends) them.
@@ -2435,7 +2497,7 @@ impl Renderer {
         };
         // This path is Beautiful's, so there is an HDR target and a depth
         // buffer to resolve against — unless the resolve is switched off.
-        let taa = self.post.temporal_aa().then_some(crate::post::TaaInput {
+        let taa = taa.then_some(crate::post::TaaInput {
             view_proj: prepared.view_proj,
             near: prepared.camera_3d.near,
             far: prepared.camera_3d.far,
@@ -2570,6 +2632,80 @@ impl Renderer {
             }
             pass.set_bind_group(2, &material.inner.bind_group, &[]);
             Self::record_batch(pass, draw, prepared, batch, instances);
+        }
+    }
+
+    /// Records the frame's motion vectors (`crate::velocity`): every opaque
+    /// instanced mesh again, into a two-channel target, so the temporal
+    /// resolve walks a pixel back through its own object's motion instead of
+    /// guessing from depth alone.
+    ///
+    /// Skinned and grass batches have no previous model matrix in the
+    /// instance stream and transparent ones have no depth to test against:
+    /// they keep the cleared zero, and the resolve reprojects them through
+    /// depth as it did before.
+    fn record_velocity(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        prepared: &PreparedFrame,
+        targets: &crate::post::PostTargets,
+    ) {
+        let target = targets.velocity_target();
+        let depth = targets
+            .depth
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        // The first frame (and the one after a resize or a camera cut) has no
+        // history to resolve against: the projection twice writes near-zero
+        // vectors, which the resolve reads as "use depth".
+        let prev = if self.post.has_history() {
+            self.post.previous_view_proj()
+        } else {
+            prepared.view_proj
+        };
+        let bind = self
+            .velocity
+            .bind(device, prepared.drawn_view_proj, prepared.view_proj, prev);
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("motion vectors"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &target,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &depth,
+                depth_ops: Some(wgpu::Operations {
+                    // Read, never written: the passes after this one (water,
+                    // the culling pyramid) still want what the scene left.
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            ..wgpu::RenderPassDescriptor::default()
+        });
+        pass.set_pipeline(self.velocity.pipeline());
+        pass.set_bind_group(0, &bind, &[]);
+        for batch in &prepared.main_batches {
+            let skinned_or_grass = matches!(
+                batch.kind,
+                crate::batch::BatchKind::Skinned | crate::batch::BatchKind::Grass
+            );
+            if batch.transparent || skinned_or_grass {
+                continue;
+            }
+            let mesh = &batch.mesh.inner;
+            let start = u64::from(batch.first) * crate::batch::INSTANCE_SIZE;
+            let end = start + u64::from(batch.count) * crate::batch::INSTANCE_SIZE;
+            pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+            pass.set_vertex_buffer(1, self.instance_buffer.slice(start..end));
+            pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..mesh.index_count, 0, 0..batch.count);
         }
     }
 
@@ -2811,9 +2947,14 @@ impl Renderer {
                 .unwrap_or_else(|| draw.camera_2d.map_or(screen, |c| c.view_proj(viewport))),
             glam::Vec3::ZERO,
             &[0.0; GRASS_UNIFORM_FLOATS],
+            &[0.0; crate::probe::PROBE_UNIFORM_FLOATS],
         );
-        let screen_bind =
-            self.camera_bind_group(screen, glam::Vec3::ZERO, &[0.0; GRASS_UNIFORM_FLOATS]);
+        let screen_bind = self.camera_bind_group(
+            screen,
+            glam::Vec3::ZERO,
+            &[0.0; GRASS_UNIFORM_FLOATS],
+            &[0.0; crate::probe::PROBE_UNIFORM_FLOATS],
+        );
         let camera_3d = draw.camera_3d.unwrap_or_default();
         let env = draw.environment.unwrap_or_default();
         let time = draw
@@ -2835,6 +2976,7 @@ impl Renderer {
             view_proj,
             camera_3d.position,
             &grass_uniform(&env, time, &draw.grass_pushers, camera_3d.position),
+            &probe_uniform(&draw.probes),
         );
 
         let (sprite_runs, sprites) = batch_sprites(&draw.sprites, &draw.screen_sprites);
@@ -2994,6 +3136,7 @@ impl Renderer {
             grass_materials,
             camera_3d,
             view_proj: camera_3d.view_proj(render_size),
+            drawn_view_proj: view_proj,
         }
     }
 
@@ -3700,6 +3843,14 @@ type FrameBatches = (
 /// [`crate::MAX_GRASS_PUSHERS`] pushers (`wind` and `pushers` in
 /// common.wgsl).
 const GRASS_UNIFORM_FLOATS: usize = 4 + 4 * crate::MAX_GRASS_PUSHERS;
+
+/// The camera uniform's light-probe block, from the frame's probes
+/// (`crate::probe`): the count, then one entry each, spare entries zeroed.
+fn probe_uniform(probes: &[crate::LightProbe]) -> [f32; crate::probe::PROBE_UNIFORM_FLOATS] {
+    let mut out = [0.0; crate::probe::PROBE_UNIFORM_FLOATS];
+    crate::probe::pack(probes, &mut out);
+    out
+}
 
 /// The grass part of the camera uniform: the wind's direction, strength
 /// and the time, then the pushers nearest `eye` (the rest zero).
@@ -5382,26 +5533,33 @@ mod tests {
             eprintln!("no GPU adapter; skipping compressed texture test");
             return;
         };
-        // A 4x4 all-red image, cut into one BC1 block and sampled as sRGB:
-        // the GPU takes the block as the file stores it.
+        // A 4x4 all-red image, cut into blocks and sampled as sRGB: the GPU
+        // takes the blocks as the file stores them, in either family.
         let rgba = [255_u8, 0, 0, 255].repeat(16);
-        let blocks = crate::encode(crate::BlockFormat::Bc1, 4, 4, true, &rgba);
-        let Some(texture) = renderer.create_texture_compressed_clamped(&blocks, true, false) else {
-            eprintln!("no BC support on this adapter; skipping compressed texture test");
-            return;
-        };
-        let size = renderer.size();
-        let target = target(renderer.context().device(), size);
+        for format in [crate::BlockFormat::Bc1, crate::BlockFormat::Etc2Rgb] {
+            let blocks = crate::encode(format, 4, 4, true, &rgba);
+            let Some(texture) = renderer.create_texture_compressed_clamped(&blocks, true, false)
+            else {
+                eprintln!(
+                    "no {} support on this adapter; skipping that half",
+                    format.name()
+                );
+                continue;
+            };
+            let size = renderer.size();
+            let target = target(renderer.context().device(), size);
 
-        let mut draw = DrawList::new();
-        draw.sprite(Sprite::new(texture).position(glam::Vec2::new(32.0, 32.0)));
-        renderer.render_offscreen(&draw, &target);
+            let mut draw = DrawList::new();
+            draw.sprite(Sprite::new(texture).position(glam::Vec2::new(32.0, 32.0)));
+            renderer.render_offscreen(&draw, &target);
 
-        let center = center_pixel(&read_pixels(&renderer, &target, size), size);
-        assert!(
-            center[0] > 200 && center[1] < 60,
-            "expected a red compressed sprite at center, got {center:?}"
-        );
+            let center = center_pixel(&read_pixels(&renderer, &target, size), size);
+            assert!(
+                center[0] > 200 && center[1] < 60,
+                "expected a red {} sprite at center, got {center:?}",
+                format.name()
+            );
+        }
     }
 
     #[test]
@@ -5656,6 +5814,71 @@ mod tests {
             .chunks_exact(4)
             .map(|p| u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2]))
             .collect()
+    }
+
+    /// The middle pixel's brightness for a floor lit by nothing but the
+    /// ambient — and whatever probes the test adds.
+    fn probe_brightness(renderer: &mut Renderer, probes: &[crate::LightProbe]) -> u32 {
+        let size = renderer.size();
+        let target = target(renderer.context().device(), size);
+        let cube = renderer.create_mesh(&MeshData::cube(1.0));
+        let material = renderer.create_material([0.9, 0.9, 0.9, 1.0], None);
+        let mut draw = DrawList::new();
+        draw.set_camera_3d(Camera3D::new(
+            glam::Vec3::new(0.0, 6.0, 4.0),
+            glam::Vec3::ZERO,
+        ));
+        // Nothing else lights the floor: no ambient, and the sun's light
+        // travels upward, away from a floor that faces up.
+        let mut sun = crate::Sun::new(glam::Vec3::new(0.0, 1.0, 0.0));
+        sun.ambient = 0.0;
+        sun.color = [0.0, 0.0, 0.0];
+        draw.set_sun(sun);
+        draw.mesh(
+            &cube,
+            glam::Mat4::from_scale(glam::Vec3::new(20.0, 0.2, 20.0)),
+            &material,
+        );
+        for probe in probes {
+            draw.light_probe(*probe);
+        }
+        renderer.render_offscreen(&draw, &target);
+        let pixel = center_pixel(&read_pixels(renderer, &target, size), size);
+        u32::from(pixel[0]) + u32::from(pixel[1]) + u32::from(pixel[2])
+    }
+
+    #[test]
+    fn offscreen_light_probes_light_what_the_sky_does_not() {
+        let Some(mut renderer) = pollster::block_on(offscreen()) else {
+            eprintln!("no GPU adapter; skipping light probe test");
+            return;
+        };
+        let plain = probe_brightness(&mut renderer, &[]);
+        let relit = probe_brightness(
+            &mut renderer,
+            &[crate::LightProbe::hemisphere(
+                glam::Vec3::new(0.0, 1.0, 0.0),
+                40.0,
+                glam::Vec3::new(3.0, 2.5, 1.5),
+                glam::Vec3::ZERO,
+            )],
+        );
+        assert!(
+            relit > plain + 10,
+            "the probe's light lands: {plain} -> {relit}"
+        );
+        // Out of reach is the frame without it, to the pixel: a probe cannot
+        // change what it does not cover.
+        let out_of_reach = probe_brightness(
+            &mut renderer,
+            &[crate::LightProbe::hemisphere(
+                glam::Vec3::new(400.0, 1.0, 0.0),
+                2.0,
+                glam::Vec3::splat(9.0),
+                glam::Vec3::ZERO,
+            )],
+        );
+        assert_eq!(out_of_reach, plain, "a probe out of reach is no probe");
     }
 
     #[test]

@@ -623,8 +623,9 @@ class MyGame(at.Game):
 | `GraphicsQuality.BEAUTIFUL` | soft | 4 cascades × 2048px | 4 (512px, soft) | grading, HDR bloom, temporal AA |
 
 `LOW` is also a *style*: pure flat-color faces with no shadow shading reads
-as clean minimalism. Finer-grained knobs (render scale, MSAA) build on this
-same setting as the renderer grows.
+as clean minimalism. Finer-grained knobs (MSAA) build on this same setting
+as the renderer grows; the render scale is its own knob, since it applies
+to Beautiful's offscreen scene only (`ctx.settings.render_scale`).
 
 ### Beautiful
 
@@ -656,10 +657,22 @@ same setting as the renderer grows.
 - **Temporal anti-aliasing.** Each frame is drawn a fraction of a pixel off
   centre and mixed with the frames before it, so a still edge settles
   between two pixels instead of stepping across them. FXAA stays on top of
-  it, for what moves. The camera's own motion reprojects exactly; a moving
-  object's edges are caught by the depth test and a neighbourhood clamp, so
-  they lose a little history rather than smearing. There is nothing to
-  switch on — it comes with the preset.
+  it, for what moves. Each mesh writes where its pixels were last frame
+  (its motion vector: the model matrix now against the one it had last
+  frame), so a walking character, a spinning pickup or a camera pan all
+  reproject exactly; the sky, water, particles and skinned meshes fall
+  back to the depth buffer, and whatever survives that is caught by the
+  depth test and a neighbourhood clamp — a little lost history rather than
+  a smear. There is nothing to switch on — it comes with the preset.
+- **Render scale.** `ctx.settings.render_scale` (0.5 to 1, native by
+  default) draws the scene into a smaller image and lets the last pass
+  stretch it back, so a GPU that can't fill the window keeps its frame
+  rate at a softer image. Two things pay part of the sharpness back:
+  temporal AA, which resolves what the missing pixels cost over a few
+  frames, and a contrast-limited sharpen in the last pass, which scales
+  with how far below native the frame is drawn (none at native, half
+  strength at 0.75, full at 0.5). In Oberon, **Graphics ▸ Render Scale**
+  previews it.
 - **Refractive water** (see below).
 - **Lens flare** when the camera looks toward the sun (with `sky=True`).
 

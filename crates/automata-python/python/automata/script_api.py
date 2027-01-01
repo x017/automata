@@ -12181,6 +12181,10 @@ class Settings:
 
     - ``volume`` (0 to 1) sets the master volume.
     - ``graphics`` (``"low"`` … ``"beautiful"``) sets the graphics preset.
+    - ``render_scale`` (0.5 to 1, native by default) draws the 3D scene
+      smaller than the window and stretches it back: the setting for a GPU
+      that can't fill the window. Only ``graphics = "beautiful"`` draws
+      below native, so offer it there.
     - ``language`` (``"en"``, ``"ja"``…) picks the text ``ctx.tr`` gives.
     - Key bindings: ``bind("jump", "space")`` gives an action its default
       keys, ``rebind("jump", "k")`` changes them for good, and
@@ -12190,9 +12194,10 @@ class Settings:
     Changes apply and are written at the end of the frame.
     """
 
-    def __init__(self, store, current_graphics):
+    def __init__(self, store, current_graphics, current_render_scale=None):
         self._store = store
         self._current_graphics = current_graphics
+        self._current_render_scale = current_render_scale
         self._loaded = False
         self._volume = None
         self._ui_scale = None
@@ -12200,6 +12205,7 @@ class Settings:
         # without changing it.
         self._preview_ui_scale = None
         self._graphics = None
+        self._render_scale = None
         self._language = None
         self._subtitle_size = None
         self._subtitle_background = None
@@ -12248,6 +12254,11 @@ class Settings:
             if g in GRAPHICS_PRESETS:
                 self._graphics = g
                 self._apply["graphics"] = g
+            scale = raw.get("render_scale")
+            if isinstance(scale, (int, float)) and not isinstance(scale, bool) \
+                    and math.isfinite(scale):
+                self._render_scale = min(max(float(scale), 0.5), 1.0)
+                self._apply["render_scale"] = self._render_scale
             keys = raw.get("keys")
             if isinstance(keys, dict):
                 self._rebound = {str(a): tuple(str(k) for k in ks)
@@ -12269,6 +12280,8 @@ class Settings:
             data["ui_scale"] = self._ui_scale
         if self._graphics is not None:
             data["graphics"] = self._graphics
+        if self._render_scale is not None:
+            data["render_scale"] = self._render_scale
         if self._language is not None:
             data["language"] = self._language
         if self._subtitle_size is not None:
@@ -12382,6 +12395,30 @@ class Settings:
             return
         self._graphics = q
         self._apply["graphics"] = q
+        self._dirty = True
+
+    @property
+    def render_scale(self) -> float:
+        """How much of the window's pixels the 3D scene is drawn at: 0.5
+        to 1, native (the default). The last pass stretches the smaller
+        frame back to fit, which is where the frame time comes back on a
+        GPU that can't fill the window. Only ``graphics = "beautiful"``
+        draws below native; the other presets ignore it."""
+        v = self._load()._render_scale
+        if v is None:
+            v = self._current_render_scale() if self._current_render_scale else None
+        return 1.0 if v is None else v
+
+    @render_scale.setter
+    def render_scale(self, v: float) -> None:
+        v = float(v)
+        if not math.isfinite(v):
+            raise ValueError(f"render_scale is 0.5 to 1, not {v!r}")
+        v = min(max(v, 0.5), 1.0)
+        if self._load()._render_scale == v:
+            return  # unchanged: safe to assign every frame
+        self._render_scale = v
+        self._apply["render_scale"] = v
         self._dirty = True
 
     @property
@@ -12547,7 +12584,10 @@ class Settings:
             self._apply["volume"] = 1.0
         if self._graphics is not None and self._initial_graphics in GRAPHICS_PRESETS:
             self._apply["graphics"] = self._initial_graphics
+        if self._render_scale is not None:
+            self._apply["render_scale"] = 1.0
         self._volume, self._graphics, self._rebound, self._values = None, None, {}, {}
+        self._render_scale = None
         self._ui_scale = None
         self._language = None
         self._dirty = True
@@ -14174,7 +14214,8 @@ class Context:
         self.save = SaveData(store, getattr(host, "scene", None),
                              getattr(host.backend, "save_picture", None))
         #: The player's settings (see :class:`Settings`).
-        self.settings = Settings(store, host.backend.graphics)
+        self.settings = Settings(store, host.backend.graphics,
+                                 getattr(host.backend, "render_scale", None))
         #: Text in the player's language from ``lang/*.csv`` (see :class:`Strings`).
         self.tr = Strings(host, self.settings)
         #: What is spoken, shown as text (see :class:`Subtitles`).
@@ -15985,6 +16026,11 @@ class Backend:
 
     def graphics(self):
         """The graphics preset the game runs at (``"high"``...), or None."""
+        return None
+
+    def render_scale(self):
+        """How much of the window the scene draws at (0.5 to 1), or None
+        when the driver keeps no answer."""
         return None
 
     def save_picture(self, path, size):

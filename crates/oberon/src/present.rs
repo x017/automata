@@ -3378,6 +3378,7 @@ impl EditorApp {
         frame.mouse_locked = self.lock_active;
         frame.graphics =
             bridge::quality_key(play.graphics.unwrap_or(self.ui.prefs.graphics_quality));
+        frame.render_scale = play.render_scale.unwrap_or(self.ui.prefs.render_scale);
         let s = {
             let dpi = self
                 .window
@@ -4242,6 +4243,15 @@ impl EditorApp {
             if r.quality() != quality {
                 r.set_quality(quality);
             }
+            // A game's own render scale wins while it plays, like quality.
+            let scale = self
+                .play
+                .as_ref()
+                .and_then(|p| p.render_scale)
+                .unwrap_or(self.ui.prefs.render_scale);
+            if (r.render_scale() - scale).abs() > 1e-6 {
+                r.set_render_scale(scale);
+            }
             if r.vsync() != self.ui.prefs.vsync {
                 r.set_vsync(self.ui.prefs.vsync);
             }
@@ -4513,6 +4523,12 @@ impl EditorApp {
             ui: (draw_ms - scene_ms).max(0.0),
             total: ms.min(1000.0),
         });
+        // What the device itself says the frame cost, a pass at a time
+        // (`automata_renderer::timing`). The answer is a few frames late by
+        // design, and `None` where the adapter cannot write timestamps.
+        if let Some(renderer) = &self.renderer {
+            self.ui.profiler.record_gpu(renderer.gpu_pass_times());
+        }
         if let Some(play) = self.play.as_ref().filter(|p| p.net.in_use()) {
             self.ui.profiler.record_net(play.net.sample());
         }

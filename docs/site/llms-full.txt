@@ -509,7 +509,7 @@ Press R to play again once it's over."""
 
 GEM_SPOTS = [(-3.0, 1.0, -2.0), (5.0, 1.0, -6.0), (-7.0, 1.0, -5.0), (7.0, 1.0, 4.0), (-6.0, 1.0, 6.0)]
 TIME_LIMIT = 30.0  # seconds
-PLAYER_START = (-3.0, 0.9, 2.0)  # where level.ron puts the player
+PLAYER_START = (-3.0, 0.8, 2.0)  # where level.ron puts the player
 
 
 def start(entity, ctx):
@@ -3415,7 +3415,7 @@ class Level(at.Scene):
         super().__init__()
         self.add(at.Entity("cam").add(at.Camera3D(position=(0, 3, 9), target=(0, 0.5, 0))))
         player = at.Entity("player").add(at.Transform(position=(-4, 0.5, 0)))
-        self.add(player.add(at.MeshRenderer.cube(size=0.8, color=(0.95, 0.45, 0.15, 1.0))))
+        self.add(player.add(at.MeshRenderer.capsule(0.3, 1.0, color=(0.95, 0.45, 0.15, 1.0))))
         for name, x in COINS.items():
             coin = at.Entity(name).add(at.Transform(position=(x, 0.5, 0)))
             self.add(coin.add(at.MeshRenderer.cube(size=0.4, color=(1.0, 0.85, 0.25, 1.0))))
@@ -6886,6 +6886,7 @@ game starts:
 |---|---|
 | `ctx.settings.volume = 0.5` | Master volume, 0 to 1 (1 by default) |
 | `ctx.settings.graphics = "low"` | Graphics preset: `"low"`, `"medium"`, `"high"`, `"ultra"` or `"beautiful"`. Until the player picks one, it reads as the preset the game is running at |
+| `ctx.settings.render_scale = 0.75` | How much of the window the 3D scene is drawn at, 0.5 to 1 (native by default): the frame is drawn smaller and stretched back, which is where the frame time comes back on a GPU that can't fill the window. Only the `"beautiful"` preset draws below native; `at.Game(render_scale=…)` sets where it starts |
 | `ctx.settings.ui_scale = 1.25` | How big `ctx.ui` and `ctx.hud` draw, 0.5 to 3 (1 by default; Ctrl+= / Ctrl+- / Ctrl+0 in game). See [scaling](#scaling-to-any-screen) |
 | `ctx.settings.subtitle_size = 1.5` | How big `ctx.subtitles` draws, 0.75 to 2.5 (1 by default) |
 | `ctx.settings.subtitle_background = 0.8` | How dark the band behind a subtitle is: 0 none, 1 black (0.55 by default) |
@@ -6893,8 +6894,9 @@ game starts:
 | `ctx.settings["sensitivity"] = 0.4` | Any other setting, with the same JSON rules as `ctx.save` |
 | `ctx.settings.reset()` | Everything back to the game's defaults |
 
-In Oberon's Play mode, the graphics setting overrides the editor's preset
-until you press Stop.
+In Oberon's Play mode, the graphics and render-scale settings override the
+editor's (Settings ▸ Graphics → Renderer: Quality and Render Scale) until you
+press Stop.
 
 **Key bindings.** Name your controls as *actions* and give them default
 keys in `start`. Then ask `ctx.input` about the action instead of a key:
@@ -7787,6 +7789,14 @@ scene tuned here looks the same in Play and under `at.run_scene`.
   shadow map resolution, or turns shadows off on Low. Beautiful switches to
   contact-hardening cascaded shadows, ambient occlusion, physically based
   light, HDR bloom, FXAA and refractive water. It applies immediately.
+- **Render Scale**: Native / 75% / 50%. Below native the scene is drawn
+  to a smaller offscreen image and the last post pass stretches it back,
+  which is where the frame time comes back on a GPU that can't fill the
+  view — softer edges, and sharper with Temporal AA on. Only Beautiful has
+  that offscreen scene, so the other presets draw at the view's size
+  whatever this says. A game reaches the same knob through
+  `ctx.settings.render_scale` (and `at.Game(render_scale=…)`), which
+  overrides this while Play runs, like Quality.
 - **Stats** update live: frame time in ms, fps, meshes drawn, and shadow
   map size. Use them with the *400 cubes* test scene to see what your
   scene costs.
@@ -14550,6 +14560,15 @@ watching, the language server and saving preferences. **Copy** puts every
 figure, including the slices that don't fit, on the clipboard as plain
 text, ready to paste into a bug report about a slow editor.
 
+Under **Inside the frame**, the **On the GPU** rows show what the graphics
+card itself spent, a pass at a time: Shadows, Sky map, Point shadows, Scene
+and Occlusion, with last, average and worst under each and the frame's whole
+GPU time beneath them. The device's figures are a few frames behind the graph
+above them (the game reads them back asynchronously), and a machine or
+driver that cannot write timestamps says **— no timings on this device**
+there instead. **Pause** and **Clear** hold and reset these rows too, and
+**Copy** includes them.
+
 A tall Scripts bar points at an expensive `update`. A tall Physics bar
 points at too many bodies or colliders. A Render bar that grows with the
 scene points at too many objects or shadows: try a lower graphics preset
@@ -14817,31 +14836,40 @@ is 16 MB of RGBA pixels is 2 MB of blocks. `automata-cli texture` writes the
 blocks beside each image:
 
 ```bash
-automata-cli texture assets/                 # every PNG and JPEG under assets/
-automata-cli texture rock.png --format bc3   # force BC3 (keeps alpha)
-automata-cli texture normal_map.png --linear # a data map, not colour
+automata-cli texture assets/                  # every PNG and JPEG under assets/
+automata-cli texture rock.png --format bc3    # force BC3 (keeps alpha)
+automata-cli texture rock.png --format etc2   # force ETC2 RGB
+automata-cli texture normal_map.png --linear  # a data map, not colour
 ```
 
-It writes `rock.bc.ktx2` beside `rock.png`: BC1 (8 bytes per 4×4 texel
-block) for an image that is fully opaque, BC3 (16 bytes, with its own alpha
-ramp) for one that isn't, unless `--format` picks one — with the mip chain
-already cut, so the GPU is handed the file as it is. Builds pick the variant
-up on their own: the engine looks for `NAME.bc.ktx2` beside every image it
-loads, and on a desktop or phone GPU the blocks go up whole. The image
-itself is only decoded when something asks for pixels — the editor's
-thumbnails, a glowing material's mean brightness, a 2D collision outline —
-and those pixels come out of the blocks when the source image isn't there,
-so a shipping build can leave the PNGs out.
+It writes two variants beside `rock.png`, one for each family of GPUs:
+`rock.bc.ktx2` with BC1 blocks (8 bytes per 4×4 texel) or BC3 (16 bytes,
+with its own alpha ramp) for the desktop cards, and `rock.etc2.ktx2` with the
+ETC2 blocks WebGL2 and Android sample. Each family gets the format its
+transparency calls for — the opaque one for a fully opaque image, the one
+with an alpha channel for anything else — unless `--format` names one, in
+which case that variant is the only one written. The mip chain is already
+cut, so the GPU is handed the file as it is.
 
-The browser is the exception: WebGL2 has no BC formats at all, so a web
-build decodes the pixels from the variant and uploads those, exactly as it
-did before. ETC2, which WebGL2 does have, is the next family the variants
-will carry (`NAME.etc2.ktx2`), and is not written yet.
+Builds pick the variant up on their own: the engine looks for
+`NAME.bc.ktx2` and `NAME.etc2.ktx2` beside every image it loads and gives the
+GPU the first one the device can sample — BC on a desktop card, ETC2 on a
+phone or in a browser, and only where the device has neither (an old WebGL2
+implementation without `EXT_texture_compression_etc2`) are the pixels
+decoded and uploaded instead. The image itself is only decoded when
+something asks for pixels — the editor's thumbnails, a glowing material's
+mean brightness, a 2D collision outline — and those pixels come out of the
+blocks when the source image isn't there, so a shipping build can leave the
+PNGs out.
 
 The engine takes the colour curve from the slot a texture goes in, so one
 variant serves a colour map and a data map. `--linear` records that the
 image is data (a normal, roughness or metalness map) in the file itself,
 which matters to other tools reading the same `.ktx2`.
+
+Basis-supercompressed files (ETC1S or UASTC inside a `.ktx2`) are refused by
+name rather than misread: they hold an entropy-coded bitstream that has to be
+transcoded to blocks first, which the engine does not do yet.
 
 ## macOS
 
@@ -15158,14 +15186,15 @@ packed on a Mac with `automata-cli templates pack`: a universal launcher
 one `.app`.
 
 The Android template comes from the
-[Android workflow](https://github.com/x017/automata/actions/workflows/android.yml).
-python-for-android builds an APK with Python, the engine and the player,
-but no game. The workflow then builds *Coin Run* from it with
-`automata-cli`, plays it on an Android emulator, and publishes the
-template. An Android build puts the game in the APK under
-`assets/automata/game/`. It changes the app ID, name and version in the
-APK's compiled manifest and resource table, and signs the APK with APK
-Signature Scheme v2.
+[Android workflow](https://github.com/x017/automata/actions/workflows/android.yml),
+run by hand: python-for-android builds an APK with Python, the engine and
+the player, but no game, and the workflow then builds *Coin Run* from it
+with `automata-cli`, plays it on an Android emulator, and publishes the
+template. Pushes run only that workflow's compile check, so the published
+template is the last one someone dispatched. An Android build puts the game
+in the APK under `assets/automata/game/`. It changes the app ID, name and
+version in the APK's compiled manifest and resource table, and signs the
+APK with APK Signature Scheme v2.
 
 The web template comes from the
 [Web workflow](https://github.com/x017/automata/actions/workflows/web.yml):
@@ -16510,8 +16539,9 @@ class MyGame(at.Game):
 | `GraphicsQuality.BEAUTIFUL` | soft | 4 cascades × 2048px | 4 (512px, soft) | grading, HDR bloom, temporal AA |
 
 `LOW` is also a *style*: pure flat-color faces with no shadow shading reads
-as clean minimalism. Finer-grained knobs (render scale, MSAA) build on this
-same setting as the renderer grows.
+as clean minimalism. Finer-grained knobs (MSAA) build on this same setting
+as the renderer grows; the render scale is its own knob, since it applies
+to Beautiful's offscreen scene only (`ctx.settings.render_scale`).
 
 ### Beautiful
 
@@ -16543,10 +16573,22 @@ same setting as the renderer grows.
 - **Temporal anti-aliasing.** Each frame is drawn a fraction of a pixel off
   centre and mixed with the frames before it, so a still edge settles
   between two pixels instead of stepping across them. FXAA stays on top of
-  it, for what moves. The camera's own motion reprojects exactly; a moving
-  object's edges are caught by the depth test and a neighbourhood clamp, so
-  they lose a little history rather than smearing. There is nothing to
-  switch on — it comes with the preset.
+  it, for what moves. Each mesh writes where its pixels were last frame
+  (its motion vector: the model matrix now against the one it had last
+  frame), so a walking character, a spinning pickup or a camera pan all
+  reproject exactly; the sky, water, particles and skinned meshes fall
+  back to the depth buffer, and whatever survives that is caught by the
+  depth test and a neighbourhood clamp — a little lost history rather than
+  a smear. There is nothing to switch on — it comes with the preset.
+- **Render scale.** `ctx.settings.render_scale` (0.5 to 1, native by
+  default) draws the scene into a smaller image and lets the last pass
+  stretch it back, so a GPU that can't fill the window keeps its frame
+  rate at a softer image. Two things pay part of the sharpness back:
+  temporal AA, which resolves what the missing pixels cost over a few
+  frames, and a contrast-limited sharpen in the last pass, which scales
+  with how far below native the frame is drawn (none at native, half
+  strength at 0.75, full at 0.5). In Oberon, **Graphics ▸ Render Scale**
+  previews it.
 - **Refractive water** (see below).
 - **Lens flare** when the camera looks toward the sun (with `sky=True`).
 
@@ -20393,6 +20435,7 @@ at.Game(
     graphics=None,                      # at.GraphicsQuality.HIGH etc.
     fixed_delta=None,                   # headless: every frame advances exactly this many seconds
     save_dir=None,                      # where ctx.save/ctx.settings live; None = the user-data folder named after title
+    render_scale=None,                  # 0.5 to 1: draw the scene smaller than the window, then stretch it back
 )
 ```
 
@@ -20525,6 +20568,7 @@ drive sprites through `entity.sprite` (`play(clip, restart=False)`,
 ```python
 at.MeshRenderer.cube(size=1.0, color=(1, 1, 1, 1))
 at.MeshRenderer.sphere(size=1.0, color=(1, 1, 1, 1))  # size = diameter
+at.MeshRenderer.capsule(radius=0.5, height=2.0, color=(1, 1, 1, 1))  # a bean
 at.MeshRenderer.quad(size=1.0, color=(1, 1, 1, 1))
 at.MeshRenderer.model(path, color=(1, 1, 1, 1))   # .glb / .gltf / .obj
 # every constructor also takes the keyword-only surface arguments:
@@ -20533,7 +20577,7 @@ at.MeshRenderer.model(path, color=(1, 1, 1, 1))   # .glb / .gltf / .obj
 # and draw_distance=0.0 (metres; 0 = drawn at any distance)
 # and material=None: a shared .mat.ron file that sets colour, surface and
 #   textures (cube(material="materials/brick.mat.ron"))
-m.kind                      # "cube", "sphere", "quad" or "model"
+m.kind                      # "cube", "sphere", "capsule", "quad" or "model"
 m.color                     # (r, g, b, a); tints a model
 m.roughness                 # 0 = mirror .. 1 = chalk, or None (default)
 m.metallic                  # 0 = plastic/wood/stone, 1 = metal, or None
@@ -24347,18 +24391,31 @@ What's absent today: no light from off screen.
   scene at 0.5 to 1 of the window and lets that last pass stretch it back,
   which is where the frame time comes back; it applies to Beautiful, the one
   preset with an offscreen scene.
-- ⬜ Motion vectors, so a moving object's edges stop leaning on the depth
-  test and the 3×3 clamp (they lose a little history, and a little detail,
-  today), and the sharpening pass that goes with under-native rendering —
-  the pair that makes it FSR-shaped. The resolve itself starts on for every
-  build but the browser one: the GL a page usually gets (often software)
-  cannot spare two more full-size half-float targets and a per-pixel
-  reprojection, so the wasm player starts with it off and turns it on through
-  `Renderer::set_temporal_aa` when it knows the GPU can afford it — nothing
-  measures that for it yet.
-- ⬜ Render scale through the settings a game can reach: the engine call
-  exists (`Renderer::set_render_scale`), and it needs a row in the graphics
-  settings, `at.Game`, and the editor.
+- ✅ Motion vectors, so a moving object's edges stop leaning on the depth
+  test and the 3×3 clamp. Every opaque instanced mesh writes where its
+  pixels were last frame into an `Rg16Float` target (`velocity`, drawn right
+  after the scene pass, depth-tested against it so only the visible surface
+  writes). The previous model matrix rides the instance stream
+  (`Instance::prev`), filled from the draw list's frame-to-frame history
+  (`DrawList::track_motion`, keyed by entity and by scatter placement), so
+  the resolve reprojects a walking character or a moving camera exactly.
+  Skinned meshes, water, particles and the sky have no vector and keep the
+  depth fallback. Enabling the resolve also stores the scene's depth for that
+  pass. The sharpening that pairs with under-native rendering is in the last
+  pass too: a contrast-limited unsharp mask whose strength follows how far
+  below native the scene is drawn (`Post::sharpen`, `post.style.w`), so
+  0.75 gets half of what 0.5 gets and native gets nothing. The resolve itself
+  starts on for every build but the browser one: the GL a page usually gets
+  (often software) cannot spare two more full-size half-float targets and a
+  per-pixel reprojection, so the wasm player starts with it off and turns it
+  on through `Renderer::set_temporal_aa` when it knows the GPU can afford it —
+  nothing measures that for it yet.
+- ✅ Render scale through the settings a game can reach:
+  `ctx.settings.render_scale` (0.5 to 1, kept in `settings.json` and applied
+  by the runtime before the next frame), `at.Game(render_scale=…)` for where
+  it starts, **Render Scale** in the Graphics panel for the editor, and the
+  same value read back through `ctx.screen.render_scale`. A game's setting
+  overrides the editor's while Play runs, like its quality.
 - ✅ Clustered / forward+ lighting for many lights. Each frame bins its point
   lights on the CPU into a 16 x 9 tile grid by 16 depth slices (one octave
   each, so the far field gets larger cells), a light landing in every cell
@@ -24384,6 +24441,15 @@ What's absent today: no light from off screen.
   already exist.
 - ⬜ Light probes, for the light that comes from off screen (the half of
   GI a screen-space gather can't see).
+  *Partly done:* a frame carries up to four probes (`automata-renderer`'s
+  `probe`), four spherical-harmonic coefficients each, blended by distance
+  and added to the diffuse light of both shading paths — the shader's
+  `probe_irradiance` mirrors `LightProbe::sample`. `probe::gather` projects
+  a cubemap of the surroundings into a probe (solid-angle weighted, shaded
+  with the clamped-cosine lobe), so the coefficients can be measured
+  instead of invented. Still missing: rendering that cubemap from a probe's
+  centre and reading it back, and a component in Oberon to place, bake and
+  see one.
 - ✅ Occlusion culling from the frame before (`automata-renderer`'s
   `culling`). The scene's depth becomes a max-depth pyramid — half the frame,
   then a quarter down to a coarse grid of a few dozen texels, each texel
@@ -24421,28 +24487,59 @@ What's absent today: no light from off screen.
   is what the browser build needs: `Image` carries the blocks *and* the
   pixels, the model, material and sprite uploads give the GPU the blocks
   where `TEXTURE_COMPRESSION_BC` is there and the pixels where it isn't
-  (WebGL2 has no BC at all), and an image whose source PNG is gone decodes
+  (WebGL2 has no BC at all — ETC2, below, is what it has), and an image
+  whose source PNG is gone decodes
   its pixels out of the blocks, so thumbnails, mean colours and collision
   outlines keep working. `ktx2` reads and writes the container (header, level
   index, blocks — no data-format descriptor) and refuses
   Basis-supercompressed files by name rather than misreading them.
-- ⬜ Mesh compression, and the ETC2 and Basis-supercompression families of
-  compressed texture: matching each image to the family its GPU samples
-  (`NAME.etc2.ktx2` beside `NAME.bc.ktx2`) and transcoding ETC1S/UASTC out
-  of a `.ktx2` is what a browser or Android build would gain.
-- ⬜ A render graph: passes declared and reordered in one place instead of
-  hand-sequenced.
+- ✅ ETC2 beside BC (`automata-renderer`'s `compressed` and its `etc2`
+  module, `automata-assets`'s `ktx2`, `automata-cli texture`). The blocks a
+  phone and a browser sample are ETC2's, not BC1's, so `automata-cli texture`
+  now writes both families of every image — `rock.bc.ktx2` and
+  `rock.etc2.ktx2`, each in the format its transparency calls for (BC1/BC3,
+  ETC2 RGB/ETC2 RGBA). The encoder is ETC2's own model, not BC1's relaid out:
+  two base colours and a table of modifier steps, in the individual mode
+  (four bits a channel) and the differential one (five, plus a three-bit
+  delta to the other half), both splits of the block tried; plus planar, a
+  least-squares plane through the block's sixteen colours, whose spare bits
+  are set so the decoder's delta overflow names that mode — the mode is not a
+  field, it is which channel's delta leaves its range. Each candidate is
+  decoded back and the one landing closest to the texels wins, which puts a
+  ramp within a step of the source. ETC2 RGBA keeps its alpha in an EAC half
+  (a base, a multiplier, one of sixteen step tables, sixteen three-bit
+  indices). `Image` holds every variant that ships beside it and each upload
+  — model colour, PBR map, sprite — gives the GPU the first one the device
+  samples: `TEXTURE_COMPRESSION_BC`, or `TEXTURE_COMPRESSION_ETC2` where that
+  is the one there, so a browser or Android build samples blocks instead of
+  pixels. The decoder reads all five modes (T and H included, which this
+  encoder does not write), so a file from another encoder reads too, and a
+  device with neither family still gets the decoded pixels.
+- ⬜ Mesh compression, and Basis-supercompression: transcoding ETC1S/UASTC
+  out of a `.ktx2` (refused by name today) is what a project shipping one
+  source texture per GPU would gain.
+- ✅ A render graph (`automata-renderer`'s `graph`). `graph::FRAME` is the
+  frame's pass order and the only one: `execute_frame` walks it once with an
+  arm per pass and no sequencing of its own, so reordering the frame is
+  reordering that array. The same list decides the GPU timing marks and
+  therefore the Profiler's rows, which is how **Occlusion** — the depth
+  pyramid the next frame culls against, folded into the scene's span until
+  now — became a row of its own. A new pass is a variant, an arm and an entry,
+  and it shows up in the Profiler without being announced.
 - ✅ GPU timing queries per pass (`automata-renderer`'s `timing`). A frame
-  writes a timestamp before its first pass and after each group — Shadows,
-  Sky map, Point shadows, Scene — resolves them into a buffer and starts an
+  writes a timestamp before its first pass and after each — Shadows, Sky map,
+  Point shadows, Scene, Occlusion — resolves them into a buffer and starts an
   asynchronous map at submit; three slots rotate, so a frame never overwrites
   an answer still on its way, and a slot that hasn't answered is skipped
   rather than waited for (a wait inside a frame is what the browser can never
   finish). `Features::TIMESTAMP_QUERY` is asked for where the adapter has it,
   and `Renderer::gpu_pass_times` hands back the last frame's milliseconds per
   pass, a few frames late by design.
-- ⬜ Those figures in the Profiler tab: a row per pass, next to the CPU
-  series. The numbers exist now; it is a panel change that reads them.
+- ✅ Those figures in the Profiler tab: a row per pass next to the CPU
+  series — **On the GPU**, under **Inside the frame**, with last / average /
+  worst and the frame's whole GPU time under them. The rows fill in a few
+  frames after the first draw, and a device that cannot write timestamps
+  shows "no timings on this device" instead.
 
 **Done when:** the same scene scales from mobile to desktop without
 hand-retuning the look, and every pass's cost is visible.

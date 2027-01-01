@@ -22,20 +22,26 @@ use crate::draw::MeshDraw;
 use crate::mesh::Mesh;
 use crate::shadow::Sphere;
 
-/// One copy of a mesh: its model matrix and how much of it shows.
+/// One copy of a mesh: its model matrix, where that matrix was last frame,
+/// and how much of it shows.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct Instance {
     /// Model matrix columns.
     pub model: [[f32; 4]; 4],
+    /// The same columns last frame: what the motion-vector pass takes this
+    /// copy's vertices through (`velocity.rs`). The model again for a mesh
+    /// that doesn't move, or that isn't tracked.
+    pub prev: [[f32; 4]; 4],
     /// `x`: the fade (1 solid, toward 0 dithered away); the rest unused.
     pub params: [f32; 4],
 }
 
 impl Instance {
-    fn new(model: &Mat4, fade: f32) -> Self {
+    fn new(model: &Mat4, prev: &Mat4, fade: f32) -> Self {
         Self {
             model: model.to_cols_array_2d(),
+            prev: prev.to_cols_array_2d(),
             params: [fade, 0.0, 0.0, 0.0],
         }
     }
@@ -44,12 +50,38 @@ impl Instance {
 /// Bytes per [`Instance`].
 pub(crate) const INSTANCE_SIZE: u64 = std::mem::size_of::<Instance>() as u64;
 
-const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![
-    5 => Float32x4,
-    6 => Float32x4,
-    7 => Float32x4,
-    8 => Float32x4,
-    9 => Float32x4
+/// One 4x4 matrix column of an instance: `column` columns into the struct
+/// (a byte offset is a 64-bit buffer address), read as vertex attribute
+/// `location`.
+const fn column(location: u32, column: u64) -> wgpu::VertexAttribute {
+    wgpu::VertexAttribute {
+        format: wgpu::VertexFormat::Float32x4,
+        offset: column * 16,
+        shader_location: location,
+    }
+}
+
+/// The model matrix (locations 5-8) and the fade (location 9, which sits
+/// after both matrices: see [`Instance`]).
+const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 5] = [
+    column(5, 0),
+    column(6, 1),
+    column(7, 2),
+    column(8, 3),
+    column(9, 8),
+];
+
+/// The same instances for the motion-vector pass (`velocity.rs`): the model
+/// matrix now (5-8) and last frame (10-13).
+const MOTION_ATTRIBUTES: [wgpu::VertexAttribute; 8] = [
+    column(5, 0),
+    column(6, 1),
+    column(7, 2),
+    column(8, 3),
+    column(10, 4),
+    column(11, 5),
+    column(12, 6),
+    column(13, 7),
 ];
 
 /// The per-instance vertex buffer layout (slot 1 of plain mesh pipelines).
@@ -58,6 +90,16 @@ pub(crate) fn instance_layout() -> wgpu::VertexBufferLayout<'static> {
         array_stride: INSTANCE_SIZE,
         step_mode: wgpu::VertexStepMode::Instance,
         attributes: &INSTANCE_ATTRIBUTES,
+    }
+}
+
+/// The per-instance layout of the motion-vector pass: the model matrix now
+/// and last frame, in the same buffer (slot 1 of its pipeline).
+pub(crate) fn motion_layout() -> wgpu::VertexBufferLayout<'static> {
+    wgpu::VertexBufferLayout {
+        array_stride: INSTANCE_SIZE,
+        step_mode: wgpu::VertexStepMode::Instance,
+        attributes: &MOTION_ATTRIBUTES,
     }
 }
 
@@ -239,7 +281,9 @@ pub(crate) fn batch(
             ));
             groups.len() - 1
         });
-        groups[slot].1.push(Instance::new(&draw.model, seen.fade));
+        groups[slot]
+            .1
+            .push(Instance::new(&draw.model, &draw.prev_model, seen.fade));
     }
     // Solid first; see-through after, in the order they were drawn.
     groups.sort_by_key(|(b, _)| b.transparent);

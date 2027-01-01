@@ -480,6 +480,10 @@ class Game(_core.Game):
     clear_color: Optional[Tuple[float, float, float, float]] = None
     graphics: Optional[GraphicsQuality] = None
     fixed_delta: Optional[float] = None
+    #: How much of the window the 3D scene draws at (0.5 to 1, native by
+    #: default): the setting for a GPU that can't fill the window. Only
+    #: ``graphics = "beautiful"`` draws below native.
+    render_scale: Optional[float] = None
     #: The player's user-data folder: ``ctx.save``'s slots go in
     #: ``<save_dir>/saves`` and ``ctx.settings`` in ``<save_dir>/settings.json``.
     #: ``None`` (the default) uses the folder named after ``title``, where an
@@ -497,6 +501,7 @@ class Game(_core.Game):
         "clear_color",
         "graphics",
         "fixed_delta",
+        "render_scale",
     )
 
     def __new__(cls: type[_GameT], **kwargs: Any) -> _GameT:
@@ -564,10 +569,12 @@ class Game(_core.Game):
 
         store = api._Store(folder, log)
         preset = getattr(self.graphics, "value", self.graphics) or "high"
+        scale = 1.0 if self.render_scale is None else float(self.render_scale)
         self._save = api.SaveData(store, None, self._save_picture)
-        # `Settings` asks this for the engine's current preset; the engine
-        # applies what `graphics` configured, so that name is the answer.
-        self._settings = api.Settings(store, lambda: preset)
+        # `Settings` asks this for the engine's current preset and scale; the
+        # engine applies what the constructor configured, so those are the
+        # answers.
+        self._settings = api.Settings(store, lambda: preset, lambda: scale)
 
     def _save_picture(self, path: str, size: Any) -> bool:
         """A slot's picture: the frame being drawn, rendered small once the
