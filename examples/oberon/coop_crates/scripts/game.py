@@ -95,7 +95,7 @@ def add_player(entity, ctx, player):
     lane = free[0]
     lanes[player or 1] = lane
     x = LANES[lane]
-    ctx.scene.spawn(AVATAR, position=(x, 0.4, START_Z), name=f"Avatar {player or 1}",
+    ctx.scene.spawn(AVATAR, position=(x, 0.65, START_Z), name=f"Avatar {player or 1}",
                     owner=player)
     ctx.scene.spawn(CRATE, position=(x, 0.5, CRATE_Z), name=f"Crate {lane + 1}",
                     attributes={"lane": lane})

@@ -853,6 +853,11 @@ def test_mesh_renderer_component_builders():
     assert quad.kind == "quad"
     assert quad.color == (1.0, 1.0, 1.0, 1.0)  # white default
 
+    # A bean: Unity's default character, as wide as the sphere it follows.
+    bean = at.MeshRenderer.capsule(0.4, 1.6, color=(1.0, 0.56, 0.24, 1.0))
+    assert bean.kind == "capsule"
+    assert "Capsule(" in at.Scene().add(at.Entity("bean").add(bean)).to_ron()
+
 
 def test_mesh_renderer_surfaces():
     plain = at.MeshRenderer.cube()

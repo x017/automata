@@ -166,6 +166,77 @@ impl MeshData {
         }
         Self::new(vertices, indices)
     }
+
+    /// A vertical capsule centered at the origin: `radius` across the round
+    /// caps, with a straight section `2 * half_height` long between them (so
+    /// it stands `2 * (half_height + radius)` tall). Smooth normals, U around
+    /// the axis and V from the top cap down, like [`Self::sphere`].
+    ///
+    /// A capsule with no straight section is a sphere.
+    #[must_use]
+    #[allow(clippy::cast_precision_loss)] // small loop counters
+    pub fn capsule(radius: f32, half_height: f32) -> Self {
+        const SEGMENTS: u32 = 48;
+        // Rings from pole to equator on each cap.
+        const CAP_RINGS: u32 = 12;
+        let radius = radius.max(0.0);
+        let half_height = half_height.max(0.0);
+        if half_height <= f32::EPSILON {
+            return Self::sphere(2.0 * radius);
+        }
+        // The top cap's rings (pole to upper equator), then the bottom cap's
+        // (lower equator to pole). The quad between the two equator rings is
+        // the straight section.
+        let rings = 2 * CAP_RINGS + 2;
+        let total = 2.0 * (half_height + radius);
+        let top = half_height + radius;
+        let mut vertices = Vec::with_capacity(((SEGMENTS + 1) * rings) as usize);
+        for ring in 0..rings {
+            // (height, distance from the axis, how level the surface is,
+            // how far out its normals point) for this ring.
+            let (ring_y, ring_radius, normal_y, spread) = if ring <= CAP_RINGS {
+                // 0 at the top pole, PI/2 at the upper equator.
+                let angle = ring as f32 / CAP_RINGS as f32 * std::f32::consts::FRAC_PI_2;
+                let (sin_t, cos_t) = angle.sin_cos();
+                (half_height + radius * cos_t, radius * sin_t, cos_t, sin_t)
+            } else {
+                // 0 at the lower equator, PI/2 at the bottom pole.
+                let angle =
+                    (ring - CAP_RINGS - 1) as f32 / CAP_RINGS as f32 * std::f32::consts::FRAC_PI_2;
+                let (sin_t, cos_t) = angle.sin_cos();
+                (-half_height - radius * sin_t, radius * cos_t, -sin_t, cos_t)
+            };
+            let v = (top - ring_y) / total;
+            for seg in 0..=SEGMENTS {
+                let u = seg as f32 / SEGMENTS as f32;
+                let (sin_p, cos_p) = (u * std::f32::consts::TAU).sin_cos();
+                // u = 0 faces +Z and runs counter-clockwise seen from above.
+                let normal = Vec3::new(spread * sin_p, normal_y, spread * cos_p);
+                vertices.push(Vertex::new(
+                    [ring_radius * sin_p, ring_y, ring_radius * cos_p],
+                    normal.into(),
+                    [u, v],
+                ));
+            }
+        }
+        let row = SEGMENTS + 1;
+        let mut indices = Vec::with_capacity(((rings - 1) * SEGMENTS * 6) as usize);
+        for ring in 0..rings - 1 {
+            for seg in 0..SEGMENTS {
+                let a = ring * row + seg;
+                let b = a + row;
+                // Counter-clockwise from outside; the pole rings' degenerate
+                // triangles are skipped.
+                if ring != 0 {
+                    indices.extend_from_slice(&[a, b, a + 1]);
+                }
+                if ring != rings - 2 {
+                    indices.extend_from_slice(&[a + 1, b, b + 1]);
+                }
+            }
+        }
+        Self::new(vertices, indices)
+    }
 }
 
 /// A mesh uploaded to the GPU.
@@ -239,6 +310,84 @@ mod tests {
             assert!(face.length() > 1e-8, "no degenerate triangles");
             assert!(face.dot(a + b + c) > 0.0, "counter-clockwise from outside");
         }
+    }
+
+    #[test]
+    fn capsules_stand_on_the_axis_with_unit_normals() {
+        let (radius, half_height) = (0.5_f32, 0.75_f32);
+        let m = MeshData::capsule(radius, half_height);
+        let total = 2.0 * (half_height + radius);
+        for v in &m.vertices {
+            let p = Vec3::from(v.position);
+            // On the surface: this far from the axis segment, give or take.
+            let clamped = Vec3::new(0.0, p.y.clamp(-half_height, half_height), 0.0);
+            assert!(
+                ((p - clamped).length() - radius).abs() < 1e-4,
+                "{p:?} is off the capsule"
+            );
+            assert!(p.y.abs() <= total / 2.0 + 1e-4);
+            assert!((Vec3::from(v.normal).length() - 1.0).abs() < 1e-4);
+        }
+    }
+
+    #[test]
+    fn capsule_triangles_face_outward() {
+        let (radius, half_height) = (0.4_f32, 0.6_f32);
+        let m = MeshData::capsule(radius, half_height);
+        for t in m.indices.chunks_exact(3) {
+            let [a, b, c] = [0, 1, 2].map(|i| Vec3::from(m.vertices[t[i] as usize].position));
+            let face = (b - a).cross(c - a);
+            assert!(face.length() > 1e-8, "no degenerate triangles");
+            let normal: Vec3 = [0, 1, 2]
+                .map(|i| Vec3::from(m.vertices[t[i] as usize].normal))
+                .into_iter()
+                .sum();
+            assert!(face.dot(normal) > 0.0, "triangle {t:?} faces inward");
+        }
+    }
+
+    #[test]
+    fn capsule_straight_side_is_cylindrical_and_caps_are_round() {
+        let (radius, half_height) = (1.0_f32, 2.0_f32);
+        let m = MeshData::capsule(radius, half_height);
+        // The straight section spans +/- half_height; the caps reach beyond.
+        let ys = m.vertices.iter().map(|v| v.position[1]);
+        let (low, high) = ys
+            .clone()
+            .fold((f32::MAX, f32::MIN), |(lo, hi), y| (lo.min(y), hi.max(y)));
+        assert!((high - (half_height + radius)).abs() < 1e-5, "{high}");
+        assert!((low + half_height + radius).abs() < 1e-5, "{low}");
+        // Its two rings of vertices have the cap radius and flat normals.
+        let side: Vec<_> = m
+            .vertices
+            .iter()
+            .filter(|v| (v.position[1].abs() - half_height).abs() < 1e-6)
+            .collect();
+        assert_eq!(side.len(), 2 * 49, "one ring per end of the side");
+        for v in side {
+            let p = Vec3::from(v.position);
+            assert!((Vec3::new(p.x, 0.0, p.z).length() - radius).abs() < 1e-4);
+            // cos(PI/2) is not exactly zero, so compare with a tolerance.
+            assert!(v.normal[1].abs() < 1e-6, "the side's normals are flat");
+        }
+    }
+
+    #[test]
+    fn a_capsule_with_no_straight_section_is_a_sphere() {
+        let capsule = MeshData::capsule(0.5, 0.0);
+        let sphere = MeshData::sphere(1.0);
+        assert_eq!(capsule.vertices.len(), sphere.vertices.len());
+        assert_eq!(capsule.indices, sphere.indices);
+    }
+
+    #[test]
+    fn capsule_indices_are_in_bounds() {
+        let m = MeshData::capsule(0.5, 1.0);
+        let count = u32::try_from(m.vertices.len()).unwrap();
+        assert!(m.indices.iter().all(|&i| i < count));
+        assert_eq!(m.indices.len() % 3, 0);
+        // Rings all the way round the 48 segments, less the poles' fans.
+        assert!(m.indices.len() > 48 * 6 * 20);
     }
 
     #[test]

@@ -680,6 +680,14 @@ pub enum MeshVisualKind {
         /// Diameter before scaling.
         size: f32,
     },
+    /// `MeshData::capsule(radius, (height - 2 * radius) / 2)`: a standing
+    /// capsule, Unity's default character shape.
+    Capsule {
+        /// Radius of the round caps.
+        radius: f32,
+        /// Total height end to end (at least `2 * radius`).
+        height: f32,
+    },
     /// Hand-built geometry, stored verbatim.
     Custom,
     /// A model file (`.glb`, `.gltf` or `.obj`), relative to the asset root
@@ -728,6 +736,28 @@ impl MeshVisual {
         Self {
             kind: MeshVisualKind::Sphere { size },
             data: MeshData::sphere(size),
+            color,
+            model: None,
+            surface: Surface::default(),
+            draw_distance: 0.0,
+            material: String::new(),
+            parts: Vec::new(),
+        }
+    }
+
+    /// A standing capsule centered on the entity: `radius` across the round
+    /// caps and `height` tall end to end (clamped to at least the two caps,
+    /// `4 * radius`, which is a sphere). Before scaling.
+    #[must_use]
+    pub fn capsule(radius: f32, height: f32, color: [f32; 4]) -> Self {
+        let radius = radius.max(0.0);
+        let half_height = ((height - 2.0 * radius) / 2.0).max(0.0);
+        Self {
+            kind: MeshVisualKind::Capsule {
+                radius,
+                height: 2.0 * (half_height + radius),
+            },
+            data: MeshData::capsule(radius, half_height),
             color,
             model: None,
             surface: Surface::default(),

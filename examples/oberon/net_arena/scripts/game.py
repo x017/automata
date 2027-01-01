@@ -21,7 +21,7 @@ import json
 import os
 
 AVATAR = "prefabs/avatar.prefab"
-STARTS = [(-2.0, 1.0, 4.0), (2.0, 1.0, 4.0), (-4.0, 1.0, 5.0), (4.0, 1.0, 5.0)]
+STARTS = [(-2.0, 0.9, 4.0), (2.0, 0.9, 4.0), (-4.0, 0.9, 5.0), (4.0, 0.9, 5.0)]
 #: How far from their avatar (metres) a shot may start: more is cheating.
 REACH = 2.5
 

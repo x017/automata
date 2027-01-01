@@ -193,6 +193,14 @@ class MeshRenderer:
         """
         ...
     @classmethod
+    def capsule(cls, radius: float = 0.5, height: float = 2.0, color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0), *, roughness: float | None = None, metallic: float | None = None, emissive: Vec3 = (0.0, 0.0, 0.0), emissive_strength: float = 1.0, glow_light: float = 1.0, glow_shadows: bool = True, draw_distance: float = 0.0, material: str | None = None) -> MeshRenderer:
+        """A standing capsule (a bean) centered on the entity: `radius` across
+        its round caps and `height` tall end to end before scaling, like
+        Unity's default character. A `height` under the two caps (`4 *
+        radius`) is a sphere. Surface arguments as for `cube`.
+        """
+        ...
+    @classmethod
     def quad(cls, size: float = 1.0, color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0), *, roughness: float | None = None, metallic: float | None = None, emissive: Vec3 = (0.0, 0.0, 0.0), emissive_strength: float = 1.0, glow_light: float = 1.0, glow_shadows: bool = True, draw_distance: float = 0.0, material: str | None = None) -> MeshRenderer:
         """A quad centered on the entity, facing +Z, `size` units on a side
         before scaling. Surface arguments as for `cube`.

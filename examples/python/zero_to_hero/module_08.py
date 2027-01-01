@@ -8,7 +8,7 @@ class Level(at.Scene):
         super().__init__()
         self.add(at.Entity("cam").add(at.Camera3D(position=(0, 3, 9), target=(0, 0.5, 0))))
         player = at.Entity("player").add(at.Transform(position=(-4, 0.5, 0)))
-        self.add(player.add(at.MeshRenderer.cube(size=0.8, color=(0.95, 0.45, 0.15, 1.0))))
+        self.add(player.add(at.MeshRenderer.capsule(0.3, 1.0, color=(0.95, 0.45, 0.15, 1.0))))
         for name, x in COINS.items():
             coin = at.Entity(name).add(at.Transform(position=(x, 0.5, 0)))
             self.add(coin.add(at.MeshRenderer.cube(size=0.4, color=(1.0, 0.85, 0.25, 1.0))))

@@ -25,6 +25,11 @@ pub use world::{Owner, WorldAction, WorldEdit, WorldSettings};
 /// The maximum number of undo snapshots retained.
 const UNDO_LIMIT: usize = 100;
 
+/// Radius of the capsule a new Player is drawn and collided with (metres).
+pub const PLAYER_RADIUS: f32 = 0.4;
+/// Height of that capsule, end to end (metres): a person-sized bean.
+pub const PLAYER_HEIGHT: f32 = 1.6;
+
 /// One entity as the editor sees it: a stable id plus its data.
 #[derive(Debug, Clone)]
 pub struct EntityEntry {
@@ -135,6 +140,10 @@ pub fn mesh_bounds(data: &EntityData) -> Option<(glam::Vec3, glam::Vec3)> {
             (Vec3::ZERO, Vec3::splat(*size))
         }
         PrimitiveData::Quad { size } => (Vec3::ZERO, Vec3::new(*size, *size, 0.02)),
+        PrimitiveData::Capsule { radius, height } => {
+            let width = 2.0 * *radius;
+            (Vec3::ZERO, Vec3::new(width, *height, width))
+        }
         PrimitiveData::Custom { mesh } => {
             let mut lo = Vec3::splat(f32::INFINITY);
             let mut hi = Vec3::splat(f32::NEG_INFINITY);
@@ -240,13 +249,22 @@ fn fit_animation(data: &mut EntityData) {
 }
 
 /// The collider Add Collider gives an entity: a box fitted to its mesh,
-/// unless it shows a model that a box fits badly. Then static scenery gets
-/// the model's triangles (Mesh) and moving bodies its Convex Hull (see
+/// unless the mesh is round (a sphere gets a ball, a capsule a capsule) or
+/// a model a box fits badly. Then static scenery gets the model's triangles
+/// (Mesh) and moving bodies its Convex Hull (see
 /// [`automata_physics::auto_model_shape`]).
 #[must_use]
 pub fn fitted_collider(data: &EntityData) -> automata_physics::Collider3D {
     if let Some(PrimitiveData::Sphere { size }) = data.mesh_visual.as_ref().map(|m| &m.primitive) {
         return automata_physics::Collider3D::ball((size * 0.5).max(0.005));
+    }
+    if let Some(PrimitiveData::Capsule { radius, height }) =
+        data.mesh_visual.as_ref().map(|m| &m.primitive)
+    {
+        let radius = radius.max(0.005);
+        // Physics measures the straight section, not the whole height.
+        let half_height = ((height * 0.5) - radius).max(0.005);
+        return automata_physics::Collider3D::capsule(half_height, radius);
     }
     let body = data.rigid_body.as_ref().map(|b| b.body_type);
     model_path(data)
@@ -2802,11 +2820,15 @@ impl Document {
             }
             CreateKind::Player => {
                 if let Some(t) = &mut data.transform {
-                    t.position = [0.0, 0.9, 0.0];
-                    t.scale = [0.8, 1.6, 0.8];
+                    // A capsule 1.6 m tall, centred so its feet touch the
+                    // ground (the Character's collider is fitted to it).
+                    t.position = [0.0, PLAYER_HEIGHT * 0.5, 0.0];
                 }
                 data.mesh_visual = Some(MeshVisualData {
-                    primitive: PrimitiveData::Cube { size: 1.0 },
+                    primitive: PrimitiveData::Capsule {
+                        radius: PLAYER_RADIUS,
+                        height: PLAYER_HEIGHT,
+                    },
                     color: [1.0, 0.56, 0.24, 1.0],
                     surface: automata_scene::Surface::default(),
                     draw_distance: 0.0,

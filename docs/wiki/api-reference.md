@@ -158,6 +158,7 @@ drive sprites through `entity.sprite` (`play(clip, restart=False)`,
 ```python
 at.MeshRenderer.cube(size=1.0, color=(1, 1, 1, 1))
 at.MeshRenderer.sphere(size=1.0, color=(1, 1, 1, 1))  # size = diameter
+at.MeshRenderer.capsule(radius=0.5, height=2.0, color=(1, 1, 1, 1))  # a bean
 at.MeshRenderer.quad(size=1.0, color=(1, 1, 1, 1))
 at.MeshRenderer.model(path, color=(1, 1, 1, 1))   # .glb / .gltf / .obj
 # every constructor also takes the keyword-only surface arguments:
@@ -166,7 +167,7 @@ at.MeshRenderer.model(path, color=(1, 1, 1, 1))   # .glb / .gltf / .obj
 # and draw_distance=0.0 (metres; 0 = drawn at any distance)
 # and material=None: a shared .mat.ron file that sets colour, surface and
 #   textures (cube(material="materials/brick.mat.ron"))
-m.kind                      # "cube", "sphere", "quad" or "model"
+m.kind                      # "cube", "sphere", "capsule", "quad" or "model"
 m.color                     # (r, g, b, a); tints a model
 m.roughness                 # 0 = mirror .. 1 = chalk, or None (default)
 m.metallic                  # 0 = plastic/wood/stone, 1 = metal, or None

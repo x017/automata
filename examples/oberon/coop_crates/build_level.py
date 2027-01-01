@@ -20,6 +20,8 @@ GATE = (0.85, 0.42, 0.3, 1.0)
 CRATE = (0.72, 0.52, 0.3, 1.0)
 AVATAR = (0.35, 0.65, 0.95, 1.0)
 
+#: Avatars are beans (capsules): this wide and this tall, centred at half it.
+AVATAR_RADIUS, AVATAR_HEIGHT = 0.35, 1.3
 #: How fast avatars walk (metres per second). The server refuses faster.
 SPEED = 4.0
 #: One lane per player: x of its avatar, crate and pad.
@@ -32,8 +34,8 @@ def avatar():
     """A player: the server spawns one each, owned by that player."""
     e = (
         at.Entity("Avatar")
-        .add(at.Transform(position=(0.0, 0.4, 0.0)))
-        .add(at.MeshRenderer.cube(size=0.8, color=AVATAR, roughness=0.5))
+        .add(at.Transform(position=(0.0, AVATAR_HEIGHT * 0.5, 0.0)))
+        .add(at.MeshRenderer.capsule(AVATAR_RADIUS, AVATAR_HEIGHT, color=AVATAR, roughness=0.5))
         .add(at.NetworkObject(authority="owner", max_speed=SPEED * 1.5))
     )
     e.script = "scripts/avatar.py"

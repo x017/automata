@@ -387,6 +387,14 @@ pub enum PrimitiveData {
         /// Diameter before scaling.
         size: f32,
     },
+    /// A standing capsule (a bean): `radius` across its round caps and
+    /// `height` tall end to end.
+    Capsule {
+        /// Radius of the round caps.
+        radius: f32,
+        /// Total height, end to end.
+        height: f32,
+    },
     /// Hand-built geometry, stored as raw vertices and indices.
     Custom {
         /// The full vertex/index data.
@@ -406,6 +414,10 @@ impl From<&MeshVisual> for MeshVisualData {
             MeshVisualKind::Cube { size } => PrimitiveData::Cube { size: *size },
             MeshVisualKind::Quad { size } => PrimitiveData::Quad { size: *size },
             MeshVisualKind::Sphere { size } => PrimitiveData::Sphere { size: *size },
+            MeshVisualKind::Capsule { radius, height } => PrimitiveData::Capsule {
+                radius: *radius,
+                height: *height,
+            },
             MeshVisualKind::Custom => PrimitiveData::Custom {
                 mesh: visual.data.clone(),
             },
@@ -428,6 +440,9 @@ impl From<&MeshVisualData> for MeshVisual {
             PrimitiveData::Cube { size } => MeshVisual::cube(*size, data.color),
             PrimitiveData::Quad { size } => MeshVisual::quad(*size, data.color),
             PrimitiveData::Sphere { size } => MeshVisual::sphere(*size, data.color),
+            PrimitiveData::Capsule { radius, height } => {
+                MeshVisual::capsule(*radius, *height, data.color)
+            }
             PrimitiveData::Custom { mesh } => MeshVisual::custom(mesh.clone(), data.color),
             PrimitiveData::Model { path } => MeshVisual::model(path, data.color),
         }
@@ -1181,6 +1196,45 @@ mod tests {
         shiny.apply_to_world(&mut world);
         let again = SceneFile::from_world(&world);
         assert_eq!(again.entities[0].mesh_visual, shiny.entities[0].mesh_visual);
+    }
+
+    #[test]
+    fn capsules_round_trip_as_their_own_primitive() {
+        let scene = SceneFile {
+            version: SCENE_FILE_VERSION,
+            entities: vec![EntityData {
+                mesh_visual: Some(MeshVisualData {
+                    primitive: PrimitiveData::Capsule {
+                        radius: 0.4,
+                        height: 1.6,
+                    },
+                    color: [1.0; 4],
+                    surface: Surface::default(),
+                    draw_distance: 0.0,
+                    material: String::new(),
+                    parts: Vec::new(),
+                }),
+                ..Default::default()
+            }],
+        };
+        let text = scene.to_ron().unwrap();
+        assert!(text.contains("Capsule"), "{text}");
+        assert_eq!(SceneFile::from_ron(&text).unwrap(), scene);
+        // The primitive builds the same mesh on the way back in.
+        let visual = MeshVisual::from(&scene.entities[0].mesh_visual.clone().unwrap());
+        assert_eq!(
+            visual.kind,
+            MeshVisualKind::Capsule {
+                radius: 0.4,
+                height: 1.6
+            }
+        );
+        assert_eq!(visual.data, automata_renderer::MeshData::capsule(0.4, 0.4));
+        // Into a world and back, like every other primitive.
+        let mut world = SceneWorld::new();
+        scene.apply_to_world(&mut world);
+        let again = SceneFile::from_world(&world);
+        assert_eq!(again.entities[0].mesh_visual, scene.entities[0].mesh_visual);
     }
 
     #[test]
