@@ -1415,7 +1415,7 @@ impl Document {
         // Something to play with: a player and a stack of crates.
         let player = doc.create(CreateKind::Player);
         if let Some(t) = doc.transform_mut(player) {
-            t.position = [-3.0, 0.9, 2.0];
+            t.position = [-3.0, PLAYER_HEIGHT * 0.5, 2.0];
         }
         for (i, pos) in [[2.5, 0.5, -1.0], [2.5, 1.5, -1.0], [2.6, 2.5, -0.9]]
             .into_iter()

@@ -3,7 +3,7 @@ Press R to play again once it's over."""
 
 GEM_SPOTS = [(-3.0, 1.0, -2.0), (5.0, 1.0, -6.0), (-7.0, 1.0, -5.0), (7.0, 1.0, 4.0), (-6.0, 1.0, 6.0)]
 TIME_LIMIT = 30.0  # seconds
-PLAYER_START = (-3.0, 0.9, 2.0)  # where level.ron puts the player
+PLAYER_START = (-3.0, 0.8, 2.0)  # where level.ron puts the player
 
 
 def start(entity, ctx):
