@@ -73,7 +73,7 @@ def test_hosting_alone_spawns_your_avatar(monkeypatch, tmp_path):
     me = got["avatars"]["Avatar 1"]
     assert me["mine"] and me["owner"] == 1 and me["authority"] == "owner"
     assert me["id"] >= 1 << 20, "spawned objects get ids after the scene's"
-    assert me["position"] == [1.0, 0.5, 0.0] and me["attributes"]["steps"] > 0
+    assert me["position"] == [1.0, 0.7, 0.0] and me["attributes"]["steps"] > 0
     assert got["beacon"]["mine"] and got["beacon"]["attributes"]["laps"] == 1
     assert got["ball"]["position"][1] == pytest.approx(0.5, abs=0.05)
 
@@ -117,9 +117,9 @@ def test_two_processes_see_each_others_avatars(tmp_path):
     assert bo["mine"] and bo["owner"] == 2 and not ann["mine"] and ann["owner"] == 1
     assert ann["id"] != bo["id"]
     # Each walked their own; the other machine saw them arrive.
-    assert near(ann["position"], [3.0, 0.5, 0.0]), g
-    assert near(bo["position"], [-3.0, 0.5, -2.0]), g
-    assert near(h["seen"]["Avatar 2"], [-3.0, 0.5, -2.0]), h
+    assert near(ann["position"], [3.0, 0.7, 0.0]), g
+    assert near(bo["position"], [-3.0, 0.7, -2.0]), g
+    assert near(h["seen"]["Avatar 2"], [-3.0, 0.7, -2.0]), h
     assert bo["attributes"]["steps"] > 0 and ann["attributes"]["steps"] > 0
     # The server's objects: the guest's copies aren't its own, but they move.
     assert not g["beacon"]["mine"] and g["beacon"]["authority"] == "server"

@@ -509,7 +509,7 @@ Press R to play again once it's over."""
 
 GEM_SPOTS = [(-3.0, 1.0, -2.0), (5.0, 1.0, -6.0), (-7.0, 1.0, -5.0), (7.0, 1.0, 4.0), (-6.0, 1.0, 6.0)]
 TIME_LIMIT = 30.0  # seconds
-PLAYER_START = (-3.0, 0.9, 2.0)  # where level.ron puts the player
+PLAYER_START = (-3.0, 0.8, 2.0)  # where level.ron puts the player
 
 
 def start(entity, ctx):
@@ -3415,7 +3415,7 @@ class Level(at.Scene):
         super().__init__()
         self.add(at.Entity("cam").add(at.Camera3D(position=(0, 3, 9), target=(0, 0.5, 0))))
         player = at.Entity("player").add(at.Transform(position=(-4, 0.5, 0)))
-        self.add(player.add(at.MeshRenderer.cube(size=0.8, color=(0.95, 0.45, 0.15, 1.0))))
+        self.add(player.add(at.MeshRenderer.capsule(0.3, 1.0, color=(0.95, 0.45, 0.15, 1.0))))
         for name, x in COINS.items():
             coin = at.Entity(name).add(at.Transform(position=(x, 0.5, 0)))
             self.add(coin.add(at.MeshRenderer.cube(size=0.4, color=(1.0, 0.85, 0.25, 1.0))))
@@ -20557,6 +20557,7 @@ drive sprites through `entity.sprite` (`play(clip, restart=False)`,
 ```python
 at.MeshRenderer.cube(size=1.0, color=(1, 1, 1, 1))
 at.MeshRenderer.sphere(size=1.0, color=(1, 1, 1, 1))  # size = diameter
+at.MeshRenderer.capsule(radius=0.5, height=2.0, color=(1, 1, 1, 1))  # a bean
 at.MeshRenderer.quad(size=1.0, color=(1, 1, 1, 1))
 at.MeshRenderer.model(path, color=(1, 1, 1, 1))   # .glb / .gltf / .obj
 # every constructor also takes the keyword-only surface arguments:
@@ -20565,7 +20566,7 @@ at.MeshRenderer.model(path, color=(1, 1, 1, 1))   # .glb / .gltf / .obj
 # and draw_distance=0.0 (metres; 0 = drawn at any distance)
 # and material=None: a shared .mat.ron file that sets colour, surface and
 #   textures (cube(material="materials/brick.mat.ron"))
-m.kind                      # "cube", "sphere", "quad" or "model"
+m.kind                      # "cube", "sphere", "capsule", "quad" or "model"
 m.color                     # (r, g, b, a); tints a model
 m.roughness                 # 0 = mirror .. 1 = chalk, or None (default)
 m.metallic                  # 0 = plastic/wood/stone, 1 = metal, or None

@@ -2028,6 +2028,47 @@ impl PyMeshRenderer {
         })
     }
 
+    /// A standing capsule (a bean) centered on the entity: `radius` across
+    /// its round caps and `height` tall end to end before scaling, like
+    /// Unity's default character. A `height` under the two caps (`4 *
+    /// radius`) is a sphere. Surface arguments as for `cube`.
+    #[classmethod]
+    #[pyo3(signature = (radius=0.5, height=2.0, color=(1.0, 1.0, 1.0, 1.0), *, roughness=None, metallic=None,
+                        emissive=(0.0, 0.0, 0.0), emissive_strength=1.0, glow_light=1.0,
+                        glow_shadows=true, draw_distance=0.0, material=None))]
+    #[allow(clippy::too_many_arguments)] // Python keyword arguments
+    fn capsule(
+        cls: &Bound<'_, pyo3::types::PyType>,
+        radius: f32,
+        height: f32,
+        color: (f32, f32, f32, f32),
+        roughness: Option<f32>,
+        metallic: Option<f32>,
+        emissive: (f32, f32, f32),
+        emissive_strength: f32,
+        glow_light: f32,
+        glow_shadows: bool,
+        draw_distance: f32,
+        material: Option<&str>,
+    ) -> PyResult<Self> {
+        check_draw_distance(draw_distance)?;
+        let surface = surface_from(
+            roughness,
+            metallic,
+            emissive,
+            emissive_strength,
+            glow_light,
+            glow_shadows,
+        )?;
+        Ok(Self {
+            inner: automata_scene::MeshVisual::capsule(radius, height, color.into())
+                .with_surface(surface)
+                .with_draw_distance(draw_distance)
+                .with_material(&material_from(cls.py(), material)?),
+            kind: "capsule",
+        })
+    }
+
     /// A quad centered on the entity, facing +Z, `size` units on a side
     /// before scaling. Surface arguments as for `cube`.
     #[classmethod]
@@ -2233,6 +2274,7 @@ impl PyMeshRenderer {
             automata_scene::MeshVisualKind::Cube { .. } => "cube",
             automata_scene::MeshVisualKind::Quad { .. } => "quad",
             automata_scene::MeshVisualKind::Sphere { .. } => "sphere",
+            automata_scene::MeshVisualKind::Capsule { .. } => "capsule",
             automata_scene::MeshVisualKind::Custom => "custom",
             automata_scene::MeshVisualKind::Model { .. } => "model",
         };

@@ -30,6 +30,8 @@ AVATAR = (0.95, 0.62, 0.3, 1.0)
 BEACON = (0.4, 0.75, 1.0, 1.0)
 BALL = (0.95, 0.35, 0.4, 1.0)
 
+#: Avatars are beans (capsules): this wide and this tall, centred at half it.
+AVATAR_RADIUS, AVATAR_HEIGHT = 0.4, 1.4
 #: How fast avatars walk (metres per second). The server refuses faster.
 SPEED = 4.0
 
@@ -38,8 +40,8 @@ def avatar():
     """The player prefab: the server spawns one per player."""
     e = (
         at.Entity("Avatar")
-        .add(at.Transform(position=(0.0, 0.5, 0.0)))
-        .add(at.MeshRenderer.cube(size=1.0, color=AVATAR, roughness=0.6))
+        .add(at.Transform(position=(0.0, AVATAR_HEIGHT * 0.5, 0.0)))
+        .add(at.MeshRenderer.capsule(AVATAR_RADIUS, AVATAR_HEIGHT, color=AVATAR, roughness=0.6))
         .add(at.NetworkObject(authority="owner", attributes=["steps"],
                               max_speed=SPEED * 1.5))
     )

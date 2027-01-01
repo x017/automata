@@ -21,7 +21,7 @@ import os
 
 AVATAR = "prefabs/avatar.prefab"
 #: Where each player's avatar appears, by arrival order.
-STARTS = [(-2.0, 0.5, 2.0), (2.0, 0.5, 2.0), (-2.0, 0.5, -1.0), (2.0, 0.5, -1.0)]
+STARTS = [(-2.0, 0.7, 2.0), (2.0, 0.7, 2.0), (-2.0, 0.7, -1.0), (2.0, 0.7, -1.0)]
 
 
 def start(entity, ctx):

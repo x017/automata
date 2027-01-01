@@ -263,6 +263,13 @@ fn mesh_bounds(mesh: &automata_core::MeshVisualData) -> Option<(glam::Vec3, glam
             glam::Vec3::new(-size / 2.0, -size / 2.0, 0.0),
             glam::Vec3::new(size / 2.0, size / 2.0, 0.0),
         )),
+        PrimitiveData::Capsule { radius, height } => {
+            let (across, tall) = (*radius, *height / 2.0);
+            Some((
+                glam::Vec3::new(-across, -tall, -across),
+                glam::Vec3::new(across, tall, across),
+            ))
+        }
         PrimitiveData::Custom { mesh } => {
             let mut points = mesh.vertices.iter().map(|v| glam::Vec3::from(v.position));
             let first = points.next()?;
