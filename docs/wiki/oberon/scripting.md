@@ -218,12 +218,6 @@ for `entity` and `ctx`.
 | `ctx.hud.measure(text, size=24)` | About how big `text` draws at `size` in HUD units: `(width, height)`, for a panel behind a label |
 | `ctx.hud.scale` | Screen pixels per HUD unit: the player's `ctx.settings.ui_scale` (see [scaling](#scaling-to-any-screen)). Assign a number to fix it (`1` draws in raw pixels), or `None` to follow the setting again |
 | `ctx.hud.pixel_size`, `ctx.hud.mouse_position` | The game view in pixels whatever the scale, and the cursor in HUD units (or `None`) |
-
-`ctx.hud` colours go to the renderer as they are, in its linear colour
-space. `ctx.ui` and UI documents take colours as a paint program shows
-them (sRGB). The same numbers look darker on `ctx.ui` than on `ctx.hud`.
-Either takes `(r, g, b)` or `(r, g, b, a)`, from 0 to 1; without an alpha
-it's opaque.
 | `ctx.ui.button("Play", x, y)` and friends | Buttons, labels, toggles, sliders, progress bars, panels and images ([Game UI](#game-ui)) |
 | `ctx.scene["Name"]` | Another entity by name (raises `KeyError` if missing) |
 | `ctx.scene.find("Name")` | The same, but returns `None` if missing |
@@ -247,6 +241,15 @@ it's opaque.
 | `entity.net.mine`, `.id`, `.owner`, `.authority`, `.velocity` | A Network Object's place in a network game: script its movement only when it's `mine` ([Shared objects](multiplayer.md#shared-objects)) |
 | `ctx.steam.unlock("ACH_WIN")`, `.add_stat("coins")`, `.open_overlay()` | Steam achievements, stats, the overlay and Cloud saves. Safe offline and in Play ([Steam](steam.md)) |
 | `ctx.log(...)`, `ctx.warn(...)` | Write to the Console. `print()` works too |
+
+`ctx.hud` colours go to the renderer as they are, in its linear colour
+space. `ctx.ui` and UI documents take colours as a paint program shows
+them (sRGB). The same numbers look darker on `ctx.ui` than on `ctx.hud`.
+Either takes `(r, g, b)` or `(r, g, b, a)` from 0 to 1 (without an alpha
+it's opaque), the same channels from 0 to 255 as a paint program shows them
+(`(255, 128, 0)` is orange: once any of r, g, b is above 1, all three are
+read out of 255, and the alpha too when it is above 1), or a hex string like
+`"#ff8000"`, `"#ff800080"` or `"#f80"`.
 
 HUD shapes last one frame, so draw them in `update` every frame you want
 them shown. Image paths are relative to the scene folder. Each call draws on

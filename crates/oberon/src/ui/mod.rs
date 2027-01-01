@@ -3575,6 +3575,15 @@ impl Ui {
                 y = self.choice_row(canvas, x, y, w, e, "Tone Mapping", Choice::Tonemapping);
                 y = self.float_row(canvas, x, y, w, e, "Exposure", Field::EnvExposure);
                 y = self.float_row(canvas, x, y, w, e, "Occlusion", Field::EnvAmbientOcclusion);
+                y = self.float_row(
+                    canvas,
+                    x,
+                    y,
+                    w,
+                    e,
+                    "Bounce Light",
+                    Field::EnvGlobalIllumination,
+                );
                 y = self.flag_row(canvas, x, y, w, e, "Fog", Flag::EnvFog);
                 y = self.color_row(canvas, x, y, w, e, "Fog Color", ColorTarget::EnvFog);
                 y = self.float_row(canvas, x, y, w, e, "Fog Density", Field::EnvFogDensity);

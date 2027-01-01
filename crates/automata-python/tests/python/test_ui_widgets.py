@@ -252,3 +252,50 @@ def test_a_colour_that_isnt_three_or_four_numbers_says_so(tmp_path):
     rig = Rig(tmp_path, 'def update(entity, ctx):\n    ctx.hud.text("x", 0, 0, color=(1, 0))\n')
     with pytest.raises(ValueError, match=r"\(r, g, b\) or \(r, g, b, a\)"):
         rig.step()
+
+
+MIXED = """
+def update(entity, ctx):
+    ctx.hud.text("bytes", 10, 10, color=(255, 128, 0))
+    ctx.hud.text("bytes alpha", 10, 40, color=(255, 128, 0, 51))
+    ctx.hud.text("bytes, fraction alpha", 10, 70, color=(255, 128, 0, 0.5))
+    ctx.hud.text("hex", 10, 100, color="#3366cc")
+    ctx.hud.text("short hex", 10, 130, color="#f80")
+    ctx.hud.text("hex alpha", 10, 160, color="#3366cc80")
+    ctx.hud.text("mixed", 10, 190, color=(0.2, 0.5, 0.9))
+    ctx.hud.text("noise", 10, 220, color=(1.0000001, 0.5, 0.25))
+    ctx.ui.label("label", 100, 10, color=(255, 128, 0))
+"""
+
+
+def test_colours_mix_their_channels_in_0_to_1_0_to_255_and_hex(tmp_path):
+    rig = Rig(tmp_path, MIXED)
+    hud = rig.step().hud
+
+    def c(label):
+        return next(i["c"] for i in hud if i["k"] == "text" and i["text"] == label)
+
+    def close(got, want):
+        return all(abs(a - b) < 1e-6 for a, b in zip(got, want, strict=True))
+
+    orange = [1.0, 128 / 255, 0.0, 1.0]
+    # 0..255 is read out of 255, not clamped to full: orange, not yellow.
+    assert close(c("bytes"), orange), c("bytes")
+    assert close(c("bytes alpha"), orange[:3] + [0.2])
+    assert close(c("bytes, fraction alpha"), orange[:3] + [0.5])
+    blue = [0x33 / 255, 0x66 / 255, 0xCC / 255]
+    assert close(c("hex"), blue + [1.0])
+    assert close(c("short hex"), orange[:1] + [0x88 / 255, 0.0, 1.0])
+    assert close(c("hex alpha"), blue + [0x80 / 255])
+    # 0..1 keeps every channel as given: a mix, not its brightest channel.
+    assert close(c("mixed"), [0.2, 0.5, 0.9, 1.0])
+    assert close(c("noise"), [1.0000001, 0.5, 0.25, 1.0]), "a hair over 1 isn't 0..255"
+    # ctx.ui reads the same numbers (then takes them to linear as it does).
+    r, g, b, a = c("label")
+    assert abs(r - 1.0) < 1e-6 and 0.05 < g < 0.5 and b == 0.0 and a == 1.0
+
+
+def test_a_bad_hex_colour_says_so(tmp_path):
+    rig = Rig(tmp_path, 'def update(entity, ctx):\n    ctx.hud.text("x", 0, 0, color="#12345")\n')
+    with pytest.raises(ValueError, match="#rrggbb"):
+        rig.step()

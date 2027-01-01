@@ -115,6 +115,7 @@ tuning.
 | Tone Mapping | How bright values are squeezed into the screen's range. **None**: values above 1 clip. **Reinhard**: soft and flat. **ACES**: filmic contrast and saturation. **AgX**: filmic, keeps bright colours from turning neon |
 | Exposure | Brightness multiplier applied before tone mapping. Raise it with ACES or AgX, which darken mid-tones |
 | Occlusion | Ambient occlusion strength: how much creases, corners and the ground around objects darken. 0 off, 1 default, up to 2. Beautiful quality only; it dims ambient light, so it shows most in shade |
+| Bounce Light | Light the scene's own surfaces throw onto each other (a red wall tints the floor beside it red). 0 off, 1 default, up to 2. Beautiful quality only; only what's on screen bounces |
 | Fog | Exponential distance fog |
 | Fog Color | Usually the same as Background, so distant objects melt into the sky |
 | Fog Density | How quickly fog thickens per metre. 0.01 is light haze, 0.05 is thick |
